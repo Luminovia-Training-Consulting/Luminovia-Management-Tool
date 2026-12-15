@@ -526,6 +526,18 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, 
             // backend tree. Never reopen the working copy after compilation.
             const fragment = name => readWorkerInput(join(workspace, "backend/src/bin/maintenance", name));
             const text = name => new TextDecoder("utf-8", {fatal: true}).decode(fragment(name));
+            // The Rust worker embeds the reviewed font. Use the same isolated
+            // Git inputs for both its digest and the two public notices.
+            const pdfAsset = name => readWorkerInput(join(workspace, "backend/src/assets", name));
+            inputs.pdfFontSha256 = hash(pdfAsset("DejaVuSans.ttf"));
+            for (const name of ["LICENSE-DejaVu.txt", "README.md"]) {
+                const destination = "deploy/hostinger/licenses/DejaVu/" + name;
+                const bytes = pdfAsset(name);
+                if (!bytes.length) throw new Error("Missing PDF font notice.");
+                if (name === "LICENSE-DejaVu.txt") inputs.pdfLicenseSha256 = hash(bytes);
+                artifacts.set(destination, bytes);
+                inputs.paths.push(destination);
+            }
             inputs.fragments.push(text("native-relay.yml"));
             if (nativeCompose) {
                 inputs.fragments.push(text("native-health.yml"));
@@ -1007,22 +1019,7 @@ export function createRelease(options) {
             );
     const collected = new Map();
     collectTree(sourceRoot, "dist", "site", collected);
-    if (noEdge) {
-        // Keep the installed paths while sourcing the embedded font and
-        // its license from the same Git tree as the Rust renderer. No
-        // Edge checkout or legacy JavaScript PDF bundle is needed here.
-        for (const name of ["DejaVuSans.ttf", "LICENSE-DejaVu.txt", "README.md"]) {
-            const path = "supabase/functions/course-documents/assets/" + name;
-            const source = join(sourceRoot, "backend/src/assets", name);
-            plainFile(source, sourceRoot);
-            const bytes = readWorkerInput(source);
-            if (name === "DejaVuSans.ttf" &&
-                hash(bytes) !== "6038a160b491e121c1f12c7bccb4a9c8730296e3adc1086a059404ed84b7451c")
-                throw new Error("Unreviewed native PDF font.");
-            checkedInputs.set(path, bytes);
-            collected.set(path, source);
-        }
-    } else {
+    if (!noEdge) {
         collectTree(sourceRoot, "supabase/functions", "supabase/functions", collected, true);
     }
     if (!storageOnly) {

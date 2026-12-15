@@ -34,7 +34,7 @@ pub(super) fn run(profile: &OsStr) -> io::Result<()> {
     let fragments: Vec<String> =
         serde_json::from_value(input.remove("fragments").ok_or_else(missing)?)?;
     let backend = super::compose::render(profile, &fragments)?;
-    let owners = owners::verified(input.get("paths").ok_or_else(missing)?, profile == "5")?;
+    let owners = owners::verified(&input, profile == "5")?;
     let web = input
         .get("web")
         .and_then(Value::as_str)

@@ -22,6 +22,23 @@ Ship the controller together with a maintenance binary supporting the command.
 
 Mixed installations keep the existing host-side runtime image planning path.
 
+## Native PDF assets
+
+Schema 4 and 5 storage-only release packages omit the `supabase/functions`
+source tree. Their Rust PDF renderer embeds the reviewed DejaVu Sans font;
+the release retains the complete license and provenance at
+`deploy/hostinger/licenses/DejaVu/LICENSE-DejaVu.txt` and
+`deploy/hostinger/licenses/DejaVu/README.md`. This records the font's origin,
+checksum and license alongside the native implementation. Mixed-profile
+packaging remains unchanged and continues to ship the Edge functions tree,
+including the compatibility PDF implementation and its assets.
+
+The controller can retire the old three-file PDF asset set only if the
+previous inventory records every path, all bytes match reviewed digests,
+and the incoming native package provides the new notices. It leaves
+modified or unrecorded sets in place. Earlier controllers may have already
+lost that inventory, so an upgrade cannot guarantee removal on every host.
+
 ## Edge adapter retirement
 
 For storage-only releases, the candidate Rust maintenance binary's

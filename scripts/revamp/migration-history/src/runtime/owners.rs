@@ -3,8 +3,22 @@
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, io};
 
-pub(super) fn verified(paths: &Value, standalone: bool) -> io::Result<Value> {
+// Pin the embedded font and the complete distribution licence independently
+// of the release commit. The builder hashes the isolated Cargo inputs.
+const FONT: &str = "6038a160b491e121c1f12c7bccb4a9c8730296e3adc1086a059404ed84b7451c";
+const LICENSE: &str = "7a083b136e64d064794c3419751e5c7dd10d2f64c108fe5ba161eae5e5958a93";
+
+pub(super) fn verified(
+    input: &serde_json::Map<String, Value>,
+    standalone: bool,
+) -> io::Result<Value> {
     let invalid = || io::Error::other("unexpected backend input in native package");
+    if input.get("pdfFontSha256").and_then(Value::as_str) != Some(FONT)
+        || input.get("pdfLicenseSha256").and_then(Value::as_str) != Some(LICENSE)
+    {
+        return Err(io::Error::other("unreviewed native PDF font or licence"));
+    }
+    let paths = input.get("paths").ok_or_else(invalid)?;
     let mut files = BTreeSet::new();
     for item in paths.as_array().ok_or_else(invalid)? {
         let path = item.as_str().ok_or_else(invalid)?;
@@ -18,8 +32,7 @@ pub(super) fn verified(paths: &Value, standalone: bool) -> io::Result<Value> {
             })
             || path.starts_with("deploy/hostinger/selfhost/runtime/")
             || path.starts_with("deploy/hostinger/supabase/upstream/volumes/functions/")
-            || path.starts_with("supabase/migrations/")
-            || path == "supabase/migration-history.gz"
+            || path.starts_with("supabase/")
             || matches!(
                 path,
                 "scripts/mail-relay.py" | "deploy/hostinger/notification-mail/worker.py"
@@ -27,21 +40,10 @@ pub(super) fn verified(paths: &Value, standalone: bool) -> io::Result<Value> {
         {
             return Err(invalid());
         }
-        if let Some(asset) = path.strip_prefix("supabase/functions/")
-            && !matches!(
-                asset,
-                "course-documents/assets/DejaVuSans.ttf"
-                    | "course-documents/assets/LICENSE-DejaVu.txt"
-                    | "course-documents/assets/README.md"
-            )
-        {
-            return Err(invalid());
-        }
     }
     for required in [
-        "supabase/functions/course-documents/assets/DejaVuSans.ttf",
-        "supabase/functions/course-documents/assets/LICENSE-DejaVu.txt",
-        "supabase/functions/course-documents/assets/README.md",
+        "deploy/hostinger/licenses/DejaVu/LICENSE-DejaVu.txt",
+        "deploy/hostinger/licenses/DejaVu/README.md",
         "deploy/hostinger/selfhost/compose.native.yml",
         "deploy/hostinger/selfhost/envoy/cds.native.yaml",
         "deploy/hostinger/finance/native-mail-admin.yml",

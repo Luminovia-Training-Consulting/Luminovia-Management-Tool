@@ -1268,6 +1268,12 @@ limit per PDF. The private request envelope remains limited to 4 MiB.
 A missing glyph returns the existing HTTP 422 error. Files are released only
 after the handler rechecks the caller and the original document facts.
 
-The mixed deployment retains the Deno PDF implementation. Storage-only
-releases omit the renderer and its vendor bundle. On older installations,
-an unrecorded JavaScript file may remain on disk without being loaded.
+The mixed deployment retains the Deno PDF implementation and its packaged
+functions tree. Schema 4 and 5 storage-only releases do not package the
+`supabase/functions` source tree; the Rust renderer embeds the reviewed
+DejaVu font. They ship its license and provenance at
+`deploy/hostinger/licenses/DejaVu/LICENSE-DejaVu.txt` and
+`deploy/hostinger/licenses/DejaVu/README.md`. This preserves the font license
+with the native PDF implementation. On older installations, unrecorded
+JavaScript files may remain on disk without being loaded. This packaging
+description does not imply a live rollout.

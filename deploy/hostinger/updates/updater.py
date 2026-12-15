@@ -124,6 +124,18 @@ RETIRED_EDGE_MODULES = frozenset([
     "supabase/functions/portal-api/legacy-route.ts",
     "supabase/functions/website-enquiries/legacy.ts"
 ])
+# Earlier controllers recorded these asset paths without individual digests.
+# Both known provenance documents were distributed with the same font.
+PDF_NOTICES = "deploy/hostinger/licenses/DejaVu/"
+PDF_LICENSE_HASH = "7a083b136e64d064794c3419751e5c7dd10d2f64c108fe5ba161eae5e5958a93"
+LEGACY_PDF_ASSETS = {
+    "supabase/functions/course-documents/assets/DejaVuSans.ttf": {
+        "6038a160b491e121c1f12c7bccb4a9c8730296e3adc1086a059404ed84b7451c"},
+    "supabase/functions/course-documents/assets/LICENSE-DejaVu.txt": {PDF_LICENSE_HASH},
+    "supabase/functions/course-documents/assets/README.md": {
+        "2cb3545d91179ff310c9c27e105bc449869dc3c4aae160df5339f6f7f8b0d6f0",
+        "e16b53da19e49441f0cf3246dde06819ce9dc8e7279a433e48a75f673fda29f4"},
+}
 LEGACY_DELIVERY_ENTRYPOINTS = frozenset({
     "deploy/hostinger/notification-mail/worker.py",
     "deploy/hostinger/notification-push/worker.mjs",
@@ -2149,6 +2161,16 @@ class NativeRelease:
         if self.native_relay:
             if build.get("relayOwner") != "native-relay-v1" or "scripts/mail-relay.py" in incoming:
                 raise UpdateError("native_relay_handoff_required")
+            # Accept the previous all-static layout for signed forward retries.
+            # New packages require both notices and no top-level Supabase tree.
+            notices = {item["path"]: item for item in manifest["files"]
+                       if item["path"].startswith(PDF_NOTICES)}
+            if notices and (any(name.startswith("supabase/") for name in incoming)
+                            or notices.get(PDF_NOTICES + "LICENSE-DejaVu.txt", {}).get("sha256") != PDF_LICENSE_HASH
+                            or not notices.get(PDF_NOTICES + "README.md", {}).get("size")):
+                raise UpdateError("invalid_native_pdf_notices")
+            if not notices and not LEGACY_PDF_ASSETS.keys() <= incoming:
+                raise UpdateError("missing_native_pdf_notices")
             self.host.verify_relay = True
         elif "relayOwner" in build:
             raise UpdateError("invalid_native_relay_profile")
@@ -3497,6 +3519,24 @@ class Updater:
         if self.sql("SELECT count(*) FROM pg_database WHERE datcollversion IS NOT NULL AND datcollversion IS DISTINCT FROM pg_database_collation_actual_version(oid);", user="supabase_admin") != "0":
             raise UpdateError("collation_rebuild_not_confirmed")
 
+    def legacy_pdf_assets(self, installed, incoming):
+        # Only retire a complete reviewed set. Leave the licence beside the
+        # font if any file is absent, unrecorded or locally modified.
+        if (not self.native_only.no_edge or not LEGACY_PDF_ASSETS.keys() <= installed
+                or not LEGACY_PDF_ASSETS.keys().isdisjoint(incoming)
+                or not {PDF_NOTICES + "LICENSE-DejaVu.txt", PDF_NOTICES + "README.md"} <= incoming):
+            return {}
+        assets = {}
+        for name, pins in LEGACY_PDF_ASSETS.items():
+            target, info = self.retirement_target(name)
+            if info is None:
+                return {}
+            fingerprint = digest(target)
+            if fingerprint not in pins:
+                return {}
+            assets[name] = fingerprint
+        return assets
+
     # Capture the complete rollback map before atomically replacing any runtime source.
     def copy_runtime(self, tree, manifest, rollback, original, *, omitted, deferred, delivery_only=False):
         retirements = []
@@ -3507,6 +3547,7 @@ class Updater:
             incoming = {item["path"] for item in manifest["files"]} - omitted
             installed = set(self.state.get("installedRuntimeFiles", []))
             candidates = {name: previous[name] for name in (RETIRED_EDGE_MODULES | omitted).intersection(installed, previous)}
+            candidates.update(self.legacy_pdf_assets(installed, incoming))
             for name, expected in deferred.items():
                 candidates.setdefault(name, expected)
             deferred.clear()
@@ -3526,9 +3567,13 @@ class Updater:
             for name in sorted(candidates.keys() - incoming):
                 target, info = self.retirement_target(name)
                 if info is None:
+                    if name in LEGACY_PDF_ASSETS:
+                        raise UpdateError("retired_pdf_asset_changed")
                     continue
                 # Never remove a locally edited module or infer ownership from a filename.
                 if digest(target) != candidates[name]:
+                    if name in LEGACY_PDF_ASSETS:
+                        raise UpdateError("retired_pdf_asset_changed")
                     if name in RETIRED_EDGE_MODULES or name in omitted:
                         expected = candidates[name]
                         if not isinstance(expected, str) or not HASH.fullmatch(expected):
