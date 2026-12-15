@@ -28,6 +28,38 @@ fn https(value: &Value) -> Option<reqwest::Url> {
         && url.fragment().is_none_or(str::is_empty))
     .then_some(url)
 }
+/// Accept only public form metadata. The signed client assertion is verified
+/// by the gateway and never belongs in this projection.
+fn service_grant(input: &Value) -> Option<Value> {
+    if input.as_object()?.len() != 4 {
+        return None;
+    }
+    if input["grant"] != "client_credentials" {
+        return Some(json!({"error": "unsupported_grant_type"}));
+    }
+    if input["assertion_type"] != "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" {
+        return Some(json!({"error": "invalid_request"}));
+    }
+    let grades = input["grades"].as_bool()?;
+    let raw = input["scope"].as_str()?;
+    let requested = raw.trim_matches(|c: char| {
+        c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
+    });
+    let mut scopes = Vec::new();
+    for scope in requested.split(' ').filter(|s| !s.is_empty()) {
+        if !super::allowed(scope, true, grades) {
+            return Some(json!({"error": "invalid_scope"}));
+        }
+        if !scopes.contains(&scope) {
+            scopes.push(scope);
+        }
+    }
+    if scopes.is_empty() {
+        return Some(json!({"error": "invalid_scope"}));
+    }
+    Some(json!({"scopes": scopes}))
+}
+
 pub fn project_protocol(body: &[u8]) -> Value {
     let Ok(payload) = serde_json::from_slice::<Value>(body) else {
         return Value::Null;
@@ -36,6 +68,7 @@ pub fn project_protocol(body: &[u8]) -> Value {
         return Value::Null;
     };
     let result = match payload["kind"].as_str() {
+        Some("service_grant") => service_grant(input),
         Some("deep_link_response") => selection::response(input),
         Some("selection") => selection::project(input),
         Some("registration") => registration::project(input),

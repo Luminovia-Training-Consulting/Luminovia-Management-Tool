@@ -13,6 +13,7 @@ import {
   createAgsRoute,
 } from "./ags.ts";
 
+import { projectProtocol, ProtocolUnavailable } from "./protocol.ts";
 import { storageOnly } from "../_shared/native.ts";
 
 const legacyGrant = storageOnly
@@ -120,22 +121,24 @@ export function createLtiAdvantage(base: string, backend: AdvantageBackend) {
     if (fields.some((field) => form.getAll(field).length !== 1)) {
       return response(400, { error: "invalid_request" });
     }
-    if (form.get("grant_type") !== "client_credentials") {
-      return response(400, { error: "unsupported_grant_type" });
-    }
+    // Never pass the client assertion, form or authorization header to the planner.
+    const fieldsForGrant = {
+      grant: form.get("grant_type")!,
+      assertion_type: form.get("client_assertion_type")!,
+      scope: form.get("scope")!,
+      grades: !!backend.ags,
+    };
+    const plan = backend.nativeQuery
+      ? await projectProtocol<
+        { scopes: string[] } | { error: "unsupported_grant_type" | "invalid_request" | "invalid_scope" }
+      >("service_grant", fieldsForGrant)
+      : (await import("./advantage-legacy.ts")).serviceGrant(fieldsForGrant, offeredScopes);
+    if ("error" in plan) return response(400, { error: plan.error });
+    const { scopes } = plan;
     if (
-      form.get("client_assertion_type") !==
-        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
-    ) return response(400, { error: "invalid_request" });
-
-    const scopes = Array.from(
-      new Set((form.get("scope") ?? "").trim().split(/ +/)),
-    );
-    if (
-      !scopes.length || scopes.some((scope) => !offeredScopes.includes(scope))
-    ) {
-      return response(400, { error: "invalid_scope" });
-    }
+      !Array.isArray(scopes) || scopes.length < 1 || scopes.length > offeredScopes.length ||
+      scopes.some((scope) => !offeredScopes.includes(scope))
+    ) throw new ProtocolUnavailable();
     const assertion = form.get("client_assertion");
     const verified = bounded(assertion, 8192)
       ? await toolJwt(assertion, tokenEndpoint, backend.registration).catch(
@@ -329,6 +332,9 @@ export function createLtiAdvantage(base: string, backend: AdvantageBackend) {
         }
         return await agsRoute?.(request, path) ?? null;
       } catch (error) {
+        if (error instanceof ProtocolUnavailable) {
+          return response(503, { error: "service_unavailable" });
+        }
         return response(error instanceof RequestBodyTooLarge ? 413 : 400, {
           error: "invalid_request",
         });

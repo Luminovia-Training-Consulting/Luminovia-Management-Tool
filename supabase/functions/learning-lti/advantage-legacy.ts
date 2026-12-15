@@ -52,3 +52,17 @@ export function rosterPage<T extends { user_id: string }>(
 export function tokenResponse(access_token: string, scopes: string[]) {
   return { access_token, token_type: "Bearer", expires_in: 300, scope: scopes.join(" ") };
 }
+
+export function serviceGrant(
+  input: { grant: string; assertion_type: string; scope: string },
+  offered: string[],
+): { scopes: string[] } | { error: string } {
+  if (input.grant !== "client_credentials") return { error: "unsupported_grant_type" };
+  if (input.assertion_type !== "urn:ietf:params:oauth:client-assertion-type:jwt-bearer") {
+    return { error: "invalid_request" };
+  }
+  const scopes = Array.from(new Set(input.scope.trim().split(/ +/)));
+  return scopes.some((scope) => !offered.includes(scope))
+    ? { error: "invalid_scope" }
+    : { scopes };
+}
