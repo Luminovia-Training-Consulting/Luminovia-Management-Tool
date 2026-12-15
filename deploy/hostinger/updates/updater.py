@@ -643,7 +643,7 @@ class RemovalAccounts:
                 "/run/credentials/auth.jwt": (str(self.ETC / "auth.jwt"), True),
                 str(self.DIRECTORY): (str(self.DIRECTORY), False)}
 
-    def rendered(self, tree, services):
+    def rendered(self, tree, services, direct_accounts=False):
         bridge = services.get(self.SERVICE, {})
         mounts = bridge.get("volumes", [])
         auth = services.get("auth", {}).get("environment", {})
@@ -664,7 +664,8 @@ class RemovalAccounts:
                      and len(mounts) == 4 and all(v.get("type") == "bind" for v in mounts)
                      and {v["target"]: (v["source"], v.get("read_only", False)) for v in mounts} == self.mounts(tree))
         accounts = Path(tree) / "supabase/functions/accounts/index.ts"
-        self.require(self.FLAG in accounts.read_text(encoding="utf-8"))
+        if not direct_accounts:
+            self.require(self.FLAG in accounts.read_text(encoding="utf-8"))
 
     def running(self, host):
         # Compare only public role and installation settings. Never print
@@ -1510,7 +1511,7 @@ class NativeOnly:
                 self.require(values.get("PORTAL_RUST_REMOVAL_WORKER", "0") ==
                              expected.get("PORTAL_RUST_REMOVAL_WORKER", "0"))
                 if self.accounts:
-                    self.accounts.rendered(tree, configuration["services"])
+                    self.accounts.rendered(tree, configuration["services"], self.direct_accounts)
                 else:
                     RemovalAccounts.disabled(configuration["services"])
                 if self.REMOVAL_UNIT in self.services:
@@ -1524,12 +1525,17 @@ class NativeOnly:
                              and mounts.get("/run/luminovia-mail") == "/run/luminovia-mail"
                              and mounts.get("/run/luminovia-mail-key/ipc.key") == "/etc/luminovia/mail-relay/ipc.key")
 
+    @property
+    def direct_accounts(self):
+        return (self.storage_only and self.portal and self.invite and self.account_invites
+                and self.account_create and self.deletions and bool(self.accounts))
+
     def removal_stack(self, tree, configuration):
         # The base project passes the gate even without the overlay. Verify
         # both sides of the actual transport before opening writers.
         accounts = Path(tree) / "supabase/functions/accounts/index.ts"
         ipc = Path(tree) / "supabase/functions/_shared/native.ts"
-        self.require("PORTAL_RUST_REMOVAL_WORKER" in accounts.read_text(encoding="utf-8")
+        self.require((self.direct_accounts or "PORTAL_RUST_REMOVAL_WORKER" in accounts.read_text(encoding="utf-8"))
                      and '"removal"' in ipc.read_text(encoding="utf-8"))
         protected = (self.ETC / "removal", self.ETC / "workers", Path("/run/credentials"))
         protected += (RemovalAccounts.ETC, RemovalAccounts.DIRECTORY)
@@ -2982,6 +2988,9 @@ class Updater:
         # only when both the worker and the gateway have handed over its route.
         modules = set()
         if self.native_only and self.native_only.storage_only:
+            if self.native_only.direct_accounts:
+                modules.update("supabase/functions/accounts/" + name for name in (
+                    "index.ts", "handler.ts", "openapi.ts", "deletion-result.ts"))
             if self.native_only.portal:
                 modules.update("supabase/functions/portal-api/" + name
                                for name in ("index.ts", "handler.ts", "native-route.ts", "legacy-route.ts"))

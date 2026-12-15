@@ -3,6 +3,7 @@
 mod accounts;
 mod decision;
 mod input;
+mod openapi;
 mod response;
 mod token;
 use luminovia_backend::invoice_repository::InvoiceRepository;
@@ -13,6 +14,8 @@ struct Gateway {
     tenant: String,
     capacity: Arc<tokio::sync::Semaphore>,
 }
+
+const ACCOUNTS_OPENAPI: &str = "/functions/v1/accounts/openapi.json";
 
 use axum::{
     Json, Router,
@@ -63,7 +66,10 @@ type Failure = (StatusCode, &'static str);
 
 async fn ingress(State(gateway): State<Arc<Gateway>>, request: Request, next: Next) -> Response {
     let path = request.uri().path();
-    if !path.starts_with("/functions/v1/portal-api/") && !path.starts_with(accounts::PREFIX) {
+    if !path.starts_with("/functions/v1/portal-api/")
+        && !path.starts_with(accounts::PREFIX)
+        && path != ACCOUNTS_OPENAPI
+    {
         return next.run(request).await;
     }
     let mut headers = HeaderMap::new();
@@ -115,6 +121,9 @@ async fn dispatch(
         );
     }
     let uri = request.uri().clone();
+    if uri.path() == ACCOUNTS_OPENAPI {
+        return openapi::dispatch(request, gateway, next, headers).await;
+    }
     if uri.path().starts_with(accounts::PREFIX) {
         return accounts::dispatch(request, next, headers).await;
     }

@@ -52,6 +52,12 @@ for (const [service, flag] of [
 }
 const storageOnly = (Deno.env.get("PORTAL_RUST_STORAGE_ONLY") ?? "0") !== "0";
 
+// Only retire the shared accounts directory once every handler has moved.
+if (storageOnly && ["PORTAL", "INVITE", "ACCOUNT_INVITES", "ACCOUNT_CREATE", "DELETIONS"]
+    .every(flag => Deno.env.get(`PORTAL_RUST_${flag}_INGRESS`) === "1")) {
+    PORTAL_FUNCTIONS.delete("accounts");
+}
+
 const legacyJwtSigningKey = Deno.env.get("JWT_SECRET");
 const SUPABASE_JWKS = parseJwks(Deno.env.get("SUPABASE_JWKS"));
 const LOCAL_JWKS = SUPABASE_JWKS ? jose.createLocalJWKSet(SUPABASE_JWKS) : null;
