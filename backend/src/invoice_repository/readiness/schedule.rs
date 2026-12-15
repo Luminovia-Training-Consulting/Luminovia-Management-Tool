@@ -161,13 +161,73 @@ pub(super) fn contact_ready(v: &Value) -> bool {
     let field = |name: &str| v[name].as_str().unwrap_or_default();
     reachable(field("name"), field("email"), field("phone"))
 }
-pub(super) async fn contact(db: &mut PgConnection, run: &str) -> Result<Value> {
-    contact_with(db, run, Facts::Account).await
+#[derive(Default)]
+struct ContactChoice {
+    count: usize,
+    own: Option<Value>,
+    configured: bool,
+    selected: Option<Value>,
+    available: Option<Value>,
+    ambiguous: bool,
 }
+
+impl ContactChoice {
+    fn add(&mut self, r: &PgRow) -> Result<()> {
+        self.count += 1;
+        if self.count > super::super::MAX_PAYMENTS {
+            return Err(ReadError::TooLarge);
+        }
+        if self.own.is_some() {
+            return Ok(());
+        }
+        let key: Option<&str> = r.try_get(0)?;
+        let data = json!({"name":r.try_get::<Option<&str>,_>(1)?,"email":r.try_get::<Option<&str>,_>(2)?,"phone":r.try_get::<Option<&str>,_>(3)?});
+        if key == r.try_get::<Option<&str>, _>(4)? {
+            self.own = Some(data);
+        } else if r.try_get::<Option<&str>, _>(5)?.is_some() {
+            self.configured = true;
+            if key == r.try_get::<Option<&str>, _>(6)? {
+                self.selected = Some(data);
+            }
+        } else if contact_ready(&data) && self.available.replace(data).is_some() {
+            self.ambiguous = true;
+        }
+        Ok(())
+    }
+    fn resolve(self) -> Value {
+        if let Some(data) = self.own {
+            data
+        } else if self.configured {
+            self.selected.unwrap_or_default()
+        } else if self.ambiguous {
+            Value::Null
+        } else {
+            self.available.unwrap_or_default()
+        }
+    }
+}
+
+pub(super) async fn contacts(
+    db: &mut PgConnection,
+    runs: &[&str],
+) -> Result<HashMap<String, Value>> {
+    let mut choices = HashMap::<String, ContactChoice>::with_capacity(runs.len());
+    if !runs.is_empty() {
+        let mut stream = sqlx::query("select id::text,name,email,phone,own_id::text,configured::text,default_id::text,run_id::text
+            from private.start_contacts where run_id=any($1::text[]::uuid[])").bind(runs).fetch(db);
+        while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
+            let row = row?;
+            choices.entry(row.try_get(7)?).or_default().add(&row)?;
+        }
+    }
+    Ok(choices
+        .into_iter()
+        .map(|(key, choice)| (key, choice.resolve()))
+        .collect())
+}
+
 pub(super) async fn contact_with(db: &mut PgConnection, run: &str, scope: Facts) -> Result<Value> {
-    let mut available = Vec::new();
-    let mut configured = false;
-    let mut selected = None;
+    let mut choice = ContactChoice::default();
     for r in rows(
         db,
         facts_query!(
@@ -179,25 +239,7 @@ pub(super) async fn contact_with(db: &mut PgConnection, run: &str, scope: Facts)
     )
     .await?
     {
-        let key: Option<&str> = r.try_get(0)?;
-        let data = json!({"name":r.try_get::<Option<&str>,_>(1)?,"email":r.try_get::<Option<&str>,_>(2)?,"phone":r.try_get::<Option<&str>,_>(3)?});
-        if key == r.try_get::<Option<&str>, _>(4)? {
-            return Ok(data);
-        }
-        if r.try_get::<Option<&str>, _>(5)?.is_some() {
-            configured = true;
-            if key == r.try_get::<Option<&str>, _>(6)? {
-                selected = Some(data)
-            }
-        } else if contact_ready(&data) {
-            available.push(data)
-        }
+        choice.add(&r)?;
     }
-    Ok(if configured {
-        selected.unwrap_or_default()
-    } else if available.len() == 1 {
-        available.remove(0)
-    } else {
-        Value::Null
-    })
+    Ok(choice.resolve())
 }

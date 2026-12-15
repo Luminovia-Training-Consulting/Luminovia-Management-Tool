@@ -46,66 +46,106 @@ pub(super) async fn prepare(db: &mut PgConnection, p: Preparation) -> Result<Val
         .bind(claim)
         .bind(p.p_done)
         .bind(version)
-        .bind(version.checked_add(1).ok_or(STALE)?).bind(jiff::Timestamp::now().to_string())
+        .bind(version.checked_add(1).ok_or(STALE)?)
+        .bind(jiff::Timestamp::now().to_string())
         .fetch_optional(db)
         .await?
         .ok_or(STALE)?;
     Ok(json!({"materials_ready":m,"location_ready":l,"contact_ready":c,"version":v}))
 }
-async fn course_info(db: &mut PgConnection, key: &str) -> Result<(Value, Value, usize, Value)> {
-    let tasks: Vec<bool> = bounded(
-        sqlx::query_scalar(
-            "select done from private.start_preparation where run_id=$1::text::uuid limit 50001",
-        )
-        .bind(key)
-        .fetch_all(&mut *db)
-        .await?,
-    )?;
-    let summary = json!({"done":tasks.iter().filter(|v|**v).count(),"total":tasks.len()});
-    let mut materials = Vec::new();
-    for r in rows(db,"select id::text,version_id::text,name,sha256,category from private.start_materials where run_id=$1::text::uuid order by created_at,id limit 10",key).await?{
-        materials.push(json!({"id":r.try_get::<&str,_>(0)?,"version_id":r.try_get::<&str,_>(1)?,"name":r.try_get::<&str,_>(2)?,"sha256":r.try_get::<&str,_>(3)?,"category":r.try_get::<&str,_>(4)?}));
-    }
-    let count = if materials.len() == 10 {
-        10 + tail(
-            db,
-            "select 1 from private.start_materials where run_id=$1::text::uuid offset 10",
-            key,
-        )
-        .await?
-    } else {
-        materials.len()
-    };
-    Ok((
-        summary,
-        Value::Array(materials),
-        count,
-        schedule::contact(db, key).await?,
-    ))
+#[derive(Default)]
+struct Page {
+    files: Vec<Value>,
+    total: usize,
 }
 
-// The repeatable-read transaction keeps this count aligned with the visible
-// page. No names, hashes or other metadata are fetched past the display cap.
-async fn tail(db: &mut PgConnection, sql: &'static str, key: &str) -> Result<usize> {
-    let mut items = sqlx::query(sql).bind(key).fetch(db);
-    let mut n = 0;
-    while let Some(row) = std::future::poll_fn(|cx| items.as_mut().poll_next(cx)).await {
-        row?;
-        n += 1;
+// Resolve one bounded page per distinct key. Count overflow in Rust using
+// only owner IDs from the same repeatable-read snapshot.
+async fn pages(
+    db: &mut PgConnection,
+    ids: &[&str],
+    courses: bool,
+) -> Result<HashMap<String, Page>> {
+    let mut result = HashMap::with_capacity(ids.len());
+    if ids.is_empty() {
+        return Ok(result);
     }
-    Ok(n)
-}
-async fn documents(db: &mut PgConnection, job: &str) -> Result<(Value, usize)> {
-    let mut files = Vec::new();
-    for r in rows(db,"select id::text,name from private.start_job_files where job_id=$1::text::uuid and direct_job=job_id and kind='material' order by created_at,id limit 20",job).await?{
-        files.push(json!({"id":r.try_get::<&str,_>(0)?,"name":r.try_get::<&str,_>(1)?}));
-    }
-    let total = if files.len() == 20 {
-        20+tail(db,"select 1 from private.start_job_files where job_id=$1::text::uuid and direct_job=job_id and kind='material' offset 20",job).await?
+    let (page, tail, limit) = if courses {
+        (
+            "select k.id::text owner_id,f.id::text,f.version_id::text,f.name,f.sha256,f.category
+          from unnest($1::text[]::uuid[]) k(id) cross join lateral (
+            select id,version_id,name,sha256,category,created_at from private.start_materials
+            where run_id=k.id order by created_at,id limit 10
+          ) f order by k.id,f.created_at,f.id",
+            "select k.id::text from unnest($1::text[]::uuid[]) k(id) cross join lateral (
+            select 1 from private.start_materials where run_id=k.id offset 10
+          ) f",
+            10,
+        )
     } else {
-        files.len()
+        ("select k.id::text owner_id,f.id::text,f.name
+          from unnest($1::text[]::uuid[]) k(id) cross join lateral (
+            select id,name,created_at from private.start_job_files
+            where job_id=k.id and direct_job=job_id and kind='material' order by created_at,id limit 20
+          ) f order by k.id,f.created_at,f.id",
+         "select k.id::text from unnest($1::text[]::uuid[]) k(id) cross join lateral (
+            select 1 from private.start_job_files where job_id=k.id and direct_job=job_id and kind='material' offset 20
+          ) f",20)
     };
-    Ok((Value::Array(files), total))
+    for r in sqlx::query(page).bind(ids).fetch_all(&mut *db).await? {
+        let owner: String = r.try_get("owner_id")?;
+        let entry: &mut Page = result.entry(owner).or_default();
+        let mut file = json!({"id":r.try_get::<&str,_>("id")?,"name":r.try_get::<&str,_>("name")?});
+        if courses {
+            for field in ["version_id", "sha256", "category"] {
+                file[field] = json!(r.try_get::<&str, _>(field)?);
+            }
+        }
+        entry.files.push(file);
+        entry.total += 1;
+    }
+    let full: Vec<_> = result
+        .iter()
+        .filter(|(_, p)| p.total == limit)
+        .map(|(k, _)| k.clone())
+        .collect();
+    if !full.is_empty() {
+        let mut stream = sqlx::query(tail).bind(full).fetch(db);
+        while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
+            result
+                .get_mut(row?.try_get::<&str, _>(0)?)
+                .ok_or(INVALID)?
+                .total += 1;
+        }
+    }
+    Ok(result)
+}
+
+async fn preparation(
+    db: &mut PgConnection,
+    ids: &[&str],
+) -> Result<HashMap<String, (usize, usize)>> {
+    let mut counts = HashMap::with_capacity(ids.len());
+    if ids.is_empty() {
+        return Ok(counts);
+    }
+    let mut stream = sqlx::query(
+        "select run_id::text,done from private.start_preparation
+        where run_id=any($1::text[]::uuid[])",
+    )
+    .bind(ids)
+    .fetch(db);
+    while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
+        let row = row?;
+        let key: &str = row.try_get(0)?;
+        let (done, total) = counts.entry(key.to_owned()).or_insert((0, 0));
+        *total += 1;
+        if *total > super::super::MAX_PAYMENTS {
+            return Err(ReadError::TooLarge);
+        }
+        *done += usize::from(row.try_get::<bool, _>(1)?);
+    }
+    Ok(counts)
 }
 pub(super) async fn day(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let a = actor(db).await?;
@@ -124,40 +164,47 @@ pub(super) async fn day(db: &mut PgConnection, _: Empty) -> Result<Value> {
     .bind(utc(end))
     .fetch_all(&mut *db)
     .await?;
-    let mut courses = HashMap::new();
-    let mut jobs = HashMap::new();
-    let mut sessions = Vec::new();
-    for raw in rows {
-        let mut row = facts::session(&raw)?;
-        let key = row["job_id"].as_str().ok_or(INVALID)?;
-        if !jobs.contains_key(key) {
-            jobs.insert(key.to_string(), documents(db, key).await?);
-        }
-        let (docs, total) = jobs.get(key).ok_or(INVALID)?;
-        let mut shared = &Value::Null;
-        let mut resources = Value::Array(Vec::new());
-        let mut count = 0;
-        let mut contact = &Value::Null;
-        if let Some(course) = row["course_run_id"].as_str() {
-            if !courses.contains_key(course) {
-                courses.insert(course.to_string(), course_info(db, course).await?);
-            }
-            let info = courses.get(course).ok_or(INVALID)?;
-            shared = &info.0;
-            resources = info.1.clone();
-            count = info.2;
-            if row["customer"] == true {
-                contact = &info.3
+    let mut jobs = BTreeSet::new();
+    let mut courses = BTreeSet::new();
+    let mut visible = BTreeSet::new();
+    for raw in &rows {
+        jobs.insert(raw.try_get::<&str, _>("job_id")?);
+        if let Some(key) = raw.try_get::<Option<&str>, _>("course_run_id")? {
+            courses.insert(key);
+            if raw.try_get::<bool, _>("customer")? {
+                visible.insert(key);
             }
         }
-        let object = row.as_object_mut().ok_or(INVALID)?;
-        object.remove("customer");
-        row["course_contact"] = contact.clone();
-        row["shared_preparation"] = shared.clone();
-        row["course_resources"] = resources;
-        row["course_resource_count"] = json!(count);
-        row["documents"] = docs.clone();
-        row["document_count"] = json!(total);
+    }
+    let courses: Vec<_> = courses.into_iter().collect();
+    let documents = pages(db, &jobs.into_iter().collect::<Vec<_>>(), false).await?;
+    let materials = pages(db, &courses, true).await?;
+    let tasks = preparation(db, &courses).await?;
+    let contacts = schedule::contacts(db, &visible.into_iter().collect::<Vec<_>>()).await?;
+    let empty = Page::default();
+    let mut sessions = Vec::with_capacity(rows.len());
+    for raw in &rows {
+        let mut row = facts::session(raw)?;
+        let docs = documents
+            .get(raw.try_get::<&str, _>("job_id")?)
+            .unwrap_or(&empty);
+        let course = raw.try_get::<Option<&str>, _>("course_run_id")?;
+        let resources = course.and_then(|id| materials.get(id)).unwrap_or(&empty);
+        let contact = course
+            .filter(|_| row["customer"] == true)
+            .and_then(|id| contacts.get(id));
+        row.as_object_mut().ok_or(INVALID)?.remove("customer");
+        row["course_contact"] = contact.cloned().unwrap_or_default();
+        row["shared_preparation"] = course
+            .map(|id| {
+                let (done, total) = tasks.get(id).copied().unwrap_or_default();
+                json!({"done":done,"total":total})
+            })
+            .unwrap_or_default();
+        row["course_resources"] = Value::Array(resources.files.clone());
+        row["course_resource_count"] = json!(resources.total);
+        row["documents"] = Value::Array(docs.files.clone());
+        row["document_count"] = json!(docs.total);
         sessions.push(row);
     }
     Ok(json!({"day":day.to_string(),"time_zone":a.zone,"sessions":sessions}))
