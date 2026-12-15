@@ -15,7 +15,7 @@ pub(super) fn room(r: &PgRow) -> Result<Value> {
         "id":r.try_get::<Option<&str>,_>("id")?,
         "room_id":r.try_get::<&str,_>("room_id")?,
         "kind":r.try_get::<&str,_>("kind")?,
-        "title":r.try_get::<&str,_>("title")?,
+        "title":room_title(r)?,
         "job_id":r.try_get::<Option<&str>,_>("job_id")?,
         "owner_id":r.try_get::<Option<&str>,_>("owner_id")?,
         "last_message_at":time(r,"last_message_at")?,

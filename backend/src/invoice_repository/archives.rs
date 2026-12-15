@@ -87,7 +87,7 @@ impl Scope {
             .bind(&id)
             .execute(&mut *db)
             .await?;
-        let r=sqlx::query("select actor::text,installation_id::text,kind::text,title,hours::int from private.archives_room").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let r=sqlx::query("select actor::text,installation_id::text,kind::text,title,peer_title,job_title,hours::int from private.archives_room").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
         let observed = super::period::calendar_precision(jiff::Timestamp::now())?;
         // Reinstall after acquiring the archive lock. A concurrent change in
         // the room/default lifetime invalidates this scope rather than letting
@@ -101,7 +101,7 @@ impl Scope {
             actor: text(&r, "actor")?,
             installation: text(&r, "installation_id")?,
             kind: text(&r, "kind")?,
-            title: r.try_get::<Option<String>, _>("title")?.unwrap_or_default(),
+            title: super::chat_history::room_title(&r)?.to_owned(),
             observed: super::period::utc(observed),
         })
     }

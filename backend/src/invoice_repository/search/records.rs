@@ -31,7 +31,7 @@ pub(super) async fn find(
         ),
         "courses" => ordered!(
             "select id,title,customer as detail,premium from private.search_courses
- where strpos(lower(title||' '||description||' '||customer),lower($1))>0"
+ where strpos(lower(concat_ws(' ',title,description,customer)),lower($1))>0"
         ),
         "files" => ordered!(
             "select id,original_name as title from private.filing_visible
@@ -70,11 +70,15 @@ pub(super) async fn find(
     let mut hits = Vec::with_capacity(rows.len());
     for row in rows {
         let id: &str = row.try_get("key_id")?;
-        let title: &str = row.try_get("title")?;
-        let detail = match kind {
-            "courses" | "finance" | "jobs" | "wiki" => row.try_get::<&str, _>("detail")?,
-            _ => "",
+        let title: Option<&str> = row.try_get("title")?;
+        let title = title
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("Ohne Titel");
+        let detail: Option<&str> = match kind {
+            "courses" | "finance" | "jobs" | "wiki" => row.try_get("detail")?,
+            _ => None,
         };
+        let detail = detail.unwrap_or_default();
         let url = match kind {
             "clients" if row.try_get::<bool, _>("manager")? => "/clients".into(),
             "clients" if row.try_get::<bool, _>("member")? => "/client".into(),

@@ -58,11 +58,15 @@ create or replace view private.authoring_runs with (security_barrier=true) as
   or (current_setting('request.path',true)='/rpc/platform_json_plan' and r.id in(select id from private.plan_cat_runs))
   or (current_setting('request.path',true) in ('/rpc/import_course_json','/rpc/import_course_json_batch_item') and r.id in(select id from private.import_runs)));
 create or replace view private.authoring_sessions with (security_barrier=true) as
- select d.course_run_id run_id,coalesce(o.config->'mode',d.defaults->'mode')#>>'{}' as mode,
- jsonb_typeof(coalesce(o.config->'venue',d.defaults->'venue')) venue_type,
- coalesce(o.config->'meeting_platform',d.defaults->'meeting_platform')#>>'{}' as platform,
- case when not coalesce(m.company_platform,false) then coalesce(o.config->'meeting_url',d.defaults->'meeting_url')#>>'{}' end meeting_url,
- m.company_platform
+ select d.course_run_id run_id,o.config->>'mode' as mode,
+ jsonb_typeof(o.config->'venue') venue_type,
+ o.config->>'meeting_platform' as platform,
+ case when m.company_platform is not true then o.config->>'meeting_url' end meeting_url,
+ m.company_platform,
+ case when o.config->'mode' is null then d.defaults->>'mode' end default_mode,
+ case when o.config->'venue' is null then jsonb_typeof(d.defaults->'venue') end default_venue_type,
+ case when o.config->'meeting_platform' is null then d.defaults->>'meeting_platform' end default_platform,
+ case when m.company_platform is not true and o.config->'meeting_url' is null then d.defaults->>'meeting_url' end default_meeting_url
  from private.training_course_delivery d join public.course_sessions s on s.course_run_id=d.course_run_id
  left join private.training_session_delivery o on d.overrides_enabled and o.course_session_id=s.id
  left join private.course_meeting_links m on m.course_run_id=d.course_run_id

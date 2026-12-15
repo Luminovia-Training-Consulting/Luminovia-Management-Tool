@@ -22,7 +22,8 @@ async fn delivery(db: &mut PgConnection, run: &str) -> Result<()> {
     lock_delivery(db, run).await?;
     let rows = bounded(
         sqlx::query(
-            "select mode,venue_type,platform,meeting_url,company_platform
+            "select mode,venue_type,platform,meeting_url,company_platform,
+        default_mode,default_venue_type,default_platform,default_meeting_url
         from private.authoring_sessions where run_id=$1::text::uuid limit 50001",
         )
         .bind(run)
@@ -35,10 +36,11 @@ async fn delivery(db: &mut PgConnection, run: &str) -> Result<()> {
 fn validate_delivery(rows: Vec<PgRow>) -> Result<()> {
     for r in rows {
         validate_session(
-            text(&r, "mode")?,
-            text(&r, "venue_type")? == Some("object"),
-            flag(&r, "company_platform")? || text(&r, "platform")? == Some("company"),
-            text(&r, "meeting_url")?,
+            text(&r, "mode")?.or(text(&r, "default_mode")?),
+            text(&r, "venue_type")?.or(text(&r, "default_venue_type")?) == Some("object"),
+            flag(&r, "company_platform")?
+                || text(&r, "platform")?.or(text(&r, "default_platform")?) == Some("company"),
+            text(&r, "meeting_url")?.or(text(&r, "default_meeting_url")?),
         )?;
     }
     Ok(())

@@ -50,12 +50,14 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "history_room_list",
         r#"select r.id room_id,r.kind,r.job_id,r.owner_id,
- case when r.kind='dm' then coalesce((select p.display_name from public.chat_members peer
- join public.profiles p on p.id=peer.user_id where peer.room_id=r.id and peer.user_id<>auth.uid() limit 1),'')
- else coalesce(nullif(r.title,''),j.title,'') end title,
+ case when r.kind<>'dm' then r.title::text end title,
  case when me.personal_history_cleared then latest.created_at else physical.created_at end last_message_at,
  me.muted,me.manual_unread_at is not null marked,me.personal_history_cleared,
- latest.id,case when latest.deleted_at is null and current_setting('request.path',true)='/rpc/chat_rooms_with_manual_unread' then latest.body end ciphertext
+ latest.id,case when latest.deleted_at is null and current_setting('request.path',true)='/rpc/chat_rooms_with_manual_unread' then latest.body end ciphertext,
+ case when r.kind<>'dm' and nullif(r.title,'') is null then j.title end job_title,
+ (select p.display_name from public.chat_members peer join public.profiles p on p.id=peer.user_id
+ where r.kind='dm' and peer.room_id=r.id and peer.user_id<>auth.uid() and peer.removed_at is null
+ order by peer.user_id limit 1) peer_title
  from private.reader_chat_scope s join public.chat_rooms r on r.id=s.id
  join public.chat_members me on me.room_id=r.id and me.user_id=auth.uid() and me.removed_at is null
  left join public.jobs j on j.id=r.job_id

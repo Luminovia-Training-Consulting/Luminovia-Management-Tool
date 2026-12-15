@@ -93,11 +93,22 @@ async fn room_list(db: &mut PgConnection, _: Empty) -> Result<Value> {
     list(db, false).await
 }
 
+pub(super) fn room_title(row: &sqlx::postgres::PgRow) -> Result<&str> {
+    let title = if row.try_get::<&str, _>("kind")? == "dm" {
+        row.try_get::<Option<&str>, _>("peer_title")?
+    } else {
+        row.try_get::<Option<&str>, _>("title")?
+            .filter(|v| !v.is_empty())
+            .or(row.try_get::<Option<&str>, _>("job_title")?)
+    };
+    Ok(title.unwrap_or_default())
+}
+
 async fn list(db: &mut PgConnection, previews: bool) -> Result<Value> {
     let rows = bounded(
         sqlx::query(
             "select room_id::text,kind,job_id::text,owner_id::text,title,last_message_at::text,
-         muted,marked,personal_history_cleared,id::text,ciphertext
+         muted,marked,personal_history_cleared,id::text,ciphertext,job_title,peer_title
          from private.history_room_list limit 50001",
         )
         .fetch_all(&mut *db)

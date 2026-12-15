@@ -59,7 +59,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
     Projection::new(
         "search_courses",
-        r#"select r.id,r.premium,t.title,t.description,coalesce(o.name,'') as customer
+        r#"select r.id,r.premium,t.title,t.description,o.name as customer
  from private.search_runs r join public.course_templates t on t.id=r.template_id
  left join public.organisations o on r.disclosed and o.id=r.organisation_id where r.archived_at is null"#,
     ),

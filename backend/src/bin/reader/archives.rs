@@ -6,9 +6,11 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "archives_room",
         r#"select r.id,r.kind,a.id as actor,i.installation_id,
  current_setting('request.path',true) as path,coalesce(r.retention_hours,d.hours) as hours,
- case when r.kind='dm' then (select m.display_name from private.messaging_members m
- where m.room_id=r.id and not m.own and exists(select from private.messaging_contacts p where p.id=m.user_id)
- order by m.joined_at,m.user_id limit 1) else coalesce(nullif(r.title,''),j.title) end as title
+ case when r.kind<>'dm' then r.title::text end title,
+ (select m.display_name from private.messaging_members m
+ where r.kind='dm' and m.room_id=r.id and not m.own and exists(select from private.messaging_contacts p where p.id=m.user_id)
+ order by m.joined_at,m.user_id limit 1) peer_title,
+ case when r.kind<>'dm' and nullif(r.title,'') is null then j.title end job_title
  from private.reader_identity a cross join private.installation_identity i cross join private.chat_retention_default d
  join public.chat_rooms r on r.id=nullif(current_setting('luminovia.archive_room',true),'')::uuid
  left join public.jobs j on j.id=r.job_id
