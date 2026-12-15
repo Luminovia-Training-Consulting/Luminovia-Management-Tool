@@ -15,6 +15,7 @@ mod courses;
 mod links;
 mod reference;
 mod timeline;
+pub(crate) use assignment::{MembershipSource, membership_state, preserve_origin};
 
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;

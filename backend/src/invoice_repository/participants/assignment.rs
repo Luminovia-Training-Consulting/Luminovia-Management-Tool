@@ -7,6 +7,52 @@ use crate::invoice_repository::{
 };
 use std::collections::BTreeMap;
 
+pub(crate) enum MembershipSource {
+    ParticipantAssignment,
+    PathwayEnrolment,
+}
+
+pub(crate) struct MembershipState {
+    pub(crate) active: Option<bool>,
+    pub(crate) origin: Option<(bool, bool)>,
+}
+
+pub(crate) async fn membership_state(
+    db: &mut PgConnection,
+    room: &str,
+    source: MembershipSource,
+) -> Result<MembershipState> {
+    let sql = match source {
+        MembershipSource::ParticipantAssignment => "select m.room_id is not null member_exists,m.removed_at is null active,
+                o.manual,o.unknown,o.room_id is not null origin_exists
+         from (select 1) seed
+         left join lateral (select room_id,removed_at from private.participant_assign_members
+           where room_id=$1::text::uuid for update) m on true
+         left join lateral (select room_id,manual,unknown from private.participant_assign_origins
+           where room_id=$1::text::uuid and (m.room_id is null or m.room_id=$1::text::uuid) for update) o on true",
+        MembershipSource::PathwayEnrolment => "select m.room_id is not null member_exists,m.removed_at is null active,
+                o.manual,o.unknown,o.room_id is not null origin_exists
+         from (select 1) seed
+         left join lateral (select room_id,removed_at from private.path_enrol_chat
+           where room_id=$1::text::uuid for update) m on true
+         left join lateral (select room_id,manual,unknown from private.path_enrol_origins
+           where room_id=$1::text::uuid and (m.room_id is null or m.room_id=$1::text::uuid) for update) o on true",
+    };
+    let row = sqlx::query(sql).bind(room).fetch_one(&mut *db).await?;
+    let member_exists: bool = row.try_get("member_exists")?;
+    let active = member_exists.then(|| row.try_get("active")).transpose()?;
+    let origin = if row.try_get::<bool, _>("origin_exists")? {
+        Some((row.try_get("manual")?, row.try_get("unknown")?))
+    } else {
+        None
+    };
+    Ok(MembershipState { active, origin })
+}
+
+pub(crate) fn preserve_origin(active: bool, origin: Option<(bool, bool)>) -> Option<(bool, bool)> {
+    origin.map(|(manual, unknown)| (active && manual, active && unknown))
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Selection {
@@ -152,39 +198,14 @@ async fn store(db: &mut PgConnection, user: &str, run: &str, action_at: &str) ->
 }
 
 async fn grant(db: &mut PgConnection, room: &str, user: &str, action_at: &str) -> Result<()> {
-    // Lock membership and origin rows in the same room order as before, but
-    // fetch both states in one round trip. LATERAL keeps each guarded view's
-    // row lock explicit and preserves the per-room write decisions below.
-    let state = sqlx::query(
-        "select m.room_id is not null as member_exists,m.removed_at is null as active,
-                o.manual,o.unknown,o.room_id is not null as origin_exists
-         from (select 1) seed
-         left join lateral (
-           select room_id,removed_at from private.participant_assign_members
-           where room_id=$1::text::uuid for update
-         ) m on true
-         left join lateral (
-           select room_id,manual,unknown from private.participant_assign_origins
-           where room_id=$1::text::uuid and (m.room_id is null or m.room_id=$1::text::uuid)
-           for update
-         ) o on true",
-    )
-    .bind(room)
-    .fetch_one(&mut *db)
-    .await?;
-    let member_exists: bool = state.try_get("member_exists")?;
-    let previous: Option<bool> = member_exists.then(|| state.try_get("active")).transpose()?;
+    let state = membership_state(db, room, MembershipSource::ParticipantAssignment).await?;
+    let previous = state.active;
     let active = previous == Some(true);
-    let origin_exists: bool = state.try_get("origin_exists")?;
-    let origin: Option<(bool, bool)> = if origin_exists {
-        Some((state.try_get("manual")?, state.try_get("unknown")?))
-    } else {
-        None
-    };
+    let origin = preserve_origin(active, state.origin);
     // Memberships predating origin tracking must survive a later assignment release.
     if let Some((manual, unknown)) = origin {
         sqlx::query("update private.participant_assign_origins set assignment=true,manual=$2,unknown=$3 where room_id=$1::text::uuid")
-            .bind(room).bind(active&&manual).bind(active&&unknown).execute(&mut *db).await?;
+            .bind(room).bind(manual).bind(unknown).execute(&mut *db).await?;
     } else {
         sqlx::query("insert into private.participant_assign_origins(room_id,user_id,assignment,unknown) values($1::text::uuid,$2::text::uuid,true,$3)")
             .bind(room).bind(user).bind(active).execute(&mut *db).await?;

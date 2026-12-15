@@ -8,6 +8,20 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+The Rust H5P importer validates at most 20 questions before acquiring
+the organisation and package lock. New questions use four scoped writes
+for heads, revisions, audit entries and attributions. A single bank read
+returns the current versions in package order through the Rust ID map.
+Retries still compare each original revision and its attribution. Refresh
+the command projections with the matching reader before enabling this
+writer because the signed audit statement now accepts a batch of IDs.
+
+Quiz, timed exam and written exam evidence share one read when requested
+together. Rust computes the grades and aggregates pathway percentages
+during the same traversal as report assembly. Each competency page loads
+a given framework revision once. Course and pathway enrolments share the
+membership lock sequence and the rule for preserving manual chat access.
+
 Rust ranks withdrawal requests, account tokens and invitation failures.
 Each list reads two disjoint ranges in one statement, bounded per range
 by the public page size. The worker merges them by priority, time and UUID

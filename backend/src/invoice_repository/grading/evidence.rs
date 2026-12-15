@@ -16,17 +16,12 @@ fn numeric(value: &Value) -> Result<Decimal> {
         Decimal::parse(&value.to_string())
     }
 }
-async fn quiz(db: &mut PgConnection) -> Result<Option<Evidence>> {
-    let row=sqlx::query("select g.source_score::int,g.grade_percent::text,g.grade_label,g.revision::int,g.attempt_id::text,g.quiz_version::int,p.scheme,p.bands::text
- from private.grading_subject s join private.grading_revisions g on g.user_id=s.user_id and s.assessor
- join private.grading_policies p on p.version=g.policy_version order by g.revision desc limit 1")
- .fetch_optional(db).await?;
-    let Some(r) = row else { return Ok(None) };
-    let source = int(&r, "source_score")?;
-    let default = marks::mark(&text(&r, "scheme")?, &parse(&text(&r, "bands")?)?, source)?;
-    let label = optional(&r, "grade_label")?;
+fn quiz(r: &PgRow) -> Result<Evidence> {
+    let source = int(r, "source_score")?;
+    let default = marks::mark(&text(r, "scheme")?, &parse(&text(r, "bands")?)?, source)?;
+    let label = optional(r, "grade_label")?;
     let original = default["grade_label"].as_str();
-    let percent = optional(&r, "grade_percent")?;
+    let percent = optional(r, "grade_percent")?;
     let unscored = percent.is_none() && label.as_deref() != original;
     let score = if let Some(token) = percent {
         Some(Decimal::parse(&token)?)
@@ -35,44 +30,24 @@ async fn quiz(db: &mut PgConnection) -> Result<Option<Evidence>> {
     } else {
         None
     };
-    Ok(Some(Evidence::new(
-        json!({"revision":int(&r,"revision")?,"attempt":text(&r,"attempt_id")?,"quiz_version":int(&r,"quiz_version")?,"unscored":unscored}),
+    Ok(Evidence::new(
+        json!({"revision":int(r,"revision")?,"attempt":text(r,"attempt_id")?,"quiz_version":int(r,"quiz_version")?,"unscored":unscored}),
         score,
-    )))
+    ))
 }
-async fn timed(db: &mut PgConnection) -> Result<Option<Evidence>> {
-    let r: Option<(i32, String)> =
-        sqlx::query_as("select version::int,score::text from private.grading_timed")
-            .fetch_optional(db)
-            .await?;
-    let Some((revision, score)) = r else {
-        return Ok(None);
-    };
-    Ok(Some(Evidence::new(
-        json!({"revision":revision}),
-        Some(Decimal::parse(&score)?),
-    )))
-}
-async fn written(db: &mut PgConnection) -> Result<Option<Evidence>> {
-    // Only the most recent published exam is eligible, even if a previous
-    // exam has a later review.
-    let row=sqlx::query("select e.revision::int exam_revision,e.questions::text,r.revision::int,r.points::text
- from (select revision,questions from private.grading_exams order by revision desc limit 1) e
- join private.grading_scores r on r.exam_revision=e.revision join private.grading_subject s on s.user_id=r.learner_id
- order by r.revision desc limit 1").fetch_optional(db).await?;
-    let Some(r) = row else { return Ok(None) };
-    let num = exams::total(&parse(&text(&r, "points")?)?)?;
-    let den = exams::maximum(&parse(&text(&r, "questions")?)?)?;
+fn written(r: &PgRow) -> Result<Evidence> {
+    let num = exams::total(&parse(&text(r, "points")?)?)?;
+    let den = exams::maximum(&parse(&text(r, "questions")?)?)?;
     let score = match (num, den) {
         (Some(n), Some(d)) if d > 0 => {
             Some(Decimal::integer(n)?.mul(100)?.div(Decimal::integer(d)?)?)
         }
         _ => None,
     };
-    Ok(Some(Evidence::new(
-        json!({"revision":int(&r,"revision")?,"exam_revision":int(&r,"exam_revision")?}),
+    Ok(Evidence::new(
+        json!({"revision":int(r,"review_revision")?,"exam_revision":int(r,"exam_revision")?}),
         score,
-    )))
+    ))
 }
 fn work_score(r: &PgRow) -> Result<Option<Decimal>> {
     let Some(scores) = optional(r, "scores")? else {
@@ -109,18 +84,50 @@ pub(super) async fn load(
 ) -> Result<HashMap<String, Evidence>> {
     let mut out = HashMap::new();
     let mut assignments = Vec::new();
+    let (mut need_quiz, mut need_timed, mut need_written) = (false, false, false);
     for key in keys {
-        let found = match key.as_str() {
-            "quiz" => quiz(db).await?,
-            "exam" => timed(db).await?,
-            "text_exam" => written(db).await?,
-            _ => {
-                assignments.push(key.clone());
-                None
-            }
-        };
-        if let Some(e) = found {
-            out.insert(key.clone(), e);
+        match key.as_str() {
+            "quiz" => need_quiz = true,
+            "exam" => need_timed = true,
+            "text_exam" => need_written = true,
+            _ => assignments.push(key.clone()),
+        }
+    }
+    if need_quiz || need_timed || need_written {
+        // Each requested source returns at most one row. Restrict written
+        // scores to the newest published exam before looking for its review.
+        let row=sqlx::query("select q.*,t.*,w.* from (select 1) seed
+            left join (
+                select g.source_score::int,g.grade_percent::text,g.grade_label,g.revision::int,
+                       g.attempt_id::text,g.quiz_version::int,p.scheme,p.bands::text
+                from private.grading_subject s join private.grading_revisions g on g.user_id=s.user_id and s.assessor
+                join private.grading_policies p on p.version=g.policy_version
+                where $1 order by g.revision desc limit 1
+            ) q on true
+            left join (
+                select version::int timed_version,score::text timed_score
+                from private.grading_timed where $2 order by version desc limit 1
+            ) t on true
+            left join (
+                select e.revision::int exam_revision,e.questions::text,r.revision::int review_revision,r.points::text
+                from (select revision,questions from private.grading_exams where $3 order by revision desc limit 1) e
+                join private.grading_scores r on r.exam_revision=e.revision
+                join private.grading_subject s on s.user_id=r.learner_id
+                order by r.revision desc limit 1
+            ) w on true")
+            .bind(need_quiz).bind(need_timed).bind(need_written).fetch_one(&mut *db).await?;
+        if row.try_get::<Option<i32>, _>("revision")?.is_some() {
+            out.insert("quiz".to_owned(), quiz(&row)?);
+        }
+        if let Some(revision) = row.try_get::<Option<i32>, _>("timed_version")? {
+            let score = Decimal::parse(row.try_get("timed_score")?)?;
+            out.insert(
+                "exam".to_owned(),
+                Evidence::new(json!({"revision":revision}), Some(score)),
+            );
+        }
+        if row.try_get::<Option<i32>, _>("review_revision")?.is_some() {
+            out.insert("text_exam".to_owned(), written(&row)?);
         }
     }
     if !assignments.is_empty() {

@@ -201,12 +201,19 @@ async fn activate(db: &mut PgConnection, course: &str, person: &str) -> Result<(
             .fetch_all(&mut *db)
             .await?;
     for room in rooms {
-        let active:Option<bool>=sqlx::query_scalar("select removed_at is null from private.path_enrol_chat where room_id=$1::text::uuid for update").bind(&room).fetch_optional(&mut *db).await?;
-        let flags:Option<(bool,bool)>=sqlx::query_as("select manual,unknown from private.path_enrol_origins where room_id=$1::text::uuid for update").bind(&room).fetch_optional(&mut *db).await?;
+        let state = crate::invoice_repository::participants::membership_state(
+            db,
+            &room,
+            crate::invoice_repository::participants::MembershipSource::PathwayEnrolment,
+        )
+        .await?;
+        let active = state.active;
         // Preserve an existing manual grant only while the previous membership is live.
         let live = active == Some(true);
-        if let Some((manual, unknown)) = flags {
-            sqlx::query("update private.path_enrol_origins set assignment=true,manual=$2,unknown=$3 where room_id=$1::text::uuid").bind(&room).bind(live&&manual).bind(live&&unknown).execute(&mut *db).await?;
+        if let Some((manual, unknown)) =
+            crate::invoice_repository::participants::preserve_origin(live, state.origin)
+        {
+            sqlx::query("update private.path_enrol_origins set assignment=true,manual=$2,unknown=$3 where room_id=$1::text::uuid").bind(&room).bind(manual).bind(unknown).execute(&mut *db).await?;
         } else {
             sqlx::query("insert into private.path_enrol_origins(room_id,user_id,assignment,unknown) values($1::text::uuid,$2::text::uuid,true,$3)").bind(&room).bind(person).bind(live).execute(&mut *db).await?;
         }

@@ -85,7 +85,7 @@ audits! {
     }
     "assess_lock_audit" => {
         ASSESS_LOCK_AUDIT => "(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)",
-        ASSESS_LOCK_AUDIT_COURSE_QUESTION_BANK_SAVE => "(actor_id,action,resource_id,details) values(auth.uid(),'course.question_bank.save',$1::text::uuid,$2::text::jsonb)",
+        ASSESS_LOCK_AUDIT_COURSE_QUESTION_BANK_SAVE => "(actor_id,action,resource_id,details) select auth.uid(),'course.question_bank.save',q.id,$2::text::jsonb from unnest($1::text[]::uuid[]) as q(id)",
     }
     "assist_lock_audit" => {
         ASSIST_LOCK_AUDIT => "(actor_id,action,resource_id) values(auth.uid(),$1,$2::text::uuid)",

@@ -109,16 +109,30 @@ pub(super) async fn review(
         .bind(&key).bind(version.checked_add(1).ok_or(STALE)?).bind(state).bind(v["scores"].to_string()).bind(feedback).bind(note).execute(&mut *db).await?;
     if state != "draft" {
         let action_time = jiff::Timestamp::now().to_string();
-        for recipient in subjects {
-            let change=sqlx::query("update private.cw_assign_notifications set created_at=$1::text::timestamptz,read_at=null where user_id=$2::text::uuid and resource_id=$3::text::uuid")
-                .bind(&action_time).bind(&recipient).bind(&key).execute(&mut *db).await?;
-            if change.rows_affected() == 0 {
-                crate::invoice_repository::notification_create::Notice::Feedback {
-                    user: &recipient,
-                }
+        // Refresh all existing recipient notices in one bounded statement,
+        // then let Rust choose which recipients still need initial creation.
+        let changed: Vec<String> = sqlx::query_scalar(
+            "with recipients as materialized (
+                select id from private.cw_assign_notifications
+                where user_id=any($2::text[]::uuid[]) and resource_id=$3::text::uuid
+                order by user_id,id for update
+             )
+             update private.cw_assign_notifications n set created_at=$1::text::timestamptz,read_at=null
+             from recipients r where n.id=r.id returning n.user_id::text",
+        )
+        .bind(&action_time)
+        .bind(&subjects)
+        .bind(&key)
+        .fetch_all(&mut *db)
+        .await?;
+        let existing: std::collections::BTreeSet<_> = changed.into_iter().collect();
+        for recipient in subjects
+            .iter()
+            .filter(|recipient| !existing.contains(*recipient))
+        {
+            crate::invoice_repository::notification_create::Notice::Feedback { user: recipient }
                 .insert(db, &key)
                 .await?;
-            }
         }
     }
     Ok(key)

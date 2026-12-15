@@ -95,16 +95,47 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
                 exam = assessments::exam(db).await?;
             }
         }
-        let rows=sqlx::query("select x.pin_revision::int,x.revision::int,x.competency_id::text,x.level_id::text,x.evidence_note,x.created_at::text,x.assignment_evidence::text,x.text_exam_evidence::text,x.quiz_id::text,x.quiz_version::int,x.score::text,d.content::text
+        let rows=sqlx::query("select x.pin_revision::int,x.revision::int,x.competency_id::text,x.level_id::text,x.evidence_note,x.created_at::text,x.assignment_evidence::text,x.text_exam_evidence::text,x.quiz_id::text,x.quiz_version::int,x.score::text,p.framework_id::text,p.framework_revision::int
  from private.paths_decisions x join private.paths_pins p on p.revision=x.pin_revision
  join private.paths_definitions d on d.framework_id=p.framework_id and d.revision=p.framework_revision
- order by x.created_at desc,x.pin_revision desc,x.competency_id,x.revision desc limit 51 offset $1").bind(q.p_offset).fetch_all(db).await?;
+ order by x.created_at desc,x.pin_revision desc,x.competency_id,x.revision desc limit 51 offset $1").bind(q.p_offset).fetch_all(&mut *db).await?;
+        // The page is bounded to 51 decisions. Load each referenced immutable
+        // framework revision once, under this read transaction's snapshot.
+        let mut keys = HashSet::new();
+        for row in &rows {
+            keys.insert((
+                text(row, "framework_id")?,
+                row.try_get::<i32, _>("framework_revision")?,
+            ));
+        }
+        let mut frameworks = HashMap::with_capacity(keys.len());
+        if !keys.is_empty() {
+            let (framework_ids, framework_revisions): (Vec<_>, Vec<_>) = keys.into_iter().unzip();
+            for (framework_id, framework_revision, body) in
+                sqlx::query_as::<_, (String, i32, String)>(
+                    "select d.framework_id::text,d.revision::int,d.content::text
+                 from private.paths_definitions d
+                 join unnest($1::text[]::uuid[],$2::int[]) as wanted(framework_id,revision)
+                   on wanted.framework_id=d.framework_id and wanted.revision=d.revision",
+                )
+                .bind(&framework_ids)
+                .bind(&framework_revisions)
+                .fetch_all(&mut *db)
+                .await?
+            {
+                frameworks.insert((framework_id, framework_revision), parse(&body)?);
+            }
+        }
         for r in rows {
-            let content = parse(&text(&r, "content")?)?;
+            let framework = (
+                text(&r, "framework_id")?,
+                r.try_get::<i32, _>("framework_revision")?,
+            );
+            let content = frameworks.get(&framework).ok_or(INVALID)?;
             let skill = text(&r, "competency_id")?;
             let level = text(&r, "level_id")?;
-            let c = find(&content, "competencies", &skill)?;
-            let l = find(&content, "levels", &level)?;
+            let c = find(content, "competencies", &skill)?;
+            let l = find(content, "levels", &level)?;
             let quiz = if let Some(key) = optional(&r, "quiz_id")? {
                 json!({"id":key,"quiz_version":r.try_get::<i32,_>("quiz_version")?,"score":parse(&text(&r,"score")?)?})
             } else {

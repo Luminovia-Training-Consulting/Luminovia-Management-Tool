@@ -173,36 +173,99 @@ async fn import(db: &mut PgConnection, p: Input, group: bool) -> Result<Value> {
     if !existing.is_empty() && existing.len() != items.len() {
         return Err(CONFLICT);
     }
-    let topic = string(&meta["title"])?
-        .chars()
-        .take(120)
-        .collect::<String>();
-    let mut receipts = vec![];
-    for (n, (question, attribution)) in items.into_iter().enumerate() {
-        let position = n as i32 + 1;
-        let key: String = if let Some(old) = existing.get(n) {
-            if old.try_get::<i32, _>(0)? != position
-                || decode(old.try_get(2)?)? != attribution
-                || decode(old.try_get::<Option<&str>, _>(3)?.ok_or(CONFLICT)?)? != question
+    let mut keys = Vec::with_capacity(items.len());
+    if existing.is_empty() {
+        let topic = string(&meta["title"])?
+            .chars()
+            .take(120)
+            .collect::<String>();
+        let title = topic.trim_matches(' ');
+        ensure(!title.is_empty())?;
+        let mut contents = Vec::with_capacity(items.len());
+        let mut credits = Vec::with_capacity(items.len());
+        let mut positions = Vec::with_capacity(items.len());
+        for (index, (question, attribution)) in items.iter().enumerate() {
+            keys.push(super::super::request_keys::fresh()?);
+            contents.push(question.to_string());
+            credits.push(attribution.to_string());
+            positions.push(index as i32 + 1);
+        }
+
+        // Separate statements are intentional. Each scoped view must see
+        // the preceding writes, including the bank rows checked by audit.
+        let expected = keys.len() as u64;
+        let heads = sqlx::query(
+            "insert into private.package_write_heads(id,organisation_id,author_id,revision)
+            select q.id,$1::text::uuid,auth.uid(),1 from unnest($2::text[]::uuid[]) as q(id)",
+        )
+        .bind(&org)
+        .bind(&keys)
+        .execute(&mut *db)
+        .await?;
+        if heads.rows_affected() != expected {
+            return Err(CONFLICT);
+        }
+        let revisions=sqlx::query("insert into private.package_write_revisions(question_id,revision,content,topic,difficulty,archived,created_by)
+            select q.id,1,q.content::jsonb,$3,'introductory',false,auth.uid()
+            from unnest($1::text[]::uuid[],$2::text[]) as q(id,content)")
+            .bind(&keys).bind(contents).bind(title).execute(&mut *db).await?;
+        if revisions.rows_affected() != expected {
+            return Err(CONFLICT);
+        }
+        let audits =
+            sqlx::query(crate::admin_activity::ASSESS_LOCK_AUDIT_COURSE_QUESTION_BANK_SAVE)
+                .bind(&keys)
+                .bind(json!({"run_id":run,"revision":1,"archived":false}).to_string())
+                .fetch_all(&mut *db)
+                .await?;
+        if audits.len() != keys.len() {
+            return Err(CONFLICT);
+        }
+        let imported=sqlx::query("insert into private.package_write_imports(organisation_id,package_sha256,package_position,question_id,attribution,imported_by)
+            select $1::text::uuid,$2,q.pos,q.id,q.credit::jsonb,auth.uid()
+            from unnest($3::int[],$4::text[]::uuid[],$5::text[]) as q(pos,id,credit)")
+            .bind(&org).bind(hash).bind(positions).bind(&keys).bind(credits).execute(&mut *db).await?;
+        if imported.rows_affected() != expected {
+            return Err(CONFLICT);
+        }
+    } else {
+        for (n, (old, (question, attribution))) in existing.iter().zip(&items).enumerate() {
+            if old.try_get::<i32, _>(0)? != n as i32 + 1
+                || decode(old.try_get(2)?)? != *attribution
+                || decode(old.try_get::<Option<&str>, _>(3)?.ok_or(CONFLICT)?)? != *question
             {
                 return Err(CONFLICT);
             }
-            old.try_get(1)?
-        } else {
-            let key:String=sqlx::query_scalar("insert into private.package_write_heads(id,organisation_id,author_id,revision) values($2::text::uuid,$1::text::uuid,auth.uid(),1) returning id::text").bind(&org).bind(crate::invoice_repository::request_keys::fresh()?).fetch_one(&mut *db).await?;
-            let title = topic.trim_matches(' ');
-            ensure(!title.is_empty())?;
-            sqlx::query("insert into private.package_write_revisions(question_id,revision,content,topic,difficulty,archived,created_by) values($1::text::uuid,1,$2::text::jsonb,$3,'introductory',false,auth.uid())").bind(&key).bind(question.to_string()).bind(title).execute(&mut *db).await?;
-            sqlx::query(crate::admin_activity::ASSESS_LOCK_AUDIT_COURSE_QUESTION_BANK_SAVE)
-                .bind(&key)
-                .bind(json!({"run_id":run,"revision":1,"archived":false}).to_string())
-                .execute(&mut *db)
-                .await?;
-            sqlx::query("insert into private.package_write_imports(organisation_id,package_sha256,package_position,question_id,attribution,imported_by) values($1::text::uuid,$2,$3,$4::text::uuid,$5::text::jsonb,auth.uid())").bind(&org).bind(hash).bind(position).bind(&key).bind(attribution.to_string()).execute(&mut *db).await?;
-            key
-        };
-        let r=sqlx::query("select revision,content::text,topic,difficulty,archived,own from private.assessment_bank where id=$1::text::uuid").bind(&key).fetch_one(&mut *db).await?;
-        receipts.push(json!({"id":key,"revision":r.try_get::<i32,_>(0)?,"content":decode(r.try_get(1)?)?,"topic":r.try_get::<&str,_>(2)?,"difficulty":r.try_get::<&str,_>(3)?,"archived":r.try_get::<bool,_>(4)?,"can_edit":manager||r.try_get::<Option<bool>,_>(5)?.unwrap_or(false),"h5p_attribution":attribution}));
+            keys.push(old.try_get(1)?);
+        }
+    }
+
+    // Read the current revisions even on replay. The order of a SQL result
+    // must not change the original question-to-attribution pairing.
+    let rows = sqlx::query(
+        "select id::text,revision,content::text,topic,difficulty,archived,own
+        from private.assessment_bank where id=any($1::text[]::uuid[]) limit 21",
+    )
+    .bind(&keys)
+    .fetch_all(db)
+    .await?;
+    if rows.len() != keys.len() {
+        return Err(CONFLICT);
+    }
+    let mut bank = std::collections::BTreeMap::new();
+    for row in rows {
+        bank.insert(row.try_get::<String, _>("id")?, row);
+    }
+    let mut receipts = Vec::with_capacity(items.len());
+    for (key, (_, attribution)) in keys.into_iter().zip(items) {
+        let r = bank.remove(&key).ok_or(CONFLICT)?;
+        receipts.push(json!({
+            "id":key, "revision":r.try_get::<i32,_>("revision")?,
+            "content":decode(r.try_get("content")?)?, "topic":r.try_get::<&str,_>("topic")?,
+            "difficulty":r.try_get::<&str,_>("difficulty")?, "archived":r.try_get::<bool,_>("archived")?,
+            "can_edit":manager||r.try_get::<Option<bool>,_>("own")?.unwrap_or(false),
+            "h5p_attribution":attribution
+        }));
     }
     if group {
         Ok(json!({"questions":receipts}))

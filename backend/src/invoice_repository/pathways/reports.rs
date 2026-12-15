@@ -153,11 +153,23 @@ async fn grades(db: &mut PgConnection, users: &[String]) -> Result<HashMap<Strin
     let rows=sqlx::query("select distinct on(g.user_id,s.position) g.user_id::text,s.position::int,s.title,g.run_id::text,g.revision::int,g.released_at::text,g.policy_version::int,g.percent,g.passed
  from private.paths_grades g join private.paths_steps s on s.run=g.run_id where g.user_id=any($1::text[]::uuid[]) order by g.user_id,s.position,g.revision desc")
  .bind(users).fetch_all(db).await?;
-    let mut grouped: HashMap<String, Vec<Value>> = HashMap::new();
+    #[derive(Default)]
+    struct Grades {
+        items: Vec<Value>,
+        sum: u64,
+        count: u64,
+    }
+    let mut grouped: HashMap<String, Grades> = HashMap::new();
     for row in rows {
-        let percent = optional(&row, "percent")?.map(|s| parse(&s)).transpose()?;
+        let percent_text = optional(&row, "percent")?;
+        let percent = percent_text.as_deref().map(parse).transpose()?;
         let passed = optional(&row, "passed")?.map(|s| parse(&s)).transpose()?;
-        grouped.entry(text(&row,"user_id")?).or_default().push(json!({
+        let grades = grouped.entry(text(&row, "user_id")?).or_default();
+        if let Some(value) = percent_text {
+            grades.sum += super::super::records::cents(&value)? as u64;
+            grades.count += 1;
+        }
+        grades.items.push(json!({
  "position":row.try_get::<i32,_>("position")?,"title":text(&row,"title")?,"course_id":text(&row,"run_id")?,
  "revision":row.try_get::<i32,_>("revision")?,"released_at":instant(&text(&row,"released_at")?)?,
  "policy_version":row.try_get::<i32,_>("policy_version")?,"percent":percent,"passed":passed
@@ -166,19 +178,12 @@ async fn grades(db: &mut PgConnection, users: &[String]) -> Result<HashMap<Strin
     users
         .iter()
         .map(|user| {
-            let items = grouped.remove(user).unwrap_or_default();
-            let mut sum = 0u64;
-            let mut count = 0u64;
-            for item in &items {
-                if !item["percent"].is_null() {
-                    sum += super::super::records::cents(&item["percent"].to_string())? as u64;
-                    count += 1;
-                }
-            }
-            let mean = (count > 0).then(|| ((sum + count / 2) / count) as f64 / 100.0);
+            let grades = grouped.remove(user).unwrap_or_default();
+            let mean = (grades.count > 0)
+                .then(|| ((grades.sum + grades.count / 2) / grades.count) as f64 / 100.0);
             Ok((
                 user.clone(),
-                json!({"grade_count":items.len(),"mean_percent":mean,"grades":items}),
+                json!({"grade_count":grades.items.len(),"mean_percent":mean,"grades":grades.items}),
             ))
         })
         .collect()
