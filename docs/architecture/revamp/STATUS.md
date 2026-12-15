@@ -8,6 +8,20 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Exam readiness uses the same Rust decision for training management, the
+course checklist, start alerts and confirmation that a course has no exam.
+For each course and document, the newest student revision supersedes all
+earlier copies, even if withdrawn or quarantined. Only a live, clean PDF
+with a digest is available. The read projections supply version identifiers
+and file status without object paths, filenames, hashes or document bodies.
+Download authorization remains separate.
+
+Refresh the reader with the old API and alert worker stopped. This installs
+`training_exam_settings`, `training_paper_versions`, `timed_preparation_v2`
+and `timed_paper_versions`. A pre-existing alert scope receives matching
+views in the same transaction. The refresh revokes previous view grants
+without touching the schedule or activating an alert login.
+
 The inbox compares cancellation timestamps and event IDs in Rust before
 loading the current reason and appeal eligibility. Chat ordering uses the
 visible message after a personal clear and the room creation time only for

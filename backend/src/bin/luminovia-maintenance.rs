@@ -1,5 +1,7 @@
 //! Offline provisioning or one opt-in tick from an external five-minute timer.
 //! This executable never installs grants, enables jobs, or edits pg_cron.
+#[path = "common/exam_papers.rs"]
+mod exam_papers;
 mod maintenance;
 mod storage;
 #[cfg(unix)]

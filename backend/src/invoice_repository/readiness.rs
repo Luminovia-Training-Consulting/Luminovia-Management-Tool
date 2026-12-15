@@ -125,14 +125,11 @@ pub(super) struct ExamDecision {
     version: i32,
 }
 impl ExamDecision {
-    pub(super) fn read(row: &PgRow) -> Result<Self> {
+    pub(super) fn read(row: &PgRow, paper: bool) -> Result<Self> {
         let required: Option<bool> = row.try_get("required")?;
         let decision: Option<i32> = row.try_get("without_exam_version")?;
         let version: Option<i32> = row.try_get("version")?;
-        let state = if row.try_get::<bool, _>("written")?
-            || required.unwrap_or(true)
-                && (row.try_get::<bool, _>("timed")? || row.try_get::<bool, _>("paper")?)
-        {
+        let state = if crate::invoice_repository::exam_papers::prepared(row, paper)? {
             "prepared"
         } else if required == Some(true) {
             "required"
@@ -162,11 +159,12 @@ pub async fn course_start_ready(db: &mut PgConnection, key: &str, now: Timestamp
     // All three projections are scoped to the same locked target. Missing
     // fingerprints cannot match a schedule, so skip the expensive team reads.
     let row=sqlx::query("select t.organisation_id::text,t.starts_at::text,t.preparation_deadline::text,
-        s.confirmed_schedule,s.confirmed_staffing,e.written,e.required,e.timed,e.paper,e.without_exam_version,e.version
-        from portal_alerts.target t join portal_alerts.training_settings e on e.run_id=t.id
+        s.confirmed_schedule,s.confirmed_staffing,e.written,e.required,e.timed,e.without_exam_version,e.version
+        from portal_alerts.target t join portal_alerts.training_exam_settings e on e.run_id=t.id
         left join portal_alerts.start_settings s on s.course_run_id=t.id where t.id=$1::text::uuid")
         .bind(key).fetch_one(&mut *db).await?;
-    let exam = ExamDecision::read(&row)?;
+    let paper = crate::invoice_repository::exam_papers::alert(db, key).await?;
+    let exam = ExamDecision::read(&row, paper)?;
     let settings = facts::settings(&row, Facts::Alerts)?;
     if !exam.ready()
         || settings["confirmed_schedule"].is_null()

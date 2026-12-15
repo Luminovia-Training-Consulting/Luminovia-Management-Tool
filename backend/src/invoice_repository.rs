@@ -43,6 +43,7 @@ mod delivery_activity;
 mod discussions;
 mod enrolment_pins;
 mod enrolments;
+mod exam_papers;
 mod exams;
 mod files_admin;
 mod forum;

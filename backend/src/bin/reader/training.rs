@@ -102,22 +102,19 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where t.state in ('open','doing','done')"#,
     ),
     Projection::new(
-        "training_settings",
+        "training_exam_settings",
         r#"select r.id as run_id,r.time_zone,r.venue,r.delivery_type,
  s.preparation_deadline,s.meeting_url,s.confirmed_schedule,s.confirmed_staffing,l.company_platform,l.url,d.defaults,d.overrides_enabled,
  e.required,e.without_exam_version,e.version,
  exists(select from private.course_text_exam_versions t where t.run_id=r.id) as written,
- exists(select from private.course_timed_exams t where t.run_id=r.id) as timed,
- exists(select from private.course_exam_documents x join public.document_versions v on v.id=x.version_id
- join public.documents doc on doc.id=v.document_id
- where x.run_id=r.id and x.removed_at is null and x.audience='students'
- and v.status='clean' and v.sha256 is not null and v.mime_type='application/pdf' and doc.deleted_at is null
- and not exists(select from public.document_versions successor join private.course_exam_documents later
- on later.version_id=successor.id and later.run_id=r.id and later.audience='students'
- where successor.document_id=v.document_id and successor.version>v.version)) as paper
+ exists(select from private.course_timed_exams t where t.run_id=r.id) as timed
  from private.readiness_runs r left join private.course_readiness_settings s on s.course_run_id=r.id
  left join private.course_meeting_links l on l.course_run_id=r.id left join private.training_course_delivery d on d.course_run_id=r.id
  left join private.course_exam_settings e on e.run_id=r.id"#,
+    ),
+    Projection::new(
+        "training_paper_versions",
+        paper_rows!("private.readiness_runs"),
     ),
     Projection::new(
         "training_overrides",

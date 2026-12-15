@@ -47,6 +47,7 @@ pub(super) struct Checks {
     overrides: BTreeMap<String, String>,
     outlines: HashSet<String>,
     links: SlotLinks,
+    paper: bool,
 }
 impl Checks {
     fn sessions_ready(&self, c: &Course) -> Result<bool, ReadError> {
@@ -147,7 +148,7 @@ impl Checks {
             Check::new(
                 "exam",
                 true,
-                super::super::readiness::ExamDecision::read(&self.settings)?.ready(),
+                super::super::readiness::ExamDecision::read(&self.settings, self.paper)?.ready(),
                 if assigned { "lecturer" } else { "management" },
             ),
             Check::new("teaching_outline", outline_required, outline, "lecturer"),
@@ -235,8 +236,18 @@ pub(super) async fn load(
                 overrides: BTreeMap::new(),
                 outlines: HashSet::new(),
                 links: HashMap::new(),
+                paper: false,
             },
         );
+    }
+    let mut papers = crate::invoice_repository::exam_papers::Papers::default();
+    for row in selected(db, crate::invoice_repository::exam_papers::TRAINING, ids).await? {
+        papers.observe(&row)?;
+    }
+    for run in papers.ready_runs() {
+        if let Some(checks) = data.get_mut(&run) {
+            checks.paper = true;
+        }
     }
     for r in selected(db, READ_CONTACTS, ids).await? {
         target(&mut data, &r)?.contact.add(&r)?;
@@ -273,8 +284,8 @@ pub(super) async fn load(
 }
 
 const READ_SETTINGS:&str="select run_id::text,time_zone,venue,delivery_type,preparation_deadline::text,meeting_url,confirmed_schedule,confirmed_staffing,
- company_platform,url,defaults::text,overrides_enabled,required,without_exam_version,version,written,timed,paper
- from private.training_settings where run_id=any($1::text[]::uuid[]) limit $2";
+ company_platform,url,defaults::text,overrides_enabled,required,without_exam_version,version,written,timed
+ from private.training_exam_settings where run_id=any($1::text[]::uuid[]) limit $2";
 const READ_CONTACTS: &str = "select run_id::text,id::text,name,email,phone,own_id::text,configured::text,default_id::text from private.training_contacts where run_id=any($1::text[]::uuid[]) limit $2";
 const READ_OVERRIDES: &str = "select run_id::text,id::text,config::text from private.training_overrides where run_id=any($1::text[]::uuid[]) limit $2";
 const READ_PREPARED: &str = "select run_id::text,lecturer_id::text,teaching_day::text,schedule_key from private.training_prepared where run_id=any($1::text[]::uuid[]) limit $2";

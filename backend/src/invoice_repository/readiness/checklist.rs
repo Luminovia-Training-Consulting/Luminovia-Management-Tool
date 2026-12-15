@@ -40,11 +40,19 @@ fn defaults(internal: bool) -> Value {
     json!({"version":0,"materials_required":internal,"customer_required":internal,"contact_required":true,"agreement_required":internal,"instructions_required":false,"instructions":"","instruction_version":1,"meeting_url":"","preparation_deadline":null,"sessions_confirmed":false})
 }
 async fn exam(batch: &mut Batch<'_>, key: &str) -> Result<ExamDecision> {
-    let row = batch.one(
-        "select written,required,timed,paper,without_exam_version,version,run_id::text as batch_id
-        from private.training_settings where run_id=any($1::text[]::uuid[]) limit $2",
-key).await?.ok_or(INVALID)?;
-    ExamDecision::read(&row)
+    let row = batch
+        .one(
+            "select written,required,timed,without_exam_version,version,run_id::text as batch_id
+        from private.training_exam_settings where run_id=any($1::text[]::uuid[]) limit $2",
+            key,
+        )
+        .await?
+        .ok_or(INVALID)?;
+    let rows = batch
+        .rows(crate::invoice_repository::exam_papers::TRAINING, key)
+        .await?;
+    let paper = crate::invoice_repository::exam_papers::available(rows, key)?;
+    ExamDecision::read(&row, paper)
 }
 
 #[derive(Default)]

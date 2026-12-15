@@ -200,18 +200,14 @@ insert into portal_alerts.schedule default values;"#
     )?;
     view(
         w,
-        "training_settings",
-        r#"select r.id as run_id,e.required,e.without_exam_version,e.version,
- exists(select from private.course_text_exam_versions t where t.run_id=r.id) as written,
- exists(select from private.course_timed_exams t where t.run_id=r.id) as timed,
- exists(select from private.course_exam_documents x join public.document_versions v on v.id=x.version_id
- join public.documents doc on doc.id=v.document_id
- where x.run_id=r.id and x.removed_at is null and x.audience='students'
- and v.status='clean' and v.sha256 is not null and v.mime_type='application/pdf' and doc.deleted_at is null
- and not exists(select from public.document_versions successor join private.course_exam_documents later
- on later.version_id=successor.id and later.run_id=r.id and later.audience='students'
- where successor.document_id=v.document_id and successor.version>v.version)) as paper
- from portal_alerts.target r left join private.course_exam_settings e on e.run_id=r.id"#,
+        "training_exam_settings",
+        crate::exam_papers::ALERT_SETTINGS,
+        "select",
+    )?;
+    view(
+        w,
+        "training_paper_versions",
+        crate::exam_papers::ALERT_PAPERS,
         "select",
     )?;
     view(

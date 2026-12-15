@@ -34,7 +34,7 @@ pub(super) fn close_previous_shapes(out: &mut impl Write, writer: bool) -> io::R
                    'progress_reviews',
                    'change_source','change_source_v3','series_claims','series_claims_v2','analytics_claim_amounts','commission_claim_inputs','earning_claim_inputs','grading_work','paths_attempts','reservation_latest','learning_grades','learning_submissions','materials_sources','passport_entries','learning_pin_heads','staff_finance_claims','forecast_claim_inputs','reconcile_claims','correction_assignments','correction_assignments_v2','target_catalogue_labels',
                    'discovery_contracts','discovery_owned','discovery_confirmation','discovery_confirmation_fee',
-                   'discovery_confirmation_place','academy_staff_conflicts','academy_publish_facts','academy_staff_chat_references'{optional})
+                   'discovery_confirmation_place','academy_staff_conflicts','academy_publish_facts','academy_staff_chat_references','training_settings','timed_preparation'{optional})
  order by c.relname \gexec"
     )
 }
@@ -93,4 +93,36 @@ select 1/(case when to_regclass('private.identity_initial_target') is null then 
     writeln!(out, r"\else")?;
     identity_worker::service_views(out, login, false)?;
     writeln!(out, r"\endif")
+}
+
+/// Only extend an existing owner-installed alert scope. Never create its
+/// account, activate the timer or change the scheduling cursor here.
+pub(super) fn alert_papers(out: &mut impl Write) -> io::Result<()> {
+    use crate::exam_papers::{ALERT_PAPERS, ALERT_SETTINGS};
+    writeln!(
+        out,
+        r#"select to_regclass('portal_alerts.training_settings') is not null as old_exam_alerts,
+ (to_regclass('portal_alerts.training_settings') is not null or
+  to_regclass('portal_alerts.training_exam_settings') is not null) as has_exam_alerts \gset
+\if :has_exam_alerts
+select (case when current_user=session_user and exists(
+ select from pg_namespace n join pg_class t on t.relnamespace=n.oid
+ where n.nspname='portal_alerts' and n.nspowner=current_user::regrole
+ and t.relname='target' and t.relkind='v' and t.relowner=n.nspowner)
+ and exists(select from pg_roles r where r.rolname='luminovia_alerts' and r.rolcanlogin
+ and not (r.rolinherit or r.rolsuper or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls)
+ and not exists(select from pg_auth_members m where m.member=r.oid)
+ and has_table_privilege(r.oid,'portal_alerts.target','SELECT')
+ and not has_schema_privilege(r.oid,'portal_alerts','CREATE'))
+ then 'luminovia_alerts' else '' end)::regrole;
+create or replace view portal_alerts.training_exam_settings with(security_barrier=true) as {ALERT_SETTINGS};
+create or replace view portal_alerts.training_paper_versions with(security_barrier=true) as {ALERT_PAPERS};
+revoke all on portal_alerts.training_exam_settings,portal_alerts.training_paper_versions
+ from public,anon,authenticated,service_role,luminovia_alerts;
+grant select on portal_alerts.training_exam_settings,portal_alerts.training_paper_versions to luminovia_alerts;
+\if :old_exam_alerts
+revoke all on portal_alerts.training_settings from public,anon,authenticated,service_role,luminovia_alerts;
+\endif
+\endif"#
+    )
 }

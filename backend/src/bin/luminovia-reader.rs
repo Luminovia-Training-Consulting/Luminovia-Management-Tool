@@ -1,5 +1,8 @@
 //! Emit an atomic, dependency-ordered set of read projections. The schema
 //! owner pipes this into psql. The API process has no installation privilege.
+#[macro_use]
+#[path = "common/exam_papers.rs"]
+mod exam_papers;
 #[path = "reader/academy.rs"]
 mod academy;
 #[path = "reader/academy_profile.rs"]
@@ -968,6 +971,7 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
     ];
     let ordered = ordering::ordered(groups)?;
     projection_refresh::close_previous_shapes(&mut out, writer.is_some())?;
+    projection_refresh::alert_papers(&mut out)?;
     for &view in &ordered {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;

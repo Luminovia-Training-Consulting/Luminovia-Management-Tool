@@ -199,14 +199,7 @@ pub(super) async fn without(db: &mut PgConnection, input: Without) -> Result<Val
         .execute(&mut *db)
         .await?;
     require(db, "select id from private.timed_without_run for share").await?;
-    let row = sqlx::query("select written,timed,paper,required from private.timed_preparation")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
-    if flag(&row, "written")?
-        || (row.try_get::<Option<bool>, _>("required")?.unwrap_or(true)
-            && (flag(&row, "timed")? || flag(&row, "paper")?))
-    {
+    if crate::invoice_repository::exam_papers::timed(db, &run).await? {
         return Err(STALE);
     }
     sqlx::query(crate::invoice_repository::business_activity::CREATED_TIMED_WITHOUT_SETTINGS)

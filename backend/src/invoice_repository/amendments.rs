@@ -209,6 +209,8 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
     use super::{earnings, preferences::statement};
     use super::{forecast, staff, summary};
     match view {
+        "training_paper_versions" => &[super::exam_papers::TRAINING],
+        "timed_paper_versions" => &[super::exam_papers::TIMED],
         "notice_removal_details" => &[super::preferences::inbox::REMOVALS],
         "learning_file_pin_versions" => &[metadata::PINS],
         "learning_file_pinned_framework" => &[metadata::FRAMEWORK],

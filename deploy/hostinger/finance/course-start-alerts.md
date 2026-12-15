@@ -7,6 +7,16 @@ policies in one transaction. Each course, deadline and stage can produce
 only one alert. The existing inbox and delivery triggers remain in place.
 The worker uses the same Rust readiness checks as the staff overview.
 
+## Upgrading an existing timer
+
+Drain the old alert worker before refreshing the reader projections. Use
+the schema owner that provisioned the alert views. The reader refresh
+checks the existing target view and dedicated login before installing
+`portal_alerts.training_exam_settings` and `portal_alerts.training_paper_versions`.
+The worker selects the current exam PDF in Rust. Refreshing leaves the
+timer state and cursor unchanged. Do not repeat initial provisioning on an
+existing installation.
+
 ## Operator handover
 
 1. Rehearse on an isolated restore under the host maintenance lock. Record

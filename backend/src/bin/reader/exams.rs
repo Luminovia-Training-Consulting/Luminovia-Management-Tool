@@ -113,16 +113,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  or exists(select from private.course_submissions s where s.run_id=c.id and s.is_exam and s.withdrawn_at is null))"#,
     ),
     Projection::new(
-        "timed_preparation",
+        "timed_preparation_v2",
         r#"select r.id,s.required,
  exists(select from private.course_text_exam_versions t where t.run_id=r.id) written,
- exists(select from private.course_timed_exams t where t.run_id=r.id) timed,
- exists(select from private.course_exam_documents x join public.document_versions v on v.id=x.version_id
- join public.documents d on d.id=v.document_id where x.run_id=r.id and x.removed_at is null and x.audience='students'
- and v.status='clean' and v.sha256 is not null and v.mime_type='application/pdf' and d.deleted_at is null
- and not exists(select from public.document_versions successor join private.course_exam_documents later
- on later.version_id=successor.id and later.run_id=r.id and later.audience='students'
- where successor.document_id=v.document_id and successor.version>v.version)) paper
+ exists(select from private.course_timed_exams t where t.run_id=r.id) timed
  from private.timed_keys k join public.course_runs r on r.id=k.run_key and r.archived_at is null
  left join private.course_exam_settings s on s.run_id=r.id
  where k.route='/rpc/confirm_course_without_exam' and k.operational and exists(select from private.reader_installation where edition='internal')
@@ -132,6 +126,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join public.assignment_sessions a on a.claim_id=c.id and a.released_at is null where j.course_run_id=r.id and j.status<>'archived')
  and (exists(select from private.reader_roles where role in ('lecturer','senior_lecturer'))
  or (exists(select from private.reader_roles where role='admin') and exists(select from private.reader_grants where permission='jobs.manage')))))"#,
+    ),
+    Projection::new(
+        "timed_paper_versions",
+        paper_rows!("private.timed_preparation_v2"),
     ),
     Projection::new(
         "timed_owned_pdf",
@@ -171,7 +169,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
 ];
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
-    c.install("timed_lock_","exists(select from private.timed_writer) or exists(select from private.timed_preparation)",&[
+    c.install("timed_lock_","exists(select from private.timed_writer) or exists(select from private.timed_preparation_v2)",&[
  ("install","singleton","private.installation_identity","singleton and edition<>'internal'","select,update(singleton)"),
  ("platform","singleton","private.platform_lms_settings","singleton and enabled","select,update(singleton)"),
  ("run","id","public.course_runs","id=(select id from private.timed_writer) and archived_at is null","select,update(id)"),
@@ -192,20 +190,20 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  ])?;
     c.install(
         "timed_without_",
-        "exists(select from private.timed_preparation)",
+        "exists(select from private.timed_preparation_v2)",
         &[
             (
                 "run",
                 "id",
                 "public.course_runs",
-                "id=(select id from private.timed_preparation) and archived_at is null",
+                "id=(select id from private.timed_preparation_v2) and archived_at is null",
                 "select,update(id)",
             ),
             (
                 "settings",
                 "run_id,version,required,without_exam_version,updated_by,updated_at",
                 "private.course_exam_settings",
-                "run_id=(select id from private.timed_preparation)",
+                "run_id=(select id from private.timed_preparation_v2)",
                 "select,insert(run_id),update(version,without_exam_version,updated_by,updated_at)",
             ),
         ],
