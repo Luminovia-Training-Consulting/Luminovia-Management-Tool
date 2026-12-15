@@ -14,23 +14,22 @@ jobs:
     if: github.repository == 'Luminovia-Training-Consulting/Luminovia-Management-Tool' && github.ref == 'refs/heads/main' && vars.CMS_UPTIME_ORIGIN != ''
     runs-on: ubuntu-latest
     timeout-minutes: 4
-    env:
-      NODE_USE_ENV_PROXY: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: ".node-version"
+      - name: Build Rust monitor
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          cargo +1.100.1 build --locked --manifest-path deploy/hostinger/monitoring/Cargo.toml --target-dir "$RUNNER_TEMP/monitor"
       - name: Check public CMS ingress and Auth
         id: uptime
         env:
           CMS_UPTIME_ORIGIN: ${{ vars.CMS_UPTIME_ORIGIN }}
-        run: node deploy/hostinger/monitoring/cms-uptime.mjs
+        run: '"$RUNNER_TEMP/monitor/debug/cms-uptime" probe'
       - name: Send opted-in Slack alert
         if: failure() && steps.uptime.outputs.outcome == 'unhealthy' && vars.CMS_UPTIME_ALERTS_ENABLED == 'true'
         env:
           CMS_UPTIME_ORIGIN: ${{ vars.CMS_UPTIME_ORIGIN }}
           CMS_UPTIME_ALERT_WEBHOOK: ${{ secrets.CMS_UPTIME_ALERT_WEBHOOK }}
-        run: node deploy/hostinger/monitoring/notify-cms-uptime.mjs
+        run: '"$RUNNER_TEMP/monitor/debug/cms-uptime" alert'
