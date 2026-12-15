@@ -191,8 +191,11 @@ accepts a Caddyfile on stdin and prints a validated candidate.
 Both route generation and storage-only packaging check the GET, PUT,
 PATCH and DELETE aliases from the Edge HTTP facade against the native
 POST matchers. A missing mapping stops generation before file replacement
-and packaging before a release archive is created. The compiled gateway
-verifier still checks the complete handler groups on KVM 1.
+and packaging before a release archive is created. The isolated Rust package tool and the host verifier parse the same
+gateway blocks, including switch expressions, proxy headers and the final
+storage boundary. A route restricted to a versioned editor or import does
+not satisfy an unversioned portal alias. The host also compares every
+handler group against the compiled API inventory.
 
 Special-purpose endpoint groups also require a corresponding change to the fixed route inventory. No
 unregistered path is forwarded to PostgreSQL to compensate for a mismatch.

@@ -4,7 +4,6 @@
  * images; worker artifacts retain locked dependencies and license evidence.
  */
 import {compatibilityContracts} from "../../../scripts/revamp/generate-portal-registry.mjs";
-import {requirePortalRoutes} from "../../../scripts/revamp/portal-routes.mjs";
 import {installedHistory, matchesInstalledInventory, migrationSources, storageOnlyHistory, storageOnlyMode} from "../../../scripts/migration-history.mjs";
 import {execFileSync} from "node:child_process";
 import {createHash} from "node:crypto";
@@ -994,7 +993,6 @@ export function createRelease(options) {
         const gateway = join(sourceRoot, name);
         plainFile(gateway, sourceRoot);
         const input = readWorkerInput(gateway);
-        requirePortalRoutes(input);
         checkedInputs.set(name, input);
     }
     if (!noEdge) {
@@ -1179,6 +1177,11 @@ export function createRelease(options) {
         const generated = deliveryOnly ? new Map() : workerArtifacts(sourceRoot, tracked);
         let nativeRuntime;
         const runtimeInputs = {fragments: [], installed: history.installed};
+        if (storageOnly) {
+            runtimeInputs.gateway = new TextDecoder("utf-8", {fatal: true}).decode(
+                checkedInputs.get("deploy/hostinger/Caddyfile"),
+            );
+        }
         if (noEdge) {
             const composePath = collected.get(COMPOSE_FILE);
             if (!tracked?.has(COMPOSE_FILE)) throw new Error("Untracked Compose input.");

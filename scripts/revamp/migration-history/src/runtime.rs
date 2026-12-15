@@ -1,5 +1,6 @@
 //! Build the installed-baseline runtime contract from the exact rendered
 //! Compose text. Neither the migration archive nor a database is opened.
+mod gateway;
 mod images;
 mod inventory;
 mod owners;
@@ -26,6 +27,12 @@ pub(super) fn run(profile: &OsStr) -> io::Result<()> {
     if !input.get("installed").is_some_and(inventory::baseline) {
         return Err(io::Error::other("unverified installed migration baseline"));
     }
+    gateway::verify(
+        input
+            .get("gateway")
+            .and_then(Value::as_str)
+            .ok_or_else(missing)?,
+    )?;
     if profile == "storage-edge" {
         let response = retirement::plan(&Value::Object(input))?;
         serde_json::to_writer(io::stdout().lock(), &response)?;
