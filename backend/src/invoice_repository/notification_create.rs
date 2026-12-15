@@ -173,10 +173,10 @@ impl Notice<'_> {
     // snapshot still sees any old notice for this newly created task.
     Self::Closeout{user}=>sqlx::query_as("with changed as (
         insert into private.progress_make_notice(user_id,kind,resource_id) values($1::text::uuid,'task_assigned',$2::text::uuid)
-        on conflict(user_id,kind,resource_id) do update set created_at=now(),read_at=null
+        on conflict(user_id,kind,resource_id) do update set created_at=$3::text::timestamptz,read_at=null
         returning id,created_at)
         select id::text,created_at::text from changed where not exists(
-          select from private.progress_make_notice prior where prior.id=changed.id)").bind(*user).bind(resource),
+          select from private.progress_make_notice prior where prior.id=changed.id)").bind(*user).bind(resource).bind(super::period::write_time()),
     Self::Task{user}=>sqlx::query_as("insert into private.work_edit_notice(user_id,kind,resource_id) values($1::text::uuid,'task_assigned',$2::text::uuid)
  returning id::text,created_at::text").bind(*user).bind(resource),
     Self::Invitation{user}=>sqlx::query_as("insert into private.invite_notice(user_id,kind,resource_id) values($1::text::uuid,'calendar_invitation',$2::text::uuid)
