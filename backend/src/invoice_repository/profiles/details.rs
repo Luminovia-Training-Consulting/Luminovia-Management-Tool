@@ -58,6 +58,7 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
         == 0
     {
         if write(activity::UPDATED_PROFILES_WRITE_DETAILS)
+            .bind(crate::invoice_repository::period::write_time())
             .fetch_optional(&mut *db)
             .await?
             .is_none()

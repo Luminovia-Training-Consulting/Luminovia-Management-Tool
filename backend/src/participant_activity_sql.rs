@@ -1,25 +1,25 @@
 // Keep the existing business journal and command result. A second event
 // represents the actual change of status, independent of content pin changes.
 macro_rules! enrolment_event {
-    ($query:literal,$returning:literal,$event:literal,$prior:literal,$changed:literal,$transition:literal) => {
+    ($query:literal,$returning:literal,$event:literal,$prior:literal,$changed:literal,$transition:literal,$at:literal) => {
         concat!(
             "with changed as (",$query,$returning,"), recorded as (",
             "insert into private.command_business_activity(actor_id,action,resource_id,resource_kind) ",
             "select auth.uid(),'activity.course_enrolments.",$event,"',c.course_run_id,'course_enrolments' ",
             "from changed c ",$prior," where ",$changed,
             "), participant_event as (insert into private.command_participant_events(organisation_id,kind,occurred_at) ",
-            "select a.organisation_id,'course_enrolment_changed',clock_timestamp() from changed c ",
+            "select a.organisation_id,'course_enrolment_changed',",$at,"::text::timestamptz from changed c ",
             "join private.command_participant_courses a using(course_run_id,user_id) ",$prior,
             " where ",$transition,") select 1 from changed"
         )
     };
-    ($query:literal,$event:literal) => {
-        enrolment_event!($query," returning course_run_id,user_id",$event,"","true","true")
+    ($query:literal,$event:literal,$at:literal) => {
+        enrolment_event!($query," returning course_run_id,user_id",$event,"","true","true",$at)
     };
     ($query:literal,previous=$prior:literal) => {
         enrolment_event!($query,"","updated",$prior,
           "(to_jsonb(c)-array['updated_at','last_seen_at']) is distinct from (to_jsonb(previous)-array['updated_at','last_seen_at'])",
-          "c.status is distinct from previous.status")
+          "c.status is distinct from previous.status","$3")
     };
 }
 
@@ -53,12 +53,12 @@ macro_rules! participant_statement {
     (REVIEWED_UPDATED_CLASS_WRITE_DEFAULTS,$kind:literal,$op:literal,$query:literal,$($arg:literal),+) => {
         contact_change!($kind,$query,"class_write_defaults","organisation_id","company.dispatch_contact_changed","organisation_id","where organisation_id in(select organisation_id from difference)")
     };
-    (CREATED_ENROL_WRITE_REGISTRATION,$kind:literal,$op:literal,$query:literal,$key:literal) => { enrolment_event!($query,"created") };
-    (CREATED_PATH_ENROL_COURSES,$kind:literal,$op:literal,$query:literal,$key:literal) => { enrolment_event!($query,"created") };
-    (REVIEWED_CREATED_PARTICIPANT_ASSIGN_ENROLMENTS,$kind:literal,$op:literal,$query:literal,$key:literal) => { enrolment_event!($query,"created") };
-    (REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION_2,$kind:literal,$op:literal,$query:literal,$key:literal) => { enrolment_event!($query,"updated") };
-    (REVIEWED_UPDATED_ACADEMY_ROLE_ENROLMENTS,$kind:literal,$op:literal,$query:literal,$key:literal) => { enrolment_event!($query,"updated") };
-    (REVIEWED_UPDATED_PARTICIPANT_CHANGE_ENROLMENTS,$kind:literal,$op:literal,$query:literal,$key:literal) => { enrolment_event!($query,"updated") };
+    (CREATED_ENROL_WRITE_REGISTRATION,$kind:literal,$op:literal,$query:literal,$key:literal) => { enrolment_event!($query,"created","$6") };
+    (CREATED_PATH_ENROL_COURSES,$kind:literal,$op:literal,$query:literal,$key:literal) => { enrolment_event!($query,"created","$5") };
+    (REVIEWED_CREATED_PARTICIPANT_ASSIGN_ENROLMENTS,$kind:literal,$op:literal,$query:literal,$key:literal) => { enrolment_event!($query,"created","$5") };
+    (REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION_2,$kind:literal,$op:literal,$query:literal,$key:literal) => { enrolment_event!($query,"updated","$1") };
+    (REVIEWED_UPDATED_ACADEMY_ROLE_ENROLMENTS,$kind:literal,$op:literal,$query:literal,$key:literal) => { enrolment_event!($query,"updated","$1") };
+    (REVIEWED_UPDATED_PARTICIPANT_CHANGE_ENROLMENTS,$kind:literal,$op:literal,$query:literal,$key:literal) => { enrolment_event!($query,"updated","$1") };
     (REVIEWED_UPDATED_PARTICIPANT_ASSIGN_ENROLMENTS,$kind:literal,$op:literal,$query:literal,$($arg:literal),+) => {
         enrolment_event!($query,previous="left join private.participant_assign_enrolments previous using(course_run_id,user_id)")
     };

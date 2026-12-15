@@ -157,6 +157,7 @@ pub(super) async fn settings(db: &mut PgConnection, p: Settings) -> Result<Value
         .bind(deadline)
         .bind(p.p_expected_version.checked_add(1).ok_or(STALE)?)
         .bind(p.p_expected_version)
+        .bind(crate::invoice_repository::period::write_time())
         .fetch_optional(&mut *db)
         .await?
         .ok_or(STALE)?;

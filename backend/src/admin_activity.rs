@@ -15,7 +15,7 @@ pub const ISSUE: &str = "with issued as (
  insert into private.journal_support(actor_id,action,resource_id)
  select auth.uid(),'academy.support.granted',$1::text::uuid from issued on conflict do nothing";
 pub const REVOKE: &str = "with revoked as (
- update private.academy_support_mutate_revoke set revoked_at=clock_timestamp(),revoked_by=auth.uid()
+ update private.academy_support_mutate_revoke set revoked_at=$1::text::timestamptz,revoked_by=auth.uid()
  where revoked_at is null returning id,revoked_by)
  insert into private.journal_support(actor_id,action,resource_id)
  select revoked_by,'academy.support.revoked',id from revoked on conflict do nothing";

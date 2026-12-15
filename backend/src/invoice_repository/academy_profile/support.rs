@@ -290,6 +290,7 @@ async fn revoke(db: &mut PgConnection, id: &str) -> Result<Value> {
     )
     .await?;
     sqlx::query(crate::admin_activity::REVOKE)
+        .bind(crate::invoice_repository::period::write_time())
         .execute(db)
         .await?;
     Ok(subject.decision("revoke", id))

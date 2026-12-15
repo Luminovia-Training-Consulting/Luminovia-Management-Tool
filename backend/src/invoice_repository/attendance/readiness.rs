@@ -90,6 +90,7 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
         .bind(&schedule)
         .bind(staff)
         .bind(version)
+        .bind(crate::invoice_repository::period::write_time())
         .execute(&mut *db)
         .await?;
     if updated.rows_affected() != 1 {

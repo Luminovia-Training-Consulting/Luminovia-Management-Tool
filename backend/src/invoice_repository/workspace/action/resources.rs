@@ -109,6 +109,7 @@ async fn remove(db: &mut PgConnection, c: &Change<'_>) -> Result<(String, String
         .ok_or(DENIED)?;
     sqlx::query(crate::activity_facts_sql::REMOVE)
         .bind(&target)
+        .bind(crate::invoice_repository::period::write_time())
         .fetch_optional(db)
         .await?
         .ok_or(DENIED)?;

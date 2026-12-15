@@ -189,6 +189,7 @@ pub(in crate::invoice_repository) async fn apply(
                 .bind(&target)
                 .bind(expected)
                 .bind(next_version(expected)?)
+                .bind(crate::invoice_repository::period::write_time())
                 .fetch_optional(&mut *db)
                 .await?
                 .ok_or(STALE)?;

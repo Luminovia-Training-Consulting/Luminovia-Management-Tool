@@ -184,6 +184,7 @@ async fn activate(db: &mut PgConnection, course: &str, person: &str) -> Result<(
         .bind(person)
         .bind(content)
         .bind(policy)
+        .bind(crate::invoice_repository::period::write_time())
         .execute(&mut *db)
         .await?;
     crate::invoice_repository::academy_capacity::finish(db).await?;

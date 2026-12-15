@@ -108,7 +108,7 @@ pub const CONFIRM_INSERT: &str = journal!(
 );
 
 pub const CONFIRM_UPDATE: &str = journal!(
-    "update private.att_ready_settings set version=$1,confirmed_schedule=$2,confirmed_staffing=$3, confirmed_by=auth.uid(),confirmed_at=clock_timestamp(),updated_at=clock_timestamp() where version=$4",
+    "update private.att_ready_settings set version=$1,confirmed_schedule=$2,confirmed_staffing=$3, confirmed_by=auth.uid(),confirmed_at=$5::text::timestamptz,updated_at=$5::text::timestamptz where version=$4",
     "course_run_id",
     "course.readiness_changed"
 );
@@ -120,7 +120,7 @@ pub const SETTINGS_INSERT: &str = journal!(
 );
 
 pub const SETTINGS_UPDATE: &str = journal!(
-    "update private.start_settings_row as s set version=$11,materials_required=$2,customer_required=$3,contact_required=$4,agreement_required=$5,instructions_required=$6,instruction_version=$7,instructions=$8,meeting_url=$9,preparation_deadline=$10::text::timestamptz,updated_at=clock_timestamp() where course_run_id=$1::text::uuid and version=$12",
+    "update private.start_settings_row as s set version=$11,materials_required=$2,customer_required=$3,contact_required=$4,agreement_required=$5,instructions_required=$6,instruction_version=$7,instructions=$8,meeting_url=$9,preparation_deadline=$10::text::timestamptz,updated_at=$13::text::timestamptz where course_run_id=$1::text::uuid and version=$12",
     "course_run_id",
     "course.readiness_changed",
     columns = "course_run_id::text,version,materials_required,customer_required,contact_required,agreement_required,instructions_required,instructions,instruction_version,meeting_url,preparation_deadline::text,confirmed_schedule,confirmed_staffing,confirmed_by::text,confirmed_at::text,updated_at::text"
@@ -164,7 +164,7 @@ pub const ADD_TASK: &str = journal!(
 );
 
 pub const CHANGE_TASK: &str = journal!(
-    "update private.ws_edit_preparation set done=$1,version=$4,updated_by=auth.uid(),updated_at=now() where id=$2::text::uuid and version=$3",
+    "update private.ws_edit_preparation set done=$1,version=$4,updated_by=auth.uid(),updated_at=$5::text::timestamptz where id=$2::text::uuid and version=$3",
     "run_id",
     "course.preparation_changed",
     "id"
@@ -206,13 +206,13 @@ pub const SHARE: &str = journal!(
 );
 
 pub const WITHDRAW: &str = journal!(
-    "update private.material_publish_withdraw set removed_at=transaction_timestamp() where removed_at is null",
+    "update private.material_publish_withdraw set removed_at=$1::text::timestamptz where removed_at is null",
     "run_id",
     "course.resources_changed"
 );
 
 pub const REMOVE: &str = journal!(
-    "update private.ws_lock_resource set removed_at=now() where id=$1::text::uuid and removed_at is null",
+    "update private.ws_lock_resource set removed_at=$2::text::timestamptz where id=$1::text::uuid and removed_at is null",
     "run_id",
     "course.resources_changed",
     "id"

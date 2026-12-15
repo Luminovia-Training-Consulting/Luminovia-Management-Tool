@@ -107,6 +107,7 @@ pub(super) async fn withdraw(db: &mut PgConnection, p: Withdraw) -> Result<Value
     }
     let change =
         sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_CW_REMOVE_FILE)
+            .bind(crate::invoice_repository::period::write_time())
             .execute(&mut *db)
             .await?;
     if change.rows_affected() != 1 {

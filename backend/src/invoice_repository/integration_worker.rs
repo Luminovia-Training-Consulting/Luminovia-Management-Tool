@@ -296,6 +296,7 @@ async fn create(db: &mut PgConnection, key: &str) -> WriteResult {
             .bind(&course)
             .bind(&user)
             .bind(&actor)
+            .bind(crate::invoice_repository::period::write_time())
             .execute(&mut *db)
             .await?,
     )?;

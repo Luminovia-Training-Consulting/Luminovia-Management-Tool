@@ -171,6 +171,7 @@ pub(super) async fn academy(db: &mut PgConnection, p: Action) -> Result<Value> {
                     .bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
             }
             let change = sqlx::query(crate::activity_facts_sql::WITHDRAW)
+                .bind(crate::invoice_repository::period::write_time())
                 .execute(&mut *db)
                 .await?;
             if change.rows_affected() != 1 {

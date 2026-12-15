@@ -175,6 +175,7 @@ pub(super) async fn manage(db: &mut PgConnection, q: Change) -> Result<Value> {
         )
         .bind(status)
         .bind(content)
+        .bind(crate::invoice_repository::period::write_time())
         .execute(&mut *db)
         .await?;
     } else {
@@ -185,6 +186,7 @@ pub(super) async fn manage(db: &mut PgConnection, q: Change) -> Result<Value> {
             .bind(status)
             .bind(content)
             .bind(policy)
+            .bind(crate::invoice_repository::period::write_time())
             .execute(&mut *db)
             .await?;
     }

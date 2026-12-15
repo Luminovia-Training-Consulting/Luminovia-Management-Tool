@@ -149,6 +149,7 @@ pub(super) async fn rename(db: &mut PgConnection, p: Rename) -> Result<Value> {
         if delete {
             deletable(db).await?;
             sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_FILING_OWNED)
+                .bind(crate::invoice_repository::period::write_time())
                 .execute(&mut *db)
                 .await?
         } else {
@@ -166,6 +167,7 @@ pub(super) async fn rename(db: &mut PgConnection, p: Rename) -> Result<Value> {
         require(db, "select id from private.filing_archive for update").await?;
         deletable(db).await?;
         sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_FILING_ARCHIVE)
+            .bind(crate::invoice_repository::period::write_time())
             .execute(&mut *db)
             .await?
     };

@@ -153,7 +153,7 @@ more_commands! {
     }
     ("private", "course_submissions", "run_id", "all") {
         REVIEWED_UPDATED_CW_REMOVE_FILE: "'updated'",
-            "update private.act_cw_remove_file set withdrawn_at=transaction_timestamp() where withdrawn_at is null returning *", "c.run_id", "act_cw_remove_file", "version_id", "1", "";
+            "update private.act_cw_remove_file set withdrawn_at=$1::text::timestamptz where withdrawn_at is null returning *", "c.run_id", "act_cw_remove_file", "version_id", "1", "";
     }
     ("private", "course_timed_exams", "run_id", "all") {
         REVIEWED_UPDATED_TIMED_GRADE_EXAM: "updated",
@@ -282,7 +282,7 @@ more_commands! {
         REVIEWED_UPDATED_ACADEMY_ROLE_ENROLMENTS: "updated",
             "update private.academy_role_enrolments set status='removed',updated_at=$1::text::timestamptz where status='enrolled'", "course_run_id";
         REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION: "'updated'",
-            "update private.enrol_write_registration set status=$1,course_content_version=$2,updated_at=now() returning *", "c.course_run_id", "enrol_write_registration", "course_run_id,user_id", "1", "";
+            "update private.enrol_write_registration set status=$1,course_content_version=$2,updated_at=$3::text::timestamptz returning *", "c.course_run_id", "enrol_write_registration", "course_run_id,user_id", "1", "";
         REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION_2: "updated",
             "update private.enrol_write_registration set status='removed',updated_at=$1::text::timestamptz where status='enrolled'", "course_run_id";
         REVIEWED_UPDATED_MATERIALS_EDIT_ENROLLED: "'updated'",
@@ -294,7 +294,7 @@ more_commands! {
         REVIEWED_UPDATED_PROGRESS_SET_PIN: "'updated'",
             "update private.act_progress_set_pin set course_completion_policy_version=$1 returning *", "c.course_run_id", "act_progress_set_pin", "course_run_id,user_id", "1", "";
         REVIEWED_UPDATED_PARTICIPANT_ASSIGN_ENROLMENTS: "'updated'",
-            "update private.participant_assign_enrolments set status='enrolled',course_content_version=$2,updated_at=transaction_timestamp() where course_run_id=$1::text::uuid returning *", "c.course_run_id", "participant_assign_enrolments", "course_run_id,user_id", "1", "";
+            "update private.participant_assign_enrolments set status='enrolled',course_content_version=$2,updated_at=$3::text::timestamptz where course_run_id=$1::text::uuid returning *", "c.course_run_id", "participant_assign_enrolments", "course_run_id,user_id", "1", "";
         REVIEWED_CREATED_PARTICIPANT_ASSIGN_ENROLMENTS: "created",
             "insert into private.participant_assign_enrolments(course_run_id,user_id,status,enrolled_by,course_content_version,course_completion_policy_version)
          values($1::text::uuid,$2::text::uuid,'enrolled',auth.uid(),$3,$4)", "course_run_id";
@@ -370,11 +370,11 @@ more_commands! {
         REVIEWED_UPDATED_RECEIVABLE_CLASSIFY: "'updated'",
             "update private.act_receivable_classify set kind='invoice' where kind='material' returning *", "c.id", "act_receivable_classify", "id", "1", "and c.kind='material' and c.scope in ('job_before','job_after')";
         REVIEWED_UPDATED_FILING_OWNED: "'updated'",
-            "update private.act_filing_owned set deleted_at=now() where deleted_at is null returning *", "c.id", "act_filing_owned", "id", "1", "and c.kind='material' and c.scope in ('job_before','job_after')";
+            "update private.act_filing_owned set deleted_at=$1::text::timestamptz where deleted_at is null returning *", "c.id", "act_filing_owned", "id", "1", "and c.kind='material' and c.scope in ('job_before','job_after')";
         REVIEWED_UPDATED_FILING_OWNED_2: "'updated'",
             "update private.act_filing_owned set original_name=$1 where deleted_at is null returning *", "c.id", "act_filing_owned", "id", "1", "and c.kind='material' and c.scope in ('job_before','job_after')";
         REVIEWED_UPDATED_FILING_ARCHIVE: "'updated'",
-            "update private.act_filing_archive set deleted_at=now() where deleted_at is null returning *", "c.id", "act_filing_archive", "id", "1", "and c.kind='material' and c.scope in ('job_before','job_after')";
+            "update private.act_filing_archive set deleted_at=$1::text::timestamptz where deleted_at is null returning *", "c.id", "act_filing_archive", "id", "1", "and c.kind='material' and c.scope in ('job_before','job_after')";
         REVIEWED_UPDATED_MATERIAL_RESTORE_FILE: "'updated'",
             "update private.act_material_restore_file set deleted_at=null where deleted_at is not null returning *", "c.id", "act_material_restore_file", "id", "1", "and c.kind='material' and c.scope in ('job_before','job_after')";
         REVIEWED_UPDATED_PLAN_CAT_UPLOADS: "'updated'",
@@ -513,7 +513,7 @@ more_commands! {
             "insert into private.profiles_write_details(user_id,country,languages,teaching_experience,labels)
  values(auth.uid(),$1,$2,$3,$4) on conflict(user_id) do nothing", "user_id";
         UPDATED_PROFILES_WRITE_DETAILS: "'updated'",
-            "update private.profiles_write_details set country=$1,languages=$2,teaching_experience=$3,labels=$4,updated_at=now()
+            "update private.profiles_write_details set country=$1,languages=$2,teaching_experience=$3,labels=$4,updated_at=$5::text::timestamptz
  where user_id=auth.uid() returning *", "c.user_id", "profiles_write_details", "user_id", "1", "";
     }
     ("public", "profiles", "id", "all") {
