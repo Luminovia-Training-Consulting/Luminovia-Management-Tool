@@ -28,7 +28,7 @@ pub(super) async fn execute(
     tenant: String,
     credential: (String, String),
     operation: String,
-    body: Vec<u8>,
+    fields: Value,
 ) -> Response {
     if !matches!(
         operation.as_str(),
@@ -36,24 +36,11 @@ pub(super) async fn execute(
     ) {
         return error(StatusCode::BAD_REQUEST, "invalid_request");
     }
-    // Keep the validated input's original JSON bytes, including decimal
-    // literals, as the database token bridge receives the complete object.
-    let input = match std::str::from_utf8(&body) {
-        Ok(input) => input,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "invalid_request"),
-    };
-    let envelope = format!(
-        "{{\"p_id\":\"{}\",\"p_secret_hash\":\"{}\",\"p_operation\":\"{}\",\"p_input\":{}}}",
-        credential.0, credential.1, operation, input
-    );
-    let Ok(bytes) = repository
-        .use_account_api_token(&tenant, envelope.as_bytes())
+    let Ok(payload) = repository
+        .execute_portal_token(&tenant, credential, operation, fields)
         .await
     else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "service_unavailable");
-    };
-    let Ok(payload) = serde_json::from_slice::<Value>(&bytes) else {
-        return error(StatusCode::BAD_GATEWAY, "upstream_unavailable");
     };
     let Some(object) = payload.as_object() else {
         return error(StatusCode::BAD_GATEWAY, "upstream_unavailable");

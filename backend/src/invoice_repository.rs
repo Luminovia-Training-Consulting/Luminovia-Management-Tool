@@ -108,6 +108,7 @@ mod role_authority;
 mod search;
 mod staff_accounts;
 mod staff_api;
+mod token_meter;
 mod submission;
 mod targets;
 mod taxonomy;

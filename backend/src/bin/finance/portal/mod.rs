@@ -160,6 +160,7 @@ async fn dispatch(
     )
     .map_err(|error| (StatusCode::BAD_REQUEST, error.as_str()))?;
     if let Some(credential) = credential {
+        drop(body);
         let permit = gateway
             .capacity
             .clone()
@@ -175,7 +176,7 @@ async fn dispatch(
                     gateway.tenant.clone(),
                     credential,
                     operation,
-                    body,
+                    fields,
                 ),
             )
             .await

@@ -8,6 +8,22 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Native portal planning requests pass their validated JSON value directly
+to the account-token service. The compatibility worker still decodes its
+wire envelope at the boundary. Both use the same permission checks and
+transaction. The Rust account and company key paths now share a fixed
+60-request window of 60 seconds per key, sampled after acquiring the
+corresponding row lock. A negative active counter fails closed.
+
+Company index, enrolment and participation requests enter Rust through
+the direct HTTP adapter or the `company_integration_http` worker command.
+Both validate the HTTP envelope before taking a connection and pass typed
+commands to the repository. The native worker no longer accepts raw
+`integration_course_index` or `integration_course_operation` messages.
+Use the matching Edge adapter when updating the worker. On mixed hosts
+with the integration worker disabled, those names still identify legacy
+PostgREST operations.
+
 The calendar planner picks an organisation label in Rust. Only callers with
 customer visibility can receive the fallback name, and only when the
 organisation name is absent. Update the API before the reader. The API also

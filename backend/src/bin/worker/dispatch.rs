@@ -128,7 +128,12 @@ impl Worker {
         })
     }
     pub async fn call(&self, name: &str, body: &[u8]) -> Reply {
-        if self.family == "integration" && name == "company_integration_http" {
+        if self.family == "integration" {
+            // The socket adapter always sends the HTTP envelope. Never accept
+            // pre-hashed legacy SQL arguments in place of that route check.
+            if name != "company_integration_http" {
+                return Err(ACCESS);
+            }
             return match serde_json::from_slice(body) {
                 Ok(request) => self.company(request).await,
                 Err(_) => Ok(serde_json::json!({"status":400,"body":{"error":"invalid_request"}})),
@@ -284,24 +289,11 @@ impl Worker {
             "entry" => {
                 invoke!(entry_worker:human_login_profile_active,reserve_human_login,reserve_login_attempt,receive_website_enquiry,receive_website_form,_record_account_access_mail)
             }
-            "integration" => match name {
-                "company_integration_http" => {
-                    integration_worker::http::execute(&mut tx, tenant, company.ok_or(ACCESS)?)
-                        .await
-                        .map_err(code)
-                }
-                "integration_course_index" => {
-                    integration_worker::integration_course_index(&mut tx, tenant, body)
-                        .await
-                        .map_err(code)
-                }
-                "integration_course_operation" => {
-                    integration_worker::integration_course_operation(&mut tx, tenant, body)
-                        .await
-                        .map_err(code)
-                }
-                _ => Err(ACCESS),
-            },
+            "integration" => {
+                integration_worker::http::execute(&mut tx, tenant, company.ok_or(ACCESS)?)
+                    .await
+                    .map_err(code)
+            }
             "launch" => {
                 invoke!(launch_worker:lti_ags_service,lti_complete_dynamic_registration,lti_issue_service_token,lti_resource_memberships,lti_service_registration,receive_lti_deep_link,lti_course_memberships)
             }

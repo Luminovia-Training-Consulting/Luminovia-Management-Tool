@@ -1,4 +1,4 @@
-use super::{integration_course_index, integration_course_operation};
+use super::{Credential, course_index, course_operation};
 use crate::{
     company_integration::{self, Method, Operation, QueryPair, RouteDecision, ValidatedRequest},
     invoice_repository::ReadError,
@@ -82,11 +82,17 @@ fn mapped(value: Value, operation: Operation) -> Value {
     reply
 }
 
-/// An authenticated key shape and validated parameters. The database still
-/// checks the key digest, scope and rate budget under lock.
+/// Only the validated request and a digest survive transport parsing.
+/// The repository checks the key, scope and rate budget under lock.
 pub struct Prepared {
-    operation: Operation,
-    encoded: Vec<u8>,
+    credential: Credential,
+    command: Command,
+}
+
+enum Command {
+    Courses { limit: u8, after: Option<String> },
+    Enrol { course: String, participant: String },
+    Report { course: String },
 }
 
 /// Reject malformed HTTP input before reserving a connection or setting a role.
@@ -111,7 +117,7 @@ pub fn prepare(request: Envelope) -> Result<Prepared, Value> {
     };
 
     // Keep decoded query storage alive while the validator borrows its pairs.
-    let decoded: Vec<(String, String)> = form_urlencoded::parse(
+    let decoded: Vec<_> = form_urlencoded::parse(
         request
             .search
             .strip_prefix('?')
@@ -119,7 +125,6 @@ pub fn prepare(request: Envelope) -> Result<Prepared, Value> {
             .as_bytes(),
     )
     .take(3)
-    .map(|(k, v)| (k.into_owned(), v.into_owned()))
     .collect();
     let query: Vec<QueryPair<'_>> = decoded
         .iter()
@@ -156,23 +161,28 @@ pub fn prepare(request: Envelope) -> Result<Prepared, Value> {
             return Err(response(400, "invalid_request"));
         }
     };
-    let payload = match validated {
-        ValidatedRequest::Courses { limit, after } => {
-            json!({"p_id":id,"p_secret_hash":secret_hash,"p_limit":limit,"p_after":after})
-        }
+    let command = match validated {
+        ValidatedRequest::Courses { limit, after } => Command::Courses {
+            limit,
+            after: after.map(str::to_owned),
+        },
         ValidatedRequest::Enrol {
             course_id,
             participant_id,
-        } => {
-            json!({"p_id":id,"p_secret_hash":secret_hash,"p_action":"enrol","p_course_id":course_id,"p_participant_id":participant_id})
-        }
-        ValidatedRequest::Report { course_id } => {
-            json!({"p_id":id,"p_secret_hash":secret_hash,"p_action":"report","p_course_id":course_id,"p_participant_id":null})
-        }
+        } => Command::Enrol {
+            course: course_id.to_owned(),
+            participant: participant_id.to_owned(),
+        },
+        ValidatedRequest::Report { course_id } => Command::Report {
+            course: course_id.to_owned(),
+        },
     };
     Ok(Prepared {
-        operation,
-        encoded: payload.to_string().into_bytes(),
+        credential: Credential {
+            id,
+            hash: secret_hash,
+        },
+        command,
     })
 }
 
@@ -181,13 +191,27 @@ pub async fn execute(
     tenant: &str,
     prepared: Prepared,
 ) -> Result<Value, ReadError> {
-    let Prepared { operation, encoded } = prepared;
-    let result = match operation {
-        Operation::Courses => integration_course_index(tx, tenant, &encoded).await,
-        Operation::Enrol | Operation::Report => {
-            integration_course_operation(tx, tenant, &encoded).await
-        }
-    };
     // Propagate storage failures so the dispatcher rolls back the transaction.
-    Ok(mapped(result?, operation))
+    let Prepared {
+        credential,
+        command,
+    } = prepared;
+    let (operation, result) = match command {
+        Command::Courses { limit, after } => (
+            Operation::Courses,
+            course_index(tx, tenant, &credential, limit, after).await?,
+        ),
+        Command::Enrol {
+            course,
+            participant,
+        } => (
+            Operation::Enrol,
+            course_operation(tx, tenant, &credential, &course, Some(&participant)).await?,
+        ),
+        Command::Report { course } => (
+            Operation::Report,
+            course_operation(tx, tenant, &credential, &course, None).await?,
+        ),
+    };
+    Ok(mapped(result, operation))
 }

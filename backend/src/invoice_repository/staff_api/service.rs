@@ -23,6 +23,36 @@ impl InvoiceRepository {
     /// adapter. Never register this method in signed-user RPC dispatch.
     pub async fn use_account_api_token(&self, tenant: &str, body: &[u8]) -> Result<Vec<u8>> {
         let p: Envelope = arguments(body).ok_or(BAD)?;
+        let result = self.account_token_request(tenant, p).await?;
+        serde_json::to_vec(&result).map_err(|_| INVALID)
+    }
+
+    /// The native portal already decoded and validated the arguments. Pass
+    /// ownership through without constructing a second credential-bearing
+    /// HTTP body. Both transports use the same grant and transaction checks.
+    pub async fn execute_portal_token(
+        &self,
+        tenant: &str,
+        (p_id, p_secret_hash): (String, String),
+        p_operation: String,
+        p_input: Value,
+    ) -> Result<Value> {
+        if !p_input.is_object() {
+            return Err(BAD);
+        }
+        self.account_token_request(
+            tenant,
+            Envelope {
+                p_id,
+                p_secret_hash,
+                p_operation,
+                p_input,
+            },
+        )
+        .await
+    }
+
+    async fn account_token_request(&self, tenant: &str, p: Envelope) -> Result<Value> {
         if parse_uuid_bytes(&p.p_id).is_err()
             || p.p_secret_hash.len() != 64
             || !p
@@ -30,7 +60,7 @@ impl InvoiceRepository {
                 .bytes()
                 .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
         {
-            return Ok(br#"{"error":"PT401"}"#.to_vec());
+            return Ok(json!({"error":"PT401"}));
         }
         let mut tx = self
             .writer
@@ -62,9 +92,8 @@ impl InvoiceRepository {
             .execute(&mut *tx)
             .await?;
         let result = process(&mut tx, p).await?;
-        let bytes = serde_json::to_vec(&result).map_err(|_| INVALID)?;
         tx.commit().await?;
-        Ok(bytes)
+        Ok(result)
     }
 }
 async fn process(db: &mut PgConnection, p: Envelope) -> Result<Value> {
@@ -99,22 +128,10 @@ async fn process(db: &mut PgConnection, p: Envelope) -> Result<Value> {
     if scopes.iter().any(|s| !current.contains(s)) {
         return Ok(unauthorized);
     }
-    let window = token
-        .try_get::<Option<&str>, _>("window_started_at")?
-        .map(stamp)
-        .transpose()?;
-    let live =
-        window.is_some_and(|start| start.as_microsecond() > now.as_microsecond() - 60_000_000);
-    let count = if live {
-        token.try_get::<i32, _>("window_requests")?
-    } else {
-        0
-    };
-    if count >= 60 {
+    let Some((start, next)) = super::super::token_meter::charge(&token, now)? else {
         return Ok(json!({"error":"PT429"}));
-    }
-    let start = window.filter(|_| live).unwrap_or(now);
-    let charged=sqlx::query("update private.staff_token_meter set window_started_at=$1::text::timestamptz,window_requests=$2").bind(utc(start)).bind(count+1).execute(&mut *db).await?;
+    };
+    let charged=sqlx::query("update private.staff_token_meter set window_started_at=$1::text::timestamptz,window_requests=$2").bind(start).bind(next).execute(&mut *db).await?;
     if charged.rows_affected() != 1 {
         return Err(INVALID);
     }

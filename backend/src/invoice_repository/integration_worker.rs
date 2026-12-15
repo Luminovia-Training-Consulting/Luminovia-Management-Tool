@@ -6,14 +6,10 @@
 //! from worker configuration and commit every Ok response, including conflicts,
 //! so authenticated unsuccessful operations still count against the key.
 pub mod http;
-use super::{
-    ReadError, arguments,
-    period::{stamp, utc},
-};
+use super::{ReadError, period::utc};
 use crate::company_integration::{is_participant_id, is_uuid};
 #[path = "../enrolment_sql.rs"]
 mod enrolment_sql;
-use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgConnection, Postgres, Row, Transaction};
@@ -22,22 +18,9 @@ type Result<T> = std::result::Result<T, ReadError>;
 fn status(s: &str) -> Value {
     json!({"status":s})
 }
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Index {
-    p_id: String,
-    p_secret_hash: String,
-    p_limit: Option<i32>,
-    p_after: Option<String>,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Operation {
-    p_id: String,
-    p_secret_hash: String,
-    p_course_id: Option<String>,
-    p_participant_id: Option<String>,
-    p_action: Option<String>,
+struct Credential {
+    id: String,
+    hash: String,
 }
 struct Key<'a> {
     id: &'a str,
@@ -95,25 +78,12 @@ async fn authorize(db: &mut PgConnection, installation: &str, k: Key<'_>) -> Res
     // Sample after acquiring the key lock. Both the guarded update and the
     // subsequent scope read recheck key validity without a clock-only query.
     let now = super::period::calendar_precision(jiff::Timestamp::now())?;
-    let start = row
-        .try_get::<Option<&str>, _>("window_started_at")?
-        .map(stamp)
-        .transpose()?;
-    let (start, count) = match start {
-        Some(s) if now.as_microsecond() - s.as_microsecond() < 60_000_000 => {
-            (s, row.try_get::<i32, _>("window_requests")?)
-        }
-        _ => (now, 0),
-    };
-    if count >= 60 {
+    let Some((start, next)) = super::token_meter::charge(&row, now)? else {
         return Ok(Access::Limited);
-    }
-    if count < 0 {
-        return Err(ReadError::Invalid);
-    }
+    };
     let used = utc(now);
     let updated=sqlx::query("update private.ciw_key set window_started_at=$1::text::timestamptz,window_requests=$2,last_used_at=$3::text::timestamptz")
-        .bind(utc(start)).bind(count+1).bind(&used).execute(&mut *db).await?;
+        .bind(start).bind(next).bind(&used).execute(&mut *db).await?;
     if updated.rows_affected() != 1 {
         return Ok(Access::Denied);
     }
@@ -123,21 +93,19 @@ async fn authorize(db: &mut PgConnection, installation: &str, k: Key<'_>) -> Res
         .await?;
     Ok(Access::Granted { internal })
 }
-pub async fn integration_course_index(
+async fn course_index(
     tx: &mut Transaction<'_, Postgres>,
     installation: &str,
-    body: &[u8],
+    credential: &Credential,
+    limit: u8,
+    after: Option<String>,
 ) -> Result<Value> {
-    let s: Index = arguments(body).ok_or(ReadError::BadRequest)?;
-    let Some(limit @ 1..=50) = s.p_limit else {
-        return Ok(status("denied"));
-    };
-    if s.p_after.as_deref().is_some_and(|c| !is_uuid(c)) {
+    if !(1..=50).contains(&limit) || after.as_deref().is_some_and(|c| !is_uuid(c)) {
         return Ok(status("denied"));
     }
     let key = Key {
-        id: &s.p_id,
-        hash: &s.p_secret_hash,
+        id: &credential.id,
+        hash: &credential.hash,
         purpose: "course-index",
         course: None,
         person: None,
@@ -148,12 +116,12 @@ pub async fn integration_course_index(
         Access::Granted { .. } => {}
     }
     let rows=sqlx::query("select id::text,title,time_zone from private.ciw_index c where ($1::text is null or c.id>$1::text::uuid) order by c.id limit $2")
-        .bind(s.p_after).bind(limit+1).fetch_all(&mut **tx).await?;
+        .bind(after).bind(i32::from(limit)+1).fetch_all(&mut **tx).await?;
     if !lock(tx, "select id from private.ciw_scope").await? {
         return Ok(status("denied"));
     }
     let more = rows.len() > limit as usize;
-    let mut items = Vec::new();
+    let mut items = Vec::with_capacity(rows.len().min(limit as usize));
     for row in rows.into_iter().take(limit as usize) {
         items.push(json!({"id":row.try_get::<&str,_>("id")?,"title":row.try_get::<&str,_>("title")?,"time_zone":row.try_get::<&str,_>("time_zone")?}));
     }
@@ -164,24 +132,24 @@ pub async fn integration_course_index(
     };
     Ok(json!({"status":"ok","items":items,"next_cursor":next}))
 }
-pub async fn integration_course_operation(
+async fn course_operation(
     tx: &mut Transaction<'_, Postgres>,
     installation: &str,
-    body: &[u8],
+    credential: &Credential,
+    course: &str,
+    person: Option<&str>,
 ) -> Result<Value> {
-    let s: Operation = arguments(body).ok_or(ReadError::BadRequest)?;
-    let Some(course) = s.p_course_id.as_deref().filter(|v| is_uuid(v)) else {
+    if !is_uuid(course) || person.is_some_and(|p| !is_participant_id(p)) {
         return Ok(status("invalid_request"));
-    };
-    let person = s.p_participant_id.as_deref();
-    let purpose = match (s.p_action.as_deref(), person) {
-        (Some("report"), None) => "course-report",
-        (Some("enrol"), Some(p)) if is_participant_id(p) => "course-enrolment",
-        _ => return Ok(status("invalid_request")),
+    }
+    let purpose = if person.is_some() {
+        "course-enrolment"
+    } else {
+        "course-report"
     };
     let key = Key {
-        id: &s.p_id,
-        hash: &s.p_secret_hash,
+        id: &credential.id,
+        hash: &credential.hash,
         purpose,
         course: Some(course),
         person,
@@ -206,7 +174,7 @@ pub async fn integration_course_operation(
     let Some(person) = person else {
         return report(db, course).await;
     };
-    enrol(db, course, person, &s.p_id).await
+    enrol(db, course, person, &credential.id).await
 }
 async fn report(db: &mut PgConnection, course: &str) -> Result<Value> {
     // Read one snapshot and count in Rust without fetching participant IDs.
