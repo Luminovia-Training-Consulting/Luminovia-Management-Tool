@@ -11,7 +11,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  (i.edition='internal' or statement_timestamp()<i.expires_at) writable,
  (i.edition='internal' and exists(select from private.profile_premium p where p.id=s.organisation_id))
  or (i.edition<>'internal' and i.licensed_release=i.installed_release and i.starts_at<=statement_timestamp()
- and statement_timestamp()<i.grace_until and i.modules is distinct from '["lms-standard"]'::jsonb) premium,
+ and statement_timestamp()<i.grace_until and coalesce(i.modules='["lms"]'::jsonb,false)) premium,
  exists(select from private.reader_grants where permission='jobs.manage') jobs,
  exists(select from private.reader_roles where role in ('admin','owner','management','senior_lecturer','lecturer')) staff,
  t.title,r.time_zone,p.locale::text as locale

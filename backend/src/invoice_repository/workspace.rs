@@ -175,7 +175,8 @@ async fn catalogue(db: &mut PgConnection, p: Catalogue) -> Result<Value> {
             .remove(c["id"].as_str().ok_or(INVALID)?)
             .unwrap_or_default();
 
-        let mut item = fields(&c, "id title time_zone organisation_name starts_at ends_at");
+        let mut item = fields(&c, "id title time_zone organisation_name starts_at");
+        item["ends_at"] = schedule_time(schedule.last_end)?;
         item["instructor_names"] = Value::Array(schedule.instructors);
         item["session_count"] = json!(schedule.total);
         item["elapsed_session_count"] = json!(schedule.elapsed);
@@ -187,7 +188,7 @@ async fn catalogue(db: &mut PgConnection, p: Catalogue) -> Result<Value> {
             if item["venue"].is_null() {
                 item["venue"] = json!("");
             }
-            item["next_start_at"] = schedule.next_start.unwrap_or(Value::Null);
+            item["next_start_at"] = schedule_time(schedule.next_start)?;
             item["participant"] = c["learner"].clone();
         }
         items.push(item);
@@ -207,7 +208,16 @@ struct Schedule {
     instructors: Vec<Value>,
     total: usize,
     elapsed: usize,
-    next_start: Option<Value>,
+    next_start: Option<(jiff::Timestamp, String)>,
+    last_end: Option<(jiff::Timestamp, String)>,
+}
+
+// Preserve the response format and fractional precision of the selected slot.
+fn schedule_time(slot: Option<(jiff::Timestamp, String)>) -> Result<Value> {
+    match slot {
+        Some((_, raw)) => Ok(Value::String(super::records::instant(&raw)?)),
+        None => Ok(Value::Null),
+    }
 }
 
 async fn course_schedules(
@@ -220,7 +230,6 @@ async fn course_schedules(
     if ids.is_empty() {
         return Ok(schedules);
     }
-    let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
     // Only fetch names for this page. Filtering uses the same projection
     // before pagination, and a matching name never hides co-instructors.
     {
@@ -228,7 +237,7 @@ async fn course_schedules(
             "select course_id::text,display_name from private.ws_catalogue_teachers
              where course_id=any($1::text[]::uuid[]) order by course_id,display_name",
         )
-        .bind(&ids)
+        .bind(ids)
         .fetch(&mut *db);
         while let Some(row) = std::future::poll_fn(|cx| names.as_mut().poll_next(cx)).await {
             let (course, name) = row?;
@@ -239,12 +248,11 @@ async fn course_schedules(
                 .push(Value::String(name));
         }
     }
-    // The compact card does not use start times. Stream just the course
-    // key and the end instant and avoid a server sort for that case.
+    // Reduce page-local sessions in one pass, independent of row order.
+    // The course start remains the catalogue pagination key.
     let query = if full {
         "select course_id::text,ends_at::text,starts_at::text
-         from private.ws_catalogue_sessions s where course_id=any($1::text[]::uuid[])
-         order by s.course_id,s.starts_at"
+         from private.ws_catalogue_sessions where course_id=any($1::text[]::uuid[])"
     } else {
         "select course_id::text,ends_at::text,null::text from private.ws_catalogue_sessions
          where course_id=any($1::text[]::uuid[])"
@@ -256,12 +264,25 @@ async fn course_schedules(
         let (course, end, start) = row?;
         let schedule = schedules.entry(course).or_default();
         schedule.total += 1;
-        schedule.elapsed += usize::from(super::period::stamp(&end)? <= at);
-        if schedule.next_start.is_none()
-            && let Some(start) = start
-            && super::period::stamp(&start)? > at
+        let finish = super::period::stamp(&end)?;
+        schedule.elapsed += usize::from(finish <= at);
+        if schedule
+            .last_end
+            .as_ref()
+            .is_none_or(|(last, _)| finish > *last)
         {
-            schedule.next_start = Some(Value::String(super::records::instant(&start)?));
+            schedule.last_end = Some((finish, end));
+        }
+        if let Some(start) = start {
+            let begin = super::period::stamp(&start)?;
+            if begin > at
+                && schedule
+                    .next_start
+                    .as_ref()
+                    .is_none_or(|(next, _)| begin < *next)
+            {
+                schedule.next_start = Some((begin, start));
+            }
         }
     }
     Ok(schedules)

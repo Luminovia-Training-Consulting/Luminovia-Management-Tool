@@ -326,8 +326,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  from private.academy_actor a join public.course_runs r on r.id=a.course_id and r.archived_at is null
  join public.organisations o on o.id=r.organisation_id and o.archived_at is null
  where current_setting('request.path',true)='/rpc/academy_course_participation_report'
- and not exists(select from private.installation_verified_licence v join private.academy_course_access x using(installation_id)
-    where x.release_commit=v.terms->>'release_commit' and v.terms->'modules'='["lms-standard"]'::jsonb)
+ and exists(select from private.reader_installation i where i.modules='["lms"]'::jsonb
+    and i.licensed_release=i.installed_release)
  and (
    a.courses
    or (a.client and exists(select from public.client_organisation_memberships m

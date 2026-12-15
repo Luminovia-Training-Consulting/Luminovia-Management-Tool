@@ -8,8 +8,7 @@ pub(crate) const LEARNING: &[Projection] = &[
  u.email_confirmed_at is not null as verified,i.edition,
  exists(select from public.course_enrolments e where e.course_run_id=r.id and e.user_id=u.id and e.status='enrolled') as enrolled,
  exists(select from private.profile_premium p where p.id=o.id) as premium,
- exists(select from private.installation_verified_licence l join private.academy_course_access a using(installation_id)
- where l.terms->>'release_commit'=a.release_commit and l.terms->'modules'='["lms-standard"]'::jsonb) as standard_only
+ i.edition<>'internal' and not coalesce(i.licensed_release=i.installed_release and i.modules='["lms"]'::jsonb,false) as standard_only
  from private.delivery_scope s join public.course_runs r on r.id=s.id join public.course_templates t on t.id=r.template_id
  join public.organisations o on o.id=r.organisation_id and o.archived_at is null
  join auth.users u on u.id=auth.uid() cross join private.reader_installation i

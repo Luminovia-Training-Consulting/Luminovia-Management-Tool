@@ -16,6 +16,23 @@ checks the entire framed output before applying any script. Database sessions
 remain separate, so a database error can still leave earlier steps committed.
 Older signed readers retain the per-selector protocol.
 
+The API requires the matching reader before activation. In particular,
+`history_room_list.empty_room_created_at` supplies the private tie-breaking
+fallback for rooms without visible messages. Rust orders rooms across all
+decryption batches. The chat list no longer probes the system catalog or
+depends on the order of an older view.
+
+The workspace catalogue computes the latest end, elapsed count and nearest
+future session in one Rust pass over the page's sessions. Compact cards omit
+the next session. The first start and course ID still drive cursor pagination.
+A course without sessions has a null end and zero elapsed sessions.
+
+Dedicated Academy Premium routes and protected learning resources require
+the verified full LMS module. Unknown module sets cannot grant Premium.
+Internal organisations retain their separate activation checks. Refresh the
+API reader and worker views together to apply the access filters to file
+processing, launch requests and course notices.
+
 Dashboard, forecast, lecturer reports and financial analytics now share
 one Rust rule for assigning internal job revenue. Earliest active start wins,
 with the claim UUID breaking ties. The dashboard reduces its full bounded

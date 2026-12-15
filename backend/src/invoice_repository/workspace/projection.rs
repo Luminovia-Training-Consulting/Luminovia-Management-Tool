@@ -109,7 +109,7 @@ macro_rules! catalogue {
          or exists(select from private.ws_catalogue_teachers t
                    where t.course_id=c.id and strpos(lower(t.display_name),$3)>0))
          order by c.starts_at desc nulls last,c.id limit $4";
-        id:Text,title:Text,time_zone:Text,organisation_name:Text,starts_at:Time,ends_at:Time,
+        id:Text,title:Text,time_zone:Text,organisation_name:Text,starts_at:Time,
         premium:Flag $(,$extra:$kind)*
     )};
 }

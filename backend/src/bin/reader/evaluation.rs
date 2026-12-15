@@ -15,9 +15,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         join public.organisations o on o.id=s.organisation_id and o.archived_at is null
         where (s.manager or s.client or s.teacher or s.learner)
         and ((i.edition='internal' and exists(select from private.profile_premium p where p.id=o.id))
-          or (i.edition<>'internal' and exists(select from private.installation_verified_licence l
-              join private.academy_course_access a using(installation_id) where l.terms->>'release_commit'=a.release_commit
-              and l.terms->'modules' is distinct from '["lms-standard"]'::jsonb)))
+          or (i.edition<>'internal' and i.licensed_release=i.installed_release and i.modules='["lms"]'::jsonb))
         and not exists(select from private.reader_fenced_runs f where f.id=r.id)"#,
     ),
     Projection::new(

@@ -108,27 +108,13 @@ async fn list(db: &mut PgConnection, previews: bool) -> Result<Value> {
     // its own restricted key pool, never this streaming connection.
     let mut ranked = Vec::new();
     {
-        // A rolling update may still have the previous (already ordered) reader.
-        // Check the view shape before the stream, never retry a failed transaction.
-        let native: bool = sqlx::query_scalar(
-            "select exists(select from pg_catalog.pg_attribute
-            where attrelid='private.history_room_list'::regclass
-            and attname='empty_room_created_at' and not attisdropped)",
+        // Release activation installs the reader before starting the API.
+        // Consume its private ordering facts directly without a catalog probe.
+        let mut stream = sqlx::query(
+            "select room_id::text,kind,job_id::text,owner_id::text,title,last_message_at::text,
+             muted,marked,personal_history_cleared,id::text,ciphertext,job_title,peer_title,
+             empty_room_created_at::text from private.history_room_list limit 50001",
         )
-        .fetch_one(&mut *db)
-        .await?;
-        macro_rules! rooms {
-            ($created:literal) => {concat!(
-              "select room_id::text,kind,job_id::text,owner_id::text,title,last_message_at::text,
-               muted,marked,personal_history_cleared,id::text,ciphertext,job_title,peer_title,",
-              $created," from private.history_room_list limit 50001"
-            )};
-        }
-        let mut stream = sqlx::query(if native {
-            rooms!("empty_room_created_at::text")
-        } else {
-            rooms!("null::text as empty_room_created_at")
-        })
         .fetch(&mut *db);
         loop {
             let mut batch = Vec::with_capacity(100);
@@ -148,10 +134,6 @@ async fn list(db: &mut PgConnection, previews: bool) -> Result<Value> {
             // Keep the sort key private, separate from the public timestamp.
             let mut keys = Vec::with_capacity(batch.len());
             for row in &batch {
-                if !native {
-                    keys.push((std::cmp::Reverse(0i128), [0; 16]));
-                    continue;
-                }
                 let activity = row
                     .try_get::<Option<&str>, _>("last_message_at")?
                     .or(row.try_get("empty_room_created_at")?)
@@ -187,20 +169,18 @@ async fn list(db: &mut PgConnection, previews: bool) -> Result<Value> {
                 break;
             }
         }
-        if native {
-            ranked.sort_unstable_by_key(|(key, _)| *key);
-        }
+        ranked.sort_unstable_by_key(|(key, _)| *key);
     }
     let mut data: Vec<_> = ranked.into_iter().map(|(_, room)| room).collect();
     if !data.is_empty() {
         // Allocate one counter per room, never one String per unread message.
         let room_ids = data
             .iter()
-            .map(|room| text(&room["id"]).map(str::to_owned))
+            .map(|room| text(&room["id"]))
             .collect::<Result<Vec<_>>>()?;
         let mut positions = std::collections::HashMap::with_capacity(room_ids.len());
         for (index, room_id) in room_ids.iter().enumerate() {
-            if positions.insert(room_id.as_str(), index).is_some() {
+            if positions.insert(*room_id, index).is_some() {
                 return Err(INVALID);
             }
         }
@@ -217,6 +197,7 @@ async fn list(db: &mut PgConnection, previews: bool) -> Result<Value> {
                 totals[index] += 1;
             }
         }
+        drop(stream);
         drop(positions);
         for (room, total) in data.iter_mut().zip(totals) {
             room["unread_count"] = json!(total);

@@ -40,7 +40,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  case when exists(select from private.reader_customer_runs visible where visible.id=r.id) then o.name end organisation_name,
  i.edition='internal' or statement_timestamp()<i.expires_at writable,
  case when i.edition='internal' then exists(select from private.company_premium_settings p where p.organisation_id=o.id and p.enabled and p.activation)
- else i.modules is distinct from '["lms-standard"]'::jsonb end premium,
+ else coalesce(i.modules='["lms"]'::jsonb,false) end premium,
  exists(select from private.reader_grants where permission='courses.manage') manager,
  exists(select from private.reader_lms_clients x where x.organisation_id=o.id) client,
  exists(select from public.course_enrolments e join public.user_roles u on u.user_id=e.user_id and u.role='participant'

@@ -12,16 +12,12 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "learning_organisations",
         r#"select o.id,o.name,i.edition,
  exists(select from private.reader_lms_clients x where x.organisation_id=o.id) as company
- from public.organisations o cross join private.installation_identity i
+ from public.organisations o cross join private.reader_installation i
  where o.archived_at is null and exists(select from private.learning_actor)
  and ((i.edition='internal' and exists(select from private.company_premium_settings s
  where s.organisation_id=o.id and s.enabled and s.activation))
- or (i.edition<>'internal' and exists(select from private.installation_identity c
- join private.academy_course_access a using(installation_id)
- join private.installation_verified_licence l using(installation_id)
- where c.edition<>'internal' and l.starts_at<=statement_timestamp() and statement_timestamp()<l.grace_until
- and l.terms->>'release_commit'=a.release_commit
- and l.terms->'modules' is distinct from '["lms-standard"]'::jsonb)))"#,
+ or (i.edition<>'internal' and i.starts_at<=statement_timestamp() and statement_timestamp()<i.grace_until
+ and i.licensed_release=i.installed_release and i.modules='["lms"]'::jsonb))"#,
     ),
     Projection::new(
         "learning_teachers",

@@ -59,7 +59,7 @@ pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()>
  and exists(select from private.company_premium_settings p where p.organisation_id=o.id and p.enabled and p.activation))
  or (q.edition<>'internal' and exists(select from private.installation_verified_licence l join private.academy_course_access a using(installation_id)
  where l.installation_id=q.installation_id and l.starts_at<=statement_timestamp() and statement_timestamp()<l.expires_at
- and l.terms->>'release_commit'=a.release_commit and l.terms->'modules' is distinct from '["lms-standard"]'::jsonb)))
+ and l.terms->>'release_commit'=a.release_commit and coalesce(l.terms->'modules'='["lms"]'::jsonb,false))))
  and ((q.op='register' and exists(select from private.lti_registration_grants g where g.run_id=c.id and g.token_hash=q.proof and g.expires_at>clock_timestamp()))
  or (q.op<>'register' and exists(select from private.lti_course_registrations r where r.run_id=c.id and r.active and r.tool_public_key is not null
  and ((q.op='lookup' and r.client_id=current_setting('luminovia.lti_client',true) and (q.deployment is null or q.deployment=r.id))

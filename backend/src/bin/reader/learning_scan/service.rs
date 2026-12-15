@@ -103,7 +103,7 @@ const FACTS: &str = r#"select w.*,r.organisation_id,
  and m.organisation_id=r.organisation_id and m.status='active' and e.status in ('enrolled','completed') and (w.kind='chat' or e.status='enrolled')) learner,
  user_account.email_confirmed_at is not null verified,
  case when w.edition='internal' then exists(select from private.company_premium_settings p where p.organisation_id=r.organisation_id and p.enabled and p.activation)
- else l.terms->'modules' is distinct from '["lms-standard"]'::jsonb end premium
+ else coalesce(l.terms->'modules'='["lms"]'::jsonb,false) end premium
  from private.learning_worker_scope w join public.profiles p on p.id=w.actor and p.active join auth.users user_account on user_account.id=w.actor
  left join public.course_runs r on r.id=w.run_id left join public.organisations o on o.id=r.organisation_id
  left join private.installation_verified_licence l on l.installation_id=w.installation_id

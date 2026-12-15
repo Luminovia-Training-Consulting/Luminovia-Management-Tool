@@ -221,7 +221,7 @@ fn sources(out: &mut impl Write, login: &str) -> io::Result<()> {
          or exists(select from private.material_publish_shares a where a.id=d.id))
  )
  select r.id course_id,r.organisation_id,x.kind,x.audience,x.clean,x.required,
-        i.edition='internal' internal,coalesce(i.modules='["lms-standard"]'::jsonb,false) standard_only,
+        i.edition='internal' internal,i.edition<>'internal' and i.modules is distinct from '["lms"]'::jsonb standard_only,
         i.installed_release,p.enabled,p.activation,p.webhook_access_epoch,p.version
  from source x join public.course_runs r on r.id=x.run join public.organisations o on o.id=r.organisation_id
  cross join private.reader_installation i

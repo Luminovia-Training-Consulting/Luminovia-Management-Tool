@@ -104,6 +104,6 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and exists(select from private.company_premium_settings s where s.organisation_id=r.organisation_id and s.enabled and s.activation))
  or (i.edition<>'internal' and exists(select from private.installation_verified_licence l join private.academy_course_access a using(installation_id)
  where l.installation_id=i.installation_id and l.starts_at<=statement_timestamp() and statement_timestamp()<l.grace_until
- and l.terms->>'release_commit'=a.release_commit and l.terms->'modules' is distinct from '["lms-standard"]'::jsonb))))"#,
+ and l.terms->>'release_commit'=a.release_commit and coalesce(l.terms->'modules'='["lms"]'::jsonb,false)))))"#,
     ),
 ];

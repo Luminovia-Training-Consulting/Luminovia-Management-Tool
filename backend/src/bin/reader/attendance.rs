@@ -68,8 +68,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "att_scope",
         r#"select s.id,s.organisation_id,s.manager,s.client,s.teacher,r.time_zone,k.edition,k.route,k.session_key,k.user_key,
  exists(select from private.profile_premium p where p.id=o.id) premium,
- exists(select from private.installation_verified_licence l join private.academy_course_access a using(installation_id)
- where l.terms->>'release_commit'=a.release_commit and l.terms->'modules'='["lms-standard"]'::jsonb) standard_only
+ k.edition<>'internal' and not exists(select from private.reader_installation i where i.modules='["lms"]'::jsonb
+ and i.licensed_release=i.installed_release) standard_only
  from private.delivery_scope s join private.att_keys k on k.run_key=s.id
  join public.course_runs r on r.id=s.id join public.organisations o on o.id=s.organisation_id and o.archived_at is null
  where (s.manager or s.teacher or s.client) and (k.edition<>'internal' or k.enabled)

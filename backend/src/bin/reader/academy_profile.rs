@@ -24,8 +24,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join private.course_exam_settings e on e.run_id=r.id and e.required
  where current_setting('request.path',true)='/rpc/academy_student_exam_pdf_options'
  and statement_timestamp()<a.expires_at
- and not exists(select from private.installation_verified_licence v join private.academy_course_access x using(installation_id)
-    where x.release_commit=v.terms->>'release_commit' and v.terms->'modules'='["lms-standard"]'::jsonb)
+ and exists(select from private.reader_installation i where i.modules='["lms"]'::jsonb
+    and i.licensed_release=i.installed_release)
  and (a.courses or (a.client and exists(select from public.client_organisation_memberships m
       where m.organisation_id=o.id and m.user_id=a.id and m.removed_at is null))
    or (a.teacher and not exists(select from private.company_lecturer_blocks b

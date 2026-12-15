@@ -16,7 +16,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join private.company_participant_memberships m on m.user_id=e.user_id and m.organisation_id=r.organisation_id and m.status='active'
  where e.user_id=auth.uid() and e.course_run_id=r.id and e.status in ('enrolled','completed')) learner,
  ((i.edition='internal' and exists(select from private.company_premium_settings p where p.organisation_id=r.organisation_id and p.enabled and p.activation))
- or (i.edition<>'internal' and l.terms->'modules' is distinct from '["lms-standard"]'::jsonb)) premium,
+ or (i.edition<>'internal' and coalesce(l.terms->'modules'='["lms"]'::jsonb,false))) premium,
  (i.edition='internal' or statement_timestamp()<l.expires_at) writable
  from public.course_runs r join public.organisations o on o.id=r.organisation_id and o.archived_at is null
  cross join private.installation_identity i left join private.platform_lms_settings s using(singleton)
