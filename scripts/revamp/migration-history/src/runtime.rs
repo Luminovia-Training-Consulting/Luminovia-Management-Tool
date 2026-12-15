@@ -33,20 +33,41 @@ pub(super) fn run(profile: &OsStr) -> io::Result<()> {
             .and_then(Value::as_str)
             .ok_or_else(missing)?,
     )?;
-    if profile == "storage-edge" {
-        let response = retirement::plan(&Value::Object(input))?;
-        serde_json::to_writer(io::stdout().lock(), &response)?;
-        return Ok(());
-    }
-    let fragments: Vec<String> =
-        serde_json::from_value(input.remove("fragments").ok_or_else(missing)?)?;
-    let backend = super::compose::render(profile, &fragments)?;
-    let owners = owners::verified(&input, profile == "5")?;
+    let response = if profile == "storage-edge" {
+        // The transitional profile keeps the exact checked-in Compose file.
+        // It must prove the same database image and installed inventory.
+        let backend = input
+            .get("backend")
+            .and_then(Value::as_str)
+            .ok_or_else(missing)?;
+        let runtime = metadata(&input, backend, false)?;
+        let mut plan = retirement::plan(&Value::Object(input))?;
+        plan["runtime"] = runtime;
+        plan
+    } else {
+        let fragments: Vec<String> =
+            serde_json::from_value(input.remove("fragments").ok_or_else(missing)?)?;
+        let backend = super::compose::render(profile, &fragments)?;
+        let standalone = profile == "5";
+        let owners = owners::verified(&input, standalone)?;
+        let runtime = metadata(&input, &backend, standalone)?;
+        json!({"compose":backend,"runtime":runtime,"owners":owners})
+    };
+    serde_json::to_writer(io::stdout().lock(), &response)?;
+    Ok(())
+}
+
+fn metadata(
+    input: &serde_json::Map<String, Value>,
+    backend: &str,
+    standalone: bool,
+) -> io::Result<Value> {
+    let missing = || io::Error::other("invalid native release inputs");
     let web = input
         .get("web")
         .and_then(Value::as_str)
         .ok_or_else(missing)?;
-    let pins = images::collect(&backend, web, profile == "5")?;
+    let pins = images::collect(backend, web, standalone)?;
     let generated = proof::approved(
         &pins["db"],
         input.get("provenance").ok_or_else(missing)?,
@@ -63,9 +84,5 @@ pub(super) fn run(profile: &OsStr) -> io::Result<()> {
         runtime["postgresCandidateProof"] =
             json!("deploy/hostinger/selfhost/postgres-candidate-proof.json");
     }
-    serde_json::to_writer(
-        io::stdout().lock(),
-        &json!({"compose":backend,"runtime":runtime,"owners":owners}),
-    )?;
-    Ok(())
+    Ok(runtime)
 }

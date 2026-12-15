@@ -460,14 +460,15 @@ function renderRuntime(workspace, cargo, build, inputs, nativeCompose) {
         input: JSON.stringify(inputs),
     });
     const plan = JSON.parse(result.toString("utf8"));
+    const {compose, runtime, owners} = plan;
+    if (runtime?.postgresMajor !== 17 || runtime.reviewed !== true || !Array.isArray(runtime.images))
+        throw new Error("Missing native runtime inventory.");
     if (profile === "storage-edge") {
         if (!Array.isArray(plan.omit)) throw new Error("Missing Edge retirement plan.");
         return plan;
     }
-    const {compose, runtime, owners} = plan;
-    if (typeof compose !== "string" || !compose.endsWith("\n") ||
-        runtime?.postgresMajor !== 17 || runtime.reviewed !== true || !Array.isArray(runtime.images))
-        throw new Error("Missing native runtime inventory.");
+    if (typeof compose !== "string" || !compose.endsWith("\n"))
+        throw new Error("Missing rendered Compose input.");
     if (owners?.schemaVersion !== (nativeCompose ? 5 : 4))
         throw new Error("Unverified native package ownership.");
     return {compose: Buffer.from(compose), runtime, owners};
@@ -519,7 +520,7 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, 
         if (noEdge || inputs.controller !== undefined)
             rustSources(sourceRoot, commit, workspace, COMPOSE_TOOL);
         if (inputs.controller !== undefined) {
-            ({omit} = renderRuntime(workspace, cargo, build, inputs, nativeCompose));
+            ({omit, runtime} = renderRuntime(workspace, cargo, build, inputs, nativeCompose));
         } else if (noEdge) {
             // All native fragments come from the already Git-verified private
             // backend tree. Never reopen the working copy after compilation.
@@ -1181,32 +1182,15 @@ export function createRelease(options) {
             runtimeInputs.gateway = new TextDecoder("utf-8", {fatal: true}).decode(
                 checkedInputs.get("deploy/hostinger/Caddyfile"),
             );
-        }
-        if (noEdge) {
-            const composePath = collected.get(COMPOSE_FILE);
-            if (!tracked?.has(COMPOSE_FILE)) throw new Error("Untracked Compose input.");
-            plainFile(composePath, sourceRoot);
-            runtimeInputs.fragments.push(new TextDecoder("utf-8", {fatal: true}).decode(readWorkerInput(composePath)));
             // Bind the Rust decision to the exact web and proof bytes staged below.
             const reviewed = (name) => {
                 if (!tracked.has(name) || !collected.has(name))
                     throw new Error("Missing native runtime input.");
+                plainFile(collected.get(name), sourceRoot);
                 const bytes = readWorkerInput(collected.get(name));
                 checkedInputs.set(name, bytes);
                 return new TextDecoder("utf-8", {fatal: true}).decode(bytes);
             };
-            const dbRoot = "deploy/hostinger/supabase/upstream/volumes/db/";
-            // The upstream empty development seed is not mounted on KVM.
-            collected.delete(dbRoot + "init/data.sql");
-            const catalogue = "deploy/hostinger/backups/database-summary.sql";
-            reviewed(catalogue);
-            runtimeInputs.catalogueSha256 = hash(checkedInputs.get(catalogue));
-            runtimeInputs.bootstrap = Object.create(null);
-            for (const name of collected.keys()) {
-                if (!name.startsWith(dbRoot)) continue;
-                reviewed(name);
-                runtimeInputs.bootstrap[name.slice(dbRoot.length)] = hash(checkedInputs.get(name));
-            }
             runtimeInputs.web = reviewed("deploy/hostinger/compose.yml");
             runtimeInputs.provenance = JSON.parse(reviewed("deploy/hostinger/selfhost/postgres-upgrade-provenance.json"));
             if (collected.has(PG_PROOF)) {
@@ -1214,22 +1198,35 @@ export function createRelease(options) {
                 // Preserve the reviewed JSON field order across the Rust parser.
                 runtimeInputs.inventoryWire = JSON.stringify(runtimeInputs.proof.migrationInventory);
             }
-            collected.delete(COMPOSE_FILE);
-            if (nativeCompose) {
-                collected.delete("deploy/hostinger/finance/native-compose.yml");
-                // Replaced below with the exact bytes compiled into the verifier.
-                collected.delete("deploy/hostinger/selfhost/compose.native.yml");
-                collected.delete("deploy/hostinger/finance/native-mail-admin.yml");
+            if (!noEdge) {
+                runtimeInputs.backend = reviewed(COMPOSE_FILE);
+                runtimeInputs.controller = reviewed("deploy/hostinger/updates/updater.py");
+                runtimeInputs.paths = [...collected.keys()].filter(path => path.startsWith("supabase/functions/"));
+            } else {
+                // A rendered replacement will be staged under this name.
+                runtimeInputs.fragments.push(reviewed(COMPOSE_FILE));
+                checkedInputs.delete(COMPOSE_FILE);
+                collected.delete(COMPOSE_FILE);
+                const dbRoot = "deploy/hostinger/supabase/upstream/volumes/db/";
+                // The upstream empty development seed is not mounted on KVM.
+                collected.delete(dbRoot + "init/data.sql");
+                const catalogue = "deploy/hostinger/backups/database-summary.sql";
+                reviewed(catalogue);
+                runtimeInputs.catalogueSha256 = hash(checkedInputs.get(catalogue));
+                runtimeInputs.bootstrap = Object.create(null);
+                for (const name of collected.keys()) {
+                    if (!name.startsWith(dbRoot)) continue;
+                    reviewed(name);
+                    runtimeInputs.bootstrap[name.slice(dbRoot.length)] = hash(checkedInputs.get(name));
+                }
+                if (nativeCompose) {
+                    collected.delete("deploy/hostinger/finance/native-compose.yml");
+                    // Replaced below with the exact bytes compiled into the verifier.
+                    collected.delete("deploy/hostinger/selfhost/compose.native.yml");
+                    collected.delete("deploy/hostinger/finance/native-mail-admin.yml");
+                }
+                runtimeInputs.paths = [...collected.keys()].filter(name => !name.startsWith("site/"));
             }
-            runtimeInputs.paths = [...collected.keys()].filter(name => !name.startsWith("site/"));
-        }
-        if (storageOnly && !noEdge) {
-            // Bind the planner to the controller bytes included in this package.
-            const name = "deploy/hostinger/updates/updater.py";
-            const controller = readWorkerInput(collected.get(name));
-            checkedInputs.set(name, controller);
-            runtimeInputs.controller = new TextDecoder("utf-8", {fatal: true}).decode(controller);
-            runtimeInputs.paths = [...collected.keys()].filter(path => path.startsWith("supabase/functions/"));
         }
         if (rust) {
             const built = rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, runtimeInputs);
@@ -1316,9 +1313,9 @@ export function createRelease(options) {
         // Verify proof inventories against the exact staged bytes entering the tar.
         if (storageOnly && migrations.length)
             throw new Error("Unexpected migrations in a storage-only package.");
-        if (noEdge && (!nativeRuntime || !history.installed))
+        if (storageOnly && (!nativeRuntime || !history.installed))
             throw new Error("Native runtime requires the verified installed baseline.");
-        const runtime = noEdge ? nativeRuntime :
+        const runtime = storageOnly ? nativeRuntime :
             mixedRuntimeMetadata(stage, [...prefix, ...migrations], history.installed !== undefined);
         const list = join(stage, "release-files.list");
         writeFileSync(list, files.map((file) => file.path).join("\0") + "\0", {

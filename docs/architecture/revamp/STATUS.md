@@ -1322,7 +1322,15 @@ Storage-only packages omit the legacy invitation parsers and file evidence
 queries. For mixed storage-only packages the Rust `release-runtime`
 planner reads `RETIRED_EDGE_MODULES` from the exact standalone updater bytes
 staged in the release. It checks paths and required entrypoints before
-returning the exclusions. The installed controller remains self-contained. A successful update records the verified Edge hashes
+returning the exclusions. All storage-only profiles now build the runtime
+inventory in Rust. The transitional Edge profile uses the unchanged Compose
+file. Profiles 4 and 5 use the rendered one. All three require pinned images,
+the verified installed baseline and matching PostgreSQL 17 compatibility
+evidence. The packager checks that the original inputs staged unchanged
+match the bytes used for those decisions. Only releases that allow SQL
+replay still use the JavaScript inventory path.
+
+The installed controller remains self-contained. A successful update records the verified Edge hashes
 in local update state. A subsequent full storage-only update removes an absent
 listed module only when its path and digest match the previous installation.
 Untracked or locally edited files and files from a pre-inventory installation
