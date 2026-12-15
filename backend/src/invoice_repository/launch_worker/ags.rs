@@ -21,6 +21,8 @@ struct Request {
     p_input: Value,
     p_query: Option<Vec<(String, String)>>,
     p_canonical: Option<String>,
+    #[serde(default)]
+    p_page: bool,
 }
 fn string<'a>(v: &'a Value, k: &str) -> Result<Option<&'a str>> {
     match &v[k] {
@@ -121,15 +123,32 @@ pub async fn lti_ags_service(
         }
         s.p_input = Value::Object(normalized);
     }
-    let response = |rows: Value| {
-        if s.p_query.is_some() {
-            Value::Object(serde_json::Map::from_iter([
-                ("rows".to_owned(), rows),
-                ("input".to_owned(), s.p_input.clone()),
-            ]))
-        } else {
-            rows
+    if s.p_page && s.p_query.is_none() {
+        return Err(BAD);
+    }
+    let response = |mut rows: Value| -> Result<Value> {
+        if s.p_query.is_none() {
+            return Ok(rows);
         }
+        let mut envelope = serde_json::Map::new();
+        if s.p_page {
+            // The query fetches one extra row. Never expose that row or use
+            // it as the exclusive cursor, which would skip the next item.
+            let limit = s.p_input["limit"].as_u64().unwrap_or(100) as usize;
+            let records = rows.as_array_mut().ok_or(INVALID)?;
+            let next = if records.len() > limit {
+                records.truncate(limit);
+                let key = if action == "results" { "userId" } else { "id" };
+                let cursor = records.last().ok_or(INVALID)?[key].as_str().ok_or(INVALID)?;
+                Value::String(id(cursor)?)
+            } else {
+                Value::Null
+            };
+            envelope.insert("next_after".to_owned(), next);
+        }
+        envelope.insert("rows".to_owned(), rows);
+        envelope.insert("input".to_owned(), s.p_input.clone());
+        Ok(Value::Object(envelope))
     };
     let v = &s.p_input;
     if !matches!(
@@ -193,7 +212,7 @@ pub async fn lti_ags_service(
             .bind(after).bind(string(v,"resource_id")?).bind(string(v,"tag")?).bind(optional_id(v,"resource_link_id")?).bind(n)
             .fetch_all(db).await?;
         let result = Value::Array(rows.iter().map(item).collect::<Result<_>>()?);
-        return Ok(response(result));
+        return response(result);
     }
     if action == "create" {
         return write(db, deployment, None, v).await;
@@ -218,7 +237,7 @@ pub async fn lti_ags_service(
         "score" => score(db, deployment, &key, v, now).await,
         _ => Err(BAD),
     }?;
-    Ok(response(result))
+    response(result)
 }
 async fn write(
     db: &mut PgConnection,

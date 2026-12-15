@@ -56,7 +56,7 @@ const advantage = workerRpc && serviceUrl
         p_item: item,
         p_input: input,
         ...(canonical === undefined ? {} : { p_canonical: canonical }),
-        ...(query === undefined ? {} : { p_query: query }),
+        ...(query === undefined ? {} : { p_query: query, p_page: true }),
       });
       return { data: result.data, code: result.error?.code };
     },

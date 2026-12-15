@@ -44,3 +44,13 @@ export function checkedBody(action: string, payload: Record<string, unknown>, ca
     payload[name] == null || payload[name] === "" || date(payload[name])
   );
 }
+
+export function legacyPage(
+  records: Record<string, unknown>[],
+  limit: number,
+  key: string,
+) {
+  const page = records.slice(0, limit);
+  const next = records.length > limit ? page.at(-1)?.[key] : null;
+  return { page, next };
+}

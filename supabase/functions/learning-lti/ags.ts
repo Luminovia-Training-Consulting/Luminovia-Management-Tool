@@ -188,11 +188,13 @@ export function createAgsRoute(
     if (action === "score" || action === "delete") return content(204, null);
     if (action === "list" || action === "results") {
       let records = result.data;
+      let next: unknown;
       if (nativeQuery) {
         if (!object(records) || !object(records.input)) {
           return content(503, { error: "temporarily_unavailable" });
         }
         input = records.input;
+        next = records.next_after;
         records = records.rows;
       }
       const limit = Number(input.limit ?? 100);
@@ -206,7 +208,16 @@ export function createAgsRoute(
       ) {
         return content(503, { error: "temporarily_unavailable" });
       }
-      const page = records.slice(0, limit);
+      let page: JsonObject[] = records;
+      if (!nativeQuery) {
+        const { legacyPage } = await import("./ags-legacy.ts");
+        ({ page, next } = legacyPage(records, limit, cursorKey));
+      }
+      if (
+        page.length > limit || (next !== null &&
+          (typeof next !== "string" || !uuid.test(next) ||
+            page.length !== limit || next !== page.at(-1)?.[cursorKey]))
+      ) return content(503, { error: "temporarily_unavailable" });
       const url = new URL(
         action === "results" ? `${canonical}/results` : canonical,
       );
@@ -218,14 +229,11 @@ export function createAgsRoute(
         }))
         : page.map((row) => ({ ...row, id: `${collection}/${row.id}` }));
       const link: Record<string, string> = {};
-      if (records.length > limit) {
+      if (typeof next === "string") {
         for (const [key, value] of Object.entries(input)) {
           url.searchParams.set(key, String(value));
         }
-        url.searchParams.set(
-          "after",
-          page.at(-1)[cursorKey],
-        );
+        url.searchParams.set("after", next);
         link.Link = `<${url.href}>; rel="next"`;
       }
       return content(
