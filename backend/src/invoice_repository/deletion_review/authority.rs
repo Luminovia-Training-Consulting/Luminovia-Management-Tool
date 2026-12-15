@@ -60,6 +60,7 @@ pub(super) async fn authorize(
                     if !member(db, &org).await?
                         || sqlx::query(DRAFT)
                             .bind(id)
+                            .bind(jiff::Timestamp::now().to_string())
                             .fetch_optional(db)
                             .await?
                             .is_none()
@@ -227,7 +228,7 @@ const DRAFT: &str = r#"select r.id from public.course_runs r join public.course_
  and not exists(select from private.course_workspace_settings where run_id=r.id)
     and not exists (
       select 1 from public.course_sessions session
-      where session.course_run_id = r.id and session.starts_at <= statement_timestamp()
+      where session.course_run_id = r.id and session.starts_at <= $2::text::timestamptz
     )
     and not exists (
       select 1 from public.course_enrolments where course_run_id = r.id

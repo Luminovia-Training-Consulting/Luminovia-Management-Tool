@@ -133,8 +133,8 @@ impl Input {
             return Err(DENIED);
         }
         let key: String = if let Some(key) = &self.p_expense_id {
-            sqlx::query_scalar("update private.expense_write_own set session_id=$1::text::uuid,session_starts_at=$2::text::timestamptz,category=$3,spent_on=$4::text::date,description=$5,currency=$6,requested_amount=$7::text::numeric,receipt_version_id=$8::text::uuid,state='submitted',review_note='',revision=$9,updated_at=now() where id=$10::text::uuid and revision=$11 returning id::text")
-    .bind(slot).bind(start).bind(category).bind(spent).bind(note).bind(unit).bind(cost).bind(&receipt).bind(revision).bind(key).bind(self.p_expected_revision).fetch_optional(&mut *db).await?.ok_or(STALE)?
+            sqlx::query_scalar("update private.expense_write_own set session_id=$1::text::uuid,session_starts_at=$2::text::timestamptz,category=$3,spent_on=$4::text::date,description=$5,currency=$6,requested_amount=$7::text::numeric,receipt_version_id=$8::text::uuid,state='submitted',review_note='',revision=$9,updated_at=$12::text::timestamptz where id=$10::text::uuid and revision=$11 returning id::text")
+    .bind(slot).bind(start).bind(category).bind(spent).bind(note).bind(unit).bind(cost).bind(&receipt).bind(revision).bind(key).bind(self.p_expected_revision).bind(jiff::Timestamp::now().to_string()).fetch_optional(&mut *db).await?.ok_or(STALE)?
         } else {
             sqlx::query_scalar("insert into private.expense_write_own(session_id,session_starts_at,category,spent_on,description,currency,requested_amount,receipt_version_id,claim_id,lecturer_id,state,revision) values($1::text::uuid,$2::text::timestamptz,$3,$4::text::date,$5,$6,$7::text::numeric,$8::text::uuid,$9::text::uuid,auth.uid(),'submitted',1) returning id::text")
      .bind(slot).bind(start).bind(category).bind(spent).bind(note).bind(unit).bind(cost).bind(&receipt).bind(claim).fetch_one(&mut *db).await?
@@ -216,8 +216,8 @@ impl Input {
      where i.id=$1::text::uuid and x.claim_id=$2::text::uuid and i.id in(select id from private.expense_invoices where expense_id=$3::text::uuid) for share of i,x")
      .bind(bill).bind(row.try_get::<&str,_>(2)?).bind(key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
         }
-        if sqlx::query("update private.expense_write_staff set revision=$1,state=$2,approved_amount=$3::text::numeric,review_note=$4,invoice_id=$5::text::uuid,paid_on=$6::text::date,payment_reference=$7,updated_at=now() where id=$8::text::uuid and revision=$9")
-   .bind(revision).bind(next).bind(approved).bind(note).bind(invoice).bind(paid).bind(reference).bind(key).bind(self.p_expected_revision).execute(db).await?.rows_affected()!=1{return Err(STALE);}
+        if sqlx::query("update private.expense_write_staff set revision=$1,state=$2,approved_amount=$3::text::numeric,review_note=$4,invoice_id=$5::text::uuid,paid_on=$6::text::date,payment_reference=$7,updated_at=$10::text::timestamptz where id=$8::text::uuid and revision=$9")
+   .bind(revision).bind(next).bind(approved).bind(note).bind(invoice).bind(paid).bind(reference).bind(key).bind(self.p_expected_revision).bind(jiff::Timestamp::now().to_string()).execute(db).await?.rows_affected()!=1{return Err(STALE);}
         Ok((key.to_owned(), next.to_owned()))
     }
 }
