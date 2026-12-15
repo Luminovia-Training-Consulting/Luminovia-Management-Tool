@@ -2,19 +2,17 @@ use super::*;
 
 pub(super) async fn pin(db: &mut PgConnection, t: &Terms) -> Result<()> {
     sqlx::query("lock table auth.users,public.profiles,public.organisations,public.course_runs,public.jobs,public.contracts,public.invoices,public.documents,public.messages in share row exclusive mode").execute(&mut *db).await?;
-    for query in [
-        "select 1 from auth.users limit 1",
-        "select 1 from public.profiles limit 1",
-        "select 1 from public.organisations limit 1",
-        "select 1 from public.course_runs limit 1",
-        "select 1 from public.jobs limit 1",
-        "select 1 from public.contracts limit 1",
-        "select 1 from public.invoices limit 1",
-        "select 1 from public.documents limit 1",
-        "select 1 from public.messages limit 1",
-    ] {
-        require(sqlx::query(query).fetch_optional(&mut *db).await?.is_none())?;
-    }
+    // The locks above make this one emptiness check stable until pinning.
+    let populated = sqlx::query(
+        "select 1 from auth.users union all select 1 from public.profiles
+         union all select 1 from public.organisations union all select 1 from public.course_runs
+         union all select 1 from public.jobs union all select 1 from public.contracts
+         union all select 1 from public.invoices union all select 1 from public.documents
+         union all select 1 from public.messages limit 1",
+    )
+    .fetch_optional(&mut *db)
+    .await?;
+    require(populated.is_none())?;
     require(sqlx::query("update private.installation_identity set installation_id=$1::text::uuid,edition=$2,pinned_at=statement_timestamp() where singleton and edition='internal'")
  .bind(&t.installation_id).bind(&t.edition).execute(db).await?.rows_affected()==1)
 }

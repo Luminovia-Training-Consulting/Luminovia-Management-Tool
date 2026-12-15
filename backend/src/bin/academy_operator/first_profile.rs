@@ -73,27 +73,19 @@ pub(super) async fn provision(
     }
 
     require(row.try_get::<Option<&str>, _>("last_sign_in_at")?.is_none())?;
-    for sql in [
-        "select 1 from auth.users where id<>$1::text::uuid limit 1",
-        "select 1 from private.deletion_operations where kind='account' and target_id=$1::text::uuid limit 1",
-        "select 1 from private.deletion_plans where kind='account' and target_id=$1::text::uuid limit 1",
-    ] {
-        require(
-            sqlx::query(sql)
-                .bind(id)
-                .fetch_optional(&mut *db)
-                .await?
-                .is_none(),
-        )?;
-    }
-    for sql in [
-        "select 1 from public.user_roles limit 1",
-        "select 1 from private.academy_course_access limit 1",
-        "select 1 from private.academy_account_requests limit 1",
-        "select 1 from private.academy_first_administrator limit 1",
-    ] {
-        require(sqlx::query(sql).fetch_optional(&mut *db).await?.is_none())?;
-    }
+    let conflict = sqlx::query(
+        "select 1 from auth.users where id<>$1::text::uuid
+         union all select 1 from private.deletion_operations where kind='account' and target_id=$1::text::uuid
+         union all select 1 from private.deletion_plans where kind='account' and target_id=$1::text::uuid
+         union all select 1 from public.user_roles
+         union all select 1 from private.academy_course_access
+         union all select 1 from private.academy_account_requests
+         union all select 1 from private.academy_first_administrator limit 1",
+    )
+    .bind(id)
+    .fetch_optional(&mut *db)
+    .await?;
+    require(conflict.is_none())?;
     // An existing profile (including a disabled one) is never replaced.
     // If synchronous provision already succeeded, resume ordinary admission.
     if sqlx::query("select id from public.profiles where id=$1::text::uuid for update")
@@ -104,14 +96,15 @@ pub(super) async fn provision(
     {
         return Ok(());
     }
-    for sql in [
-        "select 1 from public.profiles limit 1",
-        "select 1 from private.delivery_preferences limit 1",
-        "select 1 from private.notification_preferences limit 1",
-    ] {
-        require(sqlx::query(sql).fetch_optional(&mut *db).await?.is_none())?;
-    }
+    let defaults = sqlx::query(
+        "select 1 from public.profiles union all select 1 from private.delivery_preferences
+         union all select 1 from private.notification_preferences limit 1",
+    )
+    .fetch_optional(&mut *db)
+    .await?;
+    require(defaults.is_none())?;
     let reference = reference::generate().map_err(|_| "profile_reference_unavailable")?;
+
     // Only this newly inserted profile can receive defaults. An old
     // installation may already have populated them during the insert.
     let zone:String=sqlx::query_scalar(

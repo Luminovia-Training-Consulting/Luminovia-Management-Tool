@@ -612,7 +612,6 @@ function localOperator(binary, timeout, compose) {
         PGPORT,
         PGPASSWORD,
         PGPASSFILE,
-        PORTAL_ACADEMY_NODE: process.execPath,
         PORTAL_ACADEMY_VERIFY_KEY: key
           .export({ type: "spki", format: "pem" })
           .toString(),

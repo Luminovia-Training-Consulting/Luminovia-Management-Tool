@@ -30,6 +30,8 @@ struct Evidence<'a> {
     attendance: bool,
     resource: bool,
     exam: bool,
+    #[serde(flatten)]
+    metadata: serde_json::Map<String, Value>,
 }
 impl Evidence<'_> {
     fn approved(&self) -> bool {
@@ -50,10 +52,10 @@ fn redact_file(input: &[u8]) -> io::Result<Option<Value>> {
     if !proof.approved() {
         return Ok(None);
     }
-    let mut item: Value = serde_json::from_slice(input).map_err(|_| invalid())?;
+    let mut item = proof.metadata;
     // Export storage metadata needed by the local packer only. The packer
     // removes object_path before serialising files.jsonl to the archive.
-    item.as_object_mut().ok_or_else(invalid)?.retain(|key, _| {
+    item.retain(|key, _| {
         matches!(
             key.as_str(),
             "id" | "document_id"
@@ -65,7 +67,7 @@ fn redact_file(input: &[u8]) -> io::Result<Option<Value>> {
                 | "sha256"
         )
     });
-    Ok(Some(item))
+    Ok(Some(Value::Object(item)))
 }
 
 fn line(input: &mut impl BufRead, buffer: &mut Vec<u8>) -> io::Result<()> {

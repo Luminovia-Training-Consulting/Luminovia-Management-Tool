@@ -1,60 +1,22 @@
 use super::*;
-use std::io::Write;
-use std::path::Path;
-use std::process::{Command as Child, Stdio};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use ed25519_dalek::{Signature, VerifyingKey, pkcs8::DecodePublicKey};
 
-// Same signed domain, canonical encoding and key type as academy-licence.mjs.
-// The operator supplies the trust anchor independently of the signed request.
-// The fixed verifier never inherits libpq settings, passwords or NODE_OPTIONS.
-const VERIFY: &str = r#"
-const {createPublicKey,verify}=require('node:crypto');
-const {anchor,envelopes}=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
-const key=createPublicKey(anchor);
-if(key.asymmetricKeyType!=='ed25519')process.exit(1);
-const result=envelopes.map(value=>{
-  if(!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{86}$/.test(value))process.exit(1);
-  const [message,encoded]=value.split('.');
-  const data=Buffer.from(message,'base64url'),signature=Buffer.from(encoded,'base64url');
-  if(data.toString('base64url')!==message||signature.toString('base64url')!==encoded||
-     !verify(null,Buffer.from('Luminovia Academy Licence v1\n'+message),key,signature))process.exit(1);
-  return new TextDecoder('utf-8',{fatal:true}).decode(data);
-});
-process.stdout.write(JSON.stringify(result));
-"#;
-fn verify(cmd: &Command) -> Result<Vec<String>> {
-    let node = std::env::var("PORTAL_ACADEMY_NODE")?;
-    let anchor = std::env::var("PORTAL_ACADEMY_VERIFY_KEY")?;
-    require(
-        Path::new(&node).is_absolute()
-            && anchor.len() <= 4096
-            && anchor.starts_with("-----BEGIN PUBLIC KEY-----"),
-    )?;
-    let envelopes = std::iter::once(&cmd.envelope)
-        .chain(cmd.previous_envelope.iter())
-        .collect::<Vec<_>>();
-    require(envelopes.iter().all(|v| v.len() <= 16384))?;
-    let mut child = Child::new(node)
-        .current_dir("/")
-        .env_clear()
-        .args(["-e", VERIFY])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?;
-    let write = child
-        .stdin
-        .take()
-        .ok_or("stdin")?
-        .write_all(&serde_json::to_vec(
-            &json!({"anchor":anchor,"envelopes":envelopes}),
-        )?);
-    let result = child.wait_with_output()?;
-    write?;
-    require(result.status.success() && result.stdout.len() <= 65536)?;
-    let raw: Vec<String> = serde_json::from_slice(&result.stdout)?;
-    require(raw.len() == envelopes.len())?;
-    Ok(raw)
+const DOMAIN: &str = "Luminovia Academy Licence v1\n";
+
+/// Verify the original encoded message before interpreting its signed terms.
+/// The vendor key is supplied independently of the request and its envelopes.
+fn open(key: &VerifyingKey, envelope: &str) -> Result<String> {
+    require(envelope.len() <= 16384)?;
+    let (message, encoded) = envelope.split_once('.').ok_or("licence")?;
+    require(!message.is_empty() && encoded.len() == 86)?;
+    // The no-padding engine also rejects nonzero unused trailing bits.
+    let signature = Signature::from_slice(&URL_SAFE_NO_PAD.decode(encoded)?)?;
+    key.verify_strict(format!("{DOMAIN}{message}").as_bytes(), &signature)?;
+    let data = URL_SAFE_NO_PAD.decode(message)?;
+    Ok(String::from_utf8(data)?)
 }
+
 fn moment(s: &str) -> Result<OffsetDateTime> {
     require(
         s.len() == 24
@@ -135,10 +97,16 @@ pub(super) fn signed(cmd: &Command) -> Result<(Terms, String, Option<String>)> {
         }
         _ => false,
     })?;
-    let mut raw = verify(cmd)?.into_iter();
-    let current = raw.next().ok_or("licence")?;
+    let anchor = std::env::var("PORTAL_ACADEMY_VERIFY_KEY")?;
+    require(anchor.len() <= 4096 && anchor.starts_with("-----BEGIN PUBLIC KEY-----"))?;
+    let key = VerifyingKey::from_public_key_pem(&anchor)?;
+    let current = open(&key, &cmd.envelope)?;
     let t = terms(cmd, &current)?;
-    let previous = raw.next();
+    let previous = cmd
+        .previous_envelope
+        .as_deref()
+        .map(|value| open(&key, value))
+        .transpose()?;
     if let Some(old) = previous.as_deref() {
         require(terms(cmd, old)?.issued_at < t.issued_at)?;
     }

@@ -74,61 +74,43 @@ async fn ledger(db: &mut PgConnection, inventory: bool) -> Result<Value> {
     if present.is_none() {
         return Ok(Value::Null);
     }
-    let (declare, fetch) = if inventory {
-        (
-            "declare academy_ledger no scroll cursor for select version,statements[1] as source from supabase_migrations.schema_migrations order by version",
-            "fetch forward 16 from academy_ledger",
-        )
+    // Stream the ordered rows in one query. Cursor batches needed a separate
+    // database exchange for every FETCH, which was especially costly for a
+    // long migration ledger on ordinary status requests.
+    let query = if inventory {
+        "select version,statements[1] as source from supabase_migrations.schema_migrations order by version"
     } else {
-        (
-            "declare academy_ledger no scroll cursor for select version from supabase_migrations.schema_migrations order by version",
-            "fetch forward 1024 from academy_ledger",
-        )
+        "select version from supabase_migrations.schema_migrations order by version"
     };
-    sqlx::query(declare)
-        .persistent(false)
-        .execute(&mut *db)
-        .await?;
+    let mut rows = sqlx::query(query).fetch(&mut *db);
     let mut count = 0usize;
     let mut last: Option<String> = None;
     let mut digest = Some(Sha256::new());
-    loop {
-        let rows = sqlx::query(fetch)
-            .persistent(false)
-            .fetch_all(&mut *db)
-            .await?;
-        if rows.is_empty() {
-            break;
-        }
-        for row in rows {
-            let version: String = row.try_get("version")?;
-            require(
-                version.len() == 14
-                    && version.bytes().all(|c| c.is_ascii_digit())
-                    && last.as_ref().is_none_or(|v| v < &version),
-            )?;
-            if inventory {
-                if let Some(source) = row.try_get::<Option<&str>, _>("source")? {
-                    if let Some(hash) = &mut digest {
-                        if count != 0 {
-                            hash.update(b"\n");
-                        }
-                        hash.update(version.as_bytes());
-                        hash.update(b":");
-                        hash.update(format!("{:x}", Sha256::digest(source.as_bytes())));
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let row = row?;
+        let version: String = row.try_get("version")?;
+        require(
+            version.len() == 14
+                && version.bytes().all(|c| c.is_ascii_digit())
+                && last.as_ref().is_none_or(|v| v < &version),
+        )?;
+        if inventory {
+            if let Some(source) = row.try_get::<Option<&str>, _>("source")? {
+                if let Some(hash) = &mut digest {
+                    if count != 0 {
+                        hash.update(b"\n");
                     }
-                } else {
-                    digest = None;
+                    hash.update(version.as_bytes());
+                    hash.update(b":");
+                    hash.update(format!("{:x}", Sha256::digest(source.as_bytes())));
                 }
+            } else {
+                digest = None;
             }
-            count = count.checked_add(1).ok_or("count")?;
-            last = Some(version);
         }
+        count = count.checked_add(1).ok_or("count")?;
+        last = Some(version);
     }
-    sqlx::query("close academy_ledger")
-        .persistent(false)
-        .execute(db)
-        .await?;
     let mut result = json!({"count":count,"last_version":last});
     if inventory {
         result["sha256"] = json!(digest.map(|value| format!("{:x}", value.finalize())));
@@ -137,27 +119,14 @@ async fn ledger(db: &mut PgConnection, inventory: bool) -> Result<Value> {
 }
 
 async fn storage(db: &mut PgConnection) -> Result<i64> {
-    sqlx::query("declare academy_sizes no scroll cursor for select size_bytes from public.document_versions")
-        .persistent(false).execute(&mut *db).await?;
+    let mut sizes = sqlx::query_scalar::<_, i64>("select size_bytes from public.document_versions")
+        .fetch(&mut *db);
     let mut bytes = 0i64;
-    loop {
-        let sizes = sqlx::query_scalar::<_, i64>("fetch forward 1024 from academy_sizes")
-            .persistent(false)
-            .fetch_all(&mut *db)
-            .await?;
-        let last = sizes.len() < 1024;
-        for size in sizes {
-            require(size >= 0)?;
-            bytes = bytes.checked_add(size).ok_or("storage")?;
-        }
-        if last {
-            break;
-        }
+    while let Some(size) = std::future::poll_fn(|cx| sizes.as_mut().poll_next(cx)).await {
+        let size = size?;
+        require(size >= 0)?;
+        bytes = bytes.checked_add(size).ok_or("storage")?;
     }
-    sqlx::query("close academy_sizes")
-        .persistent(false)
-        .execute(db)
-        .await?;
     require(bytes <= 9_007_199_254_740_991)?;
     Ok(bytes)
 }

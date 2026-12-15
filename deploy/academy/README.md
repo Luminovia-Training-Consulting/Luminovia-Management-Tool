@@ -152,6 +152,13 @@ renewal, course access, status and health then require the verified Rust
 executable. The legacy migration runner is disabled. The same restriction
 applies if the private Compose runtime already specifies this mode.
 
+Use the release-matched operator and installation script together. The Rust
+operator verifies the current and previous licence envelopes directly using
+the independently supplied Ed25519 public key in SPKI PEM format. Verification
+finishes before connecting to PostgreSQL. The installation script still runs
+under Node, while the operator no longer starts a Node subprocess. The signing
+key stays with the vendor.
+
 Setting just `PORTAL_ACADEMY_OPERATOR_BIN` selects the native operator
 for those same application commands, including Compose health checks,
 while an older installation still needs schema provisioning. Use the same
