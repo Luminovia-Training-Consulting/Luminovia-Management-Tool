@@ -1,0 +1,14 @@
+[Unit]
+Description=Private Caddy socket for the direct LTI token and AGS API
+Requires=luminovia-worker@launch.service
+After=luminovia-worker@launch.service
+ConditionPathExists=/etc/luminovia/lti/ingress.approved
+ConditionPathIsDirectory=/opt/luminovia-portal/www
+
+[Socket]
+ListenStream=/opt/luminovia-portal/www/.learning-lti.sock
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

@@ -5,7 +5,7 @@ import {
   ProtocolUnavailable,
 } from "./protocol.ts";
 /** OIDC resource-link message boundary for a locally registered LTI 1.3 tool. */
-import type { createLtiAdvantage } from "./advantage.ts";
+import type { serviceClaims } from "./service-claims.ts";
 import type { createLtiDeepLink } from "./deep-link.ts";
 import type {
   createDynamicRegistration,
@@ -177,7 +177,9 @@ async function signLaunch(
 export function createLtiHandler(options: {
   origins: string[];
   signing: SigningKey | null;
-  advantage?: ReturnType<typeof createLtiAdvantage>;
+  advantage?: ReturnType<typeof serviceClaims> & {
+    route: (request: Request, path: string) => Promise<Response | null>;
+  };
   deepLink?: ReturnType<typeof createLtiDeepLink>;
   dynamicRegistration?: ReturnType<typeof createDynamicRegistration>;
   principal: (bearer: string) => Promise<Principal | null>;

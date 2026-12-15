@@ -1,0 +1,17 @@
+[Unit]
+Description=Forward the private LTI HTTP socket to the portal ingress
+Requires=luminovia-worker@launch.service
+After=luminovia-worker@launch.service
+ConditionPathExists=/etc/luminovia/lti/ingress.approved
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=32 /run/luminovia-edge/launch/http.sock
+DynamicUser=yes
+SupplementaryGroups=luminovia-launch
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=

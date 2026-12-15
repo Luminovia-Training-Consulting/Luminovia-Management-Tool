@@ -14,19 +14,12 @@ import {
 } from "./ags.ts";
 
 import { projectProtocol, ProtocolUnavailable } from "./protocol.ts";
-import { storageOnly } from "../_shared/native.ts";
-
-const legacyGrant = storageOnly
-  ? undefined
-  : (await import("./ags-legacy.ts")).legacyGrant;
-
+import { nrpsScope, serviceClaims } from "./service-claims.ts";
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 const membershipsPath = new RegExp(
   `^/learning-lti/memberships/(${uuidPattern})$`,
   "i",
 );
-const nrpsScope =
-  "https://purl.imsglobal.org/spec/lti-nrps/scope/contextmembership.readonly";
 const membershipType =
   "application/vnd.ims.lti-nrps.v2.membershipcontainer+json";
 const roles = ["Instructor", "Learner"];
@@ -262,65 +255,7 @@ export function createLtiAdvantage(base: string, backend: AdvantageBackend) {
   }
 
   return {
-    claims(
-      launch: {
-        id: string;
-        nrps_enabled?: boolean;
-        ags_enabled?: boolean;
-        ags_lineitem?: string;
-        registration_scopes?: string[];
-        service_claims?: {
-          roster: boolean;
-          ags?: { scope: string[]; lineitems: string; lineitem?: string };
-        };
-      },
-    ) {
-      const projection = launch.service_claims ??
-        legacyGrant?.(launch, agsScopes, nrpsScope);
-      if (!projection || typeof projection.roster !== "boolean") {
-        throw new Error("invalid_lti_projection");
-      }
-      const ags = projection.ags;
-      const collection = `/ags/${launch.id}/lineitems`;
-      if (
-        ags && (!launch.ags_enabled || ags.lineitems !== collection ||
-          !Array.isArray(ags.scope) || !ags.scope.length ||
-          ags.scope.some((scope) =>
-            !agsScopes.includes(scope) ||
-            (launch.registration_scopes &&
-              !launch.registration_scopes.includes(scope))
-          ) ||
-          (ags.lineitem !== undefined && (!launch.ags_lineitem ||
-            ags.lineitem !== `${collection}/${launch.ags_lineitem}`)))
-      ) {
-        throw new Error("invalid_lti_projection");
-      }
-      const roster = projection.roster && launch.nrps_enabled &&
-          (!launch.registration_scopes ||
-            launch.registration_scopes.includes(nrpsScope))
-        ? {
-          "https://purl.imsglobal.org/spec/lti-nrps/claim/namesroleservice": {
-            context_memberships_url:
-              `${endpoint.href}/memberships/${launch.id}`,
-            service_versions: ["2.0"],
-          },
-        }
-        : {};
-      return {
-        ...roster,
-        ...(backend.ags && ags
-          ? {
-            "https://purl.imsglobal.org/spec/lti-ags/claim/endpoint": {
-              scope: ags.scope,
-              lineitems: endpoint.href + ags.lineitems,
-              ...(ags.lineitem
-                ? { lineitem: endpoint.href + ags.lineitem }
-                : {}),
-            },
-          }
-          : {}),
-      };
-    },
+    ...serviceClaims(base, Boolean(backend.ags)),
     async route(request: Request, path: string) {
       try {
         if (path === "/learning-lti/token" && request.method === "POST") {

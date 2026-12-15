@@ -5,6 +5,10 @@ mod invite_http;
 mod invite_store;
 mod login_auth;
 mod login_http;
+mod lti_ags;
+mod lti_http;
+mod lti_memberships;
+mod lti_token;
 mod removal;
 mod site;
 mod transport;
@@ -30,6 +34,8 @@ pub async fn run() -> Result<(), &'static str> {
     let worker = dispatch::Worker::load(family).await?;
     let integration = switch(worker.family(), "integration", "LUMINOVIA_INTEGRATION_HTTP")?;
     let login = switch(worker.family(), "entry", "LUMINOVIA_LOGIN_HTTP")?;
+    let lti = switch(worker.family(), "launch", "LUMINOVIA_LTI_HTTP")?;
+    let lti_base = lti.then(lti_http::base).transpose()?;
     let runtime = env::var_os("RUNTIME_DIRECTORY");
     let dir = runtime
         .as_deref()
@@ -43,7 +49,9 @@ pub async fn run() -> Result<(), &'static str> {
     {
         return Err(SOCKET);
     }
-    if (login || integration) && dir != Path::new("/run/luminovia-edge").join(worker.family()) {
+    if (login || integration || lti)
+        && dir != Path::new("/run/luminovia-edge").join(worker.family())
+    {
         return Err(SOCKET);
     }
     if !dir.is_absolute() {
@@ -64,11 +72,11 @@ pub async fn run() -> Result<(), &'static str> {
         .transpose()?
         .map(Arc::new);
     let listener = Bound::bind(socket)?;
-    let http = (login || integration)
+    let http = (login || integration || lti)
         .then(|| Bound::bind(dir.join("http.sock")))
         .transpose()?;
     // Keep room for private IPC even if password exchanges are waiting on Auth.
-    let public_capacity = Arc::new(Semaphore::new(if login { 4 } else { 6 }));
+    let public_capacity = Arc::new(Semaphore::new(if login || lti { 4 } else { 6 }));
     let limit = Arc::new(Semaphore::new(6));
     let mut tasks = JoinSet::new();
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
@@ -93,12 +101,14 @@ pub async fn run() -> Result<(), &'static str> {
                 let Ok(permit)=limit.clone().try_acquire_owned() else {continue};
                 let shared = worker.clone();
                 let auth = auth.clone();
+                let base=lti_base.clone();
                 tasks.spawn(async move {
                     let _permits=(slot,permit);
                     let _=timeout(Duration::from_secs(12), async move {
-                        match auth {
-                            Some(auth)=>login_http::serve(stream,shared,auth).await,
-                            None=>company_http::serve(stream,shared).await,
+                        match (auth,base) {
+                            (Some(auth),_)=>login_http::serve(stream,shared,auth).await,
+                            (None,Some(base))=>lti_http::serve(stream,shared,base).await,
+                            (None,None)=>company_http::serve(stream,shared).await,
                         }
                     }).await;
                 });

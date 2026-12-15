@@ -736,11 +736,14 @@ class NativeOnly:
     WEBSITE = "PORTAL_RUST_WEBSITE_INGRESS"
     PORTAL = "PORTAL_RUST_PORTAL_INGRESS"
     INTEGRATION = "PORTAL_RUST_INTEGRATION_INGRESS"
+    LTI = "PORTAL_RUST_LTI_INGRESS"
     LOGIN = "PORTAL_RUST_LOGIN_INGRESS"
     INVITE = "PORTAL_RUST_INVITE_INGRESS"
     MAIL_ADMIN = "PORTAL_RUST_MAIL_ADMIN_INGRESS"
-    INGRESS = (WEBSITE, PORTAL, LOGIN, INVITE, INTEGRATION, MAIL_ADMIN)
+    INGRESS = (WEBSITE, PORTAL, LOGIN, INVITE, INTEGRATION, LTI, MAIL_ADMIN)
     HTTP = "LUMINOVIA_INTEGRATION_HTTP"
+    LTI_HTTP = "LUMINOVIA_LTI_HTTP"
+    LTI_SERVICE_URL = "LUMINOVIA_LTI_SERVICE_URL"
     STORAGE = "PORTAL_RUST_STORAGE_ONLY"
     WEB = ("NATIVE_ONLY", "FINANCE", "PRICING", "CHAT", "XAPI", "MAIL", "DELETION", "PLANS", "CALENDAR")
     REMOTE = ("LUMINOVIA_CALENDAR_SERVICE_ROLE_KEY", "LUMINOVIA_CALENDAR_SUPABASE_URL",
@@ -842,7 +845,7 @@ class NativeOnly:
         path = host.private / "web.env"
         # Leave older Compose-only syntax alone when the switch is absent.
         web = {}
-        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS|PORTAL_INGRESS|LOGIN_INGRESS|INVITE_INGRESS|MAIL_ADMIN_INGRESS|INTEGRATION_INGRESS)\b", path.read_text(encoding="utf-8")):
+        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS|PORTAL_INGRESS|LOGIN_INGRESS|INVITE_INGRESS|MAIL_ADMIN_INGRESS|INTEGRATION_INGRESS|LTI_INGRESS)\b", path.read_text(encoding="utf-8")):
             web = read_environment(path, unique=("PORTAL_RUST_NATIVE_ONLY", cls.STORAGE, *cls.INGRESS))
         switch = web.get("PORTAL_RUST_NATIVE_ONLY", "0")
         cls.require(switch in ("0", "1") and os.environ.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch
@@ -927,6 +930,10 @@ class NativeOnly:
         if self.integration:
             routes[self.INTEGRATION] = "1"
             self.approval(self.ETC / "integration/ingress.approved")
+        self.lti = env.get(self.LTI, "0") == "1"
+        if self.lti:
+            routes[self.LTI] = "1"
+            self.approval(self.ETC / "lti/ingress.approved")
         self.login = env.get(self.LOGIN, "0") == "1"
         if self.login:
             routes[self.LOGIN] = "1"
@@ -953,6 +960,8 @@ class NativeOnly:
         edge = {"PORTAL_RUST_" + name.upper() + "_WORKER": "1" for name in NativeRelease.EDGE}
         if self.integration:
             edge[self.INTEGRATION] = "1"
+        if self.lti:
+            edge[self.LTI] = "1"
         if self.login:
             edge[self.LOGIN] = "1"
         if self.invite:
@@ -981,6 +990,18 @@ class NativeOnly:
             "functions": {**edge, "PORTAL_RUST_SOCKET_LAYOUT": "nested", "PORTAL_APP_ORIGIN": origin,
                           "SUPABASE_PUBLIC_URL": public, "LUMINOVIA_FINANCE_PUBLISHABLE_KEY": key},
         }
+        if self.lti:
+            lti_url = origin + "/backend/functions/v1/learning-lti"
+            issuer = env.get("LTI_PLATFORM_ISSUER", "")
+            signing_key = env.get("LTI_PLATFORM_RSA_PRIVATE_JWK", "")
+            self.require(env.get("LTI_PLATFORM_SERVICE_URL") == lti_url
+                         and issuer and signing_key
+                         and "LTI_PLATFORM_ISSUER" not in web
+                         and "LTI_PLATFORM_RSA_PRIVATE_JWK" not in web)
+            self.expected["functions"].update(
+                LTI_PLATFORM_SERVICE_URL=lti_url,
+                LTI_PLATFORM_ISSUER=issuer,
+            )
         if self.website:
             self.expected["functions"][self.WEBSITE] = "1"
             self.expected["functions"]["PORTAL_WEBSITE_ENQUIRIES_ENABLED"] = "false"
@@ -1097,6 +1118,15 @@ class NativeOnly:
                     expected[self.HTTP] = values[self.HTTP]
             else:
                 self.require(self.HTTP not in values)
+            if family == "launch" and self.lti:
+                lti_url = origin + "/backend/functions/v1/learning-lti"
+                self.require(values.get(self.LTI_HTTP) == "1"
+                             and values.get(self.LTI_SERVICE_URL) == lti_url)
+                expected.update({self.LTI_HTTP: "1", self.LTI_SERVICE_URL: lti_url})
+            else:
+                self.require(self.LTI_HTTP not in values and self.LTI_SERVICE_URL not in values)
+            self.require("LTI_PLATFORM_ISSUER" not in values
+                         and "LTI_PLATFORM_RSA_PRIVATE_JWK" not in values)
             if family == "entry" and self.login:
                 expected.update(LUMINOVIA_LOGIN_HTTP="1", LUMINOVIA_LOGIN_ORIGIN=origin,
                                 LUMINOVIA_LOGIN_PUBLISHABLE_KEY=key)
@@ -1235,10 +1265,11 @@ class NativeOnly:
                 name = os.fsdecode(key)
                 self.require(name not in self.REMOTE
                              and (not name.startswith("LUMINOVIA_REMOVAL_") or name in expected))
+                self.require(name not in ("LTI_PLATFORM_ISSUER", "LTI_PLATFORM_RSA_PRIVATE_JWK"))
                 self.require(name != self.HTTP or name in expected)
                 self.require(not name.startswith("LUMINOVIA_LOGIN_") or name in expected)
                 self.require(not name.startswith(("LUMINOVIA_PORTAL_", "LUMINOVIA_MAIL_ADMIN_",
-                                                   "LUMINOVIA_INVITE_")) or name in expected)
+                                                   "LUMINOVIA_INVITE_", "LUMINOVIA_LTI_")) or name in expected)
                 if name in expected:
                     self.require(name not in actual)
                     actual[name] = os.fsdecode(value)
@@ -1255,6 +1286,9 @@ class NativeOnly:
                 self.require("{$PORTAL_RUST_PORTAL_INGRESS:0}" in caddy and "reverse_proxy @nativePortal unix//srv/.platform-finance.sock" in caddy)
             if self.integration:
                 self.require("{$PORTAL_RUST_INTEGRATION_INGRESS:0}" in caddy and "unix//srv/.company-integration.sock" in caddy)
+            if self.lti:
+                self.require("{$PORTAL_RUST_LTI_INGRESS:0}" in caddy
+                             and "unix//srv/.learning-lti.sock" in caddy)
             if self.login:
                 self.require("{$PORTAL_RUST_LOGIN_INGRESS:0}" in caddy and "unix//srv/.human-login.sock" in caddy)
             if self.invite:
@@ -1267,6 +1301,18 @@ class NativeOnly:
             self.require(all("{$PORTAL_RUST_" + flag + ":0}" in caddy for flag in self.WEB)
                          and "header X-Luminovia-Editor course-v1" in caddy
                          and "header X-Luminovia-Exchange internal-eur-v1" in caddy)
+        if self.lti and kind == "backend":
+            services = configuration.get("services", {})
+            functions = services.get("functions", {}).get("environment", {})
+            self.require(bool(functions.get("LTI_PLATFORM_ISSUER"))
+                         and bool(functions.get("LTI_PLATFORM_RSA_PRIVATE_JWK"))
+                         and functions.get("LTI_PLATFORM_SERVICE_URL") ==
+                         self.expected["functions"]["LTI_PLATFORM_SERVICE_URL"])
+            for name, spec in services.items():
+                if name != "functions":
+                    values = spec.get("environment", {})
+                    self.require("LTI_PLATFORM_ISSUER" not in values
+                                 and "LTI_PLATFORM_RSA_PRIVATE_JWK" not in values)
         for service, expected in self.expected.items():
             if (kind == "web") != (service == "web"):
                 continue
@@ -1365,6 +1411,14 @@ class NativeOnly:
             kind = "web" if service == "web" else "backend"
             container = self.host.compose(kind, ["ps", "--quiet", service]).decode().strip()
             self.require(re.fullmatch(r"[a-f0-9]{64}", container))
+            if self.lti:
+                template = ('{{range .Config.Env}}{{if or (eq (index (split . "=") 0) "LTI_PLATFORM_ISSUER") '
+                            '(eq (index (split . "=") 0) "LTI_PLATFORM_RSA_PRIVATE_JWK")}}'
+                            '{{println (index (split . "=") 0)}}{{end}}{{end}}')
+                present = self.host.command(["docker", "inspect", "--type=container", "--format", template, container])
+                names = present.decode().strip().splitlines()
+                wanted = ["LTI_PLATFORM_ISSUER", "LTI_PLATFORM_RSA_PRIVATE_JWK"] if service == "functions" else []
+                self.require(sorted(names) == sorted(wanted))
             if service == "auth" and self.mail_admin:
                 ports = self.host.command(["docker", "inspect", "--type=container", "--format",
                                            '{{json (index .NetworkSettings.Ports "8080/tcp")}}', container])
@@ -1405,6 +1459,8 @@ class NativeRelease:
     WEBSITE_PROXY_SERVICE = "luminovia-website-proxy.service"
     INTEGRATION_SOCKET = "luminovia-integration-proxy.socket"
     INTEGRATION_SERVICE = "luminovia-integration-proxy.service"
+    LTI_SOCKET = "luminovia-lti-proxy.socket"
+    LTI_SERVICE = "luminovia-lti-proxy.service"
     MAIL_ADMIN_DROPIN = "luminovia-finance.service.d/mail-admin.conf"
     LOGIN_DROPIN = "luminovia-worker@entry.service.d/login.conf"
     LOGIN_SOCKET = "luminovia-login-proxy.socket"
@@ -1486,6 +1542,10 @@ class NativeRelease:
             if not release.strict or not release.strict.storage_only or "integration" not in release.workers:
                 raise UpdateError("native_integration_requires_storage_worker")
             release.proxy_units(stage, manifest, (cls.INTEGRATION_SERVICE, cls.INTEGRATION_SOCKET))
+        if release.lti_ingress:
+            if not release.strict or not release.strict.storage_only or "launch" not in release.workers:
+                raise UpdateError("native_lti_requires_storage_launch_worker")
+            release.proxy_units(stage, manifest, (cls.LTI_SERVICE, cls.LTI_SOCKET))
         if release.login_ingress:
             if not release.strict or not release.strict.storage_only or "entry" not in release.workers:
                 raise UpdateError("native_login_requires_storage_worker")
@@ -1567,6 +1627,7 @@ class NativeRelease:
 
         self.delivery_only = False
         self.integration_ingress = enabled("integration_ingress")
+        self.lti_ingress = enabled("lti_ingress")
         self.login_ingress = enabled("login_ingress")
         self.invite_ingress = enabled("invite_ingress")
         self.website_ingress = enabled("website_ingress")
@@ -1610,6 +1671,8 @@ class NativeRelease:
             self.units.extend((self.WEBSITE_ENQUIRY_UNIT, self.WEBSITE_PROXY_SOCKET))
         if self.integration_ingress:
             self.units.append(self.INTEGRATION_SOCKET)
+        if self.lti_ingress:
+            self.units.append(self.LTI_SOCKET)
         if self.login_ingress:
             self.units.append(self.LOGIN_SOCKET)
         if self.invite_ingress:
@@ -1901,6 +1964,8 @@ class NativeRelease:
             units.append(self.WEBSITE_PROXY_SERVICE)
         if self.integration_ingress:
             units.append(self.INTEGRATION_SERVICE)
+        if self.lti_ingress:
+            units.append(self.LTI_SERVICE)
         if self.login_ingress:
             units.append(self.LOGIN_SERVICE)
         if self.invite_ingress:
@@ -1960,6 +2025,8 @@ class NativeRelease:
             self.strict.process(unit, pid)
         if self.integration_ingress and unit == "luminovia-worker@integration.service":
             self.verify_proxy_sockets("integration", ".company-integration.sock")
+        if self.lti_ingress and unit == "luminovia-worker@launch.service":
+            self.verify_proxy_sockets("launch", ".learning-lti.sock")
         if self.login_ingress and unit == "luminovia-worker@entry.service":
             self.verify_proxy_sockets("entry", ".human-login.sock")
         if self.invite_ingress and unit == self.INVITE_HTTP_UNIT:
@@ -1990,6 +2057,8 @@ class NativeRelease:
             sockets.append(directory / (family + ".sock"))
         if self.integration_ingress:
             sockets.extend((Path("/run/luminovia-edge/integration/http.sock"), self.host.www / ".company-integration.sock"))
+        if self.lti_ingress:
+            sockets.extend((Path("/run/luminovia-edge/launch/http.sock"), self.host.www / ".learning-lti.sock"))
         if self.login_ingress:
             sockets.extend((Path("/run/luminovia-edge/entry/http.sock"), self.host.www / ".human-login.sock"))
         if self.invite_ingress:
@@ -2655,6 +2724,9 @@ class Updater:
             if self.native_only.login:
                 modules.update("supabase/functions/human-login/" + name
                                for name in ("index.ts", "handler.ts", "legacy.ts"))
+            if self.native_only.lti:
+                modules.update("supabase/functions/learning-lti/" + name
+                               for name in ("advantage-edge.ts", "advantage.ts", "ags.ts"))
             if self.native_only.invite:
                 modules.update("supabase/functions/invite-lecturer/" + name
                                for name in ("index.ts", "handler.ts"))

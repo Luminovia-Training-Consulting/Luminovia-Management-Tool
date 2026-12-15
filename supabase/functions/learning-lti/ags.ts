@@ -1,13 +1,7 @@
 /** Assignment and Grade Services endpoints for an opted-in tool deployment. */
 import { boundedBytes, RequestBodyTooLarge } from "../_shared/bounded-body.ts";
 
-const prefix = "https://purl.imsglobal.org/spec/lti-ags/scope/";
-export const agsScopes = [
-  prefix + "lineitem",
-  prefix + "lineitem.readonly",
-  prefix + "result.readonly",
-  prefix + "score",
-];
+export { agsScopes } from "./service-claims.ts";
 
 const lineMedia = "application/vnd.ims.lis.v2.lineitem+json";
 const listMedia = "application/vnd.ims.lis.v2.lineitemcontainer+json";

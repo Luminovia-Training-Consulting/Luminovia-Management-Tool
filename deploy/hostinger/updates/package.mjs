@@ -353,6 +353,8 @@ const RUST_OPTIONAL_FILES = [
     "deploy/hostinger/finance/luminovia-website-proxy.socket",
     "deploy/hostinger/finance/luminovia-integration-proxy.service",
     "deploy/hostinger/finance/luminovia-integration-proxy.socket",
+    "deploy/hostinger/finance/luminovia-lti-proxy.service",
+    "deploy/hostinger/finance/luminovia-lti-proxy.socket",
     "deploy/hostinger/finance/luminovia-login-proxy.service",
     "deploy/hostinger/finance/luminovia-login-proxy.socket",
     "deploy/hostinger/finance/luminovia-invite-http.service",
