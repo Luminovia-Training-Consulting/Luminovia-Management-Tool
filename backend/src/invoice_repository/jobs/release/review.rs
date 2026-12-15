@@ -141,6 +141,7 @@ pub(in crate::invoice_repository::jobs) async fn review(
     .bind(&key)
     .bind(state)
     .bind(why)
+    .bind(crate::invoice_repository::period::write_time())
     .execute(&mut *db)
     .await?;
     if n.rows_affected() != 1 {

@@ -66,6 +66,7 @@ async fn save(db: &mut PgConnection, key: &str, version: i32, payload: Value) ->
         .bind(revision)
         .bind(version)
         .bind(key)
+        .bind(crate::invoice_repository::period::write_time())
         .execute(db)
         .await?;
     Ok(())
@@ -160,11 +161,11 @@ pub(super) async fn manage(db: &mut PgConnection, p: Input) -> Result<Value> {
             "announcement.published"
         }
         "archive" if !archived => {
-            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_EDIT_NOTICES_2).bind(&key).bind(next).execute(&mut *db).await?;
+            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_EDIT_NOTICES_2).bind(&key).bind(next).bind(crate::invoice_repository::period::write_time()).execute(&mut *db).await?;
             "announcement.archived"
         }
         "recover" if archived => {
-            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_EDIT_NOTICES_3).bind(&key).bind(next).execute(&mut *db).await?;
+            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_EDIT_NOTICES_3).bind(&key).bind(next).bind(crate::invoice_repository::period::write_time()).execute(&mut *db).await?;
             "announcement.recovered"
         }
         _ => return Err(BAD),

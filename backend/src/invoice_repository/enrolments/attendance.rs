@@ -233,6 +233,7 @@ pub(super) async fn cancel(db: &mut PgConnection, q: Course) -> Result<Value> {
     let changed = sqlx::query(
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION_2,
     )
+    .bind(crate::invoice_repository::period::write_time())
     .execute(&mut *db)
     .await?;
     if changed.rows_affected() != 1 {

@@ -158,7 +158,7 @@ async fn change(db: &mut PgConnection, p: Accept, user: String, accepting: bool)
             let link = row.try_get::<Option<&str>, _>("link_request_id")?.is_some();
             verify(db, email, link).await?;
             let changed=sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_CHANGE_MEMBERSHIP)
-                .bind(next).bind(version).execute(&mut *db).await?;
+                .bind(next).bind(version).bind(crate::invoice_repository::period::write_time()).execute(&mut *db).await?;
             if changed.rows_affected() != 1 {
                 return Err(CONFLICT);
             }
@@ -170,11 +170,11 @@ async fn change(db: &mut PgConnection, p: Accept, user: String, accepting: bool)
             }
         } else {
             let changed=sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_CHANGE_MEMBERSHIP_2)
-                .bind(next).bind(version).execute(&mut *db).await?;
+                .bind(next).bind(version).bind(crate::invoice_repository::period::write_time()).execute(&mut *db).await?;
             if changed.rows_affected() != 1 {
                 return Err(CONFLICT);
             }
-            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_CHANGE_ENROLMENTS).execute(&mut *db).await?;
+            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_CHANGE_ENROLMENTS).bind(crate::invoice_repository::period::write_time()).execute(&mut *db).await?;
         }
         version = next;
     }

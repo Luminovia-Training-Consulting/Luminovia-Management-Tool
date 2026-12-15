@@ -119,6 +119,7 @@ pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
             crate::invoice_repository::business_activity::REVIEWED_UPDATED_TIMED_SCHEDULE_SETTINGS,
         )
         .bind(n.checked_add(1).ok_or(STALE)?)
+        .bind(crate::invoice_repository::period::write_time())
         .execute(&mut *db)
         .await?;
     } else {
@@ -228,6 +229,7 @@ pub(super) async fn without(db: &mut PgConnection, input: Without) -> Result<Val
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_TIMED_WITHOUT_SETTINGS,
     )
     .bind(next)
+    .bind(crate::invoice_repository::period::write_time())
     .execute(&mut *db)
     .await?;
     audit(

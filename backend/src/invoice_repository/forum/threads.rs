@@ -91,6 +91,7 @@ pub(super) async fn moderate(db: &mut PgConnection, input: Moderate) -> Result<V
     .bind(input.p_locked.unwrap_or(locked))
     .bind(input.p_pinned.unwrap_or(pinned))
     .bind(input.p_archived.unwrap_or(archived))
+    .bind(crate::invoice_repository::period::write_time())
     .execute(&mut *db)
     .await?;
     if changed.rows_affected() != 1 {
@@ -134,6 +135,7 @@ pub(super) async fn answer(db: &mut PgConnection, input: Answer) -> Result<Value
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_FORUM_SELECT_ANSWER,
     )
     .bind(&post)
+    .bind(crate::invoice_repository::period::write_time())
     .execute(&mut *db)
     .await?;
     if changed.rows_affected() != 1 {

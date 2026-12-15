@@ -267,6 +267,7 @@ pub(super) async fn delete(db: &mut PgConnection, input: Delete) -> Result<Value
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_FORUM_EDIT_CLEANUP,
     )
     .bind(accepted)
+    .bind(crate::invoice_repository::period::write_time())
     .execute(&mut *db)
     .await?;
     if changes.rows_affected() != 1 {

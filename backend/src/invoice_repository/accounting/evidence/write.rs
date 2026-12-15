@@ -212,6 +212,7 @@ async fn transition(
         .bind(key)
         .bind(draft.to_string())
         .bind(version)
+        .bind(crate::invoice_repository::period::write_time())
         .fetch_optional(db)
         .await?
         .ok_or(STALE)?;
@@ -257,6 +258,7 @@ async fn transition(
     .bind(state)
     .bind(&submission)
     .bind(version)
+    .bind(crate::invoice_repository::period::write_time())
     .fetch_optional(&mut *db)
     .await?
     .ok_or(STALE)?;

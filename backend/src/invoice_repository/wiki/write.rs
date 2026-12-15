@@ -130,6 +130,7 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     .bind(published_version)
     .bind(archived)
     .bind(&key)
+    .bind(crate::invoice_repository::period::write_time())
     .execute(&mut *db)
     .await?;
     if updated.rows_affected() != 1 {

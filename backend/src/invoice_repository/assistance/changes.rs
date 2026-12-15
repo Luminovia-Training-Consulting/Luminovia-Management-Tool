@@ -253,7 +253,11 @@ async fn transition(
             _ => return Err(BAD),
         }
     };
-    sqlx::query(query).bind(key).bind(to).execute(db).await?;
+    let mut write = sqlx::query(query).bind(key).bind(to);
+    if !reopen && matches!(to, "resolved" | "closed") {
+        write = write.bind(crate::invoice_repository::period::write_time());
+    }
+    write.execute(db).await?;
     Ok(())
 }
 pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {

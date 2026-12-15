@@ -133,6 +133,7 @@ impl Invoice {
             .bind(note)
             .bind(&self.key)
             .bind(&self.status)
+            .bind(crate::invoice_repository::period::write_time())
             .execute(&mut *db)
             .await?
         } else {

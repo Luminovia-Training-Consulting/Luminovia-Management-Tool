@@ -178,6 +178,7 @@ pub(super) async fn apply(db: &mut PgConnection, p: Apply) -> Result<Value> {
             // The target profile remains locked until commit. Close every
             // active company link, including links to archived companies.
             sqlx::query(crate::invoice_repository::business_activity::REVOKE_CLIENT_MEMBERSHIPS)
+                .bind(crate::invoice_repository::period::write_time())
                 .execute(&mut *db)
                 .await?;
         }

@@ -227,7 +227,7 @@ async fn revoke(
     match (role, scoped) {
         (Role::Client, true) => {
             sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_ROLE_CLIENT_2)
-                .execute(&mut *db).await?;
+                .bind(crate::invoice_repository::period::write_time()).execute(&mut *db).await?;
         }
         (Role::Participant, true) => {
             let version:Option<i32>=sqlx::query_scalar(
@@ -247,7 +247,7 @@ async fn revoke(
                 }
             }
             sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_ROLE_ENROLMENTS)
-                .execute(&mut *db).await?;
+                .bind(crate::invoice_repository::period::write_time()).execute(&mut *db).await?;
         }
         _ => {}
     }

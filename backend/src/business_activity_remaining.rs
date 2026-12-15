@@ -71,10 +71,10 @@ more_commands! {
     }
     ("private", "assignment_withdrawals", "id", "all") {
         REVIEWED_UPDATED_RELEASE_WRITE_ITEMS: "updated",
-            "update private.release_write_items set status=$2,review_reason=$3,reviewed_by=auth.uid(),resolved_at=clock_timestamp()
+            "update private.release_write_items set status=$2,review_reason=$3,reviewed_by=auth.uid(),resolved_at=$4::text::timestamptz
  where id=$1::text::uuid and status='pending' and lecturer_id<>auth.uid()", "id";
         REVIEWED_UPDATED_RELEASE_WRITE_ITEMS_2: "updated",
-            "update private.release_write_items set status='superseded',resolved_at=clock_timestamp() where status='pending'", "id";
+            "update private.release_write_items set status='superseded',resolved_at=$1::text::timestamptz where status='pending'", "id";
     }
     ("private", "client_course_requests", "id", "all") {
         REVIEWED_UPDATED_REQUEST_WRITE_REQUESTS: "updated",
@@ -109,9 +109,9 @@ more_commands! {
             "update private.participant_invite_membership set status='pending',invitation_id=null,link_request_id=$1::text::uuid,
                     invited_by=auth.uid(),joined_at=null,removed_at=null,version=$2 where status='removed' and version=$3", "organisation_id";
         REVIEWED_UPDATED_PARTICIPANT_CHANGE_MEMBERSHIP: "updated",
-            "update private.participant_change_membership set status='active',joined_at=clock_timestamp(),removed_at=null,version=$1 where version=$2", "organisation_id";
+            "update private.participant_change_membership set status='active',joined_at=$3::text::timestamptz,removed_at=null,version=$1 where version=$2", "organisation_id";
         REVIEWED_UPDATED_PARTICIPANT_CHANGE_MEMBERSHIP_2: "updated",
-            "update private.participant_change_membership set status='removed',removed_at=clock_timestamp(),version=$1 where version=$2", "organisation_id";
+            "update private.participant_change_membership set status='removed',removed_at=$3::text::timestamptz,version=$1 where version=$2", "organisation_id";
         REVIEWED_UPDATED_PARTICIPANT_EDIT_MEMBERSHIP: "updated",
             "update private.participant_edit_membership set company_reference=$1,version=$2,
         company_reference_written_by=$3::text::uuid,company_reference_written_version=$2 where version=$4", "organisation_id";
@@ -137,9 +137,9 @@ more_commands! {
             "update private.exam_lock_settings set required=$2,version=$3,updated_by=auth.uid(),updated_at=$4::text::timestamptz where run_id=$1::text::uuid returning *", "c.run_id", "exam_lock_settings", "run_id", "1", "";
         REVIEWED_UPDATED_TIMED_SCHEDULE_SETTINGS: "'updated'",
             "update private.timed_schedule_settings set required=true,version=$1,updated_by=auth.uid(),
- updated_at=clock_timestamp(),allow_untimed_papers=false returning *", "c.run_id", "timed_schedule_settings", "run_id", "1", "";
+ updated_at=$2::text::timestamptz,allow_untimed_papers=false returning *", "c.run_id", "timed_schedule_settings", "run_id", "1", "";
         REVIEWED_UPDATED_TIMED_WITHOUT_SETTINGS: "'updated'",
-            "update private.timed_without_settings set without_exam_version=$1,version=$1,updated_by=auth.uid(),updated_at=clock_timestamp() returning *", "c.run_id", "timed_without_settings", "run_id", "1", "";
+            "update private.timed_without_settings set without_exam_version=$1,version=$1,updated_by=auth.uid(),updated_at=$2::text::timestamptz returning *", "c.run_id", "timed_without_settings", "run_id", "1", "";
     }
     ("private", "course_meeting_links", "course_run_id", "all") {
         CREATED_START_LINK_CURRENT: "created",
@@ -164,9 +164,9 @@ more_commands! {
     }
     ("private", "delivery_records", "session_id", "all") {
         REVIEWED_UPDATED_EVIDENCE_WRITE_RECORD: "'updated'",
-            "update private.evidence_write_record set draft=$2::text::jsonb,status='draft',version=$3,updated_at=clock_timestamp() where session_id=$1::text::uuid returning *", "c.session_id", "evidence_write_record", "session_id", "version", "";
+            "update private.evidence_write_record set draft=$2::text::jsonb,status='draft',version=$3,updated_at=$4::text::timestamptz where session_id=$1::text::uuid returning *", "c.session_id", "evidence_write_record", "session_id", "version", "";
         REVIEWED_UPDATED_EVIDENCE_WRITE_RECORD_2: "'updated'",
-            "update private.evidence_write_record set status=$2,latest_submission_id=$3::text::uuid,version=$4,updated_at=clock_timestamp() where session_id=$1::text::uuid returning *", "c.session_id", "evidence_write_record", "session_id", "version", "";
+            "update private.evidence_write_record set status=$2,latest_submission_id=$3::text::uuid,version=$4,updated_at=$5::text::timestamptz where session_id=$1::text::uuid returning *", "c.session_id", "evidence_write_record", "session_id", "version", "";
     }
     ("private", "global_event_invitations", "event_id", "all") {
         REVIEWED_UPDATED_INVITE_EDIT: "updated",
@@ -183,7 +183,7 @@ more_commands! {
     }
     ("private", "job_briefings", "job_id", "all") {
         REVIEWED_UPDATED_DISPATCH_WRITE_BRIEF: "'updated'",
-            "update private.dispatch_write_brief set reference_url=$2,reference_label=$3,reference_description=$4,contact_name=$5,contact_email=$6,contact_phone=$7,contact_description=$8,contact_visibility=$9,version=$10,updated_by=auth.uid(),updated_at=clock_timestamp() where job_id=$1::text::uuid returning *", "c.job_id", "dispatch_write_brief", "job_id", "1", "";
+            "update private.dispatch_write_brief set reference_url=$2,reference_label=$3,reference_description=$4,contact_name=$5,contact_email=$6,contact_phone=$7,contact_description=$8,contact_visibility=$9,version=$10,updated_by=auth.uid(),updated_at=$11::text::timestamptz where job_id=$1::text::uuid returning *", "c.job_id", "dispatch_write_brief", "job_id", "1", "";
     }
     ("private", "job_dispatch", "job_id", "all") {
         REVIEWED_UPDATED_DISPATCH_WRITE_DETAILS: "'updated'",
@@ -191,9 +191,9 @@ more_commands! {
     }
     ("private", "job_substitutions", "id", "all") {
         REVIEWED_UPDATED_HANDOFF_CLOSE_PENDING: "updated",
-            "update private.handoff_close_pending set status='superseded',resolved_at=clock_timestamp() where status='pending'", "id";
+            "update private.handoff_close_pending set status='superseded',resolved_at=$1::text::timestamptz where status='pending'", "id";
         REVIEWED_UPDATED_HANDOFF_CLOSE_PENDING_2: "updated",
-            "update private.handoff_close_pending set status='superseded',resolved_at=clock_timestamp() where status='pending' returning id::text,target_user_id::text", "id::uuid", "", "*";
+            "update private.handoff_close_pending set status='superseded',resolved_at=$1::text::timestamptz where status='pending' returning id::text,target_user_id::text", "id::uuid", "", "*";
         REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS: "'updated'",
             "update private.handoff_write_offers set status=$2,resolved_at=$3::text::timestamptz where id=$1::text::uuid and status='pending' returning *", "c.id", "handoff_write_offers", "id", "1", "";
         REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS_2: "'updated'",
@@ -215,11 +215,11 @@ more_commands! {
     }
     ("private", "portal_announcements", "id", "all") {
         REVIEWED_UPDATED_ASSIST_EDIT_NOTICES: "'updated'",
-            "update private.assist_edit_notices set draft_revision_id=$1::text::uuid,version=$2,updated_at=clock_timestamp() where id=$3::text::uuid returning *", "c.id", "assist_edit_notices", "id", "1", "";
+            "update private.assist_edit_notices set draft_revision_id=$1::text::uuid,version=$2,updated_at=$4::text::timestamptz where id=$3::text::uuid returning *", "c.id", "assist_edit_notices", "id", "1", "";
         REVIEWED_UPDATED_ASSIST_EDIT_NOTICES_2: "'updated'",
-            "update private.assist_edit_notices set archived_at=clock_timestamp(),updated_at=clock_timestamp(),version=$2 where id=$1::text::uuid returning *", "c.id", "assist_edit_notices", "id", "1", "";
+            "update private.assist_edit_notices set archived_at=$3::text::timestamptz,updated_at=$3::text::timestamptz,version=$2 where id=$1::text::uuid returning *", "c.id", "assist_edit_notices", "id", "1", "";
         REVIEWED_UPDATED_ASSIST_EDIT_NOTICES_3: "'updated'",
-            "update private.assist_edit_notices set archived_at=null,updated_at=clock_timestamp(),version=$2 where id=$1::text::uuid returning *", "c.id", "assist_edit_notices", "id", "1", "";
+            "update private.assist_edit_notices set archived_at=null,updated_at=$3::text::timestamptz,version=$2 where id=$1::text::uuid returning *", "c.id", "assist_edit_notices", "id", "1", "";
     }
     ("private", "qualification_states", "user_id", "all") {
         REVIEWED_UPDATED_DESELECT_STATE: "'updated'",
@@ -242,9 +242,9 @@ more_commands! {
         REVIEWED_UPDATED_ASSIST_UPDATE_STATUS_2: "'updated'",
             "update private.assist_update_status set status=$2 where id=$1::text::uuid returning *", "c.id", "assist_update_status", "id", "1", "";
         REVIEWED_UPDATED_ASSIST_UPDATE_STATUS_3: "'updated'",
-            "update private.assist_update_status set status=$2,resolved_at=clock_timestamp() where id=$1::text::uuid returning *", "c.id", "assist_update_status", "id", "1", "";
+            "update private.assist_update_status set status=$2,resolved_at=$3::text::timestamptz where id=$1::text::uuid returning *", "c.id", "assist_update_status", "id", "1", "";
         REVIEWED_UPDATED_ASSIST_UPDATE_STATUS_4: "'updated'",
-            "update private.assist_update_status set status=$2,closed_at=clock_timestamp() where id=$1::text::uuid returning *", "c.id", "assist_update_status", "id", "1", "";
+            "update private.assist_update_status set status=$2,closed_at=$3::text::timestamptz where id=$1::text::uuid returning *", "c.id", "assist_update_status", "id", "1", "";
         REVIEWED_UPDATED_ASSIST_UPDATE_MANAGER: "'updated'",
             "update private.assist_update_manager set assigned_to=$1::text::uuid where id=$2::text::uuid returning *", "c.id", "assist_update_manager", "id", "1", "";
         REVIEWED_UPDATED_ASSIST_UPDATE_MANAGER_2: "'updated'",
@@ -270,9 +270,9 @@ more_commands! {
         REVIEWED_UPDATED_ACADEMY_ROLE_CLIENT: "'updated'",
             "update private.academy_role_client set removed_at=null returning *", "c.organisation_id", "academy_role_client", "user_id,organisation_id", "1", "";
         REVIEWED_UPDATED_ACADEMY_ROLE_CLIENT_2: "updated",
-            "update private.academy_role_client set removed_at=clock_timestamp() where removed_at is null", "organisation_id";
+            "update private.academy_role_client set removed_at=$1::text::timestamptz where removed_at is null", "organisation_id";
         REVOKE_CLIENT_MEMBERSHIPS: "updated",
-            "update private.grant_edit_memberships set removed_at=clock_timestamp() where removed_at is null", "organisation_id";
+            "update private.grant_edit_memberships set removed_at=$1::text::timestamptz where removed_at is null", "organisation_id";
         REVIEWED_UPDATED_GRANT_EDIT_MEMBERSHIPS: "'updated'",
             "update private.grant_edit_memberships set removed_at=null where organisation_id=$1::text::uuid returning *", "c.organisation_id", "grant_edit_memberships", "user_id,organisation_id", "user_id", "";
         REVIEWED_UPDATED_STAFF_ACCOUNTS_MEMBERSHIPS: "'updated'",
@@ -280,17 +280,17 @@ more_commands! {
     }
     ("public", "course_enrolments", "course_run_id", "all") {
         REVIEWED_UPDATED_ACADEMY_ROLE_ENROLMENTS: "updated",
-            "update private.academy_role_enrolments set status='removed',updated_at=clock_timestamp() where status='enrolled'", "course_run_id";
+            "update private.academy_role_enrolments set status='removed',updated_at=$1::text::timestamptz where status='enrolled'", "course_run_id";
         REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION: "'updated'",
             "update private.enrol_write_registration set status=$1,course_content_version=$2,updated_at=now() returning *", "c.course_run_id", "enrol_write_registration", "course_run_id,user_id", "1", "";
         REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION_2: "updated",
-            "update private.enrol_write_registration set status='removed',updated_at=clock_timestamp() where status='enrolled'", "course_run_id";
+            "update private.enrol_write_registration set status='removed',updated_at=$1::text::timestamptz where status='enrolled'", "course_run_id";
         REVIEWED_UPDATED_MATERIALS_EDIT_ENROLLED: "'updated'",
             "update private.act_materials_edit_enrolled set course_content_version=$2 where user_id=$1::text::uuid returning *", "c.course_run_id", "act_materials_edit_enrolled", "course_run_id,user_id", "1", "";
         REVIEWED_UPDATED_MATERIALS_EDIT_ENROLLED_2: "'updated'",
             "update private.act_materials_edit_enrolled set course_content_version=$1 where course_content_version is null returning *", "c.course_run_id", "act_materials_edit_enrolled", "course_run_id,user_id", "1", "";
         REVIEWED_UPDATED_PARTICIPANT_CHANGE_ENROLMENTS: "updated",
-            "update private.participant_change_enrolments set status='removed',updated_at=clock_timestamp() where status='enrolled'", "course_run_id";
+            "update private.participant_change_enrolments set status='removed',updated_at=$1::text::timestamptz where status='enrolled'", "course_run_id";
         REVIEWED_UPDATED_PROGRESS_SET_PIN: "'updated'",
             "update private.act_progress_set_pin set course_completion_policy_version=$1 returning *", "c.course_run_id", "act_progress_set_pin", "course_run_id,user_id", "1", "";
         REVIEWED_UPDATED_PARTICIPANT_ASSIGN_ENROLMENTS: "'updated'",
@@ -391,13 +391,13 @@ more_commands! {
     ("public", "forum_threads", "id", "all") {
         REVIEWED_UPDATED_FORUM_EDIT_CLEANUP: "'updated'",
             "update private.act_forum_edit_cleanup set
-        accepted_post_id=$1::text::uuid,updated_at=clock_timestamp() returning *", "c.id", "act_forum_edit_cleanup", "id", "1", "";
+        accepted_post_id=$1::text::uuid,updated_at=$2::text::timestamptz returning *", "c.id", "act_forum_edit_cleanup", "id", "1", "";
         REVIEWED_UPDATED_FORUM_MODERATE_THREAD: "'updated'",
             "update private.act_forum_moderate_thread set
-        locked=$1,pinned=$2,archived=$3,updated_at=clock_timestamp() returning *", "c.id", "act_forum_moderate_thread", "id", "1", "";
+        locked=$1,pinned=$2,archived=$3,updated_at=$4::text::timestamptz returning *", "c.id", "act_forum_moderate_thread", "id", "1", "";
         REVIEWED_UPDATED_FORUM_SELECT_ANSWER: "'updated'",
             "update private.act_forum_select_answer set
-        accepted_post_id=$1::text::uuid,updated_at=clock_timestamp() returning *", "c.id", "act_forum_select_answer", "id", "1", "";
+        accepted_post_id=$1::text::uuid,updated_at=$2::text::timestamptz returning *", "c.id", "act_forum_select_answer", "id", "1", "";
     }
     ("public", "global_events", "id", "all") {
         REVIEWED_UPDATED_PLANNER_WRITE_GLOBAL: "updated",
@@ -415,7 +415,7 @@ more_commands! {
         REVIEWED_UPDATED_BILLING_LABELS: "'updated'",
             "update private.billing_labels set labels=$1::text[] where id=$2::text::uuid returning *", "c.id", "billing_labels", "id", "1", "";
         REVIEWED_UPDATED_BILLING_INVOICES: "'updated'",
-            "update private.billing_invoices set status=$1,note=$2,reviewed_by=auth.uid(),reviewed_at=clock_timestamp() where id=$3::text::uuid and status=$4 returning *", "c.id", "billing_invoices", "id", "1", "";
+            "update private.billing_invoices set status=$1,note=$2,reviewed_by=auth.uid(),reviewed_at=$5::text::timestamptz where id=$3::text::uuid and status=$4 returning *", "c.id", "billing_invoices", "id", "1", "";
         REVIEWED_UPDATED_BILLING_INVOICES_2: "'updated'",
             "update private.billing_invoices set status=$1 where id=$2::text::uuid and status=$3 returning *", "c.id", "billing_invoices", "id", "1", "";
     }
@@ -545,7 +545,7 @@ more_commands! {
     }
     ("public", "wiki_pages", "id", "all") {
         REVIEWED_UPDATED_WIKI_AUTHOR_PAGE: "'updated'",
-            "update private.wiki_author_page set current_version=$1,published_version=$2,archived=$3,updated_at=clock_timestamp() where id=$4::text::uuid returning *", "c.id", "wiki_author_page", "id", "1", "";
+            "update private.wiki_author_page set current_version=$1,published_version=$2,archived=$3,updated_at=$5::text::timestamptz where id=$4::text::uuid returning *", "c.id", "wiki_author_page", "id", "1", "";
     }
     ("public", "wiki_revisions", "id", "all") {
         REVIEWED_CREATED_WIKI_AUTHOR_REVISION: "created",

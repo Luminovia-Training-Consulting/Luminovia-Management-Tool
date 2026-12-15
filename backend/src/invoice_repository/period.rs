@@ -99,6 +99,10 @@ pub(super) fn calendar_precision(value: Timestamp) -> Result<Timestamp, ReadErro
         )
         .map_err(|_| ReadError::BadRequest)
 }
+/// UTC timestamp supplied by the backend for a business state change.
+pub(super) fn write_time() -> String {
+    utc(Timestamp::now())
+}
 pub(super) fn utc(stamp: Timestamp) -> String {
     stamp.to_string().replace('Z', "+00:00")
 }

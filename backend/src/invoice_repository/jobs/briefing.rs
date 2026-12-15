@@ -206,7 +206,11 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     for field in fields {
         query = query.bind(field);
     }
-    query.bind(saved).execute(&mut *db).await?;
+    query = query.bind(saved);
+    if current.is_some() {
+        query = query.bind(crate::invoice_repository::period::write_time());
+    }
+    query.execute(&mut *db).await?;
     sqlx::query("insert into private.dispatch_write_requests(actor_id,request_id,job_id,expected_version,request_payload,saved_version) values(auth.uid(),$1::text::uuid,$2::text::uuid,$3,$4::text::jsonb,$5)")
  .bind(request).bind(&key).bind(p.p_expected_version).bind(input.to_string()).bind(saved).execute(&mut *db).await?;
     dispatch::audit(
