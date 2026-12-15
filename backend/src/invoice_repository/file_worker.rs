@@ -78,7 +78,15 @@ pub fn validate_avatar(body: &[u8]) -> Value {
     let Ok(bytes) = STANDARD.decode(input.base64) else {
         return Value::Null;
     };
-    super::png::validate(&bytes, input.max_exclusive)
+    validate_avatar_bytes(&bytes, input.max_exclusive)
+}
+
+/// Direct HTTP callers already hold bytes and need no base64 transport.
+pub fn validate_avatar_bytes(bytes: &[u8], max_exclusive: usize) -> Value {
+    if !(58..=2 * 1024 * 1024 + 1).contains(&max_exclusive) {
+        return Value::Null;
+    }
+    super::png::validate(bytes, max_exclusive)
         .map(|(width, height)| json!({"width": width, "height": height}))
         .unwrap_or(Value::Null)
 }

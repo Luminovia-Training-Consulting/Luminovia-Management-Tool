@@ -24,3 +24,13 @@ returning content. PDF generation uses the same bounded rendering pool as IPC.
    TypeScript entry points for this configuration and only retires files
    matching the previously recorded release hashes. Other installations
    still require the Edge handler.
+
+## File downloads
+
+With both storage-only and documents ingress enabled, JSON POST requests to
+`/backend/functions/v1/files` also use this socket. The worker validates the
+query and action together, resolves the actor from the bearer session, and
+rechecks the grant before releasing bytes. Object paths come from authorized
+metadata. An availability check only reads headers. File upload requests
+with multipart bodies and preflight requests still use the files Edge handler.
+Keep its installation and scanner configuration until upload migration is complete.

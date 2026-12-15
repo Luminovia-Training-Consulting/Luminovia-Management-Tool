@@ -409,6 +409,12 @@ Deno.serve({onError}, async (req: Request) => {
         service_name === "calendar-feed" &&
         pathname === "/calendar-feed" &&
         req.method === "GET";
+    // JSON reads and multipart writes use distinct transports.
+    if (storageOnly && service_name === "files" && req.method === "POST" &&
+        Deno.env.get("PORTAL_RUST_DOCUMENTS_INGRESS") === "1" &&
+        req.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() === "application/json") {
+        return Response.json({error:"download_unavailable"},{status:503,headers:{"cache-control":"no-store"}});
+    }
     // A confirmed removal has a single issuing worker, including retries.
     if ((Deno.env.get("PORTAL_RUST_DELETIONS_INGRESS") ?? "0") !== "0" &&
         /^\/accounts\/v1\/deletions(?:\/|$)/.test(pathname.replace(/\/{2,}/g, "/"))) {

@@ -1,0 +1,163 @@
+//! Caller scoped job source downloads. The metadata RPC establishes the
+//! authorized source and is rechecked around storage reads and the audit.
+use super::document_store::digest_matches;
+use super::file_download_standard::download_disposition;
+use serde_json::{Value, json};
+
+const MAX_SOURCE_BYTES: usize = 10 * 1024 * 1024;
+
+#[derive(Clone)]
+struct Source {
+    sha256: String,
+    file_name: String,
+    /// Keep the raw JSON form so null, absent, and a number retain the same
+    /// equality behavior as the legacy object's optional property.
+    max_bytes: Option<Value>,
+    limit: usize,
+}
+
+pub(super) async fn handle(
+    service: &super::file_download_http::Service,
+    token: &str,
+    actor: &str,
+    input: &Value,
+) -> Result<(Vec<u8>, String, String), (u16, &'static str)> {
+    let action = input.get("action").and_then(Value::as_str);
+    let job_id = input.get("job_id").and_then(Value::as_str);
+    let source_id = input.get("source_id").and_then(Value::as_str);
+    if !matches!(action, Some("job_source_available" | "job_source_download"))
+        || !job_id.is_some_and(uuid)
+        || !source_id.is_some_and(uuid)
+    {
+        return Err((400, "invalid_request"));
+    }
+    let job_id = job_id.expect("validated job id");
+    let source_id = source_id.expect("validated source id");
+    let available_only = action == Some("job_source_available");
+
+    let Some(source) = select(service, token, job_id, source_id).await else {
+        return Err((403, "access_denied"));
+    };
+    let path = format!("course-sources/{}.pdf", source.sha256);
+
+    if available_only {
+        let available = service.exists(&path).await.unwrap_or(false);
+        if !matches_source(
+            select(service, token, job_id, source_id).await.as_ref(),
+            &source,
+        ) {
+            return Err((403, "access_denied"));
+        }
+        if !available {
+            return Err((404, "file_not_found"));
+        }
+        return Ok((Vec::new(), String::new(), String::new()));
+    }
+
+    let bytes = match service.clean(&path, source.limit).await {
+        Ok(bytes) => bytes,
+        Err(404) => return Err((404, "file_not_found")),
+        Err(409) => return Err((409, "file_not_clean")),
+        Err(_) => return Err((503, "download_unavailable")),
+    };
+    if bytes.is_empty() || !digest_matches(&bytes, &source.sha256) {
+        return Err((409, "file_not_clean"));
+    }
+    if !matches_source(
+        select(service, token, job_id, source_id).await.as_ref(),
+        &source,
+    ) {
+        return Err((403, "access_denied"));
+    }
+
+    let recorded = service
+        .evidence(
+            token,
+            "record_job_source_download",
+            &json!({
+                "p_actor_id": actor,
+                "p_job_id": job_id,
+                "p_source_id": source_id,
+            }),
+        )
+        .await
+        .is_ok_and(|value| value == Value::Bool(true));
+    if !recorded {
+        return Err((503, "download_unavailable"));
+    }
+    if !matches_source(
+        select(service, token, job_id, source_id).await.as_ref(),
+        &source,
+    ) {
+        return Err((403, "access_denied"));
+    }
+
+    Ok((
+        bytes,
+        "application/pdf".to_owned(),
+        download_disposition(&source.file_name),
+    ))
+}
+
+async fn select(
+    service: &super::file_download_http::Service,
+    token: &str,
+    job_id: &str,
+    source_id: &str,
+) -> Option<Source> {
+    let value = service
+        .rpc(
+            token,
+            "job_source_metadata",
+            &json!({"p_job_id": job_id, "p_source_id": source_id}),
+        )
+        .await
+        .ok()?;
+    let object = value.as_object()?;
+    let sha256 = object.get("sha256")?.as_str()?;
+    let file_name = object.get("file_name")?.as_str()?;
+    if sha256.len() != 64
+        || !sha256
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return None;
+    }
+    let max_bytes = object.get("max_bytes").cloned();
+    let limit = match max_bytes.as_ref() {
+        None | Some(Value::Null) => MAX_SOURCE_BYTES,
+        Some(Value::Number(number)) => {
+            let value = usize::try_from(number.as_u64()?).ok()?;
+            if value == 0 || value > MAX_SOURCE_BYTES {
+                return None;
+            }
+            value
+        }
+        _ => return None,
+    };
+    Some(Source {
+        sha256: sha256.to_owned(),
+        file_name: file_name.to_owned(),
+        max_bytes,
+        limit,
+    })
+}
+
+fn matches_source(current: Option<&Source>, original: &Source) -> bool {
+    current.is_some_and(|current| {
+        current.sha256 == original.sha256
+            && current.file_name == original.file_name
+            && current.max_bytes == original.max_bytes
+    })
+}
+
+fn uuid(value: &str) -> bool {
+    value.len() == 36
+        && value.bytes().enumerate().all(|(index, byte)| {
+            if matches!(index, 8 | 13 | 18 | 23) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit()
+            }
+        })
+}

@@ -5,6 +5,16 @@ use serde_json::{Value, json};
 
 const RPCS: &[&str] = &[
     "portal_access",
+    "profile_avatar",
+    "qualification_evidence_access",
+    "contract_registration_candidates",
+    "organisation_contract_download",
+    "course_peer_feedback_attachment",
+    "expense_receipt_download",
+    "course_scorm_download",
+    "course_h5p_download",
+    "file_delivery_metadata",
+    "job_source_metadata",
     "own_qualification_passport",
     "course_document_access",
     "retained_course_file_access",

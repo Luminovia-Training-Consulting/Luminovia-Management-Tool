@@ -22,6 +22,7 @@ use tokio::net::UnixStream;
 use zeroize::Zeroizing;
 
 const ROUTE: &str = "/functions/v1/course-documents";
+const FILE_ROUTE: &str = "/functions/v1/files";
 const MAX_BODY: usize = 4096;
 const MAX_SECRET: u64 = 16 * 1024;
 
@@ -76,12 +77,26 @@ pub(super) async fn serve(stream: UnixStream, service: Arc<Service>) {
 }
 
 async fn handle_http(service: &Service, request: Request<Incoming>) -> Response {
+    let path = request.uri().path();
+    let files = path == FILE_ROUTE;
     if request.uri().authority().is_some()
         || request.uri().scheme().is_some()
-        || request.uri().path() != ROUTE
-        || request.uri().query().is_some()
+        || (path != ROUTE && !files)
+        || (!files && request.uri().query().is_some())
     {
         return error(StatusCode::NOT_FOUND, "not_found", None);
+    }
+    if [
+        header::ORIGIN,
+        header::AUTHORIZATION,
+        header::CONTENT_TYPE,
+        header::CONTENT_ENCODING,
+    ]
+    .iter()
+    .any(|name| request.headers().get_all(name).iter().nth(1).is_some())
+        || request.headers().contains_key(header::CONTENT_ENCODING)
+    {
+        return error(StatusCode::BAD_REQUEST, "invalid_request", None);
     }
     let headers = request.headers();
     let origin = single_header(headers, header::ORIGIN.as_str());
@@ -105,7 +120,14 @@ async fn handle_http(service: &Service, request: Request<Incoming>) -> Response 
     let token = single_header(headers, header::AUTHORIZATION.as_str())
         .as_deref()
         .and_then(|value| value.strip_prefix("Bearer "))
-        .filter(|value| !value.is_empty() && !value.bytes().any(|c| c.is_ascii_whitespace()))
+        .filter(|value| {
+            !value.is_empty()
+                && value.len() <= 16 * 1024
+                && !value.starts_with("sb_secret_")
+                && !value
+                    .bytes()
+                    .any(|c| c.is_ascii_whitespace() || c.is_ascii_control())
+        })
         .map(str::to_owned);
     let Some(token) = token else {
         return error(
@@ -114,11 +136,55 @@ async fn handle_http(service: &Service, request: Request<Incoming>) -> Response 
             Some(cors),
         );
     };
+    if files {
+        let is_json = single_header(headers, header::CONTENT_TYPE.as_str())
+            .and_then(|value| value.split(';').next().map(str::trim).map(str::to_owned))
+            .is_some_and(|value| value.eq_ignore_ascii_case("application/json"));
+        if !is_json {
+            return error(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "json_required",
+                Some(cors),
+            );
+        }
+    }
+    let query = request.uri().query().unwrap_or_default();
+    if query.len() > 128 {
+        return error(StatusCode::BAD_REQUEST, "invalid_request", Some(cors));
+    }
+    let query = if query.is_empty() {
+        String::new()
+    } else {
+        format!("?{query}")
+    };
     let body = match read_json(request.into_body()).await {
         Ok(value) if value.is_object() => value,
         _ => return error(StatusCode::BAD_REQUEST, "invalid_request", Some(cors)),
     };
-    let mut response = super::document_flow::handle(service, &token, body).await;
+    let mut response = if files {
+        let plan = serde_json::to_vec(&json!({"query":query,"multipart":false,"download":body}))
+            .unwrap_or_default();
+        if luminovia_backend::invoice_repository::file_worker::file_request(&plan).is_null() {
+            return error(StatusCode::BAD_REQUEST, "invalid_request", Some(cors));
+        }
+        match service.authenticate(&token).await {
+            Ok(Some(actor)) => {
+                super::file_download_http::handle(service, &token, &actor, &body).await
+            }
+            Ok(None) => error(
+                StatusCode::UNAUTHORIZED,
+                "authentication_required",
+                Some(cors.clone()),
+            ),
+            Err(()) => error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "service_unavailable",
+                Some(cors.clone()),
+            ),
+        }
+    } else {
+        super::document_flow::handle(service, &token, body).await
+    };
     secure_headers(response.headers_mut(), Some(&expected_origin));
     // Keep application headers from document_flow, including attachment type
     // and filename, while adding the same restricted CORS contract as the Edge handler.
@@ -206,7 +272,7 @@ fn cors_headers(origin: &str) -> HeaderMap {
     );
     headers.insert(
         header::ACCESS_CONTROL_EXPOSE_HEADERS,
-        HeaderValue::from_static("Content-Disposition"),
+        HeaderValue::from_static("Content-Disposition,X-Avatar-Version"),
     );
     headers.insert(header::VARY, HeaderValue::from_static("Origin"));
     headers
