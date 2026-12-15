@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 
 const FONT_BYTES: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../supabase/functions/course-documents/assets/DejaVuSans.ttf"
+    "/src/assets/DejaVuSans.ttf"
 ));
 const MAX_PDF: usize = 5 * 1024 * 1024;
 static FONT: OnceLock<Option<Font>> = OnceLock::new();

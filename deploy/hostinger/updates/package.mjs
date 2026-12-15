@@ -972,22 +972,18 @@ export function createRelease(options) {
     const collected = new Map();
     collectTree(sourceRoot, "dist", "site", collected);
     if (noEdge) {
-        // Native releases only need the font and distribution notices. Do
-        // not walk handlers, vendored JS or a local Deno dependency tree.
-        for (const name of [
-            "assets/DejaVuSans.ttf",
-            "assets/LICENSE-DejaVu.txt",
-            "assets/README.md",
-            "vendor/licenses/fontkit-LICENSE.txt",
-            "vendor/licenses/pako-LICENSE.txt",
-            "vendor/licenses/pdf-lib-LICENSE.txt",
-            "vendor/licenses/pdf-lib-standard-fonts-LICENSE.txt",
-            "vendor/licenses/pdf-lib-upng-LICENSE.txt",
-            "vendor/licenses/tslib-LICENSE.txt",
-        ]) {
-            const path = "supabase/functions/course-documents/" + name;
-            const source = join(sourceRoot, path);
+        // Keep the installed paths while sourcing the embedded font and
+        // its license from the same Git tree as the Rust renderer. No
+        // Edge checkout or legacy JavaScript PDF bundle is needed here.
+        for (const name of ["DejaVuSans.ttf", "LICENSE-DejaVu.txt", "README.md"]) {
+            const path = "supabase/functions/course-documents/assets/" + name;
+            const source = join(sourceRoot, "backend/src/assets", name);
             plainFile(source, sourceRoot);
+            const bytes = readWorkerInput(source);
+            if (name === "DejaVuSans.ttf" &&
+                hash(bytes) !== "6038a160b491e121c1f12c7bccb4a9c8730296e3adc1086a059404ed84b7451c")
+                throw new Error("Unreviewed native PDF font.");
+            checkedInputs.set(path, bytes);
             collected.set(path, source);
         }
     } else {
@@ -998,10 +994,9 @@ export function createRelease(options) {
         // shared browser validator into the old path for mixed hosts.
         collected.set("supabase/functions/files/avatar.ts", join(sourceRoot, "src/lib/canonical-png.ts"));
     }
-    // The mixed profile needs the pinned PDF bundle. Keep its notices in
-    // both profiles, and exclude build-only imports from all releases.
+    // Mixed releases retain the PDF bundle and its distribution notices.
     collected.delete("supabase/functions/course-documents/vendor-source.ts");
-    if (storageOnly) {
+    if (storageOnly && !noEdge) {
         // The standalone updater must recognize precisely the same retired modules.
         const controller = readWorkerInput(join(sourceRoot, "deploy/hostinger/updates/updater.py")).toString("utf8");
         const inventory = controller.match(/^RETIRED_EDGE_MODULES = frozenset\((\[[^\]]+\])\)$/m);
@@ -1225,7 +1220,7 @@ export function createRelease(options) {
             }
             const data = path === null ? generated.get(name) : readFileSync(path);
             if (checkedInputs.has(name) && !checkedInputs.get(name).equals(data))
-                throw new Error("Checked API input changed during release assembly.");
+                throw new Error("Checked runtime input changed during release assembly.");
             total += data.length;
             if (total > MAX_TOTAL_BYTES || data.length !== info.size)
                 throw new Error("Release input changed or exceeded its size bound.");
