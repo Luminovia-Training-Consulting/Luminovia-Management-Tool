@@ -2,14 +2,15 @@
 //! deduplicating scheduled jobs and assembling complete feedback cohorts.
 use super::{
     InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError,
-    period::{bounded, date, midnight},
+    period::{bounded, bounded_rows, date, midnight},
     records::instant,
+    vacancies,
 };
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 const DISPLAY: usize = 200;
 const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 #[derive(Deserialize)]
@@ -39,65 +40,111 @@ struct Window {
     end: String,
 }
 impl Window {
-    async fn rows(
-        &self,
-        db: &mut PgConnection,
-        query: &'static str,
-    ) -> Result<Vec<PgRow>, ReadError> {
-        bounded(
-            sqlx::query(query)
-                .bind(&self.start)
-                .bind(&self.end)
-                .bind(LIMIT)
-                .fetch_all(db)
-                .await?,
+    async fn missing_material(&self, db: &mut PgConnection) -> Result<Vec<Value>, ReadError> {
+        // Count distinct jobs against the safety bound, retaining only the
+        // displayed titles even when many sessions lack materials.
+        let mut missing = Vec::new();
+        let query = sqlx::query(
+            "select distinct id::text,title from private.control_material
+             where starts_at>=$1::text::timestamptz and starts_at<$2::text::timestamptz
+             order by 1 limit $3",
         )
+        .bind(&self.start)
+        .bind(&self.end);
+        bounded_rows(db, query, |row| {
+            if missing.len() < DISPLAY {
+                missing.push(json!({"id":text(&row,0)?,"title":text(&row,1)?}));
+            }
+            Ok(())
+        })
+        .await?;
+        Ok(missing)
     }
+
     async fn jobs(&self, db: &mut PgConnection) -> Result<Vec<Value>, ReadError> {
-        let jobs=self.rows(db,"select id::text,title,customer_name,starts_at::text,capacity::bigint from private.control_jobs j
- where starts_at>=$1::text::timestamptz and starts_at<$2::text::timestamptz order by j.starts_at,j.id limit $3").await?;
-        let ids = jobs
-            .iter()
-            .map(|r| r.try_get::<String, _>(0))
-            .collect::<Result<Vec<_>, _>>()?;
-        if ids.is_empty() {
-            return Ok(vec![]);
-        }
-        let taken:Vec<String>=bounded(sqlx::query_scalar("select job_id::text from private.control_taken where job_id=any($1::text[]::uuid[]) limit $2").bind(ids).bind(LIMIT).fetch_all(db).await?)?;
-        let mut counts = HashMap::<String, i64>::new();
-        for id in taken {
-            *counts.entry(id).or_default() += 1;
-        }
-        let mut result = vec![];
-        for row in jobs {
-            let id = text(&row, 0)?;
-            let free = row.try_get::<i64, _>(4)? - counts.get(id).copied().unwrap_or_default();
-            if free > 0 {
-                result.push(json!({"id":id,"title":text(&row,1)?,"customer_name":text(&row,2)?,"starts_at":instant(text(&row,3)?)?,"open_positions":free}));
-            }
-            if result.len() == DISPLAY {
-                break;
+        let jobs = vacancies::available(
+            db,
+            sqlx::query("select id::text as job_id,title,customer_name,starts_at::text,capacity::bigint
+                from private.control_jobs
+                where starts_at>=$1::text::timestamptz and starts_at<$2::text::timestamptz limit $3")
+                .bind(&self.start).bind(&self.end).bind(LIMIT),
+            vacancies::Scope::Control,
+        ).await?;
+        // Rank only jobs with remaining capacity. Canonical UUIDs break ties.
+        let mut ranked = BTreeMap::new();
+        for offer in jobs {
+            let id =
+                super::parse_uuid_bytes(text(&offer.row, 0)?).map_err(|_| ReadError::Invalid)?;
+            ranked.insert((offer.start, id), offer);
+            if ranked.len() > DISPLAY {
+                ranked.pop_last();
             }
         }
-        Ok(result)
+        ranked
+            .into_values()
+            .map(|offer| {
+                let row = &offer.row;
+                Ok(json!({
+                    "id": text(row, 0)?,
+                    "title": text(row, 1)?,
+                    "customer_name": text(row, 2)?,
+                    "starts_at": instant(text(row, 3)?)?,
+                    "open_positions": offer.free,
+                }))
+            })
+            .collect()
     }
+
     async fn courses(&self, db: &mut PgConnection) -> Result<(Vec<Value>, Vec<Value>), ReadError> {
+        // A shared set of eligible slots keeps feedback and preparation
+        // independent. A join of both sources would multiply the counts.
+        let mut rows = sqlx::query(
+            "with slots as materialized (
+               select course_run_id from private.control_slots
+               where starts_at>=$1::text::timestamptz and starts_at<$2::text::timestamptz
+             )
+             (select run_id::text,done,client_visible,null::bigint as rating
+              from private.control_preparation where run_id in (select course_run_id from slots) limit $3)
+             union all
+             (select run_id::text,null::boolean,null::boolean,rating::bigint
+              from private.control_feedback where run_id in (select course_run_id from slots) limit $3)"
+        ).bind(&self.start).bind(&self.end).bind(LIMIT).fetch(db);
         let mut preparation = BTreeMap::<String, (usize, usize, usize)>::new();
-        for row in self.rows(db,"select run_id::text,done,client_visible from private.control_preparation p
- where exists(select from private.control_slots s where s.course_run_id=p.run_id and s.starts_at>=$1::text::timestamptz and s.starts_at<$2::text::timestamptz) limit $3").await?{
- let entry=preparation.entry(row.try_get(0)?).or_default();
- entry.0+=1;entry.1+=usize::from(row.try_get::<bool,_>(1)?);entry.2+=usize::from(row.try_get::<bool,_>(2)?);
- }
         let mut quality = BTreeMap::<String, (i64, i64)>::new();
-        for row in self.rows(db,"select run_id::text,rating::bigint from private.control_feedback f
- where exists(select from private.control_slots s where s.course_run_id=f.run_id and s.starts_at>=$1::text::timestamptz and s.starts_at<$2::text::timestamptz) limit $3").await?{
- let entry=quality.entry(row.try_get(0)?).or_default();
- entry.0+=1;entry.1+=row.try_get::<i64,_>(1)?;
- }
-        Ok((preparation.into_iter().take(DISPLAY).map(|(id,(total,complete,visible))|json!({"run_id":id,"total":total,"complete":complete,"customer_visible":visible})).collect(),
- quality.into_iter().take(DISPLAY).map(|(id,(count,sum))|{
- let average=(count>=3).then(||((sum*100+count/2)/count) as f64/100.);
- json!({"run_id":id,"responses":count,"average_rating":average})}).collect()))
+        let mut counts = [0usize; 2];
+        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+            let row = row?;
+            let rating = row.try_get::<Option<i64>, _>(3)?;
+            let count = &mut counts[usize::from(rating.is_some())];
+            *count += 1;
+            if *count > MAX_PAYMENTS {
+                return Err(ReadError::TooLarge);
+            }
+            if let Some(value) = rating {
+                let (responses, sum) = quality.entry(row.try_get(0)?).or_default();
+                *responses += 1;
+                *sum = sum.checked_add(value).ok_or(ReadError::Invalid)?;
+            } else {
+                let (total, complete, visible) = preparation.entry(row.try_get(0)?).or_default();
+                *total += 1;
+                *complete += usize::from(row.try_get::<bool, _>(1)?);
+                *visible += usize::from(row.try_get::<bool, _>(2)?);
+            }
+        }
+        let preparation = preparation.into_iter().take(DISPLAY)
+            .map(|(id,(total,complete,visible))|json!({"run_id":id,"total":total,"complete":complete,"customer_visible":visible})).collect();
+        let quality = quality
+            .into_iter()
+            .take(DISPLAY)
+            .map(|(id, (count, sum))| {
+                let average = (count >= 3).then(|| {
+                    ((i128::from(sum) * 100 + i128::from(count / 2)) / i128::from(count)) as f64
+                        / 100.
+                });
+                json!({"run_id":id,"responses":count,"average_rating":average})
+            })
+            .collect();
+        Ok((preparation, quality))
     }
 }
 fn text(row: &PgRow, key: usize) -> Result<&str, ReadError> {
@@ -131,17 +178,7 @@ impl InvoiceRepository {
                     end: midnight(until, &zone)?.to_string(),
                 };
                 let unstaffed = window.jobs(&mut tx).await?;
-                let material = window
-                    .rows(
-                        &mut tx,
-                        "select distinct id::text,title from private.control_material
- where starts_at>=$1::text::timestamptz and starts_at<$2::text::timestamptz order by 1 limit $3",
-                    )
-                    .await?;
-                let mut missing = vec![];
-                for r in material.iter().take(DISPLAY) {
-                    missing.push(json!({"id":text(r,0)?,"title":text(r,1)?}));
-                }
+                let missing = window.missing_material(&mut tx).await?;
                 let mut cancellations = vec![];
                 for r in sqlx::query("select id::text,job_id::text,title,lecturer_id::text,event_type::text,created_at::text from private.control_cancellations c
  where created_at>=$1::text::timestamptz and created_at<$2::text::timestamptz order by c.created_at desc,c.id limit 200").bind(&window.start).bind(&window.end).fetch_all(&mut *tx).await?{

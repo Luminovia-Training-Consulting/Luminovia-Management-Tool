@@ -721,8 +721,18 @@ must start in the future and their claim deadline must still be open.
 Every confirmed claim occupies a position. A claim needs an active session
 to place its earnings in a reporting month. Multiple positions on the same
 job are valid. Duplicate offer rows reject the calculation. Only available
-daily offers need a schedule lookup. The forecast, price editor and
-component preview use the same integer calculation for percentage shares.
+daily offers need a schedule lookup. The forecast streams the bounded
+session rows directly into the schedules of those offers.
+
+Control Center uses the same Rust occupancy calculation with its own
+job-management views. Its historical window includes past starts and
+expired deadlines. It ranks the remaining jobs by start and UUID and
+keeps the first 200. Preparation and feedback share one window query
+with independent source limits. Each response counts once regardless of
+the number of sessions or preparation items. An average is shown only
+when at least three responses are present.
+
+The forecast, price editor and component preview use the same integer calculation for percentage shares.
 The lecturer amount is rounded to cents first and the platform receives
 the balance.
 

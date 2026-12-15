@@ -251,8 +251,7 @@ impl InvoiceRepository {
                     .bind(begin.max(now).to_string())
                     .bind(&stop)
                     .bind(&org),
-                vacancies::Scope::Analytics,
-                now,
+                vacancies::Scope::Analytics(now),
             )
             .await?;
         }

@@ -1,7 +1,11 @@
 //! Weight totals after grouping. Submitted requests and published offers round separately.
 use super::{Date, MAX_PAYMENTS, Month, ReadError, TimeZone, Timestamp, add, cents};
 use crate::{
-    invoice_repository::{commission::daily, period::bounded, vacancies},
+    invoice_repository::{
+        commission::daily,
+        period::{bounded, bounded_rows},
+        vacancies,
+    },
     platform_split::{Budget, lecturer_share},
 };
 use sqlx::{PgConnection, Row, postgres::PgRow};
@@ -31,7 +35,7 @@ pub(super) struct Pipeline {
 pub(super) struct Inputs {
     now: Timestamp,
     offers: Vec<vacancies::Offer>,
-    slots: Vec<(String, String, String)>,
+    schedules: HashMap<String, Vec<(String, String)>>,
     requests: Vec<PgRow>,
 }
 impl Inputs {
@@ -49,33 +53,36 @@ impl Inputs {
                 .bind(start)
                 .bind(end)
                 .bind(now.to_string()),
-            vacancies::Scope::Forecast,
-            now,
+            vacancies::Scope::Forecast(now),
         )
         .await?;
         // Confirmed jobs can remain published. Ignore them before reading
         // sessions so their schedules cannot exhaust the projection limit.
-        let mut daily_ids = Vec::new();
+        let mut schedules = HashMap::<String, Vec<(String, String)>>::new();
         for offer in &offers {
             let row = &offer.row;
             let id: &str = row.try_get("job_id")?;
             if row.try_get::<Option<&str>, _>("daily")?.is_some()
                 && row.try_get::<Option<&str>, _>("fixed")?.is_none()
             {
-                daily_ids.push(id.to_owned());
+                schedules.insert(id.to_owned(), Vec::new());
             }
         }
-        let slots = if daily_ids.is_empty() {
-            vec![]
-        } else {
-            bounded(
-                sqlx::query_as(SLOTS)
-                    .bind(daily_ids)
-                    .bind(limit)
-                    .fetch_all(&mut *tx)
-                    .await?,
-            )?
-        };
+        if !schedules.is_empty() {
+            let ids = schedules.keys().map(String::as_str).collect::<Vec<_>>();
+            // SQLx encodes bind arguments immediately. Stream directly into
+            // each job's schedule rather than keeping a second list of IDs.
+            let query = sqlx::query(SLOTS).bind(ids);
+            bounded_rows(tx, query, |slot| {
+                let key: &str = slot.try_get(0)?;
+                schedules
+                    .get_mut(key)
+                    .ok_or(ReadError::Invalid)?
+                    .push((slot.try_get(1)?, slot.try_get(2)?));
+                Ok(())
+            })
+            .await?;
+        }
         let requests = if gross {
             bounded(
                 sqlx::query(REQUESTS)
@@ -89,7 +96,7 @@ impl Inputs {
         Ok(Self {
             now,
             offers,
-            slots,
+            schedules,
             requests,
         })
     }
@@ -100,10 +107,6 @@ impl Inputs {
         start: Date,
         end: Date,
     ) -> Result<(), ReadError> {
-        let mut schedules = HashMap::<String, Vec<_>>::new();
-        for (job, start, end) in self.slots {
-            schedules.entry(job).or_default().push((start, end));
-        }
         for vacancies::Offer {
             row,
             start: at,
@@ -131,7 +134,10 @@ impl Inputs {
             } else if text("daily")?.is_some() {
                 let split = daily(
                     &row,
-                    schedules.get(id).map(Vec::as_slice).unwrap_or_default(),
+                    self.schedules
+                        .get(id)
+                        .map(Vec::as_slice)
+                        .unwrap_or_default(),
                 )?;
                 (
                     split.map(|s| s.lecturer.total),

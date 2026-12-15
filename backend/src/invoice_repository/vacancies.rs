@@ -1,4 +1,4 @@
-//! Shared booking cutoff and capacity for the two financial reports.
+//! Confirmed occupancy for operational queues and financial reports.
 //! Keep the reader-specific views: finance and job management are distinct grants.
 use super::{
     MAX_PAYMENTS, ReadError,
@@ -18,9 +18,12 @@ pub(super) struct Offer {
     pub free: i64,
 }
 
+#[derive(Clone, Copy)]
 pub(super) enum Scope {
-    Forecast,
-    Analytics,
+    Forecast(Timestamp),
+    Analytics(Timestamp),
+    // A historical staffing queue includes missed deadlines and past starts.
+    Control,
 }
 
 pub(super) fn before_deadline(raw: Option<&str>, now: Timestamp) -> Result<bool, ReadError> {
@@ -35,7 +38,6 @@ pub(super) async fn available(
     db: &mut PgConnection,
     query: Query<'_, Postgres, PgArguments>,
     scope: Scope,
-    now: Timestamp,
 ) -> Result<Vec<Offer>, ReadError> {
     // Bound accepted rows after checking the deadline. Old, closed offers
     // must not exhaust the report limit or trigger a schedule lookup.
@@ -44,11 +46,17 @@ pub(super) async fn available(
     let mut rows = query.fetch(&mut *db);
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
         let row = row?;
-        if !before_deadline(row.try_get("claim_deadline")?, now)? {
-            continue;
-        }
+        let cutoff = match scope {
+            Scope::Control => None,
+            Scope::Forecast(now) | Scope::Analytics(now) => {
+                if !before_deadline(row.try_get("claim_deadline")?, now)? {
+                    continue;
+                }
+                Some(now)
+            }
+        };
         let start = stamp(row.try_get("starts_at")?)?;
-        if start <= now {
+        if cutoff.is_some_and(|now| start <= now) {
             continue;
         }
         if offers.len() == MAX_PAYMENTS {
@@ -66,10 +74,13 @@ pub(super) async fn available(
     }
     let ids = index.keys().map(String::as_str).collect::<Vec<_>>();
     let sql = match scope {
-        Scope::Forecast => {
+        Scope::Control => {
+            "select job_id::text from private.control_taken where job_id=any($1::text[]::uuid[]) limit $2"
+        }
+        Scope::Forecast(_) => {
             "select job_id::text from private.forecast_positions where job_id=any($1::text[]::uuid[]) limit $2"
         }
-        Scope::Analytics => {
+        Scope::Analytics(_) => {
             "select job_id::text from private.analytics_taken where job_id=any($1::text[]::uuid[]) limit $2"
         }
     };
