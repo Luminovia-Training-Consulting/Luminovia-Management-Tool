@@ -72,7 +72,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "academy_members",
         r#"select p.id,p.display_name,p.active,u.email_confirmed_at is not null confirmed,
- coalesce(d.enabled,false) delegated,coalesce(d.version,0) version,roles.names roles
+ coalesce(d.enabled,false) delegated,d.version::integer version,roles.names roles
  from public.profiles p join auth.users u on u.id=p.id
  cross join private.academy_actor a
  cross join lateral (select array(select ur.role from public.user_roles ur

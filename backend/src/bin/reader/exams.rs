@@ -44,10 +44,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "timed_schedule_facts",
         r#"select t.title,t.visible_from,t.starts_at,t.ends_at,t.pass_percent,t.version,
- coalesce(s.required,false) required,t.published_at is not null published,c.manager,c.teacher,c.client,c.learner,c.writable,r.submitted_at,
+ s.required,t.published_at is not null published,c.manager,c.teacher,c.client,c.learner,c.writable,r.submitted_at,
  exists(select from public.course_enrolments e where e.course_run_id=c.id and e.user_id=auth.uid() and e.status='enrolled') enrolled,
- coalesce((select x.extra_minutes from private.course_exam_time_revisions x
- where x.run_id=c.id and x.participant_id=auth.uid() order by x.revision desc limit 1),0)::integer own_extra
+ (select x.extra_minutes from private.course_exam_time_revisions x
+ where x.run_id=c.id and x.participant_id=auth.uid() order by x.revision desc limit 1)::integer own_extra
  from private.timed_scope c join private.course_timed_exams t on t.run_id=c.id
  left join private.course_exam_settings s on s.run_id=c.id
  left join private.course_exam_results r on r.run_id=c.id and r.participant_id=auth.uid()"#,
@@ -67,7 +67,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  case when c.manager or c.teacher then r.submitted_version_id end version_id,
  case when c.manager or c.teacher then v.original_name end file_name,
  case when c.manager or c.teacher then active.eligible end eligible,
- coalesce(a.extra_minutes,0) extra_minutes,coalesce(a.revision,0) revision
+ a.extra_minutes::integer extra_minutes,a.revision::integer revision
  from private.timed_scope c join private.course_exam_settings s on s.run_id=c.id and s.required
  join private.course_timed_exams t on t.run_id=c.id
  join public.course_enrolments e on e.course_run_id=c.id and e.status in ('enrolled','completed')
@@ -143,7 +143,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     // The installer appends the optional website attachment registry exclusion.
     Projection::new(
         "timed_exam_source",
-        r#"select coalesce(s.required,false) required,coalesce(s.allow_untimed_papers,false) untimed,
+        r#"select s.required,s.allow_untimed_papers untimed,
  exists(select from private.course_timed_exams t where t.run_id=c.id) scheduled,
  v.sha256 ~ '^[0-9a-f]{64}$' and nullif(btrim(v.scanner_version),'') is not null scanned,
  exists(select from private.support_attachments x where x.document_id=d.id)

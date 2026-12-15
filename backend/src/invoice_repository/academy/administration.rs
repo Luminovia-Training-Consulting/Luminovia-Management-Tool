@@ -42,7 +42,7 @@ fn member(row: PgRow, actor: &Actor) -> Result<Value> {
         "role": role,
         "confirmed": confirmed,
         "management_delegated": delegated,
-        "management_version": row.try_get::<i32, _>("version")?,
+        "management_version": row.try_get::<Option<i32>, _>("version")?.unwrap_or_default(),
         "can_set_active": can_set_active,
         "can_set_management": can_set_management,
     }))

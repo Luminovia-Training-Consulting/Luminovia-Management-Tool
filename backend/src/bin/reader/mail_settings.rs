@@ -14,12 +14,15 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
     Projection::new(
         "mail_retry_recipient",
-        r#"select coalesce(p.email_enabled,false) opted,
+        r#"select p.email_enabled opted,
  coalesce(p.version=1,false) and exists(select from public.user_roles r where r.user_id=n.user_id
  and r.role in('owner','admin','management','lecturer','senior_lecturer','client')) implicit,
  f.reminders,f.events,f.job_updates,f.chat,
  exists(select from private.reader_installation i cross join private.oversight_transport t
- where i.installed_release=n.academy_release_commit and t.smtp_enabled and t.smtp_configured) release_current
+ where i.installed_release=n.academy_release_commit and t.smtp_enabled and t.smtp_configured) release_current,
+ case when n.academy_release_commit is null
+ and current_setting('luminovia.retry_category',true) in ('chat','courses','events','reminders')
+ then f.delivery_channels #> array['email',current_setting('luminovia.retry_category',true)] end email_choice
  from private.mail_retry_notice n join public.profiles u on u.id=n.user_id and u.active
  join auth.users a on a.id=u.id and a.email_confirmed_at is not null
  join private.delivery_preferences p on p.user_id=u.id left join private.notification_preferences f on f.user_id=u.id"#,

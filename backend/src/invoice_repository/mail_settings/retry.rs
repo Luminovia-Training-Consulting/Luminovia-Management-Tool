@@ -73,22 +73,33 @@ pub(super) async fn retry(db: &mut PgConnection, p: Input) -> Result<Value> {
     if retries.len() >= 3 {
         return Err(CONFLICT);
     }
-    let recipient=sqlx::query("select opted,implicit,reminders,events,job_updates,chat,release_current from private.mail_retry_recipient").fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
     let kind = notice.try_get::<&str, _>("kind")?;
+    let (category, field) = crate::invoice_repository::mail_worker::recipient::categories(kind);
+    if internal {
+        if !matches!(category, "chat" | "courses" | "events" | "reminders")
+            || !matches!(field, "chat" | "job_updates" | "events" | "reminders")
+        {
+            return Err(CONFLICT);
+        }
+        sqlx::query("select set_config('luminovia.retry_category',$1,true)")
+            .bind(category)
+            .execute(&mut *db)
+            .await?;
+    }
+    let recipient = sqlx::query(
+        "select opted,implicit,reminders,events,job_updates,chat,release_current,
+        email_choice::text from private.mail_retry_recipient",
+    )
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(CONFLICT)?;
+    let opted = recipient
+        .try_get::<Option<bool>, _>("opted")?
+        .unwrap_or(false);
     let preference = if internal {
-        let field = match kind {
-            "session_reminder"
-            | "course_attendance_updated"
-            | "course_completion_issued"
-            | "course_completion_revoked" => "reminders",
-            "course_question" | "course_answer" => "chat",
-            "course_preparation_updated" | "course_resource_shared" | "course_quiz_published" => {
-                "job_updates"
-            }
-            "course_schedule_changed" => "events",
-            _ => return Err(CONFLICT),
-        };
-        (recipient.try_get::<bool, _>("opted")? || recipient.try_get::<bool, _>("implicit")?)
+        // An explicit channel opt-out overrides the initial default.
+        (opted || recipient.try_get::<bool, _>("implicit")?)
+            && recipient.try_get::<Option<&str>, _>("email_choice")? != Some("false")
             && recipient
                 .try_get::<Option<bool>, _>(field)?
                 .unwrap_or_default()
@@ -96,7 +107,7 @@ pub(super) async fn retry(db: &mut PgConnection, p: Input) -> Result<Value> {
         matches!(
             kind,
             "academy_course_enrolled" | "course_resource_shared" | "course_attendance_updated"
-        ) && recipient.try_get::<bool, _>("opted")?
+        ) && opted
             && recipient.try_get::<bool, _>("release_current")?
     };
     if !preference || !current(db, notice.try_get("user_id")?, notice.try_get("id")?).await? {

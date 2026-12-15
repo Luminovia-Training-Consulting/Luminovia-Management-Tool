@@ -48,7 +48,7 @@ pub(super) async fn share(db: &mut PgConnection, input: Share) -> Result<Value> 
     .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
-    let required = flag(&source, "required")?;
+    let required = exam_setting(&source, "required")?;
     if !editor.internal {
         if !required
             || !flag(&source, "scanned")?
@@ -67,7 +67,7 @@ pub(super) async fn share(db: &mut PgConnection, input: Share) -> Result<Value> 
         }
     }
     if audience == "students"
-        && !(flag(&source, "untimed")? || (required && flag(&source, "scheduled")?))
+        && !(exam_setting(&source, "untimed")? || (required && flag(&source, "scheduled")?))
     {
         return Err(DENIED);
     }

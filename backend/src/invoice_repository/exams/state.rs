@@ -77,13 +77,13 @@ pub(super) async fn read(db: &mut PgConnection, input: Request) -> Result<Value>
     let client = flag(&row, "client")?;
     let learner = flag(&row, "learner")?;
     let writable = flag(&row, "writable")?;
-    let required = flag(&row, "required")?;
+    let required = exam_setting(&row, "required")?;
     let published = flag(&row, "published")?;
     let submitted = row
         .try_get::<Option<&str>, _>("submitted_at")?
         .map(instant)
         .transpose()?;
-    let own_end = extend(end, row.try_get("own_extra")?)?;
+    let own_end = extend(end, exam_allowance(&row, "own_extra")?)?;
     let effective = if learner { own_end } else { end };
     if !grader
         && !client
@@ -113,7 +113,7 @@ pub(super) async fn read(db: &mut PgConnection, input: Request) -> Result<Value>
  from private.timed_roster r order by r.name,r.participant_id").fetch_all(&mut *db).await?;
         for p in roster {
             let allowance = if manager && p.try_get::<bool, _>("enrolled")? {
-                json!({"extra_minutes":p.try_get::<i32,_>("extra_minutes")?,"revision":p.try_get::<i32,_>("revision")?})
+                json!({"extra_minutes":exam_allowance(&p,"extra_minutes")?,"revision":exam_allowance(&p,"revision")?})
             } else {
                 Value::Null
             };

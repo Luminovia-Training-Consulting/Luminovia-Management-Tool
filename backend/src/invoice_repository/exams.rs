@@ -40,6 +40,14 @@ fn id(s: &str) -> Result<String> {
 fn text<'a>(r: &'a PgRow, k: &str) -> Result<&'a str> {
     Ok(r.try_get(k)?)
 }
+// Missing settings mean no examination obligation and no time allowance.
+// Keep permission checks strict when a required scope field is absent.
+fn exam_setting(r: &PgRow, key: &str) -> Result<bool> {
+    Ok(r.try_get::<Option<bool>, _>(key)?.unwrap_or(false))
+}
+fn exam_allowance(r: &PgRow, key: &str) -> Result<i32> {
+    Ok(r.try_get::<Option<i32>, _>(key)?.unwrap_or_default())
+}
 fn flag(r: &PgRow, k: &str) -> Result<bool> {
     Ok(r.try_get(k)?)
 }

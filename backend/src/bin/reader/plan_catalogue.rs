@@ -26,7 +26,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
     Projection::new(
         "plan_cat_quote",
-        r#"select p.id,coalesce(l.version,1)::int version,
+        r#"select p.id,l.version::int version,
  exists(select from public.user_roles u where u.user_id=p.id and u.role='senior_lecturer') senior,
  exists(select from private.company_lecturer_blocks b where b.organisation_id=a.company and b.lecturer_id=p.id and b.blocked) blocked
  from public.profiles p join private.plan_cat_actor a on a.jobs and a.courses

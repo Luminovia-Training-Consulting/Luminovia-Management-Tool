@@ -154,8 +154,12 @@ impl Installation {
             edition,
             status,
             enabled: r.try_get("enabled")?,
-            matching_release: r.try_get("matching_release")?,
-            standard: r.try_get("standard_modules")?,
+            matching_release: r
+                .try_get::<Option<bool>, _>("matching_release")?
+                .unwrap_or(false),
+            standard: r
+                .try_get::<Option<bool>, _>("standard_modules")?
+                .unwrap_or(false),
         })
     }
     fn internal(&self) -> bool {

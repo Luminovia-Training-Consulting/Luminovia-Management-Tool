@@ -18,9 +18,9 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "portal_installation",
         r#"select i.installation_id,i.edition,s.enabled is true enabled,
  l.installation_id is not null licensed,l.starts_at,l.expires_at,l.grace_until,
- statement_timestamp() observed,
- coalesce(a.release_commit=l.terms->>'release_commit',false) matching_release,
- coalesce(l.terms->'modules'='["lms-standard"]'::jsonb,false) standard_modules
+ null::timestamptz observed,
+ a.release_commit=l.terms->>'release_commit' matching_release,
+ l.terms->'modules'='["lms-standard"]'::jsonb standard_modules
  from private.installation_identity i left join private.platform_lms_settings s using(singleton)
  left join private.installation_verified_licence l using(installation_id)
  left join private.academy_course_access a using(installation_id)

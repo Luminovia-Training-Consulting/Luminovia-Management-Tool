@@ -68,7 +68,7 @@ pub(super) async fn complete(
         let row = current(db).await?;
         let mut terms: i32 = row.try_get("terms_version")?;
         if row.try_get("commissioned")? {
-            let version: i32 = q.try_get("version")?;
+            let version = q.try_get::<Option<i32>, _>("version")?.unwrap_or(1);
             if !(1..=1999).contains(&version) || !(1..=99999).contains(&terms) {
                 return Err(BAD);
             }

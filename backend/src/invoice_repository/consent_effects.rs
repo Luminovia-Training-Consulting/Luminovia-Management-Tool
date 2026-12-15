@@ -6,20 +6,25 @@ use std::collections::BTreeSet;
 
 type Result<T> = std::result::Result<T, ReadError>;
 
-pub(super) async fn device(db: &mut PgConnection, id: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.push_generation',coalesce(nullif($1,'')::uuid::text,''),true)")
-        .bind(id).execute(db).await?;
+// Empty clears the transaction marker. Validate other values before
+// canonicalizing them, just like the public device and company requests.
+async fn set_identifier(db: &mut PgConnection, key: &'static str, value: &str) -> Result<()> {
+    if !value.is_empty() {
+        crate::identifiers::parse_uuid_bytes(value).map_err(|_| ReadError::BadRequest)?;
+    }
+    sqlx::query("select set_config($1,$2,true)")
+        .bind(key)
+        .bind(value.to_ascii_lowercase())
+        .execute(db)
+        .await?;
     Ok(())
+}
+pub(super) async fn device(db: &mut PgConnection, id: &str) -> Result<()> {
+    set_identifier(db, "luminovia.push_generation", id).await
 }
 
 pub(super) async fn epoch(db: &mut PgConnection, company: &str) -> Result<()> {
-    sqlx::query(
-        "select set_config('luminovia.access_epoch',coalesce(nullif($1,'')::uuid::text,''),true)",
-    )
-    .bind(company)
-    .execute(db)
-    .await?;
-    Ok(())
+    set_identifier(db, "luminovia.access_epoch", company).await
 }
 pub(super) fn next_epoch(old: Option<i32>, version: i32, before: bool, after: bool) -> Result<i32> {
     old.unwrap_or(version)
