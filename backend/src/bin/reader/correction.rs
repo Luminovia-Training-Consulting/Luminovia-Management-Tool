@@ -26,7 +26,17 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where j.id=nullif(current_setting('luminovia.edit_job',true),'')::uuid"#,
     ),
     Projection::new(
-        "correction_assignments_v2",
+        "correction_claim_index",
+        r#"select c.id,c.lecturer_id from private.correction_source j
+ join public.job_claims c on c.job_id=j.id and c.status='confirmed'"#,
+    ),
+    Projection::new(
+        "correction_versions",
+        r#"select c.id,m.version from private.correction_claim_index c
+ left join private.assignment_amendments m on m.claim_id=c.id"#,
+    ),
+    Projection::new(
+        "correction_assignment_terms",
         r#"select c.id,c.lecturer_id,c.lecturer_id=auth.uid() as own,
  c.amount,c.total_amount,c.terms,c.rate_unit,c.currency,c.contract_id,
  l.claim_id is not null ledger,l.gross_amount,l.gross_total_amount,l.organisation_id,l.currency as ledger_currency,
@@ -36,9 +46,9 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  exists(select from private.invoice_review_requests r where r.claim_id=c.id) under_review,
  exists(select from private.accounting_customer_items i where i.claim_id=c.id) billed,
  exists(select from private.invoice_series_approvals b where b.claim_id=c.id and b.revoked_at is null) reserved
- from private.correction_source j join public.job_claims c on c.job_id=j.id and c.status='confirmed'
+ from private.correction_claim_index scope join public.job_claims c on c.id=scope.id
  left join private.claim_revenue_ledger l on l.claim_id=c.id
- left join lateral(select version,accepted from private.assignment_amendments where claim_id=c.id order by version desc limit 1)m on true"#,
+ left join private.assignment_amendments m on m.claim_id=c.id"#,
     ),
     Projection::new(
         "correction_sessions",
@@ -54,8 +64,8 @@ use std::io::{self, Write};
 pub(super) fn commands(c: &mut super::commands::Commands<'_, impl Write>) -> io::Result<()> {
     c.install("correct_","exists(select from private.correction_actor) and current_setting('request.path',true) in ('/rpc/apply_job_direct_edit','/rpc/decide_company_assignment_change')",&[
  ("receipts","actor_id,request_id,request_digest,result,money_scope","private.job_direct_edit_receipts","actor_id=auth.uid()","select,insert"),
- ("people","id,active","public.profiles","id=auth.uid() or id in(select lecturer_id from private.correction_assignments_v2)","select,update(id)"),
- ("topics","user_id,topic_id","public.lecturer_topics","user_id in(select lecturer_id from private.correction_assignments_v2)","select,update(topic_id)"),
+ ("people","id,active","public.profiles","id=auth.uid() or id in(select lecturer_id from private.correction_claim_index)","select,update(id)"),
+ ("topics","user_id,topic_id","public.lecturer_topics","user_id in(select lecturer_id from private.correction_claim_index)","select,update(topic_id)"),
  ("jobs","id,title,description,location,terms,requires_contract,claim_deadline,currency,rate_unit,amount,total_amount,lifecycle_version,terms_version,capacity","public.jobs","id=nullif(current_setting('luminovia.edit_job',true),'')::uuid","select,update(capacity,title,description,location,terms,requires_contract,claim_deadline,currency,rate_unit,amount,total_amount,lifecycle_version,terms_version)"),
  ("claims","id,lecturer_id","public.job_claims","job_id=(select id from private.correct_jobs) and status='confirmed'","select,update(id)"),
  ("runs","id,venue,archived_at","public.course_runs","id=(select course_run_id from private.correction_source)","select,update(venue)"),

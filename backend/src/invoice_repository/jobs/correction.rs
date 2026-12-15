@@ -38,7 +38,7 @@ impl Snapshot {
         let job=sqlx::query("select id::text,course_run_id::text,status,title,description,time_zone,delivery_type,location,lifecycle_version,terms_version,terms,requires_contract,claim_deadline::text,capacity::int,company_internal,owned,
  amount::text,total_amount::text,currency,rate_unit,gross,finance,management,price_own,commissioned,gross_amount::text,gross_total_amount::text,platform_percent_override::text,platform_share_per_teaching_day::text,structured,sibling,history
  from private.correction_source").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-        let claims=sqlx::query("select id::text,lecturer_id::text,own,amount::text,total_amount::text,terms,rate_unit,currency,contract_id::text,ledger,gross_amount::text,gross_total_amount::text,organisation_id::text,ledger_currency,accepted::text,version,first_start::text,invoiced,under_review,billed,reserved from private.correction_assignments_v2 c order by c.id limit 2").fetch_all(&mut *db).await?;
+        let claims = amendments::selected_terms(db, amendments::TermsFor::Correction).await?;
         let sessions=bounded(sqlx::query("select id::text,starts_at::text,ends_at::text,course_session_id::text from private.correction_sessions s order by s.starts_at,s.id limit 50001").fetch_all(&mut *db).await?)?;
         let topics=bounded(sqlx::query_scalar("select topic_id::text from private.correction_topics order by topic_id limit 50001").fetch_all(db).await?)?;
         Ok(Self {

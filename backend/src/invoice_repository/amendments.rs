@@ -1,0 +1,214 @@
+//! Resolve revision numbers first, then read only the chosen terms from
+//! independently scoped projections in the same transaction.
+use super::ReadError;
+use serde_json::{Value, json};
+use sqlx::{PgConnection, Row};
+type Result<T> = std::result::Result<T, ReadError>;
+const INVALID: ReadError = ReadError::Invalid;
+const STALE: ReadError = ReadError::Conflict;
+use sqlx::postgres::PgRow;
+use std::collections::BTreeMap;
+
+pub(super) enum ScopeFor<'a> {
+    OwnJobs { actor: &'a str, jobs: &'a [String] },
+    Dashboard(&'a [&'a str]),
+    Confirmation(&'a str),
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum TermsFor<'a> {
+    Change(&'a [String]),
+    Correction,
+    Series(&'a [&'a str]),
+    Submission(&'a [String]),
+}
+
+pub(super) type Versions = BTreeMap<String, Option<i32>>;
+
+pub(super) async fn latest(db: &mut PgConnection, scope: ScopeFor<'_>) -> Result<Versions> {
+    let query = match scope {
+        ScopeFor::OwnJobs{actor,jobs} => sqlx::query(
+            "select v.id::text,v.version from private.discovery_versions v join private.discovery_owned_index o on o.id=v.id
+             where auth.uid()=$1::text::uuid and o.job_id=any($2::text[]::uuid[]) limit 50001"
+        ).bind(actor).bind(jobs),
+        ScopeFor::Dashboard(ids) => sqlx::query(
+            "select v.id::text,v.version from private.discovery_versions v join private.discovery_owned_index o on o.id=v.id
+             where o.id=any($1::text[]::uuid[]) limit 50001"
+        ).bind(ids),
+        ScopeFor::Confirmation(id) => sqlx::query(
+            "select id::text,version from private.discovery_versions where id=$1::text::uuid limit 50001"
+        ).bind(id),
+    };
+    reduce(db, query, 250).await
+}
+
+async fn reduce(
+    db: &mut PgConnection,
+    query: sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
+    max_claims: usize,
+) -> Result<Versions> {
+    let mut rows = query.fetch(db);
+    let mut selected = Versions::new();
+    let mut count = 0;
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        count += 1;
+        if count > super::MAX_PAYMENTS {
+            return Err(ReadError::TooLarge);
+        }
+        let row = row?;
+        let key: &str = row.try_get(0)?;
+        let version: Option<i32> = row.try_get(1)?;
+        // The left join supplies a single NULL for an unamended claim.
+        if let Some(current) = selected.get_mut(key) {
+            if current.is_none() || version.is_none() || *current == version {
+                return Err(INVALID);
+            }
+            *current = (*current).max(version);
+        } else {
+            selected.insert(key.to_owned(), version);
+            if selected.len() > max_claims {
+                return Err(INVALID);
+            }
+        }
+    }
+    Ok(selected)
+}
+
+pub(super) async fn amounts(db: &mut PgConnection, scope: ScopeFor<'_>) -> Result<Vec<PgRow>> {
+    let versions = latest(db, scope).await?;
+    picked(db, versions, AMOUNTS).await
+}
+
+pub(super) fn total(row: &PgRow) -> Result<Value> {
+    use super::{pricing::money, records::cents};
+    let total = row
+        .try_get::<Option<&str>, _>("revised")?
+        .unwrap_or(row.try_get("total_amount")?);
+    let currency = row
+        .try_get::<Option<&str>, _>("revised_currency")?
+        .unwrap_or(row.try_get("currency")?);
+    Ok(json!({"total_amount":money(cents(total)?.into())?,"currency":currency}))
+}
+
+pub(super) const AMOUNTS: &str = "select a.id::text,a.job_id::text,a.title,a.company_internal,a.total_amount::text,a.currency,a.revised,a.revised_currency
+         from unnest($1::text[]::uuid[],$2::integer[]) picked(id,version)
+         join private.discovery_owned_amounts a on a.id=picked.id and a.version is not distinct from picked.version
+         order by a.job_id,a.id limit 251";
+
+pub(super) const OWN_DETAIL: &str = "select f.amount::text,f.total_amount::text,f.currency,f.terms,f.rate_unit,
+        f.revised_amount,f.revised_total,f.revised_unit,f.revised_terms,f.revised_currency,c.terms_version,c.created_at::text
+        from private.discovery_owned_index o join private.discovery_assignment c on c.id=o.id
+        join private.discovery_revision_fee f on f.id=o.id
+        where auth.uid()=$1::text::uuid and o.id=$2::text::uuid and f.version is not distinct from $3::integer";
+
+pub(super) const CONFIRMATION: &str = "select c.status,c.created_at::text,c.amended::text,c.display_name,c.title,c.description,c.time_zone,c.delivery_type,
+ c.accepted_title,c.accepted_scope,c.accepted_zone,c.accepted_mode,c.terms_version,c.contract_version,
+ p.customer_name,p.revised,p.location,f.id is not null as fee_visible,
+ f.amount::text,f.total_amount::text,f.currency,f.terms,f.rate_unit,f.revised_amount,f.revised_total,f.revised_unit,f.revised_terms,
+ f.revised_currency,f.training_snapshot::text
+ from private.discovery_revision_terms c
+ left join private.discovery_revision_place p on p.id=c.id and p.version is not distinct from $2::integer
+ left join private.discovery_revision_fee f on f.id=c.id and f.version is not distinct from $2::integer
+ where c.id=$1::text::uuid and c.version is not distinct from $2::integer";
+
+// Pick the first two confirmed assignments before expanding their
+// revisions. Two amendments of one claim must never mimic two lecturers.
+const CORRECTION_VERSIONS: &str = "select id::text,version from private.correction_versions
+ where id in (select c.id from private.correction_claim_index c order by c.id limit 2) limit 50001";
+const CHANGE_VERSIONS: &str = "select id::text,version from private.change_versions where id=any($1::text[]::uuid[]) limit 50001";
+const CORRECTION:&str="select id::text,lecturer_id::text,own,amount::text,total_amount::text,terms,rate_unit,currency,contract_id::text,ledger,gross_amount::text,gross_total_amount::text,organisation_id::text,ledger_currency,accepted::text,version,first_start::text,invoiced,under_review,billed,reserved
+ from private.correction_assignment_terms c
+ join unnest($1::text[]::uuid[],$2::integer[]) picked(claim_key,revision_number)
+ on c.id=picked.claim_key and c.version is not distinct from picked.revision_number
+ order by c.id limit 2";
+const CHANGE:&str="select id::text,job_id::text,lecturer_id::text,course_run_id::text,staff,commissioned,
+ claim_status::text,title,time_zone,delivery_type,location,description,lifecycle_version,job_status::text,capacity::integer,company_internal,
+ amount::text,total_amount::text,currency,rate_unit,terms,display_name,version,accepted::text,effective_rate,effective_total,requires_contract,teacher,replacement,released,submitted,readiness_version,meeting_url,
+ gross_amount::text,gross_total_amount::text,gross_currency,ledger_company::text,run_company::text,disclosed,sibling,invoiced,billed,under_review,reserved,requested,request_kind_matches,request_run_matches,evidence
+ from private.change_source_v4 c
+ join unnest($1::text[]::uuid[],$2::integer[]) picked(claim_key,revision_number)
+ on c.id=picked.claim_key and c.version is not distinct from picked.revision_number limit 50001";
+
+const SERIES: &str = "select c.id::text,c.title,c.status,c.currency,c.mine,c.company_internal,c.total_amount::text,c.invoiced,
+        c.contract_id::text,c.created_at::text,c.amendment::text,c.amended,
+        exists(select from private.series_exceptions e where e.claim_id=c.id and e.revoked_at is null) as exception,
+        exists(select from private.series_corrections a where a.claim_id=c.id and a.withdrawn_at is null) as correction
+        from private.series_terms c
+ join unnest($1::text[]::uuid[],$2::integer[]) picked(claim_key,revision_number)
+ on c.id=picked.claim_key and c.version is not distinct from picked.revision_number limit 50001";
+const SERIES_VERSIONS: &str = "select id::text,version from private.series_versions where id=any($1::text[]::uuid[]) limit 50001";
+const SUBMISSION: &str = "select c.id::text,c.job_id::text,c.status,c.invoiced,c.company_internal,s.currency::text,
+ s.amended,s.total_amount::text,s.amendment::text from private.case_claims c
+ join private.series_terms s on s.id=c.id
+ join unnest($1::text[]::uuid[],$2::integer[]) picked(claim_key,revision_number)
+ on s.id=picked.claim_key and s.version is not distinct from picked.revision_number where c.mine order by c.id limit 50001";
+const SUBMISSION_VERSIONS: &str = "select id::text,version from private.series_versions where mine and id=any($1::text[]::uuid[]) limit 50001";
+
+pub(super) async fn selected_terms(
+    db: &mut PgConnection,
+    edit: TermsFor<'_>,
+) -> Result<Vec<PgRow>> {
+    let (query, statement, limit) = match edit {
+        TermsFor::Submission(ids) => (
+            sqlx::query(SUBMISSION_VERSIONS).bind(ids),
+            SUBMISSION,
+            super::MAX_PAYMENTS,
+        ),
+        TermsFor::Series(ids) => (
+            sqlx::query(SERIES_VERSIONS).bind(ids),
+            SERIES,
+            super::MAX_PAYMENTS,
+        ),
+        TermsFor::Change(ids) => (
+            sqlx::query(CHANGE_VERSIONS).bind(ids),
+            CHANGE,
+            super::MAX_PAYMENTS,
+        ),
+        TermsFor::Correction => (sqlx::query(CORRECTION_VERSIONS), CORRECTION, 2),
+    };
+    let versions = reduce(db, query, limit).await?;
+    picked(db, versions, statement).await
+}
+
+async fn picked(
+    db: &mut PgConnection,
+    mut versions: Versions,
+    statement: &'static str,
+) -> Result<Vec<PgRow>> {
+    if versions.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (keys, numbers): (Vec<_>, Vec<_>) =
+        versions.iter().map(|(key, n)| (key.as_str(), *n)).unzip();
+    let rows = sqlx::query(statement)
+        .bind(&keys)
+        .bind(numbers)
+        .fetch_all(db)
+        .await?;
+    if rows.len() != keys.len() {
+        return Err(STALE);
+    }
+    for row in &rows {
+        versions
+            .remove(row.try_get::<&str, _>("id")?)
+            .ok_or(STALE)?;
+    }
+    Ok(rows)
+}
+
+/// The reader permits revision payloads only in statements binding the
+/// selected version. Version enumeration itself never returns signed terms.
+pub fn revision_statements(view: &str) -> &'static [&'static str] {
+    match view {
+        "series_versions" => &[SERIES_VERSIONS, SUBMISSION_VERSIONS],
+        "series_terms" => &[SERIES, SUBMISSION],
+        "correction_versions" => &[CORRECTION_VERSIONS],
+        "correction_assignment_terms" => &[CORRECTION],
+        "change_versions" => &[CHANGE_VERSIONS],
+        "change_source_v4" => &[CHANGE],
+        "discovery_owned_amounts" => &[AMOUNTS],
+        "discovery_revision_terms" | "discovery_revision_place" => &[CONFIRMATION],
+        "discovery_revision_fee" => &[OWN_DETAIL, CONFIRMATION],
+        _ => &[],
+    }
+}

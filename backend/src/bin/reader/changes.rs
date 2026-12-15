@@ -121,7 +121,12 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  from public.job_sessions s join private.change_offer_facts j on j.id=s.job_id"#,
     ),
     Projection::new(
-        "change_source_v3",
+        "change_versions",
+        r#"select c.id,m.version from private.change_claims c
+ left join private.assignment_amendments m on m.claim_id=c.id"#,
+    ),
+    Projection::new(
+        "change_source_v4",
         concat!(
             r#"select c.id,c.job_id,c.lecturer_id,c.course_run_id,c.staff,c.commissioned,
  c.status claim_status,j.title,j.time_zone,j.delivery_type,j.location,j.description,j.lifecycle_version,j.status job_status,j.capacity,j.company_internal,
@@ -150,7 +155,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  left join private.client_course_requests request on request.job_id=j.id
  left join private.course_readiness_settings d on d.course_run_id=j.course_run_id
  left join private.claim_revenue_ledger l on l.claim_id=c.id
- left join lateral(select version,accepted from private.assignment_amendments where claim_id=c.id order by version desc limit 1)m on true"#
+ left join private.assignment_amendments m on m.claim_id=c.id"#
         ),
     ),
     Projection::new(

@@ -22,11 +22,18 @@ identifies the original assignment. Revised currency follows the revised
 amount in the confirmation and its document hash. Session lists and
 customer job titles use the unversioned index, avoiding duplicate entries.
 
-Refresh the reader with the API stopped before switching versions. The
+Direct corrections, change requests, invoice series and invoice submissions
+share this Rust selector. Corrections select up to two distinct confirmed
+claims before reading revisions so multiple revisions of one assignment
+cannot appear as multiple lecturers. Submission locks claims before
+resolving the submitting lecturer's terms and keeps the selected amendment
+ID with the invoice. The series reader retains its independent case scope.
+
+Refresh the reader and writer with the API stopped before switching versions. The
 new assignment projections keep finance and customer access independent.
 The reader limits revision data to the exact Rust statements that bind
 selected versions. Refresh the reader again whenever those SQL constants
-change. The four former latest-only views lose their API grants. No stored
+change. The former latest-only views lose their API grants. No stored
 assignment, accepted document or payment record is rewritten.
 
 Rust applies the same CV and full-block contract prerequisites to ordinary
@@ -132,7 +139,7 @@ are transferred. The company list and change desk also share the same
 staffing and publication status check for grouped offers.
 
 Install the matching reader before switching the API. It provides
-`change_offer_facts`, `change_source_v3` and `organisation_offer_facts`.
+`change_offer_facts`, `change_source_v4` and `organisation_offer_facts`.
 After all old API instances stop, the optional `--retire-aggregates`
 operation can drop `change_offers`, `change_source_v2` and
 `organisation_schedule_jobs` with RESTRICT.

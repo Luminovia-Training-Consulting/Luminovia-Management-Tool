@@ -7,10 +7,8 @@ pub(super) async fn ordinary(db: &mut PgConnection, ids: &[String], due: &str) -
         return Err(DENIED);
     }
     // Read after locking so a concurrent reassignment cannot produce stale terms.
-    let rows=sqlx::query("select c.id::text,c.job_id::text,c.status,c.invoiced,c.company_internal,s.currency::text,
- s.amended,s.total_amount::text,s.amendment::text from private.case_claims c
- join private.series_claims_v2 s on s.id=c.id where c.mine and c.id=any($1::text[]::uuid[]) order by c.id")
- .bind(ids).fetch_all(&mut *db).await?;
+    use crate::invoice_repository::amendments::{TermsFor, selected_terms};
+    let rows = selected_terms(db, TermsFor::Submission(ids)).await?;
     if rows.len() != ids.len() {
         return Err(DENIED);
     }
