@@ -30,6 +30,7 @@ pub(super) fn approved(
     provenance: &Value,
     proof: Option<&Value>,
     wire: Option<&str>,
+    staged: Option<&[Value]>,
 ) -> io::Result<bool> {
     let manual = provenance.get("schemaVersion").and_then(Value::as_i64) == Some(1)
         && boolean(provenance, "reviewed")
@@ -54,7 +55,10 @@ pub(super) fn approved(
         && proof.get("targetImage").is_some_and(postgres_image)
         && proof.get("sourceImage") != proof.get("targetImage")
         && proof.get("targetImage").and_then(Value::as_str) == Some(database)
-        && super::inventory::matches(proof, wire)
+        && match staged {
+            Some(rows) => super::inventory::prefix(proof, wire, rows),
+            None => super::inventory::matches(proof, wire),
+        }
         && validation
             .and_then(|value| value.get("kind"))
             .and_then(Value::as_str)

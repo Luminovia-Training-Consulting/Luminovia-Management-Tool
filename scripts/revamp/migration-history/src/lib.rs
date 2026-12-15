@@ -123,20 +123,26 @@ pub struct History {
     checkout_supabase: Option<PathBuf>,
 }
 
+/// Parse the same ordered version in archive files and release manifests.
+pub fn migration_version(name: &str) -> io::Result<&str> {
+    let unexpected = || io::Error::new(io::ErrorKind::InvalidData, "Unexpected migration file");
+    let stem = name.strip_suffix(".sql").ok_or_else(unexpected)?;
+    let (version, label) = stem.split_once('_').ok_or_else(unexpected)?;
+    if !valid_version(version)
+        || label.is_empty()
+        || name.len() > 255
+        || !label
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    {
+        return Err(unexpected());
+    }
+    Ok(version)
+}
+
 impl History {
     fn append(&mut self, name: String, data: Vec<u8>) -> io::Result<()> {
-        let unexpected = || io::Error::new(io::ErrorKind::InvalidData, "Unexpected migration file");
-        let stem = name.strip_suffix(".sql").ok_or_else(unexpected)?;
-        let (version, label) = stem.split_once('_').ok_or_else(unexpected)?;
-        if !valid_version(version)
-            || label.is_empty()
-            || name.len() > 255
-            || !label
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-        {
-            return Err(unexpected());
-        }
+        let version = migration_version(&name)?;
         if let Some((prev, _)) = self.sources.last() {
             if &prev[..14] >= version {
                 return Err(io::Error::new(

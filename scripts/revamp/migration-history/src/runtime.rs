@@ -1,4 +1,4 @@
-//! Build the installed-baseline runtime contract from the exact rendered
+//! Build the release runtime contract from the exact rendered
 //! Compose text. Neither the migration archive nor a database is opened.
 mod gateway;
 mod images;
@@ -24,6 +24,30 @@ pub(super) fn run(profile: &OsStr) -> io::Result<()> {
     }
     let mut input: serde_json::Map<String, Value> = serde_json::from_slice(&bytes)?;
     let missing = || io::Error::other("invalid native release inputs");
+    if profile == "mixed" {
+        // This profile still ships forward migrations. Never let a prefix
+        // proof substitute for an installed baseline in storage-only mode.
+        let backend = input
+            .get("backend")
+            .and_then(Value::as_str)
+            .ok_or_else(missing)?;
+        let migrations = input
+            .get("migrations")
+            .and_then(Value::as_array)
+            .ok_or_else(missing)?;
+        let staged = match input.get("installed") {
+            Some(installed) if inventory::baseline(installed) => None,
+            Some(_) => return Err(missing()),
+            None if migrations.is_empty() => return Err(missing()),
+            None => Some(migrations.as_slice()),
+        };
+        if !inventory::valid_rows(migrations, staged.is_none()) {
+            return Err(missing());
+        }
+        let runtime = metadata(&input, backend, false, staged)?;
+        serde_json::to_writer(io::stdout().lock(), &json!({"runtime": runtime}))?;
+        return Ok(());
+    }
     if !input.get("installed").is_some_and(inventory::baseline) {
         return Err(io::Error::other("unverified installed migration baseline"));
     }
@@ -41,7 +65,7 @@ pub(super) fn run(profile: &OsStr) -> io::Result<()> {
             .get("backend")
             .and_then(Value::as_str)
             .ok_or_else(missing)?;
-        let runtime = metadata(&input, backend, false)?;
+        let runtime = metadata(&input, backend, false, None)?;
         let mut plan = retirement::plan(&Value::Object(input))?;
         plan["runtime"] = runtime;
         plan
@@ -51,7 +75,7 @@ pub(super) fn run(profile: &OsStr) -> io::Result<()> {
         let backend = super::compose::render(profile, &fragments)?;
         let standalone = profile == "5";
         let owners = owners::verified(&input, standalone)?;
-        let runtime = metadata(&input, &backend, standalone)?;
+        let runtime = metadata(&input, &backend, standalone, None)?;
         json!({"compose":backend,"runtime":runtime,"owners":owners})
     };
     serde_json::to_writer(io::stdout().lock(), &response)?;
@@ -62,6 +86,7 @@ fn metadata(
     input: &serde_json::Map<String, Value>,
     backend: &str,
     standalone: bool,
+    staged: Option<&[Value]>,
 ) -> io::Result<Value> {
     let missing = || io::Error::other("invalid native release inputs");
     let web = input
@@ -74,6 +99,7 @@ fn metadata(
         input.get("provenance").ok_or_else(missing)?,
         input.get("proof"),
         input.get("inventoryWire").and_then(Value::as_str),
+        staged,
     )?;
     let images: Vec<_> = pins
         .into_iter()

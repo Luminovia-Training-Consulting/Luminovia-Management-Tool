@@ -8,6 +8,14 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+All builds with `PORTAL_RUST_PACKAGE=1` use the isolated Rust runtime
+planner to validate image pins and PostgreSQL evidence. The `mixed` profile
+accepts a complete ordered history with a byte-matching proven prefix
+or a verified installed baseline with later migrations. The package builder
+compares that inventory with the final staged files. Storage-only profiles
+still require the exact baseline and reject loose migrations. Legacy builds
+without Rust retain their separate Node.js validator.
+
 Releases with `projectionPlan: native-projections-v1` use a single sandboxed
 `luminovia-reader --refresh-plan` call with the updated host controller.
 Rust validates the locally selected logins and refresh order against the
