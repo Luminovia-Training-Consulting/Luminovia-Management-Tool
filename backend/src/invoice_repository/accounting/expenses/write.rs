@@ -238,7 +238,7 @@ pub(in crate::invoice_repository::accounting) async fn execute(
     {
         return Err(BAD);
     }
-    let today = authorize(db, staff).await?;
+    let (today, _) = authorize(db, staff).await?;
     let request = id(&p.p_request_id)?;
     p.p_expense_id = p.p_expense_id.as_deref().map(id).transpose()?;
     let command = json!([

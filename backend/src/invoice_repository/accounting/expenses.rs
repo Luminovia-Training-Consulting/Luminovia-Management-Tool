@@ -23,9 +23,11 @@ pub(super) struct Key {
     p_expense_id: String,
 }
 
-async fn authorize(db: &mut PgConnection, staff: bool) -> Result<String> {
-    let (finance, personal, name): (bool, bool, String) =
-        sqlx::query_as("select finance,personal,time_zone from private.expense_actor")
+async fn authorize(db: &mut PgConnection, staff: bool) -> Result<(String, bool)> {
+    let (finance, personal, name,split_names): (bool, bool, String,bool) =
+        sqlx::query_as("select finance,personal,time_zone,exists(select from pg_catalog.pg_attribute
+        where attrelid='private.expense_selection'::regclass and attname='job_customer_name' and not attisdropped)
+        from private.expense_actor")
             .fetch_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
@@ -37,7 +39,10 @@ async fn authorize(db: &mut PgConnection, staff: bool) -> Result<String> {
         .execute(db)
         .await?;
     let zone = TimeZone::get(&name).map_err(|_| INVALID)?;
-    Ok(zone.to_datetime(Timestamp::now()).date().to_string())
+    Ok((
+        zone.to_datetime(Timestamp::now()).date().to_string(),
+        split_names,
+    ))
 }
 pub(super) async fn options(db: &mut PgConnection, _: Empty) -> Result<Value> {
     authorize(db, false).await?;
@@ -81,19 +86,19 @@ struct Total {
     paid: i128,
     outstanding: i128,
 }
-const REPORT:&str="select id::text,claim_id::text,lecturer_id::text,lecturer_name,customer_id::text,customer_name,course_run_id::text,session_id::text,session_starts_at::text,
+macro_rules! report_sql { ($fallback:literal) => {concat!("select id::text,claim_id::text,lecturer_id::text,lecturer_name,customer_id::text,customer_name,course_run_id::text,session_id::text,session_starts_at::text,
  state,revision,category,spent_on::text,description,currency,requested_amount::text,approved_amount::text,receipt_version_id::text,original_name,review_note,
- invoice_id::text,number,invoice_status::text,paid_on::text,payment_reference,title
+ invoice_id::text,number,invoice_status::text,paid_on::text,payment_reference,title,", $fallback,"
  from private.expense_selection e where spent_on between $1::text::date and $2::text::date
  and ($3::text is null or state=$3) and ($4::text is null or currency=$4)
  and ($5::text is null or claim_id=$5::text::uuid) and ($6::text is null or lecturer_id=$6::text::uuid)
  and ($7::text is null or customer_id=$7::text::uuid) and ($8::text is null or course_run_id=$8::text::uuid)
- order by e.spent_on desc,e.id limit 5001";
+ order by e.spent_on desc,e.id limit 5001")}; }
 fn currency(s: &str) -> bool {
     matches!(s, "AUD" | "CHF" | "EUR" | "USD")
 }
 pub(super) async fn report(db: &mut PgConnection, p: Filters) -> Result<Value> {
-    authorize(db, p.p_staff).await?;
+    let (_, split_names) = authorize(db, p.p_staff).await?;
     if !p.p_staff && (p.p_lecturer.is_some() || p.p_customer.is_some() || p.p_course.is_some()) {
         return Err(DENIED);
     }
@@ -111,11 +116,15 @@ pub(super) async fn report(db: &mut PgConnection, p: Filters) -> Result<Value> {
     {
         return Err(BAD);
     }
-    let mut q = sqlx::query(REPORT)
-        .bind(&p.p_from)
-        .bind(&p.p_through)
-        .bind(&p.p_state)
-        .bind(&p.p_currency);
+    let mut q = sqlx::query(if split_names {
+        report_sql!("job_customer_name")
+    } else {
+        report_sql!("null::text")
+    })
+    .bind(&p.p_from)
+    .bind(&p.p_through)
+    .bind(&p.p_state)
+    .bind(&p.p_currency);
     for filter in [p.p_assignment, p.p_lecturer, p.p_customer, p.p_course] {
         q = q.bind(filter.as_deref().map(id).transpose()?);
     }
@@ -137,7 +146,7 @@ pub(super) async fn report(db: &mut PgConnection, p: Filters) -> Result<Value> {
             "reimbursed" => value.paid += n,
             _ => {}
         }
-        items.push(json!({"id":s(0)?,"claim_id":s(1)?,"lecturer_id":s(2)?,"lecturer_name":opt(3)?,"customer_id":opt(4)?,"customer_name":opt(5)?,
+        items.push(json!({"id":s(0)?,"claim_id":s(1)?,"lecturer_id":s(2)?,"lecturer_name":opt(3)?,"customer_id":opt(4)?,"customer_name":opt(5)?.or(opt(26)?),
    "course_id":opt(6)?,"session_id":opt(7)?,"session_starts_at":opt(8)?.map(instant).transpose()?,"state":s(9)?,"revision":row.try_get::<i32,_>(10)?,
    "category":s(11)?,"spent_on":s(12)?,"description":s(13)?,"currency":s(14)?,"requested_amount":s(15)?,"approved_amount":opt(16)?,
    "receipt_version_id":s(17)?,"receipt_name":s(18)?,"review_note":s(19)?,"invoice_id":opt(20)?,"invoice_number":opt(21)?,

@@ -59,7 +59,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  case when r.kind<>'dm' and nullif(r.title,'') is null then j.title end job_title,
  (select p.display_name from public.chat_members peer join public.profiles p on p.id=peer.user_id
  where r.kind='dm' and peer.room_id=r.id and peer.user_id<>auth.uid() and peer.removed_at is null
- order by peer.user_id limit 1) peer_title
+ order by peer.user_id limit 1) peer_title,
+ case when physical.created_at is null and latest.created_at is null then r.created_at end empty_room_created_at
  from private.reader_chat_scope s join public.chat_rooms r on r.id=s.id
  join public.chat_members me on me.room_id=r.id and me.user_id=auth.uid() and me.removed_at is null
  left join public.jobs j on j.id=r.job_id
@@ -69,8 +70,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and (me.personal_history_cleared or current_setting('request.path',true)='/rpc/chat_rooms_with_manual_unread')
  and not exists(select from private.chat_hidden_messages h where h.user_id=auth.uid() and h.message_id=x.id)
  order by x.created_at desc,x.id desc limit 1) latest on true
- where current_setting('request.path',true) in ('/rpc/chat_rooms_with_manual_unread','/rpc/chat_rooms_list')
- order by coalesce(physical.created_at,latest.created_at,r.created_at) desc,r.id"#,
+ where current_setting('request.path',true) in ('/rpc/chat_rooms_with_manual_unread','/rpc/chat_rooms_list')"#,
     ),
     Projection::new(
         "history_unread_facts",

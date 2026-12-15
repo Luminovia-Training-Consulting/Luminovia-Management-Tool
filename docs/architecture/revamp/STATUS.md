@@ -20,9 +20,20 @@ of a confirmed claim. Rust uses one clock reading for both the claim and
 the overall course. A missing session or a start at or before that instant
 rules out a change request. The API detects earlier reader views during
 the membership lookup and can still consume their slot and start flags.
-After a personal chat clear, room ordering uses the latest visible message
-or room creation time. The compact room list can skip the preview lookup
-for other rooms.
+Rust orders rooms by activity, with ascending room UUID as the tie-breaker.
+After a personal clear, the reader excludes hidden messages before it
+returns the latest visible message or, for empty rooms, the room creation
+time. That fallback stays out of the public last-message field. The compact
+room list can skip the preview lookup for other rooms.
+
+The Rust expense report takes the organisation name first and falls back
+to the job customer name. The reader limits both fields to staff review
+and withholds the job label when an organisation name exists. Personal
+reports receive neither customer name.
+
+Deploy the API before refreshing the chat and expense readers. During the
+transition the API recognizes older views and uses their existing ordering
+and customer labels. Both new columns are appended to their views.
 
 Deploy the updated Rust API before refreshing the company assignment,
 attendance and training block reader views. The API accepts both the

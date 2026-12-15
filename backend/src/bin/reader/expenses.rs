@@ -13,7 +13,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  e.requested_amount,e.approved_amount,e.receipt_version_id,e.review_note,e.invoice_id,e.paid_on,e.payment_reference,
  j.title,j.course_run_id,v.original_name,i.number,i.status invoice_status,
  case when a.staff then p.display_name end lecturer_name,case when a.staff then o.id end customer_id,
- case when a.staff then coalesce(o.name,j.customer_name) end customer_name
+ case when a.staff then o.name end customer_name,
+ case when a.staff and o.name is null then j.customer_name end job_customer_name
  from private.lecturer_expenses e cross join private.expense_actor a join public.job_claims c on c.id=e.claim_id
  join public.jobs j on j.id=c.job_id join public.document_versions v on v.id=e.receipt_version_id
  join public.profiles p on p.id=e.lecturer_id left join public.invoices i on i.id=e.invoice_id

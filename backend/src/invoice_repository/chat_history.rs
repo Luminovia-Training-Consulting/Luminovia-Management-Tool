@@ -106,13 +106,29 @@ pub(super) fn room_title(row: &sqlx::postgres::PgRow) -> Result<&str> {
 async fn list(db: &mut PgConnection, previews: bool) -> Result<Value> {
     // Consume encrypted room previews in small batches. The decryptor uses
     // its own restricted key pool, never this streaming connection.
-    let mut data = Vec::new();
+    let mut ranked = Vec::new();
     {
-        let mut stream = sqlx::query(
-            "select room_id::text,kind,job_id::text,owner_id::text,title,last_message_at::text,
-             muted,marked,personal_history_cleared,id::text,ciphertext,job_title,peer_title
-             from private.history_room_list limit 50001",
+        // A rolling update may still have the previous (already ordered) reader.
+        // Check the view shape before the stream, never retry a failed transaction.
+        let native: bool = sqlx::query_scalar(
+            "select exists(select from pg_catalog.pg_attribute
+            where attrelid='private.history_room_list'::regclass
+            and attname='empty_room_created_at' and not attisdropped)",
         )
+        .fetch_one(&mut *db)
+        .await?;
+        macro_rules! rooms {
+            ($created:literal) => {concat!(
+              "select room_id::text,kind,job_id::text,owner_id::text,title,last_message_at::text,
+               muted,marked,personal_history_cleared,id::text,ciphertext,job_title,peer_title,",
+              $created," from private.history_room_list limit 50001"
+            )};
+        }
+        let mut stream = sqlx::query(if native {
+            rooms!("empty_room_created_at::text")
+        } else {
+            rooms!("null::text as empty_room_created_at")
+        })
         .fetch(&mut *db);
         loop {
             let mut batch = Vec::with_capacity(100);
@@ -121,12 +137,33 @@ async fn list(db: &mut PgConnection, previews: bool) -> Result<Value> {
                 else {
                     break;
                 };
-                if data.len() + batch.len() >= super::MAX_PAYMENTS {
+                if ranked.len() + batch.len() >= super::MAX_PAYMENTS {
                     return Err(ReadError::TooLarge);
                 }
                 batch.push(row?);
             }
             let end = batch.len() < 100;
+            // The reader masks physical activity after a personal clear. Only
+            // rooms without a visible message receive the creation fallback.
+            // Keep the sort key private, separate from the public timestamp.
+            let mut keys = Vec::with_capacity(batch.len());
+            for row in &batch {
+                if !native {
+                    keys.push((std::cmp::Reverse(0i128), [0; 16]));
+                    continue;
+                }
+                let activity = row
+                    .try_get::<Option<&str>, _>("last_message_at")?
+                    .or(row.try_get("empty_room_created_at")?)
+                    .ok_or(INVALID)?;
+                let instant = match activity {
+                    "infinity" => i128::MAX,
+                    "-infinity" => i128::MIN,
+                    value => super::period::stamp(value)?.as_nanosecond(),
+                };
+                let id = parse_uuid_bytes(row.try_get("room_id")?).map_err(|_| INVALID)?;
+                keys.push((std::cmp::Reverse(instant), id));
+            }
             let rooms = if previews {
                 projection::reveal(batch, projection::room).await?
             } else {
@@ -135,7 +172,7 @@ async fn list(db: &mut PgConnection, previews: bool) -> Result<Value> {
                     .map(projection::room)
                     .collect::<Result<Vec<_>>>()?
             };
-            for mut row in rooms {
+            for (key, mut row) in keys.into_iter().zip(rooms) {
                 let mut room = fields(&mut row, "kind title job_id owner_id last_message_at muted");
                 room["id"] = row["room_id"].take();
                 if previews {
@@ -144,13 +181,17 @@ async fn list(db: &mut PgConnection, previews: bool) -> Result<Value> {
                     room["manual_unread"] = json!(!deleted && row["marked"] == true);
                     room["last_message_preview"] = json!(row["body"].as_str().map(preview));
                 }
-                data.push(room);
+                ranked.push((key, room));
             }
             if end {
                 break;
             }
         }
+        if native {
+            ranked.sort_unstable_by_key(|(key, _)| *key);
+        }
     }
+    let mut data: Vec<_> = ranked.into_iter().map(|(_, room)| room).collect();
     if !data.is_empty() {
         // Allocate one counter per room, never one String per unread message.
         let room_ids = data
