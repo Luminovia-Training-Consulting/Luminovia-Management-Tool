@@ -1,3 +1,4 @@
+import { storageOnly } from "../_shared/native.ts";
 import {
   nativeProtocol,
   projectProtocol,
@@ -21,6 +22,7 @@ export interface LaunchHint {
 }
 
 export interface AuthorizedLaunch {
+  token_claims?: { iat: number; exp: number; jti: string };
   message_claims?: Record<string, unknown>;
   id: string;
   subject: string;
@@ -132,20 +134,28 @@ async function signLaunch(
   nonce: string,
   services: object,
 ) {
+  if (storageOnly && !launch.message_claims) throw new ProtocolUnavailable();
   const messageClaims = launch.message_claims
     ? Object.fromEntries(Object.entries(launch.message_claims).map(
       ([name, value]) => [claim + name, value],
     ))
     : (await import("./message-legacy.ts")).messageClaims(launch);
-  const issued = Math.floor(Date.now() / 1000);
+  const token = launch.token_claims ?? (storageOnly
+    ? null
+    : (await import("./message-legacy.ts")).tokenClaims());
+  if (
+    !token || !Number.isSafeInteger(token.iat) || !Number.isSafeInteger(token.exp) ||
+    token.exp - token.iat !== 120 || typeof token.jti !== "string" ||
+    !uuid.test(token.jti) || token.exp <= Math.floor(Date.now() / 1000)
+  ) throw new ProtocolUnavailable();
   const header = { alg: "RS256", typ: "JWT", kid: signing.publicKey.kid };
   const payload = {
     iss: signing.issuer,
     sub: launch.subject,
     aud: launch.client_id,
-    iat: issued,
-    exp: issued + 120,
-    jti: crypto.randomUUID(),
+    iat: token.iat,
+    exp: token.exp,
+    jti: token.jti,
     nonce,
     ...services,
     ...messageClaims,

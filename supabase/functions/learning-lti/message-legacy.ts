@@ -25,3 +25,8 @@ export function messageClaims(launch: AuthorizedLaunch) {
     },
   };
 }
+
+export function tokenClaims() {
+  const iat = Math.floor(Date.now() / 1000);
+  return { iat, exp: iat + 120, jti: crypto.randomUUID() };
+}

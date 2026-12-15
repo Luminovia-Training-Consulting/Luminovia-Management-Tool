@@ -15,7 +15,7 @@ pub(super) struct Authorization {
     p_message_claims: bool,
 }
 // Only emit claims derived from the locked deployment and the authorised placement.
-// The signing service owns issuer, nonce, service origins and short-lived JWT metadata.
+// The signing service owns the issuer, service origins and private signing key.
 fn message_claims(launch: &Value, role: &str) -> Value {
     let deep = launch["deep_link_data"].is_string();
     let mut claims = json!({
@@ -125,6 +125,15 @@ pub(super) async fn consume(db: &mut PgConnection, q: Authorization) -> Result<V
     let registered = tool.try_get::<Option<Vec<String>>, _>("registration_scopes")?;
     if q.p_message_claims {
         out["message_claims"] = message_claims(&out, selection.role);
+        // Bind the short-lived token to this one-time authorization. Entropy
+        // failure rolls the transaction back before the hint is consumed.
+        let issued = jiff::Timestamp::now().as_second();
+        let token_id = crate::invoice_repository::request_keys::fresh()?;
+        out["token_claims"] = json!({
+            "iat": issued,
+            "exp": issued + 120,
+            "jti": token_id,
+        });
     }
     if q.p_service_claims {
         const NRPS: &str =
