@@ -13,6 +13,23 @@ pub(super) enum Case {
 }
 
 impl Case {
+    // ASCII is locale-independent except for upper-case I in Turkic locales.
+    // Only use this fast path for the supplied terms, never for stored rows.
+    pub(super) async fn for_terms(
+        db: &mut PgConnection,
+        terms: &[&str],
+    ) -> Result<Self, ReadError> {
+        if terms.iter().all(|s| s.is_ascii() && !s.contains('I')) {
+            Ok(Self::Ascii)
+        } else {
+            Self::load(db).await
+        }
+    }
+
+    pub(super) async fn term(db: &mut PgConnection, text: &str) -> Result<String, ReadError> {
+        Ok(Self::for_terms(db, &[text]).await?.lower(text))
+    }
+
     pub(super) async fn load(db: &mut PgConnection) -> Result<Self, ReadError> {
         // PG 17 renamed daticulocale to datlocale. Read either catalog shape.
         let (provider, ctype, locale, icu): (String, String, Option<String>, Option<String>) =

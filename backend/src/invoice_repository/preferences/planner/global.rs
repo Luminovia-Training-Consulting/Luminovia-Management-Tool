@@ -110,13 +110,14 @@ pub(in super::super) async fn list(db: &mut PgConnection, p: Page) -> Result<Val
         return Err(BAD);
     }
     let before = p.p_before_at.as_deref().map(moment).transpose()?.map(utc);
+    let search = crate::invoice_repository::text_case::Case::term(db, &p.p_search).await?;
     let id = p.p_before_id.as_deref().map(key).transpose()?;
     let mut rows=sqlx::query("select id::text,title,description,link_url,time_zone,starts_at::text,ends_at::text,version,published,archived_at::text,updated_at::text
  from private.planner_global e where e.starts_at<$2::text::timestamptz and e.ends_at>$1::text::timestamptz
- and ($3 or (e.published and e.archived_at is null)) and ($4='' or strpos(lower(e.title||' '||e.description),lower($4))>0)
+ and ($3 or (e.published and e.archived_at is null)) and ($4='' or strpos(lower(e.title||' '||e.description),$4)>0)
  and ($5::text is null or (e.updated_at,e.id)<($5::text::timestamptz,$6::text::uuid))
  order by e.updated_at desc,e.id desc limit $7")
- .bind(from).bind(to).bind(p.p_manage).bind(p.p_search).bind(before).bind(id)
+ .bind(from).bind(to).bind(p.p_manage).bind(search).bind(before).bind(id)
  .bind(i64::from(p.p_limit)+1).fetch_all(db).await?;
     let more = rows.len() > usize::from(p.p_limit);
     rows.truncate(usize::from(p.p_limit));

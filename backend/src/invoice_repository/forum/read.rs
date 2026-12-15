@@ -58,12 +58,13 @@ pub(super) async fn list(db: &mut PgConnection, input: List) -> Result<Value> {
     if search.contains('\0') {
         return Err(BAD);
     }
+    let search = crate::invoice_repository::text_case::Case::term(db, &search).await?;
     let page = sqlx::query(thread_rows!(
         "",
         "where ($1 or not t.archived) and ($2::text is null or t.category_id=$2::text::uuid)
-         and ($3::text='' or strpos(lower(t.title),lower($3))>0 or exists(
+         and ($3::text='' or strpos(lower(t.title),$3)>0 or exists(
              select from private.forum_entries p where p.thread_id=t.id and p.deleted_at is null
-             and strpos(lower(p.content_text),lower($3))>0))
+             and strpos(lower(p.content_text),$3)>0))
          order by t.pinned desc,t.updated_at desc,t.id limit 200"
     ))
     .bind(input.p_include_archived.unwrap_or(false))

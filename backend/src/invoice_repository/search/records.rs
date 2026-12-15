@@ -24,39 +24,39 @@ pub(super) async fn find(
     let statement = match kind {
         "clients" => ordered!(
             "select id,name as title,manager,member from private.search_clients
- where strpos(lower(name),lower($1))>0"
+ where strpos(lower(name),$1)>0"
         ),
         "contracts" => ordered!(
-            "select id,title from private.search_contracts where strpos(lower(title),lower($1))>0"
+            "select id,title from private.search_contracts where strpos(lower(title),$1)>0"
         ),
         "courses" => ordered!(
             "select id,title,customer as detail,premium from private.search_courses
- where strpos(lower(concat_ws(' ',title,description,customer)),lower($1))>0"
+ where strpos(lower(concat_ws(' ',title,description,customer)),$1)>0"
         ),
         "files" => ordered!(
             "select id,original_name as title from private.filing_visible
- where status='clean' and strpos(lower(original_name),lower($1))>0"
+ where status='clean' and strpos(lower(original_name),$1)>0"
         ),
         "finance" => ordered!(
             "select id,number as title,currency::text as detail from private.search_finance
- where strpos(lower(number),lower($1))>0"
+ where strpos(lower(number),$1)>0"
         ),
         "forum" => ordered!(
             "select t.id,t.title from private.search_threads t
- where strpos(lower(t.title),lower($1))>0 or exists(select from private.search_posts p
- where p.thread_id=t.id and strpos(lower(p.content_text),lower($1))>0)"
+ where strpos(lower(t.title),$1)>0 or exists(select from private.search_posts p
+ where p.thread_id=t.id and strpos(lower(p.content_text),$1)>0)"
         ),
         "jobs" => ordered!(
             "select id,title,customer as detail from private.search_jobs
- where strpos(lower(title||' '||description||' '||customer),lower($1))>0"
+ where strpos(lower(title||' '||description||' '||customer),$1)>0"
         ),
         "people" => ordered!(
             "select id,display_name as title from private.search_people
- where strpos(lower(display_name||' '||bio_de||' '||bio_en),lower($1))>0"
+ where strpos(lower(display_name||' '||bio_de||' '||bio_en),$1)>0"
         ),
         "wiki" => ordered!(
             "select id,title,locale::text as detail from private.search_wiki
- where strpos(lower(title||' '||content_text),lower($1))>0"
+ where strpos(lower(title||' '||content_text),$1)>0"
         ),
         _ => return Err(INVALID),
     };

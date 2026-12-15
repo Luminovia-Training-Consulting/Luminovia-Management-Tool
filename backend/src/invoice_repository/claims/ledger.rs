@@ -223,13 +223,14 @@ async fn candidates(
     requested: usize,
 ) -> Result<Vec<Value>> {
     let batch = if requested > 100 { 200_i64 } else { 100 };
+    let search = crate::invoice_repository::text_case::Case::term(db, search).await?;
     let mut items = vec![];
     let mut seen = 0;
     while items.len() < requested {
         let rows=sqlx::query("select claim_id::text,job_id::text,title,currency,gross_total_amount::text,accepted_at::text from private.receivable_ledger l
- where not billed and reserved is null and strpos(lower(title),lower($1))>0
+ where not billed and reserved is null and strpos(lower(title),$1)>0
  and ($2::text is null or accepted_at<$2::text::timestamptz or (accepted_at=$2::text::timestamptz and claim_id>$3::text::uuid))
- order by l.accepted_at desc,l.claim_id limit $4").bind(search).bind(&cursor.at).bind(&cursor.key).bind(batch).fetch_all(&mut *db).await?;
+ order by l.accepted_at desc,l.claim_id limit $4").bind(&search).bind(&cursor.at).bind(&cursor.key).bind(batch).fetch_all(&mut *db).await?;
         seen += rows.len();
         if seen > MAX_PAYMENTS {
             return Err(ReadError::TooLarge);

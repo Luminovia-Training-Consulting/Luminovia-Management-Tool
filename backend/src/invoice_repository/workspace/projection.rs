@@ -92,9 +92,9 @@ macro_rules! catalogue {
         " from private.ws_catalogue_facts c
          where ($2::text is null or (c.starts_at is null and ($1::text is not null or c.id>$2::text::uuid))
          or c.starts_at<$1::text::timestamptz or (c.starts_at=$1::text::timestamptz and c.id>$2::text::uuid))
-         and ($3='' or strpos(lower(c.title),lower($3))>0 or strpos(lower(c.organisation_name),lower($3))>0
+         and ($3='' or strpos(lower(c.title),$3)>0 or strpos(lower(c.organisation_name),$3)>0
          or exists(select from private.ws_catalogue_teachers t
-                   where t.course_id=c.id and strpos(lower(t.display_name),lower($3))>0))
+                   where t.course_id=c.id and strpos(lower(t.display_name),$3)>0))
          order by c.starts_at desc nulls last,c.id limit $4";
         id:Text,title:Text,time_zone:Text,organisation_name:Text,starts_at:Time,ends_at:Time,
         premium:Flag $(,$extra:$kind)*

@@ -1,7 +1,7 @@
 //! Conversation bodies are only passed here after checking room and message
 //! visibility. Keep key material out of user sessions and clear it per request.
 use super::{InvoiceRepository, ReadError};
-use serde_json::{Value, json};
+
 use sqlx::{
     PgConnection, PgPool, Row,
     postgres::{PgConnectOptions, PgPoolOptions},
@@ -162,7 +162,8 @@ pub(super) async fn search_messages(
     db: &mut PgConnection,
     query: &str,
     limit: i64,
-) -> Result<Vec<Value>> {
+    mut matched: impl FnMut(String, String, Option<String>) + Send,
+) -> Result<()> {
     // Reject oversized searches before fetching bodies or doing any costly
     // OpenPGP work. Both reads use the same actor-bound transaction snapshot.
     let cap = usize::try_from(limit).map_err(|_| INVALID)?;
@@ -181,7 +182,6 @@ pub(super) async fn search_messages(
     )
     .bind(limit.checked_add(1).ok_or(INVALID)?)
     .fetch(db);
-    let mut results = Vec::new();
     let mut seen = 0;
     loop {
         let mut batch = Vec::with_capacity(100);
@@ -212,20 +212,19 @@ pub(super) async fn search_messages(
         }
         for ((id, room, run, operational), body) in batch.into_iter().zip(clear) {
             let body = zeroize::Zeroizing::new(body);
-            if !body.to_lowercase().contains(query) {
+            if !zeroize::Zeroizing::new(body.to_lowercase()).contains(query) {
                 continue;
             }
-            let mut item = json!({"id":id,"title":body.chars().take(150).collect::<String>()});
-            if operational {
-                item["url"] = json!(format!("/chats?room={room}"))
-            } else if let Some(run) = run {
-                item["url"] = json!(format!("/courses/{run}/workspace#course-chat"))
-            }
-            results.push(item);
+            let url = if operational {
+                Some(format!("/chats?room={room}"))
+            } else {
+                run.map(|id| format!("/courses/{id}/workspace#course-chat"))
+            };
+            matched(id, body.chars().take(150).collect(), url);
         }
         if end {
             break;
         }
     }
-    Ok(results)
+    Ok(())
 }

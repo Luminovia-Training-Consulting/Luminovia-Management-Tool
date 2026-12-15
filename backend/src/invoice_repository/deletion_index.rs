@@ -167,13 +167,14 @@ async fn resources(db: &mut PgConnection, p: Search) -> Result<Value> {
         .bind(&p.p_kind)
         .execute(&mut *db)
         .await?;
+    let query = crate::invoice_repository::text_case::Case::term(db, &p.p_query).await?;
     // Apply search and pagination only to authorized rows. IDs are UUID keys,
     // so a cursor cannot be interpreted as a label or executable predicate.
     let mut rows=sqlx::query_as::<_,(String,Option<String>)>("select x.id::text,x.label from private.deletion_index_resources x
  where ($1::text is null or x.id>$1::text::uuid)
- and position(lower($2::text) in lower(coalesce(nullif(x.label,''),$3::text||' '||x.id::text)||' '||x.id::text))>0
+ and position($2::text in lower(coalesce(nullif(x.label,''),$3::text||' '||x.id::text)||' '||x.id::text))>0
  order by x.id limit $4")
- .bind(p.p_cursor).bind(p.p_query).bind(&p.p_kind).bind(p.p_limit+1).fetch_all(db).await?;
+ .bind(p.p_cursor).bind(query).bind(&p.p_kind).bind(p.p_limit+1).fetch_all(db).await?;
     let more = rows.len() > p.p_limit as usize;
     if more {
         rows.pop();

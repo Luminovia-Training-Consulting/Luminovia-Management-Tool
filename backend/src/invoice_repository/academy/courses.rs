@@ -74,12 +74,20 @@ pub(super) async fn options(db: &mut PgConnection, input: Search) -> Result<Valu
     }
     let organisation_query = search(input.p_organisation_query, 100)?;
     let template_query = search(input.p_template_query, 100)?;
+    let case = crate::invoice_repository::text_case::Case::for_terms(
+        db,
+        &[&organisation_query, &template_query],
+    )
+    .await?;
+    let organisation_keyword = case.lower(organisation_query.trim_matches(' '));
+    let template_keyword = case.lower(template_query.trim_matches(' '));
     let organisations = sqlx::query(
         "select o.id::text,o.name from private.academy_organisations o
-         where o.id::text=$1 or strpos(lower(o.name),lower(btrim($1)))>0
+         where o.id::text=$1 or strpos(lower(o.name),$2)>0
          order by o.name,o.id limit 50",
     )
     .bind(organisation_query)
+    .bind(organisation_keyword)
     .fetch_all(&mut *db)
     .await?
     .iter()
@@ -87,10 +95,11 @@ pub(super) async fn options(db: &mut PgConnection, input: Search) -> Result<Valu
     .collect::<Result<Vec<_>>>()?;
     let templates = sqlx::query(
         "select t.id::text,t.title,t.owner_organisation_id::text from private.academy_draft_templates t
-         where t.id::text=$1 or strpos(lower(t.title),lower(btrim($1)))>0
+         where t.id::text=$1 or strpos(lower(t.title),$2)>0
          order by t.title,t.id limit 50",
     )
     .bind(template_query)
+    .bind(template_keyword)
     .fetch_all(db)
     .await?
     .iter()
@@ -199,11 +208,13 @@ pub(super) async fn candidates(db: &mut PgConnection, input: CandidateSearch) ->
         .await?
         .ok_or(DENIED)?;
     let term = search(input.p_search, 120)?;
+    let keyword =
+        crate::invoice_repository::text_case::Case::term(db, term.trim_matches(' ')).await?;
     let rows = sqlx::query(
         "select c.id::text,c.name,c.assignment_id::text from private.academy_candidates c
-         where strpos(lower(c.name),lower(btrim($1)))>0 order by c.name,c.id limit 50",
+         where strpos(lower(c.name),$1)>0 order by c.name,c.id limit 50",
     )
-    .bind(term)
+    .bind(keyword)
     .fetch_all(db)
     .await?
     .iter()

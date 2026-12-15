@@ -196,13 +196,15 @@ async fn directory(db: &mut PgConnection, p: Directory) -> Result<Value> {
     if let Some(id) = &p.p_topic_id {
         parse_uuid_bytes(id).map_err(|_| BAD)?;
     }
+    let label_key =
+        crate::invoice_repository::text_case::Case::term(db, label.trim_matches(' ')).await?;
     let rows=sqlx::query("select s.id::text,s.luminovia_user_id::text,s.display_name,s.bio_de,s.bio_en,
  s.time_zone,s.country,s.languages,s.labels from private.people_staff s
  where ($1::text='' or s.display_name ilike '%'||$1||'%' or s.bio_de ilike '%'||$1||'%' or s.bio_en ilike '%'||$1||'%')
- and ($2::text='' or exists(select from unnest(s.labels) l where lower(l)=lower($3)))
+ and ($2::text='' or exists(select from unnest(s.labels) l where lower(l)=$3))
  and ($4::text is null or exists(select from private.people_topics t where t.user_id=s.id and t.id=$4::text::uuid))
  order by s.display_name,s.id limit 200")
- .bind(search).bind(label).bind(label.trim_matches(' ')).bind(p.p_topic_id).fetch_all(&mut *db).await?;
+ .bind(search).bind(label).bind(label_key).bind(p.p_topic_id).fetch_all(&mut *db).await?;
     if rows.is_empty() {
         return Ok(json!([]));
     }
@@ -212,18 +214,27 @@ async fn directory(db: &mut PgConnection, p: Directory) -> Result<Value> {
         .collect::<std::result::Result<Vec<_>, _>>()?;
     let observed_at = jiff::Timestamp::now();
     let mut topics: HashMap<String, Vec<Value>> = HashMap::new();
-    for row in bounded(sqlx::query("select user_id::text,id::text,label_de,label_en,kind::text,verified,valid_until::text
- from private.people_topics where user_id=any($1::text[]::uuid[]) order by user_id,id limit $2").bind(&ids).bind(LIMIT).fetch_all(&mut *db).await?)? {
- let current=match row.try_get::<Option<String>,_>("valid_until")?.as_deref(){
- None|Some("infinity")=>true,Some("-infinity")=>false,
- Some(until) => stamp(until)? > observed_at
- };
- topics.entry(row.try_get("user_id")?).or_default().push(json!({
+    for row in bounded(
+        sqlx::query(
+            "select user_id::text,id::text,label_de,label_en,kind::text,verified,valid_until::text
+ from private.people_topics where user_id=any($1::text[]::uuid[]) order by user_id,id limit $2",
+        )
+        .bind(&ids)
+        .bind(LIMIT)
+        .fetch_all(&mut *db)
+        .await?,
+    )? {
+        let current = match row.try_get::<Option<String>, _>("valid_until")?.as_deref() {
+            None | Some("infinity") => true,
+            Some("-infinity") => false,
+            Some(until) => stamp(until)? > observed_at,
+        };
+        topics.entry(row.try_get("user_id")?).or_default().push(json!({
  "id":row.try_get::<String,_>("id")?,"label_de":row.try_get::<Option<String>,_>("label_de")?,
  "label_en":row.try_get::<Option<String>,_>("label_en")?,"kind":row.try_get::<String,_>("kind")?,
  "verified":current && row.try_get::<bool,_>("verified")?
  }));
- }
+    }
     let mut reviews: HashMap<String, Scores> = HashMap::new();
     for (id, score) in bounded(
         sqlx::query_as::<_, (String, i32)>(

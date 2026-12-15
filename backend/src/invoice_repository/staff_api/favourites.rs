@@ -42,11 +42,12 @@ pub(super) async fn read(db: &mut PgConnection, p: Search) -> Result<Value> {
         items.push(json!({"kind":kind,"id":id,"label":label,"created_at":instant(&created)?}));
     }
     // Literal substring semantics: '%' and '_' are not wildcards.
+    let folded = crate::invoice_repository::text_case::Case::term(db, &p.p_search).await?;
     let organisations = sqlx::query_as::<_, (String, String)>(
         "select id::text,name from private.favourite_organisations
-         where strpos(lower(name),lower($1))>0 order by name,id limit 100",
+         where strpos(lower(name),$1)>0 order by name,id limit 100",
     )
-    .bind(p.p_search)
+    .bind(folded)
     .fetch_all(db)
     .await?
     .into_iter()

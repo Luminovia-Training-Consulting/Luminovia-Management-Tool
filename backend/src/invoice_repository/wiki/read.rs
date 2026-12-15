@@ -78,8 +78,9 @@ pub(super) async fn list(db: &mut PgConnection, p: List) -> Result<Value> {
     if search.contains('\0') || locale.contains('\0') {
         return Err(BAD);
     }
+    let search = crate::invoice_repository::text_case::Case::term(db, &search).await?;
     let rows=sqlx::query(projection!(" from private.wiki_reader_current w where (not archived or $1) and ($2::text is null or category_id=$2::text::uuid)
- and ($3::text='' or locale=$3) and ($4::text='' or strpos(lower(title||' '||content_text),lower($4))>0)
+ and ($3::text='' or locale=$3) and ($4::text='' or strpos(lower(title||' '||content_text),$4)>0)
  order by w.updated_at desc,w.id limit 200"))
  .bind(p.p_include_archived.unwrap_or_default()).bind(category).bind(locale).bind(search).fetch_all(db).await?;
     Ok(Value::Array(

@@ -47,21 +47,33 @@ pub(super) async fn discover(db: &mut PgConnection, p: Search) -> Result<Value> 
                 .replace('_', "!_")
         )
     });
+    let case = crate::invoice_repository::text_case::Case::for_terms(
+        db,
+        &[
+            &p.p_search,
+            &p.p_tag,
+            p.p_folder.as_deref().unwrap_or_default(),
+        ],
+    )
+    .await?;
+    let pattern = pattern.map(|value| case.lower(&value));
+    let tag = case.lower(&p.p_tag);
+    let folder = p.p_folder.as_deref().map(|value| case.lower(value));
     let rows = sqlx::query(
         "select d.id::text,d.owner_id::text,d.uploaded_by::text,d.scope,d.kind,d.room_id::text,d.job_id::text,
  d.original_name,d.mime_type,d.size_bytes,d.status,d.current_version_id::text,d.created_at::text,d.client_id::text,
  d.message_only,d.personal_tags,d.personal_folder,d.personal_version from private.filing_search d
- where ($1::text is null or lower(d.original_name) like lower($1) escape '!')
- and ($2::text='' or exists(select from unnest(d.personal_tags) tag where lower(tag)=lower($2)))
- and ($3::text is null or ($3='' and d.personal_folder is null) or lower(d.personal_folder)=lower($3))
+ where ($1::text is null or lower(d.original_name) like $1 escape '!')
+ and ($2::text='' or exists(select from unnest(d.personal_tags) tag where lower(tag)=$2))
+ and ($3::text is null or ($3='' and d.personal_folder is null) or lower(d.personal_folder)=$3)
  and ($4::text is null or d.owner_id=$4::text::uuid) and ($5::text='' or d.kind=$5)
  and ($6::text is null or d.job_id=$6::text::uuid)
  and ($7::text is null or (d.created_at,d.id)<($7::text::timestamptz,$8::text::uuid))
  order by d.created_at desc,d.id desc limit $9",
     )
     .bind(pattern)
-    .bind(p.p_tag)
-    .bind(p.p_folder)
+    .bind(tag)
+    .bind(folder)
     .bind(p.p_owner.as_deref().map(id).transpose()?)
     .bind(p.p_kind)
     .bind(p.p_job.as_deref().map(id).transpose()?)

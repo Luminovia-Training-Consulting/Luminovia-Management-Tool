@@ -126,12 +126,13 @@ pub(super) async fn people(
     search: &str,
     selected: Option<&[String]>,
 ) -> Result<Vec<PgRow>> {
+    let search = crate::invoice_repository::text_case::Case::term(db, search).await?;
     bounded(sqlx::query("select p.id::text,p.display_name,p.time_zone,p.senior,p.mode,p.percent::text,p.daily_rate::text,p.currency,p.cv,p.exempt,p.compensation_version,
  p.delivery_formats,p.teaching_days,p.teaching_start::text,p.teaching_end::text,p.urgent_cover,
  exists(select from private.publication_roster r where r.lecturer_id=p.id and r.organisation_id=$1::text::uuid) member,
  exists(select from private.publication_invited i where i.lecturer_id=p.id and i.job_id=$2::text::uuid) invited,
  exists(select from private.publication_subjects s where s.job_id=$2::text::uuid and s.user_id=p.id) subject
- from private.publication_people p where strpos(lower(p.display_name),lower($3))>0 and ($5::text[] is null or p.id=any($5::text[]::uuid[])) order by p.display_name,p.id limit $4")
+ from private.publication_people p where strpos(lower(p.display_name),$3)>0 and ($5::text[] is null or p.id=any($5::text[]::uuid[])) order by p.display_name,p.id limit $4")
  .bind(org).bind(key).bind(search).bind(LIMIT).bind(selected).fetch_all(db).await?)
 }
 

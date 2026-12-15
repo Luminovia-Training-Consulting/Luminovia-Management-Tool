@@ -125,12 +125,13 @@ async fn query(db: &mut PgConnection, q: Page, exporting: bool) -> Result<Value>
         .bind(floor)
         .execute(&mut *db)
         .await?;
+    let search = crate::invoice_repository::text_case::Case::term(db, &q.p_search).await?;
     let mut rows=sqlx::query("select e.id::text,e.display_name,e.action,e.resource_id::text,e.created_at::text,e.resource_kind::text,e.changed_fields
  from private.oversight_activity e where e.action=any($1::text[]) and e.created_at>=$2::text::timestamptz and e.created_at<$3::text::timestamptz
- and ($4='' or e.action=$4) and ($5='' or strpos(lower(e.action),lower($5))>0 or strpos(lower(e.display_name),lower($5))>0 or strpos(e.resource_id::text,lower($5))>0)
+ and ($4='' or e.action=$4) and ($5='' or strpos(lower(e.action),$5)>0 or strpos(lower(e.display_name),$5)>0 or strpos(e.resource_id::text,$5)>0)
  and ($6::text is null or (e.created_at,e.id)<($6::text::timestamptz,$7::text::uuid))
  order by e.created_at desc,e.id desc limit $8")
- .bind(&actions).bind(utc(from)).bind(utc(to)).bind(q.p_action).bind(q.p_search).bind(before.map(utc)).bind(key).bind(q.p_limit+1)
+ .bind(&actions).bind(utc(from)).bind(utc(to)).bind(q.p_action).bind(search).bind(before.map(utc)).bind(key).bind(q.p_limit+1)
  .fetch_all(&mut *db).await?;
     let more = rows.len() > q.p_limit as usize;
     if exporting && more {

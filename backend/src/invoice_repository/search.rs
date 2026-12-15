@@ -85,6 +85,7 @@ async fn page(db: &mut PgConnection, q: Query) -> Result<Value> {
     }
     let cursor = q.cursor()?;
     let query = q.p_query.trim_matches(' ');
+    let mut folded = None;
     let limit = q.p_limit as usize;
     let mut hits = Vec::with_capacity(limit + 1);
     // Category is the leading sort column. Once we have an extra item
@@ -98,14 +99,14 @@ async fn page(db: &mut PgConnection, q: Query) -> Result<Value> {
         let after = cursor.as_ref().filter(|c| c.kind == kind);
         let remaining = limit + 1 - hits.len();
         if kind == "chats" {
-            hits.extend(
-                chats(db, &query.to_lowercase(), after, operational)
-                    .await?
-                    .into_iter()
-                    .take(remaining),
-            );
+            hits.extend(chats(db, &query.to_lowercase(), after, operational, remaining).await?);
         } else {
-            hits.extend(records::find(db, kind, query, after, remaining as i64).await?);
+            // Reuse the same literal across every non-chat category.
+            let needle = match &folded {
+                Some(value) => value,
+                None => folded.insert(super::text_case::Case::term(db, query).await?),
+            };
+            hits.extend(records::find(db, kind, needle, after, remaining as i64).await?);
         }
         if hits.len() > limit {
             break;
@@ -126,29 +127,33 @@ async fn chats(
     query: &str,
     after: Option<&Cursor>,
     operational: bool,
+    remaining: usize,
 ) -> Result<Vec<Hit>> {
-    let messages = super::chat::search_messages(db, query, 10_000).await?;
-    let mut hits = Vec::new();
-    for msg in messages {
-        let id = msg["id"].as_str().ok_or(INVALID)?;
-        let title = msg["title"].as_str().ok_or(INVALID)?;
+    // Decryption is batched. Keep only the first page after the cursor,
+    // plus one lookahead, regardless of the number of matching messages.
+    let mut page = std::collections::BTreeMap::new();
+    super::chat::search_messages(db, query, 10_000, |id, title, url| {
         let key = title.to_lowercase();
-        if after.is_some_and(|c| (key.as_str(), id) <= (c.title.as_str(), c.id.as_str())) {
-            continue;
+        if after.is_some_and(|c| (key.as_str(), id.as_str()) <= (c.title.as_str(), c.id.as_str())) {
+            return;
         }
-        let mut item = json!({"id":id,"kind":"chats","title":title,"detail":""});
-        if let Some(url) = msg["url"].as_str() {
-            if operational
-                || (url.starts_with("/courses/") && url.ends_with("/workspace#course-chat"))
-            {
+        page.insert((key, id), (title, url));
+        if page.len() > remaining {
+            page.pop_last();
+        }
+    })
+    .await?;
+    Ok(page
+        .into_iter()
+        .map(|((sort_key, id), (title, url))| {
+            let mut item = json!({"id":id,"kind":"chats","title":title,"detail":""});
+            if let Some(url) = url.filter(|url| {
+                operational
+                    || (url.starts_with("/courses/") && url.ends_with("/workspace#course-chat"))
+            }) {
                 item["url"] = json!(url);
             }
-        }
-        hits.push((key, id.to_owned(), item));
-    }
-    hits.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-    Ok(hits
-        .into_iter()
-        .map(|(sort_key, _, item)| Hit { sort_key, item })
+            Hit { sort_key, item }
+        })
         .collect())
 }

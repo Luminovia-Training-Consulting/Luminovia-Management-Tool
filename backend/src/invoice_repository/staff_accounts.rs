@@ -128,6 +128,7 @@ async fn directory(db: &mut PgConnection, p: Search) -> Result<Value> {
         return Err(BAD);
     }
     let search = p.p_search.trim_matches(' ');
+    let folded = crate::invoice_repository::text_case::Case::term(db, search).await?;
     let user = parse_uuid_bytes(search).is_ok().then_some(search);
     let code = reference(search).then(|| search.to_ascii_uppercase());
     // Stream only a marker for each match. Profile fields stay limited to the requested page.
@@ -136,14 +137,14 @@ async fn directory(db: &mut PgConnection, p: Search) -> Result<Value> {
             concat!("select ", $columns, " from private.staff_accounts_people p
                where p.id=$1::text::uuid or p.luminovia_user_id=$2
                or ($1::text is null and $2::text is null and
-               (position(lower($3) in lower(p.display_name))>0 or position(lower($3) in lower(coalesce(p.email,'')))>0)) ", $page)
+               (position($3 in lower(p.display_name))>0 or position($3 in lower(coalesce(p.email,'')))>0)) ", $page)
         };
     }
     let mut total = 0_i64;
     let mut matches = sqlx::query(matching!("1", ""))
         .bind(user)
         .bind(&code)
-        .bind(search)
+        .bind(&folded)
         .fetch(&mut *db);
     while let Some(row) = std::future::poll_fn(|cx| matches.as_mut().poll_next(cx)).await {
         row?;
@@ -153,7 +154,7 @@ async fn directory(db: &mut PgConnection, p: Search) -> Result<Value> {
     let rows=sqlx::query(matching!("p.id::text,p.luminovia_user_id,p.active,p.display_name,p.locale,p.time_zone,p.created_at::text,p.email,
        array(select r.role::text from private.staff_accounts_roles r where r.user_id=p.id order by r.role) roles",
        "order by p.display_name,p.id limit $4 offset $5"))
-      .bind(user).bind(code).bind(search).bind(p.p_limit).bind(p.p_offset).fetch_all(db).await?;
+      .bind(user).bind(code).bind(&folded).bind(p.p_limit).bind(p.p_offset).fetch_all(db).await?;
     let items = rows
         .into_iter()
         .map(|row| person(row, &a))

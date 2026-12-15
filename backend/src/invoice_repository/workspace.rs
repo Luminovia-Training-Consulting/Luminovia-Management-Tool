@@ -130,6 +130,8 @@ async fn catalogue(db: &mut PgConnection, p: Catalogue) -> Result<Value> {
     if search.contains('\0') {
         return Err(BAD);
     }
+    let search =
+        crate::invoice_repository::text_case::Case::term(db, search.trim_matches(' ')).await?;
     let projection = facts::catalogue(compact);
     let observed = jiff::Timestamp::now();
     let rows = sqlx::query(projection.query)
