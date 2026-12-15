@@ -63,10 +63,40 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
     }
     let mut courses = Vec::new();
     if manager && writable {
-        for r in sqlx::query("select r.id::text,r.title,r.starts_at::text from private.paths_runs r where organisation_id=$1::text::uuid and strpos(lower(title),$2)>0 order by title,r.starts_at,r.id limit 100")
- .bind(company).bind(term).fetch_all(db).await?{
- courses.push(json!({"id":text(&r,"id")?,"title":text(&r,"title")?,"starts_at":optional(&r,"starts_at")?.as_deref().map(instant).transpose()?}));
- }
+        use crate::invoice_repository::{amendments, period};
+        // Include all ties at the page boundary before ordering by start.
+        let runs = period::bounded(
+            sqlx::query(
+                "select id::text,title from (
+            select r.id,r.title from private.paths_runs_v2 r
+            where organisation_id=$1::text::uuid and strpos(lower(title),$2)>0
+            order by title fetch first 100 rows with ties
+        ) page order by title,page.id limit 50001",
+            )
+            .bind(company)
+            .bind(term)
+            .fetch_all(&mut *db)
+            .await?,
+        )?;
+        let ids = runs
+            .iter()
+            .map(|r| r.try_get::<&str, _>("id"))
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let first = period::earliest(db, amendments::PATH_STARTS, ids).await?;
+        let mut ranked = Vec::with_capacity(runs.len());
+        let mut group = 0;
+        for row in &runs {
+            let id: &str = row.try_get("id")?;
+            let title: &str = row.try_get("title")?;
+            if ranked.last().is_some_and(|(_, _, _, prev)| *prev != title) {
+                group += 1;
+            }
+            ranked.push((group, first.get(id).copied(), id, title));
+        }
+        ranked.sort_unstable_by_key(|&(group, at, id, _)| (group, at.is_none(), at, id));
+        for (_, at, id, title) in ranked.into_iter().take(100) {
+            courses.push(json!({"id":id,"title":title,"starts_at":at.map(period::utc)}));
+        }
     }
     Ok(
         json!({"programs":programs,"organisations":organisations,"courses":courses,"candidates":candidates,"detail":detail,"writable":writable}),

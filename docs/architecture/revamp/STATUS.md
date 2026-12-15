@@ -13,6 +13,26 @@ predecessor, the requested export and the licence referenced by a handover.
 Review and summary use a single decision. Deploy the customer CLI with
 the matching luminovia-academy binary.
 
+Readiness and start planning share a Rust schedule window for each run.
+The checklist orders undated courses first and returns at most 250 rows.
+Planning requires the original start between yesterday and seven days
+from the observation time, with an end after the lower bound. Both paths
+reuse the window for display. Refresh `start_run_index_v2` and its
+dependent projections before starting the new API.
+
+Learning reports use a date range to find candidates and stream the full
+schedule into Rust. The earliest session in the viewer's time zone fixes
+the cohort. Unscheduled courses use their creation date. Archive pages,
+learning paths and JSON target labels share a batched Rust start selector.
+Only scheduled customer disclosures load active session times. A missing
+start keeps scheduled customer data hidden.
+
+Refresh reader and writer before API activation. The affected projections
+include `learning_runs_v2`, `academy_archive_sessions`, `paths_runs_v2`,
+`paths_run_sessions`, `target_catalogue_fields_v3`, `target_course_times`,
+`reader_release_inputs_v2` and `reader_release_session_times`. Retire old
+views with `--retire-aggregates` after refreshing dependent views.
+
 Withdrawal reviews and replacement listings select the earliest assignment
 and job starts in Rust. Withdrawals use the original block, including
 released days. Refresh the reader and writer before activating the API.
@@ -143,7 +163,7 @@ checks and material references use ordered rows with selection in Rust.
 Written assessment lists page attempts before selecting authorized reviews.
 Learners can only read released feedback. Refresh reader projections before
 the API for `assessment_review_versions`, `assessment_review_current`,
-`notice_grade_releases`, `start_run_index`, `start_run_times`,
+`notice_grade_releases`, `start_run_index_v2`, `start_run_times`,
 `start_meeting_target` and `start_meeting_times`. Existing alert installations
 already expose the scoped training slots used by the maintenance process.
 
@@ -394,9 +414,10 @@ without premium access, quiz attempts, exam documents and required exams
 block changes. Both readers use the same set of anonymous course facts
 under their own access scopes. Install the matching reader before the API.
 The API needs `organisation_schedule_state`, `starts_at` on
-`organisation_schedule_slots` and `first_active_start` on
-`organisation_course_jobs`. Only the company's own course slots carry a
-start time. Rust determines whether any session has started and whether
+`organisation_schedule_slots`, `organisation_course_jobs_v2`,
+`organisation_course_claims` and `organisation_course_claim_times`.
+Rust selects the lowest confirmed claim UUID and its earliest active start.
+Only the company's own course slots carry a start time. Rust determines whether any session has started and whether
 any start is still in the future while matching job and course slots.
 A start equal to the observation time counts as started. An empty schedule
 does not qualify for a group change. After all old API instances stop,

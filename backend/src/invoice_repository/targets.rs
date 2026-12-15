@@ -132,8 +132,8 @@ async fn candidates(
     let mut found = Vec::with_capacity((limit + 1) as usize);
     loop {
         let page = sqlx::query(
-            "select t.id::text as id,t.label,t.secondary,t.starts_at::text as first_at
-           from private.target_catalogue_fields_v2 t
+            "select t.id::text as id,t.label,t.secondary
+           from private.target_catalogue_fields_v3 t
            where ($1::text is null or t.id>$1::text::uuid) and (t.label is not null or $2)
              and ($3::text is null or t.label ilike $3 escape '!' or t.secondary ilike $3 escape '!'
                   or t.id::text ilike $3 escape '!')
@@ -145,6 +145,15 @@ async fn candidates(
         .bind(batch)
         .fetch_all(&mut *db)
         .await?;
+        let first_slots = if kind == "course_run" {
+            let ids = page
+                .iter()
+                .map(|row| row.try_get::<&str, _>("id"))
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            super::period::earliest(db, super::amendments::TARGET_STARTS, ids).await?
+        } else {
+            std::collections::HashMap::new()
+        };
         for row in &page {
             let key: &str = row.try_get("id")?;
             let primary: Option<&str> = row.try_get("label")?;
@@ -160,10 +169,9 @@ async fn candidates(
             };
             let secondary: Option<&str> = row.try_get("secondary")?;
             let secondary = secondary.filter(|s| Some(*s) != primary);
-            let date = row
-                .try_get::<Option<&str>, _>("first_at")?
-                .map(super::period::stamp)
-                .transpose()?
+            let date = first_slots
+                .get(key)
+                .copied()
                 .map(|at| jiff::tz::TimeZone::UTC.to_datetime(at).date().to_string());
             let display = label(primary, secondary, date.as_deref());
             if let (Some(policy), Some(term)) = (case, folded.as_deref())

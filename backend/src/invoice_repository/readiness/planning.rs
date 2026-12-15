@@ -63,7 +63,7 @@ macro_rules! planned {
     ($tail:literal) => {
         runs!(
             ",p.responsible,p.backup,p.version,p.responsible_id::text,p.backup_id::text
-        from private.start_run_index r left join private.start_policies p on p.course_run_id=r.id ",
+        from private.start_run_index_v2 r left join private.start_policies p on p.course_run_id=r.id ",
             $tail
         )
     };
@@ -73,7 +73,7 @@ async fn courses(
     key: Option<&str>,
     planning: bool,
     at: Timestamp,
-) -> Result<Vec<PgRow>> {
+) -> Result<(Vec<PgRow>, facts::Windows)> {
     if let Some(key) = key {
         target(db, key).await?;
         let sql = if planning {
@@ -84,33 +84,64 @@ async fn courses(
                 .ok_or(DENIED)?;
             planned!("where r.id=$1::text::uuid")
         } else {
-            runs!("from private.start_run_index r where r.id=$1::text::uuid")
+            runs!("from private.start_run_index_v2 r where r.id=$1::text::uuid")
         };
-        let selected = sqlx::query(sql).bind(key).fetch_all(db).await?;
+        let selected = sqlx::query(sql).bind(key).fetch_all(&mut *db).await?;
         if !planning && selected.is_empty() {
             return Err(DENIED);
         }
-        return Ok(selected);
+        let times = facts::windows(db, &selected).await?;
+        return Ok((selected, times));
     }
-    if planning {
-        bounded(sqlx::query(planned!("where not r.company_only and r.offered and r.starts_at between $1::text::timestamptz
-            and $2::text::timestamptz and exists(select from private.start_run_times s where s.course_run_id=r.id and s.ends_at>$1::text::timestamptz) order by r.starts_at,r.id limit 50001"))
-            .bind(clock::deadline(at,-86400)?).bind(clock::deadline(at,7*86400)?).fetch_all(db).await?)
+    // A range lookup narrows the candidates. An earlier session outside
+    // the range can still exclude the course from the planning window.
+    let lower = clock::shift(at, if planning { -86400 } else { -30 * 86400 })?;
+    let upper = clock::shift(at, 7 * 86400)?;
+    let rows = if planning {
+        bounded(
+            sqlx::query(planned!(
+                "where not r.company_only and r.offered and exists(
+            select from private.start_run_times s where s.course_run_id=r.id
+            and s.starts_at between $1::text::timestamptz and $2::text::timestamptz) limit 50001"
+            ))
+            .bind(utc(lower))
+            .bind(utc(upper))
+            .fetch_all(&mut *db)
+            .await?,
+        )?
     } else {
-        Ok(sqlx::query(runs!("from private.start_run_index r where not r.company_only and
-            (r.starts_at is null or exists(select from private.start_run_times s where s.course_run_id=r.id and s.ends_at>=$1::text::timestamptz)) order by r.starts_at nulls first,r.id limit 250"))
-            .bind(clock::deadline(at,-30*86400)?).fetch_all(db).await?)
+        bounded(sqlx::query(runs!("from private.start_run_index_v2 r where not r.company_only and
+            (not exists(select from private.start_run_times s where s.course_run_id=r.id)
+            or exists(select from private.start_run_times s where s.course_run_id=r.id and s.ends_at>=$1::text::timestamptz)) limit 50001"))
+            .bind(utc(lower)).fetch_all(&mut *db).await?)?
+    };
+    let times = facts::windows(db, &rows).await?;
+    let mut ranked = Vec::with_capacity(rows.len());
+    for row in rows {
+        let id: String = row.try_get("id")?;
+        let window = times.get(&id);
+        if planning
+            && !window.is_some_and(|&(start, end)| (lower..=upper).contains(&start) && end > lower)
+        {
+            continue;
+        }
+        ranked.push((window.map(|w| w.0), id, row));
     }
+    ranked.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    if !planning {
+        ranked.truncate(250);
+    }
+    Ok((ranked.into_iter().map(|(_, _, row)| row).collect(), times))
 }
 pub(super) async fn read(db: &mut PgConnection, p: Course) -> Result<Value> {
     let a = actor(db).await?;
     let key = p.p_course_run_id.as_deref().map(id).transpose()?;
     let mut result = Vec::new();
-    let selected = courses(db, key.as_deref(), false, a.now).await?;
+    let (selected, times) = courses(db, key.as_deref(), false, a.now).await?;
     for page in selected.chunks(batch::PAGE) {
         let mut batch = Batch::page(db, page)?;
         for raw in page {
-            let course = facts::run(&mut batch, raw).await?;
+            let course = facts::run(&times, raw)?;
             result.push(checklist::snapshot(&mut batch, &a, &course, false).await?);
         }
     }
@@ -137,11 +168,11 @@ pub(super) async fn planning(db: &mut PgConnection, p: Course) -> Result<Value> 
             .collect()
     }
     let mut items = Vec::new();
-    let selected = courses(db, key.as_deref(), true, a.now).await?;
+    let (selected, times) = courses(db, key.as_deref(), true, a.now).await?;
     'pages: for page in selected.chunks(batch::PAGE) {
         let mut batch = Batch::page(db, page)?;
         for raw in page {
-            let course = facts::run(&mut batch, raw).await?;
+            let course = facts::run(&times, raw)?;
             let view = checklist::snapshot(&mut batch, &a, &course, true).await?;
             let ready = matches!(view["status"].as_str(), Some("ready" | "completed"));
             if key.is_none() && ready {

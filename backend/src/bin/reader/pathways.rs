@@ -58,12 +58,16 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and not exists(select from private.learning_program_members x where x.program_id=s.id and x.user_id=p.id)"#,
     ),
     Projection::new(
-        "paths_runs",
-        r#"select r.id,t.title,r.organisation_id,f.starts_at from public.course_runs r
- join public.course_templates t on t.id=r.template_id left join lateral
- (select starts_at from public.course_sessions where course_run_id=r.id order by starts_at limit 1) f on true
+        "paths_runs_v2",
+        r#"select r.id,t.title,r.organisation_id from public.course_runs r
+ join public.course_templates t on t.id=r.template_id
  where r.published and r.archived_at is null and r.organisation_id in(select id from private.paths_orgs where manager)
  and (select writable from private.paths_actor)"#,
+    ),
+    Projection::new(
+        "paths_run_sessions",
+        r#"select s.course_run_id run_id,s.starts_at from public.course_sessions s
+ join private.paths_runs_v2 r on r.id=s.course_run_id"#,
     ),
     Projection::new(
         "paths_steps",

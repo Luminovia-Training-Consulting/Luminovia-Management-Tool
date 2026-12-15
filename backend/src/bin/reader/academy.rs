@@ -153,9 +153,9 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "select v.size_bytes::bigint size_bytes from public.document_versions v where exists(select from private.academy_licence_limits)",
     ),
     Projection::new(
-        "academy_archive_start",
-        r#"select r.id,first_slot.starts_at from private.academy_archive_courses r
- cross join lateral (select s.starts_at from public.course_sessions s where s.course_run_id=r.id order by s.starts_at limit 1) first_slot"#,
+        "academy_archive_sessions",
+        r#"select s.course_run_id id,s.starts_at from public.course_sessions s
+ join private.academy_archive_courses r on r.id=s.course_run_id"#,
     ),
     Projection::new(
         "academy_draft_templates",

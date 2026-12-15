@@ -6,7 +6,7 @@ use super::{
     InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError,
     analytics::Scope,
     parse_uuid_bytes,
-    period::{bounded, date, elapsed, stamp, utc},
+    period::{bounded, bounded_rows, date, elapsed, stamp, utc},
 };
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use report::{Course, Metrics};
@@ -70,10 +70,14 @@ impl LearningRequest {
         })))
     }
 }
+// The indexed date range is only a candidate filter. A course can span
+// multiple periods. Course::cohort uses all its sessions in the actor's zone.
 const RUNS:&str="select id::text,title,organisation,class_name,customer_visible,published,archived_at is not null as archived,created_at::text
- from private.learning_runs where ($1::text::uuid is null or organisation_id=$1::text::uuid)
- and ((first_start >= $6::text::timestamptz and first_start < $7::text::timestamptz)
- or (first_start is null and created_at >= $6::text::timestamptz and created_at < $7::text::timestamptz))
+ from private.learning_runs_v2 r where ($1::text::uuid is null or organisation_id=$1::text::uuid)
+ and (r.id in (select course_run_id from private.learning_slots
+                where starts_at >= $6::text::timestamptz and starts_at < $7::text::timestamptz)
+      or (created_at >= $6::text::timestamptz and created_at < $7::text::timestamptz
+          and not exists(select from private.learning_slots s where s.course_run_id=r.id)))
  and (($2 and staff) or (archived_at is null and (($3 and teacher) or ($4 and company)))) limit $5";
 const SLOTS: &str = "select course_run_id::text,starts_at::text,ends_at::text from private.learning_slots where course_run_id=any($1::text[]::uuid[]) limit $2";
 const ROSTER: &str = "select course_run_id::text,user_id::text,status::text from private.learning_roster where course_run_id=any($1::text[]::uuid[]) limit $2";
@@ -195,18 +199,15 @@ impl Period {
             }
         }
         let mut ids: Vec<_> = courses.keys().cloned().collect();
-        let slots: Vec<Triple> = bounded(
-            sqlx::query_as(SLOTS)
-                .bind(&ids)
-                .bind(limit)
-                .fetch_all(&mut *db)
-                .await?,
-        )?;
-        for (id, start, end) in slots {
-            courses
-                .get_mut(&id)
-                .ok_or(ReadError::Invalid)?
-                .add_slot(stamp(&start)?, stamp(&end)?)?;
+        if !ids.is_empty() {
+            bounded_rows(db, sqlx::query(SLOTS).bind(&ids), |row| {
+                let id: &str = row.try_get("course_run_id")?;
+                courses.get_mut(id).ok_or(ReadError::Invalid)?.add_slot(
+                    stamp(row.try_get("starts_at")?)?,
+                    stamp(row.try_get("ends_at")?)?,
+                )
+            })
+            .await?;
         }
         let cohorts: HashMap<_, _> = courses
             .iter()

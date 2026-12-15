@@ -90,21 +90,25 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where current_setting('request.path',true)='/rpc/company_course_assignments'"#,
     ),
     Projection::new(
-        "organisation_course_jobs",
-        r#"select j.id,j.course_run_id,j.status,j.capacity,j.title,j.created_at,r.archived,r.jobs actor_jobs,
- null::bigint confirmed,
- c.company_match,c.actor_claim,null::boolean slots,null::boolean started,
- null::text[] confirmations,c.first_active_start
+        "organisation_course_jobs_v2",
+        r#"select j.id,j.status,j.capacity,j.title,j.created_at,r.jobs actor_jobs
+ from private.organisation_company_course r join public.jobs j on j.course_run_id=r.id
+ join private.reader_job_owners owner on owner.job_id=j.id and owner.organisation_id=r.organisation_id"#,
+    ),
+    Projection::new(
+        "organisation_course_claims",
+        r#"select c.job_id,c.id claim_id,
+ coalesce(l.organisation_id,r.organisation_id)=r.organisation_id company_match,
+ c.lecturer_id=r.actor_id and r.teacher actor_claim
  from private.organisation_company_course r join public.jobs j on j.course_run_id=r.id
  join private.reader_job_owners owner on owner.job_id=j.id and owner.organisation_id=r.organisation_id
- left join lateral (
-  select coalesce(l.organisation_id,r.organisation_id)=r.organisation_id company_match,
-   c.lecturer_id=r.actor_id and r.teacher actor_claim,
-   (select s.starts_at from public.assignment_sessions s where s.claim_id=c.id
-     and s.released_at is null order by s.starts_at limit 1) first_active_start
-  from public.job_claims c left join private.claim_revenue_ledger l on l.claim_id=c.id
-  where c.job_id=j.id and c.status='confirmed' order by c.id limit 1
- ) c on true"#,
+ join public.job_claims c on c.job_id=j.id and c.status='confirmed'
+ left join private.claim_revenue_ledger l on l.claim_id=c.id"#,
+    ),
+    Projection::new(
+        "organisation_course_claim_times",
+        r#"select c.claim_id,s.starts_at from private.organisation_course_claims c
+ join public.assignment_sessions s on s.claim_id=c.claim_id and s.released_at is null"#,
     ),
     Projection::new(
         "organisation_schedule_state",

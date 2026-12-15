@@ -161,28 +161,49 @@ pub(super) async fn read(db: &mut PgConnection, input: Course) -> Result<Value> 
             .await?
             .ok_or(DENIED)?;
     let rows = sqlx::query(
-        "select j.id::text,j.title,j.status::text,j.capacity::integer,j.actor_jobs,
-         j.company_match,j.actor_claim,j.first_active_start::text
-         from private.organisation_course_jobs j order by j.created_at desc,j.id",
+        "select j.id::text,j.title,j.status::text,j.capacity::integer,j.actor_jobs
+         from private.organisation_course_jobs_v2 j order by j.created_at desc,j.id",
     )
     .fetch_all(&mut *db)
     .await?;
+    use crate::invoice_repository::{amendments, period};
+    let mut selected = HashMap::<String, (bool, bool, String)>::new();
+    period::bounded_rows(db, sqlx::query(amendments::ORG_CLAIMS), |row| {
+        let job: &str = row.try_get("job_id")?;
+        let id: &str = row.try_get("claim_id")?;
+        if selected
+            .get(job)
+            .is_none_or(|(_, _, old)| id < old.as_str())
+        {
+            selected.insert(
+                job.to_owned(),
+                (
+                    optional_flag(&row, "company_match")?,
+                    optional_flag(&row, "actor_claim")?,
+                    id.to_owned(),
+                ),
+            );
+        }
+        Ok(())
+    })
+    .await?;
+    let claim_ids = selected.values().map(|(_, _, id)| id.as_str()).collect();
+    let first_active = period::earliest(db, amendments::ORG_STARTS, claim_ids).await?;
     let observed = Timestamp::now();
     let visible = rows
         .iter()
         .map(|row| {
             let status = row.try_get::<&str, _>("status")?;
+            let id: &str = row.try_get("id")?;
+            let choice = selected.get(id);
             let allowed = !archived
                 && matches!(status, "published" | "filled")
                 && row.try_get::<i32, _>("capacity")? == 1
                 && !flag(row, "actor_jobs")?
-                && !optional_flag(row, "actor_claim")?
-                && optional_flag(row, "company_match")?
-                && row
-                    .try_get::<Option<&str>, _>("first_active_start")?
-                    .map(stamp)
-                    .transpose()?
-                    .is_some_and(|start| start > observed);
+                && choice.is_some_and(|(company, actor, _)| *company && !*actor)
+                && choice
+                    .and_then(|(_, _, claim)| first_active.get(claim))
+                    .is_some_and(|start| *start > observed);
             Ok((row, allowed))
         })
         .collect::<Result<Vec<_>>>()?;

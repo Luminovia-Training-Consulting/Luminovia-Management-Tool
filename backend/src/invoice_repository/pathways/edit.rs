@@ -155,7 +155,7 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
             return Err(DENIED);
         }
         if !same {
-            let rows:Vec<(String,String)>=sqlx::query_as("select id::text,title from private.paths_runs where organisation_id=$1::text::uuid and id=any($2::text[]::uuid[])").bind(&org).bind(&ids).fetch_all(&mut *db).await?;
+            let rows:Vec<(String,String)>=sqlx::query_as("select id::text,title from private.paths_runs_v2 where organisation_id=$1::text::uuid and id=any($2::text[]::uuid[])").bind(&org).bind(&ids).fetch_all(&mut *db).await?;
             titles.extend(rows);
         }
     }
@@ -167,7 +167,9 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
         return Err(STALE);
     }
     let at: Option<String> = if q.p_archived {
-        Some(crate::invoice_repository::period::utc(jiff::Timestamp::now()))
+        Some(crate::invoice_repository::period::utc(
+            jiff::Timestamp::now(),
+        ))
     } else {
         None
     };

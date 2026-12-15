@@ -65,14 +65,19 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  select from private.reader_job_links other where other.job_id=l.job_id and other.organisation_id<>l.organisation_id)"#,
     ),
     Projection::new(
-        "reader_release_inputs",
-        r#"select c.id,c.job_id,first_slot.starts_at,d.mode as default_mode,d.lead_hours as default_hours,
+        "reader_release_inputs_v2",
+        r#"select c.id,c.job_id,d.mode as default_mode,d.lead_hours as default_hours,
  p.mode,p.lead_hours from public.job_claims c cross join private.assignment_customer_policy d
  join private.reader_teacher_jobs t on t.id=c.job_id
  left join private.reader_job_owners o on o.job_id=c.job_id
  left join private.organisation_assignment_customer_policies p on p.organisation_id=o.organisation_id
- left join lateral (select s.starts_at from public.assignment_sessions s where s.claim_id=c.id and s.released_at is null
- order by s.starts_at limit 1) first_slot on true
+ where c.status='confirmed' and c.lecturer_id=(select auth.uid())"#,
+    ),
+    Projection::new(
+        "reader_release_session_times",
+        r#"select c.id claim_id,s.starts_at from public.job_claims c
+ join private.reader_teacher_jobs t on t.id=c.job_id
+ join public.assignment_sessions s on s.claim_id=c.id and s.released_at is null
  where c.status='confirmed' and c.lecturer_id=(select auth.uid())"#,
     ),
     Projection::new(

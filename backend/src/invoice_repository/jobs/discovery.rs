@@ -259,8 +259,8 @@ pub(super) async fn detail(db: &mut PgConnection, p: Job) -> Result<Value> {
         return job.render(false, Value::Null);
     }
     if !job.flag("released")? && job.flag("assigned")? {
-        if let Some(row)=sqlx::query("select starts_at::text,default_mode,default_hours,mode,lead_hours from private.reader_release_inputs where job_id=$1::text::uuid").bind(&key).fetch_optional(&mut *db).await?{
- job.reveal=release_time(&row)?.filter(|t|*t>actor.now);
+        if let Some(row)=sqlx::query("select id::text,default_mode,default_hours,mode,lead_hours from private.reader_release_inputs_v2 where job_id=$1::text::uuid").bind(&key).fetch_optional(&mut *db).await?{
+ job.reveal=release_time(db,&row).await?.filter(|t|*t>actor.now);
  }
     }
     let summary = summaries(db, std::slice::from_ref(&key))

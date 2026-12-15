@@ -1,4 +1,5 @@
 use super::{Actor, BAD, Course, DENIED, Empty, Result, empty_search, search, target, uuid};
+use crate::invoice_repository::{amendments, period};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
@@ -19,16 +20,20 @@ pub(super) async fn archive(db: &mut PgConnection, input: Archive) -> Result<Val
         .await?;
     let rows = sqlx::query(
         "select c.id::text,c.published,c.archived_at::text archived_at,
-         c.organisation_id::text,c.title,c.organisation_name,c.time_zone,
-         (select s.starts_at::text from private.academy_archive_start s
-          where s.id=c.id) starts_at
+         c.organisation_id::text,c.title,c.organisation_name,c.time_zone
          from private.academy_archive_courses c where (c.archived_at is not null)=$1
          order by c.id limit 51 offset $2",
     )
     .bind(archived)
     .bind(offset)
-    .fetch_all(db)
+    .fetch_all(&mut *db)
     .await?;
+    let ids = rows
+        .iter()
+        .take(50)
+        .map(|row| row.try_get::<&str, _>("id"))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let first = period::earliest(db, amendments::ARCHIVE_STARTS, ids).await?;
     let has_more = rows.len() > 50;
     let items = rows
         .iter()
@@ -42,7 +47,7 @@ pub(super) async fn archive(db: &mut PgConnection, input: Archive) -> Result<Val
                 "title":row.try_get::<&str,_>("title")?,
                 "organisation_name":row.try_get::<&str,_>("organisation_name")?,
                 "time_zone":row.try_get::<&str,_>("time_zone")?,
-                "starts_at":row.try_get::<Option<&str>,_>("starts_at")?.map(crate::invoice_repository::records::instant).transpose()?,
+                "starts_at":first.get(row.try_get::<&str,_>("id")?).copied().map(period::utc),
             }))
         })
         .collect::<Result<Vec<_>>>()?;

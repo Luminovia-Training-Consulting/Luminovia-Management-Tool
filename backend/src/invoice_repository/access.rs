@@ -490,13 +490,29 @@ fn check_edition(
 // delayed disclosures to this transaction, never to the physical connection.
 async fn disclose(db: &mut PgConnection, observed: jiff::Timestamp) -> Result<(), ReadError> {
     let now = observed.as_microsecond();
-    let rows=super::period::bounded(sqlx::query("select id::text,starts_at::text,default_mode,default_hours,mode,lead_hours from private.reader_release_inputs limit $1")
+    let rows=super::period::bounded(sqlx::query("select id::text,default_mode,default_hours,mode,lead_hours from private.reader_release_inputs_v2 limit $1")
         .bind(super::MAX_PAYMENTS as i64+1).fetch_all(&mut *db).await?)?;
     let mut ids = Vec::new();
+    let mut scheduled = Vec::new();
     for row in &rows {
-        let allowed = release_time(row)?.is_some_and(|at| at.as_microsecond() <= now);
-        if allowed {
-            ids.push(row.try_get::<&str, _>("id")?);
+        let id: &str = row.try_get("id")?;
+        match disclosure(row)? {
+            Disclosure::Immediate => ids.push(id),
+            Disclosure::Scheduled(hours) => scheduled.push((id, hours)),
+            Disclosure::Hidden => {}
+        }
+    }
+    let starts = super::period::earliest(
+        db,
+        super::amendments::REVEAL_STARTS,
+        scheduled.iter().map(|(id, _)| *id).collect(),
+    )
+    .await?;
+    for (id, hours) in scheduled {
+        if let Some(&start) = starts.get(id)
+            && reveal_at(start, hours)?.as_microsecond() <= now
+        {
+            ids.push(id);
         }
     }
     sqlx::query("select set_config('luminovia.released_claims',$1,true)")
@@ -506,27 +522,44 @@ async fn disclose(db: &mut PgConnection, observed: jiff::Timestamp) -> Result<()
     Ok(())
 }
 
-pub(super) fn release_time(
-    row: &sqlx::postgres::PgRow,
-) -> Result<Option<jiff::Timestamp>, ReadError> {
+enum Disclosure {
+    Immediate,
+    Scheduled(i32),
+    Hidden,
+}
+
+fn disclosure(row: &sqlx::postgres::PgRow) -> Result<Disclosure, ReadError> {
     let mode = row
         .try_get::<Option<&str>, _>("mode")?
         .filter(|m| *m != "inherit");
-    match mode.unwrap_or(row.try_get("default_mode")?) {
-        "on_confirmation" => Ok(Some(jiff::Timestamp::MIN)),
-        "scheduled" => {
-            let hours = mode
-                .and(row.try_get::<Option<i32>, _>("lead_hours")?)
-                .or(row.try_get::<Option<i32>, _>("default_hours")?);
-            row.try_get::<Option<&str>, _>("starts_at")?
-                .zip(hours)
-                .map(|(time, h)| {
-                    stamp(time)?
-                        .checked_sub(jiff::SignedDuration::from_hours(i64::from(h)))
-                        .map_err(|_| ReadError::Invalid)
-                })
+    Ok(match mode.unwrap_or(row.try_get("default_mode")?) {
+        "on_confirmation" => Disclosure::Immediate,
+        "scheduled" => mode
+            .and(row.try_get::<Option<i32>, _>("lead_hours")?)
+            .or(row.try_get::<Option<i32>, _>("default_hours")?)
+            .map_or(Disclosure::Hidden, Disclosure::Scheduled),
+        _ => Disclosure::Hidden,
+    })
+}
+fn reveal_at(start: jiff::Timestamp, hours: i32) -> Result<jiff::Timestamp, ReadError> {
+    start
+        .checked_sub(jiff::SignedDuration::from_hours(i64::from(hours)))
+        .map_err(|_| ReadError::Invalid)
+}
+pub(super) async fn release_time(
+    db: &mut PgConnection,
+    row: &sqlx::postgres::PgRow,
+) -> Result<Option<jiff::Timestamp>, ReadError> {
+    match disclosure(row)? {
+        Disclosure::Immediate => Ok(Some(jiff::Timestamp::MIN)),
+        Disclosure::Hidden => Ok(None),
+        Disclosure::Scheduled(hours) => {
+            let id: &str = row.try_get("id")?;
+            super::period::earliest(db, super::amendments::REVEAL_STARTS, vec![id])
+                .await?
+                .remove(id)
+                .map(|start| reveal_at(start, hours))
                 .transpose()
         }
-        _ => Ok(None),
     }
 }

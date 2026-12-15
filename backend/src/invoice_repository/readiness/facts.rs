@@ -8,16 +8,35 @@ fn timestamp(row: &PgRow, name: &str) -> Result<Option<String>> {
         .transpose()
 }
 
-pub(super) async fn run(batch: &mut Batch<'_>, row: &PgRow) -> Result<Value> {
-    let key: &str = row.try_get("id")?;
-    let mut first: Option<Timestamp> = None;
-    let mut last: Option<Timestamp> = None;
-    for slot in batch.rows("select course_run_id::text as batch_id,starts_at::text,ends_at::text from private.start_run_times where course_run_id=any($1::text[]::uuid[]) limit $2",key).await? {
-        let start=stamp(slot.try_get("starts_at")?)?;
-        let end=stamp(slot.try_get("ends_at")?)?;
-        first=Some(first.map_or(start,|at|at.min(start)));
-        last=last.max(Some(end));
+pub(super) type Windows = HashMap<String, (Timestamp, Timestamp)>;
+
+pub(super) async fn windows(db: &mut PgConnection, runs: &[PgRow]) -> Result<Windows> {
+    let mut times = Windows::new();
+    for page in runs.chunks(256) {
+        let keys = page
+            .iter()
+            .map(|r| r.try_get::<&str, _>("id"))
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        crate::invoice_repository::period::bounded_rows(db,sqlx::query(
+            "select course_run_id::text,starts_at::text,ends_at::text from private.start_run_times where course_run_id=any($1::text[]::uuid[]) limit $2"
+        ).bind(keys),|row|{
+            let id:&str=row.try_get("course_run_id")?;
+            let start=stamp(row.try_get("starts_at")?)?;
+            let end=stamp(row.try_get("ends_at")?)?;
+            if let Some(window)=times.get_mut(id){
+                window.0=window.0.min(start);
+                window.1=window.1.max(end);
+            } else {
+                times.insert(id.to_owned(),(start,end));
+            }
+            Ok(())
+        }).await?;
     }
+    Ok(times)
+}
+
+pub(super) fn run(times: &Windows, row: &PgRow) -> Result<Value> {
+    let window = times.get(row.try_get::<&str, _>("id")?);
     Ok(json!({
         "id":row.try_get::<&str,_>("id")?,
         "title":row.try_get::<&str,_>("title")?,
@@ -27,8 +46,8 @@ pub(super) async fn run(batch: &mut Batch<'_>, row: &PgRow) -> Result<Value> {
         "customer":row.try_get::<bool,_>("customer")?,
         "company_only":row.try_get::<bool,_>("company_only")?,
         "delivery_type":row.try_get::<&str,_>("delivery_type")?,
-        "starts_at":first.map(utc),
-        "ends_at":last.map(utc),
+        "starts_at":window.map(|w|utc(w.0)),
+        "ends_at":window.map(|w|utc(w.1)),
         "preparation_deadline":timestamp(row,"preparation_deadline")?,
     }))
 }

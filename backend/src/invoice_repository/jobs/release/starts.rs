@@ -1,23 +1,10 @@
 //! Keep the complete assignment history for withdrawals. A released day
 //! still belongs to the original block for the seven-day notice period.
 use super::{PgConnection, PgRow, Result, Timestamp, text};
-use crate::invoice_repository::{amendments, period::claim_starts};
+use crate::invoice_repository::{amendments, period::earliest};
 use std::collections::HashMap;
 
 type Starts = HashMap<String, Timestamp>;
-
-async fn earliest(
-    db: &mut PgConnection,
-    query: &'static str,
-    mut ids: Vec<&str>,
-) -> Result<Starts> {
-    if ids.is_empty() {
-        return Ok(Starts::new());
-    }
-    ids.sort_unstable();
-    ids.dedup();
-    claim_starts(db, sqlx::query(query).bind(ids)).await
-}
 
 pub(in crate::invoice_repository::jobs) async fn load(
     db: &mut PgConnection,

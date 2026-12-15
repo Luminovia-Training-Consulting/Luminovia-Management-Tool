@@ -37,15 +37,14 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  from private.learning_organisations o cross join private.learning_actor a where a.staff or o.company"#,
     ),
     Projection::new(
-        "learning_runs",
-        r#"select r.id,r.organisation_id,r.published,r.archived_at,r.created_at,t.title,first_slot.starts_at as first_start,
+        "learning_runs_v2",
+        r#"select r.id,r.organisation_id,r.published,r.archived_at,r.created_at,t.title,
  a.staff,teacher.assigned as teacher,o.company,exists(select from private.reader_customer_runs cr where cr.id=r.id) as customer_visible,
  case when a.staff or o.company or exists(select from private.reader_customer_runs cr where cr.id=r.id) then o.name end as organisation,
  case when a.staff or o.company or exists(select from private.reader_customer_runs cr where cr.id=r.id) then cl.name end as class_name
  from public.course_runs r join public.course_templates t on t.id=r.template_id
  join private.learning_organisations o on o.id=r.organisation_id cross join private.learning_actor a
  cross join lateral (select exists(select from private.learning_teachers x where x.course_run_id=r.id) as assigned) teacher
- left join lateral (select starts_at from public.course_sessions where course_run_id=r.id order by starts_at limit 1) first_slot on true
  left join private.course_class_assignments link on link.course_id=r.id and link.organisation_id=o.id
  left join private.course_classes cl on cl.id=link.class_id and cl.organisation_id=o.id
  where a.staff or (r.archived_at is null and (o.company or teacher.assigned))"#,
@@ -53,12 +52,12 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "learning_slots",
         r#"select s.course_run_id,s.starts_at,s.ends_at from public.course_sessions s
- join private.learning_runs r on r.id=s.course_run_id"#,
+ join private.learning_runs_v2 r on r.id=s.course_run_id"#,
     ),
     Projection::new(
         "learning_roster",
         r#"select e.course_run_id,e.user_id,e.status,r.staff,r.teacher
- from public.course_enrolments e join private.learning_runs r on r.id=e.course_run_id
+ from public.course_enrolments e join private.learning_runs_v2 r on r.id=e.course_run_id
  where e.status in ('enrolled','completed') and exists(select from public.profiles p
  join public.user_roles u on u.user_id=p.id and u.role='participant'
  join private.company_participant_memberships m on m.user_id=p.id

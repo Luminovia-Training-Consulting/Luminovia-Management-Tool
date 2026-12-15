@@ -8,8 +8,20 @@ use jiff::{
 use sqlx::{Postgres, Row, postgres::PgArguments, query::Query};
 use std::{collections::HashSet, sync::LazyLock};
 
-/// Read the earliest session start from a caller-scoped, indexed projection
-/// and require it to remain in the future.
+/// Stream one scoped batch and retain only the earliest start per key.
+pub(super) async fn earliest(
+    db: &mut sqlx::PgConnection,
+    query: &'static str,
+    mut ids: Vec<&str>,
+) -> Result<std::collections::HashMap<String, Timestamp>, ReadError> {
+    if ids.is_empty() {
+        return Ok(Default::default());
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    claim_starts(db, sqlx::query(query).bind(ids)).await
+}
+
 pub(super) async fn future_session_start(
     db: &mut sqlx::PgConnection,
     query: Query<'_, Postgres, PgArguments>,

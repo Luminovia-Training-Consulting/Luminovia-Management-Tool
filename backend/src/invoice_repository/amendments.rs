@@ -120,6 +120,12 @@ pub(super) const INTAKE_DETACHMENT: &str = "select published,kind,starts_at::tex
 pub(super) const LIBRARY_OFFER_SLOTS: &str = "select job_id::text as claim_id,starts_at::text from private.library_offer_slots where job_id=any($1::text[]::uuid[])";
 pub(super) const QUIZ_SLOTS: &str =
     "select starts_at::text from private.assessment_quiz_slots limit $1";
+pub(super) const PATH_STARTS: &str = "select run_id::text as claim_id,starts_at::text from private.paths_run_sessions where run_id=any($1::text[]::uuid[])";
+pub(super) const ARCHIVE_STARTS: &str = "select id::text as claim_id,starts_at::text from private.academy_archive_sessions where id=any($1::text[]::uuid[])";
+pub(super) const TARGET_STARTS: &str = "select course_run_id::text as claim_id,starts_at::text from private.target_course_times where course_run_id=any($1::text[]::uuid[])";
+pub(super) const REVEAL_STARTS: &str = "select claim_id::text as claim_id,starts_at::text from private.reader_release_session_times where claim_id=any($1::text[]::uuid[])";
+pub(super) const ORG_CLAIMS: &str = "select job_id::text,claim_id::text,company_match,actor_claim from private.organisation_course_claims limit $1";
+pub(super) const ORG_STARTS: &str = "select claim_id::text,starts_at::text from private.organisation_course_claim_times where claim_id=any($1::text[]::uuid[])";
 pub(super) const RELEASE_STARTS: &str = "select claim_id::text,starts_at::text from private.release_session_times where claim_id=any($1::text[]::uuid[])";
 pub(super) const SWAP_STARTS: &str = "select job_id::text as claim_id,starts_at::text from private.swap_job_times where job_id=any($1::text[]::uuid[])";
 pub(super) const CORRECTION_STARTS: &str = "select claim_id::text,starts_at::text from private.correction_active_assignment_sessions where claim_id=$1::text::uuid";
@@ -264,6 +270,12 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
         "intake_detachment" => &[INTAKE_DETACHMENT],
         "assessment_quiz_slots" => &[QUIZ_SLOTS],
         "library_offer_slots" => &[LIBRARY_OFFER_SLOTS],
+        "paths_run_sessions" => &[PATH_STARTS],
+        "academy_archive_sessions" => &[ARCHIVE_STARTS],
+        "target_course_times" => &[TARGET_STARTS],
+        "reader_release_session_times" => &[REVEAL_STARTS],
+        "organisation_course_claims" => &[ORG_CLAIMS, ORG_STARTS],
+        "organisation_course_claim_times" => &[ORG_STARTS],
         "release_session_times" => &[RELEASE_STARTS],
         "swap_job_times" => &[SWAP_STARTS],
         "correction_active_assignment_sessions" => &[CORRECTION_STARTS],

@@ -16,10 +16,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  select from public.jobs j join public.job_claims c on c.job_id=j.id where j.course_run_id=r.id and c.lecturer_id=a.id and c.status='confirmed')))"#,
     ),
     Projection::new(
-        "start_run_index",
+        "start_run_index_v2",
         r#"select r.id,r.organisation_id,r.time_zone,r.delivery_type,t.title,case when vis.id is not null then o.name end organisation_name,
  vis.id is not null customer,own.id is null company_only,r.published or publication.visible is not null offered,
- s.preparation_deadline,slot.starts_at
+ s.preparation_deadline
  from public.course_runs r cross join private.start_actor a
  join public.course_templates t on t.id=r.template_id
  left join private.start_allowed own on own.id=r.id
@@ -28,8 +28,6 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  left join private.reader_customer_runs vis on vis.id=r.id
  left join public.organisations o on o.id=r.organisation_id
  left join private.course_readiness_settings s on s.course_run_id=r.id
- cross join lateral (select
- (select x.starts_at from public.course_sessions x where x.course_run_id=r.id order by x.starts_at limit 1) starts_at) slot
  where r.archived_at is null and a.internal and (own.id is not null or
  (current_setting('request.path',true)='/rpc/course_readiness' and r.id=a.target and vis.id is not null
  and exists(select from private.reader_lms_clients x where x.organisation_id=r.organisation_id)
@@ -37,7 +35,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
     Projection::new(
         "start_run_times",
-        "select s.course_run_id,s.starts_at,s.ends_at from public.course_sessions s join private.start_run_index r on r.id=s.course_run_id",
+        "select s.course_run_id,s.starts_at,s.ends_at from public.course_sessions s join private.start_run_index_v2 r on r.id=s.course_run_id",
     ),
     Projection::new(
         "start_staff",
@@ -67,7 +65,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         r#"select r.id run_id,r.time_zone,r.delivery_type,r.venue,s.meeting_url,l.url,l.company_platform,d.defaults,d.overrides_enabled
  from public.course_runs r left join private.course_readiness_settings s on s.course_run_id=r.id
  left join private.course_meeting_links l on l.course_run_id=r.id left join private.training_course_delivery d on d.course_run_id=r.id
- where r.archived_at is null and (r.id in(select id from private.start_run_index) or (current_setting('request.path',true)='/rpc/set_course_access_prepared' and exists(select from private.start_allocations x where x.run_id=r.id and x.lecturer_id=auth.uid())))"#,
+ where r.archived_at is null and (r.id in(select id from private.start_run_index_v2) or (current_setting('request.path',true)='/rpc/set_course_access_prepared' and exists(select from private.start_allocations x where x.run_id=r.id and x.lecturer_id=auth.uid())))"#,
     ),
     Projection::new(
         "start_delivery_slots",
@@ -123,7 +121,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  from public.course_runs r join public.organisations o on o.id=r.organisation_id and o.archived_at is null
  join public.organisation_contacts c on c.organisation_id=o.id and c.archived_at is null
  left join private.course_workspace_settings w on w.run_id=r.id left join private.company_dispatch_settings d on d.organisation_id=o.id
- where r.id in(select id from private.start_run_index) or r.id in(select course_run_id from private.start_teaching where customer)"#,
+ where r.id in(select id from private.start_run_index_v2) or r.id in(select course_run_id from private.start_teaching where customer)"#,
     ),
     Projection::new(
         "start_preparation",
