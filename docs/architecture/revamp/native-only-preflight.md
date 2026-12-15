@@ -17,6 +17,28 @@ Provision the [dedicated xAPI login](../../../deploy/hostinger/finance/README.md
 
 The updater checks the current and staged Compose models, effective container switches, active Rust process configuration and selected release binaries. The optional account bridge checks that its HMAC copies match and differ from the Edge key. It never prints them. Review the [projection release gates](projection-releases.md) before a binary upgrade. Runtime authentication and the normal application health checks remain necessary. The strict profile covers the browser gateway and the listed native Edge paths. Other internal clients and separately approved workers need independent review. This profile authorizes no RPC or trigger retirement.
 
+## Read the installed profile
+
+Use a trusted local build of the Rust release checker on the Linux host.
+Set `CMS_ROOT` to the absolute physical installation directory containing
+`private/updates` and `www`. Run as the owner of the update state.
+
+```sh
+luminovia-release-check --installed-profile --root "${CMS_ROOT:?}"
+```
+
+The probe holds the updater lock in shared mode and checks the active site
+link against the recorded commit. It prints the commit and three recorded
+handoff flags for Functions, mail relay and Compose. An absent marker means
+the updater has no handoff record. A null inventory means legacy file counts
+are unknown. A non-null inventory counts Edge inputs and legacy delivery
+workers and reports whether the Python relay was packaged. A handoff marker
+that conflicts with these files fails with `installation_profile_mismatch`.
+
+This describes the last recorded installation. Check running services and
+the [database routine inventory](rpc-retirement.md) separately before
+retiring any compatibility code. Keep private state files on the host.
+
 ## Schema 5 Compose
 
 Before enabling `PORTAL_RUST_NATIVE_COMPOSE=1` in the release workflow, install

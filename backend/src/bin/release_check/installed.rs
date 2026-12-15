@@ -169,7 +169,69 @@ mod linux {
             Err(e) => Err(e),
         }
     }
+    // Only return reviewed labels and counts. Never echo paths, settings,
+    // file hashes or arbitrary fields from the private controller state.
+    fn profile(state: &serde_json::Map<String, Value>) -> Result<Value> {
+        const INVALID: &str = "installation_state_invalid";
+        let marker = |key: &str, expected: &str| match state.get(key) {
+            None => Ok(false),
+            Some(Value::String(s)) if s == expected => Ok(true),
+            _ => Err(INVALID),
+        };
+        let functions = marker("nativeFunctionOwner", "native-functions-v1")?;
+        let relay = marker("nativeRelayOwner", "native-relay-v1")?;
+        let compose = marker("nativeComposeOwner", "native-compose-v1")?;
+        if (compose && !relay) || (relay && !functions) {
+            return Err(INVALID);
+        }
+        let inventory = match state.get("installedRuntimeFiles") {
+            None => Value::Null,
+            Some(Value::Array(files)) if !files.is_empty() => {
+                let mut edge = 0usize;
+                let mut delivery = 0usize;
+                let mut python_relay = false;
+                let mut previous = None;
+                // release_changes persists a sorted set. Duplicates would
+                // make the evidence ambiguous.
+                for item in files {
+                    let path = item.as_str().ok_or(INVALID)?;
+                    if path.is_empty() || previous.is_some_and(|last| last >= path) {
+                        return Err(INVALID);
+                    }
+                    previous = Some(path);
+                    if path.starts_with("deploy/hostinger/selfhost/runtime/")
+                        || path == "deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc"
+                        || (path.starts_with("supabase/functions/")
+                            && ![".md", ".txt", ".ttf"]
+                                .iter()
+                                .any(|suffix| path.ends_with(suffix)))
+                    {
+                        edge += 1;
+                    }
+                    match path {
+                        "scripts/mail-relay.py" => python_relay = true,
+                        "deploy/hostinger/notification-mail/worker.py"
+                        | "deploy/hostinger/notification-push/worker.mjs"
+                        | "deploy/hostinger/company-course-webhook/worker.mjs" => delivery += 1,
+                        _ => {}
+                    }
+                }
+                if (functions && (edge != 0 || delivery != 0)) || (relay && python_relay) {
+                    return Err("installation_profile_mismatch");
+                }
+                serde_json::json!({"edgeInputs":edge,"legacyDeliveryWorkers":delivery,"pythonRelay":python_relay})
+            }
+            _ => return Err(INVALID),
+        };
+        Ok(serde_json::json!({
+            "nativeFunctionsRecorded":functions,"nativeRelayRecorded":relay,
+            "nativeComposeRecorded":compose,"inventory":inventory
+        }))
+    }
     fn run(root: &Path) -> Result<Value> {
+        inspect(root, false)
+    }
+    fn inspect(root: &Path, include_profile: bool) -> Result<Value> {
         if !root.is_absolute()
             || root
                 .components()
@@ -262,21 +324,31 @@ mod linux {
         if final_target != target {
             return Err("installation_release_mismatch");
         }
-        Ok(
-            serde_json::json!({"status":"installed","version":format!("cms-dev-{commit}"),"commit":commit}),
-        )
+        let mut evidence = serde_json::json!({"status":"installed","version":format!("cms-dev-{commit}"),"commit":commit});
+        if include_profile {
+            evidence["profile"] = profile(state)?;
+        }
+        Ok(evidence)
     }
     pub(super) fn dispatch(args: &[std::ffi::OsString]) -> Option<Result<Value>> {
-        if args.first().is_none_or(|arg| arg != "--installed") {
+        let mode = args.first()?;
+        let with_profile = mode == "--installed-profile";
+        if !with_profile && mode != "--installed" {
             return None;
         }
         if args.len() != 3 || args[1] != "--root" {
-            return Some(Err(
-                "usage: luminovia-release-check --installed --root ABSOLUTE_PATH",
-            ));
+            return Some(Err(if with_profile {
+                "usage: luminovia-release-check --installed-profile --root ABSOLUTE_PATH"
+            } else {
+                "usage: luminovia-release-check --installed --root ABSOLUTE_PATH"
+            }));
         }
         let root = PathBuf::from(&args[2]);
-        Some(run(&root))
+        Some(if with_profile {
+            inspect(&root, true)
+        } else {
+            run(&root)
+        })
     }
 
     #[cfg(test)]
@@ -448,6 +520,8 @@ pub(crate) fn dispatch(
 pub(crate) fn dispatch(
     args: &[std::ffi::OsString],
 ) -> Option<std::result::Result<serde_json::Value, &'static str>> {
-    (args.first().is_some_and(|arg| arg == "--installed"))
-        .then_some(Err("installation_evidence_unavailable"))
+    (args
+        .first()
+        .is_some_and(|arg| arg == "--installed" || arg == "--installed-profile"))
+    .then_some(Err("installation_evidence_unavailable"))
 }
