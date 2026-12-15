@@ -1,61 +1,16 @@
 use super::{Failure, Outcome};
 use serde_json::Value;
-use std::{
-    net::{IpAddr, SocketAddr},
-    time::Duration,
-};
+use std::{net::SocketAddr, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::TcpStream,
     time::timeout,
 };
 
-pub(super) fn valid_host(host: &str) -> bool {
-    if host.is_empty()
-        || host.len() > 253
-        || host != host.to_ascii_lowercase()
-        || host.parse::<IpAddr>().is_ok()
-    {
-        return false;
-    }
-    let labels: Vec<_> = host.split('.').collect();
-    labels.len() >= 2
-        && labels.iter().all(|l| {
-            !l.is_empty()
-                && l.len() <= 63
-                && l.as_bytes()[0].is_ascii_alphanumeric()
-                && l.as_bytes()[l.len() - 1].is_ascii_alphanumeric()
-                && l.bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        })
-        && !["localhost", "local", "internal", "test", "invalid", "onion"]
-            .iter()
-            .any(|s| host.ends_with(&format!(".{s}")))
-}
-fn public(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(a) => {
-            let [x, y, z, _] = a.octets();
-            !(x == 0
-                || x == 10
-                || x == 127
-                || (x == 100 && (64..=127).contains(&y))
-                || (x == 169 && y == 254)
-                || (x == 172 && (16..=31).contains(&y))
-                || (x == 192
-                    && (y == 168 || (y == 0 && matches!(z, 0 | 2)) || (y == 88 && z == 99)))
-                || (x == 198 && (y == 18 || y == 19 || (y == 51 && z == 100)))
-                || (x == 203 && y == 0 && z == 113)
-                || x >= 224)
-        }
-        IpAddr::V6(a) => {
-            let s = a.segments();
-            (s[0] & 0xe000) == 0x2000
-                && s[0] != 0x2002
-                && !(s[0] == 0x2001 && (s[1] == 0x0db8 || s[1] == 0 || s[1] == 2))
-        }
-    }
-}
+#[path = "../common/outbound.rs"]
+mod outbound;
+pub(super) use luminovia_backend::mail_smtp_transport::valid_server_host as valid_host;
+use outbound::public;
 pub(super) async fn connect(host: &str, port: u16) -> Outcome<TcpStream> {
     if !valid_host(host) || port == 0 {
         return Err(Failure::Config);

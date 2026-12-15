@@ -12,11 +12,10 @@ const MAX_LINE: usize = 8192;
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(90);
 
 async fn reply(stream: &mut TcpStream, text: &[u8]) -> Outcome<()> {
-    stream
-        .write_all(text)
+    timeout(Duration::from_secs(8), stream.write_all(text))
         .await
-        .map_err(|_| Failure::Protocol)?;
-    stream.flush().await.map_err(|_| Failure::Protocol)
+        .map_err(|_| Failure::Timeout)?
+        .map_err(|_| Failure::Protocol)
 }
 async fn line(reader: &mut BufReader<TcpStream>) -> Outcome<Vec<u8>> {
     let mut b = Vec::new();
@@ -87,7 +86,7 @@ pub(super) async fn handle(config: &Config, stream: TcpStream, auth_listener: bo
                 greeted = true;
                 sender = false;
                 recipient = None;
-                reader.get_mut().write_all(b"250-Luminovia private relay\r\n250-SIZE 4194304\r\n250-AUTH PLAIN LOGIN\r\n250 8BITMIME\r\n").await.map_err(|_|Failure::Protocol)?;
+                reply(reader.get_mut(),b"250-Luminovia private relay\r\n250-SIZE 4194304\r\n250-AUTH PLAIN LOGIN\r\n250 8BITMIME\r\n").await?;
             }
             "HELO" => {
                 greeted = true;
@@ -128,19 +127,16 @@ pub(super) async fn handle(config: &Config, stream: TcpStream, auth_listener: bo
                             .to_owned()
                     };
                     let user = auth_decode(&u);
-                    if user.as_ref().is_some_and(|v| {
+                    reply(reader.get_mut(), b"334 UGFzc3dvcmQ6\r\n").await?;
+                    let pwd = line(&mut reader).await?;
+                    let pw = auth_decode(String::from_utf8_lossy(&pwd).trim());
+                    let valid_user = user.is_some_and(|v| {
                         v.len() == 1 && super::equal(&v[0], config.username.as_bytes())
-                    }) {
-                        reply(reader.get_mut(), b"334 UGFzc3dvcmQ6\r\n").await?;
-                        let pw = String::from_utf8_lossy(&line(&mut reader).await?)
-                            .trim()
-                            .to_owned();
-                        auth_decode(&pw).is_some_and(|v| {
-                            v.len() == 1 && super::equal(&v[0], config.password.as_bytes())
-                        })
-                    } else {
-                        false
-                    }
+                    });
+                    let valid_password = pw.is_some_and(|v| {
+                        v.len() == 1 && super::equal(&v[0], config.password.as_bytes())
+                    });
+                    valid_user & valid_password
                 } else {
                     reply(
                         reader.get_mut(),
@@ -236,8 +232,9 @@ pub(super) async fn handle(config: &Config, stream: TcpStream, auth_listener: bo
                         return Err(Failure::Uncertain);
                     }
                     Ok(Ok(())) => {
-                        reply(reader.get_mut(), b"250 2.0.0 Message accepted\r\n").await?;
+                        let ack = reply(reader.get_mut(), b"250 2.0.0 Message accepted\r\n").await;
                         record(auth_listener, "accepted").await;
+                        ack?;
                     }
                     Ok(Err(Failure::Uncertain)) => {
                         record(auth_listener, "uncertain").await;

@@ -18,26 +18,7 @@ struct Transport {
     credentials: Option<Zeroizing<String>>,
 }
 
-fn host(s: &str) -> bool {
-    if s.len() > 253
-        || !s.contains('.')
-        || !s.bytes().any(|b| b.is_ascii_lowercase())
-        || matches!(
-            s.rsplit('.').next(),
-            Some("localhost" | "local" | "internal" | "test" | "invalid" | "onion")
-        )
-    {
-        return false;
-    }
-    s.split('.').all(|label| {
-        (1..=63).contains(&label.len())
-            && !label.starts_with('-')
-            && !label.ends_with('-')
-            && label
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-    })
-}
+use crate::mail_smtp_transport::valid_server_host as host;
 fn address(s: &str) -> bool {
     let Some((user, domain)) = s.split_once('@') else {
         return false;

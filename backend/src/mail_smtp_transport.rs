@@ -11,6 +11,28 @@ pub const MAX_COMMAND_BYTES: usize = 8192;
 pub const MAX_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_REPLY_LINES: usize = 32;
 
+/// Shared policy for stored mail settings and outbound SMTP/IMAP connections.
+pub fn valid_server_host(s: &str) -> bool {
+    if s.len() > 253
+        || !s.contains('.')
+        || !s.bytes().any(|b| b.is_ascii_lowercase())
+        || matches!(
+            s.rsplit('.').next(),
+            Some("localhost" | "local" | "internal" | "test" | "invalid" | "onion")
+        )
+    {
+        return false;
+    }
+    s.split('.').all(|label| {
+        (1..=63).contains(&label.len())
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
     Connect,
