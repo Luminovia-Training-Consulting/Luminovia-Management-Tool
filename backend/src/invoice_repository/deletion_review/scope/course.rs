@@ -2,17 +2,29 @@ use super::*;
 pub(super) async fn run(db: &mut PgConnection, c: &Catalog, a: &Actor, id: &str) -> Result<Scope> {
     let mut s = Scope::base(c, "course_run", id)?;
     let jobs=ids(db,"select id::text from public.jobs where course_run_id=$1::text::uuid order by id limit 50001",id).await?;
-    let facts=sqlx::query("select not published and archived_at is null as draft,
- exists(select from private.course_evaluations e where e.run_id=r.id) or exists(select from private.course_exam_results e where e.run_id=r.id) as graded,
- exists(select from public.jobs j where j.course_run_id=r.id and (j.status='filled' or exists(select from public.job_claims c where c.job_id=j.id))) as claimed,
- exists(select from private.course_weighted_policies p where p.run_id=r.id) and not exists(select from private.course_weighted_exemptions e where e.run_id=r.id) and not exists(select from private.course_weighted_reviews w where w.run_id=r.id) as unused
- from public.course_runs r where r.id=$1::text::uuid").bind(id).fetch_one(&mut *db).await?;
+    // Keep these facts in one snapshot. A filled job and a job with any
+    // claim history both require the conservative scope, even after release.
+    let facts = sqlx::query(
+        "select r.published,r.archived_at is not null archived,
+         exists(select from private.course_evaluations e where e.run_id=r.id) evaluations,
+         exists(select from private.course_exam_results e where e.run_id=r.id) exam_results,
+         exists(select from public.jobs j where j.course_run_id=r.id and j.status='filled') filled,
+         exists(select from public.jobs j join public.job_claims c on c.job_id=j.id where j.course_run_id=r.id) claims,
+         exists(select from private.course_weighted_policies p where p.run_id=r.id) policy,
+         exists(select from private.course_weighted_exemptions e where e.run_id=r.id) exemptions,
+         exists(select from private.course_weighted_reviews w where w.run_id=r.id) reviews
+         from public.course_runs r where r.id=$1::text::uuid",
+    ).bind(id).fetch_one(&mut *db).await?;
+    let has = |field: &str| facts.try_get::<bool, _>(field);
+    let graded = has("evaluations")? || has("exam_results")?;
+    let claimed = has("filled")? || has("claims")?;
+    let unused_policy = has("policy")? && !has("exemptions")? && !has("reviews")?;
     let sessions = format!("x.course_run_id='{id}'::uuid");
-    if !facts.try_get::<bool, _>("graded")? {
-        if facts.try_get::<bool, _>("draft")? && jobs.is_empty() {
+    if !graded {
+        if jobs.is_empty() && !has("archived")? && !has("published")? {
             s.add("public.course_sessions", &sessions);
         }
-        if !facts.try_get::<bool, _>("claimed")? {
+        if !claimed {
             if s.selector("public.course_sessions").is_none() {
                 s.add("public.course_sessions", &sessions);
             }
@@ -74,7 +86,7 @@ pub(super) async fn run(db: &mut PgConnection, c: &Catalog, a: &Actor, id: &str)
         s.merge();
     }
     s.academic();
-    if facts.try_get::<bool, _>("unused")? {
+    if unused_policy {
         s.add(
             "private.course_weighted_policies",
             format!("x.run_id = '{id}'::uuid"),

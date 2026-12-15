@@ -10,13 +10,13 @@ function invalid() {
     "Academy registry decision rejected. Check the approved terms, receipt chain and operator version.",
   );
 }
-export function decideRegistry(action, fields) {
+export function decideRegistry(action, fields, licenceKey) {
   const binary = offlineAcademyOperator();
   const input = JSON.stringify({ action, ...fields });
   if (Buffer.byteLength(input) > maxBytes) invalid();
   const result = spawnSync(binary, ["--registry-plan"], {
     encoding: "utf8",
-    env: {},
+    env: licenceKey ? { PORTAL_ACADEMY_VERIFY_KEY: licenceKey } : {},
     input,
     maxBuffer: maxBytes,
     timeout: 15000,

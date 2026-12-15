@@ -63,3 +63,70 @@ pub(super) fn valid(draft: &Value, receipt: &Value, licence: &Value) -> bool {
         .all(|v| millis(v).is_some_and(|start| start <= confirmed))
         && millis(&licence["request"]["expires_at"]).is_some_and(|end| confirmed < end)
 }
+
+/// Check the exact exported bytes. The signature domain digest is different
+/// from the receipt, which covers the entire file including its line ending.
+pub(super) fn artifacts(input: &Value) -> Option<Value> {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use sha2::{Digest, Sha256};
+    let read = |key: &str| {
+        let wire = input.get(key)?.as_str()?;
+        if wire.len() > 24 * 1024 {
+            return None;
+        }
+        let bytes = URL_SAFE_NO_PAD.decode(wire).ok()?;
+        (bytes.len() <= 17 * 1024).then_some(bytes)
+    };
+    let now = input.get("observed_ms")?.as_i64()?;
+    let target = input.get("target")?;
+    let mut result = json!({"now":now,"licence_exported":false});
+    if input.get("handoff").is_some() {
+        let check = || {
+            let bytes = read("handoff")?;
+            let wire = std::str::from_utf8(&bytes).ok()?;
+            let verified = super::runtime::verify(&json!({
+                "wire":wire.strip_prefix('\u{feff}').unwrap_or(wire),
+                "public_key":input.get("public_key")?,
+            }))?;
+            let actual: Value = serde_json::from_str(verified["wire"].as_str()?).ok()?;
+            (&actual == target).then(|| format!("{:x}", Sha256::digest(&bytes)))
+        };
+        let Some(hash) = check() else {
+            return Some(json!({"error":"handoff"}));
+        };
+        result["handoff_sha256"] = json!(hash);
+    }
+    if let Some(envelope) = input.get("envelope") {
+        let verify = || {
+            let request = json!({
+                "installation_id":target.get("installation_id")?,
+                "edition":target.get("edition")?,
+                "release_commit":target.get("source_revision")?,
+                "envelope":envelope,
+                "observed_ms":now,
+            });
+            let verified = crate::academy_operator::offline_request(
+                false,
+                &serde_json::to_vec(&request).ok()?,
+            )
+            .ok()?;
+            if verified.get("terms")? != input.get("terms")? {
+                return None;
+            }
+            if input.get("exported").is_some()
+                && read("exported")?.strip_suffix(b"\n")? != envelope.as_str()?.as_bytes()
+            {
+                return None;
+            }
+            verified.get("state").cloned()
+        };
+        let Some(state) = verify() else {
+            return Some(json!({"error":"licence"}));
+        };
+        result["licence_state"] = state;
+        result["licence_exported"] = json!(input.get("exported").is_some());
+    } else if input.get("terms").is_some() || input.get("exported").is_some() {
+        return None;
+    }
+    Some(result)
+}

@@ -100,6 +100,11 @@ pub(super) fn inspect_terms() -> Result<Value> {
 // Offline verification has no database connection or mutation path. The
 // supplied observation time is never used for admission to a write.
 pub(super) fn offline(renewal: bool) -> Result<Value> {
+    offline_request(renewal, &input()?)
+}
+
+pub(super) fn offline_request(renewal: bool, bytes: &[u8]) -> Result<Value> {
+    require(bytes.len() <= 65536)?;
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Request {
@@ -110,7 +115,7 @@ pub(super) fn offline(renewal: bool) -> Result<Value> {
         previous_envelope: Option<String>,
         observed_ms: i64,
     }
-    let req: Request = serde_json::from_slice(&input()?)?;
+    let req: Request = serde_json::from_slice(bytes)?;
     require(renewal == req.previous_envelope.is_some())?;
     let observed =
         OffsetDateTime::from_unix_timestamp_nanos(i128::from(req.observed_ms) * 1_000_000)?;

@@ -19,8 +19,16 @@ superseded projections.
 
 The Rust registry verifies licence history and selects the original
 predecessor, the requested export and the licence referenced by a handover.
-Review and summary use a single decision. Deploy the customer CLI with
-the matching luminovia-academy binary.
+Review and summary use a single decision. The handover-artifacts command
+checks both signatures, compares the approved target and terms, and
+hashes the original handoff file for the receipt. The CLI keeps private
+file access and registry locking. Deploy it with the matching
+luminovia-academy binary.
+
+The deletion preview reads course reference facts in one snapshot.
+Rust classifies grading history, claim history and whether a weighted
+policy is unused before preparing the deletion scope. Database locks
+and reference checks still apply.
 
 Publication, withdrawal, attendance and planner commands stream the
 scoped timestamps into Rust. The course preparation overview keeps the

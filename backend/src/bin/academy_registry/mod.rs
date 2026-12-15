@@ -84,6 +84,7 @@ fn evaluate(input: Value) -> Option<Value> {
     match mode {
         "browser-manifest" => return browser_inventory::plan(&input),
         "browser-release" => return Some(json!({"verified":signature::release(&input).is_some()})),
+        "handover-artifacts" => return fulfilment::artifacts(&input),
         "runtime" => return runtime::verify(&input),
         "runtime-target" => return runtime::prepare(input),
         "drafts" | "draft-plan" | "verify-drafts" => return drafts::plan(&input),

@@ -26,7 +26,6 @@ import {
 import {
   readRuntimeHandoffFile,
   signAcademyRuntimeHandoff,
-  verifyAcademyRuntimeHandoff,
 } from "./academy-runtime-handoff.mjs";
 import { readAcademyOperatorInput } from "./academy-staging-plan.mjs";
 import {
@@ -509,48 +508,30 @@ async function verifyFulfilmentArtifacts(
     readOptionalExport(root, handoffFilename(draft)),
     licence && readOptionalExport(root, licenceFilename(licence)),
   ]);
-  if (handoff) {
-    try {
-      const { target } = verifyAcademyRuntimeHandoff(handoff, handoffKey);
-      if (!isDeepStrictEqual(target, handoffTarget(draft)))
-        throw new Error("handoff_target_mismatch");
-    } catch (cause) {
-      throw new Error(
-        "The exported runtime handoff does not match the approved target and trusted key.",
-        { cause },
-      );
-    }
-  }
-  const now = Date.now();
-  let licence_state;
-  if (licence) {
-    try {
-      const result = verifyAcademyLicence(
-        licence.envelope,
-        licenceKey,
-        terms,
-        now,
-      );
-      if (
-        !isDeepStrictEqual(result.terms, terms) ||
-        (signedLicence &&
-          !signedLicence.equals(Buffer.from(licence.envelope + "\n")))
-      )
-        throw new Error("licence_export_mismatch");
-      licence_state = result.state;
-    } catch (cause) {
-      throw new Error(
-        "The current licence or its export does not match the recorded terms and trusted key.",
-        { cause },
-      );
-    }
-  }
-  return {
-    handoff_sha256: handoff && sha256(handoff),
-    licence_exported: Boolean(signedLicence),
-    licence_state,
-    now,
-  };
+  const result = decideRegistry(
+    "handover-artifacts",
+    {
+      target: handoffTarget(draft),
+      public_key: handoffKey
+        .export({ type: "spki", format: "der" })
+        .toString("base64url"),
+      handoff: handoff?.toString("base64url"),
+      envelope: licence?.envelope,
+      terms,
+      exported: signedLicence?.toString("base64url"),
+      observed_ms: Date.now(),
+    },
+    licenceKey.export({ type: "spki", format: "pem" }).toString(),
+  );
+  if (result?.error === "handoff")
+    throw new Error(
+      "The exported runtime handoff does not match the approved target and trusted key.",
+    );
+  if (result?.error || !Number.isSafeInteger(result?.now))
+    throw new Error(
+      "The current licence or its export does not match the recorded terms and trusted key.",
+    );
+  return result;
 }
 
 function handoverDraft({ installation_id, draft }) {
