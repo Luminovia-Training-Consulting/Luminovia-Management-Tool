@@ -102,6 +102,27 @@ fn input() -> Result<String, &'static str> {
     Ok(raw)
 }
 
+/// Preserve the listener's cluster reference without DNS queries or health
+/// probes to a service that does not exist on native installations.
+pub(crate) fn native_clusters() -> Result<(), &'static str> {
+    let raw = input()?;
+    let names: Vec<_> = raw
+        .lines()
+        .filter_map(|l| l.strip_prefix("    name: "))
+        .collect();
+    if names != ["auth", "rest", "realtime", "storage", "functions"] {
+        return Err(BAD);
+    }
+    let (head, edge) = raw.split_once("    name: functions\n").ok_or(BAD)?;
+    if !edge.contains("address: functions\n") || edge.contains("  - '@type':") {
+        return Err(BAD);
+    }
+    println!(
+        "{head}    name: functions\n    connect_timeout: 5s\n    type: STATIC\n    load_assignment:\n      cluster_name: functions\n      endpoints: []"
+    );
+    Ok(())
+}
+
 pub(crate) fn verify() -> Result<(), &'static str> {
     validate(&input()?)?;
     println!("native-ingress-v1");
@@ -886,6 +907,11 @@ const STORAGE_BOUNDARY: &str = r#"expression `"{$PORTAL_RUST_NATIVE_ONLY:0}" == 
 path /rest/v1/rpc /rest/v1/rpc/* /functions/v1/calendar-feed /functions/v1/calendar-feed/* /storage/v1/bucket /storage/v1/bucket/*
 }
 respond @strictUnavailable 404
+@noEdgeFunctions {
+expression `"{$PORTAL_RUST_NO_EDGE:0}" == "1"`
+path /functions/v1/*
+}
+respond @noEdgeFunctions 404
 @storageMutation {
 expression `"{$PORTAL_RUST_STORAGE_ONLY:0}" == "1"`
 path /rest/v1/*

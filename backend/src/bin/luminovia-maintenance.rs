@@ -14,6 +14,7 @@ async fn main() -> std::process::ExitCode {
         [arg] if arg == "--configure-web-push" => maintenance::push::configure().await,
         [arg] if arg == "--emit-views" => maintenance::emit(&mut std::io::stdout().lock())
             .map_err(|_| "cannot emit maintenance views"),
+        [arg] if arg == "--render-native-clusters" => maintenance::ingress::native_clusters(),
         [arg] if arg == "--render-storage-reference" => maintenance::ingress::reference(),
         [arg] if arg == "--render-storage-routes" => maintenance::ingress::render(),
         [arg] if arg == "--verify-storage-routes" => maintenance::ingress::verify(),
@@ -47,7 +48,7 @@ async fn main() -> std::process::ExitCode {
                 .map_err(|_| "cannot emit publication views")
         }
         _ => Err(
-            "expected --emit-push-views, --configure-web-push, --render-storage-reference, --render-storage-routes, --verify-storage-routes, --verify-storage-history, --verify-schedule-owners INSTALLATION, --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --refresh-publication-views, --auth-events-tick, --emit-auth-events-views or --emit-auth-events-handoff",
+            "expected --render-native-clusters, --emit-push-views, --configure-web-push, --render-storage-reference, --render-storage-routes, --verify-storage-routes, --verify-storage-history, --verify-schedule-owners INSTALLATION, --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --refresh-publication-views, --auth-events-tick, --emit-auth-events-views or --emit-auth-events-handoff",
         ),
     };
     if let Err(message) = result {

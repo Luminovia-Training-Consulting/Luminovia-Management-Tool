@@ -49,6 +49,19 @@ const catalogue = execFileSync("cargo", [
 if (!catalogue.length) throw new Error("Missing native reference");
 publish(target, gateway, output);
 publish(reference, readManaged(reference), catalogue);
+const envoy = new URL("deploy/hostinger/selfhost/envoy/", root);
+const native = fileURLToPath(new URL("cds.native.yaml", envoy));
+const clusters = execFileSync("cargo", [
+  "run", "--locked", "--quiet", "--features", "finance-db,calendar-api",
+  "--bin", "luminovia-maintenance", "--", "--render-native-clusters",
+], {
+  cwd: new URL("backend/", root),
+  input: readManaged(fileURLToPath(new URL("cds.yaml", envoy))).input,
+  stdio: ["pipe", "pipe", "inherit"],
+  maxBuffer: 512 * 1024,
+});
+if (!clusters.length) throw new Error("Missing native Envoy clusters");
+publish(native, readManaged(native), clusters);
 
 function publish(target, { file, input }, output) {
   if (input.equals(output)) return;

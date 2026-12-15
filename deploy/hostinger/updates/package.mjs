@@ -29,6 +29,7 @@ const REQUIRED_FILES = [
     "deploy/hostinger/compose.yml",
     "deploy/hostinger/instance.json",
     "deploy/hostinger/selfhost/compose.yml",
+    "deploy/hostinger/selfhost/compose.native.yml",
     "deploy/hostinger/selfhost/migrate-mail-relay-env.mjs",
     "deploy/hostinger/selfhost/postgres-upgrade-provenance.json",
     "scripts/mail-relay.py",

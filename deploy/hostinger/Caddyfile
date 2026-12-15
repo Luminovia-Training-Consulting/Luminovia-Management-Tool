@@ -1092,6 +1092,12 @@
 					path /rest/v1/rpc /rest/v1/rpc/* /functions/v1/calendar-feed /functions/v1/calendar-feed/* /storage/v1/bucket /storage/v1/bucket/*
 				}
 				respond @strictUnavailable 404
+				# In full native mode, only the explicit function proxies above may pass.
+				@noEdgeFunctions {
+					expression `"{$PORTAL_RUST_NO_EDGE:0}" == "1"`
+					path /functions/v1/*
+				}
+				respond @noEdgeFunctions 404
 				# The registered RPC handlers have already returned. No direct
 				# mutation may reach PostgREST after the final client cutover.
 				@storageMutation {

@@ -40,6 +40,9 @@ DB = "luminovia-supabase-db-1"
 SHA = re.compile(r"[a-f0-9]{40}\Z")
 HASH = re.compile(r"[a-f0-9]{64}\Z")
 IMAGE = re.compile(r"[A-Za-z0-9./_-]+(?::[A-Za-z0-9._-]+)?@sha256:[a-f0-9]{64}\Z")
+EDGE_RUNTIME = frozenset("deploy/hostinger/selfhost/runtime/" + name for name in (
+    "edge-runtime.d.ts", "index.ts", "memory-pressure.ts", "safe-log.ts", "worker-dispatch.mjs",
+))
 WRITERS = ["auth", "rest", "realtime", "storage", "api-gw", "functions"]
 MAX_ARCHIVE = 64 * 1024 * 1024
 MAX_UNPACKED = 512 * 1024 * 1024
@@ -748,7 +751,8 @@ class NativeOnly:
     ACCOUNT_CREATE = "PORTAL_RUST_ACCOUNT_CREATE_INGRESS"
     DELETIONS = "PORTAL_RUST_DELETIONS_INGRESS"
     MAIL_ADMIN = "PORTAL_RUST_MAIL_ADMIN_INGRESS"
-    INGRESS = (WEBSITE, PORTAL, LOGIN, INVITE, ACCOUNT_INVITES, ACCOUNT_CREATE, DELETIONS, INTEGRATION, LTI, LTI_FULL, DOCUMENTS, UPLOADS, BRANDING, MAIL_ADMIN)
+    NO_EDGE = "PORTAL_RUST_NO_EDGE"
+    INGRESS = (NO_EDGE, WEBSITE, PORTAL, LOGIN, INVITE, ACCOUNT_INVITES, ACCOUNT_CREATE, DELETIONS, INTEGRATION, LTI, LTI_FULL, DOCUMENTS, UPLOADS, BRANDING, MAIL_ADMIN)
     HTTP = "LUMINOVIA_INTEGRATION_HTTP"
     LTI_HTTP = "LUMINOVIA_LTI_HTTP"
     LTI_SERVICE_URL = "LUMINOVIA_LTI_SERVICE_URL"
@@ -870,7 +874,7 @@ class NativeOnly:
         path = host.private / "web.env"
         # Leave older Compose-only syntax alone when the switch is absent.
         web = {}
-        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS|PORTAL_INGRESS|LOGIN_INGRESS|INVITE_INGRESS|ACCOUNT_INVITES_INGRESS|ACCOUNT_CREATE_INGRESS|DELETIONS_INGRESS|MAIL_ADMIN_INGRESS|INTEGRATION_INGRESS|LTI_INGRESS|LTI_FULL_INGRESS|DOCUMENTS_INGRESS|UPLOADS_INGRESS|BRANDING_INGRESS)\b", path.read_text(encoding="utf-8")):
+        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|NO_EDGE|WEBSITE_INGRESS|PORTAL_INGRESS|LOGIN_INGRESS|INVITE_INGRESS|ACCOUNT_INVITES_INGRESS|ACCOUNT_CREATE_INGRESS|DELETIONS_INGRESS|MAIL_ADMIN_INGRESS|INTEGRATION_INGRESS|LTI_INGRESS|LTI_FULL_INGRESS|DOCUMENTS_INGRESS|UPLOADS_INGRESS|BRANDING_INGRESS)\b", path.read_text(encoding="utf-8")):
             web = read_environment(path, unique=("PORTAL_RUST_NATIVE_ONLY", cls.STORAGE, *cls.INGRESS))
         switch = web.get("PORTAL_RUST_NATIVE_ONLY", "0")
         cls.require(switch in ("0", "1") and os.environ.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch
@@ -956,6 +960,9 @@ class NativeOnly:
         self.require(self.settings(host.private / "selfhost.env") == env)
         routes = {"PORTAL_RUST_" + flag: "1" for flag in self.WEB}
         self.storage_only = env.get(self.STORAGE, "0") == "1"
+        self.no_edge = env.get(self.NO_EDGE, "0") == "1"
+        if self.no_edge:
+            routes[self.NO_EDGE] = "1"
         self.portal = env.get(self.PORTAL, "0") == "1"
         if self.portal:
             routes[self.PORTAL] = "1"
@@ -1304,6 +1311,9 @@ class NativeOnly:
             self.require(stat.S_ISREG(password.st_mode) and password.st_uid == 0
                          and not password.st_mode & 0o077 and 0 < password.st_size <= 4096)
 
+        # The account bridge is known only after validating the removal worker.
+        self.require(not self.no_edge or self.all_edge_handlers_native)
+
     def delivery_settings(self, name, marker, filename, worker, required, optional):
         directory = self.ETC / name
         self.approval(directory / marker)
@@ -1458,6 +1468,8 @@ class NativeOnly:
     def rendered(self, tree, kind, configuration):
         if kind == "web":
             caddy = (Path(tree) / "deploy/hostinger/Caddyfile").read_text(encoding="utf-8")
+            if self.no_edge:
+                self.require("{$PORTAL_RUST_NO_EDGE:0}" in caddy and "respond @noEdgeFunctions 404" in caddy)
             if self.mail_admin:
                 self.require("{$PORTAL_RUST_MAIL_ADMIN_INGRESS:0}" in caddy and "reverse_proxy @nativeMailAdmin unix//srv/.platform-finance.sock" in caddy)
             if self.portal:
@@ -1501,6 +1513,15 @@ class NativeOnly:
             self.require(all("{$PORTAL_RUST_" + flag + ":0}" in caddy for flag in self.WEB)
                          and "header X-Luminovia-Editor course-v1" in caddy
                          and "header X-Luminovia-Exchange internal-eur-v1" in caddy)
+        if self.no_edge and kind == "backend":
+            services = configuration.get("services", {})
+            self.require(services.get("functions", {}).get("profiles") == ["deno"])
+            clusters = Path(tree) / "deploy/hostinger/selfhost/envoy/cds.native.yaml"
+            mounts = [m for m in services.get("api-gw", {}).get("volumes", [])
+                      if m.get("target") == "/etc/envoy/cds.yaml"]
+            self.require(len(mounts) == 1 and mounts[0].get("type") == "bind"
+                         and mounts[0].get("read_only") is True
+                         and Path(mounts[0]["source"]).resolve() == clusters.resolve())
         if self.lti and kind == "backend":
             services = configuration.get("services", {})
             functions = services.get("functions", {}).get("environment", {})
@@ -1623,6 +1644,14 @@ class NativeOnly:
             roles = self.host.command(["docker", "inspect", "--type=container", "--format", template, auth])
             self.require(roles.decode().strip() == "GOTRUE_JWT_ADMIN_ROLES=service_role")
         for service, expected in self.expected.items():
+            if self.no_edge and service == "functions":
+                # Stopped containers can revive on host restart. Require the
+                # operator to have removed the old service before cutover.
+                remaining = self.host.command(["docker", "ps", "-aq",
+                    "--filter", "label=com.docker.compose.project=luminovia-supabase",
+                    "--filter", "label=com.docker.compose.service=functions"])
+                self.require(not remaining.strip())
+                continue
             kind = "web" if service == "web" else "backend"
             container = self.host.compose(kind, ["ps", "--quiet", service]).decode().strip()
             self.require(re.fullmatch(r"[a-f0-9]{64}", container))
@@ -2449,6 +2478,12 @@ class NativeRelease:
         result = self.verify_storage_facts(stage, gateway, "--verify-storage-routes")
         if result.strip() != b"native-ingress-v1":
             raise UpdateError("native_gateway_route_mismatch")
+        if self.strict and self.strict.no_edge:
+            envoy = Path(stage) / "deploy/hostinger/selfhost/envoy"
+            clusters = (envoy / "cds.yaml").read_text(encoding="utf-8")
+            native = self.verify_storage_facts(stage, clusters, "--render-native-clusters")
+            if not native or native != (envoy / "cds.native.yaml").read_bytes():
+                raise UpdateError("native_cluster_mismatch")
         # Storage-only upgrades neither parse nor execute historic SQL. Read
         # signed source bytes as data and hash one record at a time in Rust.
         facts = self.host.sql("""
@@ -2605,6 +2640,11 @@ class Updater:
                 configs.extend(["-f", str(directory.parent / "finance/native-mail.yml")])
                 if config.get(NativeOnly.MAIL_ADMIN) == "1":
                     configs.extend(["-f", str(directory.parent / "finance/native-mail-admin.yml")])
+            if self.native_only and self.native_only.no_edge:
+                configs.extend(["-f", str(directory / "compose.native.yml")])
+                # Inspect the inactive service too for image and credential checks.
+                if arguments[0] == "config":
+                    configs.extend(["--profile", "deno"])
             if NativeRelease.database_socket(config) and not base_database:
                 configs.extend(["-f", str(directory.parent / "finance/native-database.yml")])
         return self.command(["docker", "compose", "--project-directory", str(directory), "--env-file", str(env), *configs, *arguments], timeout=600)
@@ -2615,11 +2655,16 @@ class Updater:
         if self.native_only and self.native_only.accounts:
             self.compose("backend", ["rm", "--force", "--stop", RemovalAccounts.SERVICE])
 
+    def writers(self):
+        if self.native_only and self.native_only.no_edge:
+            return [service for service in WRITERS if service != "functions"]
+        return WRITERS
+
     def start_writers(self):
         # Wait for the new GoTrue namespace before attaching the bridge.
         # The maintenance fence stays in place through both health checks.
         start = ["up", "-d", "--wait", "--force-recreate", "--no-deps"]
-        self.compose("backend", [*start, *self.mail_relay(), *WRITERS])
+        self.compose("backend", [*start, *self.mail_relay(), *self.writers()])
         if self.native_only and self.native_only.accounts:
             self.compose("backend", [*start, RemovalAccounts.SERVICE])
 
@@ -3050,6 +3095,8 @@ class Updater:
         # only when both the worker and the gateway have handed over its route.
         modules = set()
         if self.native_only and self.native_only.storage_only:
+            if self.native_only.no_edge:
+                modules.update(EDGE_RUNTIME)
             if self.native_only.all_edge_handlers_native:
                 modules.update("supabase/functions/_shared/" + name for name in (
                     "auth-admin.ts", "auth-user.ts", "bounded-body.ts", "file-bytes.ts",
@@ -3389,7 +3436,7 @@ class Updater:
 
     # Check container state, public JWKS and exact index bytes; use only the owned private gateway during maintenance.
     def health(self, env, expected_index=None, *, private_api=False):
-        for project, services in (("luminovia-supabase", (*WRITERS, *self.mail_relay(), "db", "mailpit")), ("luminovia-portal", ("web",))):
+        for project, services in (("luminovia-supabase", (*self.writers(), *self.mail_relay(), "db", "mailpit")), ("luminovia-portal", ("web",))):
             for service in services:
                 state = json.loads(self.command(["docker", "inspect", "--format", "{{json .State}}", project + "-" + service + "-1"]))
                 if state.get("Running") is not True or state.get("Paused") is True or state.get("OOMKilled") is True or (service != "web" and state.get("Health", {}).get("Status") != "healthy"):
@@ -3521,7 +3568,7 @@ class Updater:
                 self.detach_removal_auth()
                 if native and native.deliveries:
                     native.drain_delivery()
-                self.compose("backend", ["stop", *WRITERS, *previous_relay])
+                self.compose("backend", ["stop", *self.writers(), *previous_relay])
                 if native:
                     native.stop()
                 backup = self.backup(commit)
@@ -3589,11 +3636,11 @@ class Updater:
             omitted = self.direct_edge_modules()
             self.state["installedEdgeHashes"] = {
                 item["path"]: item["sha256"] for item in manifest["files"]
-                if item["path"] not in omitted and item["path"].startswith("supabase/functions/")
+                if item["path"] not in omitted and (item["path"] in EDGE_RUNTIME or (item["path"].startswith("supabase/functions/")
                 and (item["path"].endswith(".ts") or item["path"] in {
                     "supabase/functions/course-documents/vendor/pdf-runtime.js",
                     "supabase/functions/course-documents/vendor/pdf-runtime.d.ts",
-                })
+                })))
             }
             self.state.update(
                 {"status": "updated", "currentCommit": commit, "previousCommit": self.state.get("currentCommit"), "lastSuccessAt": now(), "failedCommit": None, "failureCode": None, "manualRecoveryRequired": False, "forwardRetryAvailable": False, "bootstrapApproved": False, "appliedMigrationVersions": [item[0] for item in pending], "lastUpdateMode": mode, "lastAttemptMode": mode, "backupCreatedForCurrentUpdate": mode == "full", "installedRuntimeFiles": runtime_files, "networkRetryAttempts": 0, "nextNetworkRetryAt": None})

@@ -1,0 +1,10 @@
+# Opt-in overlay for deployments where every routed application function has
+# a native worker implementation. The base compose file remains the legacy
+# compatible deployment and does not require Deno to be removed from upgrades.
+services:
+  functions:
+    profiles:
+      - deno
+  api-gw:
+    volumes:
+      - ./envoy/cds.native.yaml:/etc/envoy/cds.yaml:ro

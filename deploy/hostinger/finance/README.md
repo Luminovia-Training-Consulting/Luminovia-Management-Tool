@@ -897,3 +897,24 @@ first, after the same reservation and staffing exclusions as the paged
 picker. Decimal charges stay strings. The existing company membership
 check applies even to staff. Refresh the receivable projections with the
 gateway and binaries so both picker routes share those restrictions.
+
+### Native gateway without the Edge container
+
+The optional `PORTAL_RUST_NO_EDGE=1` setting must match in both
+`web.env` and `selfhost.env`. Leave it unset for mixed hosts. First deploy
+the updated controller, Compose files and route catalogue with the switch
+off. Confirm storage-only mode and all native routes, including account
+removal, LTI, documents, uploads and branding, before switching over.
+
+During a managed maintenance window, apply the native Compose overlay
+`selfhost/compose.native.yml` after the existing backend overlays. Remove
+the former `functions` container from the project and recreate the gateway
+and web service with the matching settings. Keep the `deno` profile
+inactive. The updater refuses even a stopped Edge container, verifies the
+native cluster file against the Rust renderer and leaves Auth, Storage,
+Realtime and REST enabled. Unmatched public function requests return 404.
+
+The updater omits the five Edge dispatcher sources. It removes installed
+copies only when their previous hashes are known and still match. Retain
+the mixed-host sources in the universal release. Regenerate native gateway
+files with `node scripts/revamp/sync-rust-routes.mjs` after changes.
