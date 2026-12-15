@@ -7,7 +7,7 @@ use super::{
     exchange::publication::Dates,
     period::{bounded, stamp},
     pricing::quote::Offer,
-    subject::{Profile, area},
+    subject::{Areas, Profile},
 };
 use jiff::Timestamp;
 use sqlx::{PgConnection, Row, postgres::PgRow};
@@ -70,12 +70,17 @@ async fn select(
         let members=bounded(sqlx::query_as::<_,(String,Option<bool>,bool,Option<bool>)>(
           "select user_id::text,enabled,muted,explicit_mention from private.np_chat order by user_id limit 50001")
           .fetch_all(&mut *db).await?)?;
+        let mentions = mentions.map(|ids| {
+            ids.iter()
+                .copied()
+                .collect::<std::collections::HashSet<_>>()
+        });
         members
             .into_iter()
             .filter_map(|(id, enabled, muted, explicit)| {
-                let include = match mentions {
+                let include = match &mentions {
                     None => !muted,
-                    Some(list) => list.contains(&id.as_str()) && (!muted || explicit == Some(true)),
+                    Some(list) => list.contains(id.as_str()) && (!muted || explicit == Some(true)),
                 };
                 (enabled == Some(true) && include).then_some(id)
             })
@@ -190,6 +195,7 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
         if !archived{active.insert(id.clone());}
         topics.insert(id,parent);
     }
+    let index = Areas::new(&topics);
     let required = bounded(
         sqlx::query_scalar::<_, String>(
             "select topic_id::text from private.np_subjects limit 50001",
@@ -198,7 +204,7 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
         .await?,
     )?
     .into_iter()
-    .map(|t| area(&topics, &t))
+    .map(|t| index.get(&t))
     .collect::<BTreeSet<_>>();
     let mut selected = Vec::new();
     for chunk in candidates.chunks(256) {
@@ -244,7 +250,7 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
             let areas = credentials
                 .keys()
                 .filter(|k| active.contains(*k))
-                .map(|k| area(&topics, k))
+                .map(|k| index.get(k))
                 .collect();
             let profile = Profile::candidate(key, credentials, areas, &required);
             if profile.matches(key, person, end)? {

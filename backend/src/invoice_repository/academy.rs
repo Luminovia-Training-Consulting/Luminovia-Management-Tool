@@ -22,6 +22,17 @@ const INVALID: ReadError = ReadError::Invalid;
 const DENIED: ReadError = ReadError::Denied;
 const CONFLICT: ReadError = ReadError::Conflict;
 
+/// Stream a constant per authorized session. Diagnostics never need session IDs.
+pub(super) async fn session_count(db: &mut PgConnection, query: &'static str) -> Result<u64> {
+    let mut rows = sqlx::query(query).fetch(db);
+    let mut count = 0;
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        row?;
+        count += 1;
+    }
+    Ok(count)
+}
+
 super::api_routes::api_routes! {
     ACADEMY_ROUTES,AcademyRequest,academy;
     Administration(Empty),"academy_administration",false,administration::read;

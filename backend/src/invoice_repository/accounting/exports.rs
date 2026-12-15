@@ -3,6 +3,7 @@
 use super::*;
 use crate::invoice_repository::canonical::canonical;
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Read {
@@ -53,16 +54,20 @@ pub(super) async fn read(db: &mut PgConnection, p: Read) -> Result<Value> {
     if !source.customer() {
         for (index, invoice) in current.iter().enumerate() {
             let now = invoice["assignments"].as_array().ok_or(INVALID)?;
+            let currently_named: HashSet<&Value> = now
+                .iter()
+                .filter(|other| {
+                    other["customer_name"]
+                        .as_str()
+                        .is_some_and(|s| !s.is_empty())
+                })
+                .map(|other| &other["claim_id"])
+                .collect();
             for line in records[index]["assignments"].as_array().ok_or(INVALID)? {
                 if line["customer_name"]
                     .as_str()
                     .is_some_and(|s| !s.is_empty())
-                    && !now.iter().any(|other| {
-                        other["claim_id"] == line["claim_id"]
-                            && other["customer_name"]
-                                .as_str()
-                                .is_some_and(|s| !s.is_empty())
-                    })
+                    && !currently_named.contains(&line["claim_id"])
                 {
                     return Err(DENIED);
                 }

@@ -360,11 +360,13 @@ async fn read(
                 .fetch_optional(&mut *db)
                 .await?
                 .ok_or(DENIED)?;
-            let sessions = sqlx::query("select id from private.academy_support_sessions")
-                .fetch_all(&mut *db)
-                .await?;
+            let session_count = crate::invoice_repository::academy::session_count(
+                db,
+                "select 1 from private.academy_support_sessions",
+            )
+            .await?;
             json!({"scope":"course","course_id":course,"published":row.try_get::<bool,_>("published")?,
-                "session_count":sessions.len()})
+                "session_count":session_count})
         }
         _ => return Err(DENIED),
     };

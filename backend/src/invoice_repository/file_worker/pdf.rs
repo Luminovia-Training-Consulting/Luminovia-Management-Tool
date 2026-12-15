@@ -16,6 +16,7 @@ const FONT_BYTES: &[u8] = include_bytes!(concat!(
 ));
 const MAX_PDF: usize = 5 * 1024 * 1024;
 static FONT: OnceLock<Option<Font>> = OnceLock::new();
+static SHAPING_FACE: OnceLock<Option<rustybuzz::Face<'static>>> = OnceLock::new();
 
 pub fn render_pdf(body: &[u8]) -> Value {
     match render_pdf_bytes(body) {
@@ -34,10 +35,13 @@ pub fn render_pdf_bytes(body: &[u8]) -> Result<Vec<u8>, PdfError> {
     let Some(input) = input::parse(body) else {
         return Err(PdfError::Unavailable);
     };
-    let Some(face) = rustybuzz::Face::from_slice(FONT_BYTES, 0) else {
+    let Some(face) = SHAPING_FACE
+        .get_or_init(|| rustybuzz::Face::from_slice(FONT_BYTES, 0))
+        .as_ref()
+    else {
         return Err(PdfError::Unavailable);
     };
-    if let Some(bytes) = render(&input, &face) {
+    if let Some(bytes) = render(&input, face) {
         return Ok(bytes);
     }
     // Preserve the API's 422 response only for an actual missing glyph.

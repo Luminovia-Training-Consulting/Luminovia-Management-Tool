@@ -8,6 +8,7 @@ use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::postgres::PgRow;
+use std::collections::HashSet;
 
 #[derive(Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -213,7 +214,7 @@ impl InvoiceRepository {
             .sessions
             .iter()
             .map(|(id, ..)| id.as_str())
-            .collect::<std::collections::BTreeSet<_>>();
+            .collect::<HashSet<_>>();
         if !ids.is_empty() {
             facts.claims = bounded(
                 sqlx::query(CLAIMS)

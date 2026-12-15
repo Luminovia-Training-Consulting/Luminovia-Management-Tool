@@ -97,11 +97,11 @@ impl Period {
     pub(super) fn render(
         &self,
         name: &str,
-        zone: &TimeZone,
         now: Timestamp,
         participants: usize,
         ids: &[String],
         courses: &HashMap<String, Course>,
+        cohorts: &HashMap<String, Date>,
     ) -> Result<Value, ReadError> {
         let mut day = self.from.first_of_month();
         let mut months = BTreeMap::new();
@@ -118,7 +118,7 @@ impl Period {
         for (index, id) in ids.iter().enumerate() {
             let c = &courses[id];
             let status = c.status(now);
-            let cohort = c.cohort(zone);
+            let cohort = *cohorts.get(id).ok_or(ReadError::Invalid)?;
             let month = months
                 .get_mut(&cohort.first_of_month())
                 .ok_or(ReadError::Invalid)?;

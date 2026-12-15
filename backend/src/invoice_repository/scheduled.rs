@@ -17,7 +17,7 @@ pub fn curriculum(text: &str) -> Result<(), ReadError> {
 
 pub struct Audience<'a> {
     offer: Offer<'a>,
-    topics: BTreeMap<String, Option<String>>,
+    topics: subject::Areas,
     active: BTreeSet<String>,
     areas: BTreeSet<u8>,
     start: Timestamp,
@@ -42,10 +42,11 @@ impl<'a> Audience<'a> {
             }
             tree.insert(id, parent);
         }
-        let areas = required.iter().map(|id| subject::area(&tree, id)).collect();
+        let topics = subject::Areas::new(&tree);
+        let areas = required.iter().map(|id| topics.get(id)).collect();
         Ok(Self {
             offer: Offer::new(job, slots)?,
-            topics: tree,
+            topics,
             active,
             areas,
             start: super::period::stamp(
@@ -79,7 +80,7 @@ impl<'a> Audience<'a> {
         for row in credentials {
             let topic: String = row.try_get("topic_id")?;
             if self.active.contains(&topic) {
-                areas.insert(subject::area(&self.topics, &topic));
+                areas.insert(self.topics.get(&topic));
             }
             facts.insert(topic, row);
         }

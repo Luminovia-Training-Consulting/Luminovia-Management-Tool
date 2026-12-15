@@ -2,7 +2,7 @@
 //! only the caller's active selections and the public taxonomy, never hidden
 //! course identifiers. Access by company, block and claim stays per row.
 use super::*;
-use crate::invoice_repository::subject::area;
+use crate::invoice_repository::subject::Areas;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) async fn scope(db: &mut PgConnection) -> Result<()> {
@@ -24,9 +24,10 @@ pub(super) async fn scope(db: &mut PgConnection) -> Result<()> {
         }
         tree.insert(id, parent);
     }
+    let index = Areas::new(&tree);
     let areas = selected
         .iter()
-        .map(|id| area(&tree, id))
+        .map(|id| index.get(id))
         .collect::<BTreeSet<_>>();
     // Keep archived requirements in the tree, including their historical
     // parents. Only active lecturer topics can qualify as a selection.
@@ -34,7 +35,7 @@ pub(super) async fn scope(db: &mut PgConnection) -> Result<()> {
         Vec::new()
     } else {
         tree.keys()
-            .filter(|id| areas.contains(&area(&tree, id)))
+            .filter(|id| areas.contains(&index.get(id)))
             .map(String::as_str)
             .collect()
     };

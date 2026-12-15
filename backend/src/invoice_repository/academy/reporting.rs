@@ -34,15 +34,8 @@ pub(super) async fn participation(db: &mut PgConnection, input: Page) -> Result<
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let mut session_count = 0i64;
-    {
-        let mut rows =
-            sqlx::query("select 1 from private.academy_reporting_sessions").fetch(&mut *db);
-        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-            row?;
-            session_count += 1;
-        }
-    }
+    let session_count =
+        super::session_count(db, "select 1 from private.academy_reporting_sessions").await?;
     let mut people = sqlx::query(
         "select p.user_id::text,p.status,p.display_name,p.luminovia_user_id::text
          from private.academy_reporting_people p

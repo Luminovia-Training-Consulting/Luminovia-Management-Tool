@@ -208,19 +208,18 @@ impl Period {
                 .ok_or(ReadError::Invalid)?
                 .add_slot(stamp(&start)?, stamp(&end)?)?;
         }
+        let cohorts: HashMap<_, _> = courses
+            .iter()
+            .map(|(id, course)| (id.clone(), course.cohort(&zone)))
+            .collect();
         ids.retain(|id| {
             let c = &courses[id];
-            let day = c.cohort(&zone);
+            let day = cohorts[id];
             day >= self.from
                 && day < self.until
                 && (self.status == "all" || self.status == c.status(now))
         });
-        ids.sort_unstable_by(|a, b| {
-            courses[b]
-                .cohort(&zone)
-                .cmp(&courses[a].cohort(&zone))
-                .then_with(|| b.cmp(a))
-        });
+        ids.sort_unstable_by(|a, b| cohorts[b].cmp(&cohorts[a]).then_with(|| b.cmp(a)));
         let mut people = HashSet::new();
         if !ids.is_empty() {
             let roster: Vec<Triple> = bounded(
@@ -270,7 +269,7 @@ impl Period {
         }
         let page = ids.get(self.offset..).unwrap_or_default();
         let page = &page[..page.len().min(PAGE)];
-        let mut result = self.render(name, &zone, now, people.len(), &ids, &courses)?;
+        let mut result = self.render(name, now, people.len(), &ids, &courses, &cohorts)?;
         if self.scope != Scope::Company {
             result["assessment"] = assessment::load(db, page).await?;
         }
