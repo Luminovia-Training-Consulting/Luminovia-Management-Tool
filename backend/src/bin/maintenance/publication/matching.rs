@@ -95,9 +95,9 @@ pub(super) async fn recipients(db: &mut PgConnection, id: &str, opening: bool) -
         }
         if !needs_contract.is_empty() {
             let facts = sqlx::query(
-                "select user_id::text,id::text,parent_contract_id::text,status::text,
+                "select user_id::text,id::text,parent_contract_id::text,version as contract_version,status::text,
              effective_from::text,expires_at::text,revoked from portal_publication.contract_facts
-             where user_id=any($1::text[]::uuid[]) order by user_id,version desc limit 50001",
+             where user_id=any($1::text[]::uuid[]) limit 50001",
             )
             .bind(&needs_contract)
             .fetch_all(&mut *db)

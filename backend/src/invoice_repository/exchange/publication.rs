@@ -162,9 +162,9 @@ impl Dates {
     ) -> Result<BTreeMap<String, String>> {
         let mut active = BTreeMap::new();
         for chunk in ordinary.chunks(256) {
-            let rows=bounded(sqlx::query("select user_id::text,id::text,parent_contract_id::text,status::text,
+            let rows=bounded(sqlx::query("select user_id::text,id::text,parent_contract_id::text,version as contract_version,status::text,
                 effective_from::text,expires_at::text,revoked_at is not null as revoked
-                from private.publication_contracts where user_id=any($1::text[]::uuid[]) order by user_id,version desc limit $2")
+                from private.publication_contracts where user_id=any($1::text[]::uuid[]) limit $2")
                 .bind(chunk).bind(LIMIT).fetch_all(&mut *db).await?)?;
             let mut contracts = BTreeMap::<String, Vec<PgRow>>::new();
             for row in rows {

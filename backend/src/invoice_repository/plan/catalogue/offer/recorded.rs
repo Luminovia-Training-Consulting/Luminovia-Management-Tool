@@ -52,7 +52,7 @@ async fn eligible(db: &mut PgConnection, explicit: bool) -> Result<()> {
                 .fetch_optional(&mut *db)
                 .await?
                 .ok_or(BAD)?;
-            let list=sqlx::query("select id::text,parent_contract_id::text,effective_from::text,expires_at::text,status,revoked_at is not null as revoked from private.plan_cat_contracts order by version desc limit 4097").fetch_all(db).await?;
+            let list=sqlx::query("select id::text,parent_contract_id::text,version as contract_version,effective_from::text,expires_at::text,status,revoked_at is not null as revoked from private.plan_cat_contracts limit 4097").fetch_all(db).await?;
             if list.len() > 4096 || contracts::coverage(&list, first, last)?.is_none() {
                 return Err(BAD);
             }

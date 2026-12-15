@@ -1,4 +1,4 @@
-use super::super::super::contracts::coverage;
+use super::super::super::contracts::Versions;
 use super::*;
 pub(super) async fn resolve(
     db: &mut PgConnection,
@@ -61,13 +61,13 @@ pub(in crate::invoice_repository) async fn eligible(
     let agreements = if exempt {
         vec![]
     } else {
-        sqlx::query("select id::text,parent_contract_id::text,effective_from::text,expires_at::text,status,revoked_at is not null as revoked
- from private.notice_agreements order by version desc").fetch_all(&mut *db).await?
+        sqlx::query("select id::text,parent_contract_id::text,version as contract_version,effective_from::text,expires_at::text,status,revoked_at is not null as revoked
+ from private.notice_agreements").fetch_all(&mut *db).await?
     };
     let mut groups = BTreeMap::<String, Vec<(Timestamp, Timestamp)>>::new();
     for row in sqlx::query(
         "select id::text,starts_at::text,ends_at::text from private.notice_replacement_slots
- where id=any($1::text[]::uuid[]) order by starts_at",
+ where id=any($1::text[]::uuid[])",
     )
     .bind(ids.iter().collect::<Vec<_>>())
     .fetch_all(&mut *db)
@@ -101,13 +101,17 @@ pub(in crate::invoice_repository) async fn eligible(
             busy.push((a, b))
         }
     }
+    let mut versions = Versions::new(&agreements)?;
     for (id, slots) in groups {
-        let first = slots[0].0;
+        let first = slots.iter().map(|(a, _)| *a).min().ok_or(INVALID)?;
         if first <= now {
             continue;
         }
         let end = slots.iter().map(|(_, b)| *b).max().ok_or(INVALID)?;
-        if !exempt && coverage(&agreements, first.as_microsecond(), end.as_microsecond())?.is_none()
+        if !exempt
+            && versions
+                .covering(first.as_microsecond(), end.as_microsecond())?
+                .is_none()
         {
             continue;
         }

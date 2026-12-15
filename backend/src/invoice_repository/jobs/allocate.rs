@@ -216,8 +216,8 @@ impl Command {
         let contract = if admin {
             None
         } else {
-            let versions=bounded(sqlx::query("select id::text,parent_contract_id::text,status,effective_from::text,expires_at::text,revoked_at is not null as revoked
- from private.allocation_contracts order by version desc limit 50001").fetch_all(&mut *db).await?)?;
+            let versions=bounded(sqlx::query("select id::text,parent_contract_id::text,version as contract_version,status,effective_from::text,expires_at::text,revoked_at is not null as revoked
+ from private.allocation_contracts limit 50001").fetch_all(&mut *db).await?)?;
             let contract = coverage(&versions, dates.first, dates.last)?;
             if !self.override_missing
                 && !flag(&person, "exempt")?

@@ -69,19 +69,16 @@ async fn cycle(
     sqlx::query("lock table portal_publication.legacy in share mode nowait")
         .execute(&mut *db)
         .await?;
-    let (ready, internal): (bool, bool) =
-        sqlx::query_as("select ready,internal from portal_publication.identity")
-            .fetch_one(&mut *db)
-            .await?;
+    let (ready, internal, last): (bool, bool, Option<i64>) = sqlx::query_as(
+        "select ready, internal, (select last_slot from portal_publication.cursor
+            where family=$1 for update skip locked) from portal_publication.identity",
+    )
+    .bind(kind)
+    .fetch_one(&mut *db)
+    .await?;
     if !ready {
         return Err(refused());
     }
-    let last = sqlx::query_scalar::<_, i64>(
-        "select last_slot from portal_publication.cursor where family=$1 for update skip locked",
-    )
-    .bind(kind)
-    .fetch_optional(&mut *db)
-    .await?;
     if last.is_none_or(|last| last >= slot) {
         return Ok(None);
     }

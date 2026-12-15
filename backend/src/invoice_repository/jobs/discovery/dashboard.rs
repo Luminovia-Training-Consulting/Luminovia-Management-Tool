@@ -46,7 +46,7 @@ pub(super) async fn recommendations(
         }
     }
     if !pending.is_empty() {
-        let contracts=bounded(sqlx::query("select id::text,parent_contract_id::text,effective_from::text,expires_at::text,status,revoked_at is not null as revoked from private.discovery_contracts order by version desc limit $1").bind(LIMIT).fetch_all(db).await?)?;
+        let contracts=bounded(sqlx::query("select id::text,parent_contract_id::text,version as contract_version,effective_from::text,expires_at::text,status,revoked_at is not null as revoked from private.discovery_contracts limit $1").bind(LIMIT).fetch_all(db).await?)?;
         let mut versions = crate::invoice_repository::contracts::Versions::new(&contracts)?;
         for (key, first, last) in pending {
             if versions.covering(first, last)?.is_some() {

@@ -277,9 +277,9 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
         }
         let mut contracts = BTreeMap::<String, Vec<PgRow>>::new();
         if !needs_contract.is_empty() {
-            for c in bounded(sqlx::query("select id::text,user_id::text,parent_contract_id::text,status::text,
+            for c in bounded(sqlx::query("select id::text,user_id::text,parent_contract_id::text,version as contract_version,status::text,
                 effective_from::text,expires_at::text,revoked_at is not null revoked from private.np_contracts
-                where user_id=any($1::text[]::uuid[]) order by user_id,version desc limit 50001")
+                where user_id=any($1::text[]::uuid[]) limit 50001")
                 .bind(&needs_contract).fetch_all(&mut *db).await?)?{
                 contracts.entry(c.try_get("user_id")?).or_default().push(c);
             }

@@ -99,17 +99,13 @@ async fn cycle(options: &PgConnectOptions, installation: &str) -> Result<Option<
         .await?;
     // The alert write policy evaluates the deadline at this snapshot.
     // Keep the Rust classification aligned across a deadline boundary.
-    let clock: String = sqlx::query_scalar(
-        "select transaction_timestamp()::text from portal_alerts.identity where ready",
+    let (clock, last): (String, Option<i64>) = sqlx::query_as(
+        "select transaction_timestamp()::text, (select last_slot from portal_alerts.cursor
+            for update skip locked) from portal_alerts.identity where ready",
     )
     .fetch_one(&mut *db)
     .await?;
     let window = Window::new(timestamp(&clock)?)?;
-    let last = sqlx::query_scalar::<_, i64>(
-        "select last_slot from portal_alerts.cursor for update skip locked",
-    )
-    .fetch_optional(&mut *db)
-    .await?;
     if last.is_none_or(|v| v >= slot) {
         return Ok(None);
     }

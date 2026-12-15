@@ -40,36 +40,53 @@ pub(super) async fn run(db: &mut PgConnection, now: Timestamp) -> Result<Option<
         }
         let mut ids = Vec::with_capacity(batch.len());
         for row in &batch {
-            let at: String = row.try_get(1)?;
-            let id: String = row.try_get(0)?;
+            let at: &str = row.try_get(1)?;
             let hours = row.try_get::<Option<i32>, _>(2)?.unwrap_or(*default);
-            let created = super::timestamp(&at)?;
+            let created = super::timestamp(at)?;
             if !Retention::at(now, hours)
                 .ok_or_else(refused)?
                 .expired(created)
             {
                 return Err(refused());
             }
-            cursor = Some((at, id.clone()));
-            ids.push(id);
+            ids.push(row.try_get::<String, _>(0)?);
         }
         // A pending operation may fence arbitrary related records. Keep its
         // installed trigger authoritative, without granting the worker EXECUTE
         // on a function accepting arbitrary tables or exposing deletion scopes.
-        if attempt(db, now, &ids).await? {
-            removed += ids.len() as u64;
-        } else if ids.len() > 1 {
-            for id in ids {
-                if attempt(db, now, &[id]).await? {
-                    removed += 1;
-                }
-            }
-        }
+        removed += remove_available(db, now, &ids).await?;
         if batch.len() < limit as usize {
             break;
         }
+        let last = batch.last().ok_or_else(refused)?;
+        cursor = Some((last.try_get(1)?, last.try_get(0)?));
     }
     Ok(Some(removed))
+}
+
+// Split only fenced groups. Bound the number of failed bulk attempts even
+// when a pending deletion covers every message in the page.
+async fn remove_available(db: &mut PgConnection, now: Timestamp, ids: &[String]) -> Result<u64> {
+    let mut pending = vec![ids];
+    let mut failures = 0;
+    let mut removed = 0;
+    while let Some(group) = pending.pop() {
+        if failures >= 16 {
+            for id in group {
+                if attempt(db, now, std::slice::from_ref(id)).await? {
+                    removed += 1;
+                }
+            }
+        } else if attempt(db, now, group).await? {
+            removed += group.len() as u64;
+        } else if group.len() > 1 {
+            failures += 1;
+            let (left, right) = group.split_at(group.len() / 2);
+            pending.push(right);
+            pending.push(left);
+        }
+    }
+    Ok(removed)
 }
 
 async fn attempt(db: &mut PgConnection, now: Timestamp, ids: &[String]) -> Result<bool> {

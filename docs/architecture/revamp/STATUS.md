@@ -8,6 +8,12 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Rust orders contract versions per lecturer for allocation, schedule changes,
+imports, publication and notifications. Replacement offers reuse the same
+validated chain and derive their first and last session from raw times.
+Chat retention retries only fenced subgroups in chronological order, with
+a cap of 16 failed bulk attempts per page before individual retries.
+
 All builds with `PORTAL_RUST_PACKAGE=1` use the isolated Rust runtime
 planner to validate image pins and PostgreSQL evidence. The `mixed` profile
 accepts a complete ordered history with a byte-matching proven prefix

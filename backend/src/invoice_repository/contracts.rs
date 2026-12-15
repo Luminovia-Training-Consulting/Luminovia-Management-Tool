@@ -12,24 +12,32 @@ enum Link<'a> {
 /// single allocation never parses superseded versions it cannot use.
 pub(super) struct Versions<'a> {
     links: HashMap<&'a str, Link<'a>>,
-    remaining: std::slice::Iter<'a, PgRow>,
+    remaining: std::vec::IntoIter<(i32, &'a PgRow)>,
     cutoffs: Vec<(i64, &'a PgRow)>,
 }
 
 impl<'a> Versions<'a> {
     pub(super) fn new(rows: &'a [PgRow]) -> Result<Self, ReadError> {
         let mut links = HashMap::with_capacity(rows.len());
+        let mut ordered = Vec::with_capacity(rows.len());
         for row in rows {
+            ordered.push((row.try_get::<i32, _>("contract_version")?, row));
             let link = if row.try_get::<bool, _>("revoked")? {
                 Link::Checked(false)
             } else {
                 Link::Parent(row.try_get("parent_contract_id")?)
             };
-            links.insert(row.try_get("id")?, link);
+            if links.insert(row.try_get("id")?, link).is_some() {
+                return Err(ReadError::Invalid);
+            }
+        }
+        ordered.sort_unstable_by_key(|(version, _)| std::cmp::Reverse(*version));
+        if ordered.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+            return Err(ReadError::Invalid);
         }
         Ok(Self {
             links,
-            remaining: rows.iter(),
+            remaining: ordered.into_iter(),
             cutoffs: Vec::new(),
         })
     }
@@ -65,7 +73,7 @@ impl<'a> Versions<'a> {
         // A lower version can only win if it starts earlier than every
         // higher version. This also handles backdated amendments.
         if self.cutoffs.last().is_none_or(|(at, _)| *at > first) {
-            for row in self.remaining.by_ref() {
+            for (_, row) in self.remaining.by_ref() {
                 let start = stamp(row.try_get("effective_from")?)?.as_microsecond();
                 if self.cutoffs.last().is_none_or(|(at, _)| start < *at) {
                     self.cutoffs.push((start, row));

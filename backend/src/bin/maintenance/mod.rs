@@ -252,18 +252,16 @@ async fn run(
     sqlx::query("lock table maintenance.legacy in share mode nowait")
         .execute(&mut *db)
         .await?;
-    if !sqlx::query_scalar::<_, bool>("select ready from maintenance.identity")
-        .fetch_one(&mut *db)
-        .await?
-    {
-        return Err(refused());
-    }
-    let last = sqlx::query_scalar::<_, i64>(
-        "select last_slot from maintenance.cursor where job=$1 for update skip locked",
+    let (ready, last): (bool, Option<i64>) = sqlx::query_as(
+        "select ready, (select last_slot from maintenance.cursor
+            where job=$1 for update skip locked) from maintenance.identity",
     )
     .bind(job)
-    .fetch_optional(&mut *db)
+    .fetch_one(&mut *db)
     .await?;
+    if !ready {
+        return Err(refused());
+    }
     if last.is_none_or(|last| last >= slot) {
         return Ok(None);
     }

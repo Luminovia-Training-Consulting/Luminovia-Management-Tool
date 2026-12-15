@@ -94,7 +94,7 @@ impl Calendar {
             return Err(BAD);
         }
         if flag(&s.job, "requires_contract")? {
-            let agreements=bounded(sqlx::query("select id::text,parent_contract_id::text,effective_from::text,expires_at::text,status,revoked_at is not null revoked from private.correct_agreements order by version desc limit 50001").fetch_all(&mut *db).await?)?;
+            let agreements=bounded(sqlx::query("select id::text,parent_contract_id::text,version as contract_version,effective_from::text,expires_at::text,status,revoked_at is not null revoked from private.correct_agreements limit 50001").fetch_all(&mut *db).await?)?;
             if coverage(&agreements, first, last)?.is_none() {
                 return Err(BAD);
             }
