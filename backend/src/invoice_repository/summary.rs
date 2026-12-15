@@ -16,10 +16,14 @@ const PLATFORM: &str = "select job_currency,claim_currency,
 // This projection is disjoint from commission_claim_inputs and requires both
 // gross and finance access for internal revenue. Prices belong to jobs, not
 // sessions. Use the same first-claim order as the dated finance reports.
-const INTERNAL: &str =
-    "select job_id::text,claim_id::text,starts_at::text,currency,internal_amount::text,
+pub(super) const VERSIONS: &str = "select claim_id::text,version from private.forecast_versions where company_internal limit 50001";
+pub(super) const INTERNAL: &str =
+    "select job_id::text,f.claim_id::text,starts_at::text,currency,internal_amount::text,
  gross_total_amount::text,total_amount::text,revised_total
- from private.forecast_claim_inputs where company_internal
+ from private.forecast_base f
+ join unnest($2::text[]::uuid[],$3::integer[]) picked(id,rev) on picked.id=f.claim_id
+ left join private.forecast_terms m on m.claim_id=f.claim_id and m.version=picked.rev
+ where company_internal and (picked.rev is null or m.version is not null)
  limit $1";
 const COMPANY: &str = "select organisation_id::text,organisation_name,currency,
  gross_total_amount::text,own_only,requested_total from private.dashboard_company_inputs
@@ -69,12 +73,23 @@ impl InvoiceRepository {
         }
         let internal = if gross {
             let remaining = MAX_PAYMENTS - rows.len();
+            let versions =
+                super::amendments::reduce(&mut tx, sqlx::query(VERSIONS), MAX_PAYMENTS).await?;
+            if versions.len() > remaining {
+                return Err(ReadError::TooLarge);
+            }
+            let (keys, numbers): (Vec<_>, Vec<_>) = versions.into_iter().unzip();
             let internal = sqlx::query(INTERNAL)
                 .bind(remaining as i64 + 1)
+                .bind(&keys)
+                .bind(numbers)
                 .fetch_all(&mut *tx)
                 .await?;
             if internal.len() > remaining {
                 return Err(ReadError::TooLarge);
+            }
+            if internal.len() != keys.len() {
+                return Err(ReadError::Invalid);
             }
             internal
         } else {

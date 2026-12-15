@@ -71,13 +71,24 @@ impl StaffRequest {
 }
 const SESSIONS: &str = "select claim_id::text,starts_at::text,ends_at::text from private.staff_finance_sessions
  where lecturer_id=$1::text::uuid and starts_at<$3::text::timestamptz and ends_at>$2::text::timestamptz limit $4";
-const CLAIMS: &str = "select c.claim_id::text,c.job_id::text,c.company_internal,c.currency,c.total_amount::text,
- c.revised_total,c.starts_at::text,c.gross_total_amount::text,c.internal_amount::text,c.title,c.visible,
- c.ledger_currency,c.platform_total_amount::text,c.revised_platform::text,last_slot.ends_at::text
- from private.staff_finance_claims c
+pub(super) const VERSIONS: &str =
+    "select v.claim_id::text,v.version from private.forecast_versions v
+ join private.staff_finance_base c on c.claim_id=v.claim_id
+ where c.claim_id=any($1::text[]::uuid[]) and c.lecturer_id=$2::text::uuid limit 50001";
+pub(super) const PLATFORM_VERSIONS: &str =
+    "select claim_id::text,version from private.staff_platform_versions
+ where claim_id=any($1::text[]::uuid[]) and lecturer_id=$2::text::uuid limit 50001";
+pub(super) const CLAIMS: &str = "select c.claim_id::text,c.job_id::text,c.company_internal,c.currency,c.total_amount::text,
+ m.revised_total,c.starts_at::text,c.gross_total_amount::text,c.internal_amount::text,c.title,c.visible,
+ c.ledger_currency,c.platform_total_amount::text,p.platform_total_amount::text as revised_platform,last_slot.ends_at::text
+ from private.staff_finance_base c
+ join unnest($1::text[]::uuid[],$4::integer[],$5::integer[]) picked(id,rev,price) on picked.id=c.claim_id
+ left join private.forecast_terms m on m.claim_id=c.claim_id and m.version=picked.rev
+ left join private.staff_platform_terms p on p.claim_id=c.claim_id and p.version=picked.price and p.lecturer_id=c.lecturer_id
  cross join lateral (select s.ends_at from private.staff_finance_sessions s
  where s.claim_id=c.claim_id order by s.ends_at desc limit 1) last_slot
- where c.claim_id=any($1::text[]::uuid[]) and c.lecturer_id=$2::text::uuid limit $3";
+ where (picked.rev is null or m.version is not null) and (picked.price is null or p.version is not null)
+ and c.lecturer_id=$2::text::uuid limit $3";
 const INVOICES: &str =
     "select id::text,issued_on::text,currency,total_amount::text from private.book_invoices
  where user_id=$1::text::uuid and issued_on between $2::text::date and $3::text::date
@@ -208,11 +219,37 @@ impl InvoiceRepository {
         let claims = if ids.is_empty() {
             vec![]
         } else {
+            let versions = super::amendments::reduce(
+                &mut tx,
+                sqlx::query(VERSIONS).bind(&ids).bind(&lecturer),
+                expected,
+            )
+            .await?;
+            let mut prices = if gross {
+                super::amendments::reduce(
+                    &mut tx,
+                    sqlx::query(PLATFORM_VERSIONS).bind(&ids).bind(&lecturer),
+                    expected,
+                )
+                .await?
+            } else {
+                Default::default()
+            };
+            let (keys, numbers): (Vec<_>, Vec<_>) = versions.into_iter().unzip();
+            let platform: Vec<_> = keys
+                .iter()
+                .map(|key| prices.remove(key).flatten())
+                .collect();
+            if !prices.is_empty() {
+                return Err(ReadError::Invalid);
+            }
             bounded(
                 sqlx::query(CLAIMS)
-                    .bind(ids)
+                    .bind(keys)
                     .bind(&lecturer)
                     .bind(limit)
+                    .bind(numbers)
+                    .bind(platform)
                     .fetch_all(&mut *tx)
                     .await?,
             )?

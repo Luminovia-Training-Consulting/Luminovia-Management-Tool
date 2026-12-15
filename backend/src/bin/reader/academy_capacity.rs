@@ -25,9 +25,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         login,
         "command",
         "authenticated",
-        "select nullif(current_setting('luminovia.pin_run',true),'')::uuid run_id,
-           nullif(current_setting('luminovia.pin_learner',true),'')::uuid learner_id
-         from private.learning_pin_heads",
+        "select run_id,learner_id from private.learning_pin_scope",
     )?;
     trigger(out, login, true)
 }

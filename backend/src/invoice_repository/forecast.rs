@@ -18,9 +18,14 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 const ACCESS: &str = "select authorized, a.gross, a.time_zone
  from private.dashboard_reader cross join private.analytics_actor a";
-const CLAIMS: &str = "select job_id::text,claim_id::text,course_run_id::text,company_internal,
+pub(super) const VERSIONS: &str = "select claim_id::text,version from private.forecast_versions
+ where starts_at < $2::text::timestamptz and starts_at >= $1::text::timestamptz limit $3";
+pub(super) const CLAIMS: &str = "select job_id::text,f.claim_id::text,course_run_id::text,company_internal,
  currency,total_amount::text,revised_total,starts_at::text,gross_total_amount::text,internal_amount::text
- from private.forecast_claim_inputs f where f.starts_at < $2::text::timestamptz
+ from private.forecast_base f
+ join unnest($4::text[]::uuid[],$5::integer[]) picked(id,rev) on picked.id=f.claim_id
+ left join private.forecast_terms m on m.claim_id=f.claim_id and m.version=picked.rev
+ where (picked.rev is null or m.version is not null) and f.starts_at < $2::text::timestamptz
  and f.starts_at >= $1::text::timestamptz
  limit $3";
 const PAYMENTS: &str =
@@ -74,7 +79,16 @@ impl InvoiceRepository {
                 .bind(&end)
                 .bind(MAX_PAYMENTS as i64 + 1)
         };
-        let claims = query(CLAIMS).fetch_all(&mut *tx).await?;
+        let versions = super::amendments::reduce(&mut tx, query(VERSIONS), MAX_PAYMENTS).await?;
+        let (keys, numbers): (Vec<_>, Vec<_>) = versions.into_iter().unzip();
+        let claims = query(CLAIMS)
+            .bind(&keys)
+            .bind(numbers)
+            .fetch_all(&mut *tx)
+            .await?;
+        if claims.len() != keys.len() {
+            return Err(ReadError::Invalid);
+        }
         if claims.len() > MAX_PAYMENTS {
             return Err(ReadError::TooLarge);
         }

@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row, postgres::PgRow};
+use std::collections::HashMap;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
@@ -120,9 +121,8 @@ async fn passport(db: &mut PgConnection, p: Passport) -> Result<Value> {
     macro_rules! entries {
         ($label:literal)=>{concat!(
             "select id::text,label_de,label_en,archived,verified,valid_until::text,record_version::bigint,
-                    bound,withdrawn,original_name,version::bigint,sha256,bound_at::text,
-                    attested_at::text,basis::text,attested,attested_until::text,evidence_sha256,evidence_withdrawn
-             from private.passport_entries order by lower(", $label, "),passport_entries.id limit 251"
+                    bound,withdrawn,original_name,version::bigint,sha256,bound_at::text
+             from private.passport_topics order by lower(", $label, "),passport_topics.id limit 251"
         )};
     }
     let query = match p.p_locale.as_str() {
@@ -130,13 +130,37 @@ async fn passport(db: &mut PgConnection, p: Passport) -> Result<Value> {
         "en" => entries!("label_en"),
         _ => return Err(BAD),
     };
-    let rows = sqlx::query(query).fetch_all(db).await?;
+    let rows = sqlx::query(query).fetch_all(&mut *db).await?;
     if rows.len() > 250 {
         return Err(ReadError::TooLarge);
     }
+    let versions = super::amendments::reduce(db, sqlx::query(PASSPORT_VERSIONS), 250).await?;
+    let (topics, numbers): (Vec<_>, Vec<_>) = versions.into_iter().unzip();
+    let mut attestations = HashMap::<String, PgRow>::new();
+    if !topics.is_empty() {
+        for event in sqlx::query(PASSPORT_EVENTS)
+            .bind(&topics)
+            .bind(numbers)
+            .fetch_all(db)
+            .await?
+        {
+            if attestations
+                .insert(event.try_get("topic_id")?, event)
+                .is_some()
+            {
+                return Err(INVALID);
+            }
+        }
+        if attestations.len() != topics.len() {
+            return Err(INVALID);
+        }
+    }
     let qualifications = rows
         .iter()
-        .map(|r| entry(r, observed))
+        .map(|r| {
+            let topic: &str = r.try_get("id")?;
+            entry(r, attestations.get(topic), observed)
+        })
         .collect::<Result<Vec<_>>>()?;
     let declared = if owner.try_get::<bool, _>("declared")? {
         json!({"country":owner.try_get::<Option<&str>,_>("country")?,"languages":owner.try_get::<Option<Vec<String>>,_>("languages")?,"teaching_experience":owner.try_get::<Option<&str>,_>("teaching_experience")?})
@@ -160,7 +184,7 @@ async fn passport(db: &mut PgConnection, p: Passport) -> Result<Value> {
     Ok(result)
 }
 
-fn entry(r: &PgRow, observed: jiff::Timestamp) -> Result<Value> {
+fn entry(r: &PgRow, attestation_row: Option<&PgRow>, observed: jiff::Timestamp) -> Result<Value> {
     let verified = r.try_get::<bool, _>("verified")?;
     let until = r.try_get::<Option<&str>, _>("valid_until")?;
     let expired = match until {
@@ -190,10 +214,10 @@ fn entry(r: &PgRow, observed: jiff::Timestamp) -> Result<Value> {
         ("unavailable", Value::Null)
     };
     // Historical evidence can be withdrawn independently of a later binding.
-    let attestation = if let Some(at) = r.try_get::<Option<&str>, _>("attested_at")? {
-        json!({"at":instant(at)?,"basis":r.try_get::<Option<&str>,_>("basis")?,"verified":r.try_get::<Option<bool>,_>("attested")?,
- "valid_until":r.try_get::<Option<&str>,_>("attested_until")?.map(instant).transpose()?,
- "evidence_sha256":r.try_get::<Option<&str>,_>("evidence_sha256")?,"evidence_withdrawn":r.try_get::<bool,_>("evidence_withdrawn")?})
+    let attestation = if let Some(event) = attestation_row {
+        json!({"at":instant(event.try_get::<&str,_>("created_at")?)?,"basis":event.try_get::<Option<&str>,_>("basis")?,"verified":event.try_get::<Option<bool>,_>("verified")?,
+ "valid_until":event.try_get::<Option<&str>,_>("valid_until")?.map(instant).transpose()?,
+ "evidence_sha256":event.try_get::<Option<&str>,_>("evidence_sha256")?,"evidence_withdrawn":event.try_get::<bool,_>("evidence_withdrawn")?})
     } else {
         Value::Null
     };
@@ -270,3 +294,11 @@ fn render_passport(data: &Value, hash: &str) -> Result<Vec<String>> {
     })
     .map_err(|_| INVALID)
 }
+
+pub(super) const PASSPORT_VERSIONS: &str =
+    "select topic_id::text,version from private.passport_versions limit 50001";
+pub(super) const PASSPORT_EVENTS: &str =
+    "select topic_id::text,created_at::text,basis::text,verified,valid_until::text,
+ evidence_sha256,evidence_withdrawn from private.passport_attestations a
+ join unnest($1::text[]::uuid[],$2::integer[]) picked(topic,revision)
+ on a.topic_id=picked.topic and a.version=picked.revision limit 251";

@@ -8,6 +8,18 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Forecasts, internal dashboard revenue and staff reports select the latest
+lecturer amendment in Rust. Staff reports resolve the latest matching
+platform amendment independently, using only the ledger currency. The
+reader exposes version numbers and selected amounts through separate
+statement guards. Refresh both reader and writer before API activation.
+
+Enrolment capacity checks use the single authorized run and learner from
+`learning_pin_scope`. Rust pins the highest content and policy versions
+under the existing course lock. No revisions means an unpinned enrolment,
+while no authorized scope denies the request. The qualification passport
+selects the most recent attestation per topic before fetching evidence.
+
 Rust orders contract versions per lecturer for allocation, schedule changes,
 imports, publication and notifications. Replacement offers reuse the same
 validated chain and derive their first and last session from raw times.
@@ -116,7 +128,7 @@ takes priority over the job price.
 
 Install the matching reader before updating the API. It adds
 `forecast_claim_starts` with the same dashboard and finance permission
-checks as `forecast_claim_inputs`. Neither projection changes stored values.
+checks as `forecast_base`. Neither projection changes stored values.
 
 Financial analytics derives each booking instant in Rust from the authorized
 sessions already used to calculate teaching time. A prior-session existence

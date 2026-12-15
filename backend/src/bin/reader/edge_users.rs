@@ -9,12 +9,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where a.path='/rpc/own_qualification_passport'"#,
     ),
     Projection::new(
-        "passport_entries",
+        "passport_topics",
         r#"select t.id,t.label_de,t.label_en,t.archived_at is not null archived,
  l.verified,l.valid_until,l.version record_version,s.evidence_id is not null bound,e.withdrawn_at is not null withdrawn,
- proof.original_name,proof.version,proof.sha256,proof.created_at bound_at,
- event.created_at attested_at,event.basis,event.verified attested,event.valid_until attested_until,
- historic.sha256 evidence_sha256,historic.withdrawn_at is not null evidence_withdrawn
+ proof.original_name,proof.version,proof.sha256,proof.created_at bound_at
  from private.passport_owner a join private.skill_choices l on l.user_id=a.id
  join public.topics t on t.id=l.topic_id
  left join private.qualification_states s on s.user_id=l.user_id and s.topic_id=l.topic_id
@@ -23,8 +21,19 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join public.documents d on d.id=v.document_id
  where v.id=e.document_version_id and e.withdrawn_at is null and d.owner_id=a.id and d.kind='certificate' and d.scope='personal'
  and d.deleted_at is null and v.status='clean' and v.sha256=e.sha256) proof on true
- left join lateral(select x.created_at,x.basis,x.verified,x.valid_until,x.evidence_id
- from private.qualification_events x where x.user_id=a.id and x.topic_id=t.id and x.action='attest' order by x.version desc,x.id desc limit 1) event on true
- left join private.qualification_evidence historic on historic.id=event.evidence_id and historic.user_id=a.id and historic.topic_id=t.id"#,
+"#,
+    ),
+    Projection::new(
+        "passport_versions",
+        "select x.topic_id,x.version from private.passport_owner a join private.skill_choices l on l.user_id=a.id
+ join private.qualification_events x on x.user_id=l.user_id and x.topic_id=l.topic_id and x.action='attest'",
+    ),
+    Projection::new(
+        "passport_attestations",
+        r#"select x.topic_id,x.id,x.version,x.created_at,x.basis,x.verified,x.valid_until,
+ e.sha256 evidence_sha256,e.withdrawn_at is not null evidence_withdrawn
+ from private.passport_owner a join private.skill_choices l on l.user_id=a.id
+ join private.qualification_events x on x.user_id=l.user_id and x.topic_id=l.topic_id and x.action='attest'
+ left join private.qualification_evidence e on e.id=x.evidence_id and e.user_id=a.id and e.topic_id=l.topic_id"#,
     ),
 ];

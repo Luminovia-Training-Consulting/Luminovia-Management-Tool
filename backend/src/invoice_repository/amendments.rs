@@ -200,7 +200,14 @@ async fn picked(
 /// selected version. Version enumeration itself never returns signed terms.
 pub fn revision_statements(view: &str) -> &'static [&'static str] {
     use super::settlement::reconciliation;
+    use super::{forecast, staff, summary};
     match view {
+        "passport_versions" => &[super::edge_users::PASSPORT_VERSIONS],
+        "passport_attestations" => &[super::edge_users::PASSPORT_EVENTS],
+        "forecast_versions" => &[forecast::VERSIONS, summary::VERSIONS, staff::VERSIONS],
+        "forecast_terms" => &[forecast::CLAIMS, summary::INTERNAL, staff::CLAIMS],
+        "staff_platform_versions" => &[staff::PLATFORM_VERSIONS],
+        "staff_platform_terms" => &[staff::CLAIMS],
         "reconcile_versions" => &[reconciliation::VERSIONS],
         "reconcile_prices" => &[reconciliation::PRICES],
         "reconcile_terms" | "reconcile_gross" => &[reconciliation::CLAIMS],

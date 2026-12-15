@@ -2,9 +2,10 @@
 use super::Projection;
 use std::io::{self, Write};
 
-pub(super) const PROJECTIONS: &[Projection] = &[Projection::new(
-    "learning_pin_heads",
-    r#"with target as (
+pub(super) const PROJECTIONS: &[Projection] = &[
+    Projection::new(
+        "learning_pin_scope",
+        r#"with target as (
  select nullif(current_setting('luminovia.pin_run',true),'')::uuid run_id,
  nullif(current_setting('luminovia.pin_learner',true),'')::uuid learner_id,
  current_setting('luminovia.pin_status',true) status,
@@ -12,10 +13,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[Projection::new(
  current_setting('request.path',true) route
  from private.reader_identity a where a.operational or a.participant
  )
- select (select version from private.course_content_revisions c where c.course_run_id=t.run_id order by version desc limit 1) content,
- case when t.operation='insert-v1' then (
- select version from private.course_completion_policies p where p.run_id=t.run_id order by version desc limit 1
- ) end completion_policy
+ select t.run_id,t.learner_id,t.operation
  from target t where t.status in ('enrolled','completed') and t.operation in ('insert-v1','update-v1')
  and ((t.route='/rpc/manage_course_enrolment' and exists(
  select from private.enrol_target e where e.id=t.run_id and e.person=t.learner_id))
@@ -27,7 +25,17 @@ pub(super) const PROJECTIONS: &[Projection] = &[Projection::new(
  and exists(select from private.paths_activation a where a.run=t.run_id)
  and exists(select from private.paths_person p where p.id=t.learner_id)
  and exists(select from private.paths_actor where writable)))"#,
-)];
+    ),
+    Projection::new(
+        "learning_pin_versions",
+        r#"select v.content,v.completion_policy from private.learning_pin_scope t
+left join lateral (
+ select c.version content,null::integer completion_policy from private.course_content_revisions c where c.course_run_id=t.run_id
+ union all
+ select null::integer,p.version from private.course_completion_policies p where p.run_id=t.run_id and t.operation='insert-v1'
+) v on true"#,
+    ),
+];
 
 struct Hook {
     event: &'static str,
