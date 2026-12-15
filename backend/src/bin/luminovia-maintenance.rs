@@ -41,6 +41,7 @@ async fn main() -> std::process::ExitCode {
         [arg] if arg == "--emit-views" => maintenance::emit(&mut std::io::stdout().lock())
             .map_err(|_| "cannot emit maintenance views"),
         [arg] if arg == "--verify-native-relay" => maintenance::ingress::verify_relay(),
+        [arg] if arg == "--verify-native-compose" => maintenance::ingress::verify_native_compose(),
         [arg] if arg == "--render-native-clusters" => maintenance::ingress::native_clusters(),
         [arg] if arg == "--render-storage-reference" => maintenance::ingress::reference(),
         [arg] if arg == "--render-storage-routes" => maintenance::ingress::render(),
@@ -75,7 +76,7 @@ async fn main() -> std::process::ExitCode {
                 .map_err(|_| "cannot emit publication views")
         }
         _ => Err(
-            "expected --generate-env --help, --generate-academy-env ROOT ORIGIN ID EDITION BIND, --configure-mail-relay FILE [--apply], --xapi-deliver ARCHIVE, --xapi-dispatch COURSES CHECKPOINT, --verify-native-relay, --render-native-clusters, --emit-push-views, --configure-web-push, --render-storage-reference, --render-storage-routes, --verify-storage-routes, --verify-storage-history, --verify-schedule-owners INSTALLATION, --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --refresh-publication-views, --auth-events-tick, --emit-auth-events-views or --emit-auth-events-handoff",
+            "expected --generate-env --help, --generate-academy-env ROOT ORIGIN ID EDITION BIND, --configure-mail-relay FILE [--apply], --xapi-deliver ARCHIVE, --xapi-dispatch COURSES CHECKPOINT, --verify-native-relay, --verify-native-compose, --render-native-clusters, --emit-push-views, --configure-web-push, --render-storage-reference, --render-storage-routes, --verify-storage-routes, --verify-storage-history, --verify-schedule-owners INSTALLATION, --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --refresh-publication-views, --auth-events-tick, --emit-auth-events-views or --emit-auth-events-handoff",
         ),
     };
     if let Err(message) = result {

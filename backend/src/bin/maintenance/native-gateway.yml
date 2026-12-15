@@ -1,0 +1,6 @@
+# Source overlay for deployments where every routed application function has
+# a native worker implementation. The legacy-compatible base remains separate.
+services:
+  api-gw:
+    volumes:
+      - ./envoy/cds.native.yaml:/etc/envoy/cds.yaml:ro

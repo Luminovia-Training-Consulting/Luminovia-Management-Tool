@@ -1474,7 +1474,9 @@ class NativeOnly:
             raise UpdateError("native_only_service_unavailable") from error
         self.require(actual == expected)
 
-    def rendered(self, tree, kind, configuration):
+    def rendered(self, tree, kind, configuration, edge_free=False):
+        if edge_free:
+            self.require(self.no_edge and self.all_edge_handlers_native)
         if kind == "web":
             caddy = (Path(tree) / "deploy/hostinger/Caddyfile").read_text(encoding="utf-8")
             if self.no_edge:
@@ -1524,7 +1526,24 @@ class NativeOnly:
                          and "header X-Luminovia-Exchange internal-eur-v1" in caddy)
         if self.no_edge and kind == "backend":
             services = configuration.get("services", {})
-            self.require(services.get("functions", {}).get("profiles") == ["deno"])
+            if edge_free:
+                self.require("functions" not in services)
+                for name, spec in services.items():
+                    self.require("deno" not in name.lower() and "edge" not in name.lower())
+                    self.require("edge" not in str(spec.get("image", "")).lower()
+                                 and "deno" not in str(spec.get("image", "")).lower())
+                    for mount in spec.get("volumes", []):
+                        self.require("/run/luminovia/edge" not in str(mount)
+                                     and "/etc/luminovia/edge-keys" not in str(mount))
+                    values = spec.get("environment", {})
+                    self.require(not any("EDGE" in key.upper() or "DENO" in key.upper() for key in values))
+                if self.accounts:
+                    self.accounts.rendered(tree, services, self.direct_accounts)
+                else:
+                    RemovalAccounts.disabled(services)
+                self.removal_stack(tree, configuration)
+            else:
+                self.require(services.get("functions", {}).get("profiles") == ["deno"])
             clusters = Path(tree) / "deploy/hostinger/selfhost/envoy/cds.native.yaml"
             mounts = [m for m in services.get("api-gw", {}).get("volumes", [])
                       if m.get("target") == "/etc/envoy/cds.yaml"]
@@ -1533,12 +1552,13 @@ class NativeOnly:
                          and Path(mounts[0]["source"]).resolve() == clusters.resolve())
         if self.lti and kind == "backend":
             services = configuration.get("services", {})
-            functions = services.get("functions", {}).get("environment", {})
-            self.require(bool(functions.get("LTI_PLATFORM_ISSUER"))
-                         and ((functions.get("LTI_PLATFORM_RSA_PRIVATE_JWK") == "")
-                              if self.lti_full else bool(functions.get("LTI_PLATFORM_RSA_PRIVATE_JWK")))
-                         and functions.get("LTI_PLATFORM_SERVICE_URL") ==
-                         self.expected["functions"]["LTI_PLATFORM_SERVICE_URL"])
+            if not edge_free:
+                functions = services.get("functions", {}).get("environment", {})
+                self.require(bool(functions.get("LTI_PLATFORM_ISSUER"))
+                             and ((functions.get("LTI_PLATFORM_RSA_PRIVATE_JWK") == "")
+                                  if self.lti_full else bool(functions.get("LTI_PLATFORM_RSA_PRIVATE_JWK")))
+                             and functions.get("LTI_PLATFORM_SERVICE_URL") ==
+                             self.expected["functions"]["LTI_PLATFORM_SERVICE_URL"])
             for name, spec in services.items():
                 if name != "functions":
                     values = spec.get("environment", {})
@@ -1546,6 +1566,8 @@ class NativeOnly:
                                  and "LTI_PLATFORM_SERVICE_URL" not in values
                                  and "LTI_PLATFORM_RSA_PRIVATE_JWK" not in values)
         for service, expected in self.expected.items():
+            if edge_free and service == "functions":
+                continue
             if (kind == "web") != (service == "web"):
                 continue
             spec = configuration.get("services", {}).get(service, {})
@@ -1570,14 +1592,14 @@ class NativeOnly:
             mounts = {v["target"]: v.get("source") for v in spec.get("volumes", [])
                       if v.get("type") == "bind" and v.get("read_only") is True}
             if service == "functions":
-                self.require(values.get("PORTAL_RUST_REMOVAL_WORKER", "0") ==
-                             expected.get("PORTAL_RUST_REMOVAL_WORKER", "0"))
                 if self.accounts:
                     self.accounts.rendered(tree, configuration["services"], self.direct_accounts)
                 else:
                     RemovalAccounts.disabled(configuration["services"])
                 if self.REMOVAL_UNIT in self.services:
                     self.removal_stack(tree, configuration)
+                self.require(values.get("PORTAL_RUST_REMOVAL_WORKER", "0") ==
+                             expected.get("PORTAL_RUST_REMOVAL_WORKER", "0"))
                 self.require(mounts.get("/run/luminovia/edge") == "/run/luminovia-edge"
                              and mounts.get("/run/luminovia/keys") == "/etc/luminovia/edge-keys"
                              and "LUMINOVIA_MAIL_WORKER_KEY_FILE" not in values
@@ -1927,6 +1949,7 @@ class NativeRelease:
                 raise UpdateError("invalid_native_option")
             return value == "1"
 
+        self.native_compose = False
         self.native_relay = False
         self.function_only = False
         self.delivery_only = False
@@ -2086,7 +2109,10 @@ class NativeRelease:
             raise UpdateError("invalid_native_build")
         # Schema 3 is irreversible on a mixed host. An older controller
         # rejects it before copying the application or stopping any writers.
-        self.native_relay = build["schemaVersion"] == 4
+        self.native_compose = build["schemaVersion"] == 5
+        if self.host.state.get("nativeComposeOwner") == "native-compose-v1" and not self.native_compose:
+            raise UpdateError("native_compose_downgrade")
+        self.native_relay = self.native_compose or build["schemaVersion"] == 4
         no_edge = self.native_relay or build["schemaVersion"] == 3
         if self.host.state.get("nativeRelayOwner") == "native-relay-v1" and not self.native_relay:
             raise UpdateError("native_relay_handoff_required")
@@ -2095,6 +2121,13 @@ class NativeRelease:
         self.function_only = no_edge
         self.delivery_only = no_edge or build["schemaVersion"] == 2
         incoming = {item["path"] for item in manifest["files"]}
+        if self.native_compose:
+            if (build.get("composeOwner") != "native-compose-v1"
+                    or "deploy/hostinger/finance/native-compose.yml" in incoming
+                    or any(i["service"] == "functions" for i in manifest["runtime"]["images"])):
+                raise UpdateError("native_compose_required")
+        elif "composeOwner" in build:
+            raise UpdateError("invalid_native_compose_profile")
         if self.native_relay:
             if build.get("relayOwner") != "native-relay-v1" or "scripts/mail-relay.py" in incoming:
                 raise UpdateError("native_relay_handoff_required")
@@ -2120,7 +2153,7 @@ class NativeRelease:
         elif "deliveryOwner" in build:
             raise UpdateError("invalid_native_delivery_profile")
         expected = {
-            "schemaVersion": 4 if self.native_relay else 3 if no_edge else 2 if self.delivery_only else 1, "commit": manifest["commit"], "toolchain": "1.100.1",
+            "schemaVersion": 5 if self.native_compose else 4 if self.native_relay else 3 if no_edge else 2 if self.delivery_only else 1, "commit": manifest["commit"], "toolchain": "1.100.1",
             "target": "x86_64-unknown-linux-gnu", "profile": "release",
             "features": ["calendar-api", "finance-db"],
             "binaries": [{k: files[p][k] for k in ("path", "size", "sha256")} for p in paths],
@@ -2526,8 +2559,15 @@ class NativeRelease:
                 raise UpdateError("native_cluster_mismatch")
             if self.native_relay:
                 compose = (envoy.parent / "compose.yml").read_text(encoding="utf-8")
-                if len(compose) > 512 * 1024 or self.verify_storage_facts(
-                        stage, compose, "--verify-native-relay").strip() != b"native-relay-v1":
+                if len(compose) > 512 * 1024:
+                    raise UpdateError("invalid_native_compose")
+                if self.native_compose:
+                    expected = "native-compose-v1 {} {}".format(
+                        digest(envoy.parent / "compose.native.yml"),
+                        digest(envoy.parent.parent / "finance/native-mail-admin.yml"))
+                    if self.verify_storage_facts(stage, compose, "--verify-native-compose").strip() != expected.encode():
+                        raise UpdateError("native_compose_mismatch")
+                elif self.verify_storage_facts(stage, compose, "--verify-native-relay").strip() != b"native-relay-v1":
                     raise UpdateError("native_relay_mismatch")
         # Storage-only upgrades neither parse nor execute historic SQL. Read
         # signed source bytes as data and hash one record at a time in Rust.
@@ -2667,6 +2707,27 @@ class Updater:
     def sql(self, source, *, database="postgres", user="postgres"):
         return self.command(["docker", "exec", "-i", DB, "psql", "-U", user, "-d", database, "-X", "-qAt", "-v", "ON_ERROR_STOP=1"], data=source.encode()).decode().strip()
 
+    @staticmethod
+    def native_compose_tree(tree):
+        # Staging, installed source and rollback can have different profiles.
+        # Derive each invocation from its own tree, never from the pending release.
+        path = Path(tree) / NativeRelease.PREFIX / "build.json"
+        if not os.path.lexists(path):
+            return False
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 16384:
+            raise UpdateError("invalid_native_compose_identity")
+        try:
+            build = json.loads(path.read_bytes())
+        except (ValueError, UnicodeError) as error:
+            raise UpdateError("invalid_native_compose_identity") from error
+        if not isinstance(build, dict) or type(build.get("schemaVersion")) is not int:
+            raise UpdateError("invalid_native_compose_identity")
+        if build["schemaVersion"] in (1, 2, 3, 4) and "composeOwner" not in build:
+            return False
+        if build["schemaVersion"] != 5 or build.get("composeOwner") != "native-compose-v1":
+            raise UpdateError("invalid_native_compose_identity")
+        return True
+
     # Render/start only the known web/backend projects using their private environment files.
     def compose(self, kind, arguments, *, tree=None, base_database=False):
         tree = Path(tree or self.source)
@@ -2675,7 +2736,10 @@ class Updater:
         configs = ["-f", str(directory / "compose.yml")]
         if kind == "backend" and env.is_file():
             config = read_environment(env)
-            if config.get("PORTAL_RUST_RUNTIME") == "1" and (
+            edge_free = self.native_compose_tree(tree)
+            if edge_free and not (self.native_only and self.native_only.no_edge and self.native_only.all_edge_handlers_native):
+                raise UpdateError("native_compose_handoff_required")
+            if not edge_free and config.get("PORTAL_RUST_RUNTIME") == "1" and (
                 config.get("PORTAL_RUST_EDGE_USERS") == "1"
                 or any(config.get("PORTAL_RUST_" + family.upper() + "_WORKER") == "1" for family in NativeRelease.EDGE)
             ):
@@ -2689,7 +2753,7 @@ class Updater:
             if self.native_only and self.native_only.no_edge:
                 configs.extend(["-f", str(directory / "compose.native.yml")])
                 # Inspect the inactive service too for image and credential checks.
-                if arguments[0] == "config":
+                if not edge_free and arguments[0] == "config":
                     configs.extend(["--profile", "deno"])
             if NativeRelease.database_socket(config) and not base_database:
                 configs.extend(["-f", str(directory.parent / "finance/native-database.yml")])
@@ -3102,7 +3166,7 @@ class Updater:
         for kind in ("backend", "web"):
             configuration = json.loads(self.compose(kind, ["config", "--format", "json"], tree=tree))
             if self.native_only:
-                self.native_only.rendered(tree, kind, configuration)
+                self.native_only.rendered(tree, kind, configuration, edge_free=self.native_compose_tree(tree))
             elif kind == "backend":
                 functions = configuration.get("services", {}).get("functions", {}).get("environment", {})
                 NativeOnly.require(functions.get("PORTAL_RUST_REMOVAL_WORKER", "0") == "0")
@@ -3363,6 +3427,11 @@ class Updater:
             incoming = {item["path"] for item in manifest["files"]} - omitted
             installed = set(self.state.get("installedRuntimeFiles", []))
             candidates = {name: previous[name] for name in (RETIRED_EDGE_MODULES | omitted).intersection(installed, previous)}
+            legacy_overlay = "deploy/hostinger/finance/native-compose.yml"
+            if self.native_compose_tree(tree) and legacy_overlay in installed:
+                # The old controller did not record overlay hashes. Retire only
+                # the exact reviewed bytes from the previous mixed release.
+                candidates[legacy_overlay] = "c733fa40d88cbfa56b33d2d847d592ac08d57f2ead098750a418bf05e3bcbd9e"
             if delivery_only:
                 old_delivery = self.state.get("installedDeliveryHashes", {})
                 if not isinstance(old_delivery, dict):
@@ -3691,6 +3760,8 @@ class Updater:
                 if item["path"] in LEGACY_DELIVERY_FILES or item["path"] in LEGACY_RELAY_INPUTS
             }
             omitted = self.direct_edge_modules()
+            if native and native.native_compose:
+                self.state["nativeComposeOwner"] = "native-compose-v1"
             if native and native.native_relay:
                 self.state["nativeRelayOwner"] = "native-relay-v1"
             if native and native.function_only:

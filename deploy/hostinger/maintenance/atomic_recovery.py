@@ -103,9 +103,21 @@ def _gate(updater):
     return root
 
 
+def _writers(updater):
+    profile = getattr(updater, "native_only", None)
+    if not getattr(profile, "no_edge", False):
+        return WRITERS
+    if not profile.all_edge_handlers_native or updater.command([
+        "docker", "ps", "-aq", "--filter", "label=com.docker.compose.project=" + BACKEND,
+        "--filter", "label=com.docker.compose.service=functions",
+    ]).strip():
+        raise RecoveryError("unexpected_edge_container")
+    return tuple(service for service in WRITERS if service != "functions")
+
+
 # Check each backend writer is stopped; issuing a stop command alone does not establish quiescence.
 def _stopped_writers(updater):
-    for service in WRITERS:
+    for service in _writers(updater):
         if _inspect(updater, BACKEND, service, "{{.State.Running}}") != "false":
             raise RecoveryError("recovery_requires_stopped_backend_writers")
 
@@ -136,7 +148,10 @@ def _backup(updater, root):
 def _mounts(updater, root):
     docker_root = _plain_directory(Path(updater.command(["docker", "info", "--format", "{{.DockerRootDir}}"]).decode().strip()))
     result = []
+    writers = _writers(updater)
     for identity, project, service, destination, kind, value in MOUNTS:
+        if service == "functions" and service not in writers:
+            continue
         rows = json.loads(_inspect(updater, project, service, "{{json .Mounts}}"))
         matches = [row for row in rows if row.get("Destination") == destination]
         if len(matches) != 1 or matches[0].get("Type") != kind:
@@ -329,7 +344,7 @@ def restore_checkpoint(updater, checkpoint, *, public_unblocked, restart_old_run
         _copy(updater, checkpoint / "copies" / item["id"], target)
         if tree_fingerprint(target) != item["fingerprint"]:
             raise RecoveryError("prepared_runtime_restore_mismatch")
-    updater.compose("backend", ["stop", *WRITERS, "db", "mailpit"])
+    updater.compose("backend", ["stop", *_writers(updater), "db", "mailpit"])
     updater.compose("web", ["stop", "web"])
     _stopped_writers(updater)
     metadata["status"] = "restoring"

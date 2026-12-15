@@ -928,10 +928,19 @@ mixed host rejects this package. Keep the workflow flag unset while
 any recipient still depends on those files.
 
 The updater records `nativeFunctionOwner=native-functions-v1` on the
-first successful schema 3 or 4 publication. Subsequent updates require
+first successful schema 3, 4 or 5 publication. Subsequent updates require
 the native profile and cannot move to an earlier schema. Enabling the profile alone still allows the
 last mixed package during the handoff. The updater retires tracked
 Deno configuration and lockfiles only when their installed hashes match.
+
+For schema 5, install the schema-5-aware controller first on every recipient.
+Keep all four schema 4 flags enabled and add `PORTAL_RUST_NATIVE_COMPOSE=1`
+to the release environment. This omits the Edge image, service, mounts and
+Deno cache declaration. The Rust maintenance binary checks the service
+inventory, relay and both overlay digests. Only the recorded, unchanged
+legacy overlay may be retired. Existing Docker volumes are left intact.
+After a successful handoff the controller records
+`nativeComposeOwner=native-compose-v1` and requires schema 5 on later releases.
 
 Schema 4 also replaces the Python mail relay with the same pinned
 `luminovia-worker` executable used by the host, mounted read-only into a

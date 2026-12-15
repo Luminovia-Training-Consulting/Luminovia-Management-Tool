@@ -393,6 +393,50 @@ class CompleteBackup:
         self.stopped = []
         self.flag_owned = False
         self.started = None
+        self.runtime_profile = "legacy-compose"
+
+    def native_compose_profile(self, rows):
+        # Schema 5 transfers Compose ownership to native packaging. Only that
+        # signed-in-tree build identity, together with the live Caddy switch,
+        # permits the Edge service to be absent from the inventory.
+        build_path = self.root / "source/deploy/hostinger/rust/build.json"
+        if not build_path.exists() and not build_path.is_symlink():
+            return False
+        if build_path.is_symlink() or not build_path.is_file() or build_path.stat().st_size > 16384:
+            raise BackupError("invalid_native_compose_build_identity")
+        try:
+            build = json.loads(build_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, ValueError):
+            raise BackupError("invalid_native_compose_build_identity") from None
+        if not isinstance(build, dict) or type(build.get("schemaVersion")) is not int:
+            raise BackupError("invalid_native_compose_build_identity")
+        if build["schemaVersion"] != 5:
+            return False
+        env_path = self.root / "private/selfhost.env"
+        if env_path.is_symlink() or not env_path.is_file() or env_path.stat().st_size > 1024 * 1024:
+            raise BackupError("native_compose_handoff_not_active")
+        try:
+            lines = env_path.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeError):
+            raise BackupError("native_compose_handoff_not_active") from None
+        required = {"PORTAL_RUST_NO_EDGE", "PORTAL_RUST_REMOVAL_WORKER", "PORTAL_RUST_REMOVAL_ACCOUNT"}
+        values = {}
+        for line in lines:
+            if not line or line.lstrip().startswith("#"):
+                continue
+            name, sep, value = line.partition("=")
+            if not sep or name not in required:
+                continue
+            if len(value) >= 2 and value[0] in ("'", '"') and value[0] == value[-1]:
+                value = value[1:-1]
+            if name in values:
+                raise BackupError("native_compose_handoff_not_active")
+            values[name] = value
+        if build.get("composeOwner") != "native-compose-v1" or any(values.get(flag) != "1" for flag in required):
+            raise BackupError("native_compose_handoff_not_active")
+        if not any(row.get("Config", {}).get("Labels", {}).get("com.docker.compose.service") == "mail-relay" for row in rows):
+            raise BackupError("native_compose_handoff_not_active")
+        return True
 
     # Query known databases through the fixed container connection with an explicit database name.
     def sql(self, query, *, database="postgres"):
@@ -409,6 +453,11 @@ class CompleteBackup:
                 config = self.root / "source/deploy/hostinger/selfhost/compose.yml"
                 if config.is_file() and not config.is_symlink() and re.search(r"(?m)^  mail-relay:\s*$", config.read_text()):
                     expected = {*expected, "mail-relay"}
+            if project == "luminovia-supabase":
+                native_compose = self.native_compose_profile(rows)
+                if native_compose:
+                    expected = (expected - {"functions"}) | {"mail-relay", "removal-auth"}
+                    self.runtime_profile = "native-compose-schema-5"
             if actual != expected or len(rows) != len(expected):
                 raise BackupError("unreviewed_service_inventory")
             containers.extend(rows)
@@ -479,6 +528,14 @@ class CompleteBackup:
                         volumes.append({"name": mount["Name"], "source": str(source), "destination": mount["Destination"], "container": row["Name"]})
                 elif mount["RW"]:
                     source = Path(mount["Source"])
+                    if self.runtime_profile == "native-compose-schema-5" and mount["Type"] == "bind":
+                        labels = row["Config"]["Labels"]
+                        socket = (labels.get("com.docker.compose.service"), str(source), mount["Destination"])
+                        if labels.get("com.docker.compose.project") == "luminovia-supabase" and socket in {
+                            ("db", "/run/luminovia-postgres/socket", "/run/luminovia-postgres"),
+                            ("removal-auth", "/run/luminovia-removal-auth", "/run/luminovia-removal-auth"),
+                        } and source.is_dir() and source.resolve() == source:
+                            continue
                     if not source.is_relative_to(self.root):
                         raise BackupError("uncovered_writable_bind_mount")
         for path in paths:
@@ -553,9 +610,9 @@ class CompleteBackup:
         failures = []
         # The mail relay shares Auth's network namespace. Start Auth before the
         # relay, then wait for the existing health checks.
-        order = ["mailpit", "auth", "mail-relay", "rest", "realtime", "storage", "api-gw", "functions", "web"]
+        order = ["mailpit", "auth", "removal-auth", "mail-relay", "rest", "realtime", "storage", "api-gw", "functions", "web"]
         for service in order:
-            name = next((n for n in self.stopped if n.endswith("-" + service + "-1")), None)
+            name = next((n for n in self.stopped if n.endswith("-" + service + "-1") and not (service == "auth" and n.endswith("-removal-auth-1"))), None)
             if name:
                 try:
                     run(["docker", "start", name])

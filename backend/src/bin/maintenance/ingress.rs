@@ -109,6 +109,12 @@ fn input() -> Result<String, &'static str> {
 /// service is separately checked after environment and overlay resolution.
 pub(crate) fn verify_relay() -> Result<(), &'static str> {
     let raw = input()?;
+    verify_relay_text(&raw)?;
+    println!("native-relay-v1");
+    Ok(())
+}
+
+fn verify_relay_text(raw: &str) -> Result<(), &'static str> {
     let expected = include_str!("native-relay.yml");
     let (_, tail) = raw.split_once("\n  mail-relay:\n").ok_or(BAD)?;
     let service = expected.strip_prefix("  mail-relay:\n").ok_or(BAD)?;
@@ -121,7 +127,58 @@ pub(crate) fn verify_relay() -> Result<(), &'static str> {
     {
         return Err(BAD);
     }
-    println!("native-relay-v1");
+    Ok(())
+}
+
+/// Verify the schema-5 no-Edge selfhost compose file from bounded stdin.
+pub(crate) fn verify_native_compose() -> Result<(), &'static str> {
+    let raw = input()?;
+    verify_relay_text(&raw)?;
+    let (_, body) = raw.split_once("\nservices:\n").ok_or(BAD)?;
+    let (services, _) = body.split_once("\nnetworks:\n").ok_or(BAD)?;
+    let services: Vec<_> = services
+        .lines()
+        .filter_map(|line| {
+            let name = line.strip_prefix("  ")?.strip_suffix(':')?;
+            (!name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
+            .then_some(name)
+        })
+        .collect();
+    if services
+        != [
+            "mail-relay",
+            "db",
+            "auth",
+            "rest",
+            "realtime",
+            "storage",
+            "api-gw",
+            "mailpit",
+        ]
+    {
+        return Err(BAD);
+    }
+    for forbidden in [
+        "supabase/edge-runtime",
+        "deno-cache",
+        "/home/deno/",
+        "deno.jsonc",
+        "functions:",
+        "/volumes/functions",
+    ] {
+        if raw.contains(forbidden) {
+            return Err(BAD);
+        }
+    }
+    use sha2::{Digest, Sha256};
+    println!(
+        "native-compose-v1 {:x} {:x}",
+        Sha256::digest(include_bytes!("native-gateway.yml")),
+        Sha256::digest(include_bytes!("native-mail-admin.yml"))
+    );
     Ok(())
 }
 

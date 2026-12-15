@@ -3,6 +3,7 @@
  * allowed paths, exact file/migration hashes, public build values and pinned
  * images; worker artifacts retain locked dependencies and license evidence.
  */
+import {withoutEdge} from "./native-compose.mjs";
 import {compatibilityContracts} from "../../../scripts/revamp/generate-portal-registry.mjs";
 import {requirePortalRoutes} from "../../../scripts/revamp/portal-routes.mjs";
 import {installedHistory, matchesInstalledInventory, migrationSources, storageOnlyHistory, storageOnlyMode} from "../../../scripts/migration-history.mjs";
@@ -460,7 +461,7 @@ function relayCompose(source, native) {
     return Buffer.from(source.slice(0, start + 1) + native + source.slice(end + 1));
 }
 
-function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge) {
+function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose) {
     if (process.arch !== "x64") throw new Error("KVM1 requires x86-64.");
     const workspace = mkdtempSync("/tmp/luminovia-cargo-");
     try {
@@ -528,7 +529,7 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge) {
             join(workspace, "backend/src/bin/reader/projection-inventory.json"),
         ).toString("utf8"));
         const metadata = Buffer.from(JSON.stringify({
-            schemaVersion: noEdge ? 4 : deliveryOnly ? 2 : 1, commit, toolchain: RUST_TOOLCHAIN, target: RUST_TARGET, projections,
+            schemaVersion: nativeCompose ? 5 : noEdge ? 4 : deliveryOnly ? 2 : 1, commit, toolchain: RUST_TOOLCHAIN, target: RUST_TARGET, projections,
             authEvents: "auth-audit-v1",
             scheduleOwner: "native-schedules-v2",
             ingress: "native-ingress-v1",
@@ -536,6 +537,7 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge) {
             profileHandoff: "reserved-identity-v1",
             xapiIdentity: "operator-xapi-key-v1",
             profile: "release", features: RUST_FEATURES, cargoLockSha256, sourceTree, binaries, ...financeTools,
+            ...(nativeCompose ? {composeOwner: "native-compose-v1"} : {}),
             ...(noEdge ? {functionOwner: "native-functions-v1", relayOwner: "native-relay-v1"} : {}),
             ...(deliveryOnly ? {deliveryOwner: "native-delivery-v1"} : {}),
         }) + "\n");
@@ -673,7 +675,7 @@ function releaseHistory(root, tracked, baseline, storageOnly) {
 }
 
 // Bind the expected service inventory and PostgreSQL proof to exact release migrations.
-function runtimeMetadata(sourceRoot, migrations, installedInventory) {
+function runtimeMetadata(sourceRoot, migrations, installedInventory, nativeCompose) {
     const images = [
         ...serviceImages(
             readFileSync(
@@ -689,7 +691,7 @@ function runtimeMetadata(sourceRoot, migrations, installedInventory) {
         "api-gw",
         "auth",
         "db",
-        "functions",
+        ...(nativeCompose ? [] : ["functions"]),
         "mail-relay",
         "mailpit",
         "realtime",
@@ -886,6 +888,12 @@ export function createRelease(options) {
     if (!["0", "1"].includes(edgeSetting))
         throw new Error("PORTAL_RUST_NO_EDGE must be 0 or 1.");
     const noEdge = edgeSetting === "1";
+    const composeMode = process.env.PORTAL_RUST_NATIVE_COMPOSE ?? "0";
+    if (!["0", "1"].includes(composeMode))
+        throw new Error("PORTAL_RUST_NATIVE_COMPOSE must be 0 or 1.");
+    const nativeCompose = composeMode === "1";
+    if (nativeCompose && !noEdge)
+        throw new Error("Native Compose requires the Edge-free release profile.");
     if (noEdge && !deliveryOnly)
         throw new Error("An Edge-free release requires native delivery.");
     if (deliveryOnly && !storageOnly)
@@ -1151,14 +1159,29 @@ export function createRelease(options) {
             if (!tracked?.has(compose) || !tracked.has(relay)) throw new Error("Untracked relay input.");
             const fragment = join(sourceRoot, relay);
             plainFile(fragment, sourceRoot);
-            generated.set(compose, relayCompose(
+            const rendered = relayCompose(
                 readWorkerInput(collected.get(compose)).toString("utf8"),
                 readWorkerInput(fragment).toString("utf8"),
-            ));
+            );
+            generated.set(compose, nativeCompose
+                ? Buffer.from(withoutEdge(rendered.toString("utf8"))) : rendered);
             collected.delete(compose);
+            if (nativeCompose) {
+                collected.delete("deploy/hostinger/finance/native-compose.yml");
+                for (const [destination, fragmentName] of [
+                    ["deploy/hostinger/selfhost/compose.native.yml", "native-gateway.yml"],
+                    ["deploy/hostinger/finance/native-mail-admin.yml", "native-mail-admin.yml"],
+                ]) {
+                    const name = "backend/src/bin/maintenance/" + fragmentName;
+                    if (!tracked.has(name)) throw new Error("Untracked native Compose overlay.");
+                    const path = join(sourceRoot, name);
+                    plainFile(path, sourceRoot);
+                    collected.set(destination, path);
+                }
+            }
         }
         if (rust) {
-            for (const [path, data] of rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge)) {
+            for (const [path, data] of rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose)) {
                 if (generated.has(path) || collected.has(path)) throw new Error("Duplicate release path.");
                 generated.set(path, data);
             }
@@ -1234,7 +1257,7 @@ export function createRelease(options) {
         // Verify proof inventories against the exact staged bytes entering the tar.
         if (storageOnly && migrations.length)
             throw new Error("Unexpected migrations in a storage-only package.");
-        const runtime = runtimeMetadata(stage, [...prefix, ...migrations], history.installed !== undefined);
+        const runtime = runtimeMetadata(stage, [...prefix, ...migrations], history.installed !== undefined, nativeCompose);
         const list = join(stage, "release-files.list");
         writeFileSync(list, files.map((file) => file.path).join("\0") + "\0", {
             mode: 0o600,

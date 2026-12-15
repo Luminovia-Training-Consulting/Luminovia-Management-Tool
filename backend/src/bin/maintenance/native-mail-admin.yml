@@ -1,0 +1,9 @@
+# Source overlay for the authenticated mail administration API. Preserve the
+# relay's control-token authentication and expose its control port on loopback.
+services:
+  mail-relay:
+    environment:
+      PORTAL_RUST_MAIL_ADMIN_INGRESS: "1"
+  auth:
+    ports:
+      - "127.0.0.1:18768:8080"
