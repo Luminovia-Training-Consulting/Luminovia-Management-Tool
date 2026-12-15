@@ -1,5 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
-import { validateAvatar } from "../../../supabase/functions/files/avatar";
+import { validateAvatar } from "../../lib/canonical-png";
 import { installationBrand } from "../../lib/installation-brand";
 import { requireOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";

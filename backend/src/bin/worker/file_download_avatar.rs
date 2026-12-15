@@ -104,7 +104,7 @@ pub(super) async fn handle(
         &bytes,
         MAX_AVATAR + 1,
     )
-    .is_null()
+    .is_none()
     {
         return Err((422, "avatar_image_invalid"));
     }

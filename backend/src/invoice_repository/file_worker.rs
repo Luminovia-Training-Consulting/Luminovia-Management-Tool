@@ -79,16 +79,17 @@ pub fn validate_avatar(body: &[u8]) -> Value {
         return Value::Null;
     };
     validate_avatar_bytes(&bytes, input.max_exclusive)
-}
-
-/// Direct HTTP callers already hold bytes and need no base64 transport.
-pub fn validate_avatar_bytes(bytes: &[u8], max_exclusive: usize) -> Value {
-    if !(58..=2 * 1024 * 1024 + 1).contains(&max_exclusive) {
-        return Value::Null;
-    }
-    super::png::validate(bytes, max_exclusive)
         .map(|(width, height)| json!({"width": width, "height": height}))
         .unwrap_or(Value::Null)
+}
+
+/// Direct native callers already hold the bytes. Only the IPC boundary
+/// serializes dimensions into JSON.
+pub fn validate_avatar_bytes(bytes: &[u8], max_exclusive: usize) -> Option<(u32, u32)> {
+    if !(58..=2 * 1024 * 1024 + 1).contains(&max_exclusive) {
+        return None;
+    }
+    super::png::validate(bytes, max_exclusive)
 }
 
 pub const FILE_WORKER_ROUTES: &[&str] = &[

@@ -12,7 +12,7 @@ pub(super) fn validate(bytes: &[u8], max_exclusive: usize) -> Option<(u32, u32)>
     let mut at = 8usize;
     let (mut width, mut height, mut channels) = (0u32, 0u32, 0usize);
     let (mut seen_data, mut data_ended, mut ended) = (false, false, false);
-    let mut compressed = Vec::new();
+    let mut compressed = std::borrow::Cow::Borrowed(&bytes[..0]);
     while at < bytes.len() {
         let header_end = at.checked_add(8)?;
         let length_bytes: [u8; 4] = bytes.get(at..at.checked_add(4)?)?.try_into().ok()?;
@@ -58,8 +58,14 @@ pub(super) fn validate(bytes: &[u8], max_exclusive: usize) -> Option<(u32, u32)>
                 return None;
             }
             seen_data = true;
-            compressed.try_reserve(chunk.len()).ok()?;
-            compressed.extend_from_slice(chunk);
+            // The usual single-IDAT image needs no compressed-data copy.
+            if compressed.is_empty() {
+                compressed = std::borrow::Cow::Borrowed(chunk);
+            } else if !chunk.is_empty() {
+                let data = compressed.to_mut();
+                data.try_reserve(chunk.len()).ok()?;
+                data.extend_from_slice(chunk);
+            }
         } else if chunk_type == b"IEND" {
             if !seen_data || length != 0 || chunk_end != bytes.len() {
                 return None;

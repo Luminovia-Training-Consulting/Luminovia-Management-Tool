@@ -35,7 +35,7 @@ pub(super) async fn parse(
             &bytes,
             LOGO_LIMIT + 1,
         );
-        if verdict.is_null() {
+        if verdict.is_none() {
             return Err((415, "invalid_logo"));
         }
         return Ok(json!({"p_png_hex": hex(&bytes), "p_scanner": RECEIPT}));
@@ -51,16 +51,15 @@ pub(super) async fn parse(
     }
     let boundary = multer::parse_boundary(content_type).map_err(|_| (400, "invalid_request"))?;
     let mut multipart = multer::Multipart::new(
-        http_body_util::Limited::new(body, 262_144 + 2 * ICON_LIMIT + 16_384).into_data_stream(),
+        http_body_util::Limited::new(body, LOGO_LIMIT + 2 * ICON_LIMIT + 16_384).into_data_stream(),
         boundary,
     );
     let caps = [
-        ("icon_192", 262_144usize, 192usize),
+        ("icon_192", LOGO_LIMIT, 192u32),
         ("icon_512", ICON_LIMIT, 512),
         ("maskable_512", ICON_LIMIT, 512),
     ];
     let mut results = BTreeMap::<String, String>::new();
-    let mut total = 0usize;
     while let Some(mut field) = multipart
         .next_field()
         .await
@@ -79,8 +78,7 @@ pub(super) async fn parse(
         }
         let mut bytes = Vec::new();
         while let Some(chunk) = field.chunk().await.map_err(|_| (400, "invalid_request"))? {
-            total = total.checked_add(chunk.len()).ok_or((413, "file_size"))?;
-            if total > 2_262_144 + 16_384 || bytes.len() + chunk.len() > *limit {
+            if chunk.len() > limit.saturating_sub(bytes.len()) {
                 return Err((413, "file_size"));
             }
             bytes.extend_from_slice(&chunk);
@@ -89,12 +87,12 @@ pub(super) async fn parse(
             &bytes,
             limit + 1,
         );
-        if dimensions.is_null() || dimensions["width"] != *edge || dimensions["height"] != *edge {
+        if dimensions != Some((*edge, *edge)) {
             return Err((415, "invalid_icon"));
         }
         results.insert(name, base64(&bytes));
     }
-    if results.len() != 3 {
+    if results.len() != caps.len() {
         return Err((400, "invalid_request"));
     }
     Ok(json!({

@@ -944,6 +944,11 @@ export function createRelease(options) {
         collected,
         true,
     );
+    if (!storageOnly) {
+        // The deployment mounts only the handler directory. Flatten the
+        // shared browser validator into the old path for mixed hosts.
+        collected.set("supabase/functions/files/avatar.ts", join(sourceRoot, "src/lib/canonical-png.ts"));
+    }
     // The mixed profile needs the pinned PDF bundle. Keep its notices in
     // both profiles, and exclude build-only imports from all releases.
     collected.delete("supabase/functions/course-documents/vendor-source.ts");

@@ -174,7 +174,7 @@ async fn process(
             validate_file(&bytes, &name, &declared, detection, archive).map_err(|_| invalid)?;
         if avatar
             && (mime != "image/png"
-                || file_worker::validate_avatar_bytes(&bytes, 1_000_000).is_null())
+                || file_worker::validate_avatar_bytes(&bytes, 1_000_000).is_none())
         {
             return Err((422, "avatar_image_invalid"));
         }
