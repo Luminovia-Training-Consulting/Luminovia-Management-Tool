@@ -1,25 +1,51 @@
-//! Translate browser-only projections at the API boundary for the installed schema.
-use crate::{
-    dashboard::{cents, money},
-    forecast_inputs::{PgDate, finance_forecast_period},
-};
+//! Native request contract for the financial forecast.
+use crate::forecast_inputs::{PgDate, finance_forecast_period};
 use serde::Deserialize;
-use serde_json::{Value, json};
 use time::Date;
+
+#[derive(Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(try_from = "String")]
+pub(crate) enum Projection {
+    #[default]
+    Full,
+    Confirmed,
+    BrowserConfirmed,
+    BrowserPayments,
+}
+
+// Accept only the original string wire format, never a tagged JSON object.
+impl TryFrom<String> for Projection {
+    type Error = &'static str;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        match value.as_str() {
+            "full" => Ok(Self::Full),
+            "confirmed" => Ok(Self::Confirmed),
+            "browser_confirmed" => Ok(Self::BrowserConfirmed),
+            "browser_payments" => Ok(Self::BrowserPayments),
+            _ => Err("unknown forecast projection"),
+        }
+    }
+}
+
+impl Projection {
+    pub(crate) fn browser(self) -> bool {
+        matches!(self, Self::BrowserConfirmed | Self::BrowserPayments)
+    }
+
+    pub(crate) fn payments(self) -> bool {
+        matches!(self, Self::Full | Self::BrowserPayments)
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Forecast {
     p_from: String,
     p_until: String,
-    #[serde(default = "full")]
-    p_projection: String,
+    #[serde(default)]
+    p_projection: Projection,
     #[serde(default)]
     p_pipeline_probability: f64,
-}
-
-fn full() -> String {
-    "full".into()
 }
 
 fn date(value: &str) -> Option<PgDate> {
@@ -45,38 +71,43 @@ impl Forecast {
         }
         let args: Self = serde_json::from_slice(body).ok()?;
         finance_forecast_period(date(&args.p_from), date(&args.p_until)).ok()?;
-        match args.p_projection.as_str() {
-            "confirmed" | "full" if (0.0..=1.0).contains(&args.p_pipeline_probability) => {
-                Some(args)
-            }
-            "browser_confirmed" | "browser_payments" if args.p_pipeline_probability == 0.0 => {
-                Some(args)
-            }
-            _ => None,
+        let probability = args.p_pipeline_probability;
+        if !(0.0..=1.0).contains(&probability)
+            || (args.p_projection.browser() && probability != 0.0)
+        {
+            return None;
         }
+        Some(args)
     }
 
-    #[cfg(feature = "finance-db")]
-    pub(crate) fn period(&self) -> (&str, &str, &str, f64) {
+    pub(crate) fn period(&self) -> (&str, &str, Projection, f64) {
         (
             &self.p_from,
             &self.p_until,
-            &self.p_projection,
+            self.p_projection,
             self.p_pipeline_probability,
         )
     }
+}
 
-    pub fn arguments(&self) -> Value {
-        let projection = match self.p_projection.as_str() {
-            "browser_confirmed" => "confirmed",
-            "browser_payments" => "full",
-            other => other,
+// Historical compatibility oracle only. Native handlers populate browser
+// fields directly, without calling an RPC or rewriting a response body.
+#[cfg(test)]
+use crate::dashboard::{cents, money};
+#[cfg(test)]
+use serde_json::{Value, json};
+#[cfg(test)]
+impl Forecast {
+    fn arguments(&self) -> Value {
+        let projection = match self.p_projection {
+            Projection::BrowserConfirmed | Projection::Confirmed => "confirmed",
+            Projection::BrowserPayments | Projection::Full => "full",
         };
         json!({"p_from":self.p_from,"p_until":self.p_until,"p_projection":projection,
             "p_pipeline_probability":self.p_pipeline_probability})
     }
 
-    pub fn report(&self, bytes: Vec<u8>) -> Option<Vec<u8>> {
+    fn report(&self, bytes: Vec<u8>) -> Option<Vec<u8>> {
         let mut report: Value = serde_json::from_slice(&bytes).ok()?;
         if report["from"] != self.p_from
             || report["until"] != self.p_until
@@ -108,7 +139,7 @@ impl Forecast {
             {
                 return None;
             }
-            if !self.p_projection.starts_with("browser_") {
+            if !self.p_projection.browser() {
                 continue;
             }
             let paired = if authorized {
@@ -124,7 +155,7 @@ impl Forecast {
             };
             item.insert("priced_lecturer_cost".into(), paired);
             item.insert("accepted_margin_known".into(), Value::Null);
-            if self.p_projection == "browser_payments" {
+            if self.p_projection == Projection::BrowserPayments {
                 for key in [
                     "pipeline_cost_unknown_positions",
                     "pipeline_lecturer_cost_known",
@@ -140,7 +171,7 @@ impl Forecast {
                 }
             }
         }
-        if self.p_projection.starts_with("browser_") {
+        if self.p_projection.browser() {
             serde_json::to_vec(&report).ok()
         } else {
             Some(bytes)

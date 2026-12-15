@@ -207,12 +207,11 @@ pub(super) fn render(ctx: Context, f: Facts, mut cal: Calendar) -> Result<Vec<u8
             }
         }
     }
-    for (row, vacancies) in f.jobs {
-        let start: &str = row.try_get("starts_at")?;
-        let month = cal.month(&ctx, stamp(start)?)?;
+    for offer in f.jobs {
+        let month = cal.month(&ctx, offer.start)?;
         month.positions = month
             .positions
-            .checked_add(vacancies)
+            .checked_add(offer.free)
             .ok_or(ReadError::Invalid)?;
     }
     let months = cal

@@ -1,6 +1,9 @@
 //! Shared booking cutoff and capacity for the two financial reports.
 //! Keep the reader-specific views: finance and job management are distinct grants.
-use super::{MAX_PAYMENTS, ReadError, period::stamp};
+use super::{
+    MAX_PAYMENTS, ReadError,
+    period::{bounded_rows, stamp},
+};
 use jiff::Timestamp;
 use sqlx::{
     PgConnection, Postgres, Row,
@@ -8,6 +11,12 @@ use sqlx::{
     query::Query,
 };
 use std::collections::HashMap;
+
+pub(super) struct Offer {
+    pub row: PgRow,
+    pub start: Timestamp,
+    pub free: i64,
+}
 
 pub(super) enum Scope {
     Forecast,
@@ -27,31 +36,35 @@ pub(super) async fn available(
     query: Query<'_, Postgres, PgArguments>,
     scope: Scope,
     now: Timestamp,
-) -> Result<Vec<(PgRow, i64)>, ReadError> {
+) -> Result<Vec<Offer>, ReadError> {
     // Bound accepted rows after checking the deadline. Old, closed offers
     // must not exhaust the report limit or trigger a schedule lookup.
     let mut offers = Vec::new();
+    let mut index = HashMap::<String, usize>::new();
     let mut rows = query.fetch(&mut *db);
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
         let row = row?;
-        if !before_deadline(row.try_get("claim_deadline")?, now)?
-            || stamp(row.try_get("starts_at")?)? <= now
-        {
+        if !before_deadline(row.try_get("claim_deadline")?, now)? {
+            continue;
+        }
+        let start = stamp(row.try_get("starts_at")?)?;
+        if start <= now {
             continue;
         }
         if offers.len() == MAX_PAYMENTS {
             return Err(ReadError::TooLarge);
         }
-        offers.push(row);
+        let free = row.try_get("capacity")?;
+        if index.insert(row.try_get("job_id")?, offers.len()).is_some() {
+            return Err(ReadError::Invalid);
+        }
+        offers.push(Offer { row, start, free });
     }
     drop(rows);
     if offers.is_empty() {
         return Ok(Vec::new());
     }
-    let ids = offers
-        .iter()
-        .map(|r| r.try_get::<&str, _>("job_id"))
-        .collect::<Result<Vec<_>, _>>()?;
+    let ids = index.keys().map(String::as_str).collect::<Vec<_>>();
     let sql = match scope {
         Scope::Forecast => {
             "select job_id::text from private.forecast_positions where job_id=any($1::text[]::uuid[]) limit $2"
@@ -60,30 +73,16 @@ pub(super) async fn available(
             "select job_id::text from private.analytics_taken where job_id=any($1::text[]::uuid[]) limit $2"
         }
     };
-    let mut positions = sqlx::query_scalar::<_, String>(sql)
-        .bind(ids)
-        .bind(MAX_PAYMENTS as i64 + 1)
-        .fetch(db);
-    let mut taken = HashMap::<String, i64>::new();
-    let mut count = 0usize;
-    while let Some(id) = std::future::poll_fn(|cx| positions.as_mut().poll_next(cx)).await {
-        count += 1;
-        if count > MAX_PAYMENTS {
-            return Err(ReadError::TooLarge);
-        }
-        *taken.entry(id?).or_default() += 1;
-    }
-    drop(positions);
-    let mut remaining = Vec::with_capacity(offers.len());
-    for row in offers {
-        let id: &str = row.try_get("job_id")?;
-        let capacity: i64 = row.try_get("capacity")?;
-        let free = capacity
-            .checked_sub(taken.get(id).copied().unwrap_or_default())
-            .ok_or(ReadError::Invalid)?;
-        if free > 0 {
-            remaining.push((row, free));
-        }
-    }
-    Ok(remaining)
+    // A confirmed position consumes capacity independently of whether
+    // the assignment has a billable slot inside the selected window.
+    bounded_rows(db, sqlx::query(sql).bind(ids), |row| {
+        let id: &str = row.try_get(0)?;
+        let position = *index.get(id).ok_or(ReadError::Invalid)?;
+        let offer = &mut offers[position];
+        offer.free = offer.free.checked_sub(1).ok_or(ReadError::Invalid)?;
+        Ok(())
+    })
+    .await?;
+    offers.retain(|offer| offer.free > 0);
+    Ok(offers)
 }

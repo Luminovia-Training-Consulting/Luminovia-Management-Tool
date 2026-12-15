@@ -283,14 +283,15 @@ pub(super) async fn offer(db: &mut PgConnection, o: Offer) -> Result<Value> {
         .unwrap_or(Value::Null);
     let mut preview = None;
     if editable && (!reading || !plan.is_null()) {
-        let gross = i128::from(cents(text(&row, "gross_total_amount")?)?);
-        let percent = i128::from(cents(
+        let gross = cents(text(&row, "gross_total_amount")?)?;
+        let percent = cents(
             row.try_get::<Option<&str>, _>("regular_percent")?
                 .unwrap_or("50"),
-        )?);
+        )?;
+        let net = crate::platform_split::lecturer_share(gross, percent).map_err(|_| INVALID)?;
         let terms = components::Terms {
-            gross,
-            net: components::round(gross * percent, 10_000),
+            gross: i128::from(gross),
+            net: i128::from(net),
             slots: &sessions,
             zone: text(&row, "time_zone")?,
             capacity: row.try_get("capacity")?,

@@ -7,7 +7,10 @@ use super::{
     period::{midnight, stamp},
     records::cents,
 };
-use crate::{dashboard::money, forecast_wire::Forecast};
+use crate::{
+    dashboard::money,
+    forecast_wire::{Forecast, Projection},
+};
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use serde_json::{Value, json};
 use sqlx::{Row, postgres::PgRow};
@@ -83,7 +86,7 @@ impl InvoiceRepository {
         } else {
             Default::default()
         };
-        let payments = if matches!(projection, "browser_payments" | "full") {
+        let payments = if projection.payments() {
             query(PAYMENTS).fetch_all(&mut *tx).await?
         } else {
             vec![]
@@ -91,7 +94,7 @@ impl InvoiceRepository {
         if payments.len() > MAX_PAYMENTS {
             return Err(ReadError::TooLarge);
         }
-        let offers = if projection == "full" {
+        let offers = if projection == Projection::Full {
             pipeline::Inputs::read(&mut tx, &start, &end, gross).await?
         } else {
             pipeline::Inputs::default()
@@ -114,7 +117,7 @@ fn project(
     offers: pipeline::Inputs,
 ) -> Result<Vec<u8>, ReadError> {
     let (from, until, projection, probability) = args.period();
-    let browser = projection.starts_with("browser_");
+    let browser = projection.browser();
     let start = from.parse::<Date>().map_err(|_| ReadError::Invalid)?;
     let end = until.parse::<Date>().map_err(|_| ReadError::Invalid)?;
     let mut totals = BTreeMap::<(Date, String), Month>::new();

@@ -652,23 +652,35 @@ on every overview request. The deployment still requires a dedicated pool
 identity, an accessible socket and verification against the actual Auth
 issuer. The default gateway path and public routing are unchanged.
 
-## Confirmed forecast adapter
+## Native financial forecast
 
-The optional Rust finance router accepts POST requests to
-`/rest/v1/rpc/finance_forecast` with the workbench JSON fields `p_from`,
-`p_until`, optional `p_projection` (default `full`) and numeric
-`p_pipeline_probability` (default zero). Dates are ISO calendar dates with
-an exclusive upper bound up to 367 days later. The same finance environment
-variables and caller token apply as for the dashboard. Install the existing
-browser finance inputs revision before routing traffic here.
+The Rust handler accepts POST requests to `/rest/v1/rpc/finance_forecast`.
+Use ISO dates `p_from` and `p_until` for a half-open range of up to 367 days.
+The default projection is `full`. The default pipeline probability is zero.
+The browser modes require zero probability. All modes read a single
+authorized snapshot and group amounts in Rust in the account time zone.
 
-For `confirmed` at zero probability, Rust requests `browser_confirmed` once,
-then subtracts the paired lecturer costs in integer cents. This leaves costs
-without known revenue visible in expenses. The adapter removes the intermediate
-field and rejects inconsistent scope, period or amounts. Other scenarios and
-both browser input modes retain the upstream response. PostgreSQL still
-authorizes and groups the monthly inputs and handles explicit scenarios.
-Production routing is unchanged.
+| `p_projection` | Confirmed assignments | Payments | Open offers and requests |
+| --- | --- | --- | --- |
+| `full` | Yes | Yes | Yes |
+| `confirmed` | Yes | No | No |
+| `browser_confirmed` | Yes | No | No |
+| `browser_payments` | Yes | Yes | No |
+
+Browser modes return paired lecturer costs for the client to calculate the
+known margin when authorized. Other modes calculate it in Rust. Costs with
+an unknown price remain visible as expenses. The previous RPC response
+translator is compiled only for historical comparison tests.
+
+Analytics and forecasts share the same Rust vacancy calculation. Offers
+must start in the future and their claim deadline must still be open.
+Every confirmed claim occupies a position. A claim needs an active session
+to place its earnings in a reporting month. Multiple positions on the same
+job are valid. Duplicate offer rows reject the calculation. Only available
+daily offers need a schedule lookup. The forecast, price editor and
+component preview use the same integer calculation for percentage shares.
+The lecturer amount is rounded to cents first and the platform receives
+the balance.
 
 ## Published calendar windows
 

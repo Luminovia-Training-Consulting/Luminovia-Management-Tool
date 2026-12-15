@@ -81,7 +81,7 @@ impl Context {
 struct Facts {
     claims: Vec<(Timestamp, PgRow)>,
     anchors: super::revenue::Anchors,
-    jobs: Vec<(PgRow, i64)>,
+    jobs: Vec<vacancies::Offer>,
 }
 const SESSIONS:&str="select id::text,starts_at::text,ends_at::text from private.analytics_sessions
  where starts_at < $2::text::timestamptz and ends_at > $1::text::timestamptz

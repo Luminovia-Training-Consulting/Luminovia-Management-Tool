@@ -2,11 +2,11 @@
 //! shares and never accept calculated lecturer amounts from a browser.
 use super::{
     BAD, DAILY, FIXED, INVALID, LIMIT, PERCENT, ReadError, Result, arguments, bounded, cents,
-    components::round, parse_uuid_bytes, text,
+    parse_uuid_bytes, text,
 };
 use crate::{
     invoice_repository::commission::daily_split,
-    platform_split::{Budget, Split},
+    platform_split::{Budget, Split, lecturer_share},
 };
 use serde_json::Value;
 use sqlx::{PgConnection, Row, postgres::PgRow};
@@ -105,10 +105,10 @@ impl Terms {
     }
 }
 pub(in crate::invoice_repository) fn percent_split(budget: Budget, regular: i64) -> Result<Split> {
-    let net = |n: i64| round(i128::from(n) * i128::from(regular), 10_000) as i64;
+    let net = |n| lecturer_share(n, regular).map_err(|_| INVALID);
     let lecturer = Budget {
-        rate: net(budget.rate),
-        total: net(budget.total),
+        rate: net(budget.rate)?,
+        total: net(budget.total)?,
     };
     Ok(Split {
         lecturer,

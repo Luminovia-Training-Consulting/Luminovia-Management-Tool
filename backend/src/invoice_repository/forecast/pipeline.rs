@@ -1,8 +1,8 @@
 //! Weight totals after grouping. Submitted requests and published offers round separately.
-use super::{Date, MAX_PAYMENTS, Month, ReadError, TimeZone, Timestamp, add, cents, local};
+use super::{Date, MAX_PAYMENTS, Month, ReadError, TimeZone, Timestamp, add, cents};
 use crate::{
-    invoice_repository::{commission::daily, vacancies},
-    platform_split::Budget,
+    invoice_repository::{commission::daily, period::bounded, vacancies},
+    platform_split::{Budget, lecturer_share},
 };
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeMap, HashMap};
@@ -30,16 +30,9 @@ pub(super) struct Pipeline {
 #[derive(Default)]
 pub(super) struct Inputs {
     now: Timestamp,
-    offers: Vec<(PgRow, i64)>,
+    offers: Vec<vacancies::Offer>,
     slots: Vec<(String, String, String)>,
     requests: Vec<PgRow>,
-}
-fn bounded<T>(v: Vec<T>) -> Result<Vec<T>, ReadError> {
-    if v.len() > MAX_PAYMENTS {
-        Err(ReadError::TooLarge)
-    } else {
-        Ok(v)
-    }
 }
 impl Inputs {
     pub async fn read(
@@ -63,7 +56,8 @@ impl Inputs {
         // Confirmed jobs can remain published. Ignore them before reading
         // sessions so their schedules cannot exhaust the projection limit.
         let mut daily_ids = Vec::new();
-        for (row, _) in &offers {
+        for offer in &offers {
+            let row = &offer.row;
             let id: &str = row.try_get("job_id")?;
             if row.try_get::<Option<&str>, _>("daily")?.is_some()
                 && row.try_get::<Option<&str>, _>("fixed")?.is_none()
@@ -110,9 +104,14 @@ impl Inputs {
         for (job, start, end) in self.slots {
             schedules.entry(job).or_default().push((start, end));
         }
-        for (row, slots) in self.offers {
+        for vacancies::Offer {
+            row,
+            start: at,
+            free: slots,
+        } in self.offers
+        {
             let id: &str = row.try_get("job_id")?;
-            let month = local(row.try_get("starts_at")?, zone)?.first_of_month();
+            let month = zone.to_datetime(at).date().first_of_month();
             let p = &mut totals
                 .entry((month, row.try_get("currency")?))
                 .or_default()
@@ -139,12 +138,10 @@ impl Inputs {
                     split.map(|s| s.platform_total),
                 )
             } else if text("platform_percent_override")?.is_some() {
-                let fee = scale(
-                    price()?,
-                    cents(row.try_get("regular_percent")?)?.into(),
-                    10000,
-                )?;
-                (Some(fee), Some(price()? - fee))
+                let total = price()?;
+                let fee = lecturer_share(total, cents(row.try_get("regular_percent")?)?)
+                    .map_err(|_| ReadError::Invalid)?;
+                (Some(fee), Some(total - fee))
             } else {
                 let mode = text("pricing_mode")?;
                 let cost = amount("total_amount")?;

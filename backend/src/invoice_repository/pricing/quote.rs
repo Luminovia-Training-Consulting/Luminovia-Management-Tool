@@ -30,13 +30,7 @@ impl<'a> Offer<'a> {
             })
             .collect::<Result<Vec<_>>>()?;
         let schedule = Schedule::from_sessions(&sessions).map_err(|_| INVALID)?;
-        let unit = match text(row, "rate_unit")? {
-            "fixed_total" => RateUnit::Course,
-            "per_day" => RateUnit::Day,
-            "per_hour" => RateUnit::Hour,
-            "per_teaching_unit" => RateUnit::TeachingUnit,
-            _ => return Err(INVALID),
-        };
+        let unit = RateUnit::from_code(text(row, "rate_unit")?).ok_or(INVALID)?;
         let plan = row
             .try_get::<Option<&str>, _>("training_components")?
             .map(parse)

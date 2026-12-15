@@ -173,12 +173,8 @@ pub(super) fn daily_split(
         .map(|(start, end)| session(&zone, start, end))
         .collect::<Result<Vec<_>, _>>()?;
     let schedule = Schedule::from_sessions(&sessions).map_err(|_| ReadError::Invalid)?;
-    let unit = match row.try_get::<&str, _>("rate_unit")? {
-        "fixed_total" => RateUnit::Course,
-        "per_day" => RateUnit::Day,
-        "per_hour" => RateUnit::Hour,
-        "per_teaching_unit" => RateUnit::TeachingUnit,
-        _ => return Ok(None),
+    let Some(unit) = RateUnit::from_code(row.try_get("rate_unit")?) else {
+        return Ok(None);
     };
     if i128::from(daily) * i128::from(schedule.teaching_days) > i128::from(budget.total) {
         return Ok(None);

@@ -28,6 +28,26 @@ pub enum RateUnit {
     TeachingUnit,
 }
 
+impl RateUnit {
+    pub fn from_code(code: &str) -> Option<Self> {
+        match code {
+            "fixed_total" => Some(Self::Course),
+            "per_day" => Some(Self::Day),
+            "per_hour" => Some(Self::Hour),
+            "per_teaching_unit" => Some(Self::TeachingUnit),
+            _ => None,
+        }
+    }
+}
+
+/// Round the lecturer amount once. The platform receives the exact remainder.
+pub fn lecturer_share(gross: i64, basis_points: i64) -> Result<i64, PriceError> {
+    if !(0..=10_000).contains(&basis_points) {
+        return Err(PriceError::InvalidInput);
+    }
+    round_positive_half_up(i128::from(gross) * i128::from(basis_points), 10_000)
+}
+
 /// Derived from all sessions in a single read. Days are the union of local
 /// calendar dates in the course timezone with exclusive session ends.
 #[derive(Clone, Copy)]

@@ -207,10 +207,6 @@ pub(super) struct Terms<'a> {
     pub slots: &'a [Value],
 }
 
-pub(super) fn round(n: i128, d: i128) -> i128 {
-    (n + d / 2) / d
-}
-
 pub(super) fn calculate(t: &Terms<'_>, plan: &Value) -> Result<Option<Value>> {
     if plan
         .as_object()
