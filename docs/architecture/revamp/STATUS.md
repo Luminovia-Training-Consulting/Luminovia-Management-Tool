@@ -8,6 +8,13 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+The curriculum catalogue reads up to 64 scoped course IDs at a time,
+resolves revision numbers in Rust, then requests up to eight documents
+in catalogue order. Copying a lesson compares the requested version
+before fetching its content. Refresh the reader before the API to install
+`materials_source_scope`, `materials_source_versions` and
+`materials_source_payload` together.
+
 Forecasts, internal dashboard revenue and staff reports select the latest
 lecturer amendment in Rust. Staff reports resolve the latest matching
 platform amendment independently, using only the ledger currency. The

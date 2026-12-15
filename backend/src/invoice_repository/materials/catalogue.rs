@@ -46,17 +46,15 @@ async fn pick(
     version: i32,
     lesson_id: &str,
 ) -> Result<Value> {
-    let (current, text): (Option<i32>, Option<String>) = sqlx::query_as(
-        "select version,content::text from private.materials_sources where id=$1::text::uuid",
-    )
-    .bind(source)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
-    if current != Some(version) {
+    let mut latest = versions(db, &[source]).await?;
+    if latest.remove(source).ok_or(DENIED)? != Some(version) {
         return Err(CONFLICT);
     }
-    let raw = text.ok_or(INVALID)?;
+    let row = payloads(db, &[source], &[version])
+        .await?
+        .pop()
+        .ok_or(CONFLICT)?;
+    let raw: String = row.try_get("content")?;
     if raw.len() > validate::CONTENT_BYTES {
         return Err(ReadError::TooLarge);
     }
@@ -105,4 +103,41 @@ async fn pick(
     lesson.as_object_mut().ok_or(INVALID)?.remove("archived");
     lesson["material_ids"] = json!(target);
     Ok(json!({"lesson":lesson}))
+}
+
+pub(in crate::invoice_repository) const SOURCE_VERSIONS: &str = "select id::text,version from private.materials_source_versions where id=any($1::text[]::uuid[]) limit 50001";
+pub(in crate::invoice_repository) const SOURCE_PAYLOAD: &str =
+    "select s.id::text,s.title,s.version,s.content::text from private.materials_source_payload s
+ join unnest($1::text[]::uuid[],$2::integer[]) with ordinality picked(run,revision,position_index)
+ on s.id=picked.run and s.version=picked.revision order by picked.position_index limit 9";
+
+async fn versions(
+    db: &mut PgConnection,
+    ids: &[&str],
+) -> Result<super::super::amendments::Versions> {
+    super::super::amendments::reduce(db, sqlx::query(SOURCE_VERSIONS).bind(ids), ids.len()).await
+}
+
+async fn payloads(
+    db: &mut PgConnection,
+    ids: &[&str],
+    numbers: &[i32],
+) -> Result<Vec<sqlx::postgres::PgRow>> {
+    if ids.len() > 8 || ids.len() != numbers.len() {
+        return Err(INVALID);
+    }
+    let rows = sqlx::query(SOURCE_PAYLOAD)
+        .bind(ids)
+        .bind(numbers)
+        .fetch_all(db)
+        .await?;
+    if rows.len() != ids.len() {
+        return Err(CONFLICT);
+    }
+    for ((id, version), row) in ids.iter().zip(numbers).zip(&rows) {
+        if row.try_get::<&str, _>("id")? != *id || row.try_get::<i32, _>("version")? != *version {
+            return Err(CONFLICT);
+        }
+    }
+    Ok(rows)
 }

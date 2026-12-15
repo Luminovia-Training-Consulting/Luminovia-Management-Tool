@@ -84,19 +84,28 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  left join private.course_curriculum_reviews r on r.run_id=d.course_run_id and r.published_version=d.base_version and r.draft_version=d.version"#,
     ),
     Projection::new(
-        "materials_sources",
-        r#"select s.id,t.title,v.version,v.content from private.reader_materials_scope s
+        "materials_source_scope",
+        r#"select s.id,t.title,exists(select from private.course_content_revisions v where v.course_run_id=s.id) as published_content from private.reader_materials_scope s
  join public.course_runs r on r.id=s.id and r.published join public.course_templates t on t.id=r.template_id
  join private.materials_course c on c.staff and c.premium and c.id<>r.id and c.organisation_id=r.organisation_id
- left join lateral(select version,content from private.course_content_revisions where course_run_id=s.id order by version desc limit 1) v on true
  where (s.manager or s.teacher) and s.premium and current_setting('request.path',true)='/rpc/course_curriculum_catalogue'"#,
+    ),
+    Projection::new(
+        "materials_source_versions",
+        "select s.id,v.version from private.materials_source_scope s
+ left join private.course_content_revisions v on v.course_run_id=s.id",
+    ),
+    Projection::new(
+        "materials_source_payload",
+        "select s.id,s.title,v.version,v.content from private.materials_source_scope s
+ join private.course_content_revisions v on v.course_run_id=s.id",
     ),
     Projection::new(
         "materials_resources",
         r#"select x.id,x.run_id,x.version_id from private.course_resources x
  join public.document_versions v on v.id=x.version_id join public.documents d on d.id=v.document_id
  join private.reader_materials_scope c on c.id=x.run_id and (c.teacher or c.manager or c.learner)
- where (x.run_id in(select id from private.materials_course) or x.run_id in(select id from private.materials_sources))
+ where (x.run_id in(select id from private.materials_course) or x.run_id in(select id from private.materials_source_scope))
  and x.removed_at is null and x.category='material' and x.audience in ('all','participants')
  and v.status='clean' and v.sha256 ~ '^[0-9a-f]{64}$' and d.deleted_at is null
  and (c.premium or (d.kind='material' and not exists(select from private.course_attendance_evidence e where e.resource_id=x.id or e.version_id=v.id)

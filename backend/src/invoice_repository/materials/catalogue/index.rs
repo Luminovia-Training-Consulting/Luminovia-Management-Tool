@@ -148,26 +148,39 @@ pub(super) async fn list(db: &mut PgConnection, search: &str, offset: i32) -> Re
     // Stop only after the complete equal-title group that fills this page.
     sqlx::query(
         "declare material_catalogue no scroll cursor for
-         select s.id::text,s.title,s.version,s.content::text from private.materials_sources s
-         where s.version is not null order by s.title,s.id limit 50001",
+         select s.id::text from private.materials_source_scope s
+         where s.published_content order by s.title,s.id limit 50001",
     )
     .persistent(false)
     .execute(&mut *db)
     .await?;
     let mut scanned = 0;
     'sources: loop {
-        let batch = sqlx::query("fetch forward 8 from material_catalogue")
+        // Keep the database title collation, then read at most eight full
+        // curricula at a time in precisely that order.
+        let batch: Vec<String> = sqlx::query_scalar("fetch forward 64 from material_catalogue")
             .persistent(false)
             .fetch_all(&mut *db)
             .await?;
-        let last = batch.len() < 8;
-        for source in batch {
-            scanned += 1;
-            if scanned > MAX_PAYMENTS {
-                return Err(ReadError::TooLarge);
-            }
-            if !results.add(&source, search, policy)? {
-                break 'sources;
+        if batch.is_empty() {
+            break;
+        }
+        let last = batch.len() < 64;
+        let ids = batch.iter().map(String::as_str).collect::<Vec<_>>();
+        let mut selected = versions(db, &ids).await?;
+        for chunk in ids.chunks(8) {
+            let numbers = chunk
+                .iter()
+                .map(|id| selected.remove(*id).flatten().ok_or(CONFLICT))
+                .collect::<Result<Vec<_>>>()?;
+            for source in payloads(db, chunk, &numbers).await? {
+                scanned += 1;
+                if scanned > MAX_PAYMENTS {
+                    return Err(ReadError::TooLarge);
+                }
+                if !results.add(&source, search, policy)? {
+                    break 'sources;
+                }
             }
         }
         if last {

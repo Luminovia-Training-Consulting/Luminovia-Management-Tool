@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use std::collections::{BTreeMap, BTreeSet};
-mod catalogue;
+pub(super) mod catalogue;
 mod curriculum;
 mod packages;
 mod runtime;
