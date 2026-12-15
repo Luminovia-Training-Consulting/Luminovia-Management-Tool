@@ -1,5 +1,6 @@
 /** Read-only host admission for one already verified Academy staging plan. */
 import { academyPlan } from "./native-maintenance.mjs";
+import { academyTarget } from "./academy-target.mjs";
 import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import {
@@ -11,15 +12,12 @@ import {
   statfsSync,
 } from "node:fs";
 import { availableParallelism, networkInterfaces, totalmem } from "node:os";
-import { isIPv4 } from "node:net";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
-import { describeAcademyRuntime } from "./academy-runtime-config.mjs";
 
 const repository = fileURLToPath(new URL("..", import.meta.url));
 const docker = ["--host", "unix:///var/run/docker.sock"];
-const ingressPorts = [80, 443];
 
 function command(name, args) {
   return spawnSync(name, args, {
@@ -61,21 +59,11 @@ function filesystem(path) {
 
 /** Read the live kernel listener table. IPv6 wildcard is treated as possibly dual-stack. */
 export function busyAcademyIngressPorts(output, address) {
-  const used = new Set();
-  for (const line of output.trim().split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    const [, , , endpoint] = line.trim().split(/\s+/);
-    const match = /^(.+):(80|443)$/.exec(endpoint ?? "");
-    if (!match) continue;
-    const host = match[1].replace(/^\[|\]$/g, "").replace(/^::ffff:/, "");
-    if (
-      host === address ||
-      ["*", "::", "0.0.0.0"].includes(host) ||
-      (address === "0.0.0.0" && isIPv4(host))
-    )
-      used.add(Number(match[2]));
-  }
-  return ingressPorts.filter((port) => used.has(port));
+  return academyPlan("--academy-ingress", {
+    address,
+    local: [],
+    listeners: output,
+  }).busy;
 }
 
 function readDocker(result) {
@@ -160,40 +148,17 @@ export async function checkAcademyHost(
       String(await readPrivate(join(root, "installation.json"))),
     );
     const env = parseEnv(String(await readPrivate(join(root, "runtime.env"))));
-    const expected = describeAcademyRuntime({
+    academyTarget({
+      mode: "host",
       root,
-      installationId: plan.release.installation_id,
+      config,
+      identity,
+      runtime: env,
+      installation_id: plan.release.installation_id,
       edition: plan.release.edition,
-      portalOrigin: plan.browser.origin,
+      portal_origin: plan.browser.origin,
+      publishable: publicConfig.VITE_SUPABASE_PUBLISHABLE_KEY,
     });
-    const expectedEnvironment = {
-      ACADEMY_INSTALLATION_ID: expected.installation_id,
-      ACADEMY_EDITION: expected.edition,
-      COMPOSE_PROJECT_NAME: expected.compose_project,
-      PORTAL_BACKEND_NETWORK: expected.backend_network,
-      PORTAL_DATA_DIR: expected.data_directory,
-      PORTAL_WWW_DIR: expected.browser_directory,
-      PORTAL_DOMAIN: new URL(expected.portal_origin).hostname,
-      PORTAL_APP_ORIGIN: expected.portal_origin,
-      SUPABASE_PUBLIC_URL: expected.api_base_url,
-      SUPABASE_PUBLISHABLE_KEY: publicConfig.VITE_SUPABASE_PUBLISHABLE_KEY,
-    };
-    if (
-      !Object.entries(expected).every(
-        ([key, value]) => identity[key] === value,
-      ) ||
-      ![
-        "compose_project",
-        "backend_network",
-        "data_directory",
-        "backup_directory",
-      ].every((key) => config[key] === expected[key]) ||
-      config.api_base_url.replace(/\/$/, "") !== expected.api_base_url ||
-      !Object.entries(expectedEnvironment).every(
-        ([key, value]) => env[key] === value,
-      )
-    )
-      throw new Error("invalid host target");
     address = env.ACADEMY_BIND_ADDRESS;
   } catch {
     check("private_runtime", false);
@@ -279,24 +244,22 @@ export async function checkAcademyHost(
       check(name, ok === true, details);
     }
   }
-  const bindable =
-    isIPv4(address) &&
-    (address === "0.0.0.0" ||
-      Object.values(localAddresses())
-        .flat()
-        .some((item) => item?.address === address));
-  check("ingress_bind_address", bindable);
   const listeners = run("ss", [
     "-Hln",
     "-t",
     "( sport = :80 or sport = :443 )",
   ]);
-  const busy =
-    listeners.status === 0
-      ? busyAcademyIngressPorts(listeners.stdout, address)
-      : [];
+  const { bindable, ports, busy } = academyPlan("--academy-ingress", {
+    address: address ?? "",
+    local: Object.values(localAddresses())
+      .flat()
+      .map((entry) => entry?.address)
+      .filter((value) => typeof value === "string"),
+    listeners: listeners.status === 0 ? listeners.stdout : null,
+  });
+  check("ingress_bind_address", bindable);
   check("ingress_ports", bindable && listeners.status === 0 && !busy.length, {
-    ports: ingressPorts,
+    ports,
     busy,
   });
   return finish();

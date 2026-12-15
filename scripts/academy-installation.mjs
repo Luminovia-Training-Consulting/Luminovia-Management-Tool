@@ -3,6 +3,7 @@
  * Preparation pins identity/licence. An explicit optional Auth account can be
  * confirmed as the first administrator once the dedicated instance is prepared.
  */
+import { academyTarget } from "./academy-target.mjs";
 import { spawnSync } from "node:child_process";
 import { createHash, createPublicKey, KeyObject } from "node:crypto";
 import { lstatSync, realpathSync } from "node:fs";
@@ -375,28 +376,14 @@ async function composeTarget(root, expected, { allowRoot = false } = {}) {
   const identity = JSON.parse(identityText);
   const receipt = JSON.parse(receiptText);
   const environment = parseEnv(environmentText);
-  const project = "academy-" + expected.installation_id.replaceAll("-", "");
-  if (
-    identity.version !== 1 ||
-    identity.installation_id !== expected.installation_id ||
-    identity.edition !== expected.edition ||
-    identity.compose_project !== project ||
-    identity.browser_directory !== browser ||
-    identity.data_directory !== join(root, "data") ||
-    environment.COMPOSE_PROJECT_NAME !== project ||
-    environment.ACADEMY_INSTALLATION_ID !== expected.installation_id ||
-    environment.ACADEMY_EDITION !== expected.edition ||
-    environment.PORTAL_BACKEND_NETWORK !== project + "-backend" ||
-    environment.PORTAL_DATA_DIR !== identity.data_directory ||
-    environment.PORTAL_WWW_DIR !== identity.browser_directory ||
-    environment.POSTGRES_DB !== "postgres" ||
-    receipt.version !== 1 ||
-    receipt.state !== "browser-staged" ||
-    receipt.release?.installation_id !== expected.installation_id ||
-    receipt.release?.edition !== expected.edition ||
-    receipt.release?.source_revision !== expected.release_commit
-  )
-    throw new Error("academy_database_runtime_release_mismatch");
+  const { project } = academyTarget({
+    mode: "database",
+    root,
+    identity,
+    receipt,
+    runtime: environment,
+    expected,
+  });
 
   const command = [
     "compose",
@@ -784,6 +771,12 @@ async function migrateAcademyInstallation(input) {
       "deploy/academy",
       "deploy/hostinger/selfhost",
       "scripts/academy-installation.mjs",
+      "scripts/academy-target.mjs",
+      "scripts/native-maintenance.mjs",
+      "scripts/academy-staging-plan.mjs",
+      "scripts/academy-install-browser.mjs",
+      "backend/src/bin/luminovia-maintenance.rs",
+      "backend/src/bin/maintenance/academy",
       "scripts/academy-installation-facts.mjs",
       "scripts/academy-migrations.mjs",
     ])

@@ -1,5 +1,9 @@
 mod capacity;
+mod database;
+mod ingress;
+mod rate;
 mod staging;
+mod target;
 
 use serde::Serialize;
 use std::{
@@ -29,13 +33,20 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), &'static str> {
     let [cmd] = args else {
         return Err(invalid);
     };
+    let limit = if cmd == "--academy-ingress" {
+        2 * 1024 * 1024
+    } else if cmd == "--academy-rate" {
+        32768
+    } else {
+        16384
+    };
     let mut bytes = Vec::new();
     io::stdin()
         .lock()
-        .take(16385)
+        .take(limit + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| invalid)?;
-    if bytes.len() > 16384 {
+    if bytes.len() as u64 > limit {
         return Err(invalid);
     }
     let value = if cmd == "--describe-academy-runtime" {
@@ -44,6 +55,13 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), &'static str> {
         serde_json::to_value(describe(&args)?).map_err(|_| invalid)?
     } else if cmd == "--plan-academy-staging" {
         staging::plan(&serde_json::from_slice(&bytes).map_err(|_| invalid)?)?
+    } else if cmd == "--academy-target" {
+        target::plan(&serde_json::from_slice(&bytes).map_err(|_| invalid)?)?
+    } else if cmd == "--academy-ingress" {
+        ingress::plan(&serde_json::from_slice(&bytes).map_err(|_| invalid)?)?
+    } else if cmd == "--academy-rate" {
+        rate::plan(&serde_json::from_slice(&bytes).map_err(|_| invalid)?)
+            .ok_or("academy_install_renewal_policy_mismatch")?
     } else if cmd == "--academy-capacity" {
         capacity::plan(&bytes).ok_or(invalid)?
     } else {

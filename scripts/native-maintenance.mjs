@@ -16,17 +16,28 @@ export function academyPlan(command, facts) {
       "--describe-academy-runtime",
       "--plan-academy-staging",
       "--academy-capacity",
+      "--academy-target",
+      "--academy-rate",
+      "--academy-ingress",
     ].includes(command)
   )
     throw new Error("academy_plan_invalid");
   const input = JSON.stringify(facts);
-  if (!input || Buffer.byteLength(input) > 16384)
+  const limit =
+    command === "--academy-ingress"
+      ? 2 * 1024 * 1024
+      : command === "--academy-rate"
+        ? 32768
+        : 16384;
+  if (!input || Buffer.byteLength(input) > limit)
     throw new Error("academy_plan_invalid");
   const result = invoke([command], true, input);
   if (result.error || result.status !== 0) {
     const reason = result.stderr?.trim().split("\n").at(-1);
     throw new Error(
-      /^academy_(runtime|staging)_[a-z_]+$/.test(reason)
+      /^academy_(runtime|staging|install|database|ingress)_[a-z_]+$/.test(
+        reason,
+      )
         ? reason
         : "academy_plan_invalid",
     );

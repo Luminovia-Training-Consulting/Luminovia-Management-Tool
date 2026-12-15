@@ -1,4 +1,6 @@
 /** Materialize a freshly authorized browser release for the dedicated Caddy runtime. */
+import { academyPlan } from "./native-maintenance.mjs";
+import { academyTarget } from "./academy-target.mjs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -41,9 +43,6 @@ const rateTemplate = new URL(
   "../deploy/academy/api-ingress.template.yml",
   import.meta.url,
 );
-// Match the one licensed bucket written by the Academy installer.
-const licenceBucket =
-  /^(?<prefix>(?<indent> +)stat_prefix: academy_licence\r?\n\k<indent>token_bucket:\r?\n\k<indent> {2}max_tokens: )(?<maximum>[0-9]+)(?<middle>\r?\n\k<indent> {2}tokens_per_fill: )(?<fill>[0-9]+)(?=\r?$)/gm;
 const revisionPattern = /^[0-9a-f]{40}$/;
 const swapBrowserDirectories = `
 import ctypes
@@ -133,52 +132,6 @@ export function acquireAcademyBrowserMaintenanceLock(root) {
   }
 }
 
-function requireMatchingRuntime(root, config, identity, runtime, browser) {
-  if (
-    identity.version !== 1 ||
-    identity.browser_directory !== join(root, "browser") ||
-    identity.data_directory !== join(root, "data") ||
-    identity.backup_directory !== join(root, "backups")
-  )
-    throw new Error("academy_install_runtime_identity");
-  for (const key of [
-    "installation_id",
-    "edition",
-    "portal_origin",
-    "api_base_url",
-    "compose_project",
-    "backend_network",
-    "data_directory",
-    "backup_directory",
-  ]) {
-    if (config[key] !== identity[key])
-      throw new Error("academy_install_target_mismatch");
-  }
-
-  const exact = {
-    ACADEMY_INSTALLATION_ID: identity.installation_id,
-    ACADEMY_EDITION: identity.edition,
-    COMPOSE_PROJECT_NAME: identity.compose_project,
-    PORTAL_BACKEND_NETWORK: identity.backend_network,
-    PORTAL_DATA_DIR: identity.data_directory,
-    PORTAL_WWW_DIR: identity.browser_directory,
-    PORTAL_APP_ORIGIN: identity.portal_origin,
-    PORTAL_DOMAIN: new URL(identity.portal_origin).hostname,
-    GLOBAL_S3_BUCKET: identity.compose_project + "-files",
-    STORAGE_TENANT_ID: identity.compose_project,
-    SUPABASE_PUBLIC_URL: identity.api_base_url,
-    SITE_URL: identity.portal_origin,
-    API_EXTERNAL_URL: identity.api_base_url + "/auth/v1",
-    SUPABASE_PUBLISHABLE_KEY: browser.VITE_SUPABASE_PUBLISHABLE_KEY,
-  };
-  if (
-    Object.entries(exact).some(
-      ([key, value]) => !value || runtime[key] !== value,
-    )
-  )
-    throw new Error("academy_install_runtime_mismatch");
-}
-
 export function requireStoppedAcademyIngress(root, project) {
   const result = spawnSync(
     "docker",
@@ -217,33 +170,6 @@ export function requireStoppedAcademyIngress(root, project) {
       .some((service) => service === "web" || service === "api-ingress")
   )
     throw new Error("academy_install_ingress_must_be_stopped");
-}
-
-function licensedThroughput(terms) {
-  // Envoy's local bucket uses uint32 values. Clamp the signed maximum.
-  return Math.min(terms.limits.api_requests_per_minute, 0xffff_ffff);
-}
-
-function renewIngressPolicy(bytes, installed, successor) {
-  // Latin-1 maps one byte to one code unit so everything outside the two
-  // ASCII integers stays byte-for-byte identical to the installed policy.
-  const policy = bytes.toString("latin1");
-  const [bucket, duplicate] = policy.matchAll(licenceBucket);
-  if (
-    !bucket ||
-    duplicate ||
-    bucket.groups.maximum !== String(installed) ||
-    bucket.groups.fill !== String(installed)
-  )
-    throw new Error("academy_install_renewal_policy_mismatch");
-  const { prefix, middle } = bucket.groups;
-  const updated = prefix + successor + middle + successor;
-  return Buffer.from(
-    policy.slice(0, bucket.index) +
-      updated +
-      policy.slice(bucket.index + bucket[0].length),
-    "latin1",
-  );
 }
 
 /** Public read-only bind mounts must be readable by unprivileged containers,
@@ -295,13 +221,14 @@ export async function installAcademyBrowser(
     ),
   );
   const publicValues = parseEnv(publicConfig);
-  requireMatchingRuntime(
+  academyTarget({
+    mode: "install",
     root,
     config,
-    JSON.parse(identity),
-    parseEnv(runtime),
-    publicValues,
-  );
+    identity: JSON.parse(identity),
+    runtime: parseEnv(runtime),
+    publishable: publicValues.VITE_SUPABASE_PUBLISHABLE_KEY,
+  });
   const now = release.now ?? Date.now();
   const { plan, files } = await planAcademyStaging({
     ...release,
@@ -332,7 +259,17 @@ export async function installAcademyBrowser(
         expected,
         now,
       );
-  const throughput = licensedThroughput(terms);
+  const next = terms.limits.api_requests_per_minute;
+  const { throughput, policy } = academyPlan(
+    "--academy-rate",
+    renewal
+      ? { mode: "limit", next }
+      : {
+          mode: "template",
+          next,
+          policy: readFileSync(rateTemplate).toString("base64"),
+        },
+  );
   const exchange = replacement || renewal;
   const staged = mkdtempSync(
     join(root, exchange ? ".browser-previous-" : ".browser-stage-"),
@@ -375,10 +312,7 @@ export async function installAcademyBrowser(
     if (!renewal)
       writePublicBrowserFile(
         join(staged, "api-ingress.yml"),
-        readFileSync(rateTemplate, "utf8").replaceAll(
-          "ACADEMY_SIGNED_API_REQUESTS_PER_MINUTE",
-          String(throughput),
-        ),
+        Buffer.from(policy, "base64"),
       );
     writeFileSync(
       join(staged, "release.json"),
@@ -438,10 +372,16 @@ export async function installAcademyBrowser(
           );
           const currentCandidate =
             previous.licence?.sha256 === receipt.licence.sha256;
-          const ingress = renewIngressPolicy(
-            installedPolicy,
-            currentCandidate ? throughput : licensedThroughput(previousTerms),
-            throughput,
+          const ingress = Buffer.from(
+            academyPlan("--academy-rate", {
+              mode: "renew",
+              next,
+              installed: currentCandidate
+                ? next
+                : previousTerms.limits.api_requests_per_minute,
+              policy: installedPolicy.toString("base64"),
+            }).policy,
+            "base64",
           );
           const alreadyStaged = isDeepStrictEqual(previous, {
             ...receipt,

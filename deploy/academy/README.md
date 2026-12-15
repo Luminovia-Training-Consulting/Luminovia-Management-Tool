@@ -161,6 +161,16 @@ The capacity check uses the tighter host/container limits and groups runtime,
 data, backup and Docker by filesystem device before comparing required bytes
 to the smallest available reading on each device.
 
+Use the same maintenance build for browser installation, licence renewal and
+database targeting. The `--academy-target` planner receives a 16 KiB maximum
+projection of identity and configuration fields, including the public browser
+key where applicable. It never needs a database password or service key.
+`--academy-ingress` accepts up to 2 MiB of JSON for the local addresses and
+escaped listener listing. `--academy-rate` accepts up to 32 KiB of JSON
+including a base64-encoded ingress policy of at most 16 KiB. Renewal checks
+the installed burst and refill counts against the signed limit before
+replacing those two values. Keep the matching scripts and binary together.
+
 ### Rust-only installation commands
 
 For an installation already provisioned with the required storage schema, set
