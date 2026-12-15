@@ -1,4 +1,5 @@
 mod compose;
+mod runtime;
 use migration_history::{History, sha256, write_new};
 use std::{env, ffi::OsStr, io, path::Path};
 
@@ -67,6 +68,7 @@ fn main() -> io::Result<()> {
         return Ok(());
     }
     let (history, pin) = match args.as_slice() {
+        [cmd, profile] if cmd == "release-runtime" => return runtime::run(profile),
         [cmd, profile] if cmd == "compose" => return compose::run(profile),
         [cmd, directory, output] if cmd == "zip" => {
             return publish_zip(Path::new(directory), Path::new(output));

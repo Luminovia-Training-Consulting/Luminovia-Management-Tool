@@ -187,3 +187,19 @@ verifier still checks the complete handler groups on KVM 1.
 
 Special-purpose endpoint groups also require a corresponding change to the fixed route inventory. No
 unregistered path is forwarded to PostgreSQL to compensate for a mismatch.
+
+
+### Native package evidence
+
+For Edge-free release schemas 4 and 5, the isolated Rust build tool runs
+`release-runtime` against the reviewed Compose fragments, web service and
+PostgreSQL image evidence. It derives the service inventory from the rendered
+Compose file. Schema 4 keeps the functions image for the transition. Schema 5
+requires that image to be absent. Both use the native mail relay.
+
+The tool verifies the installed prefix and the exact inventory digest if a
+candidate proof is supplied. A failed candidate proof blocks packaging even
+when manual approval exists. The packager compares the reviewed input bytes
+with those entering the archive. This step uses no database connection and
+does not run SQL. The installed controller still checks its own ledger and
+requires a live-data preflight for an image candidate.

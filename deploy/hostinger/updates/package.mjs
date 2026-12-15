@@ -447,7 +447,7 @@ function rustSources(sourceRoot, commit, workspace, crate = "backend") {
 
 // The renderer is a build tool only. Never invoke a candidate server binary.
 // Compile the exact tool checkout with its own lockfile in the isolated build.
-function renderCompose(workspace, cargo, build, inputs, nativeCompose) {
+function renderRuntime(workspace, cargo, build, inputs, nativeCompose) {
     const cwd = join(workspace, COMPOSE_TOOL);
     const tool = {...build, cwd, env: {...build.env, CARGO_PROFILE_DEV_DEBUG: "0"}};
     execFileSync(cargo, ["fetch", "--locked", "--target", RUST_TARGET], tool);
@@ -455,10 +455,15 @@ function renderCompose(workspace, cargo, build, inputs, nativeCompose) {
         "--bin", "migration-history"], tool);
     const renderer = join(workspace, "target", RUST_TARGET, "debug", "migration-history");
     plainFile(renderer, workspace);
-    return execFileSync(renderer, ["compose", nativeCompose ? "5" : "4"], {
+    const result = execFileSync(renderer, ["release-runtime", nativeCompose ? "5" : "4"], {
         ...tool, stdio: ["pipe", "pipe", "pipe"], timeout: 10000,
         input: JSON.stringify(inputs),
     });
+    const {compose, runtime} = JSON.parse(result.toString("utf8"));
+    if (typeof compose !== "string" || !compose.endsWith("\n") ||
+        runtime?.postgresMajor !== 17 || runtime.reviewed !== true || !Array.isArray(runtime.images))
+        throw new Error("Missing native runtime inventory.");
+    return {compose: Buffer.from(compose), runtime};
 }
 
 const COMPOSE_TOOL = "scripts/revamp/migration-history";
@@ -499,9 +504,12 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, 
         if (!version.includes("release: " + RUST_TOOLCHAIN) || !version.includes("host: " + RUST_TARGET))
             throw new Error("Incompatible KVM1 Rust compiler.");
         const artifacts = new Map();
+        let runtime;
         if (noEdge) {
             rustSources(sourceRoot, commit, workspace, COMPOSE_TOOL);
-            artifacts.set(COMPOSE_FILE, renderCompose(workspace, cargo, build, inputs, nativeCompose));
+            const plan = renderRuntime(workspace, cargo, build, inputs, nativeCompose);
+            artifacts.set(COMPOSE_FILE, plan.compose);
+            runtime = plan.runtime;
         }
         execFileSync(cargo, ["fetch", "--locked", "--target", RUST_TARGET], build);
         const targets = [...RUST_BINS, ...FINANCE_TOOLS.keys()];
@@ -550,7 +558,7 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, 
         }) + "\n");
         if (metadata.length > 16384) throw new Error("Oversized Rust build metadata.");
         artifacts.set("deploy/hostinger/rust/build.json", metadata);
-        return artifacts;
+        return {artifacts, runtime};
     } finally {
         rmSync(workspace, {recursive: true, force: true});
     }
@@ -682,7 +690,7 @@ function releaseHistory(root, tracked, baseline, storageOnly) {
 }
 
 // Bind the expected service inventory and PostgreSQL proof to exact release migrations.
-function runtimeMetadata(sourceRoot, migrations, installedInventory, nativeCompose) {
+function mixedRuntimeMetadata(sourceRoot, migrations, installedInventory) {
     const images = [
         ...serviceImages(
             readFileSync(
@@ -698,7 +706,7 @@ function runtimeMetadata(sourceRoot, migrations, installedInventory, nativeCompo
         "api-gw",
         "auth",
         "db",
-        ...(nativeCompose ? [] : ["functions"]),
+        "functions",
         "mail-relay",
         "mailpit",
         "realtime",
@@ -1162,7 +1170,8 @@ export function createRelease(options) {
             );
         }
         const generated = deliveryOnly ? new Map() : workerArtifacts(sourceRoot, tracked);
-        const composeInputs = [];
+        let nativeRuntime;
+        const runtimeInputs = {fragments: [], installed: history.installed};
         if (noEdge) {
             const fragments = [COMPOSE_FILE, "backend/src/bin/maintenance/native-relay.yml"];
             if (nativeCompose) fragments.push("backend/src/bin/maintenance/native-health.yml");
@@ -1170,7 +1179,22 @@ export function createRelease(options) {
                 if (!tracked?.has(name)) throw new Error("Untracked native Compose input.");
                 const file = name === COMPOSE_FILE ? collected.get(name) : join(sourceRoot, name);
                 plainFile(file, sourceRoot);
-                composeInputs.push(new TextDecoder("utf-8", {fatal: true}).decode(readWorkerInput(file)));
+                runtimeInputs.fragments.push(new TextDecoder("utf-8", {fatal: true}).decode(readWorkerInput(file)));
+            }
+            // Bind the Rust decision to the exact web and proof bytes staged below.
+            const reviewed = (name) => {
+                if (!tracked.has(name) || !collected.has(name))
+                    throw new Error("Missing native runtime input.");
+                const bytes = readWorkerInput(collected.get(name));
+                checkedInputs.set(name, bytes);
+                return new TextDecoder("utf-8", {fatal: true}).decode(bytes);
+            };
+            runtimeInputs.web = reviewed("deploy/hostinger/compose.yml");
+            runtimeInputs.provenance = JSON.parse(reviewed("deploy/hostinger/selfhost/postgres-upgrade-provenance.json"));
+            if (collected.has(PG_PROOF)) {
+                runtimeInputs.proof = JSON.parse(reviewed(PG_PROOF));
+                // Preserve the reviewed JSON field order across the Rust parser.
+                runtimeInputs.inventoryWire = JSON.stringify(runtimeInputs.proof.migrationInventory);
             }
             collected.delete(COMPOSE_FILE);
             if (nativeCompose) {
@@ -1188,7 +1212,9 @@ export function createRelease(options) {
             }
         }
         if (rust) {
-            for (const [path, data] of rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, composeInputs)) {
+            const built = rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, runtimeInputs);
+            nativeRuntime = built.runtime;
+            for (const [path, data] of built.artifacts) {
                 if (generated.has(path) || collected.has(path)) throw new Error("Duplicate release path.");
                 generated.set(path, data);
             }
@@ -1266,7 +1292,10 @@ export function createRelease(options) {
         // Verify proof inventories against the exact staged bytes entering the tar.
         if (storageOnly && migrations.length)
             throw new Error("Unexpected migrations in a storage-only package.");
-        const runtime = runtimeMetadata(stage, [...prefix, ...migrations], history.installed !== undefined, nativeCompose);
+        if (noEdge && (!nativeRuntime || !history.installed))
+            throw new Error("Native runtime requires the verified installed baseline.");
+        const runtime = noEdge ? nativeRuntime :
+            mixedRuntimeMetadata(stage, [...prefix, ...migrations], history.installed !== undefined);
         const list = join(stage, "release-files.list");
         writeFileSync(list, files.map((file) => file.path).join("\0") + "\0", {
             mode: 0o600,

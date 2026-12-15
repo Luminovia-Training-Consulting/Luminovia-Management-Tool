@@ -17,13 +17,19 @@ pub(super) fn run(profile: &OsStr) -> io::Result<()> {
         return Err(io::Error::other("oversized compose input"));
     }
     let input: Vec<String> = serde_json::from_slice(&raw)?;
+    io::stdout()
+        .lock()
+        .write_all(render(profile, &input)?.as_bytes())
+}
+
+pub(super) fn render(profile: &OsStr, input: &[String]) -> io::Result<String> {
     if input
         .iter()
         .any(|item| item.contains(['\0', '\r']) || !item.ends_with('\n'))
     {
         return Err(io::Error::other("invalid compose text"));
     }
-    let plan = match (profile.to_str(), input.as_slice()) {
+    let plan = match (profile.to_str(), input) {
         (Some("4"), [source, service]) => relay::render(source, service)?,
         (Some("5"), [source, service, check]) => {
             let rendered = relay::render(source, service)?;
@@ -31,5 +37,5 @@ pub(super) fn run(profile: &OsStr) -> io::Result<()> {
         }
         _ => return Err(io::Error::other("unexpected compose profile or inputs")),
     };
-    io::stdout().lock().write_all(plan.as_bytes())
+    Ok(plan)
 }
