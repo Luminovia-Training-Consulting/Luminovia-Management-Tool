@@ -99,22 +99,29 @@ async fn scan(
     // Bound each database fetch and decryption call. A search may span
     // multiple batches before enough matches have been found.
     loop {
-        let rows = sqlx::query(
-            r#"select id::text, room_id::text, sender_id::text, sender_name, ciphertext,
- document_id::text, created_at::text, edited_at::text, deleted_at::text, content_version
- from private.history_messages m
- where created_at<=coalesce($1::text::timestamptz,'infinity'::timestamptz)
- and ($1::text is null or (created_at,id)<($1::text::timestamptz,$2::text::uuid)
- or ($3 and id=$2::text::uuid and created_at=$1::text::timestamptz))
- and (not $4 or deleted_at is null) order by m.created_at desc,m.id desc limit $5"#,
-        )
-        .bind(cursor.at.as_deref())
-        .bind(cursor.key.as_deref())
-        .bind(inclusive)
-        .bind(!search.is_empty())
-        .bind(batch)
-        .fetch_all(&mut *db)
-        .await?;
+        // Select a fixed seek predicate in Rust, keeping the tuple index
+        // usable for later pages even after PostgreSQL caches a generic plan.
+        macro_rules! page {
+            ($predicate:literal) => {sqlx::query(concat!(
+                "select id::text, room_id::text, sender_id::text, sender_name, ciphertext,
+                 document_id::text, created_at::text, edited_at::text, deleted_at::text, content_version
+                 from private.history_messages m where (not $1 or deleted_at is null) ",
+                 $predicate," order by m.created_at desc,m.id desc limit $2"
+            )).bind(!search.is_empty()).bind(batch)};
+        }
+        let query = match (cursor.at.as_deref(), cursor.key.as_deref()) {
+            (None, None) => page!(""),
+            (Some(at), Some(key)) => {
+                let q = if inclusive {
+                    page!("and (created_at,id)<=($3::text::timestamptz,$4::text::uuid)")
+                } else {
+                    page!("and (created_at,id)<($3::text::timestamptz,$4::text::uuid)")
+                };
+                q.bind(at).bind(key)
+            }
+            _ => return Err(BAD),
+        };
+        let rows = query.fetch_all(&mut *db).await?;
         let rows = projection::reveal(rows, projection::message).await?;
         let Some(last) = rows.last() else { break };
         cursor.at = Some(text(&last["created_at"])?.into());

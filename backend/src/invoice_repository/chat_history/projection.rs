@@ -51,6 +51,7 @@ pub(super) fn parent(r: &PgRow) -> Result<Value> {
     Ok(json!({
         "id":r.try_get::<Option<&str>,_>("id")?,
         "child_id":r.try_get::<&str,_>("child_id")?,
+        "room_id":r.try_get::<&str,_>("room_id")?,
         "sender_name":r.try_get::<Option<&str>,_>("sender_name")?
     }))
 }

@@ -17,13 +17,37 @@ pub(super) async fn previews(db: &mut PgConnection, p: Selection) -> Result<Valu
         .iter()
         .map(|k| id(k))
         .collect::<Result<Vec<_>>>()?;
-    let versions=sqlx::query_as::<_,(String,i32)>("select id::text,content_version from private.history_messages where id=any($1::text[]::uuid[])").bind(&keys).fetch_all(&mut *db).await?.into_iter().collect::<BTreeMap<_,_>>();
+    if keys.is_empty() {
+        return Ok(json!({}));
+    }
+    // Check versions and fetch visible parents from the same snapshot. A
+    // missing edge and an edge whose parent was hidden are distinct results.
+    let rows = sqlx::query(
+        "select m.id::text message_id,m.content_version,p.child_id::text,p.id::text,
+             p.room_id::text,p.sender_name,p.ciphertext
+         from private.history_messages m left join private.history_parents p on p.child_id=m.id
+         where m.id=any($1::text[]::uuid[])",
+    )
+    .bind(&keys)
+    .fetch_all(db)
+    .await?;
+    let mut versions = BTreeMap::new();
+    let mut parents = Vec::new();
+    for row in rows {
+        versions.insert(
+            row.try_get::<String, _>("message_id")?,
+            row.try_get::<i32, _>("content_version")?,
+        );
+        if row.try_get::<Option<&str>, _>("child_id")?.is_some() {
+            parents.push(row);
+        }
+    }
     for (key, version) in keys.iter().zip(p.p_versions) {
         if versions.get(key) != Some(&version) {
             return Err(ReadError::Conflict);
         }
     }
-    parents(db, &keys).await
+    render(parents).await
 }
 pub(super) async fn parents(db: &mut PgConnection, keys: &[String]) -> Result<Value> {
     let rows = sqlx::query(
@@ -31,20 +55,42 @@ pub(super) async fn parents(db: &mut PgConnection, keys: &[String]) -> Result<Va
          from private.history_parents where child_id=any($1::text[]::uuid[])",
     )
     .bind(keys)
-    .fetch_all(&mut *db)
+    .fetch_all(db)
     .await?;
-    let rows = projection::reveal(rows, projection::parent).await?;
+    render(rows).await
+}
+async fn render(rows: Vec<sqlx::postgres::PgRow>) -> Result<Value> {
+    // Multiple replies can quote the same visible message. Decrypt that
+    // message once per room and only copy its bounded excerpt.
+    let mut children = BTreeMap::<(String, String), Vec<String>>::new();
+    let mut unique = Vec::new();
     let mut result = json!({});
-    for parent in rows {
-        // Omit children without an edge. A removed parent keeps the edge
-        // visible as a null preview, with no remaining name, text or ID.
-        let child = text(&parent["child_id"])?;
-        result[child] = if parent["id"].is_null() {
-            Value::Null
-        } else {
-            let excerpt = text(&parent["body"])?.chars().take(200).collect::<String>();
-            json!({"id":parent["id"],"sender_name":parent["sender_name"],"body":excerpt})
+    for row in rows {
+        let child: String = row.try_get("child_id")?;
+        let Some(id) = row.try_get::<Option<String>, _>("id")? else {
+            result[child] = Value::Null;
+            continue;
         };
+        let siblings = children.entry((row.try_get("room_id")?, id)).or_default();
+        if siblings.is_empty() {
+            unique.push(row);
+        }
+        siblings.push(child);
+    }
+    let bodies = projection::reveal(unique, projection::parent).await?;
+    for parent in bodies {
+        let child = text(&parent["child_id"])?;
+        let key = (
+            text(&parent["room_id"])?.to_owned(),
+            text(&parent["id"])?.to_owned(),
+        );
+        let excerpt = text(&parent["body"])?.chars().take(200).collect::<String>();
+        let preview = json!({"id":parent["id"],"sender_name":parent["sender_name"],"body":excerpt});
+        let siblings = children.remove(&key).ok_or(INVALID)?;
+        for other in siblings.iter().skip(1) {
+            result[other.as_str()] = preview.clone();
+        }
+        result[child] = preview;
     }
     Ok(result)
 }
