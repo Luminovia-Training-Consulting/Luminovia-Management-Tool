@@ -337,8 +337,7 @@ async fn apply(db: &mut PgConnection, input: ActionInput, h5p: bool) -> Result<V
             sqlx::query("update private.materials_do_practice set title=$2,practice=$3,published_at=$4::text::timestamptz where version_id=$1::text::uuid")
  .bind(&key).bind(title).bind(practice).bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
         } else {
-            let count=sqlx::query("select 1 from private.materials_do_publish where published_at is not null and withdrawn_at is null limit 20").fetch_all(&mut *db).await?.len();
-            if count >= 20 {
+            if crate::invoice_repository::quota::reached(db, sqlx::query("select 1 from private.materials_do_publish where published_at is not null and withdrawn_at is null limit 1 offset $1"), 20).await? {
                 return Err(CONFLICT);
             }
             sqlx::query("update private.materials_do_publish set title=$2,lessons=$3::text::jsonb,published_at=$5::text::timestamptz,playback=$4 where version_id=$1::text::uuid")

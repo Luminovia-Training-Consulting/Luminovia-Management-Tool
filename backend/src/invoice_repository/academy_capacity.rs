@@ -24,8 +24,8 @@ impl Writer {
 
     fn others(self) -> &'static str {
         match self {
-            Self::Command => "select occupied from private.command_course_others limit $1",
-            Self::Integration => "select occupied from private.ciw_course_others limit $1",
+            Self::Command => "select occupied from private.command_course_others limit 1 offset $1",
+            Self::Integration => "select occupied from private.ciw_course_others limit 1 offset $1",
         }
     }
 
@@ -37,14 +37,7 @@ impl Writer {
         if row.try_get::<&str, _>("edition")? != "internal" && row.try_get::<bool, _>("draft")? {
             let capacity =
                 published_capacity(row.try_get("published")?, row.try_get("learner_capacity")?)?;
-            // A single anonymous row per other enrolled or completed learner.
-            // Once the cap is met, further rows cannot affect the decision.
-            let occupied = sqlx::query(self.others())
-                .bind(i64::from(capacity))
-                .fetch_all(&mut *db)
-                .await?
-                .len();
-            if occupied >= capacity as usize {
+            if super::quota::reached(db, sqlx::query(self.others()), i64::from(capacity)).await? {
                 return Err(ReadError::AcademyCourseCapacityReached);
             }
         }

@@ -71,11 +71,16 @@ pub(super) async fn certificates(db: &mut PgConnection, p: Search) -> Result<Val
     }
     teacher(db, None).await?;
     let term = p.p_search.to_lowercase();
+    let batch_limit = if term.is_empty() {
+        c.limit + 1
+    } else {
+        128
+    };
     let mut out = Vec::new();
     // Bound each fetch independently of the size of the personal library.
     while out.len() <= c.limit as usize {
         let batch=sqlx::query("select id::text,document_id::text,original_name,sha256,version,created_at::text from private.skill_documents v
- where ($1::text is null or (v.created_at,v.id)<($1::text::timestamptz,$2::text::uuid)) order by v.created_at desc,v.id desc limit 128").bind(&c.at).bind(&c.key).fetch_all(&mut *db).await?;
+ where ($1::text is null or (v.created_at,v.id)<($1::text::timestamptz,$2::text::uuid)) order by v.created_at desc,v.id desc limit $3").bind(&c.at).bind(&c.key).bind(batch_limit).fetch_all(&mut *db).await?;
         for r in &batch {
             let name = text(r, "original_name")?;
             let hash = text(r, "sha256")?;
@@ -87,7 +92,7 @@ pub(super) async fn certificates(db: &mut PgConnection, p: Search) -> Result<Val
                 break;
             }
         }
-        if batch.len() < 128 {
+        if batch.len() < batch_limit as usize {
             break;
         }
         let last = batch.last().ok_or(INVALID)?;

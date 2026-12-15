@@ -145,13 +145,9 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
  .bind(&target).bind(name).bind(config.to_string()).bind(next).fetch_optional(&mut *db).await?.ok_or(STALE)?;
             target
         } else {
-            if sqlx::query(
-                "select id from private.operational_presets where archived_at is null limit 100",
-            )
-            .fetch_all(&mut *db)
-            .await?
-            .len()
-                >= 100
+            if crate::invoice_repository::quota::reached(db, sqlx::query(
+                "select 1 from private.operational_presets where archived_at is null limit 1 offset $1",
+            ), 100).await?
             {
                 return Err(ReadError::TooLarge);
             }

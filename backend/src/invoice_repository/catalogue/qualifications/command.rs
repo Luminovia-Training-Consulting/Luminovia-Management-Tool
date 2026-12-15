@@ -63,7 +63,7 @@ impl Command {
         let cutoff = Timestamp::now()
             .checked_sub(jiff::SignedDuration::from_secs(60))
             .map_err(|_| INVALID)?;
-        if sqlx::query("select created_at from private.skill_write_events where created_at>$1::text::timestamptz limit 30").bind(utc(cutoff)).fetch_all(&mut *db).await?.len()>=30{return Err(ReadError::TooLarge)}
+        if crate::invoice_repository::quota::reached(db, sqlx::query("select 1 from private.skill_write_events where created_at>$1::text::timestamptz limit 1 offset $2").bind(utc(cutoff)), 30).await?{return Err(ReadError::TooLarge)}
         let old=sqlx::query("select verified,valid_until::text from private.skill_write_topics where user_id=$1::text::uuid and topic_id=$2::text::uuid for update")
  .bind(&self.user).bind(&self.topic).fetch_optional(&mut *db).await?.ok_or(BAD)?;
         sqlx::query(crate::invoice_repository::business_activity::CREATED_SKILL_WRITE_STATE)

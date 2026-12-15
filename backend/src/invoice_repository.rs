@@ -154,6 +154,7 @@ pub use control::ControlRequest;
 mod learning;
 pub use learning::LearningRequest;
 mod period;
+mod quota;
 pub use analytics::AnalyticsRequest;
 mod commission;
 mod forecast;

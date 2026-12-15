@@ -90,16 +90,47 @@ async fn issues(db: &mut PgConnection, sessions: &[PgRow]) -> Result<Value> {
                 .insert(text(row, "session_id")?);
         }
     }
+    // One scoped statement snapshot. Evidence precedes the ordered roster,
+    // so only one set of flags per learner is retained.
+    #[derive(Default)]
+    struct Evidence {
+        scored: bool,
+        attempted: bool,
+        submitted: bool,
+    }
+    let mut evidence = HashMap::<String, Evidence>::new();
+    let mut exam = false;
+    let mut quiz = false;
+    let mut has_submissions = false;
     let mut items = vec![];
     let mut grades = vec![];
     let mut submissions = vec![];
-    for r in sqlx::query(
-        "select user_id::text,name,exam,scored,quiz,attempted,submissions,submitted
- from private.progress_closeout_people p order by p.name,p.user_id",
+    let mut rows = sqlx::query(
+        "select kind,user_id::text,name from private.progress_closeout_facts p
+         order by (kind='person'),p.name,p.user_id",
     )
-    .fetch_all(db)
-    .await?
-    {
+    .fetch(db);
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let r = row?;
+        let kind = text(&r, "kind")?;
+        match kind {
+            "exam" => exam = true,
+            "quiz" => quiz = true,
+            "submissions" => has_submissions = true,
+            "scored" | "attempted" | "submitted" => {
+                let entry = evidence.entry(text(&r, "user_id")?.to_owned()).or_default();
+                match kind {
+                    "scored" => entry.scored = true,
+                    "attempted" => entry.attempted = true,
+                    _ => entry.submitted = true,
+                }
+            }
+            "person" => (),
+            _ => return Err(INVALID),
+        }
+        if kind != "person" {
+            continue;
+        }
         let person_id = text(&r, "user_id")?;
         let person = text(&r, "name")?;
         let complete = recorded.get(person_id);
@@ -111,15 +142,15 @@ async fn issues(db: &mut PgConnection, sessions: &[PgRow]) -> Result<Value> {
                 );
             }
         }
-        let flag = |name: &str| r.try_get::<bool, _>(name);
         let item = |kind: &str| {
             json!({"kind":kind,"person_id":person_id,"person":person,
             "session_id":null,"session_start":null})
         };
-        if (flag("exam")? && !flag("scored")?) || (flag("quiz")? && !flag("attempted")?) {
+        let flags = evidence.remove(person_id).unwrap_or_default();
+        if (exam && !flags.scored) || (quiz && !flags.attempted) {
             grades.push(item("grade"));
         }
-        if flag("submissions")? && !flag("submitted")? {
+        if has_submissions && !flags.submitted {
             submissions.push(item("submission"));
         }
     }
@@ -352,11 +383,13 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
         let remaining = 5000_usize
             .checked_sub(requested.len())
             .ok_or(ReadError::TooLarge)?;
-        let existing = sqlx::query("select 1 from private.progress_own_tasks limit $1")
-            .bind(remaining as i64 + 1)
-            .fetch_all(&mut *db)
-            .await?;
-        if existing.len() > remaining {
+        if crate::invoice_repository::quota::reached(
+            db,
+            sqlx::query("select 1 from private.progress_own_tasks limit 1 offset $1"),
+            remaining as i64 + 1,
+        )
+        .await?
+        {
             return Err(ReadError::TooLarge);
         }
         let zone = text(&ctx, "time_zone")?;

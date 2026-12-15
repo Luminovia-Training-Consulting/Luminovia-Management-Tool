@@ -596,7 +596,7 @@ fn main() -> io::Result<()> {
         writeln!(
             out,
             "drop view if exists private.ws_catalogue_courses,private.ws_course_scope,
-             private.ws_contacts,private.ws_sessions restrict;"
+             private.ws_contacts,private.ws_sessions,private.progress_closeout_people restrict;"
         )?;
         writeln!(
             out,

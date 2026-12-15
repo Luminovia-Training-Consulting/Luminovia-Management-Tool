@@ -213,11 +213,12 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         .await?
         .ok_or(DENIED)?;
     } else {
-        if sqlx::query("select id from private.class_write_classes limit 100")
-            .fetch_all(&mut *db)
-            .await?
-            .len()
-            >= 100
+        if crate::invoice_repository::quota::reached(
+            db,
+            sqlx::query("select 1 from private.class_write_classes limit 1 offset $1"),
+            100,
+        )
+        .await?
         {
             return Err(STALE);
         }

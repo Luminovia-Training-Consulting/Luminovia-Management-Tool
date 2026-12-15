@@ -8,6 +8,24 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Course closeout reads participants and evidence for the current published
+quiz, exam scores and clean submissions in a single scoped statement.
+Rust matches evidence by learner and emits missing grades and submissions
+after attendance issues. Install the matching reader projections before
+switching the API. Only after every old API instance has stopped may the
+optional `--retire-aggregates` operation remove `progress_closeout_people`.
+
+The attendance summary reads the run list, roster and marks in one
+statement. Rust counts runs and streams attendance into a maximum of
+50 learner totals. The extra cursor row carries no marks. Material copies
+read both revisions together and recheck the destination under lock.
+
+For threshold checks, Rust binds the offset of the last allowed row and
+the database returns at most one anonymous result. This also applies
+to the enrolment API and integration worker under the course lock.
+Actual reporting totals and operations that lock multiple records
+continue to read their required rows.
+
 The Rust H5P importer validates at most 20 questions before acquiring
 the organisation and package lock. New questions use four scoped writes
 for heads, revisions, audit entries and attributions. A single bank read

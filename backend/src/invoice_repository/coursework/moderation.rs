@@ -163,11 +163,12 @@ async fn entry(
             .ok_or(DENIED)?;
     }
     if previous.is_none() {
-        if sqlx::query("select id from private.cw_peer_capacity limit 60")
-            .fetch_all(&mut *db)
-            .await?
-            .len()
-            >= 60
+        if crate::invoice_repository::quota::reached(
+            db,
+            sqlx::query("select 1 from private.cw_peer_capacity limit 1 offset $1"),
+            60,
+        )
+        .await?
         {
             return Err(BAD);
         }

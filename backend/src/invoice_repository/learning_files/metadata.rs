@@ -173,17 +173,31 @@ fn normalize(
     }
     Ok(result)
 }
-async fn current(db: &mut PgConnection, key: &str) -> Result<(i32, Value)> {
-    let row: Option<(i32, String)> = sqlx::query_as(
-        "select revision,content::text from private.learning_file_current where id=$1::text::uuid",
+// A copy checks both revisions in one snapshot. The writer still locks
+// and rechecks the destination before appending a new revision.
+async fn current(
+    db: &mut PgConnection,
+    key: &str,
+    destination: Option<&str>,
+) -> Result<(i32, Value)> {
+    let rows: Vec<(String, i32, String)> = sqlx::query_as(
+        "select id::text,revision,content::text from private.learning_file_current
+         where id in ($1::text::uuid,$2::text::uuid)",
     )
     .bind(key)
-    .fetch_optional(db)
+    .bind(destination)
+    .fetch_all(db)
     .await?;
-    match row {
-        Some((n, s)) => Ok((n, parse(&s)?)),
-        None => Ok((0, Value::Null)),
+    let mut source = (0, Value::Null);
+    for (id, revision, content) in rows {
+        if destination == Some(id.as_str()) && revision != 0 {
+            return Ok((0, Value::Null));
+        }
+        if id == key {
+            source = (revision, parse(&content)?);
+        }
     }
+    Ok(source)
 }
 pub(super) async fn edit(db: &mut PgConnection, p: Edit) -> Result<Value> {
     let key = id(&p.p_resource_id)?;
@@ -207,8 +221,8 @@ pub(super) async fn copy(
     premium: bool,
     run: &str,
 ) -> Result<()> {
-    let (n, mut content) = current(db, from).await?;
-    if n == 0 || current(db, to).await?.0 != 0 {
+    let (n, mut content) = current(db, from, Some(to)).await?;
+    if n == 0 {
         return Ok(());
     }
     let fields = content.as_object_mut().ok_or(INVALID)?;
@@ -242,7 +256,7 @@ async fn save(
     if expected < 0 {
         return Err(BAD);
     }
-    let (revision, previous) = current(db, key).await?;
+    let (revision, previous) = current(db, key, None).await?;
     if copy && revision != 0 {
         return Ok(json!(revision));
     }

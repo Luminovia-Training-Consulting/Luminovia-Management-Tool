@@ -61,11 +61,13 @@ pub(super) async fn set(db: &mut PgConnection, p: Change) -> Result<Value> {
         return Ok(Value::Null);
     }
     let event = if p.p_pinned {
-        let count = sqlx::query("select present from private.history_pin_facts limit 50")
-            .fetch_all(&mut *db)
-            .await?
-            .len();
-        if count >= 50 {
+        if crate::invoice_repository::quota::reached(
+            db,
+            sqlx::query("select 1 from private.history_pin_facts limit 1 offset $1"),
+            50,
+        )
+        .await?
+        {
             return Err(ReadError::TooLarge);
         }
         sqlx::query("insert into private.history_write_pin(message_id) values($1::text::uuid)")

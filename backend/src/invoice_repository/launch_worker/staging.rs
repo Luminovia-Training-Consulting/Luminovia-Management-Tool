@@ -182,11 +182,12 @@ pub async fn register(
     {
         return Err(BAD);
     }
-    if sqlx::query("select id from private.lw_existing limit 20")
-        .fetch_all(&mut *db)
-        .await?
-        .len()
-        >= 20
+    if crate::invoice_repository::quota::reached(
+        db,
+        sqlx::query("select 1 from private.lw_existing limit 1 offset $1"),
+        20,
+    )
+    .await?
     {
         return Err(BAD);
     }

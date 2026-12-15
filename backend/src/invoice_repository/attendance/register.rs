@@ -143,34 +143,46 @@ pub(super) async fn summary(db: &mut PgConnection, input: Page) -> Result<Value>
     if (internal && !premium) || (!internal && standard) {
         return Err(DENIED);
     }
-    let count = sqlx::query("select id from private.att_runs")
-        .fetch_all(&mut *db)
-        .await?
-        .len();
-    let mut page: Vec<(String, String)> = sqlx::query_as(
-        "select distinct user_id::text as uid,name from private.att_members
- where $1::text is null or user_id>$1::text::uuid order by uid limit 51",
+    // One snapshot for the class size, roster and visible marks. The extra
+    // person is only a cursor sentinel. Never download their attendance.
+    let observed = Timestamp::now();
+    let mut rows = sqlx::query(
+        "with roster as materialized (
+           select distinct user_id::text uid,name from private.att_members
+           where $1::text is null or user_id>$1::text::uuid order by uid limit 51
+         )
+         select 'person' kind,uid,name,null::text state,null::text register_status,
+                null::bigint minutes,null::text starts_at,null::text ends_at,
+                null::text arrival_at,null::text departure_at from roster
+         union all select 'run',null,null,null,null,null,null,null,null,null from private.att_runs
+         union all select 'mark',m.user_id::text,null,m.state::text,m.register_status::text,
+                m.minutes::bigint,m.starts_at::text,m.ends_at::text,m.arrival_at::text,m.departure_at::text
+         from private.att_marks m join (select uid from roster order by uid limit 50) p
+           on m.user_id=p.uid::uuid",
     )
     .bind(after)
-    .fetch_all(&mut *db)
-    .await?;
+    .fetch(db);
+    let mut count = 0_usize;
+    let mut page = Vec::with_capacity(51);
+    let mut totals = HashMap::<String, Counts>::with_capacity(50);
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let row = row?;
+        match text(&row, "kind")? {
+            "run" => count += 1,
+            "person" => page.push((
+                text(&row, "uid")?.to_owned(),
+                text(&row, "name")?.to_owned(),
+            )),
+            "mark" => totals
+                .entry(text(&row, "uid")?.to_owned())
+                .or_default()
+                .add(&row, observed)?,
+            _ => return Err(INVALID),
+        }
+    }
+    page.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     let more = page.len() > 50;
     page.truncate(50);
-    let keys = page.iter().map(|(key, _)| key.as_str()).collect::<Vec<_>>();
-    let mut totals = HashMap::<String, Counts>::with_capacity(page.len());
-    let observed = jiff::Timestamp::now();
-    let marks = sqlx::query(
-        "select user_id::text,state,register_status,minutes::bigint,starts_at::text,ends_at::text,
- arrival_at::text,departure_at::text
- from private.att_marks where user_id=any($1::text[]::uuid[])",
-    )
-    .bind(keys)
-    .fetch_all(db)
-    .await?;
-    for mark in marks {
-        let item = totals.entry(text(&mark, "user_id")?.into()).or_default();
-        item.add(&mark, observed)?;
-    }
     let next = page.last().filter(|_| more).map(|p| p.0.clone());
     let items=page.into_iter().map(|(key,name)|{
  let counts=totals.remove(&key).unwrap_or_default();

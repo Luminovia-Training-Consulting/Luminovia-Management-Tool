@@ -251,11 +251,14 @@ async fn save(
     }
     let next = version.checked_add(1).ok_or(STALE)?;
     if version == 0 {
-        if sqlx::query("select id from private.coursework_definitions where latest limit 100")
-            .fetch_all(&mut *db)
-            .await?
-            .len()
-            == 100
+        if crate::invoice_repository::quota::reached(
+            db,
+            sqlx::query(
+                "select 1 from private.coursework_definitions where latest limit 1 offset $1",
+            ),
+            100,
+        )
+        .await?
         {
             return Err(ReadError::TooLarge);
         }

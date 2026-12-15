@@ -104,11 +104,12 @@ pub(in super::super) async fn save(db: &mut PgConnection, s: Save) -> Result<Val
         if id.is_some() {
             return Err(DENIED);
         }
-        if sqlx::query("select id::text from private.planner_links limit 20")
-            .fetch_all(&mut *db)
-            .await?
-            .len()
-            >= 20
+        if crate::invoice_repository::quota::reached(
+            db,
+            sqlx::query("select 1 from private.planner_links limit 1 offset $1"),
+            20,
+        )
+        .await?
         {
             return Err(STALE);
         }

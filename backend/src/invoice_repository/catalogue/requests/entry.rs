@@ -260,7 +260,7 @@ async fn submit(db: &mut PgConnection, args: Input, brief: Option<Brief>) -> Res
     let since = Timestamp::now()
         .checked_sub(SignedDuration::from_secs(3600))
         .map_err(|_| INVALID)?;
-    if sqlx::query("select id from private.request_write_recent where created_at>$1::text::timestamptz limit 120").bind(utc(since)).fetch_all(&mut *db).await?.len()>=limit{return Err(ReadError::TooLarge);}
+    if crate::invoice_repository::quota::reached(db, sqlx::query("select 1 from private.request_write_recent where created_at>$1::text::timestamptz limit 1 offset $2").bind(utc(since)), limit).await?{return Err(ReadError::TooLarge);}
     orders::begin(db).await?;
     let key: String = sqlx::query_scalar(
         crate::invoice_repository::business_activity::CREATED_REQUEST_WRITE_SUBMISSIONS,

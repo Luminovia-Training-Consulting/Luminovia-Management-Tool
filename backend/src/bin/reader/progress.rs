@@ -138,19 +138,31 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where current_setting('request.path',true)='/rpc/course_closeout_followups' and t.state in ('open','doing')"#,
     ),
     Projection::new(
-        "progress_closeout_people",
-        r#"select m.user_id,m.name,
- exists(select from private.course_timed_exams e where e.run_id=c.id) exam,
- exists(select from private.course_exam_results e where e.run_id=c.id and e.participant_id=m.user_id and e.score is not null) scored,
- q.version is not null quiz,
- exists(select from private.course_quiz_attempts a where a.run_id=c.id and a.user_id=m.user_id and a.quiz_version=q.version) attempted,
- exists(select from private.course_submission_settings x where x.run_id=c.id and x.enabled) submissions,
- exists(select from private.course_submissions s join public.document_versions v on v.id=s.version_id and v.status='clean'
+        "progress_closeout_facts",
+        r#"with scope as (
+ select id from private.progress_context
+ where route in ('/rpc/course_closeout','/rpc/confirm_course_closeout')
+), members as (
+ select m.user_id,m.name,c.id run_id from scope c cross join private.progress_members m
+), quiz as (
+ select q.run_id,q.version from scope c join private.course_quizzes q on q.run_id=c.id
+ join private.course_quiz_versions v on v.run_id=q.run_id and v.version=q.version where v.published
+)
+select 'person'::text kind,user_id,name from members
+union all select 'exam',null::uuid,null from scope c join private.course_timed_exams e on e.run_id=c.id
+union all select 'scored',m.user_id,null from members m join private.course_exam_results e
+ on e.run_id=m.run_id and e.participant_id=m.user_id where e.score is not null
+union all select 'quiz',null::uuid,null from quiz
+union all select distinct 'attempted',m.user_id,null::text from members m
+ join quiz q on q.run_id=m.run_id join private.course_quiz_attempts a
+ on a.run_id=q.run_id and a.user_id=m.user_id and a.quiz_version=q.version
+union all select 'submissions',null::uuid,null from scope c
+ join private.course_submission_settings x on x.run_id=c.id where x.enabled
+union all select distinct 'submitted',m.user_id,null::text from members m
+ join private.course_submissions s on s.run_id=m.run_id
+ join public.document_versions v on v.id=s.version_id and v.status='clean'
  join public.documents d on d.id=v.document_id and d.deleted_at is null and d.owner_id=m.user_id
- where s.run_id=c.id and s.withdrawn_at is null and not s.is_exam) submitted
- from private.progress_members m cross join private.progress_context c
- left join (select a.run_id,a.version from private.course_quizzes a join private.course_quiz_versions v using(run_id,version) where v.published) q on q.run_id=c.id
- where c.route in ('/rpc/course_closeout','/rpc/confirm_course_closeout')"#,
+ where s.withdrawn_at is null and not s.is_exam"#,
     ),
     Projection::new(
         "progress_staff",

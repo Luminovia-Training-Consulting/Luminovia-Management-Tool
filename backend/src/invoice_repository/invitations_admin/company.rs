@@ -96,16 +96,17 @@ async fn dispatch(
         }
         return Ok(json!({"status":"requested","request_id":r.try_get::<&str,_>("id")?}));
     }
-    let limited = sqlx::query(
-        "select 1
+    let limited = crate::invoice_repository::quota::reached(
+        db,
+        sqlx::query(
+            "select 1
       from private.invite_dispatch
-      where created_at>$1::text::timestamptz limit 5",
+      where created_at>$1::text::timestamptz limit 1 offset $2",
+        )
+        .bind(clock::deadline(jiff::Timestamp::now(), -900)?),
+        5,
     )
-    .bind(clock::deadline(jiff::Timestamp::now(), -900)?)
-    .fetch_all(&mut *db)
-    .await?
-    .len()
-        >= 5;
+    .await?;
     let invitation = if limited || taken(db).await? {
         None
     } else {

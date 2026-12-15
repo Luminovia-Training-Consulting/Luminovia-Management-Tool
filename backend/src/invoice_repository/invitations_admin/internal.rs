@@ -94,16 +94,17 @@ async fn creation(
  let status=match r.try_get::<&str,_>("status")?{"created"=>"created","reserved"=>"in_progress",_=>"failed"};
  return Ok(json!({"status":status,"creation_id":r.try_get::<&str,_>("id")?,"user_id":r.try_get::<Option<&str>,_>("auth_user_id")?}))
  }
-    if sqlx::query(
-        "select 1
+    if crate::invoice_repository::quota::reached(
+        db,
+        sqlx::query(
+            "select 1
       from private.invite_creation
-      where created_at>$1::text::timestamptz limit 30",
+      where created_at>$1::text::timestamptz limit 1 offset $2",
+        )
+        .bind(clock::deadline(jiff::Timestamp::now(), -3600)?),
+        30,
     )
-    .bind(clock::deadline(jiff::Timestamp::now(), -3600)?)
-    .fetch_all(&mut *db)
     .await?
-    .len()
-        >= 30
     {
         return Err(ReadError::RateLimited);
     }
@@ -181,14 +182,10 @@ async fn reserve(db: &mut PgConnection, req: &Request, t: &Target) -> Result<Val
                 || r.try_get::<Option<String>, _>("organisation_id")? != t.org,
         );
     }
-    if sqlx::query(
-        "select 1 from private.invite_recent where created_at>$1::text::timestamptz limit 5",
+    if crate::invoice_repository::quota::reached(db, sqlx::query(
+        "select 1 from private.invite_recent where created_at>$1::text::timestamptz limit 1 offset $2",
     )
-    .bind(clock::deadline(jiff::Timestamp::now(), -900)?)
-    .fetch_all(&mut *db)
-    .await?
-    .len()
-        >= 5
+    .bind(clock::deadline(jiff::Timestamp::now(), -900)?), 5).await?
     {
         return Ok(json!({"status":"throttled"}));
     }

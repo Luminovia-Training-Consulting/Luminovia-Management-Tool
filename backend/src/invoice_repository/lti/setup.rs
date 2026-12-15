@@ -65,12 +65,13 @@ pub(super) async fn save(db: &mut PgConnection, s: Save) -> Result<Value> {
             return Err(STALE);
         }
         const MAX_REGISTRATIONS: i64 = 20;
-        let registrations =
-            sqlx::query("select 1 from private.placement_registration_facts limit $1")
-                .bind(MAX_REGISTRATIONS)
-                .fetch_all(&mut *db)
-                .await?;
-        if registrations.len() as i64 >= MAX_REGISTRATIONS {
+        if crate::invoice_repository::quota::reached(
+            db,
+            sqlx::query("select 1 from private.placement_registration_facts limit 1 offset $1"),
+            MAX_REGISTRATIONS,
+        )
+        .await?
+        {
             return Err(BAD);
         }
         sqlx::query_scalar("insert into private.placement_save(id,run_id,title,client_id,login_uri,redirect_uri,target_uri,active) values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,$7,$8) returning version")
