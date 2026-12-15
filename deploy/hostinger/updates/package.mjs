@@ -444,6 +444,39 @@ function rustSources(sourceRoot, commit, workspace) {
     return {sourceTree, cargoLockSha256};
 }
 
+// Schema 4 packages a standalone base compose file. All other profiles
+// continue to consume the source file unchanged. Preserve resource limits,
+// network isolation, SMTP settings and the health-check timing contract.
+function relayCompose(source) {
+    const start = source.indexOf("\n  mail-relay:\n");
+    const end = source.indexOf("\n  db:\n", start);
+    if (start < 0 || end <= start) throw new Error("Missing mail relay service.");
+    let service = source.slice(start, end);
+    const replace = (pattern, value) => {
+        if (!pattern.test(service)) throw new Error("Mail relay contract changed.");
+        service = service.replace(pattern, value);
+    };
+    replace(/^    image: python:[^\n]+$/m,
+        "    image: gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd");
+    replace(/^    command: .*mail-relay\.py.*$/m,
+        '    entrypoint: ["/app/luminovia-worker"]\n    command: ["--mail-relay"]');
+    replace(/^      PORTAL_MAIL_RELAY_API_URL: .*$/m, '      PORTAL_MAIL_RELAY_API_URL: ""');
+    replace(/^      PORTAL_MAIL_RELAY_SERVICE_KEY: .*$/m, '      PORTAL_MAIL_RELAY_SERVICE_KEY: ""');
+    replace(/^      - .*mail-relay\.py:ro$/m, [
+        "      - type: bind",
+        "        source: ../rust/luminovia-worker",
+        "        target: /app/luminovia-worker",
+        "        read_only: true",
+        "        bind:",
+        "          create_host_path: false",
+    ].join("\n"));
+    replace(/^      test:\n(?:        - .*\n)+/m,
+        '      test: ["CMD", "/app/luminovia-worker", "--mail-relay-health"]\n');
+    if (/python|mail-relay\.py|SERVICE_ROLE_KEY/.test(service))
+        throw new Error("Legacy relay dependency in native package.");
+    return Buffer.from(source.slice(0, start) + service + source.slice(end));
+}
+
 function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge) {
     if (process.arch !== "x64") throw new Error("KVM1 requires x86-64.");
     const workspace = mkdtempSync("/tmp/luminovia-cargo-");
@@ -512,7 +545,7 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge) {
             join(workspace, "backend/src/bin/reader/projection-inventory.json"),
         ).toString("utf8"));
         const metadata = Buffer.from(JSON.stringify({
-            schemaVersion: noEdge ? 3 : deliveryOnly ? 2 : 1, commit, toolchain: RUST_TOOLCHAIN, target: RUST_TARGET, projections,
+            schemaVersion: noEdge ? 4 : deliveryOnly ? 2 : 1, commit, toolchain: RUST_TOOLCHAIN, target: RUST_TARGET, projections,
             authEvents: "auth-audit-v1",
             scheduleOwner: "native-schedules-v2",
             ingress: "native-ingress-v1",
@@ -520,7 +553,7 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge) {
             profileHandoff: "reserved-identity-v1",
             xapiIdentity: "operator-xapi-key-v1",
             profile: "release", features: RUST_FEATURES, cargoLockSha256, sourceTree, binaries, ...financeTools,
-            ...(noEdge ? {functionOwner: "native-functions-v1"} : {}),
+            ...(noEdge ? {functionOwner: "native-functions-v1", relayOwner: "native-relay-v1"} : {}),
             ...(deliveryOnly ? {deliveryOwner: "native-delivery-v1"} : {}),
         }) + "\n");
         if (metadata.length > 16384) throw new Error("Oversized Rust build metadata.");
@@ -1114,6 +1147,13 @@ export function createRelease(options) {
             );
         }
         const generated = deliveryOnly ? new Map() : workerArtifacts(sourceRoot, tracked);
+        if (noEdge) {
+            const compose = "deploy/hostinger/selfhost/compose.yml";
+            if (tracked && !tracked.has(compose)) throw new Error("Untracked relay input.");
+            generated.set(compose, relayCompose(readWorkerInput(collected.get(compose)).toString("utf8")));
+            collected.delete(compose);
+            collected.delete("scripts/mail-relay.py");
+        }
         if (rust) {
             for (const [path, data] of rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge)) {
                 if (generated.has(path) || collected.has(path)) throw new Error("Duplicate release path.");

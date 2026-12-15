@@ -1922,6 +1922,7 @@ class NativeRelease:
                 raise UpdateError("invalid_native_option")
             return value == "1"
 
+        self.native_relay = False
         self.function_only = False
         self.delivery_only = False
         self.integration_ingress = enabled("integration_ingress")
@@ -2080,12 +2081,21 @@ class NativeRelease:
             raise UpdateError("invalid_native_build")
         # Schema 3 is irreversible on a mixed host. An older controller
         # rejects it before copying the application or stopping any writers.
-        no_edge = build["schemaVersion"] == 3
+        self.native_relay = build["schemaVersion"] == 4
+        no_edge = self.native_relay or build["schemaVersion"] == 3
+        if self.host.state.get("nativeRelayOwner") == "native-relay-v1" and not self.native_relay:
+            raise UpdateError("native_relay_handoff_required")
         if not no_edge and self.host.state.get("nativeFunctionOwner") == "native-functions-v1":
             raise UpdateError("native_function_handoff_required")
         self.function_only = no_edge
         self.delivery_only = no_edge or build["schemaVersion"] == 2
         incoming = {item["path"] for item in manifest["files"]}
+        if self.native_relay:
+            if build.get("relayOwner") != "native-relay-v1" or "scripts/mail-relay.py" in incoming:
+                raise UpdateError("native_relay_handoff_required")
+            self.host.verify_relay = True
+        elif "relayOwner" in build:
+            raise UpdateError("invalid_native_relay_profile")
         if no_edge:
             if (not self.strict or not self.strict.no_edge or not self.strict.all_edge_handlers_native
                     or build.get("functionOwner") != "native-functions-v1"
@@ -2105,7 +2115,7 @@ class NativeRelease:
         elif "deliveryOwner" in build:
             raise UpdateError("invalid_native_delivery_profile")
         expected = {
-            "schemaVersion": 3 if no_edge else 2 if self.delivery_only else 1, "commit": manifest["commit"], "toolchain": "1.100.1",
+            "schemaVersion": 4 if self.native_relay else 3 if no_edge else 2 if self.delivery_only else 1, "commit": manifest["commit"], "toolchain": "1.100.1",
             "target": "x86_64-unknown-linux-gnu", "profile": "release",
             "features": ["calendar-api", "finance-db"],
             "binaries": [{k: files[p][k] for k in ("path", "size", "sha256")} for p in paths],
@@ -2633,6 +2643,7 @@ class Updater:
         self.opener = urllib.request.build_opener(SafeRedirect())
         self.maintenance = self.www / "maintenance.enabled"
         self.native_only = None
+        self.verify_relay = False
 
     # Run the supplied process without a shell and preserve a real failure status.
     def command(self, arguments, *, data=None, output=None, timeout=300):
@@ -3089,6 +3100,17 @@ class Updater:
             elif kind == "web":
                 flag = configuration.get("services", {}).get("web", {}).get("environment", {}).get("PORTAL_RUST_NATIVE_ONLY", "0")
                 NativeOnly.require(flag == "0")
+            if kind == "backend" and self.verify_relay and Path(tree) != self.source:
+                relay = configuration.get("services", {}).get("mail-relay", {})
+                executable = "/app/luminovia-worker"
+                binds = [v for v in relay.get("volumes", []) if v.get("target") == executable]
+                NativeOnly.require(
+                    relay.get("entrypoint") == [executable] and relay.get("command") == ["--mail-relay"]
+                    and relay.get("healthcheck", {}).get("test") == ["CMD", executable, "--mail-relay-health"]
+                    and relay.get("network_mode") == "service:auth" and relay.get("read_only") is True
+                    and len(binds) == 1 and binds[0].get("read_only") is True and binds[0].get("type") == "bind"
+                    and Path(binds[0]["source"]).resolve() == (Path(tree) / NativeRelease.PREFIX / "luminovia-worker").resolve()
+                )
             for service, settings in configuration.get("services", {}).items():
                 image = settings.get("image", "")
                 if not IMAGE.fullmatch(image) or service in images:
@@ -3335,7 +3357,7 @@ class Updater:
                 old_delivery = self.state.get("installedDeliveryHashes", {})
                 if not isinstance(old_delivery, dict):
                     raise UpdateError("invalid_installed_delivery_inventory")
-                for name in LEGACY_DELIVERY_FILES.intersection(installed, old_delivery):
+                for name in (LEGACY_DELIVERY_FILES | {"scripts/mail-relay.py"}).intersection(installed, old_delivery):
                     if not HASH.fullmatch(str(old_delivery[name])):
                         raise UpdateError("invalid_installed_delivery_inventory")
                     candidates[name] = old_delivery[name]
@@ -3656,9 +3678,11 @@ class Updater:
                 self.install_controller(stage)
             self.state["installedDeliveryHashes"] = {
                 item["path"]: item["sha256"] for item in manifest["files"]
-                if item["path"] in LEGACY_DELIVERY_FILES
+                if item["path"] in LEGACY_DELIVERY_FILES or item["path"] == "scripts/mail-relay.py"
             }
             omitted = self.direct_edge_modules()
+            if native and native.native_relay:
+                self.state["nativeRelayOwner"] = "native-relay-v1"
             if native and native.function_only:
                 self.state["nativeFunctionOwner"] = "native-functions-v1"
             self.state["installedEdgeHashes"] = {

@@ -922,13 +922,29 @@ files with `node scripts/revamp/sync-rust-routes.mjs` after changes.
 After every recipient runs the updated controller and has completed both
 native handoffs, the release workflow can set `PORTAL_RUST_NO_EDGE=1`
 together with `PORTAL_RUST_PACKAGE=1`, `PORTAL_RUST_STORAGE_ONLY=1`
-and `PORTAL_RUST_DELIVERY_ONLY=1`. This produces schema 3 without Deno
+and `PORTAL_RUST_DELIVERY_ONLY=1`. This produces schema 4 without Deno
 configuration, dispatchers or executable Supabase function sources. A
 mixed host rejects this package. Keep the workflow flag unset while
 any recipient still depends on those files.
 
 The updater records `nativeFunctionOwner=native-functions-v1` on the
-first successful schema 3 publication. Subsequent updates require the
-same profile and schema. Enabling the profile alone still allows the
+first successful schema 3 or 4 publication. Subsequent updates require
+the native profile and cannot move to an earlier schema. Enabling the profile alone still allows the
 last mixed package during the handoff. The updater retires tracked
 Deno configuration and lockfiles only when their installed hashes match.
+
+Schema 4 also replaces the Python mail relay with the same pinned
+`luminovia-worker` executable used by the host, mounted read-only into a
+separate distroless container. Its `--mail-relay` mode uses the mail IPC
+key and socket only. No database URL or Supabase service key is needed.
+The relay shares the Auth network namespace. Auth submits over loopback
+on 2525, notification delivery uses 2526, and the authenticated connection
+check uses 8080. The local `--mail-relay-health` command checks the relay
+and signed worker response. SMTP and IMAP use TLS with the configured
+hostname and a pinned public address. A lost final DATA reply remains
+an uncertain delivery.
+
+Install the schema 4 controller before publishing this profile. Older
+controllers reject its build metadata. An installation still serving
+mixed releases keeps the previous relay until the native handoff. A
+successful schema 4 publication records `nativeRelayOwner=native-relay-v1`.
