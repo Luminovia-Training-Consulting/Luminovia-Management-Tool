@@ -68,7 +68,14 @@ pub(crate) async fn tick() -> std::result::Result<(), &'static str> {
     // Start the jobs together so a busy chat batch cannot push the other jobs
     // out of their scheduled minute. Each timed-out connection rolls back its own slot.
     let mut pending = tokio::task::JoinSet::new();
+    // All jobs share the same tick, including at minute boundaries. Avoid
+    // connecting and taking locks for jobs that are not due.
+    let now = Timestamp::now();
+    let slot = now.as_second().div_euclid(60);
     for (job, minutes, _) in JOBS {
+        if slot.rem_euclid(minutes) != 0 {
+            continue;
+        }
         let options = options.clone();
         let installation = installation.clone();
         pending.spawn(async move {
@@ -76,7 +83,7 @@ pub(crate) async fn tick() -> std::result::Result<(), &'static str> {
                 job,
                 tokio::time::timeout(
                     Duration::from_secs(50),
-                    run(&options, &installation, job, minutes),
+                    run(&options, &installation, job, now, slot),
                 )
                 .await,
             )
@@ -162,7 +169,8 @@ async fn run(
     options: &PgConnectOptions,
     installation: &str,
     job: &str,
-    minutes: i64,
+    now: Timestamp,
+    slot: i64,
 ) -> Result<Option<u64>> {
     let mut connection = PgConnection::connect_with(options).await?;
     let mut tx = connection.begin().await?;
@@ -187,15 +195,6 @@ async fn run(
     }
     sqlx::query("select set_config('luminovia.maintenance_installation',$1,true),set_config('luminovia.maintenance_job',$2,true)")
         .bind(installation).bind(job).execute(&mut *db).await?;
-    let now = sqlx::query_scalar::<_, String>("select transaction_timestamp()::text")
-        .fetch_one(&mut *db)
-        .await?;
-    let now = timestamp(&now)?;
-    let minute = now.as_second().div_euclid(60);
-    if minute.rem_euclid(minutes) != 0 {
-        return Ok(None);
-    }
-    let slot = minute;
     // A shared lock blocks re-scheduling old jobs during the tick. The view owner
     // sees every pg_cron role, including jobs invisible to this login under RLS.
     sqlx::query("lock table maintenance.legacy in share mode nowait")

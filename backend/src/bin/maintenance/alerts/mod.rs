@@ -35,6 +35,10 @@ pub(crate) async fn tick() -> std::result::Result<(), &'static str> {
 }
 
 async fn cycle(options: &PgConnectOptions, installation: &str) -> Result<Option<u32>> {
+    let slot = Timestamp::now().as_second().div_euclid(60);
+    if slot.rem_euclid(10) != 0 {
+        return Ok(None);
+    }
     let mut conn = PgConnection::connect_with(options).await?;
     let mut tx = conn.begin().await?;
     let db = &mut *tx;
@@ -63,18 +67,14 @@ async fn cycle(options: &PgConnectOptions, installation: &str) -> Result<Option<
     sqlx::query("lock table portal_alerts.legacy in share mode nowait")
         .execute(&mut *db)
         .await?;
-    let (ready, clock): (bool, String) =
-        sqlx::query_as("select ready,transaction_timestamp()::text from portal_alerts.identity")
-            .fetch_one(&mut *db)
-            .await?;
-    if !ready {
-        return Err(refused());
-    }
+    // The alert write policy evaluates the deadline at this snapshot.
+    // Keep the Rust classification aligned across a deadline boundary.
+    let clock: String = sqlx::query_scalar(
+        "select transaction_timestamp()::text from portal_alerts.identity where ready",
+    )
+    .fetch_one(&mut *db)
+    .await?;
     let now = timestamp(&clock)?;
-    let slot = now.as_second().div_euclid(60);
-    if slot.rem_euclid(10) != 0 {
-        return Ok(None);
-    }
     let last = sqlx::query_scalar::<_, i64>(
         "select last_slot from portal_alerts.cursor for update skip locked",
     )

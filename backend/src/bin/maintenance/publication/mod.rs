@@ -31,10 +31,11 @@ pub(crate) async fn tick() -> std::result::Result<(), &'static str> {
         ],
         "invalid publication database settings",
     )?;
+    let slot = jiff::Timestamp::now().as_second().div_euclid(60);
     let run = |kind| {
         tokio::time::timeout(
             Duration::from_secs(50),
-            cycle(&options, &installation, kind),
+            cycle(&options, &installation, kind, slot),
         )
     };
     let (course, job) = tokio::join!(run("course"), run("job"));
@@ -51,7 +52,12 @@ pub(crate) async fn tick() -> std::result::Result<(), &'static str> {
     }
     result
 }
-async fn cycle(options: &PgConnectOptions, installation: &str, kind: &str) -> Result<Option<u32>> {
+async fn cycle(
+    options: &PgConnectOptions,
+    installation: &str,
+    kind: &str,
+    slot: i64,
+) -> Result<Option<u32>> {
     let mut conn = PgConnection::connect_with(options).await?;
     let mut tx = conn.begin().await?;
     let db = &mut *tx;
@@ -78,15 +84,13 @@ async fn cycle(options: &PgConnectOptions, installation: &str, kind: &str) -> Re
     sqlx::query("lock table portal_publication.legacy in share mode nowait")
         .execute(&mut *db)
         .await?;
-    let (ready, internal, now): (bool, bool, String) = sqlx::query_as(
-        "select ready,internal,transaction_timestamp()::text from portal_publication.identity",
-    )
-    .fetch_one(&mut *db)
-    .await?;
+    let (ready, internal): (bool, bool) =
+        sqlx::query_as("select ready,internal from portal_publication.identity")
+            .fetch_one(&mut *db)
+            .await?;
     if !ready {
         return Err(refused());
     }
-    let slot = timestamp(&now)?.as_second().div_euclid(60);
     let last = sqlx::query_scalar::<_, i64>(
         "select last_slot from portal_publication.cursor where family=$1 for update skip locked",
     )

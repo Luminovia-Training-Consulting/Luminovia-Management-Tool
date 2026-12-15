@@ -60,7 +60,7 @@ pub(super) async fn run(db: &mut PgConnection) -> Result<u32> {
 async fn publish(db: &mut PgConnection, id: &str, actor: Option<&str>) -> Attempt<()> {
     let actor = actor.ok_or(Blocked("42501"))?;
     reviewer(db).await?;
-    let plan=sqlx::query("select reviewed_by::text,worker_request_id::text,job_version,audience,selection_ends_at::text,clock_timestamp()::text
+    let plan=sqlx::query("select reviewed_by::text,worker_request_id::text,job_version,audience,selection_ends_at::text
        from portal_publication.plan where state='scheduled' and opens_at<=clock_timestamp() for update")
         .fetch_optional(&mut *db).await?.ok_or(Blocked("P0002"))?;
     if plan.try_get::<Option<&str>, _>(0)? != Some(actor) {
@@ -70,7 +70,7 @@ async fn publish(db: &mut PgConnection, id: &str, actor: Option<&str>) -> Attemp
     let version: i32 = plan.try_get(2)?;
     let market = plan.try_get::<&str, _>(3)? == "marketplace";
     if let Some(end) = plan.try_get::<Option<&str>, _>(4)?
-        && timestamp(end)? <= timestamp(plan.try_get(5)?)?
+        && timestamp(end)? <= jiff::Timestamp::now()
     {
         return Err(Blocked("22023"));
     }
@@ -212,10 +212,14 @@ async fn validate(db: &mut PgConnection, id: &str, job: &PgRow) -> Attempt<&'sta
             }
         }
     }
-    let first=sqlx::query_as::<_,(String,String)>("select starts_at::text,clock_timestamp()::text from portal_publication.slots s order by s.starts_at limit 1")
-      .fetch_optional(db).await?.ok_or(Blocked("22023"))?;
-    let now = timestamp(&first.1)?;
-    let start = timestamp(&first.0)?;
+    let first = sqlx::query_scalar::<_, String>(
+        "select starts_at::text from portal_publication.slots s order by s.starts_at limit 1",
+    )
+    .fetch_optional(db)
+    .await?
+    .ok_or(Blocked("22023"))?;
+    let now = jiff::Timestamp::now();
+    let start = timestamp(&first)?;
     if start <= now {
         return Err(Blocked("22023"));
     }
