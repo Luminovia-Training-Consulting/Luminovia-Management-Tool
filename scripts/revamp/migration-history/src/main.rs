@@ -11,6 +11,24 @@ fn archive_pin(value: &OsStr) -> io::Result<&str> {
 
 fn main() -> io::Result<()> {
     let args = env::args_os().skip(1).collect::<Vec<_>>();
+    if args.first().is_some_and(|cmd| cmd == "check-sources") {
+        let revision = match &args[1..] {
+            [] => Some("HEAD"),
+            [flag, rev] if flag == "--revision" => rev.to_str(),
+            _ => None,
+        };
+        match revision
+            .ok_or_else(|| "usage: check-sources [--revision <commit-ish>]".to_string())
+            .and_then(migration_history::sources::check)
+        {
+            Ok(receipt) => println!("{receipt}"),
+            Err(error) => {
+                eprintln!("{}", serde_json::json!({"verified":false,"error":error}));
+                std::process::exit(1);
+            }
+        }
+        return Ok(());
+    }
     let (history, pin) = match args.as_slice() {
         [cmd, root, dest @ ..] if cmd == "checkout" && dest.len() <= 1 => {
             let history = History::from_checkout(Path::new(root))?;

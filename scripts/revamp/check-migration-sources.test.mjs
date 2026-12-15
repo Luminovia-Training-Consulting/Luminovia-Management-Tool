@@ -14,10 +14,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 
-const cli = join(
-  dirname(fileURLToPath(import.meta.url)),
-  "check-migration-sources.mjs",
-);
+const here = dirname(fileURLToPath(import.meta.url));
+const manifest = join(here, "migration-history", "Cargo.toml");
 const names = [
   "migration-sources.tsv",
   "main-c83799ef-migration-additions.tsv",
@@ -33,7 +31,10 @@ const names = [
 const root = mkdtempSync(join(tmpdir(), "migration-source-check-"));
 try {
   const run = (args = []) =>
-    spawnSync(process.execPath, [cli, "--revision", "HEAD", ...args], {
+    spawnSync("cargo", [
+      "run", "--quiet", "--locked", "--manifest-path", manifest,
+      "--", "check-sources", "--revision", "HEAD", ...args,
+    ], {
       cwd: root,
       encoding: "utf8",
     });
@@ -153,7 +154,7 @@ try {
 
   // Use only the committed compact source. The original SQL blobs are
   // deliberately absent from this independent Git object database.
-  const checkout = join(dirname(cli), "../..");
+  const checkout = join(here, "../..");
   const archive = packedHistory(checkout);
   const sqlDir = join(root, "supabase/migrations");
   rmSync(sqlDir, { recursive: true });

@@ -45,6 +45,8 @@ const CHECKOUT_PREFIX_LAST: &str = "20261213161000";
 const CHECKOUT_MAX_GZIP: usize = 4 << 20;
 const CHECKOUT_MAX_PAYLOAD: usize = 10 << 20;
 
+pub mod sources;
+
 pub fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
@@ -53,7 +55,7 @@ fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid migration history")
 }
 
-// Match check-migration-sources.mjs. Only the first eight digits are a
+// Only the first eight digits are a
 // calendar date. Released migrations also use non-clock ordering suffixes.
 fn valid_version(version: &str) -> bool {
     if version.len() != 14 || !version.bytes().all(|b| b.is_ascii_digit()) {

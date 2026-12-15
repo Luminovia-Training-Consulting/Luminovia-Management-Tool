@@ -374,10 +374,15 @@ the new public entries below.
 
 ### Reproduce the source check
 
-Run `node scripts/revamp/check-migration-sources.mjs` from the repository
-root at a revision containing all five manifests. To pin another such
-snapshot, supply `--revision <commit>`. The checker reads the base manifest
-and four additions from the selected commit and checks raw Git blobs in
+From the repository root, run
+
+```sh
+cargo run --locked --manifest-path scripts/revamp/migration-history/Cargo.toml -- check-sources
+```
+
+Append `--revision <commit>` to pin another snapshot containing the eight
+manifests through `d9d0bed6`. The Rust checker reads the base manifest
+and seven additions from the selected commit and checks raw Git blobs in
 chronological order. It treats the last six digits as an ordering suffix.
 In this history 87 suffixes fall outside normal clock ranges, including
 `20261208112761`. Uncommitted edits are outside this check. A successful
