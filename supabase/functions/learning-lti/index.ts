@@ -68,6 +68,7 @@ const advantage = workerRpc && serviceUrl
         p_assertion_id: assertionId,
         p_assertion_expiry: assertionExpiry,
         p_scopes: scopes,
+        ...(nativeRoster ? { p_token_response: true } : {}),
       });
       return result.error ? null : result.data;
     },

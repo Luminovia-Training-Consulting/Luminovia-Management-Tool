@@ -48,3 +48,7 @@ export function rosterPage<T extends { user_id: string }>(
     }],
   };
 }
+
+export function tokenResponse(access_token: string, scopes: string[]) {
+  return { access_token, token_type: "Bearer", expires_in: 300, scope: scopes.join(" ") };
+}

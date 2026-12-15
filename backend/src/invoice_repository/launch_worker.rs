@@ -149,6 +149,8 @@ struct Issue {
     p_assertion_id: String,
     p_assertion_expiry: String,
     p_scopes: Vec<String>,
+    #[serde(default)]
+    p_token_response: bool,
 }
 pub async fn lti_issue_service_token(
     tx: &mut Transaction<'_, Postgres>,
@@ -190,11 +192,25 @@ pub async fn lti_issue_service_token(
     let mut entropy = [0u8; 32];
     getrandom::fill(&mut entropy).map_err(|_| INVALID)?;
     let token = format!("{:x}", Sha256::digest(entropy));
+    const TOKEN_SECONDS: i64 = 300;
     let end = now
-        .checked_add(jiff::SignedDuration::from_secs(300))
+        .checked_add(jiff::SignedDuration::from_secs(TOKEN_SECONDS))
         .map_err(|_| INVALID)?;
     sqlx::query("insert into private.lw_tokens(token_hash,registration_id,registration_version,scopes,expires_at)
         values($1,$2::text::uuid,$3,$4,$5::text::timestamptz)")
-        .bind(Sha256::digest(token.as_bytes()).to_vec()).bind(registration).bind(s.p_version).bind(s.p_scopes).bind(utc(end)).execute(db).await?;
+        .bind(Sha256::digest(token.as_bytes()).to_vec()).bind(registration).bind(s.p_version).bind(&s.p_scopes).bind(utc(end)).execute(db).await?;
+    if s.p_token_response {
+        let elapsed = jiff::Timestamp::now().as_microsecond() - now.as_microsecond();
+        let remaining = TOKEN_SECONDS - elapsed.max(0) / 1_000_000;
+        if remaining <= 0 {
+            return Err(DENIED);
+        }
+        return Ok(json!({
+            "access_token": token,
+            "token_type": "Bearer",
+            "expires_in": remaining,
+            "scope": s.p_scopes.join(" "),
+        }));
+    }
     Ok(Value::String(token))
 }

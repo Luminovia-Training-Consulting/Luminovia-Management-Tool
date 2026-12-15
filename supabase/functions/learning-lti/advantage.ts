@@ -55,7 +55,12 @@ export type AdvantageBackend = {
     assertionId: string,
     assertionExpiry: string,
     scopes: string[],
-  ) => Promise<string | null>;
+  ) => Promise<string | null | {
+    access_token: string;
+    token_type: "Bearer";
+    expires_in: number;
+    scope: string;
+  }>;
   memberships: (
     deployment: string,
     token: string,
@@ -142,14 +147,20 @@ export function createLtiAdvantage(base: string, backend: AdvantageBackend) {
           scopes,
         )
         : null;
-    return accessToken
-      ? response(200, {
-        access_token: accessToken,
-        token_type: "Bearer",
-        expires_in: 300,
-        scope: scopes.join(" "),
-      })
-      : response(400, { error: "invalid_client" });
+    if (!accessToken) return response(400, { error: "invalid_client" });
+    if (typeof accessToken === "string" && !backend.nativeQuery) {
+      const legacy = await import("./advantage-legacy.ts");
+      return response(200, legacy.tokenResponse(accessToken, scopes));
+    }
+    if (
+      typeof accessToken !== "object" || accessToken.token_type !== "Bearer" ||
+      typeof accessToken.access_token !== "string" ||
+      !/^[0-9a-f]{64}$/.test(accessToken.access_token) ||
+      !Number.isSafeInteger(accessToken.expires_in) || accessToken.expires_in <= 0 ||
+      accessToken.scope !== scopes.join(" ")
+    ) return response(503, { error: "service_unavailable" });
+    const { access_token, token_type, expires_in, scope } = accessToken;
+    return response(200, { access_token, token_type, expires_in, scope });
   }
 
   async function memberships(request: Request, deployment: string) {
