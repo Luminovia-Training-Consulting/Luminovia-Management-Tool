@@ -67,6 +67,7 @@ pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()>
         ("facts", FACTS),
         ("window_versions", WINDOW_VERSIONS),
         ("window", WINDOW),
+        ("paper_versions", PAPER_VERSIONS),
         ("authorized", AUTHORIZED),
     ] {
         writeln!(out,"create or replace view private.learning_worker_{name} with (security_barrier=true) as {query};
@@ -187,6 +188,14 @@ const WINDOW: &str = r#"select w.actor,w.run_id,w.version_id,w.assignment_id,w.i
  and (allowance.revision is null or x.revision>allowance.revision))
  and exists(select from private.course_submissions t where t.version_id=w.version_id and t.withdrawn_at is null)"#;
 
+// Only the current learner's submission window may expose candidate keys.
+// Keep withdrawn versions for supersession. Fences exclude entire documents.
+const PAPER_VERSIONS: &str = concat!(
+    paper_rows!("(select run_id id from private.learning_worker_window where is_exam and assignment_id is null)", "x.id paper_id,"),
+    " and not exists(select from private.deletion_operations op where (op.kind='document' and op.target_id=d.id) or (op.kind='account' and op.status<>'completed' and op.target_id in(d.owner_id,d.uploaded_by)))
+ and not exists(select from public.document_versions stored join private.deletion_storage_fences f on f.path=stored.object_path where stored.document_id=d.id and f.bucket in ('portal-clean','portal-quarantine'))"
+);
+
 const AUTHORIZED: &str = r#"select w.* from private.learning_worker_facts w where
  case w.kind
  when 'portfolio_evidence' then w.verified and (exists(select from public.user_roles u where u.user_id=w.actor and u.role in ('owner','admin','management','lecturer','senior_lecturer','client'))
@@ -205,7 +214,8 @@ const AUTHORIZED: &str = r#"select w.* from private.learning_worker_facts w wher
  and clock_timestamp()>=nullif(current_setting('luminovia.scan_opens',true),'')::timestamptz
  and clock_timestamp()<nullif(current_setting('luminovia.scan_closes',true),'')::timestamptz)
  and (w.assignment_id is not null or not w.is_exam or exists(select from private.course_exam_documents p join public.document_versions v on v.id=p.version_id join public.documents d on d.id=v.document_id
- where p.run_id=w.run_id and p.audience='students' and p.removed_at is null and v.status='clean' and v.sha256 is not null and d.deleted_at is null
+ where p.id=nullif(current_setting('luminovia.scan_paper',true),'')::uuid and v.mime_type='application/pdf'
+ and p.run_id=w.run_id and p.audience='students' and p.removed_at is null and v.status='clean' and v.sha256 is not null and d.deleted_at is null
  and not exists(select from public.document_versions later join private.course_exam_documents newer on newer.version_id=later.id where later.document_id=d.id and later.version>v.version and newer.run_id=w.run_id and newer.audience='students')
  and not exists(select from private.deletion_operations op where (op.kind='document' and op.target_id=d.id) or (op.kind='account' and op.status<>'completed' and op.target_id in(d.owner_id,d.uploaded_by)))
  and not exists(select from public.document_versions stored join private.deletion_storage_fences f on f.path=stored.object_path where stored.document_id=d.id and f.bucket in ('portal-clean','portal-quarantine'))))

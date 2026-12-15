@@ -23,6 +23,13 @@ reservations. The deadline includes the latest personal extension and is
 exclusive. The allocator checks it again after waiting for quota locks.
 Existing successful submissions retain their idempotent response.
 
+The files worker uses the same Rust selector during exam submission scans.
+It pins one live student paper for the transaction. Lease and write guards
+reject a removed, superseded or fenced paper. Refresh `--files-worker`
+with the old files worker stopped before starting the new binary. The
+`learning_worker_paper_versions` projection requires the scoped service
+role and supplies no file contents or storage keys.
+
 Refresh `timed_student_versions` and `assessment_paper_versions` with the reader.
 These views require the exact learner queries. The draft metadata guard and
 the prior-submission marker are internal to the projections. Once old API

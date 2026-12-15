@@ -66,7 +66,7 @@ pub(super) async fn admit(db: &mut PgConnection) -> Result<()> {
  w.starts_at::text,w.ends_at::text,w.extra_minutes,w.required,w.published_at is not null as published,
  w.submitted,w.enabled from private.learning_worker_window w")
         .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let now = jiff::Timestamp::now();
+    let mut paper = String::new();
     let (start, end) = if row.try_get::<bool, _>("graded")? {
         (None, Some(assignment(&row)?))
     } else if row.try_get::<bool, _>("is_exam")? {
@@ -82,6 +82,7 @@ pub(super) async fn admit(db: &mut PgConnection) -> Result<()> {
         }
         let start = time(&row, "starts_at")?.ok_or(DENIED)?;
         let end = extend(time(&row, "ends_at")?.ok_or(DENIED)?, allowance)?;
+        paper = super::super::exam_papers::scan_reference(db).await?;
         (Some(start), Some(end))
     } else {
         if row.try_get::<Option<bool>, _>("enabled")? != Some(true) {
@@ -89,16 +90,19 @@ pub(super) async fn admit(db: &mut PgConnection) -> Result<()> {
         }
         (None, None)
     };
+    let now = jiff::Timestamp::now();
     if start.is_some_and(|at| now < at) || end.is_some_and(|at| now >= at) {
         return Err(DENIED);
     }
     sqlx::query(
         "select set_config('luminovia.scan_window_key',$1,true),
-        set_config('luminovia.scan_opens',$2,true),set_config('luminovia.scan_closes',$3,true)",
+        set_config('luminovia.scan_opens',$2,true),set_config('luminovia.scan_closes',$3,true),
+        set_config('luminovia.scan_paper',$4,true)",
     )
     .bind(row.try_get::<&str, _>("snapshot")?)
     .bind(start.map(utc).as_deref().unwrap_or("-infinity"))
     .bind(end.map(utc).as_deref().unwrap_or("infinity"))
+    .bind(paper)
     .execute(db)
     .await?;
     Ok(())
