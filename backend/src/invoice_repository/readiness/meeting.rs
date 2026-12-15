@@ -122,22 +122,31 @@ async fn edit(
     if expected < 0 || url.as_deref().is_some_and(|s| !dns_url(s)) {
         return Err(BAD);
     }
-    let (before,old,prior):(Option<String>,i32,bool)=sqlx::query_as("select url,version,company_platform from private.start_link_current where course_run_id=$1::text::uuid").bind(&key).fetch_optional(&mut *db).await?.unwrap_or_default();
+    let current:Option<(Option<String>,i32,bool)>=sqlx::query_as("select url,version,company_platform from private.start_link_current where course_run_id=$1::text::uuid").bind(&key).fetch_optional(&mut *db).await?;
+    let creating = current.is_none();
+    let (before, old, prior) = current.unwrap_or_default();
     if old != expected {
         return Err(STALE);
     }
     let mut version = old;
     if url != before || prior != company {
         version = old.checked_add(1).ok_or(STALE)?;
-        sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPSERT_START_LINK_CURRENT,
-        )
-        .bind(&key)
-        .bind(&url)
-        .bind(version)
-        .bind(company)
-        .execute(&mut *db)
-        .await?;
+        use crate::invoice_repository::business_activity as activity;
+        // The run lock above serializes first writes, including absent link rows.
+        let statement = if creating {
+            activity::CREATED_START_LINK_CURRENT
+        } else {
+            activity::UPDATED_START_LINK_CURRENT
+        };
+        let write = sqlx::query(statement)
+            .bind(&key)
+            .bind(&url)
+            .bind(version)
+            .bind(company);
+        let write = if creating { write } else { write.bind(old) };
+        if write.execute(&mut *db).await?.rows_affected() != 1 {
+            return Err(STALE);
+        }
         let mut details = json!({"version":version,"configured":url.is_some()||company});
         if company {
             details["company_platform"] = json!(true)

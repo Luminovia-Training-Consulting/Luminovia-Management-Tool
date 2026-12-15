@@ -142,8 +142,10 @@ more_commands! {
             "update private.timed_without_settings set without_exam_version=$1,version=$1,updated_by=auth.uid(),updated_at=clock_timestamp() returning *", "c.run_id", "timed_without_settings", "run_id", "1", "";
     }
     ("private", "course_meeting_links", "course_run_id", "all") {
-        REVIEWED_UPSERT_START_LINK_CURRENT: "case when previous.course_run_id is null then 'created' else 'updated' end",
-            "insert into private.start_link_current(course_run_id,url,version,company_platform) values($1::text::uuid,$2,$3,$4) on conflict(course_run_id) do update set url=excluded.url,version=excluded.version,company_platform=excluded.company_platform returning *", "c.course_run_id", "start_link_current", "course_run_id", "1", "";
+        CREATED_START_LINK_CURRENT: "created",
+            "insert into private.start_link_current(course_run_id,url,version,company_platform) values($1::text::uuid,$2,$3,$4)", "course_run_id";
+        UPDATED_START_LINK_CURRENT: "updated",
+            "update private.start_link_current set url=$2,version=$3,company_platform=$4 where course_run_id=$1::text::uuid and version=$5", "course_run_id";
     }
     ("private", "course_submission_settings", "run_id", "all") {
         REVIEWED_UPDATED_CW_SETTINGS_INTAKE: "'updated'",
@@ -507,10 +509,12 @@ more_commands! {
             "update private.catalogue_org_company set name=$2,country=$3,time_zone=$4,industry=$5,city=$6,tags=$7,archived_at=$8::text::timestamptz where id=$1::text::uuid returning *", "c.id", "catalogue_org_company", "id", "1", "";
     }
     ("public", "profile_details", "user_id", "all") {
-        REVIEWED_UPSERT_PROFILES_WRITE_DETAILS: "case when previous.user_id is null then 'created' else 'updated' end",
+        CREATED_PROFILES_WRITE_DETAILS: "created",
             "insert into private.profiles_write_details(user_id,country,languages,teaching_experience,labels)
- values(auth.uid(),$1,$2,$3,$4) on conflict(user_id) do update set country=excluded.country,languages=excluded.languages,
- teaching_experience=excluded.teaching_experience,labels=excluded.labels,updated_at=now() returning *", "c.user_id", "profiles_write_details", "user_id", "1", "";
+ values(auth.uid(),$1,$2,$3,$4) on conflict(user_id) do nothing", "user_id";
+        UPDATED_PROFILES_WRITE_DETAILS: "'updated'",
+            "update private.profiles_write_details set country=$1,languages=$2,teaching_experience=$3,labels=$4,updated_at=now()
+ where user_id=auth.uid() returning *", "c.user_id", "profiles_write_details", "user_id", "1", "";
     }
     ("public", "profiles", "id", "all") {
         REVIEWED_UPDATED_ACADEMY_ACTIVATION_MEMBER: "'updated'",
