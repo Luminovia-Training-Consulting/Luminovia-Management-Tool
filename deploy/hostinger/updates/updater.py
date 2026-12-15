@@ -1962,6 +1962,7 @@ class NativeRelease:
         self.units = [self.API, self.SOCKET]
         self.workers = []
         self.installers = []
+        self.projection_plan = False
         roles = set()
 
         def dedicated(family):
@@ -2212,7 +2213,11 @@ class NativeRelease:
         protected = "identity" in self.workers or "removal" in self.workers or any(
             args[0] == "--deletion-all" for args in self.installers
         )
-        if (protected or "projections" in build) and build.get("projections") != self.PROJECTIONS:
+        if "projectionPlan" in build:
+            if build["projectionPlan"] != "native-projections-v1":
+                raise UpdateError("invalid_native_projection_protocol")
+            self.projection_plan = True
+        if (protected or self.projection_plan or "projections" in build) and build.get("projections") != self.PROJECTIONS:
             raise UpdateError("native_projection_inventory_required")
         if self.strict and self.strict.storage_only and build.get("scheduleOwner") != "native-schedules-v2":
             raise UpdateError("native_scheduler_upgrade_required")
@@ -2451,7 +2456,7 @@ class NativeRelease:
         if directory.is_symlink() or directory.stat().st_uid != 0:
             raise UpdateError("unsafe_native_directory")
         directory.chmod(0o755)
-        for args in self.installers:
+        def render(args, data=None):
             sql = self.host.command([
                 "systemd-run", "--wait", "--pipe", "--quiet", "--collect",
                 "-p", "DynamicUser=yes", "-p", "PrivateNetwork=yes",
@@ -2461,10 +2466,30 @@ class NativeRelease:
                 "-p", "RuntimeMaxSec=25", "-p", "InaccessiblePaths=/opt/luminovia-portal/private",
                 "-p", "BindReadOnlyPaths=" + str(directory) + ":/run/luminovia-install",
                 "/run/luminovia-install/luminovia-reader", *args,
-            ], timeout=40)
+            ], data=data, timeout=40)
             if not 0 < len(sql) <= 32 * 1024 * 1024:
                 raise UpdateError("invalid_native_installation_plan")
-            self.host.sql(sql.decode("utf-8"))
+            return sql
+
+        if self.projection_plan:
+            # Only locally selected role names and selectors enter the sandbox.
+            # Validate the complete output before applying the first script.
+            payload = json.dumps(self.installers, separators=(",", ":")).encode("ascii")
+            output = render(["--refresh-plan"], payload)
+            scripts = output.split(b"\0", len(self.installers) + 1)
+            if (not self.installers or scripts.pop() != b"" or len(scripts) != len(self.installers)
+                    or not all(script.strip() for script in scripts)):
+                raise UpdateError("invalid_native_installation_plan")
+            try:
+                plans = [script.decode("utf-8") for script in scripts]
+            except UnicodeError as error:
+                raise UpdateError("invalid_native_installation_plan") from error
+            for plan in plans:
+                self.host.sql(plan)
+        else:
+            # Prior signed readers support only individual selectors.
+            for args in self.installers:
+                self.host.sql(render(args).decode("utf-8"))
 
     def verify_process(self, unit, name):
         pid = self.host.command(["systemctl", "show", "--property=MainPID", "--value", unit], timeout=10).decode().strip()

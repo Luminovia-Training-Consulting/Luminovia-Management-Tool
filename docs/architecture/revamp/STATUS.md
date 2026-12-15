@@ -8,6 +8,14 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Releases with `projectionPlan: native-projections-v1` use a single sandboxed
+`luminovia-reader --refresh-plan` call with the updated host controller.
+Rust validates the locally selected logins and refresh order against the
+embedded inventory. Operator-only selectors are excluded. The controller
+checks the entire framed output before applying any script. Database sessions
+remain separate, so a database error can still leave earlier steps committed.
+Older signed readers retain the per-selector protocol.
+
 Dashboard, forecast, lecturer reports and financial analytics now share
 one Rust rule for assigning internal job revenue. Earliest active start wins,
 with the claim UUID breaking ties. The dashboard reduces its full bounded

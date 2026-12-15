@@ -587,6 +587,7 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, 
         ).toString("utf8"));
         const metadata = Buffer.from(JSON.stringify({
             ...owners, ...(deliveryOnly ? {retirementPlan: "native-delivery-v1"} : {}), commit, toolchain: RUST_TOOLCHAIN, target: RUST_TARGET, projections,
+            projectionPlan: "native-projections-v1",
             authEvents: "auth-audit-v1",
             scheduleOwner: "native-schedules-v2",
             ingress: "native-ingress-v1",

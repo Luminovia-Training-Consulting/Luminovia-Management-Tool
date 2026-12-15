@@ -454,30 +454,42 @@ impl Projection {
         writeln!(out, "grant select on private.{name} to authenticated;")
     }
 }
+#[path = "reader/refresh_plan.rs"]
+mod refresh_plan;
+
 fn main() -> io::Result<()> {
-    let mut args = std::env::args().skip(1);
-    let valid = |v: &String| {
-        !v.is_empty()
-            && v.len() <= 63
-            && v.starts_with(|c: char| c.is_ascii_lowercase())
-            && v.bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-            && !matches!(
-                v.as_str(),
-                "anon"
-                    | "postgres"
-                    | "supabase_admin"
-                    | "authenticated"
-                    | "authenticator"
-                    | "service_role"
-            )
-    };
+    let mut args = std::env::args().skip(1).peekable();
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    if args.len() == 1 && args.peek().map(String::as_str) == Some("--refresh-plan") {
+        return refresh_plan::run(&mut out);
+    }
+    emit(args, &mut out)?;
+    out.flush()
+}
+
+fn valid(v: &String) -> bool {
+    !v.is_empty()
+        && v.len() <= 63
+        && v.starts_with(|c: char| c.is_ascii_lowercase())
+        && v.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        && !matches!(
+            v.as_str(),
+            "anon"
+                | "postgres"
+                | "supabase_admin"
+                | "authenticated"
+                | "authenticator"
+                | "service_role"
+        )
+}
+
+fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Result<()> {
     let first = args.next();
     if let Some(mode @ ("--trigger-inventory" | "--trigger-status")) = first.as_deref() {
         if args.next().is_some() {
             return Err(io::Error::other("unexpected trigger inventory argument"));
         }
-        let mut out = io::stdout().lock();
         return if mode == "--trigger-inventory" {
             trigger_inventory::query(&mut out)
         } else {
@@ -489,9 +501,7 @@ fn main() -> io::Result<()> {
         if args.next().is_some() {
             return Err(io::Error::other("unexpected inventory argument"));
         }
-        return io::stdout()
-            .lock()
-            .write_all(include_bytes!("reader/projection-inventory.json"));
+        return out.write_all(include_bytes!("reader/projection-inventory.json"));
     }
     if matches!(
         first.as_deref(),
@@ -517,7 +527,7 @@ fn main() -> io::Result<()> {
             .filter(|_| args.next().is_none())
             .ok_or_else(usage)?;
         let accounts = first.as_deref() == Some("--removal-account-worker");
-        return removal::install(&mut io::stdout().lock(), &login, &worker, accounts);
+        return removal::install(&mut out, &login, &worker, accounts);
     }
     if matches!(
         first.as_deref(),
@@ -526,7 +536,6 @@ fn main() -> io::Result<()> {
         if args.next().is_some() {
             return Err(retirement::reject());
         }
-        let mut out = io::stdout().lock();
         return if first.as_deref() == Some("--retirement-inventory") {
             retirement_inventory::query(&mut out)
         } else {
@@ -538,7 +547,7 @@ fn main() -> io::Result<()> {
             .next()
             .filter(|_| args.next().is_none())
             .ok_or_else(|| io::Error::other("Expected sorted private business RPC names"))?;
-        return retirement_private::catalogue(&mut io::stdout().lock(), &names);
+        return retirement_private::catalogue(&mut out, &names);
     }
     if first.as_deref() == Some("--private-retirement-plan") {
         let (Some(catalogue), Some(review), Some(pin), None) =
@@ -548,14 +557,14 @@ fn main() -> io::Result<()> {
                 "Expected catalogue, reviewed manifest and manifest SHA-256",
             ));
         };
-        return retirement_private::plan(&mut io::stdout().lock(), &catalogue, &review, &pin);
+        return retirement_private::plan(&mut out, &catalogue, &review, &pin);
     }
     if first.as_deref() == Some("--retirement-catalogue") {
         let names = args
             .next()
             .filter(|_| args.next().is_none())
             .ok_or_else(|| io::Error::other("Expected sorted RPC names"))?;
-        return retirement::catalogue(&mut io::stdout().lock(), &names);
+        return retirement::catalogue(&mut out, &names);
     }
     if first.as_deref() == Some("--retirement-plan") {
         let (Some(catalogue), Some(review), Some(pin), None) =
@@ -565,7 +574,7 @@ fn main() -> io::Result<()> {
                 "Expected catalogue, reviewed manifest and manifest SHA-256",
             ));
         };
-        return retirement::plan(&mut io::stdout().lock(), &catalogue, &review, &pin);
+        return retirement::plan(&mut out, &catalogue, &review, &pin);
     }
     if first.as_deref() == Some("--profile-handoff") {
         let login = args
@@ -576,7 +585,7 @@ fn main() -> io::Result<()> {
             .next()
             .filter(|_| args.next().is_none())
             .ok_or_else(|| io::Error::other("expected installation UUID"))?;
-        return profile_handoff::emit(&mut io::stdout().lock(), &login, &installation);
+        return profile_handoff::emit(&mut out, &login, &installation);
     }
     if first.as_deref() == Some("--webhook-worker") {
         let login = args
@@ -584,13 +593,11 @@ fn main() -> io::Result<()> {
             .filter(valid)
             .filter(|_| args.next().is_none())
             .ok_or_else(|| io::Error::other("Expected dedicated webhook worker login"))?;
-        let mut out = io::stdout().lock();
         writeln!(out, "begin; set local search_path=pg_catalog;")?;
         webhook_worker::install(&mut out, &login)?;
         return writeln!(out, "commit;");
     }
     if first.as_deref() == Some("--retire-aggregates") && args.next().is_none() {
-        let mut out = io::stdout().lock();
         writeln!(out, "begin; set local search_path=pg_catalog;")?;
         chat_history::retire_aggregates(&mut out)?;
         writeln!(
@@ -613,7 +620,7 @@ fn main() -> io::Result<()> {
             .filter(valid)
             .filter(|_| args.next().is_none())
             .ok_or_else(|| io::Error::other("Expected dedicated mail login"))?;
-        return mail_worker::service_views(&mut io::stdout().lock(), &login);
+        return mail_worker::service_views(&mut out, &login);
     }
     if let Some(
         flag @ ("--billing-worker"
@@ -631,7 +638,6 @@ fn main() -> io::Result<()> {
             .filter(valid)
             .filter(|_| args.next().is_none())
             .ok_or_else(|| io::Error::other("Expected dedicated worker login"))?;
-        let mut out = io::stdout().lock();
         writeln!(out, "begin; set local search_path=pg_catalog;")?;
         if flag == "--identity-worker" {
             projection_refresh::identity(&mut out, &login)?;
@@ -699,7 +705,6 @@ fn main() -> io::Result<()> {
             .filter(valid)
             .filter(|_| args.next().is_none())
             .ok_or_else(|| io::Error::other("Expected exactly one login name"))?;
-        let mut out = io::stdout().lock();
         writeln!(out, "begin; set local search_path=pg_catalog;")?;
         if first.as_deref() != Some("--mail-writer") {
             // Only an explicit operator reset may overwrite a paired review.
@@ -753,14 +758,14 @@ fn main() -> io::Result<()> {
                 )
             })?;
         return removal_storage::install(
-            &mut io::stdout().lock(),
+            &mut out,
             &login,
             first.as_deref() == Some("--removal-account-storage"),
         );
     }
     if first.as_deref() == Some("--xapi-key") {
         if let Some(login) = args.next().filter(valid).filter(|_| args.next().is_none()) {
-            return lti::key(&mut io::stdout().lock(), &login);
+            return lti::key(&mut out, &login);
         }
         return Err(io::Error::other(
             "Usage: luminovia-reader --xapi-key dedicated_login",
@@ -768,7 +773,7 @@ fn main() -> io::Result<()> {
     }
     if first.as_deref() == Some("--chat-keys") {
         if let Some(login) = args.next().filter(valid).filter(|_| args.next().is_none()) {
-            return chat::keys(&mut io::stdout().lock(), &login);
+            return chat::keys(&mut out, &login);
         }
         return Err(io::Error::other(
             "Usage: luminovia-reader --chat-keys dedicated_login",
@@ -776,7 +781,7 @@ fn main() -> io::Result<()> {
     }
     if first.as_deref() == Some("--calendar") {
         if let Some(login) = args.next().filter(valid).filter(|_| args.next().is_none()) {
-            return feed::emit(&mut io::stdout().lock(), &login);
+            return feed::emit(&mut out, &login);
         }
         eprintln!("Usage: luminovia-reader --calendar feed_login");
         std::process::exit(2)
@@ -789,7 +794,6 @@ fn main() -> io::Result<()> {
         eprintln!("Usage: luminovia-reader dedicated_login [command_login]");
         std::process::exit(2)
     };
-    let mut out = io::BufWriter::new(io::stdout().lock());
     writeln!(
         out,
         "begin;\nset local lock_timeout='5s';\nset local search_path=pg_catalog;"
