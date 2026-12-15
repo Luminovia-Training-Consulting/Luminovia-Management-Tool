@@ -165,6 +165,9 @@ impl Worker {
             ("files", "document_input") => return Ok(file_worker::document_input(body)),
             ("files", "upload_input") => return Ok(file_worker::upload_input(body)),
             ("files", "validate_avatar") => return Ok(file_worker::validate_avatar(body)),
+            ("files", "scanner_policy") => return Ok(file_worker::scanner_policy(body)),
+            ("files", "scanner_receipt") => return Ok(file_worker::scanner_receipt(body)),
+            ("files", "file_request") => return Ok(file_worker::file_request(body)),
             ("identity", "account_creation_input") => {
                 return Ok(identity_worker::account_creation_input(body));
             }

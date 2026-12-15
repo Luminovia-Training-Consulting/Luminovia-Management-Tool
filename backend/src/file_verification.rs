@@ -66,7 +66,9 @@ pub enum VerificationError<E> {
     Scanner(E),
 }
 
-fn scanner_target(configuration: ScannerConfiguration<'_>) -> Result<Option<(&str, u16)>, ()> {
+pub(crate) fn scanner_target(
+    configuration: ScannerConfiguration<'_>,
+) -> Result<Option<(&str, u16)>, ()> {
     let ScannerConfiguration {
         mode,
         hostname,

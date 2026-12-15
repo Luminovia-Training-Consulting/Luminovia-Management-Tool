@@ -1,3 +1,4 @@
+import { storageOnly, workerRequest } from "../_shared/native.ts";
 /** Select the upload verification policy from server-owned settings only. */
 import { scanWithClamAv } from "./clamav.ts";
 
@@ -13,21 +14,34 @@ export function fileVerification(
   scan = scanWithClamAv,
 ) {
   return async (bytes: Uint8Array) => {
+    if (!storageOnly) {
+      const { legacyVerification } = await import("./scanner-legacy.ts");
+      return await legacyVerification(
+        { mode, hostname, port },
+        scan,
+        fileValidationReceipt,
+      )(bytes);
+    }
+    const result = await workerRequest<{ format?: string; port?: number }>(
+      "files",
+      "scanner_policy",
+      JSON.stringify({ mode, hostname, port }),
+    );
+    if (result.error || !result.data) throw new Error("scanner_configuration");
+    // Never use a host supplied by a response or treat a configured scanner
+    // as optional when the worker is unavailable.
     if (
-      (mode === undefined || mode === "off") && hostname === undefined &&
-      port === undefined
+      result.data.format === fileValidationReceipt && hostname === undefined &&
+      port === undefined && (mode === undefined || mode === "off")
     ) {
       return { clean: true, version: fileValidationReceipt };
     }
-    // Restrict the address to a private DNS service alias configured on the
-    // scanner network. URLs, paths and upload-supplied hosts are not supported.
-    const scannerPort = port === undefined ? 3310 : Number(port);
+    const target = result.data.port;
     if (
-      mode !== "required" ||
-      !hostname || !/^[A-Za-z0-9][A-Za-z0-9-]{0,62}$/.test(hostname) ||
-      (port !== undefined && !/^[1-9][0-9]{0,4}$/.test(port)) ||
-      scannerPort > 65535
+      mode !== "required" || !hostname || !target ||
+      !Number.isInteger(target) ||
+      target !== Number(port ?? 3310)
     ) throw new Error("scanner_configuration");
-    return await scan(bytes, hostname, scannerPort);
+    return await scan(bytes, hostname, target);
   };
 }

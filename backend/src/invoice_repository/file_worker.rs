@@ -12,9 +12,11 @@ mod document_download;
 mod document_headers;
 mod document_input;
 mod evidence;
+mod file_request;
 mod licence;
 mod lifecycle;
 mod paths;
+mod scanner_receipt;
 mod upload_input;
 
 pub use academy_asset_input::academy_asset_input;
@@ -22,7 +24,34 @@ pub use academy_public_asset::academy_public_asset;
 pub(super) use academy_public_asset::academy_public_asset_value;
 pub use document_download::DownloadPlan;
 pub use document_input::document_input;
+pub use file_request::file_request;
+pub use scanner_receipt::scanner_receipt;
 pub use upload_input::upload_input;
+
+/// The Edge process passes only deployment settings, never request fields.
+/// No host is returned: the transport must use its own configured address.
+pub fn scanner_policy(body: &[u8]) -> Value {
+    use crate::file_verification::{ScannerConfiguration, scanner_target};
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Settings {
+        mode: Option<String>,
+        hostname: Option<String>,
+        port: Option<String>,
+    }
+    let Ok(input) = serde_json::from_slice::<Settings>(body) else {
+        return Value::Null;
+    };
+    match scanner_target(ScannerConfiguration {
+        mode: input.mode.as_deref(),
+        hostname: input.hostname.as_deref(),
+        port: input.port.as_deref(),
+    }) {
+        Ok(None) => json!({"format":FILE_VALIDATION_RECEIPT}),
+        Ok(Some((_, port))) => json!({"port":port}),
+        Err(()) => Value::Null,
+    }
+}
 
 /// Validate a client avatar with a bounded standard-base64 input. This pure
 /// projection intentionally does not acquire a database connection.

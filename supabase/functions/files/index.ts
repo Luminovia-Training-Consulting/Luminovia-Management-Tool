@@ -38,20 +38,9 @@ import { uploadAcademyPwaIcon } from "./academy-pwa-icon.ts";
 import { logoMaxBytes, verifyAcademyLogo } from "./academy-logo.ts";
 import { selectedAvatarBytes } from "./avatar-download.ts";
 import { standardDownloadBytes } from "./standard-download.ts";
+import { fileRequest, academyMaterialMaxBytes } from "./file-request.ts";
 import { finishAuditedDownload } from "./download-release.ts";
 import { readJobSource } from "./job-source.ts";
-import {
-  academyAnswerKeyQuery,
-  academyAttendanceQuery,
-  academyCourseChatQuery,
-  academyMaterialMaxBytes,
-  academyMaterialQuery,
-  academyStudentExamQuery,
-  assignmentSubmissionQuery,
-  courseH5pQuery,
-  courseScormQuery,
-  courseSubmissionQuery,
-} from "./upload-modes.ts";
 import { uploadInput, validUploadPlan } from "./upload-input.ts";
 import {
   downloadDisposition,
@@ -291,42 +280,13 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       return json(200, published.data);
     }
     const query = requestUrl.search;
-    const learningReadMode = requestUrl.searchParams.get("mode");
-    const learningReadAction = learningReadMode === "scorm-download"
-      ? "course_scorm_download"
-      : learningReadMode === "h5p-download"
-      ? "course_h5p_download"
-      : learningReadMode === "peer-feedback-download"
-      ? "course_peer_feedback_download"
-      : null;
-    if (learningReadAction && query !== `?mode=${learningReadMode}`) {
-      return json(400, { error: "invalid_request" });
-    }
-    const examReservation = query === academyStudentExamQuery
-      ? "reserve_academy_student_exam_pdf"
-      : query === academyAnswerKeyQuery
-      ? "reserve_academy_answer_key_pdf"
-      : null;
-    const academyChat = query === academyCourseChatQuery;
-    const academyAttendance = query === academyAttendanceQuery;
-    const academyIntake = academyChat || academyAttendance ||
-      examReservation !== null || query === academyMaterialQuery;
-    const examSubmission = query === "?mode=exam-submission";
-    const assignmentSubmission = query === assignmentSubmissionQuery;
-    const portfolioUpload = query === "?mode=portfolio-evidence";
-    const expenseUpload = query === "?mode=expense-receipt";
-    const archiveFormat = query === courseScormQuery
-      ? "scorm"
-      : query === courseH5pQuery
-      ? "h5p"
-      : null;
-    const submissionIntake = query === courseSubmissionQuery ||
-      examSubmission || assignmentSubmission;
-    const scopedIntake = academyIntake || submissionIntake || portfolioUpload ||
-      expenseUpload || archiveFormat !== null;
     const multipart =
       request.headers.get("content-type")?.split(";", 1)[0].trim()
         .toLowerCase() === "multipart/form-data";
+    const planResult = await fileRequest(requestUrl, multipart);
+    if (planResult === "unavailable") return json(503, { error: "upload_failed" });
+    if (planResult === null) return json(400, { error: "invalid_request" });
+    const {scopedIntake, learningReadAction, archiveFormat, maxBytes} = planResult;
     if ((scopedIntake && !multipart) || (learningReadAction && multipart)) {
       return json(400, { error: "invalid_request" });
     }
@@ -376,7 +336,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
     if (multipart) {
       const form = await boundedFormData(
         request,
-        (scopedIntake ? academyMaterialMaxBytes : MAX_FILE_SIZE) + 16384,
+        (scopedIntake ? maxBytes : MAX_FILE_SIZE) + 16384,
       );
       let file = form.get("file");
       if (!(file instanceof File)) {
@@ -385,7 +345,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       const name = safeName(file.name);
       if (!name) return json(400, { error: "invalid_request" });
       if (
-        file.size > (scopedIntake ? academyMaterialMaxBytes : MAX_FILE_SIZE)
+        file.size > (scopedIntake ? maxBytes : MAX_FILE_SIZE)
       ) return json(413, { error: "file_size" });
       const declaredMime = file.type;
       const projected = await uploadInput(form, query, name, declaredMime);

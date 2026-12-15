@@ -1,11 +1,9 @@
 /** Verify bounded upload bytes using an operator-configured private clamd socket. */
 import { MAX_FILE_SIZE } from "./validation.ts";
+import { storageOnly, workerRequest } from "../_shared/native.ts";
 
 const encoder = new TextEncoder();
 const maxResponseBytes = 4096;
-const maxSignatureAgeMs = 14 * 24 * 60 * 60 * 1000;
-const signatureDate =
-  /^[A-Z][a-z]{2} [A-Z][a-z]{2} [ 0-9][0-9] [0-9]{2}:[0-9]{2}:[0-9]{2} [0-9]{4}$/;
 
 type ScannerConnection = Pick<Deno.Conn, "read" | "write" | "close">;
 
@@ -16,20 +14,20 @@ type ScannerDependencies = {
 };
 
 /** A malformed or stale signature receipt cannot authorize promotion. */
-function verifiedVersion(value: string) {
-  const [engine, revision, date, extra] = value.split("/");
-  if (
-    !/^ClamAV [0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$/.test(engine) ||
-    !/^[1-9][0-9]*$/.test(revision ?? "") || !signatureDate.test(date ?? "") ||
-    extra !== undefined
-  ) throw new Error("scanner_version");
-
-  // The supported private daemon reports its ctime signature date in UTC.
-  const age = Date.now() - Date.parse(date + " UTC");
-  if (!Number.isFinite(age) || age > maxSignatureAgeMs || age < -86400000) {
-    throw new Error("scanner_definitions_stale");
+async function verifiedVersion(value: string) {
+  if (storageOnly) {
+    const result = await workerRequest<boolean>(
+      "files",
+      "scanner_receipt",
+      JSON.stringify({ version: value }),
+    );
+    if (result.error || result.data !== true) {
+      throw new Error("scanner_version");
+    }
+    return value;
   }
-  return value;
+  const legacy = await import("./scanner-legacy.ts");
+  return legacy.verifiedVersion(value);
 }
 
 /** Write a complete frame even if the socket accepts a partial write. */
@@ -116,7 +114,7 @@ export async function scanWithClamAv(
     connect,
     async (connection) => {
       await writeAll(connection, encoder.encode("zVERSION\0"));
-      return verifiedVersion(await readReply(connection));
+      return await verifiedVersion(await readReply(connection));
     },
   );
   return await withConnection(
