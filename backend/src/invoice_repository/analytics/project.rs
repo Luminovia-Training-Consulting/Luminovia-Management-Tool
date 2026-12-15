@@ -191,13 +191,10 @@ pub(super) fn render(ctx: Context, f: Facts, mut cal: Calendar) -> Result<Vec<u8
         };
         if ctx.gross {
             let job: &str = row.try_get("job_id")?;
-            let anchor = f.anchors.get(job).map(|(_, claim)| claim.as_str());
+            let anchor = f.anchors.owns(job, id);
             let mut gross = text("gross_total_amount")?;
             if ctx.margin() && gross.is_none() && row.try_get::<bool, _>("company_internal")? {
-                gross = super::super::staff::internal_revenue(
-                    anchor.map(|first| first == id),
-                    text("internal_amount")?,
-                );
+                gross = super::super::revenue::internal_revenue(anchor, text("internal_amount")?);
             }
             if let Some(raw) = gross {
                 let value = i128::from(cents(raw)?);
@@ -205,7 +202,7 @@ pub(super) fn render(ctx: Context, f: Facts, mut cal: Calendar) -> Result<Vec<u8
                 if ctx.margin() {
                     b.margin += value - fee;
                 }
-            } else if anchor.is_none() || anchor == Some(id) {
+            } else if anchor != Some(false) {
                 b.missing += 1;
             }
         }

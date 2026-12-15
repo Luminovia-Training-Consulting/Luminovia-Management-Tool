@@ -236,7 +236,7 @@ pub(super) fn render(mut s: Snapshot) -> Result<Vec<u8>, ReadError> {
         let job: &str = row.try_get("job_id")?;
         let currency: &str = row.try_get("currency")?;
         let internal: bool = row.try_get("company_internal")?;
-        let anchor = s.anchors.get(job).map(|(_, claim)| claim == id);
+        let anchor = s.anchors.owns(job, id);
         let start = stamp(row.try_get("starts_at")?)?;
         let in_period = start >= s.begin && start < s.end;
         if !s.assignments && !in_period {

@@ -8,6 +8,20 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Dashboard, forecast, lecturer reports and financial analytics now share
+one Rust rule for assigning internal job revenue. Earliest active start wins,
+with the claim UUID breaking ties. The dashboard reduces its full bounded
+set without depending on database row order. Filtered reports look across
+lecturers and reporting periods for just the internal jobs in scope.
+This lookup reads no amounts or amendment history. Repeated claim IDs
+in amount projections reject the report to prevent charging a fee twice.
+A missing job price stays unknown, and an individual ledger entry still
+takes priority over the job price.
+
+Install the matching reader before updating the API. It adds
+`forecast_claim_starts` with the same dashboard and finance permission
+checks as `forecast_claim_inputs`. Neither projection changes stored values.
+
 Financial analytics derives each booking instant in Rust from the authorized
 sessions already used to calculate teaching time. A prior-session existence
 check prevents counting a previous period's claim again. A session crossing

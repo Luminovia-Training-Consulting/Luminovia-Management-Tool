@@ -1,5 +1,6 @@
 //! Internal lecturer reports. All reads use one MFA and edition-checked snapshot.
 mod report;
+use super::revenue::{Anchors, internal_revenue};
 use super::{
     InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, parse_uuid_bytes,
     period::{bounded, date, midnight, stamp},
@@ -7,7 +8,7 @@ use super::{
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use serde::Deserialize;
 use serde_json::json;
-use sqlx::{Row, postgres::PgRow};
+use sqlx::postgres::PgRow;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -77,63 +78,6 @@ const CLAIMS: &str = "select c.claim_id::text,c.job_id::text,c.company_internal,
  cross join lateral (select s.ends_at from private.staff_finance_sessions s
  where s.claim_id=c.claim_id order by s.ends_at desc limit 1) last_slot
  where c.claim_id=any($1::text[]::uuid[]) and c.lecturer_id=$2::text::uuid limit $3";
-// Internal revenue belongs to the earliest confirmed claim across the whole
-// job, including claims outside the report dates and by other lecturers.
-pub(super) type Anchors = std::collections::HashMap<String, (Timestamp, String)>;
-/// A known internal job amount is booked once, on its first active claim.
-/// Other claims have zero additional revenue, not an unknown price: their
-/// full fees must still reduce margin, even across a reporting boundary.
-pub(super) fn internal_revenue(first: Option<bool>, amount: Option<&str>) -> Option<&str> {
-    let first = first?;
-    amount.map(|raw| if first { raw } else { "0" })
-}
-
-pub(super) async fn anchors<'a>(
-    db: &mut sqlx::PgConnection,
-    claims: impl IntoIterator<Item = &'a PgRow>,
-    limit: i64,
-) -> Result<Anchors, ReadError> {
-    let mut jobs = std::collections::BTreeSet::new();
-    for row in claims {
-        if row.try_get::<bool, _>("company_internal")? {
-            jobs.insert(row.try_get::<&str, _>("job_id")?);
-        }
-    }
-    let mut first = Anchors::new();
-    if jobs.is_empty() {
-        return Ok(first);
-    }
-    let mut rows = sqlx::query(
-        "select job_id::text,starts_at::text,claim_id::text from private.forecast_claim_inputs
-         where company_internal and job_id=any($1::text[]::uuid[]) limit $2",
-    )
-    .bind(jobs.into_iter().collect::<Vec<_>>())
-    .bind(limit)
-    .fetch(db);
-    let mut count = 0usize;
-    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        let row = row?;
-        count += 1;
-        if count > MAX_PAYMENTS {
-            return Err(ReadError::TooLarge);
-        }
-        let job: String = row.try_get("job_id")?;
-        let start: String = row.try_get("starts_at")?;
-        let claim: String = row.try_get("claim_id")?;
-        let candidate = (stamp(&start)?, claim);
-        match first.entry(job) {
-            std::collections::hash_map::Entry::Vacant(entry) => {
-                entry.insert(candidate);
-            }
-            std::collections::hash_map::Entry::Occupied(mut entry) => {
-                if candidate < *entry.get() {
-                    entry.insert(candidate);
-                }
-            }
-        }
-    }
-    Ok(first)
-}
 const INVOICES: &str =
     "select id::text,issued_on::text,currency,total_amount::text from private.book_invoices
  where user_id=$1::text::uuid and issued_on between $2::text::date and $3::text::date
@@ -276,10 +220,11 @@ impl InvoiceRepository {
         if claims.len() != expected {
             return Err(ReadError::Invalid);
         }
+        super::revenue::validate_claims(&claims)?;
         let anchors = if gross {
-            anchors(&mut tx, &claims, limit).await?
+            Anchors::load(&mut tx, &claims).await?
         } else {
-            Anchors::new()
+            Anchors::default()
         };
         let mut bills = Bills::default();
         if !assignments {

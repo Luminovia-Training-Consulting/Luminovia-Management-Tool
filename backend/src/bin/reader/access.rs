@@ -1,5 +1,27 @@
 //! Read-only facts shared by the direct finance repositories.
 use super::Projection;
+// Keep the anchor lookup independent of pricing tables. Both projections
+// must use the same permission gate and active assignment population.
+macro_rules! forecast_claims {
+    ($columns:literal, $joins:literal) => {
+        concat!(
+            "select c.id as claim_id,c.job_id,",
+            $columns,
+            r#"
+from public.job_claims c
+join public.jobs j on j.id=c.job_id
+cross join lateral (
+  select starts_at from public.assignment_sessions
+  where claim_id=c.id and released_at is null order by starts_at limit 1
+) s
+"#,
+            $joins,
+            r#"
+where c.status='confirmed' and (select authorized from private.dashboard_reader)
+  and exists(select from private.reader_grants where permission='finance.manage')"#
+        )
+    };
+}
 pub(super) const LOGIN: &[Projection] = &[Projection::new(
     "dashboard_reader",
     r#"select session_user = :'finance_reader'::name as authorized"#,
@@ -182,25 +204,22 @@ from public.job_sessions s join public.jobs j on j.id=s.job_id
 where not j.company_internal and exists(select from private.reader_grants where permission='finance.gross.read')"#,
     ),
     Projection::new(
+        "forecast_claim_starts",
+        forecast_claims!("j.company_internal,s.starts_at", ""),
+    ),
+    Projection::new(
         "forecast_claim_inputs",
-        r#"select c.id as claim_id, c.job_id, j.course_run_id, j.company_internal, c.currency,
-       c.total_amount, a.revised_total, s.starts_at, l.gross_total_amount, i.amount as internal_amount
-from public.job_claims c
-join public.jobs j on j.id=c.job_id
-cross join lateral (
-  select starts_at from public.assignment_sessions
-  where claim_id=c.id and released_at is null order by starts_at limit 1
-) s
-left join lateral (
+        forecast_claims!(
+            "j.course_run_id,j.company_internal,c.currency,c.total_amount,a.revised_total,s.starts_at,l.gross_total_amount,i.amount as internal_amount",
+            r#"left join lateral (
   select accepted->>'total_amount' as revised_total from private.assignment_amendments
   where claim_id=c.id order by version desc limit 1
 ) a on true
 left join private.claim_revenue_ledger l on l.claim_id=c.id
   and exists(select from private.reader_grants where permission='finance.gross.read')
 left join private.internal_course_revenue i on i.job_id=c.job_id and j.company_internal
-  and exists(select from private.reader_grants where permission='finance.gross.read')
-where c.status='confirmed' and (select authorized from private.dashboard_reader)
-  and exists(select from private.reader_grants where permission='finance.manage')"#,
+  and exists(select from private.reader_grants where permission='finance.gross.read')"#
+        ),
     ),
     Projection::new(
         "forecast_payment_inputs",

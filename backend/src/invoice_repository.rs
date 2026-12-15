@@ -158,6 +158,7 @@ mod quota;
 pub use analytics::AnalyticsRequest;
 mod commission;
 mod forecast;
+mod revenue;
 mod staff;
 mod summary;
 mod vacancies;

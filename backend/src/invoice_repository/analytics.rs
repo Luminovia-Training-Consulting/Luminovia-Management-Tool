@@ -80,7 +80,7 @@ impl Context {
 #[derive(Default)]
 struct Facts {
     claims: Vec<(Timestamp, PgRow)>,
-    anchors: super::staff::Anchors,
+    anchors: super::revenue::Anchors,
     jobs: Vec<(PgRow, i64)>,
 }
 const SESSIONS:&str="select id::text,starts_at::text,ends_at::text from private.analytics_sessions
@@ -240,7 +240,7 @@ impl InvoiceRepository {
             }
             if ctx.margin() {
                 facts.anchors =
-                    super::staff::anchors(&mut tx, facts.claims.iter().map(|(_, row)| row), limit)
+                    super::revenue::Anchors::load(&mut tx, facts.claims.iter().map(|(_, row)| row))
                         .await?;
             }
         }

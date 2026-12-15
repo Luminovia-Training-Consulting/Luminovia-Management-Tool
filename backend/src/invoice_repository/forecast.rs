@@ -75,10 +75,11 @@ impl InvoiceRepository {
         if claims.len() > MAX_PAYMENTS {
             return Err(ReadError::TooLarge);
         }
+        super::revenue::validate_claims(&claims)?;
         // Resolve cross-period ownership only for jobs actually reported.
         // Old unrelated assignments must not exhaust the reporting limit.
         let anchors = if gross {
-            super::staff::anchors(&mut tx, &claims, MAX_PAYMENTS as i64 + 1).await?
+            super::revenue::Anchors::load(&mut tx, &claims).await?
         } else {
             Default::default()
         };
@@ -108,7 +109,7 @@ fn project(
     name: String,
     zone: TimeZone,
     gross: bool,
-    (claims, anchors): (Vec<PgRow>, super::staff::Anchors),
+    (claims, anchors): (Vec<PgRow>, super::revenue::Anchors),
     payments: Vec<PgRow>,
     offers: pipeline::Inputs,
 ) -> Result<Vec<u8>, ReadError> {
@@ -124,7 +125,7 @@ fn project(
         let internal: bool = row.try_get("company_internal")?;
         let job: &str = row.try_get("job_id")?;
         let claim: &str = row.try_get("claim_id")?;
-        let anchor = anchors.get(job).map(|(_, first)| first == claim);
+        let anchor = anchors.owns(job, claim);
         let day = local(row.try_get("starts_at")?, &zone)?;
         if day < start {
             continue;
@@ -144,7 +145,7 @@ fn project(
         if gross {
             let mut price = row.try_get::<Option<&str>, _>("gross_total_amount")?;
             if internal && price.is_none() {
-                price = super::staff::internal_revenue(anchor, row.try_get("internal_amount")?);
+                price = super::revenue::internal_revenue(anchor, row.try_get("internal_amount")?);
             }
             if let Some(price) = price {
                 add(&mut m.gross, cents(price)?)?;

@@ -16,10 +16,11 @@ const PLATFORM: &str = "select job_currency,claim_currency,
 // This projection is disjoint from commission_claim_inputs and requires both
 // gross and finance access for internal revenue. Prices belong to jobs, not
 // sessions. Use the same first-claim order as the dated finance reports.
-const INTERNAL: &str = "select job_id::text,currency,internal_amount::text,
+const INTERNAL: &str =
+    "select job_id::text,claim_id::text,starts_at::text,currency,internal_amount::text,
  gross_total_amount::text,total_amount::text,revised_total
  from private.forecast_claim_inputs where company_internal
- order by starts_at,claim_id limit $1";
+ limit $1";
 const COMPANY: &str = "select organisation_id::text,organisation_name,currency,
  gross_total_amount::text,own_only,requested_total from private.dashboard_company_inputs
  order by organisation_name,currency,organisation_id limit $1";
@@ -89,13 +90,12 @@ impl InvoiceRepository {
                     inputs.push(input)
                 }
             }
-            let mut seen = std::collections::HashSet::new();
+            let anchors = super::revenue::Anchors::complete(&internal)?;
             for row in &internal {
-                let first = seen.insert(row.try_get::<&str, _>("job_id")?);
                 let mut price = row.try_get::<Option<&str>, _>("gross_total_amount")?;
                 if price.is_none() {
-                    price = super::staff::internal_revenue(
-                        Some(first),
+                    price = super::revenue::internal_revenue(
+                        anchors.owns(row.try_get("job_id")?, row.try_get("claim_id")?),
                         row.try_get("internal_amount")?,
                     );
                 }
