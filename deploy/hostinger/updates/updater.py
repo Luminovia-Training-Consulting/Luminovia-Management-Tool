@@ -742,11 +742,12 @@ class NativeOnly:
     LOGIN = "PORTAL_RUST_LOGIN_INGRESS"
     INVITE = "PORTAL_RUST_INVITE_INGRESS"
     DOCUMENTS = "PORTAL_RUST_DOCUMENTS_INGRESS"
+    UPLOADS = "PORTAL_RUST_UPLOADS_INGRESS"
     ACCOUNT_INVITES = "PORTAL_RUST_ACCOUNT_INVITES_INGRESS"
     ACCOUNT_CREATE = "PORTAL_RUST_ACCOUNT_CREATE_INGRESS"
     DELETIONS = "PORTAL_RUST_DELETIONS_INGRESS"
     MAIL_ADMIN = "PORTAL_RUST_MAIL_ADMIN_INGRESS"
-    INGRESS = (WEBSITE, PORTAL, LOGIN, INVITE, ACCOUNT_INVITES, ACCOUNT_CREATE, DELETIONS, INTEGRATION, LTI, LTI_FULL, DOCUMENTS, MAIL_ADMIN)
+    INGRESS = (WEBSITE, PORTAL, LOGIN, INVITE, ACCOUNT_INVITES, ACCOUNT_CREATE, DELETIONS, INTEGRATION, LTI, LTI_FULL, DOCUMENTS, UPLOADS, MAIL_ADMIN)
     HTTP = "LUMINOVIA_INTEGRATION_HTTP"
     LTI_HTTP = "LUMINOVIA_LTI_HTTP"
     LTI_SERVICE_URL = "LUMINOVIA_LTI_SERVICE_URL"
@@ -866,7 +867,7 @@ class NativeOnly:
         path = host.private / "web.env"
         # Leave older Compose-only syntax alone when the switch is absent.
         web = {}
-        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS|PORTAL_INGRESS|LOGIN_INGRESS|INVITE_INGRESS|ACCOUNT_INVITES_INGRESS|ACCOUNT_CREATE_INGRESS|DELETIONS_INGRESS|MAIL_ADMIN_INGRESS|INTEGRATION_INGRESS|LTI_INGRESS|LTI_FULL_INGRESS|DOCUMENTS_INGRESS)\b", path.read_text(encoding="utf-8")):
+        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS|PORTAL_INGRESS|LOGIN_INGRESS|INVITE_INGRESS|ACCOUNT_INVITES_INGRESS|ACCOUNT_CREATE_INGRESS|DELETIONS_INGRESS|MAIL_ADMIN_INGRESS|INTEGRATION_INGRESS|LTI_INGRESS|LTI_FULL_INGRESS|DOCUMENTS_INGRESS|UPLOADS_INGRESS)\b", path.read_text(encoding="utf-8")):
             web = read_environment(path, unique=("PORTAL_RUST_NATIVE_ONLY", cls.STORAGE, *cls.INGRESS))
         switch = web.get("PORTAL_RUST_NATIVE_ONLY", "0")
         cls.require(switch in ("0", "1") and os.environ.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch
@@ -998,6 +999,11 @@ class NativeOnly:
             self.require(self.storage_only)
             routes[self.DOCUMENTS] = "1"
             self.approval(self.ETC / "documents/ingress.approved")
+        self.uploads = env.get(self.UPLOADS, "0") == "1"
+        if self.uploads:
+            self.require(self.storage_only and self.documents and env.get("PORTAL_RUST_FILES_WORKER") == "1")
+            routes[self.UPLOADS] = "1"
+            self.approval(self.ETC / "documents/uploads.approved")
         self.mail_admin = env.get(self.MAIL_ADMIN, "0") == "1"
         if self.mail_admin:
             routes[self.MAIL_ADMIN] = "1"
@@ -1032,6 +1038,8 @@ class NativeOnly:
             edge[self.DELETIONS] = "1"
         if self.documents:
             edge[self.DOCUMENTS] = "1"
+        if self.uploads:
+            edge[self.UPLOADS] = "1"
         if self.mail_admin:
             edge[self.MAIL_ADMIN] = "1"
         if self.portal:
@@ -1217,6 +1225,9 @@ class NativeOnly:
                 self.require(values.get(self.DOCUMENTS_HTTP) == "1"
                              and values.get(self.DOCUMENTS_ORIGIN) == document_url)
                 expected.update({self.DOCUMENTS_HTTP: "1", self.DOCUMENTS_ORIGIN: document_url})
+                if self.uploads:
+                    self.require(values.get("LUMINOVIA_UPLOAD_CLAMAV_ADDR") == "127.0.0.1:3310")
+                    expected["LUMINOVIA_UPLOAD_CLAMAV_ADDR"] = "127.0.0.1:3310"
             else:
                 self.require(self.DOCUMENTS_HTTP not in values and self.DOCUMENTS_ORIGIN not in values
                              and self.DOCUMENTS_SERVICE_KEY_FILE not in values)
@@ -1420,7 +1431,7 @@ class NativeOnly:
                 self.require(not name.startswith("LUMINOVIA_LOGIN_") or name in expected)
                 self.require(not name.startswith(("LUMINOVIA_PORTAL_", "LUMINOVIA_MAIL_ADMIN_",
                                                    "LUMINOVIA_INVITE_", "LUMINOVIA_LTI_",
-                                                   "LUMINOVIA_DOCUMENTS_", "LUMINOVIA_DELETIONS_")) or name in expected)
+                                                   "LUMINOVIA_DOCUMENTS_", "LUMINOVIA_UPLOAD_", "LUMINOVIA_DELETIONS_")) or name in expected)
                 if name in expected:
                     self.require(name not in actual)
                     actual[name] = os.fsdecode(value)
@@ -1437,6 +1448,9 @@ class NativeOnly:
                 self.require("{$PORTAL_RUST_PORTAL_INGRESS:0}" in caddy and "reverse_proxy @nativePortal unix//srv/.platform-finance.sock" in caddy)
             if self.integration:
                 self.require("{$PORTAL_RUST_INTEGRATION_INGRESS:0}" in caddy and "unix//srv/.company-integration.sock" in caddy)
+            if self.uploads:
+                self.require("{$PORTAL_RUST_UPLOADS_INGRESS:0}" in caddy
+                             and "reverse_proxy @nativeUploads unix//srv/.documents.sock" in caddy)
             if self.documents:
                 self.require("{$PORTAL_RUST_DOCUMENTS_INGRESS:0}" in caddy and "unix//srv/.documents.sock" in caddy)
             if self.lti_full:

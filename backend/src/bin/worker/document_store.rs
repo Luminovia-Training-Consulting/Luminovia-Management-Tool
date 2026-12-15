@@ -27,43 +27,11 @@ impl super::document_http::Service {
         Ok(bytes)
     }
 
-    fn clean_url(&self, object_path: &str) -> Result<reqwest::Url, u16> {
-        let credential = self.secret.as_str();
-        const UNAVAILABLE: u16 = 503;
-        if credential.is_empty()
-            || credential.len() > 8192
-            || credential.bytes().any(|c| c.is_ascii_whitespace())
-            || object_path.is_empty()
-            || object_path.len() > 2048
-            || object_path.contains(['\\', '?', '#'])
-            || object_path.chars().any(char::is_control)
-            || object_path
-                .split('/')
-                .any(|part| matches!(part, "" | "." | ".."))
-        {
-            return Err(UNAVAILABLE);
-        }
-        let mut url = self.root.clone();
-        {
-            let mut segments = url.path_segments_mut().map_err(|_| UNAVAILABLE)?;
-            segments.pop_if_empty();
-            segments
-                .push("backend")
-                .push("storage")
-                .push("v1")
-                .push("object")
-                .push("portal-clean");
-            for segment in object_path.split('/') {
-                segments.push(segment);
-            }
-        }
-        Ok(url)
-    }
     pub(super) async fn exists(&self, path: &str) -> Result<bool, u16> {
-        let url = self.clean_url(path)?;
+        let url = self.object_url("portal-clean", path, true)?;
         let response = self
             .client
-            .head(url)
+            .get(url)
             .timeout(std::time::Duration::from_secs(8))
             .header("apikey", self.secret.as_str())
             .bearer_auth(self.secret.as_str())
@@ -72,7 +40,7 @@ impl super::document_http::Service {
             .map_err(|_| 503u16)?;
         match response.status().as_u16() {
             200 => Ok(true),
-            404 => Ok(false),
+            404 => super::upload_store::missing(response).await.map(|_| false),
             _ => Err(503),
         }
     }
@@ -81,7 +49,7 @@ impl super::document_http::Service {
         if maximum == 0 || maximum > MAX_DOCUMENT_BYTES {
             return Err(503);
         }
-        let url = self.clean_url(object_path)?;
+        let url = self.object_url("portal-clean", object_path, false)?;
         let credential = self.secret.as_str();
         let mut response = self
             .client

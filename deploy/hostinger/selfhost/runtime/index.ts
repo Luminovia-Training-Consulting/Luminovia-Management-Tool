@@ -409,6 +409,12 @@ Deno.serve({onError}, async (req: Request) => {
         service_name === "calendar-feed" &&
         pathname === "/calendar-feed" &&
         req.method === "GET";
+    if (storageOnly && service_name === "files" && req.method === "POST" &&
+        Deno.env.get("PORTAL_RUST_UPLOADS_INGRESS") === "1" &&
+        !["?mode=academy-logo", "?mode=academy-pwa-icon"].includes(url.search) &&
+        req.headers.get("content-type")?.split(";",1)[0].trim().toLowerCase() === "multipart/form-data") {
+        return Response.json({error:"upload_failed"},{status:503,headers:{"cache-control":"no-store"}});
+    }
     // JSON reads and multipart writes use distinct transports.
     if (storageOnly && service_name === "files" && req.method === "POST" &&
         Deno.env.get("PORTAL_RUST_DOCUMENTS_INGRESS") === "1" &&

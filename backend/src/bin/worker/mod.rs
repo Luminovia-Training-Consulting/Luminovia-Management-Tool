@@ -12,6 +12,14 @@ mod document_http;
 mod document_render;
 mod document_session;
 mod document_store;
+mod upload_flow;
+mod upload_form;
+mod upload_format;
+mod upload_lease;
+mod upload_scan;
+mod upload_status;
+mod upload_store;
+
 mod file_download_access;
 mod file_download_avatar;
 mod file_download_flow;
@@ -150,7 +158,7 @@ pub async fn run() -> Result<(), &'static str> {
                 tasks.spawn(async move {
                     let _permits=(slot,permit);
                     if let Some(service)=documents {
-                        let _=timeout(Duration::from_secs(65), document_http::serve(stream,service)).await;
+                        let _=timeout(Duration::from_secs(210), document_http::serve(stream,service)).await;
                         return;
                     }
                     let _=timeout(Duration::from_secs(if base.is_some(){22}else{12}), async move {

@@ -136,7 +136,42 @@ async fn handle_http(service: &Service, request: Request<Incoming>) -> Response 
             Some(cors),
         );
     };
+    let query = request.uri().query().unwrap_or_default();
+    if query.len() > 128 {
+        return error(StatusCode::BAD_REQUEST, "invalid_request", Some(cors));
+    }
+    let query = if query.is_empty() {
+        String::new()
+    } else {
+        format!("?{query}")
+    };
     if files {
+        let content_type =
+            single_header(headers, header::CONTENT_TYPE.as_str()).unwrap_or_default();
+        if content_type
+            .split(';')
+            .next()
+            .is_some_and(|t| t.trim().eq_ignore_ascii_case("multipart/form-data"))
+        {
+            if std::env::var("LUMINOVIA_UPLOAD_CLAMAV_ADDR").as_deref() != Ok("127.0.0.1:3310") {
+                return error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "scanner_unavailable",
+                    Some(cors),
+                );
+            }
+            let mut response = super::upload_flow::handle(
+                service,
+                &token,
+                &query,
+                &content_type,
+                request.into_body(),
+            )
+            .await;
+            secure_headers(response.headers_mut(), Some(&expected_origin));
+            response.headers_mut().extend(cors);
+            return response;
+        }
         let is_json = single_header(headers, header::CONTENT_TYPE.as_str())
             .and_then(|value| value.split(';').next().map(str::trim).map(str::to_owned))
             .is_some_and(|value| value.eq_ignore_ascii_case("application/json"));
@@ -148,15 +183,6 @@ async fn handle_http(service: &Service, request: Request<Incoming>) -> Response 
             );
         }
     }
-    let query = request.uri().query().unwrap_or_default();
-    if query.len() > 128 {
-        return error(StatusCode::BAD_REQUEST, "invalid_request", Some(cors));
-    }
-    let query = if query.is_empty() {
-        String::new()
-    } else {
-        format!("?{query}")
-    };
     let body = match read_json(request.into_body()).await {
         Ok(value) if value.is_object() => value,
         _ => return error(StatusCode::BAD_REQUEST, "invalid_request", Some(cors)),

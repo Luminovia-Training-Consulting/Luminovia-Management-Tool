@@ -397,6 +397,42 @@ dial_timeout 2s
 response_header_timeout 70s
 }
 }
+@nativeUploadsInvalid {
+expression `("{$PORTAL_RUST_UPLOADS_INGRESS:0}" != "0" && "{$PORTAL_RUST_UPLOADS_INGRESS:0}" != "1") || ("{$PORTAL_RUST_UPLOADS_INGRESS:0}" == "1" && ("{$PORTAL_RUST_DOCUMENTS_INGRESS:0}" != "1" || "{$PORTAL_RUST_STORAGE_ONLY:0}" != "1"))`
+path /functions/v1/files
+}
+respond @nativeUploadsInvalid 503
+@nativeUploadsModeInvalid {
+method POST
+header_regexp Content-Type (?i)^multipart/form-data(;.*)?$
+expression `"{$PORTAL_RUST_UPLOADS_INGRESS:0}" == "1" && "{$PORTAL_RUST_DOCUMENTS_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && {http.request.orig_uri}.matches("^/backend/functions/v1/files[?]mode=(academy-logo|academy-pwa-icon)$") == false && !{http.request.orig_uri}.matches("^/backend/functions/v1/files(?:[?]mode=(assignment-submission|course-submission|scorm-package|h5p-package|academy-material|academy-student-exam|academy-course-chat|academy-attendance|academy-answer-key|exam-submission|portfolio-evidence|expense-receipt))?$")`
+path /functions/v1/files
+}
+respond @nativeUploadsModeInvalid 400
+@nativeUploads {
+expression `"{$PORTAL_RUST_UPLOADS_INGRESS:0}" == "1" && "{$PORTAL_RUST_DOCUMENTS_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && {http.request.orig_uri}.matches("^/backend/functions/v1/files(?:[?]mode=(assignment-submission|course-submission|scorm-package|h5p-package|academy-material|academy-student-exam|academy-course-chat|academy-attendance|academy-answer-key|exam-submission|portfolio-evidence|expense-receipt))?$")`
+method POST
+header_regexp Content-Type (?i)^multipart/form-data(;.*)?$
+path /functions/v1/files
+}
+reverse_proxy @nativeUploads unix//srv/.documents.sock {
+header_up -Cookie
+header_up -apikey
+header_up -sb-api-key
+header_up -Forwarded
+header_up -X-Forwarded-For
+header_up -X-Forwarded-Host
+header_up -X-Forwarded-Proto
+header_up -X-Real-IP
+header_up -Proxy-Authorization
+header_up -X-API-Key
+header_up -X-Supabase-Api-Key
+header_up -X-Auth-Token
+transport http {
+dial_timeout 2s
+response_header_timeout 220s
+}
+}
 @nativeLtiInvalid {
 expression `("{$PORTAL_RUST_LTI_INGRESS:0}" != "0" && "{$PORTAL_RUST_LTI_INGRESS:0}" != "1") || ("{$PORTAL_RUST_LTI_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" != "1")`
 path /functions/v1/learning-lti/token /functions/v1/learning-lti/token/* /functions/v1/learning-lti/memberships /functions/v1/learning-lti/memberships/* /functions/v1/learning-lti/ags /functions/v1/learning-lti/ags/*
@@ -880,6 +916,7 @@ fn validate(raw: &str) -> Result<(), &'static str> {
                 || line.contains("@nativeLogin")
                 || line.contains("@nativeInvite")
                 || line.contains("@nativeDocuments")
+                || line.contains("@nativeUploads")
                 || line.contains("@nativeLti")
                 || line.contains("@nativeMailAdmin")
                 || line.contains("@nativePortal")
