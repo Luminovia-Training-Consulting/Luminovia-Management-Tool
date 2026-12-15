@@ -25,7 +25,7 @@ pub use internal::{
 };
 pub(super) use invitation_input::lecturer as lecturer_input;
 pub use invitation_input::{account_creation_input, normalize_invitation};
-pub use invitation_rejection::invitation_rejection;
+pub use invitation_rejection::{definite_rejection, invitation_rejection};
 pub use mail_test_input::mail_test_input;
 pub use reserve::reserve_academy_company_invitation;
 pub use roles_input::role_command;
@@ -188,4 +188,38 @@ async fn audit(
 }
 async fn roles(db: &mut PgConnection, user: &str) -> Result<Vec<String>> {
     Ok(sqlx::query_scalar("select role::text from private.identity_roles where user_id=$1::text::uuid order by role for share").bind(user).fetch_all(db).await?)
+}
+
+/// Completion is intentionally narrower than the private identity worker.
+/// No user-supplied path, worker family or RPC name is forwarded.
+#[cfg(target_os = "linux")]
+pub async fn finish_lecturer_invitation(
+    key: &zeroize::Zeroizing<String>,
+    delivered: bool,
+    args: &serde_json::Value,
+) -> std::result::Result<(), &'static str> {
+    use crate::worker_ipc::{Client, Error, Family};
+    use std::{os::unix::fs::MetadataExt, path::Path, time::Duration};
+    use tokio::time::Instant;
+    const ERROR: &str = "unavailable invitation completion";
+    let dir = Path::new("/run/luminovia-edge/identity");
+    let meta = std::fs::symlink_metadata(dir).map_err(|_| ERROR)?;
+    if !meta.is_dir() || meta.mode() & 0o027 != 0 {
+        return Err(ERROR);
+    }
+    let path = dir.join("identity.sock");
+    let client = Client::new(key, &path, meta.uid(), Family::Identity).map_err(|_| ERROR)?;
+    let op = if delivered {
+        "complete_invitation"
+    } else {
+        "complete_invitation_delivery_failure"
+    };
+    let start = Instant::now();
+    let wait = Duration::from_secs(12);
+    client
+        .call(op, args, start, start + wait, wait, |result| {
+            result.is_null().then_some(()).ok_or(Error::Reply)
+        })
+        .await
+        .map_err(|_| ERROR)
 }

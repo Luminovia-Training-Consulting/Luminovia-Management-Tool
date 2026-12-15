@@ -1,0 +1,14 @@
+[Unit]
+Description=Private Caddy socket for direct lecturer invitations
+Requires=luminovia-invite-http.service
+After=luminovia-invite-http.service
+ConditionPathExists=/etc/luminovia/invite-http/ingress.approved
+ConditionPathIsDirectory=/opt/luminovia-portal/www
+
+[Socket]
+ListenStream=/opt/luminovia-portal/www/.invite-lecturer.sock
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

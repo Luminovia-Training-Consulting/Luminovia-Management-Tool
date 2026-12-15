@@ -42,6 +42,7 @@ for (const [service, flag] of [
     ["company-integration", "INTEGRATION"],
     ["portal-api", "PORTAL"],
     ["human-login", "LOGIN"],
+    ["invite-lecturer", "INVITE"],
     ["mail-admin", "MAIL_ADMIN"],
 ]) {
     if ((Deno.env.get(`PORTAL_RUST_${flag}_INGRESS`) ?? "0") !== "0")

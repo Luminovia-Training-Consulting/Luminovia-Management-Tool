@@ -303,6 +303,38 @@ dial_timeout 2s
 response_header_timeout 12s
 }
 }
+@nativeInviteInvalid {
+expression `("{$PORTAL_RUST_INVITE_INGRESS:0}" != "0" && "{$PORTAL_RUST_INVITE_INGRESS:0}" != "1") || ("{$PORTAL_RUST_INVITE_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" != "1")`
+path /functions/v1/invite-lecturer
+}
+respond @nativeInviteInvalid 503
+@nativeInviteMalformed {
+expression `"{$PORTAL_RUST_INVITE_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && !{http.request.orig_uri}.matches("^/backend/functions/v1/invite-lecturer([?].*)?$")`
+path /functions/v1/invite-lecturer
+}
+respond @nativeInviteMalformed 404
+@nativeInvite {
+expression `"{$PORTAL_RUST_INVITE_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && {http.request.orig_uri}.matches("^/backend/functions/v1/invite-lecturer([?].*)?$")`
+path /functions/v1/invite-lecturer
+}
+reverse_proxy @nativeInvite unix//srv/.invite-lecturer.sock {
+header_up -Cookie
+header_up -apikey
+header_up -sb-api-key
+header_up -Forwarded
+header_up -X-Forwarded-For
+header_up -X-Forwarded-Host
+header_up -X-Forwarded-Proto
+header_up -X-Real-IP
+header_up -Proxy-Authorization
+header_up -X-API-Key
+header_up -X-Supabase-Api-Key
+header_up -X-Auth-Token
+transport http {
+dial_timeout 2s
+response_header_timeout 46s
+}
+}
 @nativeMailAdminInvalid {
 expression `("{$PORTAL_RUST_MAIL_ADMIN_INGRESS:0}" != "0" && "{$PORTAL_RUST_MAIL_ADMIN_INGRESS:0}" != "1") || ("{$PORTAL_RUST_MAIL_ADMIN_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" != "1")`
 path /functions/v1/mail-admin
@@ -559,6 +591,7 @@ fn validate(raw: &str) -> Result<(), &'static str> {
                 || line.contains("@nativeWebsite")
                 || line.contains("@nativeIntegration")
                 || line.contains("@nativeLogin")
+                || line.contains("@nativeInvite")
                 || line.contains("@nativeMailAdmin")
                 || line.contains("@nativePortal")
                 || line.contains("@nativeAccountUser")

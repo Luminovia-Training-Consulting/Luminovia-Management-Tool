@@ -1,0 +1,17 @@
+[Unit]
+Description=Forward the private invite HTTP socket to the portal ingress
+Requires=luminovia-invite-http.service
+After=luminovia-invite-http.service
+ConditionPathExists=/etc/luminovia/invite-http/ingress.approved
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=32 /run/luminovia-invite-http/http.sock
+DynamicUser=yes
+SupplementaryGroups=luminovia-invite-http
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=

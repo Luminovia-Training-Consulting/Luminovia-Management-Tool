@@ -1,0 +1,46 @@
+[Unit]
+Description=Luminovia direct lecturer invitation HTTP worker
+After=docker.service luminovia-worker@identity.service luminovia-finance.service
+Requires=docker.service
+ConditionPathExists=/etc/luminovia/invite-http/ingress.approved
+
+[Service]
+Type=exec
+User=luminovia-invite-http
+Group=luminovia-invite-http
+SupplementaryGroups=luminovia-identity
+EnvironmentFile=/etc/luminovia/workers/invite-http.env
+Environment=LUMINOVIA_WORKER=invite-http
+LoadCredential=service-role.key:/etc/luminovia/invite-http/service-role.key
+LoadCredential=identity.key:/etc/luminovia/workers/identity.key
+Environment=LUMINOVIA_INVITE_SERVICE_ROLE_KEY_FILE=%d/service-role.key
+Environment=LUMINOVIA_INVITE_IDENTITY_KEY_FILE=%d/identity.key
+RuntimeDirectory=luminovia-invite-http
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=no
+ExecStart=/opt/luminovia-portal/finance/luminovia-worker
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=78
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1/32
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+MemoryMax=384M
+TasksMax=24
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

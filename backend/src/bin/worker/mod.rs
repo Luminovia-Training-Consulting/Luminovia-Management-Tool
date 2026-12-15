@@ -1,8 +1,12 @@
 mod company_http;
 mod dispatch;
+mod invite_auth;
+mod invite_http;
+mod invite_store;
 mod login_auth;
 mod login_http;
 mod removal;
+mod site;
 mod transport;
 
 use std::{
@@ -19,6 +23,9 @@ use tokio::{net::UnixListener, sync::Semaphore, task::JoinSet, time::timeout};
 pub async fn run() -> Result<(), &'static str> {
     const SOCKET: &str = "invalid private socket";
     let family = env::var("LUMINOVIA_WORKER").map_err(|_| "missing worker family")?;
+    if family == "invite-http" {
+        return run_invitations().await;
+    }
     let secret = env::var_os("LUMINOVIA_WORKER_KEY_FILE").ok_or("missing worker key")?;
     let worker = dispatch::Worker::load(family).await?;
     let integration = switch(worker.family(), "integration", "LUMINOVIA_INTEGRATION_HTTP")?;
@@ -144,4 +151,51 @@ impl Drop for Bound {
             let _ = fs::remove_file(&self.path);
         }
     }
+}
+
+// This process speaks HTTP only. It never binds an IPC dispatcher or opens a
+// database connection. Its account can contact Auth and the identity worker.
+async fn run_invitations() -> Result<(), &'static str> {
+    const ERROR: &str = "invalid invitation service";
+    const LIMIT: u32 = 6;
+    let dir = Path::new("/run/luminovia-invite-http");
+    if env::var_os("RUNTIME_DIRECTORY").as_deref() != Some(dir.as_os_str())
+        || env::var_os("LUMINOVIA_WORKER_KEY_FILE").is_some()
+    {
+        return Err(ERROR);
+    }
+    let meta = fs::symlink_metadata(dir).map_err(|_| ERROR)?;
+    if !meta.is_dir() || meta.permissions().mode() & 0o027 != 0 {
+        return Err(ERROR);
+    }
+    let enabled = match env::var("PORTAL_INVITES_ENABLED").as_deref() {
+        Ok("true") => true,
+        Ok("false") => false,
+        _ => return Err(ERROR),
+    };
+    let store = Arc::new(invite_store::InviteStore::load()?);
+    let auth = Arc::new(invite_auth::InviteAuth::load()?);
+    let delivery = Arc::new(Semaphore::new(LIMIT as usize));
+    let listener = Bound::bind(dir.join("http.sock"))?;
+    let mut tasks = JoinSet::new();
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .map_err(|_| "signal unavailable")?;
+    let result = loop {
+        tokio::select! {
+            _ = terminate.recv() => break Ok(()),
+            _ = tokio::signal::ctrl_c() => break Ok(()),
+            Some(_) = tasks.join_next(), if !tasks.is_empty() => {},
+            connection = listener.listener.accept(), if tasks.len() < 12 => {
+                let Ok((stream, _)) = connection else { break Err(ERROR) };
+                let request = invite_http::serve(stream, store.clone(), auth.clone(), delivery.clone(), enabled);
+                tasks.spawn(timeout(Duration::from_secs(44), request));
+            }
+        }
+    };
+    drop(listener);
+    while tasks.join_next().await.is_some() {}
+    // Hyper can drop a response future on disconnect. The detached delivery
+    // still owns its permit until the identity worker has recorded the result.
+    let _drained = delivery.acquire_many(LIMIT).await.map_err(|_| ERROR)?;
+    result
 }

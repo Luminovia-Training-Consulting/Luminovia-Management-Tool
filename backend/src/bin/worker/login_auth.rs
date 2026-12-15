@@ -1,10 +1,5 @@
 use reqwest::{Client, Url, header::HeaderValue};
 use serde::Deserialize;
-use std::{
-    net::{IpAddr, Ipv4Addr, SocketAddr},
-    time::Duration,
-};
-
 const MAX_RESPONSE: usize = 64 * 1024;
 
 pub(super) struct Auth {
@@ -40,37 +35,11 @@ impl Auth {
             std::env::var("LUMINOVIA_LOGIN_ORIGIN").map_err(|_| "login auth unavailable")?;
         let key = std::env::var("LUMINOVIA_LOGIN_PUBLISHABLE_KEY")
             .map_err(|_| "login auth unavailable")?;
-        let url = Url::parse(&origin).map_err(|_| "invalid login auth configuration")?;
-        let host = url.host_str().ok_or("invalid login auth configuration")?;
-        if url.scheme() != "https"
-            || url.origin().ascii_serialization() != origin
-            || !host.contains('.')
-            || host.parse::<IpAddr>().is_ok()
-            || url.port().is_some()
-            || url.username() != ""
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some()
-            || !key.starts_with("sb_publishable_")
-            || key.len() <= "sb_publishable_".len()
-            || !key
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-        {
-            return Err("invalid login auth configuration");
-        }
-        let key = HeaderValue::from_str(&key).map_err(|_| "invalid login auth configuration")?;
-        let mut endpoint = url.clone();
+        let (mut endpoint, client) = super::site::connect(&origin)?;
+        let key =
+            crate::account_auth::publishable_key(&key).ok_or("invalid login auth configuration")?;
         endpoint.set_path("/backend/auth/v1/token");
         endpoint.set_query(Some("grant_type=password"));
-        let client = Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .https_only(true)
-            .resolve(host, SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 443))
-            .timeout(Duration::from_secs(8))
-            .build()
-            .map_err(|_| "login auth unavailable")?;
         Ok(Self {
             origin,
             endpoint,

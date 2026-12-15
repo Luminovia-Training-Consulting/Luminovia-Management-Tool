@@ -737,8 +737,9 @@ class NativeOnly:
     PORTAL = "PORTAL_RUST_PORTAL_INGRESS"
     INTEGRATION = "PORTAL_RUST_INTEGRATION_INGRESS"
     LOGIN = "PORTAL_RUST_LOGIN_INGRESS"
+    INVITE = "PORTAL_RUST_INVITE_INGRESS"
     MAIL_ADMIN = "PORTAL_RUST_MAIL_ADMIN_INGRESS"
-    INGRESS = (WEBSITE, PORTAL, LOGIN, INTEGRATION, MAIL_ADMIN)
+    INGRESS = (WEBSITE, PORTAL, LOGIN, INVITE, INTEGRATION, MAIL_ADMIN)
     HTTP = "LUMINOVIA_INTEGRATION_HTTP"
     STORAGE = "PORTAL_RUST_STORAGE_ONLY"
     WEB = ("NATIVE_ONLY", "FINANCE", "PRICING", "CHAT", "XAPI", "MAIL", "DELETION", "PLANS", "CALENDAR")
@@ -832,6 +833,8 @@ class NativeOnly:
                 families = self.host.command(["systemctl", "show", "--property=RestrictAddressFamilies",
                                               "--value", service], timeout=10).decode().split()
                 allowed = {"AF_UNIX", "AF_INET", "AF_INET6"} if service == self.REMOVAL_UNIT else {"AF_UNIX"}
+                if self.login and service == "luminovia-worker@entry.service":
+                    allowed = {"AF_UNIX", "AF_INET"}
                 self.require(set(families) == allowed)
 
     @classmethod
@@ -839,7 +842,7 @@ class NativeOnly:
         path = host.private / "web.env"
         # Leave older Compose-only syntax alone when the switch is absent.
         web = {}
-        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS|PORTAL_INGRESS|LOGIN_INGRESS|MAIL_ADMIN_INGRESS|INTEGRATION_INGRESS)\b", path.read_text(encoding="utf-8")):
+        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS|PORTAL_INGRESS|LOGIN_INGRESS|INVITE_INGRESS|MAIL_ADMIN_INGRESS|INTEGRATION_INGRESS)\b", path.read_text(encoding="utf-8")):
             web = read_environment(path, unique=("PORTAL_RUST_NATIVE_ONLY", cls.STORAGE, *cls.INGRESS))
         switch = web.get("PORTAL_RUST_NATIVE_ONLY", "0")
         cls.require(switch in ("0", "1") and os.environ.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch
@@ -928,6 +931,10 @@ class NativeOnly:
         if self.login:
             routes[self.LOGIN] = "1"
             self.approval(self.ETC / "human-login/ingress.approved")
+        self.invite = env.get(self.INVITE, "0") == "1"
+        if self.invite:
+            routes[self.INVITE] = "1"
+            self.approval(self.ETC / "invite-http/ingress.approved")
         self.mail_admin = env.get(self.MAIL_ADMIN, "0") == "1"
         if self.mail_admin:
             routes[self.MAIL_ADMIN] = "1"
@@ -948,6 +955,8 @@ class NativeOnly:
             edge[self.INTEGRATION] = "1"
         if self.login:
             edge[self.LOGIN] = "1"
+        if self.invite:
+            edge[self.INVITE] = "1"
         if self.mail_admin:
             edge[self.MAIL_ADMIN] = "1"
         if self.portal:
@@ -975,6 +984,11 @@ class NativeOnly:
         if self.website:
             self.expected["functions"][self.WEBSITE] = "1"
             self.expected["functions"]["PORTAL_WEBSITE_ENQUIRIES_ENABLED"] = "false"
+        if self.invite:
+            invites = env.get("PORTAL_INVITES_ENABLED", "false")
+            self.require(invites in ("true", "false"))
+            self.invite_settings(origin, invites, env.get("SERVICE_ROLE_KEY", ""))
+            self.expected["functions"]["PORTAL_INVITES_ENABLED"] = invites
         if self.storage_only:
             self.expected["db"] = {self.STORAGE: "1"}
         if env.get("PORTAL_RUST_RESERVED_PROFILES") == "1":
@@ -1165,6 +1179,32 @@ class NativeOnly:
             prefix + "IPC_KEY_FILE": str(directory / "entry-ipc.key"),
         }
 
+    def invite_settings(self, origin, invites, role_key):
+        directory = self.ETC / "invite-http"
+        environment = self.settings(self.ETC / "workers/invite-http.env")
+        self.require(not (self.ETC / "workers/invite-http.env").lstat().st_mode & 0o077
+                     and set(environment) == {"LUMINOVIA_INVITE_ORIGIN", "PORTAL_INVITES_ENABLED"}
+                     and environment["LUMINOVIA_INVITE_ORIGIN"] == origin
+                     and environment["PORTAL_INVITES_ENABLED"] == invites)
+        for path, minimum, maximum in (
+            (directory / "service-role.key", 1, 8192),
+            (self.ETC / "workers/identity.key", 64, 65),
+        ):
+            info = path.lstat()
+            self.require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
+                         and stat.S_IMODE(info.st_mode) in (0o400, 0o600)
+                         and minimum <= info.st_size <= maximum)
+            self.files[path] = digest(path)
+        self.require(role_key and (directory / "service-role.key").read_bytes()
+                     in (role_key.encode(), role_key.encode() + b"\n"))
+        self.services["luminovia-invite-http.service"] = {
+            "LUMINOVIA_WORKER": "invite-http",
+            "LUMINOVIA_INVITE_ORIGIN": origin,
+            "PORTAL_INVITES_ENABLED": invites,
+            "LUMINOVIA_INVITE_SERVICE_ROLE_KEY_FILE": "/run/credentials/luminovia-invite-http.service/service-role.key",
+            "LUMINOVIA_INVITE_IDENTITY_KEY_FILE": "/run/credentials/luminovia-invite-http.service/identity.key",
+        }
+
     def service(self, unit, values, expected, roles, defaults):
         credentials = set()
         for family, login in roles.items():
@@ -1197,7 +1237,8 @@ class NativeOnly:
                              and (not name.startswith("LUMINOVIA_REMOVAL_") or name in expected))
                 self.require(name != self.HTTP or name in expected)
                 self.require(not name.startswith("LUMINOVIA_LOGIN_") or name in expected)
-                self.require(not name.startswith(("LUMINOVIA_PORTAL_", "LUMINOVIA_MAIL_ADMIN_")) or name in expected)
+                self.require(not name.startswith(("LUMINOVIA_PORTAL_", "LUMINOVIA_MAIL_ADMIN_",
+                                                   "LUMINOVIA_INVITE_")) or name in expected)
                 if name in expected:
                     self.require(name not in actual)
                     actual[name] = os.fsdecode(value)
@@ -1216,6 +1257,9 @@ class NativeOnly:
                 self.require("{$PORTAL_RUST_INTEGRATION_INGRESS:0}" in caddy and "unix//srv/.company-integration.sock" in caddy)
             if self.login:
                 self.require("{$PORTAL_RUST_LOGIN_INGRESS:0}" in caddy and "unix//srv/.human-login.sock" in caddy)
+            if self.invite:
+                self.require("{$PORTAL_RUST_INVITE_INGRESS:0}" in caddy
+                             and "unix//srv/.invite-lecturer.sock" in caddy)
             if self.website:
                 self.require("{$PORTAL_RUST_WEBSITE_INGRESS:0}" in caddy and "unix//srv/.website-enquiry.sock" in caddy)
             if self.storage_only:
@@ -1365,6 +1409,9 @@ class NativeRelease:
     LOGIN_DROPIN = "luminovia-worker@entry.service.d/login.conf"
     LOGIN_SOCKET = "luminovia-login-proxy.socket"
     LOGIN_SERVICE = "luminovia-login-proxy.service"
+    INVITE_HTTP_UNIT = "luminovia-invite-http.service"
+    INVITE_PROXY_SOCKET = "luminovia-invite-proxy.socket"
+    INVITE_PROXY_SERVICE = "luminovia-invite-proxy.service"
     BINS = ("academy", "api", "maintenance", "reader", "worker")
     EDGE = ("entry", "files", "identity", "integration", "launch", "platform")
     API = "luminovia-finance.service"
@@ -1443,6 +1490,11 @@ class NativeRelease:
             if not release.strict or not release.strict.storage_only or "entry" not in release.workers:
                 raise UpdateError("native_login_requires_storage_worker")
             release.proxy_units(stage, manifest, (cls.LOGIN_SERVICE, cls.LOGIN_SOCKET, cls.LOGIN_DROPIN))
+        if release.invite_ingress:
+            if not release.strict or not release.strict.storage_only or "identity" not in release.workers:
+                raise UpdateError("native_invite_requires_storage_identity_worker")
+            release.proxy_units(stage, manifest, (cls.INVITE_HTTP_UNIT, cls.INVITE_PROXY_SERVICE,
+                                                   cls.INVITE_PROXY_SOCKET))
         if env.get(NativeOnly.MAIL_ADMIN) == "1":
             if not release.strict or not release.strict.storage_only or "mail" not in release.workers:
                 raise UpdateError("native_mail_admin_requires_mail_worker")
@@ -1516,6 +1568,7 @@ class NativeRelease:
         self.delivery_only = False
         self.integration_ingress = enabled("integration_ingress")
         self.login_ingress = enabled("login_ingress")
+        self.invite_ingress = enabled("invite_ingress")
         self.website_ingress = enabled("website_ingress")
         self.deliveries = {name for name, flag in (("notices", "notice_delivery"), ("webhook", "webhook_delivery"),
                                                    ("push", "push_delivery"))
@@ -1559,6 +1612,8 @@ class NativeRelease:
             self.units.append(self.INTEGRATION_SOCKET)
         if self.login_ingress:
             self.units.append(self.LOGIN_SOCKET)
+        if self.invite_ingress:
+            self.units.extend((self.INVITE_HTTP_UNIT, self.INVITE_PROXY_SOCKET))
         # Only supervise this separately provisioned worker. Its approved
         # fence, Storage policy and executor grants are outside release DDL.
         if removal:
@@ -1801,6 +1856,20 @@ class NativeRelease:
         except (OSError, KeyError) as error:
             raise UpdateError("native_proxy_not_ready") from error
 
+    def verify_invite_sockets(self):
+        try:
+            proxy = (self.host.www / ".invite-lecturer.sock").lstat()
+            ingress = Path("/run/luminovia-invite-http/http.sock").lstat()
+            account = pwd.getpwnam("luminovia-invite-http")
+            group = grp.getgrnam("luminovia-invite-http")
+            if (not all(stat.S_ISSOCK(info.st_mode) and info.st_nlink == 1 for info in (proxy, ingress))
+                    or proxy.st_uid != 0 or stat.S_IMODE(proxy.st_mode) != 0o600
+                    or ingress.st_uid != account.pw_uid or ingress.st_gid != group.gr_gid
+                    or stat.S_IMODE(ingress.st_mode) != 0o660):
+                raise UpdateError("native_invite_proxy_not_ready")
+        except (OSError, KeyError) as error:
+            raise UpdateError("native_invite_proxy_not_ready") from error
+
     def verify_website_sockets(self):
         try:
             proxy = (self.host.www / ".website-enquiry.sock").lstat()
@@ -1834,6 +1903,8 @@ class NativeRelease:
             units.append(self.INTEGRATION_SERVICE)
         if self.login_ingress:
             units.append(self.LOGIN_SERVICE)
+        if self.invite_ingress:
+            units.append(self.INVITE_PROXY_SERVICE)
         units.extend(timer.removesuffix(".timer") + ".service" for timer in self.timers)
         self.host.command(["systemctl", "stop", *units], timeout=90)
 
@@ -1879,6 +1950,8 @@ class NativeRelease:
             binary = self.host.source / "deploy/hostinger/finance/luminovia-webhook"
         elif unit == self.WEBSITE_ENQUIRY_UNIT:
             binary = self.host.source / self.WEBSITE_ENQUIRY
+        elif unit == self.INVITE_HTTP_UNIT:
+            binary = self.host.source / self.PREFIX / "luminovia-worker"
         else:
             binary = self.host.source / self.PREFIX / ("luminovia-" + name)
         if not re.fullmatch(r"[1-9][0-9]*", pid) or not binary.samefile("/proc/" + pid + "/exe"):
@@ -1889,6 +1962,8 @@ class NativeRelease:
             self.verify_proxy_sockets("integration", ".company-integration.sock")
         if self.login_ingress and unit == "luminovia-worker@entry.service":
             self.verify_proxy_sockets("entry", ".human-login.sock")
+        if self.invite_ingress and unit == self.INVITE_HTTP_UNIT:
+            self.verify_invite_sockets()
         if unit == self.WEBSITE_ENQUIRY_UNIT:
             self.verify_website_sockets()
         if unit == NativeOnly.REMOVAL_UNIT:
@@ -1917,28 +1992,32 @@ class NativeRelease:
             sockets.extend((Path("/run/luminovia-edge/integration/http.sock"), self.host.www / ".company-integration.sock"))
         if self.login_ingress:
             sockets.extend((Path("/run/luminovia-edge/entry/http.sock"), self.host.www / ".human-login.sock"))
+        if self.invite_ingress:
+            sockets.extend((Path("/run/luminovia-invite-http/http.sock"), self.host.www / ".invite-lecturer.sock"))
         if self.website_ingress:
             sockets.extend((
                 Path("/run/luminovia-website-enquiry/http.sock"),
                 self.host.www / ".website-enquiry.sock",
             ))
         while time.monotonic() < deadline:
-            http = http.client.HTTPConnection("127.0.0.1", 18765, timeout=2)
+            connection = http.client.HTTPConnection("127.0.0.1", 18765, timeout=2)
             try:
-                http.request("GET", "/health/live")
-                response = http.getresponse()
+                connection.request("GET", "/health/live")
+                response = connection.getresponse()
                 if (response.status == 200 and response.read(4) == b"ok\n"
                         and all(p.is_socket() and not p.is_symlink() for p in sockets)):
                     self.verify_process(self.API, "api")
                     for family in self.workers:
                         self.verify_process("luminovia-worker@" + family + ".service", "worker")
+                    if self.invite_ingress:
+                        self.verify_process(self.INVITE_HTTP_UNIT, "worker")
                     if self.website_ingress:
                         self.verify_process(self.WEBSITE_ENQUIRY_UNIT, "website-enquiry")
                     return
             except (OSError, http.client.HTTPException):
                 pass
             finally:
-                http.close()
+                connection.close()
             time.sleep(0.5)
         raise UpdateError("native_process_health_failed")
 
@@ -2058,6 +2137,8 @@ commit;
             self.verify_process("luminovia-worker@integration.service", "worker")
         if self.login_ingress:
             self.verify_process("luminovia-worker@entry.service", "worker")
+        if self.invite_ingress:
+            self.verify_process(self.INVITE_HTTP_UNIT, "worker")
         if self.website_ingress:
             self.verify_process(self.WEBSITE_ENQUIRY_UNIT, "website-enquiry")
         if "removal" in self.workers:
@@ -2574,6 +2655,9 @@ class Updater:
             if self.native_only.login:
                 modules.update("supabase/functions/human-login/" + name
                                for name in ("index.ts", "handler.ts", "legacy.ts"))
+            if self.native_only.invite:
+                modules.update("supabase/functions/invite-lecturer/" + name
+                               for name in ("index.ts", "handler.ts"))
             if self.native_only.integration:
                 modules.add("supabase/functions/company-integration/index.ts")
             if self.native_only.website:
