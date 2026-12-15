@@ -12,6 +12,7 @@ use sqlx::{
 };
 use std::{env, time::Duration};
 
+pub(super) static PDF_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 pub(super) type Reply = Result<Value, &'static str>;
 pub(super) const ACCESS: &str = "42501";
 pub(super) const STORAGE: &str = "08006";
@@ -168,7 +169,7 @@ impl Worker {
             ("files", "render_pdf") => {
                 // Keep CPU-bound font shaping off the async executor. A timed-out
                 // request holds its permit until the blocking work really ends.
-                static PDF_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
                 let permit = PDF_SLOTS.acquire().await.map_err(|_| STORAGE)?;
                 let input = body.to_owned();
                 return tokio::task::spawn_blocking(move || {

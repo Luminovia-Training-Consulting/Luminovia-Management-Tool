@@ -1,0 +1,17 @@
+[Unit]
+Description=Forward the private documents socket to the file worker HTTP listener
+Requires=luminovia-worker@files.service
+After=luminovia-worker@files.service
+ConditionPathExists=/etc/luminovia/documents/ingress.approved
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=32 /run/luminovia-edge/files/http.sock
+DynamicUser=yes
+SupplementaryGroups=luminovia-files
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=

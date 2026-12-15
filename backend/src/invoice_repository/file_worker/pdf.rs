@@ -18,14 +18,27 @@ const MAX_PDF: usize = 5 * 1024 * 1024;
 static FONT: OnceLock<Option<Font>> = OnceLock::new();
 
 pub fn render_pdf(body: &[u8]) -> Value {
+    match render_pdf_bytes(body) {
+        Ok(bytes) => Value::String(STANDARD.encode(bytes)),
+        Err(PdfError::UnsupportedGlyph) => serde_json::json!({"error":"unsupported_glyph"}),
+        Err(PdfError::Unavailable) => Value::Null,
+    }
+}
+
+pub enum PdfError {
+    UnsupportedGlyph,
+    Unavailable,
+}
+
+pub fn render_pdf_bytes(body: &[u8]) -> Result<Vec<u8>, PdfError> {
     let Some(input) = input::parse(body) else {
-        return Value::Null;
+        return Err(PdfError::Unavailable);
     };
     let Some(face) = rustybuzz::Face::from_slice(FONT_BYTES, 0) else {
-        return Value::Null;
+        return Err(PdfError::Unavailable);
     };
     if let Some(bytes) = render(&input, &face) {
-        return Value::String(STANDARD.encode(bytes));
+        return Ok(bytes);
     }
     // Preserve the API's 422 response only for an actual missing glyph.
     // Successful renders already inspected the glyphs during layout.
@@ -38,9 +51,9 @@ pub fn render_pdf(body: &[u8]) -> Value {
         line.chars()
             .any(|ch| !matches!(ch, '\r' | '\n' | '\t') && face.glyph_index(ch).is_none())
     }) {
-        return serde_json::json!({"error":"unsupported_glyph"});
+        return Err(PdfError::UnsupportedGlyph);
     }
-    Value::Null
+    Err(PdfError::Unavailable)
 }
 
 fn render(input: &input::Input, face: &rustybuzz::Face<'_>) -> Option<Vec<u8>> {

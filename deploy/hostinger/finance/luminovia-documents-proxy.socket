@@ -1,0 +1,14 @@
+[Unit]
+Description=Private Caddy socket for the direct course document gateway
+Requires=luminovia-worker@files.service
+After=luminovia-worker@files.service
+ConditionPathExists=/etc/luminovia/documents/ingress.approved
+ConditionPathIsDirectory=/opt/luminovia-portal/www
+
+[Socket]
+ListenStream=/opt/luminovia-portal/www/.documents.sock
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

@@ -26,7 +26,7 @@ pub(super) use academy_public_asset::academy_public_asset_value;
 pub use document_download::DownloadPlan;
 pub use document_input::document_input;
 pub use file_request::file_request;
-pub use pdf::render_pdf;
+pub use pdf::{PdfError, render_pdf, render_pdf_bytes};
 pub use scanner_receipt::scanner_receipt;
 pub use upload_input::upload_input;
 

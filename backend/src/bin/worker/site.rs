@@ -41,6 +41,16 @@ pub(super) async fn post_user(
     bearer: &str,
     body: &Value,
 ) -> Result<Value, u16> {
+    post_bounded(client, url, bearer, body, MAX_HTTP_RESPONSE).await
+}
+
+pub(super) async fn post_bounded(
+    client: &Client,
+    url: &Url,
+    bearer: &str,
+    body: &Value,
+    limit: usize,
+) -> Result<Value, u16> {
     if bearer.is_empty()
         || bearer.len() > 16 * 1024
         || bearer
@@ -71,14 +81,14 @@ pub(super) async fn post_user(
     }
     if response
         .content_length()
-        .is_some_and(|size| size > MAX_HTTP_RESPONSE as u64)
+        .is_some_and(|size| size > limit as u64)
     {
         return Err(503);
     }
     let mut response = response;
     let mut bytes = Zeroizing::new(Vec::new());
     while let Some(chunk) = response.chunk().await.map_err(|_| 503u16)? {
-        if bytes.len().saturating_add(chunk.len()) > MAX_HTTP_RESPONSE {
+        if bytes.len().saturating_add(chunk.len()) > limit {
             return Err(503);
         }
         bytes.extend_from_slice(&chunk);

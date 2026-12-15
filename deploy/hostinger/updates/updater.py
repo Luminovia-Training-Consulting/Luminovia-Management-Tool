@@ -740,14 +740,18 @@ class NativeOnly:
     LTI_FULL = "PORTAL_RUST_LTI_FULL_INGRESS"
     LOGIN = "PORTAL_RUST_LOGIN_INGRESS"
     INVITE = "PORTAL_RUST_INVITE_INGRESS"
+    DOCUMENTS = "PORTAL_RUST_DOCUMENTS_INGRESS"
     MAIL_ADMIN = "PORTAL_RUST_MAIL_ADMIN_INGRESS"
-    INGRESS = (WEBSITE, PORTAL, LOGIN, INVITE, INTEGRATION, LTI, LTI_FULL, MAIL_ADMIN)
+    INGRESS = (WEBSITE, PORTAL, LOGIN, INVITE, INTEGRATION, LTI, LTI_FULL, DOCUMENTS, MAIL_ADMIN)
     HTTP = "LUMINOVIA_INTEGRATION_HTTP"
     LTI_HTTP = "LUMINOVIA_LTI_HTTP"
     LTI_SERVICE_URL = "LUMINOVIA_LTI_SERVICE_URL"
     LTI_FULL_HTTP = "LUMINOVIA_LTI_FULL_HTTP"
     LTI_ISSUER = "LUMINOVIA_LTI_ISSUER"
     LTI_SIGNING_KEY_FILE = "LUMINOVIA_LTI_SIGNING_KEY_FILE"
+    DOCUMENTS_HTTP = "LUMINOVIA_DOCUMENTS_HTTP"
+    DOCUMENTS_ORIGIN = "LUMINOVIA_DOCUMENTS_ORIGIN"
+    DOCUMENTS_SERVICE_KEY_FILE = "LUMINOVIA_DOCUMENTS_SERVICE_KEY_FILE"
     STORAGE = "PORTAL_RUST_STORAGE_ONLY"
     WEB = ("NATIVE_ONLY", "FINANCE", "PRICING", "CHAT", "XAPI", "MAIL", "DELETION", "PLANS", "CALENDAR")
     REMOTE = ("LUMINOVIA_CALENDAR_SERVICE_ROLE_KEY", "LUMINOVIA_CALENDAR_SUPABASE_URL",
@@ -844,14 +848,21 @@ class NativeOnly:
                     allowed = {"AF_UNIX", "AF_INET"}
                 if self.lti_full and service == "luminovia-worker@launch.service":
                     allowed = {"AF_UNIX", "AF_INET"}
+                if self.documents and service == "luminovia-worker@files.service":
+                    allowed = {"AF_UNIX", "AF_INET"}
                 self.require(set(families) == allowed)
+                if self.documents and service == "luminovia-worker@files.service":
+                    denied = self.host.command(["systemctl", "show", "--property=IPAddressDeny", "--value", service], timeout=10).decode().split()
+                    allowed = self.host.command(["systemctl", "show", "--property=IPAddressAllow", "--value", service], timeout=10).decode().split()
+                    self.require((denied == ["any"] or set(denied) == {"0.0.0.0/0", "::/0"})
+                                 and allowed in (["127.0.0.1/32"], ["127.0.0.1"]))
 
     @classmethod
     def load(cls, host, env):
         path = host.private / "web.env"
         # Leave older Compose-only syntax alone when the switch is absent.
         web = {}
-        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS|PORTAL_INGRESS|LOGIN_INGRESS|INVITE_INGRESS|MAIL_ADMIN_INGRESS|INTEGRATION_INGRESS|LTI_INGRESS|LTI_FULL_INGRESS)\b", path.read_text(encoding="utf-8")):
+        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS|PORTAL_INGRESS|LOGIN_INGRESS|INVITE_INGRESS|MAIL_ADMIN_INGRESS|INTEGRATION_INGRESS|LTI_INGRESS|LTI_FULL_INGRESS|DOCUMENTS_INGRESS)\b", path.read_text(encoding="utf-8")):
             web = read_environment(path, unique=("PORTAL_RUST_NATIVE_ONLY", cls.STORAGE, *cls.INGRESS))
         switch = web.get("PORTAL_RUST_NATIVE_ONLY", "0")
         cls.require(switch in ("0", "1") and os.environ.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch
@@ -953,6 +964,11 @@ class NativeOnly:
         if self.invite:
             routes[self.INVITE] = "1"
             self.approval(self.ETC / "invite-http/ingress.approved")
+        self.documents = env.get(self.DOCUMENTS, "0") == "1"
+        if self.documents:
+            self.require(self.storage_only)
+            routes[self.DOCUMENTS] = "1"
+            self.approval(self.ETC / "documents/ingress.approved")
         self.mail_admin = env.get(self.MAIL_ADMIN, "0") == "1"
         if self.mail_admin:
             routes[self.MAIL_ADMIN] = "1"
@@ -979,6 +995,8 @@ class NativeOnly:
             edge[self.LOGIN] = "1"
         if self.invite:
             edge[self.INVITE] = "1"
+        if self.documents:
+            edge[self.DOCUMENTS] = "1"
         if self.mail_admin:
             edge[self.MAIL_ADMIN] = "1"
         if self.portal:
@@ -1157,6 +1175,14 @@ class NativeOnly:
             else:
                 self.require(self.LTI_HTTP not in values and self.LTI_SERVICE_URL not in values)
                 self.require(self.LTI_FULL_HTTP not in values and self.LTI_ISSUER not in values)
+            if family == "files" and self.documents:
+                document_url = origin
+                self.require(values.get(self.DOCUMENTS_HTTP) == "1"
+                             and values.get(self.DOCUMENTS_ORIGIN) == document_url)
+                expected.update({self.DOCUMENTS_HTTP: "1", self.DOCUMENTS_ORIGIN: document_url})
+            else:
+                self.require(self.DOCUMENTS_HTTP not in values and self.DOCUMENTS_ORIGIN not in values
+                             and self.DOCUMENTS_SERVICE_KEY_FILE not in values)
             self.require("LTI_PLATFORM_ISSUER" not in values
                          and "LTI_PLATFORM_RSA_PRIVATE_JWK" not in values)
             if family == "entry" and self.login:
@@ -1167,6 +1193,19 @@ class NativeOnly:
                         "LUMINOVIA_WORKER_KEY_FILE": "/run/credentials/" + unit + "/ipc.key"}
             if family == "launch" and self.lti_full:
                 defaults[self.LTI_SIGNING_KEY_FILE] = "/run/credentials/" + unit + "/lti-signing.key"
+            if family == "files" and self.documents:
+                key_path = self.ETC / "documents/storage.key"
+                key_directory = key_path.parent.lstat()
+                info = key_path.lstat()
+                service_key = env.get("SERVICE_ROLE_KEY", "")
+                self.require(stat.S_ISDIR(key_directory.st_mode) and key_directory.st_uid == 0
+                             and stat.S_IMODE(key_directory.st_mode) == 0o700
+                             and stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
+                             and stat.S_IMODE(info.st_mode) in (0o400, 0o600)
+                             and 1 <= info.st_size <= 8193 and service_key
+                             and key_path.read_bytes() in (service_key.encode(), service_key.encode() + b"\n"))
+                self.files[key_path] = digest(key_path)
+                defaults[self.DOCUMENTS_SERVICE_KEY_FILE] = "/run/credentials/" + unit + "/storage.key"
             self.service(unit, values, expected, roles, defaults)
 
         self.installation = installation
@@ -1303,7 +1342,8 @@ class NativeOnly:
                 self.require(name != self.HTTP or name in expected)
                 self.require(not name.startswith("LUMINOVIA_LOGIN_") or name in expected)
                 self.require(not name.startswith(("LUMINOVIA_PORTAL_", "LUMINOVIA_MAIL_ADMIN_",
-                                                   "LUMINOVIA_INVITE_", "LUMINOVIA_LTI_")) or name in expected)
+                                                   "LUMINOVIA_INVITE_", "LUMINOVIA_LTI_",
+                                                   "LUMINOVIA_DOCUMENTS_")) or name in expected)
                 if name in expected:
                     self.require(name not in actual)
                     actual[name] = os.fsdecode(value)
@@ -1320,6 +1360,11 @@ class NativeOnly:
                 self.require("{$PORTAL_RUST_PORTAL_INGRESS:0}" in caddy and "reverse_proxy @nativePortal unix//srv/.platform-finance.sock" in caddy)
             if self.integration:
                 self.require("{$PORTAL_RUST_INTEGRATION_INGRESS:0}" in caddy and "unix//srv/.company-integration.sock" in caddy)
+            if self.documents:
+                self.require("{$PORTAL_RUST_DOCUMENTS_INGRESS:0}" in caddy and "unix//srv/.documents.sock" in caddy)
+            if self.lti_full:
+                self.require("{$PORTAL_RUST_LTI_FULL_INGRESS:0}" in caddy
+                             and "reverse_proxy @nativeLtiFull unix//srv/.learning-lti.sock" in caddy)
             if self.lti:
                 self.require("{$PORTAL_RUST_LTI_INGRESS:0}" in caddy
                              and "unix//srv/.learning-lti.sock" in caddy)
@@ -1514,6 +1559,9 @@ class NativeRelease:
     INVITE_HTTP_UNIT = "luminovia-invite-http.service"
     INVITE_PROXY_SOCKET = "luminovia-invite-proxy.socket"
     INVITE_PROXY_SERVICE = "luminovia-invite-proxy.service"
+    DOCUMENTS_PROXY_SOCKET = "luminovia-documents-proxy.socket"
+    DOCUMENTS_PROXY_SERVICE = "luminovia-documents-proxy.service"
+    DOCUMENTS_DROPIN = "luminovia-worker@files.service.d/documents.conf"
     BINS = ("academy", "api", "maintenance", "reader", "worker")
     EDGE = ("entry", "files", "identity", "integration", "launch", "platform")
     API = "luminovia-finance.service"
@@ -1606,6 +1654,11 @@ class NativeRelease:
                 raise UpdateError("native_invite_requires_storage_identity_worker")
             release.proxy_units(stage, manifest, (cls.INVITE_HTTP_UNIT, cls.INVITE_PROXY_SERVICE,
                                                    cls.INVITE_PROXY_SOCKET))
+        if release.documents_ingress:
+            if not release.strict or not release.strict.storage_only or "files" not in release.workers:
+                raise UpdateError("native_documents_requires_storage_files_worker")
+            release.proxy_units(stage, manifest, (cls.DOCUMENTS_PROXY_SERVICE, cls.DOCUMENTS_PROXY_SOCKET,
+                                                   cls.DOCUMENTS_DROPIN))
         if env.get(NativeOnly.MAIL_ADMIN) == "1":
             if not release.strict or not release.strict.storage_only or "mail" not in release.workers:
                 raise UpdateError("native_mail_admin_requires_mail_worker")
@@ -1684,6 +1737,7 @@ class NativeRelease:
             raise UpdateError("native_lti_full_requires_lti_ingress")
         self.login_ingress = enabled("login_ingress")
         self.invite_ingress = enabled("invite_ingress")
+        self.documents_ingress = enabled("documents_ingress")
         self.website_ingress = enabled("website_ingress")
         self.deliveries = {name for name, flag in (("notices", "notice_delivery"), ("webhook", "webhook_delivery"),
                                                    ("push", "push_delivery"))
@@ -1731,6 +1785,8 @@ class NativeRelease:
             self.units.append(self.LOGIN_SOCKET)
         if self.invite_ingress:
             self.units.extend((self.INVITE_HTTP_UNIT, self.INVITE_PROXY_SOCKET))
+        if self.documents_ingress:
+            self.units.append(self.DOCUMENTS_PROXY_SOCKET)
         # Only supervise this separately provisioned worker. Its approved
         # fence, Storage policy and executor grants are outside release DDL.
         if removal:
@@ -1948,11 +2004,13 @@ class NativeRelease:
                         or digest(path) != paths.get(name)):
                     raise UpdateError("native_proxy_unit_mismatch")
             self.strict.files[installed] = paths[name]
-            if unit in (self.LOGIN_DROPIN, self.MAIL_ADMIN_DROPIN, self.LTI_DROPIN):
+            if unit in (self.LOGIN_DROPIN, self.MAIL_ADMIN_DROPIN, self.LTI_DROPIN, self.DOCUMENTS_DROPIN):
                 if unit == self.MAIL_ADMIN_DROPIN:
                     unit = self.API
                 elif unit == self.LTI_DROPIN:
                     unit = "luminovia-worker@launch.service"
+                elif unit == self.DOCUMENTS_DROPIN:
+                    unit = "luminovia-worker@files.service"
                 else:
                     unit = "luminovia-worker@entry.service"
                 properties = (("DropInPaths", str(installed)), ("NeedDaemonReload", "no"))
@@ -2029,6 +2087,8 @@ class NativeRelease:
             units.append(self.LOGIN_SERVICE)
         if self.invite_ingress:
             units.append(self.INVITE_PROXY_SERVICE)
+        if self.documents_ingress:
+            units.append(self.DOCUMENTS_PROXY_SERVICE)
         units.extend(timer.removesuffix(".timer") + ".service" for timer in self.timers)
         self.host.command(["systemctl", "stop", *units], timeout=90)
 
@@ -2088,6 +2148,8 @@ class NativeRelease:
             self.verify_proxy_sockets("launch", ".learning-lti.sock")
         if self.login_ingress and unit == "luminovia-worker@entry.service":
             self.verify_proxy_sockets("entry", ".human-login.sock")
+        if self.documents_ingress and unit == "luminovia-worker@files.service":
+            self.verify_proxy_sockets("files", ".documents.sock")
         if self.invite_ingress and unit == self.INVITE_HTTP_UNIT:
             self.verify_invite_sockets()
         if unit == self.WEBSITE_ENQUIRY_UNIT:
@@ -2120,6 +2182,8 @@ class NativeRelease:
             sockets.extend((Path("/run/luminovia-edge/launch/http.sock"), self.host.www / ".learning-lti.sock"))
         if self.login_ingress:
             sockets.extend((Path("/run/luminovia-edge/entry/http.sock"), self.host.www / ".human-login.sock"))
+        if self.documents_ingress:
+            sockets.extend((Path("/run/luminovia-edge/files/http.sock"), self.host.www / ".documents.sock"))
         if self.invite_ingress:
             sockets.extend((Path("/run/luminovia-invite-http/http.sock"), self.host.www / ".invite-lecturer.sock"))
         if self.website_ingress:
@@ -2263,6 +2327,10 @@ commit;
         self.verify_schedules()
         if self.integration_ingress:
             self.verify_process("luminovia-worker@integration.service", "worker")
+        if self.lti_ingress:
+            self.verify_process("luminovia-worker@launch.service", "worker")
+        if self.documents_ingress:
+            self.verify_process("luminovia-worker@files.service", "worker")
         if self.login_ingress:
             self.verify_process("luminovia-worker@entry.service", "worker")
         if self.invite_ingress:
@@ -2786,6 +2854,9 @@ class Updater:
             if self.native_only.lti:
                 modules.update("supabase/functions/learning-lti/" + name
                                for name in ("advantage-edge.ts", "advantage.ts", "ags.ts"))
+            if self.native_only.documents:
+                modules.update("supabase/functions/course-documents/" + name for name in (
+                    "brand.ts", "handler.ts", "index.ts", "native-pdf.ts", "rust-facts.ts"))
             if self.native_only.lti_full:
                 modules.update("supabase/functions/learning-lti/" + name for name in (
                     "deep-link.ts", "dynamic-registration.ts", "handler.ts", "index.ts",

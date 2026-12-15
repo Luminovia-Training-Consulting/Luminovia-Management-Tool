@@ -43,6 +43,7 @@ for (const [service, flag] of [
     ["portal-api", "PORTAL"],
     ["human-login", "LOGIN"],
     ["learning-lti", "LTI_FULL"],
+    ["course-documents", "DOCUMENTS"],
     ["invite-lecturer", "INVITE"],
     ["mail-admin", "MAIL_ADMIN"],
 ]) {

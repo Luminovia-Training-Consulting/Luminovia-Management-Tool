@@ -335,6 +335,44 @@ dial_timeout 2s
 response_header_timeout 46s
 }
 }
+@nativeDocumentsInvalid {
+expression `("{$PORTAL_RUST_DOCUMENTS_INGRESS:0}" != "0" && "{$PORTAL_RUST_DOCUMENTS_INGRESS:0}" != "1") || ("{$PORTAL_RUST_DOCUMENTS_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" != "1")`
+path /functions/v1/course-documents /functions/v1/course-documents/*
+}
+respond @nativeDocumentsInvalid 503
+@nativeDocumentsMalformed {
+expression `"{$PORTAL_RUST_DOCUMENTS_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && !{http.request.orig_uri}.matches("^/backend/functions/v1/course-documents([?].*)?$")`
+path /functions/v1/course-documents /functions/v1/course-documents/*
+}
+respond @nativeDocumentsMalformed 404
+@nativeDocumentsMethod {
+expression `"{$PORTAL_RUST_DOCUMENTS_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && {http.request.method} != "POST" && {http.request.method} != "OPTIONS"`
+path /functions/v1/course-documents
+}
+respond @nativeDocumentsMethod 405
+@nativeDocuments {
+expression `"{$PORTAL_RUST_DOCUMENTS_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && {http.request.orig_uri}.matches("^/backend/functions/v1/course-documents([?].*)?$")`
+method POST OPTIONS
+path /functions/v1/course-documents
+}
+reverse_proxy @nativeDocuments unix//srv/.documents.sock {
+header_up -Cookie
+header_up -apikey
+header_up -sb-api-key
+header_up -Forwarded
+header_up -X-Forwarded-For
+header_up -X-Forwarded-Host
+header_up -X-Forwarded-Proto
+header_up -X-Real-IP
+header_up -Proxy-Authorization
+header_up -X-API-Key
+header_up -X-Supabase-Api-Key
+header_up -X-Auth-Token
+transport http {
+dial_timeout 2s
+response_header_timeout 70s
+}
+}
 @nativeLtiInvalid {
 expression `("{$PORTAL_RUST_LTI_INGRESS:0}" != "0" && "{$PORTAL_RUST_LTI_INGRESS:0}" != "1") || ("{$PORTAL_RUST_LTI_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" != "1")`
 path /functions/v1/learning-lti/token /functions/v1/learning-lti/token/* /functions/v1/learning-lti/memberships /functions/v1/learning-lti/memberships/* /functions/v1/learning-lti/ags /functions/v1/learning-lti/ags/*
@@ -658,6 +696,7 @@ fn validate(raw: &str) -> Result<(), &'static str> {
                 || line.contains("@nativeIntegration")
                 || line.contains("@nativeLogin")
                 || line.contains("@nativeInvite")
+                || line.contains("@nativeDocuments")
                 || line.contains("@nativeLti")
                 || line.contains("@nativeMailAdmin")
                 || line.contains("@nativePortal")

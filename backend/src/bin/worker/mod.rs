@@ -1,5 +1,10 @@
 mod company_http;
 mod dispatch;
+mod document_flow;
+mod document_http;
+mod document_render;
+mod document_session;
+mod document_store;
 mod invite_auth;
 mod invite_http;
 mod invite_store;
@@ -37,6 +42,7 @@ pub async fn run() -> Result<(), &'static str> {
     }
     let secret = env::var_os("LUMINOVIA_WORKER_KEY_FILE").ok_or("missing worker key")?;
     let worker = dispatch::Worker::load(family).await?;
+    let documents = switch(worker.family(), "files", "LUMINOVIA_DOCUMENTS_HTTP")?;
     let integration = switch(worker.family(), "integration", "LUMINOVIA_INTEGRATION_HTTP")?;
     let login = switch(worker.family(), "entry", "LUMINOVIA_LOGIN_HTTP")?;
     let lti = switch(worker.family(), "launch", "LUMINOVIA_LTI_HTTP")?;
@@ -61,7 +67,7 @@ pub async fn run() -> Result<(), &'static str> {
     {
         return Err(SOCKET);
     }
-    if (login || integration || lti)
+    if (login || integration || lti || documents)
         && dir != Path::new("/run/luminovia-edge").join(worker.family())
     {
         return Err(SOCKET);
@@ -83,12 +89,22 @@ pub async fn run() -> Result<(), &'static str> {
         .then(login_auth::Auth::load)
         .transpose()?
         .map(Arc::new);
+    let documents_service = documents
+        .then(|| document_http::Service::load(worker.clone()))
+        .transpose()?
+        .map(Arc::new);
     let listener = Bound::bind(socket)?;
-    let http = (login || integration || lti)
+    let http = (login || integration || lti || documents)
         .then(|| Bound::bind(dir.join("http.sock")))
         .transpose()?;
     // Keep room for private IPC even if password exchanges are waiting on Auth.
-    let public_capacity = Arc::new(Semaphore::new(if login || lti { 4 } else { 6 }));
+    let public_capacity = Arc::new(Semaphore::new(if documents {
+        1
+    } else if login || lti {
+        4
+    } else {
+        6
+    }));
     let limit = Arc::new(Semaphore::new(6));
     let mut tasks = JoinSet::new();
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
@@ -107,15 +123,20 @@ pub async fn run() -> Result<(), &'static str> {
                     let _=timeout(Duration::from_secs(12),auth.serve(stream)).await;
                 });
             }
-            connection=async { match &http { Some(socket) => socket.listener.accept().await, None => std::future::pending().await } }=>{
+            connection=async { match &http { Some(socket) => socket.listener.accept().await, None => std::future::pending().await } }, if !documents || (public_capacity.available_permits()>0 && limit.available_permits()>0) =>{
                 let (stream,_) = connection.map_err(|_| SOCKET)?;
                 let Ok(slot)=public_capacity.clone().try_acquire_owned() else {continue};
                 let Ok(permit)=limit.clone().try_acquire_owned() else {continue};
                 let shared = worker.clone();
                 let auth = auth.clone();
                 let base=lti_base.clone();
+                let documents=documents_service.clone();
                 tasks.spawn(async move {
                     let _permits=(slot,permit);
+                    if let Some(service)=documents {
+                        let _=timeout(Duration::from_secs(65), document_http::serve(stream,service)).await;
+                        return;
+                    }
                     let _=timeout(Duration::from_secs(if base.is_some(){22}else{12}), async move {
                         match (auth,base) {
                             (Some(auth),_)=>login_http::serve(stream,shared,auth).await,

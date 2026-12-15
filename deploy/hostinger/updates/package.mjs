@@ -362,6 +362,9 @@ const RUST_OPTIONAL_FILES = [
     "deploy/hostinger/finance/luminovia-invite-proxy.service",
     "deploy/hostinger/finance/luminovia-invite-proxy.socket",
     "deploy/hostinger/finance/luminovia-worker@entry.service.d/login.conf",
+    "deploy/hostinger/finance/luminovia-documents-proxy.service",
+    "deploy/hostinger/finance/luminovia-documents-proxy.socket",
+    "deploy/hostinger/finance/luminovia-worker@files.service.d/documents.conf",
     "deploy/hostinger/finance/luminovia-worker@.service",
     "deploy/hostinger/finance/luminovia-worker@mail.service.d/isolation.conf",
     "deploy/hostinger/finance/luminovia-worker@webhook.service.d/isolation.conf",
@@ -823,6 +826,11 @@ export function createRelease(options) {
         throw new Error("PORTAL_RUST_LTI_INGRESS and PORTAL_RUST_LTI_FULL_INGRESS must be 0 or 1.");
     if (ltiFullIngress === "1" && (ltiIngress !== "1" || !storageOnly))
         throw new Error("Native LTI full ingress requires LTI ingress and storage-only mode.");
+    const documentsIngress = process.env.PORTAL_RUST_DOCUMENTS_INGRESS ?? "0";
+    if (!['0', '1'].includes(documentsIngress))
+        throw new Error("PORTAL_RUST_DOCUMENTS_INGRESS must be 0 or 1.");
+    if (documentsIngress === "1" && !storageOnly)
+        throw new Error("Native documents ingress requires storage-only mode.");
     const deliverySetting = process.env.PORTAL_RUST_DELIVERY_ONLY ?? "0";
     if (deliverySetting !== "0" && deliverySetting !== "1")
         throw new Error("PORTAL_RUST_DELIVERY_ONLY must be 0 or 1.");
