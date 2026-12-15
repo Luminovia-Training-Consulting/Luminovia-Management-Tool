@@ -46,6 +46,13 @@ from the packaged database health check. The Rust preflight validates the
 readiness command. Rust timers own retention on installations that completed
 the handoff.
 
+The [deployment monitor](../../../deploy/hostinger/maintenance/deployment-monitor.md)
+in schema 5 runs from the Rust maintenance binary. The previously installed
+systemd unit can reach it through a compatibility launcher. The updater
+controller remains a Python process and supplies release evidence through
+its read-only CLI. Installing a new unit or enabling the timer is separate
+from building a release.
+
 The [Academy operator](../../../deploy/academy/README.md#rust-only-installation-commands)
 validates Ed25519 licence envelopes and reports seat and storage capacity.
 The operator uses its own UTC clock for installation pinning, initial profile

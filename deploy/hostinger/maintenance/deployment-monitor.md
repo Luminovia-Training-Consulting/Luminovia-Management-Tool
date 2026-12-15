@@ -1,4 +1,4 @@
-# Development CMS deployment monitor
+# CMS deployment monitor on KVM 1
 
 The monitor records the installed SHA, desired current-main SHA, last successful
 installation and independently observed frontend, Auth and database-backed REST health. It compares
@@ -22,32 +22,53 @@ incidents. Docker's restart policy still handles process exits. Caddy, Auth,
 database, storage, mail, timer, DNS and firewall changes remain operator work.
 A REST-only failure receives its own incident and does not trigger a restart. The next probe establishes whether the requested restart restored health.
 
-## Activate on the existing development VPS
+## Native monitor on KVM 1
 
-The reviewed release installs the Python source and unit templates beneath
-`/opt/luminovia-portal/source/deploy/hostinger/maintenance`. Installing and
-enabling the systemd units is a separate host operation. The main updater's
-checked-in timer polls hourly. The monitor polls its local and GitHub evidence
-every five minutes and never installs a release.
+Schema 5 releases built with `PORTAL_RUST_NATIVE_COMPOSE=1` ship the monitor
+inside the verified `luminovia-maintenance` binary. The existing updater
+controller still supplies the read-only `--installed` and `--check` responses.
+The monitor can observe a release but cannot install it. Frontend, Auth and
+REST probes run concurrently against the fixed HTTPS origin. Redirects and
+HTTP proxies are disabled. The release check and all probe bodies are bounded.
 
-Run the diagnostic before enabling the unit. It sends a notification only if a
-recipient was already configured and the current condition qualifies. The
-manual diagnostic does not restart containers.
+The packaged systemd service calls Rust directly. Hosts with the previous
+unit copied into `/etc/systemd/system` use a launcher at the original Python
+path until the unit is replaced. It executes only the monitor subcommand.
+Both paths use the same lock, status file, incident identity and restart
+cooldown. Keep one timer. Stop the timer and let any running observation
+finish before replacing the unit. Do not remove the private status file.
+
+For a verified schema 5 installation, use these commands for local status
+and one diagnostic observation. Only `--status` is offline and it requires a
+previous observation. A qualifying incident can trigger the configured
+notification during `--once`. The diagnostic cannot restart a container.
+
+```sh
+monitor=/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance
+sudo "$monitor" --deployment-monitor --once
+sudo "$monitor" --deployment-monitor --status
+```
+
+Earlier release profiles retain the standalone Python monitor. For those
+installations use `sudo /usr/bin/python3 -I "$monitor_root/deployment_monitor.py" --once`
+or `--status` with the directory below. Always use the unit from the installed
+release. Restore the matching unit when changing release profiles.
+
+## Install the matching timer and service
+
+Installation and activation are separate host operations. The packaged unit
+opts into the limited stateless recovery described above. For observation
+only, omit `--recover-stateless` from the command in a host-side drop-in.
+The monitor polls every five minutes independently of the hourly updater.
 
 ```sh
 monitor_root=/opt/luminovia-portal/source/deploy/hostinger/maintenance
-sudo /usr/bin/python3 -I "$monitor_root/deployment_monitor.py" --once
-sudo /usr/bin/python3 -I "$monitor_root/deployment_monitor.py" --status
 sudo install -m 0644 "$monitor_root/luminovia-deployment-monitor.service" /etc/systemd/system/
 sudo install -m 0644 "$monitor_root/luminovia-deployment-monitor.timer" /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now luminovia-deployment-monitor.timer
 systemctl list-timers luminovia-deployment-monitor.timer
 ```
-
-The packaged unit enables the limited stateless recovery described above.
-For an observation-only installation, omit `--recover-stateless` from the
-unit's command in a host-side drop-in.
 
 The private status file is
 `/opt/luminovia-portal/private/deployment-monitor/status.json`. Read it through
@@ -62,7 +83,9 @@ root-owned mode-0600 file. Its JSON object has four string fields: `host`
 (the SMTP hostname serving implicit TLS on port 465), `username` (the mailbox
 and From address), `password` and `recipient`. Use a dedicated approved
 operational recipient, separate from application notification settings.
-A missing file keeps notifications in the journal. Nothing in this release
+The native sender requires an external SMTP host with only public DNS
+addresses and AUTH PLAIN over verified TLS. Confirm provider support before
+switching profiles. A missing file keeps notifications in the journal. Nothing in this release
 contains credentials, and the monitor never prints the configuration or SMTP
 exception details.
 

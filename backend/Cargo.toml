@@ -14,7 +14,7 @@ revamp-tools = ["dep:serde_json", "dep:sha2", "dep:libc"]
 # uses scoped storage and may only contact Supabase Auth for identity.
 finance-api = ["finance-db"]
 calendar-api = ["finance-db"]
-finance-db = ["dep:ed25519-dalek", "dep:native-tls", "dep:tokio-native-tls", "dep:subtle", "dep:zip", "dep:multer", "dep:bytes", "dep:rsa", "sha2/oid", "dep:hyper", "dep:hyper-util", "hyper/server", "hyper-util/service", "dep:libc", "dep:pgp", "dep:rand", "dep:hmac", "dep:zeroize", "dep:getrandom", "dep:form_urlencoded", "dep:sha2", "dep:sha1", "dep:md-5", "dep:jiff", "http-server", "dep:time", "dep:reqwest", "dep:serde_json", "dep:sqlx", "dep:base64", "dep:p256", "dep:hkdf", "dep:aes-gcm", "dep:httpdate", "dep:flate2", "dep:krilla", "dep:rustybuzz", "dep:unicode-normalization"]
+finance-db = ["tokio/process", "tokio/fs", "dep:tempfile", "dep:ed25519-dalek", "dep:native-tls", "dep:tokio-native-tls", "dep:subtle", "dep:zip", "dep:multer", "dep:bytes", "dep:rsa", "sha2/oid", "dep:hyper", "dep:hyper-util", "hyper/server", "hyper-util/service", "dep:libc", "dep:pgp", "dep:rand", "dep:hmac", "dep:zeroize", "dep:getrandom", "dep:form_urlencoded", "dep:sha2", "dep:sha1", "dep:md-5", "dep:jiff", "http-server", "dep:time", "dep:reqwest", "dep:serde_json", "dep:sqlx", "dep:base64", "dep:p256", "dep:hkdf", "dep:aes-gcm", "dep:httpdate", "dep:flate2", "dep:krilla", "dep:rustybuzz", "dep:unicode-normalization"]
 h5p-runtime = ["http-server", "tokio/fs", "dep:libc", "dep:http-body", "dep:url", "dep:percent-encoding", "dep:serde_json"]
 http-server = ["dep:axum", "dep:http-body-util", "dep:serde", "dep:tokio"]
 
@@ -52,6 +52,7 @@ required-features = ["h5p-runtime"]
 [dependencies]
 ed25519-dalek = { version = "=2.2.0", features = ["pem"], optional = true }
 native-tls = { version = "0.2", optional = true }
+tempfile = { version = "3.27", optional = true }
 tokio-native-tls = { version = "0.3", optional = true }
 subtle = { version = "2.6", optional = true }
 zip = { version = "=9.9.0", default-features = false, optional = true }

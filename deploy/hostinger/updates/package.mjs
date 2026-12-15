@@ -1082,6 +1082,19 @@ export function createRelease(options) {
         safePath(file);
         collected.set(file, join(sourceRoot, file));
     }
+    if (nativeCompose) {
+        // Keep the installed timer and its old ExecStart path working during
+        // cutover. Only the Rust maintenance binary owns monitor decisions.
+        const directory = "deploy/hostinger/maintenance/";
+        for (const [target, source] of [
+            ["deployment_monitor.py", "native-monitor-launcher.py"],
+            ["luminovia-deployment-monitor.service", "luminovia-deployment-monitor-native.service"],
+        ]) {
+            const path = join(sourceRoot, directory + source);
+            plainFile(path, sourceRoot);
+            collected.set(directory + target, path);
+        }
+    }
     for (const file of rust ? [...OPTIONAL_FILES, ...RUST_OPTIONAL_FILES] : OPTIONAL_FILES) {
         if (!existsSync(join(sourceRoot, file))) continue;
         plainFile(join(sourceRoot, file), sourceRoot);

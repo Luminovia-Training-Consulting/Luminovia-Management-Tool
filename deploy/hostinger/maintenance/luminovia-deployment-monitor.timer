@@ -1,5 +1,5 @@
 [Unit]
-Description=Observe the development CMS release every five minutes
+Description=Observe the CMS release every five minutes
 
 [Timer]
 OnBootSec=2min

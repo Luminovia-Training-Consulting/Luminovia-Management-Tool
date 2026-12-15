@@ -10,6 +10,8 @@ async fn main() -> std::process::ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let result = match &args[..] {
         #[cfg(target_os = "linux")]
+        [arg, rest @ ..] if arg == "--deployment-monitor" => maintenance::monitor::run(rest).await,
+        #[cfg(target_os = "linux")]
         [arg, rest @ ..] if arg == "--generate-env" => maintenance::setup::run(rest),
         #[cfg(target_os = "linux")]
         [arg, rest @ ..] if arg == "--generate-academy-env" => {
@@ -89,7 +91,7 @@ async fn main() -> std::process::ExitCode {
                 .map_err(|_| "cannot emit publication views")
         }
         _ => Err(
-            "expected --academy-target, --academy-ingress, --academy-rate, --academy-exchange, --plan-academy-staging, --academy-capacity, --generate-env --help, --generate-academy-env ROOT ORIGIN ID EDITION BIND, --describe-academy-runtime, --configure-mail-relay FILE [--apply], --xapi-deliver ARCHIVE, --xapi-dispatch COURSES CHECKPOINT, --verify-native-relay, --verify-native-compose, --render-native-clusters, --emit-push-views, --configure-web-push, --render-storage-reference, --render-storage-routes, --verify-storage-routes, --verify-storage-history, --verify-schedule-owners INSTALLATION, --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --refresh-publication-views, --auth-events-tick, --emit-auth-events-views or --emit-auth-events-handoff",
+            "expected --deployment-monitor --status|--once [--recover-stateless], --academy-target, --academy-ingress, --academy-rate, --academy-exchange, --plan-academy-staging, --academy-capacity, --generate-env --help, --generate-academy-env ROOT ORIGIN ID EDITION BIND, --describe-academy-runtime, --configure-mail-relay FILE [--apply], --xapi-deliver ARCHIVE, --xapi-dispatch COURSES CHECKPOINT, --verify-native-relay, --verify-native-compose, --render-native-clusters, --emit-push-views, --configure-web-push, --render-storage-reference, --render-storage-routes, --verify-storage-routes, --verify-storage-history, --verify-schedule-owners INSTALLATION, --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --refresh-publication-views, --auth-events-tick, --emit-auth-events-views or --emit-auth-events-handoff",
         ),
     };
     if let Err(message) = result {
