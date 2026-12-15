@@ -75,3 +75,22 @@ pub(super) fn project(input: &Value) -> Option<Value> {
     }
     Some(result)
 }
+
+/// The gateway verifies the tool signature first and supplies the registered
+/// deployment independently. Only the binding and selected resource cross IPC.
+pub(super) fn response(input: &Value) -> Option<Value> {
+    let registration = input["registration"].as_str().filter(|s| !s.is_empty());
+    let data = input["data"].as_str().filter(|s| {
+        s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+    });
+    if input["message"] != "LtiDeepLinkingResponse"
+        || input["version"] != "1.3.0"
+        || registration.is_none()
+        || registration != input["deployment"].as_str()
+        || data.is_none()
+    {
+        return Some(json!({"authorized": false}));
+    }
+    let item = project(&input["items"])?;
+    Some(json!({"authorized": true, "data": data?, "item": item}))
+}

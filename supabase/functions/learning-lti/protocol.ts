@@ -5,7 +5,7 @@ export const nativeProtocol = nativeWorkerEnabled("launch");
 export class ProtocolUnavailable extends Error {}
 
 export async function projectProtocol<T>(
-  kind: "selection" | "registration" | "authorization" | "grant",
+  kind: "deep_link_response" | "selection" | "registration" | "authorization" | "grant",
   input: unknown,
 ): Promise<T> {
   const result = await workerRequest<{ value: T }>(

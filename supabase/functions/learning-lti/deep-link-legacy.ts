@@ -55,3 +55,13 @@ export function selectedItem(input: unknown): Item | null {
     ...(lineItem ? { lineItem } : {}),
   };
 }
+
+export function responseSelection(input: Record<string, unknown>) {
+  const { registration, deployment, message, version, data, items } = input;
+  if (
+    message !== "LtiDeepLinkingResponse" || version !== "1.3.0" ||
+    typeof registration !== "string" || !registration || registration !== deployment ||
+    typeof data !== "string" || !/^[0-9a-f]{64}$/.test(data)
+  ) return { authorized: false } as const;
+  return { authorized: true, data, item: selectedItem(items) } as const;
+}

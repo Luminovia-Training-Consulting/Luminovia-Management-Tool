@@ -90,19 +90,21 @@ export function createLtiDeepLink(
         );
         if (!verified) return invalid(403);
         const { claims, registration } = verified;
-        const data = claims[dataClaim + "data"];
-        if (
-          claims[ltiClaim + "message_type"] !== "LtiDeepLinkingResponse" ||
-          claims[ltiClaim + "version"] !== "1.3.0" ||
-          claims[ltiClaim + "deployment_id"] !== registration.id ||
-          typeof data !== "string" || !/^[0-9a-f]{64}$/.test(data)
-        ) return invalid(403);
-
-        const contentItems = claims[dataClaim + "content_items"];
-        const item = nativeProtocol
-          ? await projectProtocol<Item | null>("selection", contentItems)
-          : (await import("./deep-link-legacy.ts")).selectedItem(contentItems);
-        const received = await backend.receive(registration, data, item);
+        const fields = {
+          registration: registration.id,
+          deployment: claims[ltiClaim + "deployment_id"],
+          message: claims[ltiClaim + "message_type"],
+          version: claims[ltiClaim + "version"],
+          data: claims[dataClaim + "data"],
+          items: claims[dataClaim + "content_items"],
+        };
+        const selection = nativeProtocol
+          ? await projectProtocol<
+            { authorized: false } | { authorized: true; data: string; item: Item | null }
+          >("deep_link_response", fields)
+          : (await import("./deep-link-legacy.ts")).responseSelection(fields);
+        if (selection.authorized !== true) return invalid(403);
+        const received = await backend.receive(registration, selection.data, selection.item);
         if (
           !received || !uuid.test(received.id) ||
           !origins.includes(received.origin)

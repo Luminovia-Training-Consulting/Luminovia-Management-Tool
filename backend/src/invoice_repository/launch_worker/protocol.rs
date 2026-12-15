@@ -36,6 +36,7 @@ pub fn project_protocol(body: &[u8]) -> Value {
         return Value::Null;
     };
     let result = match payload["kind"].as_str() {
+        Some("deep_link_response") => selection::response(input),
         Some("selection") => selection::project(input),
         Some("registration") => registration::project(input),
         Some("authorization") => authorization::project(input),
