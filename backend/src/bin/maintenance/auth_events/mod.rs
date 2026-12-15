@@ -6,7 +6,20 @@ use luminovia_backend::identifiers::UserId;
 pub(crate) use provision::{emit, handoff};
 
 const LOGIN: &str = "luminovia_auth_events";
-const EVENTS: &[(&str, &str, bool)] = &[
+// Keep the private projection allowlists and the worker's tag dispatch
+// generated from one list, including which events may retain an actor.
+macro_rules! auth_events {
+    ($(($source:literal, $action:literal, $actor:literal $(,)?)),+ $(,)?) => {
+        const EVENTS: &[(&str, &str, bool)] = &[$(($source, $action, $actor)),+];
+        fn classify(tag: &str) -> Option<(&'static str, bool)> {
+            match tag {
+                $($source => Some(($action, $actor)),)+
+                _ => None,
+            }
+        }
+    };
+}
+auth_events![
     ("user_signedup", "account.auth.created", true),
     ("user_invited", "account.auth.invited", true),
     ("user_modified", "account.auth.updated", true),
@@ -117,15 +130,12 @@ async fn run(options: &super::PgConnectOptions, installation: &str) -> Result<(u
     type Fact = (String, Option<String>, Option<String>, Option<String>);
     let facts = sqlx::query_as::<_, Fact>(READ).fetch_all(&mut *db).await?;
     let mut seen = Vec::with_capacity(facts.len());
-    let mut actors = Vec::new();
-    let mut labels = Vec::new();
-    let mut dates = Vec::new();
+    let mut actors = Vec::with_capacity(facts.len());
+    let mut labels = Vec::with_capacity(facts.len());
+    let mut dates = Vec::with_capacity(facts.len());
     for (id, tag, actor, occurred) in facts {
         seen.push(id);
-        let Some(&(_, label, keep_actor)) = EVENTS
-            .iter()
-            .find(|&&(source, _, _)| Some(source) == tag.as_deref())
-        else {
+        let Some((label, keep_actor)) = tag.as_deref().and_then(classify) else {
             continue;
         };
         let at = match occurred.as_deref() {
@@ -137,7 +147,7 @@ async fn run(options: &super::PgConnectOptions, installation: &str) -> Result<(u
             continue;
         }
         actors.push(actor.filter(|value| keep_actor && value.parse::<UserId>().is_ok()));
-        labels.push(label.to_owned());
+        labels.push(label);
         dates.push(at.to_string());
     }
     if !labels.is_empty()

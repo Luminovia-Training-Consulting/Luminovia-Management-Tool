@@ -212,9 +212,7 @@ insert into portal_alerts.schedule default values;"#
  and not exists(select from public.document_versions successor join private.course_exam_documents later
  on later.version_id=successor.id and later.run_id=r.id and later.audience='students'
  where successor.document_id=v.document_id and successor.version>v.version)) as paper
- from portal_alerts.target r left join private.course_readiness_settings s on s.course_run_id=r.id
- left join private.course_meeting_links l on l.course_run_id=r.id left join private.training_course_delivery d on d.course_run_id=r.id
- left join private.course_exam_settings e on e.run_id=r.id"#,
+ from portal_alerts.target r left join private.course_exam_settings e on e.run_id=r.id"#,
         "select",
     )?;
     view(

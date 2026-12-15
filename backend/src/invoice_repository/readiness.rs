@@ -91,7 +91,12 @@ struct Actor {
     zone: String,
 }
 async fn actor(db: &mut PgConnection) -> Result<Actor> {
-    let row=sqlx::query("select id::text,display_name,manager,lecturer,time_zone from private.start_actor").fetch_optional(db).await?.ok_or(DENIED)?;
+    let row = sqlx::query(
+        "select id::text,display_name,manager,lecturer,time_zone from private.start_actor",
+    )
+    .fetch_optional(db)
+    .await?
+    .ok_or(DENIED)?;
     Ok(Actor {
         key: row.try_get(0)?,
         name: row.try_get(1)?,
@@ -101,11 +106,61 @@ async fn actor(db: &mut PgConnection) -> Result<Actor> {
         zone: row.try_get(4)?,
     })
 }
+/// One decision for the dashboard, the editable checklist and the alert worker.
+pub(super) struct ExamDecision {
+    state: &'static str,
+    version: i32,
+}
+impl ExamDecision {
+    pub(super) fn read(row: &PgRow) -> Result<Self> {
+        let required: Option<bool> = row.try_get("required")?;
+        let decision: Option<i32> = row.try_get("without_exam_version")?;
+        let version: Option<i32> = row.try_get("version")?;
+        let state = if row.try_get::<bool, _>("written")?
+            || required.unwrap_or(true)
+                && (row.try_get::<bool, _>("timed")? || row.try_get::<bool, _>("paper")?)
+        {
+            "prepared"
+        } else if required == Some(true) {
+            "required"
+        } else if decision.is_some() && decision == version {
+            "none"
+        } else {
+            "undecided"
+        };
+        Ok(Self {
+            state,
+            version: version.unwrap_or_default(),
+        })
+    }
+
+    pub(super) fn ready(&self) -> bool {
+        matches!(self.state, "prepared" | "none")
+    }
+
+    fn view(&self, can_confirm: bool) -> Value {
+        json!({"state":self.state,"version":self.version,"can_confirm_none":can_confirm && self.state=="undecided"})
+    }
+}
+
 /// Only the maintenance login can read the single locked background run.
 /// Neither its raw facts nor its checklist leave this module.
 pub async fn course_start_ready(db: &mut PgConnection, key: &str, now: Timestamp) -> Result<bool> {
-    let row=sqlx::query("select organisation_id::text,starts_at::text,ends_at::text,preparation_deadline::text from portal_alerts.target where id=$1::text::uuid")
+    // All three projections are scoped to the same locked target. Missing
+    // fingerprints cannot match a schedule, so skip the expensive team reads.
+    let row=sqlx::query("select t.organisation_id::text,t.starts_at::text,t.ends_at::text,t.preparation_deadline::text,
+        s.confirmed_schedule,s.confirmed_staffing,e.written,e.required,e.timed,e.paper,e.without_exam_version,e.version
+        from portal_alerts.target t join portal_alerts.training_settings e on e.run_id=t.id
+        left join portal_alerts.start_settings s on s.course_run_id=t.id where t.id=$1::text::uuid")
         .bind(key).fetch_one(&mut *db).await?;
+    let exam = ExamDecision::read(&row)?;
+    let settings = facts::settings(&row, Facts::Alerts)?;
+    if !exam.ready()
+        || settings["confirmed_schedule"].is_null()
+        || settings["confirmed_staffing"].is_null()
+    {
+        return Ok(false);
+    }
     let course = json!({"id":key,"organisation_id":row.try_get::<Option<&str>,_>(0)?,
         "starts_at":stamp(row.try_get(1)?)?.to_string(),"ends_at":stamp(row.try_get(2)?)?.to_string(),
         "preparation_deadline":row.try_get::<Option<&str>,_>(3)?.map(stamp).transpose()?.map(|t|t.to_string())});
@@ -117,7 +172,8 @@ pub async fn course_start_ready(db: &mut PgConnection, key: &str, now: Timestamp
         now,
         zone: String::new(),
     };
-    let view = checklist::snapshot_with(db, &background, &course, true, Facts::Alerts).await?;
+    let view =
+        checklist::snapshot_with(db, &background, &course, true, Some((settings, exam))).await?;
     Ok(matches!(
         view["status"].as_str(),
         Some("ready" | "completed")

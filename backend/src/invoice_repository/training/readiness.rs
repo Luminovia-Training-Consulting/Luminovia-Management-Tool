@@ -49,17 +49,6 @@ pub(super) struct Checks {
     links: SlotLinks,
 }
 impl Checks {
-    fn exam_ready(&self) -> Result<bool, ReadError> {
-        let r = &self.settings;
-        let required = r.try_get::<Option<bool>, _>("required")?;
-        let decision = r.try_get::<Option<i32>, _>("without_exam_version")?;
-        Ok(r.try_get::<bool, _>("written")?
-            || (required.unwrap_or(true)
-                && (r.try_get::<bool, _>("timed")? || r.try_get::<bool, _>("paper")?))
-            || (required != Some(true)
-                && decision.is_some()
-                && decision == r.try_get("version")?))
-    }
     fn sessions_ready(&self, c: &Course) -> Result<bool, ReadError> {
         let Some(schedule) = self
             .settings
@@ -180,7 +169,7 @@ impl Checks {
             Check::new(
                 "exam",
                 true,
-                self.exam_ready()?,
+                super::super::readiness::ExamDecision::read(&self.settings)?.ready(),
                 if assigned { "lecturer" } else { "management" },
             ),
             Check::new("teaching_outline", outline_required, outline, "lecturer"),

@@ -39,32 +39,15 @@ fn progress(view: &mut Value, checks: Vec<Value>, overdue: bool, finished: bool)
 fn defaults(internal: bool) -> Value {
     json!({"version":0,"materials_required":internal,"customer_required":internal,"contact_required":true,"agreement_required":internal,"instructions_required":false,"instructions":"","instruction_version":1,"meeting_url":"","preparation_deadline":null,"sessions_confirmed":false})
 }
-async fn exam(db: &mut PgConnection, key: &str, can_confirm: bool, scope: Facts) -> Result<Value> {
-    let row = sqlx::query(facts_query!(
-        scope,
-        "select written,required,timed,paper,without_exam_version,version from ",
-        "training_settings where run_id=$1::text::uuid"
-    ))
+async fn exam(db: &mut PgConnection, key: &str) -> Result<ExamDecision> {
+    let row = sqlx::query(
+        "select written,required,timed,paper,without_exam_version,version
+        from private.training_settings where run_id=$1::text::uuid",
+    )
     .bind(key)
     .fetch_one(db)
     .await?;
-    let required: Option<bool> = row.try_get(1)?;
-    let decision: Option<i32> = row.try_get(4)?;
-    let version: Option<i32> = row.try_get(5)?;
-    let state = if row.try_get::<bool, _>(0)?
-        || required.unwrap_or(true) && (row.try_get::<bool, _>(2)? || row.try_get::<bool, _>(3)?)
-    {
-        "prepared"
-    } else if required == Some(true) {
-        "required"
-    } else if decision.is_some() && decision == version {
-        "none"
-    } else {
-        "undecided"
-    };
-    Ok(
-        json!({"state":state,"version":version.unwrap_or_default(),"can_confirm_none":can_confirm && state=="undecided"}),
-    )
+    ExamDecision::read(&row)
 }
 
 #[derive(Default)]
@@ -161,15 +144,20 @@ pub(super) async fn snapshot(
     course: &Value,
     summary: bool,
 ) -> Result<Value> {
-    snapshot_with(db, a, course, summary, Facts::Account).await
+    snapshot_with(db, a, course, summary, None).await
 }
 pub(super) async fn snapshot_with(
     db: &mut PgConnection,
     a: &Actor,
     course: &Value,
     summary: bool,
-    scope: Facts,
+    alert: Option<(Value, ExamDecision)>,
 ) -> Result<Value> {
+    let scope = if alert.is_some() {
+        Facts::Alerts
+    } else {
+        Facts::Account
+    };
     let key = course["id"].as_str().ok_or(INVALID)?;
     let start = time(&course["starts_at"])?;
     let finish = time(&course["ends_at"])?;
@@ -218,20 +206,15 @@ pub(super) async fn snapshot_with(
         );
         return Ok(view);
     }
-    // Maintenance only receives the two confirmation fingerprints.
-    let settings_sql = match scope {
-        Facts::Account => {
+    let (mut settings, decision) = if let Some(inputs) = alert {
+        inputs
+    } else {
+        let settings = sqlx::query(
             "select version,materials_required,customer_required,contact_required,
             agreement_required,instructions_required,instructions,instruction_version,
             meeting_url,preparation_deadline::text,confirmed_schedule,confirmed_staffing
-            from private.start_settings where course_run_id=$1::text::uuid"
-        }
-        Facts::Alerts => {
-            "select confirmed_schedule,confirmed_staffing
-            from portal_alerts.start_settings where course_run_id=$1::text::uuid"
-        }
-    };
-    let mut settings = sqlx::query(settings_sql)
+            from private.start_settings where course_run_id=$1::text::uuid",
+        )
         .bind(key)
         .fetch_optional(&mut *db)
         .await?
@@ -239,10 +222,10 @@ pub(super) async fn snapshot_with(
         .map(|row| facts::settings(row, scope))
         .transpose()?
         .unwrap_or_else(|| defaults(true));
+        (settings, exam(db, key).await?)
+    };
     let (staffed, confirmed) = schedule::staffing(db, key, &settings, scope).await?;
     let team = team(db, key, a, &delivery, open, scope).await?;
-    let decision = exam(db, key, open && (a.manager || team.own), scope).await?;
-    let exam_ready = matches!(decision["state"].as_str(), Some("prepared" | "none"));
     let company = !course["organisation_id"].is_null();
     progress(
         &mut view,
@@ -250,7 +233,7 @@ pub(super) async fn snapshot_with(
             check(
                 "exam",
                 true,
-                exam_ready,
+                decision.ready(),
                 false,
                 if team.assigned {
                     "lecturer"
@@ -340,7 +323,7 @@ pub(super) async fn snapshot_with(
     view["staffed"] = json!(staffed);
     view["can_acknowledge"] = json!(a.lecturer && team.own);
     view["company_platform"] = json!(platform);
-    view["exam_decision"] = decision;
+    view["exam_decision"] = decision.view(open && (a.manager || team.own));
     view["access_checks"] = Value::Array(team.access_checks);
     view["teaching_outlines"] = Value::Array(team.outlines);
     if a.manager {

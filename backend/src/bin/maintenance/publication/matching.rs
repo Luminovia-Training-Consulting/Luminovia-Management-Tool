@@ -1,6 +1,6 @@
 use super::*;
 use luminovia_backend::invoice_repository::scheduled::Audience;
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 #[derive(Default)]
 pub(super) struct Claims {
@@ -86,22 +86,30 @@ pub(super) async fn recipients(db: &mut PgConnection, id: &str, opening: bool) -
             .iter()
             .map(|p| p.try_get::<String, _>(0))
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        let mut contracts = BTreeMap::<String, Vec<_>>::new();
-        let facts = sqlx::query(
-            "select user_id::text,id::text,parent_contract_id::text,status::text,
+        let mut contracts = HashMap::<String, Vec<_>>::with_capacity(ids.len());
+        let mut needs_contract = Vec::with_capacity(ids.len());
+        for (person, id) in people.iter().zip(&ids) {
+            if !person.try_get::<bool, _>("exempt")? && person.try_get::<bool, _>("cv")? {
+                needs_contract.push(id.as_str());
+            }
+        }
+        if !needs_contract.is_empty() {
+            let facts = sqlx::query(
+                "select user_id::text,id::text,parent_contract_id::text,status::text,
              effective_from::text,expires_at::text,revoked from portal_publication.contract_facts
              where user_id=any($1::text[]::uuid[]) order by user_id,version desc limit 50001",
-        )
-        .bind(&ids)
-        .fetch_all(&mut *db)
-        .await?;
-        if facts.len() > 50000 {
-            return Err(refused());
+            )
+            .bind(&needs_contract)
+            .fetch_all(&mut *db)
+            .await?;
+            if facts.len() > 50000 {
+                return Err(refused());
+            }
+            for row in facts {
+                contracts.entry(row.try_get(0)?).or_default().push(row);
+            }
         }
-        for row in facts {
-            contracts.entry(row.try_get(0)?).or_default().push(row);
-        }
-        let mut eligible = Vec::new();
+        let mut eligible = Vec::with_capacity(ids.len());
         for (person, key) in people.iter().zip(&ids) {
             if audience
                 .can_take(
@@ -116,13 +124,13 @@ pub(super) async fn recipients(db: &mut PgConnection, id: &str, opening: bool) -
                 eligible.push((person, key));
             }
         }
-        let mut notify = Vec::new();
+        let mut notify: Vec<&str> = Vec::new();
         if !eligible.is_empty() {
             let keys = eligible
                 .iter()
                 .map(|(_, key)| key.as_str())
                 .collect::<Vec<_>>();
-            let mut credentials = BTreeMap::<String, Vec<_>>::new();
+            let mut credentials = HashMap::<String, Vec<_>>::with_capacity(keys.len());
             let data=sqlx::query("select user_id::text,topic_id::text,verified,valid_until::text,evidence from portal_publication.credentials
               where user_id=any($1::text[]::uuid[]) limit 50001").bind(&keys).fetch_all(&mut *db).await?;
             if data.len() > 50000 {
@@ -136,7 +144,7 @@ pub(super) async fn recipients(db: &mut PgConnection, id: &str, opening: bool) -
                     .recommended(person, credentials.remove(key).unwrap_or_default())
                     .map_err(|_| refused())?
                 {
-                    notify.push(key.clone());
+                    notify.push(key.as_str());
                 }
             }
         }
