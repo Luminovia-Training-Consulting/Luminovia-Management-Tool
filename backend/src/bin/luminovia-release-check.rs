@@ -75,8 +75,9 @@ fn is_image(s: &str) -> bool {
     })
 }
 fn allowed_path(name: &str) -> bool {
+    // UTF-16 length is always at least the Unicode scalar count, so it
+    // enforces both path-length bounds in one traversal.
     if name.is_empty()
-        || name.chars().count() > MAX_PATH
         || name.encode_utf16().count() > MAX_PATH
         || name.contains(['\\', '\0'])
     {

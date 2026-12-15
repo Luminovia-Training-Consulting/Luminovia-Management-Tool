@@ -17,6 +17,19 @@ Provision the [dedicated xAPI login](../../../deploy/hostinger/finance/README.md
 
 The updater checks the current and staged Compose models, effective container switches, active Rust process configuration and selected release binaries. The optional account bridge checks that its HMAC copies match and differ from the Edge key. It never prints them. Review the [projection release gates](projection-releases.md) before a binary upgrade. Runtime authentication and the normal application health checks remain necessary. The strict profile covers the browser gateway and the listed native Edge paths. Other internal clients and separately approved workers need independent review. This profile authorizes no RPC or trigger retirement.
 
+## Schema 5 Compose
+
+Before enabling `PORTAL_RUST_NATIVE_COMPOSE=1` in the release workflow, install
+the schema-5-aware controller and complete the native Function and relay
+handoffs described in the [release instructions](../../../deploy/hostinger/finance/README.md).
+Keep all schema 4 build flags enabled. Confirm `PORTAL_RUST_STORAGE_ONLY=1`
+in `private/selfhost.env` and provision the
+[Rust maintenance timers](../../../deploy/hostinger/finance/luminovia-maintenance.md).
+The database health check requires that flag and no longer bootstraps
+the legacy SQL scheduler. The generated Compose omits the Edge service.
+After successful activation, the controller records `native-compose-v1`
+and requires schema 5 on future updates.
+
 ## Application clocks and random IDs
 
 Synchronize the API host, worker hosts and Supabase host to a common UTC

@@ -35,10 +35,6 @@ pub(super) fn server(
         ),
         ("PORTAL_WEBSITE_INTEGRATION_TOKEN".to_owned(), String::new()),
         (
-            "PORTAL_FUNCTIONS_MEMORY_LIMIT".to_owned(),
-            "1280m".to_owned(),
-        ),
-        (
             "PORTAL_MAIL_RELAY_URL".to_owned(),
             "http://mail-relay:8080".to_owned(),
         ),

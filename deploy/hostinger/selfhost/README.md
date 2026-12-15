@@ -158,7 +158,11 @@ Supabase Auth and Storage still own their service schemas. Check `auth.users`,
 `supabase_realtime` publication before enabling traffic.
 
 Native schema 4 releases omit the Edge runtime application code and use the Rust
-mail relay. Confirm the selected profile and installed binaries on the host.
+mail relay. Schema 5 also removes the Functions service, image and Deno cache
+from Compose. Its database health check expects `PORTAL_RUST_STORAGE_ONLY=1`
+in `private/selfhost.env`. Rust maintenance timers handle scheduled retention.
+Follow the [native preflight](../../../docs/architecture/revamp/native-only-preflight.md#schema-5-compose)
+before publishing. Confirm the selected profile and installed binaries on the host.
 Changing the source tree alone does not switch the active installation. Use
 the [routine inventory](../../../docs/architecture/revamp/rpc-retirement.md)
 to distinguish remaining database dependencies from retired entry points.
