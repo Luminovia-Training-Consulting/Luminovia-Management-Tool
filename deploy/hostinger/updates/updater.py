@@ -57,6 +57,7 @@ MIGRATION_BATCH_TIMEOUT_SECONDS = 900
 RETIRED_EDGE_MODULES = frozenset([
     "supabase/functions/_shared/invitation-rejection-legacy.ts",
     "supabase/functions/_shared/portal-http-methods.ts",
+    "supabase/functions/_shared/rpc-client-legacy.ts",
     "supabase/functions/accounts/invitation-legacy.ts",
     "supabase/functions/accounts/deletion-legacy.ts",
     "supabase/functions/accounts/deletion-worker.ts",

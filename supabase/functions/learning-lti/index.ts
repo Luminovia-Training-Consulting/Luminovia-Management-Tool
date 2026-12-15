@@ -1,20 +1,19 @@
 import { serviceRpc } from "../_shared/service-rpc.ts";
 import {
   nativeEnabled,
+  nativePortalActor,
+  storageOnly,
   nativeUser,
   nativeWorkerEnabled,
 } from "../_shared/native.ts";
 /** Bind LTI launch HTTP handling to the caller's live Supabase Auth session. */
 import {withRequestLogging} from "../_shared/request-logging.ts";
-import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import { createLtiAdvantage, type RosterInput } from "./advantage.ts";
 import { createLtiDeepLink } from "./deep-link.ts";
 import { createDynamicRegistration } from "./dynamic-registration.ts";
 import type { ToolRegistration } from "./tool-jwt.ts";
 import { createLtiHandler, importSigningKey } from "./handler.ts";
 
-const endpoint = Deno.env.get("SUPABASE_URL") ?? "";
-const anon = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 const origins = (Deno.env.get("PORTAL_ALLOWED_ORIGINS") ?? "")
   .split(",").map((origin) => origin.trim()).filter(Boolean);
 const signing = await importSigningKey(
@@ -132,12 +131,15 @@ Deno.serve(withRequestLogging("learning-lti", createLtiHandler({
   deepLink,
   dynamicRegistration,
   principal: async (authorization) => {
-    const client = createClient(endpoint, anon, {
-      auth: { persistSession: false, autoRefreshToken: false },
-      global: { headers: { Authorization: authorization } },
-    });
-    if ((await client.auth.getUser(authorization.slice(7))).error) return null;
-    const userRpc=(name:string,args:Record<string,unknown>)=>nativeUser(authorization.slice(7),name,args,()=>client.rpc(name,args));
+    const token = authorization.slice(7);
+    const client = storageOnly ? null :
+      await (await import("../_shared/rpc-client-legacy.ts")).authenticatedClient(authorization);
+    if (storageOnly ? !(await nativePortalActor(token)) : !client) return null;
+    const userRpc = (name: string, args: Record<string, unknown>) =>
+      nativeUser(token, name, args, () => {
+        if (!client) throw new Error("native session required");
+        return client.rpc(name, args);
+      });
     return {
       register: async (grant) => {
         const result = await userRpc("lti_begin_dynamic_registration", {
