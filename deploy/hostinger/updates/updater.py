@@ -118,6 +118,11 @@ LEGACY_DELIVERY_FILES = LEGACY_DELIVERY_ENTRYPOINTS | {
       for filename in (f"luminovia-notification-{family}.service",
                        f"luminovia-notification-{family}.timer", "worker.env.example")),
 }
+# Retire only files previously installed and fingerprinted by this updater.
+LEGACY_RELAY_INPUTS = frozenset({
+    "scripts/mail-relay.py",
+    "deploy/hostinger/selfhost/migrate-mail-relay-env.mjs",
+})
 CONTROLLER = "deploy/hostinger/updates/updater.py"
 REBOOT_PENDING = Path("/run/luminovia-reboot-pending")
 MAINTENANCE_LOCK = Path("/run/lock/luminovia-maintenance.lock")
@@ -3357,7 +3362,7 @@ class Updater:
                 old_delivery = self.state.get("installedDeliveryHashes", {})
                 if not isinstance(old_delivery, dict):
                     raise UpdateError("invalid_installed_delivery_inventory")
-                for name in (LEGACY_DELIVERY_FILES | {"scripts/mail-relay.py"}).intersection(installed, old_delivery):
+                for name in (LEGACY_DELIVERY_FILES | LEGACY_RELAY_INPUTS).intersection(installed, old_delivery):
                     if not HASH.fullmatch(str(old_delivery[name])):
                         raise UpdateError("invalid_installed_delivery_inventory")
                     candidates[name] = old_delivery[name]
@@ -3678,7 +3683,7 @@ class Updater:
                 self.install_controller(stage)
             self.state["installedDeliveryHashes"] = {
                 item["path"]: item["sha256"] for item in manifest["files"]
-                if item["path"] in LEGACY_DELIVERY_FILES or item["path"] == "scripts/mail-relay.py"
+                if item["path"] in LEGACY_DELIVERY_FILES or item["path"] in LEGACY_RELAY_INPUTS
             }
             omitted = self.direct_edge_modules()
             if native and native.native_relay:

@@ -24,19 +24,21 @@ const PG_PROOF = "deploy/hostinger/selfhost/postgres-candidate-proof.json";
 const PG_IMAGE = /^supabase\/postgres:17\.\d+\.\d+\.\d+@sha256:[a-f0-9]{64}$/;
 const SKIP_SOURCE =
     /(?:^|\/)(?:tests?|__tests__|fixtures|node_modules|\.git|\.local|private)(?:\/|$)|(?:_test\.ts|\.test\.[cm]?[jt]sx?)$/;
+const LEGACY_RUNTIME_INPUTS = new Set([
+    "scripts/mail-relay.py",
+    "deploy/hostinger/selfhost/migrate-mail-relay-env.mjs",
+    "deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc",
+]);
 const REQUIRED_FILES = [
     "deploy/hostinger/Caddyfile",
     "deploy/hostinger/compose.yml",
     "deploy/hostinger/instance.json",
     "deploy/hostinger/selfhost/compose.yml",
     "deploy/hostinger/selfhost/compose.native.yml",
-    "deploy/hostinger/selfhost/migrate-mail-relay-env.mjs",
     "deploy/hostinger/selfhost/postgres-upgrade-provenance.json",
-    "scripts/mail-relay.py",
     "deploy/hostinger/supabase/images.lock.json",
     "deploy/hostinger/supabase/upstream-provenance.json",
     "deploy/hostinger/supabase/UPSTREAM_LICENSE",
-    "deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc",
     "deploy/hostinger/updates/updater.py",
     "deploy/hostinger/updates/luminovia-update.service",
     "deploy/hostinger/updates/luminovia-update.timer",
@@ -631,7 +633,6 @@ function collectTree(
     targetDirectory,
     collected,
     skipTests = false,
-    include = () => true,
 ) {
     const directory = join(sourceRoot, sourceDirectory);
     if (!existsSync(directory))
@@ -650,7 +651,6 @@ function collectTree(
         }
         const target = targetDirectory + "/" + suffix;
         safePath(target);
-        if (!include(target)) return;
         plainFile(path, sourceRoot);
         if (collected.has(target)) throw new Error("Duplicate release path.");
         collected.set(target, path);
@@ -968,14 +968,28 @@ export function createRelease(options) {
             );
     const collected = new Map();
     collectTree(sourceRoot, "dist", "site", collected);
-    collectTree(
-        sourceRoot,
-        "supabase/functions",
-        "supabase/functions",
-        collected,
-        true,
-        (path) => !noEdge || /\.(?:md|txt|ttf)$/.test(path),
-    );
+    if (noEdge) {
+        // Native releases only need the font and distribution notices. Do
+        // not walk handlers, vendored JS or a local Deno dependency tree.
+        for (const name of [
+            "assets/DejaVuSans.ttf",
+            "assets/LICENSE-DejaVu.txt",
+            "assets/README.md",
+            "vendor/licenses/fontkit-LICENSE.txt",
+            "vendor/licenses/pako-LICENSE.txt",
+            "vendor/licenses/pdf-lib-LICENSE.txt",
+            "vendor/licenses/pdf-lib-standard-fonts-LICENSE.txt",
+            "vendor/licenses/pdf-lib-upng-LICENSE.txt",
+            "vendor/licenses/tslib-LICENSE.txt",
+        ]) {
+            const path = "supabase/functions/course-documents/" + name;
+            const source = join(sourceRoot, path);
+            plainFile(source, sourceRoot);
+            collected.set(path, source);
+        }
+    } else {
+        collectTree(sourceRoot, "supabase/functions", "supabase/functions", collected, true);
+    }
     if (!storageOnly) {
         // The deployment mounts only the handler directory. Flatten the
         // shared browser validator into the old path for mixed hosts.
@@ -1045,8 +1059,7 @@ export function createRelease(options) {
         "deploy/hostinger/supabase/upstream/volumes/api/envoy",
         collected,
     );
-    for (const file of REQUIRED_FILES) {
-        if (noEdge && (file === "scripts/mail-relay.py" || file === "deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc")) continue;
+    for (const file of noEdge ? REQUIRED_FILES : [...REQUIRED_FILES, ...LEGACY_RUNTIME_INPUTS]) {
         plainFile(join(sourceRoot, file), sourceRoot);
         safePath(file);
         collected.set(file, join(sourceRoot, file));
@@ -1156,7 +1169,6 @@ export function createRelease(options) {
             if (tracked && !tracked.has(compose)) throw new Error("Untracked relay input.");
             generated.set(compose, relayCompose(readWorkerInput(collected.get(compose)).toString("utf8")));
             collected.delete(compose);
-            collected.delete("scripts/mail-relay.py");
         }
         if (rust) {
             for (const [path, data] of rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge)) {
