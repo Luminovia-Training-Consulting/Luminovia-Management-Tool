@@ -102,9 +102,36 @@ async fn one(db: &mut PgConnection, token: &str) -> Result<Value> {
 }
 pub(super) async fn read(db: &mut PgConnection, p: Target) -> Result<Value> {
     let access = load(db, &id(&p.p_user_id)?, false).await?;
-    let tokens=sqlx::query("select id::text,label,scopes,created_at::text,expires_at::text,last_used_at::text,revoked_at::text from private.api_token_metadata t
- order by (t.revoked_at is null and t.expires_at>$1::text::timestamptz) desc,t.created_at desc,t.id limit 100").bind(utc(Timestamp::now())).fetch_all(db).await?
- .iter().map(metadata).collect::<Result<Vec<_>>>()?;
+    // Keep the database work indexable and bounded while taking both ranges
+    // from one statement snapshot. Rust applies the active-first priority and
+    // retains the historical created_at/id ordering for the public list.
+    let now = Timestamp::from_microsecond(Timestamp::now().as_microsecond())
+        .map_err(|_| ReadError::Invalid)?;
+    let rows = sqlx::query(
+        "with active as (
+            select id::text,label,scopes,created_at::text,expires_at::text,last_used_at::text,revoked_at::text
+            from private.api_token_metadata t
+            where t.revoked_at is null and t.expires_at>$1::text::timestamptz
+            order by t.created_at desc,t.id limit 100
+         ), inactive as (
+            select id::text,label,scopes,created_at::text,expires_at::text,last_used_at::text,revoked_at::text
+            from private.api_token_metadata t
+            where t.revoked_at is not null or t.expires_at<=$1::text::timestamptz
+            order by t.created_at desc,t.id limit 100
+         )
+         select * from active union all select * from inactive",
+    )
+    .bind(utc(now))
+    .fetch_all(&mut *db)
+    .await?;
+    let tokens = crate::invoice_repository::period::priority_page(rows, 100, |row| {
+        let active = row.try_get::<Option<&str>, _>("revoked_at")?.is_none()
+            && stamp(text(row, "expires_at")?)? > now;
+        Ok((active, stamp(text(row, "created_at")?)?))
+    })?
+    .iter()
+    .map(metadata)
+    .collect::<Result<Vec<_>>>()?;
     Ok(json!({"eligible":access.eligible,"scopes":access.scopes,"tokens":tokens}))
 }
 pub(super) async fn grant(db: &mut PgConnection, p: Grant) -> Result<Value> {

@@ -41,9 +41,27 @@ async fn internal(db: &mut PgConnection, actor: &PgRow, out: &mut Vec<Failure>) 
     let admin = flag(actor, "admin")?;
     let management = flag(actor, "management")?;
     let gross = flag(actor, "gross")?;
-    let invitations=sqlx::query("select i.id::text,email,created_at::text,completed_at::text,delivery_rejected,unclaimed,
- requested_role::text,organisation_id::text from private.oversight_invites i order by coalesce(i.completed_at,i.created_at) desc,i.id limit 80")
- .fetch_all(&mut *db).await?;
+    // Keep each timestamp range indexable and in one statement snapshot; the
+    // bounded merge reproduces coalesce(completed_at, created_at), then id.
+    let invitations = sqlx::query(
+        "(select i.id::text,email,created_at::text,completed_at::text,delivery_rejected,unclaimed,
+                 requested_role::text,organisation_id::text
+          from private.oversight_invites i where completed_at is not null
+          order by i.completed_at desc,i.id limit 80)
+         union all
+         (select i.id::text,email,created_at::text,completed_at::text,delivery_rejected,unclaimed,
+                 requested_role::text,organisation_id::text
+          from private.oversight_invites i where completed_at is null
+          order by i.created_at desc,i.id limit 80)",
+    )
+    .fetch_all(&mut *db)
+    .await?;
+    let invitations = crate::invoice_repository::period::priority_page(invitations, 80, |row| {
+        let at = row
+            .try_get::<Option<&str>, _>("completed_at")?
+            .unwrap_or(row.try_get("created_at")?);
+        Ok((false, stamp(at)?))
+    })?;
     let ids = invitations
         .iter()
         .map(|r| text(r, "id"))

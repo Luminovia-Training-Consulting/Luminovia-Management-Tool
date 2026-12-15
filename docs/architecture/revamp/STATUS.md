@@ -8,6 +8,18 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Rust ranks withdrawal requests, account tokens and invitation failures.
+Each list reads two disjoint ranges in one statement, bounded per range
+by the public page size. The worker merges them by priority, time and UUID
+before returning the page. Withdrawal case history uses resolution time
+and the pending queue uses creation time. The cursor query reads one
+extra row to detect another page.
+
+Wiki pages and course templates use the same Rust limit of 20 links.
+A separate target lookup in the same statement lets the worker recognize
+an existing link even on older pages above that limit. Archive imports
+check the exact request before considering other matching fingerprints.
+
 The Rust course planner reuses the authorized origin within a single
 locked series and reapplies it for each run. Replanning an independent
 job sends up to 60 validated time pairs in one command. The reader and

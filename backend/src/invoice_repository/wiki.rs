@@ -30,6 +30,18 @@ super::api_routes::api_routes! {
 struct Key {
     p_id: String,
 }
+pub(super) const LINK_LIMIT: i64 = 20;
+/// A target may already exist on an older page beyond the current cap.
+/// The caller fetches that target independently of the bounded other links.
+pub(super) fn needs_link(links: &[String], target: &str) -> Result<bool> {
+    if links.iter().any(|id| id == target) {
+        Ok(false)
+    } else if links.len() >= LINK_LIMIT as usize {
+        Err(ReadError::TooLarge)
+    } else {
+        Ok(true)
+    }
+}
 fn id(s: &str) -> Result<String> {
     parse_uuid_bytes(s).map_err(|_| BAD)?;
     Ok(s.to_ascii_lowercase())

@@ -79,10 +79,24 @@ pub(in crate::invoice_repository::jobs) async fn cases(
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let rows=sqlx::query("select id::text,claim_id::text,job_id::text,title,display_name,status,created_at::text,resolved_at::text,claim_status,own,invoiced,emergency,first_start::text
- from private.release_items w where (status='pending')=$1 and ($2::text is null or coalesce(w.resolved_at,w.created_at)<$2::text::timestamptz or
- (coalesce(w.resolved_at,w.created_at)=$2::text::timestamptz and w.id>$3::text::uuid)) order by coalesce(w.resolved_at,w.created_at) desc,w.id limit 201")
- .bind(!p.p_history).bind(at).bind(key).fetch_all(db).await?;
+    // assignment_withdrawals enforces a resolution time exactly for
+    // non-pending rows. Select the matching cursor and range once per page.
+    macro_rules! range {
+        ($column:literal, $predicate:literal) => {
+            concat!("select id::text,claim_id::text,job_id::text,title,display_name,status,
+                created_at::text,resolved_at::text,claim_status,own,invoiced,emergency,first_start::text
+                from private.release_items w where ", $predicate,
+                " and ($1::text is null or ", $column, "<$1::text::timestamptz or (",
+                $column, "=$1::text::timestamptz and w.id>$2::text::uuid))
+                order by ", $column, " desc,w.id limit 201")
+        };
+    }
+    let sql = if p.p_history {
+        range!("w.resolved_at", "w.status<>'pending'")
+    } else {
+        range!("w.created_at", "w.status='pending'")
+    };
+    let rows = sqlx::query(sql).bind(at).bind(key).fetch_all(db).await?;
     let now = Timestamp::now();
     let mut items = vec![];
     let mut next = Value::Null;

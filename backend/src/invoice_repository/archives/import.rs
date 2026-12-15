@@ -85,8 +85,16 @@ async fn duplicate(
     request: &str,
     apply: bool,
 ) -> Result<Option<Value>> {
-    let rows=sqlx::query("select id::text,source,source_exported_at::text,request_id::text,fingerprint from private.archives_owned
- order by (request_id=$1::text::uuid) desc,id").bind(request).fetch_all(&mut *db).await?;
+    let mut rows=sqlx::query("select id::text,source,source_exported_at::text,request_id::text,fingerprint from private.archives_owned
+ order by id").fetch_all(&mut *db).await?;
+    // The owner/request pair is unique. Preserve the UUID order of all
+    // earlier requests when checking the exact retry first.
+    for index in 0..rows.len() {
+        if rows[index].try_get::<&str, _>("request_id")? == request {
+            rows[..=index].rotate_right(1);
+            break;
+        }
+    }
     let mut expected = HashMap::new();
     for r in rows {
         let proof = text(&r, "fingerprint")?;

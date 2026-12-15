@@ -195,13 +195,12 @@ pub(super) async fn attach(db: &mut PgConnection, p: Attach) -> Result<Value> {
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    // Put the requested version first even if a legacy page exceeds the limit.
-    let links=sqlx::query_scalar::<_,String>("select version_id::text from private.wiki_edit_links order by (version_id=$1::text::uuid) desc nulls last limit 20")
-        .bind(&version).fetch_all(&mut *db).await?;
-    if !links.contains(&version) {
-        if links.len() >= 20 {
-            return Err(ReadError::TooLarge);
-        }
+    let links: Vec<String> = sqlx::query_scalar(
+        "(select version_id::text from private.wiki_edit_links where version_id=$1::text::uuid limit 1)
+         union all
+         (select version_id::text from private.wiki_edit_links where version_id<>$1::text::uuid limit $2)",
+    ).bind(&version).bind(LINK_LIMIT).fetch_all(&mut *db).await?;
+    if needs_link(&links, &version)? {
         sqlx::query("insert into private.wiki_edit_attach(page_id,revision,version_id,added_by) values($1::text::uuid,$2,$3::text::uuid,auth.uid()) on conflict do nothing")
  .bind(page).bind(current).bind(version).execute(db).await?;
     }

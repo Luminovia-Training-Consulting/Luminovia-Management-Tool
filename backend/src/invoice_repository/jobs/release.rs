@@ -66,12 +66,28 @@ pub(super) async fn list(db: &mut PgConnection, p: Page) -> Result<Value> {
             .await?
             .ok_or(DENIED)?;
     let now = Timestamp::now();
-    let items=sqlx::query("select id::text,claim_id::text,job_id::text,title,lecturer_id::text,display_name,status,reason,review_reason,
- created_at::text,resolved_at::text,claim_status,first_start::text,invoiced,own,emergency from private.release_items w
- where ($1::text is null or job_id=$1::text::uuid) order by (status='pending') desc,w.created_at desc,w.id limit 200")
+    // Read one bounded snapshot. SQL limits each mutually exclusive status
+    // range, while Rust applies the cross-range pending-first ordering.
+    let items=sqlx::query("select * from (
+ (select id::text,claim_id::text,job_id::text,title,lecturer_id::text,display_name,status,reason,review_reason,
+  created_at::text,resolved_at::text,claim_status,first_start::text,invoiced,own,emergency
+  from private.release_items w where status='pending' and ($1::text is null or job_id=$1::text::uuid)
+  order by w.created_at desc,w.id limit 200)
+ union all
+ (select id::text,claim_id::text,job_id::text,title,lecturer_id::text,display_name,status,reason,review_reason,
+  created_at::text,resolved_at::text,claim_status,first_start::text,invoiced,own,emergency
+  from private.release_items w where status<>'pending' and ($1::text is null or job_id=$1::text::uuid)
+  order by w.created_at desc,w.id limit 200)
+ ) ranges")
  .bind(&key).fetch_all(&mut *db).await?;
-    let mut requests = Vec::with_capacity(items.len());
-    for r in items {
+    let ordered = crate::invoice_repository::period::priority_page(items, 200, |r| {
+        Ok((
+            text(r, "status")? == "pending",
+            stamp(text(r, "created_at")?)?,
+        ))
+    })?;
+    let mut requests = Vec::with_capacity(ordered.len());
+    for r in ordered {
         let state = text(&r, "status")?;
         let can = reviewable(&r, manager, now)?;
         requests.push(json!({"id":text(&r,"id")?,"claim_id":text(&r,"claim_id")?,"job_id":text(&r,"job_id")?,"job_title":text(&r,"title")?,

@@ -79,6 +79,25 @@ pub(super) fn bounded<T>(v: Vec<T>) -> Result<Vec<T>, ReadError> {
 pub(super) fn stamp(value: &str) -> Result<Timestamp, ReadError> {
     instant(value)?.parse().map_err(|_| ReadError::Invalid)
 }
+/// Merge bounded ranges from a single snapshot. Each range must supply
+/// at least the requested limit when available, newest first with UUID
+/// tie breaks. SQL UNION ALL makes no guarantee about result order.
+pub(super) fn priority_page(
+    rows: Vec<sqlx::postgres::PgRow>,
+    limit: usize,
+    rank: impl Fn(&sqlx::postgres::PgRow) -> Result<(bool, Timestamp), ReadError>,
+) -> Result<Vec<sqlx::postgres::PgRow>, ReadError> {
+    use sqlx::Row;
+    use std::cmp::Reverse;
+    let mut ranked = Vec::with_capacity(rows.len());
+    for row in rows {
+        let id = row.try_get::<String, _>("id")?;
+        ranked.push(((Reverse(rank(&row)?), id), row));
+    }
+    ranked.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    Ok(ranked.into_iter().take(limit).map(|(_, row)| row).collect())
+}
+
 pub(super) fn midnight(d: Date, zone: &TimeZone) -> Result<Timestamp, ReadError> {
     zone.to_ambiguous_timestamp(d.at(0, 0, 0, 0))
         .later()
