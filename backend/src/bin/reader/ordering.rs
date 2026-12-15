@@ -25,6 +25,31 @@ pub(super) fn duplicate(name: &str) -> io::Error {
     io::Error::other(format!("duplicate private view {name}"))
 }
 
+// Exact-statement guards quote the caller's query, including the view
+// being defined. Those names are data, not dependencies. Only skip the
+// delimited literal, so a real reference after it still enters the graph.
+fn dependencies(sql: &str) -> io::Result<std::borrow::Cow<'_, str>> {
+    const GUARD: &str = r#"current_query() collate "C"=$"#;
+    let mut rest = sql;
+    let mut visible = String::new();
+    while let Some((prefix, tail)) = rest.split_once(GUARD) {
+        let bad_guard = || io::Error::other("invalid quoted reader statement guard");
+        let (tag, body) = tail.split_once('$').ok_or_else(bad_guard)?;
+        if !tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            return Err(bad_guard());
+        }
+        let (_, after) = body.split_once(&format!("${tag}$")).ok_or_else(bad_guard)?;
+        visible.push_str(prefix);
+        visible.push(' ');
+        rest = after;
+    }
+    if visible.is_empty() {
+        return Ok(sql.into());
+    }
+    visible.push_str(rest);
+    Ok(visible.into())
+}
+
 pub(super) fn ordered<'a>(groups: &[&'a [Projection]]) -> io::Result<Vec<&'a Projection>> {
     let views: Vec<_> = groups.iter().copied().flatten().collect();
     let mut by_name = BTreeMap::new();
@@ -48,7 +73,7 @@ pub(super) fn ordered<'a>(groups: &[&'a [Projection]]) -> io::Result<Vec<&'a Pro
         if index != gate {
             deps.insert(gate);
         }
-        for suffix in view.rows.split("private.").skip(1) {
+        for suffix in dependencies(view.rows)?.split("private.").skip(1) {
             let symbol = suffix
                 .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
                 .next()
