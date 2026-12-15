@@ -13,6 +13,21 @@ predecessor, the requested export and the licence referenced by a handover.
 Review and summary use a single decision. Deploy the customer CLI with
 the matching luminovia-academy binary.
 
+Withdrawal reviews and replacement listings select the earliest assignment
+and job starts in Rust. Withdrawals use the original block, including
+released days. Refresh the reader and writer before activating the API.
+The new views are `release_claims_v2`, `release_items_v2`,
+`swap_assignments_v2`, `release_session_times` and `swap_job_times`.
+The optional website intake uses `intake_detachment` to read the facts for
+the Rust detachment decision in a single statement. Refresh dependent
+views before retiring the old views with `--retire-aggregates`.
+
+The catalogue batches session times for the visible offers through
+`library_offers_v2` and `library_offer_slots`. Quiz draws and draft saves
+read `assessment_quiz_slots` independently of the redacted option positions
+in `assessment_quiz_shape_v2`. Rust checks the course start against the
+request timestamp before permitting either action.
+
 Roster decisions and financial corrections resolve assignment starts in
 Rust. Refresh reader and writer before API activation for
 `correction_terms_v2` and `correction_active_assignment_sessions`.

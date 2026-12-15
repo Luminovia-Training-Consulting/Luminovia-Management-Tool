@@ -89,7 +89,7 @@ pub(super) async fn leave(db: &mut PgConnection, p: Leave) -> Result<Value> {
 pub(super) async fn substitutions(db: &mut PgConnection, p: Filter) -> Result<Value> {
     let job = p.p_job_id.as_deref().map(id).transpose()?;
     if let Some(key) = &job {
-        let allowed=sqlx::query_scalar::<_,bool>("select manager or exists(select from private.release_claims c where c.job_id=$1::text::uuid and c.own) from private.market_actor")
+        let allowed=sqlx::query_scalar::<_,bool>("select manager or exists(select from private.release_claims_v2 c where c.job_id=$1::text::uuid and c.own) from private.market_actor")
  .bind(key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
         if !allowed {
             return Err(DENIED);

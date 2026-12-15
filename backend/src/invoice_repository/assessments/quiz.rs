@@ -52,8 +52,8 @@ async fn attempt(db: &mut PgConnection, run: &str, version: i32) -> Result<Attem
     // No option text or answer key crosses this boundary. A malformed
     // shape or oversized bank cannot create a partial draw.
     let shape = sqlx::query(
-        "select max_attempts::int,draw_count::int,starts_at::text,
-         question_ordinal,option_ordinal from private.assessment_quiz_shape
+        "select max_attempts::int,draw_count::int,
+         question_ordinal,option_ordinal from private.assessment_quiz_shape_v2
          where version=$1 order by question_ordinal,option_ordinal limit $2",
     )
     .bind(version)
@@ -63,8 +63,20 @@ async fn attempt(db: &mut PgConnection, run: &str, version: i32) -> Result<Attem
     let first = shape.first().ok_or(CONFLICT)?;
     let max: i32 = first.try_get("max_attempts")?;
     let draw: Option<i32> = first.try_get("draw_count")?;
-    let starts = first.try_get::<Option<&str>, _>("starts_at")?.ok_or(BAD)?;
-    check(stamp(starts)? <= observed)?;
+    // Session times are independent of the number of question options.
+    let mut started = false;
+    crate::invoice_repository::period::bounded_rows(
+        db,
+        sqlx::query(crate::invoice_repository::amendments::QUIZ_SLOTS),
+        |row| {
+            if let Some(raw) = row.try_get::<Option<&str>, _>("starts_at")? {
+                started |= stamp(raw)? <= observed;
+            }
+            Ok(())
+        },
+    )
+    .await?;
+    check(started)?;
     let pairs = shape
         .iter()
         .map(|row| {

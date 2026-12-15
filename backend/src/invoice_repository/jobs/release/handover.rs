@@ -139,7 +139,7 @@ pub(in crate::invoice_repository::jobs) async fn replace(
     let payload = json!({"action":"replace_lecturer","claim_id":key,"lecturer_id":target,"terms_version":p.p_terms_version,"version":p.p_expected_job_version,"reason":why});
     request_lock(db, &request).await?;
     let row = source(db, &key).await?;
-    if let Some((old,claim,state))=sqlx::query_as::<_,(String,String,String)>("select r.payload::text,c.id::text,c.status from private.release_write_actions r join private.release_claims c on c.id=r.result where request_id=$1::text::uuid")
+    if let Some((old,claim,state))=sqlx::query_as::<_,(String,String,String)>("select r.payload::text,c.id::text,c.status from private.release_write_actions r join private.release_claims_v2 c on c.id=r.result where request_id=$1::text::uuid")
  .bind(&request).fetch_optional(&mut *db).await?{
  if serde_json::from_str::<Value>(&old).map_err(|_|INVALID)?!=payload{return Err(BAD)}
  return Ok(json!({"claim_id":claim,"status":state}))

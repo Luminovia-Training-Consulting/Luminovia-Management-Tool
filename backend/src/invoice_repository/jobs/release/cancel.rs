@@ -13,7 +13,7 @@ pub(in crate::invoice_repository::jobs) async fn cancel(
     if let Some((old,claim))=sqlx::query_as::<_,(String,String)>("select payload::text,result::text from private.release_write_actions where request_id=$1::text::uuid")
  .bind(&request).fetch_optional(&mut *db).await?{
  if serde_json::from_str::<Value>(&old).map_err(|_|INVALID)?!=payload{return Err(BAD)}
- let visible:bool=sqlx::query_scalar("select exists(select from private.release_claims where id=$1::text::uuid)").bind(&key).fetch_one(db).await?;
+ let visible:bool=sqlx::query_scalar("select exists(select from private.release_claims_v2 where id=$1::text::uuid)").bind(&key).fetch_one(db).await?;
  return if visible{Ok(json!(claim))}else{Err(DENIED)}
  }
     let source = Locked::load(db, key).await?;

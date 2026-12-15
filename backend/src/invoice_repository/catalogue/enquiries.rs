@@ -122,21 +122,33 @@ pub(super) async fn inbox(db: &mut PgConnection, p: Page) -> Result<Value> {
     Ok(json!({"items":items,"has_more":more,"next_cursor":cursor}))
 }
 async fn detachable(db: &mut PgConnection, run: &str, org: &str) -> Result<bool> {
-    let Some(row)=sqlx::query("select published,enrolled,first_start::text from private.intake_courses where id=$1::text::uuid and organisation_id=$2::text::uuid")
- .bind(run).bind(org).fetch_optional(&mut *db).await? else{return Ok(false)};
-    if flag(&row, "published")?
-        || flag(&row, "enrolled")?
-        || optional(&row, "first_start")?
-            .map(stamp)
-            .transpose()?
-            .is_some_and(|s| s <= Timestamp::now())
-    {
-        return Ok(false);
-    }
-    let jobs=bounded(sqlx::query_as::<_,(String,bool)>("select status,assigned from private.intake_jobs where course_run_id=$1::text::uuid limit 50001").bind(run).fetch_all(db).await?)?;
-    Ok(jobs
-        .iter()
-        .all(|(status, assigned)| !assigned && matches!(status.as_str(), "draft" | "archived")))
+    // One scoped snapshot for both the detail page and the locked command.
+    // Independent facts avoid multiplying sessions by jobs and enrolments.
+    let mut course = false;
+    let mut blocked = false;
+    let mut earliest = None;
+    crate::invoice_repository::period::bounded_rows(
+        db,
+        sqlx::query(crate::invoice_repository::amendments::INTAKE_DETACHMENT)
+            .bind(run)
+            .bind(org),
+        |row| {
+            match text(&row, "kind")? {
+                "course" => course = !flag(&row, "published")?,
+                "session" => {
+                    if let Some(raw) = optional(&row, "starts_at")? {
+                        let time = stamp(raw)?;
+                        earliest = Some(earliest.map_or(time, |old: Timestamp| old.min(time)));
+                    }
+                }
+                "job" => blocked |= !matches!(text(&row, "status")?, "draft" | "archived"),
+                _ => blocked = true,
+            }
+            Ok(())
+        },
+    )
+    .await?;
+    Ok(course && !blocked && earliest.is_none_or(|t| t > Timestamp::now()))
 }
 pub(super) async fn detail(db: &mut PgConnection, p: Key) -> Result<Value> {
     let can_convert = allowed(db, false).await?;

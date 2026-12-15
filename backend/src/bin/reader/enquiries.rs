@@ -49,15 +49,16 @@ const PROJECTIONS: &[Projection] = &[
  where (select companies from private.catalogue_actor)"#,
     ),
     Projection::new(
-        "intake_courses",
-        r#"select r.id,r.organisation_id,r.published,
- exists(select from public.course_enrolments e where e.course_run_id=r.id) enrolled,
- (select s.starts_at from public.course_sessions s where s.course_run_id=r.id order by s.starts_at limit 1) first_start
- from public.course_runs r where r.id in(select course_run_id from private.intake_records)"#,
-    ),
-    Projection::new(
-        "intake_jobs",
-        r#"select j.id,j.course_run_id,j.status,exists(select from public.job_claims c where c.job_id=j.id) assigned
- from public.jobs j join private.intake_courses r on r.id=j.course_run_id"#,
+        "intake_detachment",
+        r#"select r.id,r.organisation_id,r.published,f.kind,f.starts_at,f.status
+ from public.course_runs r
+ cross join lateral (
+   select 'course'::text kind,null::timestamptz starts_at,null::text status
+   union all select 'session',s.starts_at,null from public.course_sessions s where s.course_run_id=r.id
+   union all (select 'enrolment',null,null from public.course_enrolments e where e.course_run_id=r.id limit 1)
+   union all select 'job',null,j.status::text from public.jobs j where j.course_run_id=r.id
+   union all (select 'claim',null,null from public.jobs j join public.job_claims c on c.job_id=j.id where j.course_run_id=r.id limit 1)
+ ) f
+ where r.id in(select course_run_id from private.intake_records)"#,
     ),
 ];

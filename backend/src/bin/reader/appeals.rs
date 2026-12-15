@@ -7,13 +7,13 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "appeal_history",
         r#"select a.claim_id,c.job_id,c.title,p.display_name,e.details->>'reason' removal_reason,a.reason,a.created_at,a.decision,a.decision_reason
- from private.assignment_removal_appeals a join private.release_claims c on c.id=a.claim_id
+ from private.assignment_removal_appeals a join private.release_claims_v2 c on c.id=a.claim_id
  join public.profiles p on p.id=c.lecturer_id left join public.audit_events e on e.id=a.removal_event_id
  where (select manager from private.market_actor)"#,
     ),
     Projection::new(
         "appeal_subject",
-        r#"select c.id,c.lecturer_id,c.own from private.release_claims c cross join private.market_actor a
+        r#"select c.id,c.lecturer_id,c.own from private.release_claims_v2 c cross join private.market_actor a
  where c.id=nullif(current_setting('luminovia.appeal_id',true),'')::uuid and (
  (current_setting('request.path',true)='/rpc/submit_assignment_removal_appeal' and a.teacher and c.own and c.status='cancelled')
  or (current_setting('request.path',true)='/rpc/review_assignment_removal_appeal' and a.manager and not c.own))"#,

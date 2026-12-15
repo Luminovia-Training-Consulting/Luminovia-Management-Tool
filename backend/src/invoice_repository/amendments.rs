@@ -116,6 +116,12 @@ pub(super) const CONFIRMATION: &str = "select c.status,c.created_at::text,c.amen
 const CORRECTION_VERSIONS: &str = "select id::text,version from private.correction_versions
  where id in (select c.id from private.correction_claim_index c order by c.id limit 2) limit 50001";
 const CHANGE_VERSIONS: &str = "select id::text,version from private.change_versions where id=any($1::text[]::uuid[]) limit 50001";
+pub(super) const INTAKE_DETACHMENT: &str = "select published,kind,starts_at::text,status from private.intake_detachment where id=$1::text::uuid and organisation_id=$2::text::uuid limit $3";
+pub(super) const LIBRARY_OFFER_SLOTS: &str = "select job_id::text as claim_id,starts_at::text from private.library_offer_slots where job_id=any($1::text[]::uuid[])";
+pub(super) const QUIZ_SLOTS: &str =
+    "select starts_at::text from private.assessment_quiz_slots limit $1";
+pub(super) const RELEASE_STARTS: &str = "select claim_id::text,starts_at::text from private.release_session_times where claim_id=any($1::text[]::uuid[])";
+pub(super) const SWAP_STARTS: &str = "select job_id::text as claim_id,starts_at::text from private.swap_job_times where job_id=any($1::text[]::uuid[])";
 pub(super) const CORRECTION_STARTS: &str = "select claim_id::text,starts_at::text from private.correction_active_assignment_sessions where claim_id=$1::text::uuid";
 const CORRECTION:&str="select id::text,lecturer_id::text,own,amount::text,total_amount::text,terms,rate_unit,currency,contract_id::text,ledger,gross_amount::text,gross_total_amount::text,organisation_id::text,ledger_currency,accepted::text,version,invoiced,under_review,billed,reserved
  from private.correction_terms_v2 c
@@ -255,6 +261,11 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
         "series_versions" => &[SERIES_VERSIONS, SUBMISSION_VERSIONS],
         "series_terms" => &[SERIES, SUBMISSION],
         "correction_versions" => &[CORRECTION_VERSIONS],
+        "intake_detachment" => &[INTAKE_DETACHMENT],
+        "assessment_quiz_slots" => &[QUIZ_SLOTS],
+        "library_offer_slots" => &[LIBRARY_OFFER_SLOTS],
+        "release_session_times" => &[RELEASE_STARTS],
+        "swap_job_times" => &[SWAP_STARTS],
         "correction_active_assignment_sessions" => &[CORRECTION_STARTS],
         "correction_terms_v2" => &[CORRECTION],
         "change_versions" => &[CHANGE_VERSIONS],

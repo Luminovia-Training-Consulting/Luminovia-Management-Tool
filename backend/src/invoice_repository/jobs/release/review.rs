@@ -4,7 +4,7 @@ async fn replay(db: &mut PgConnection, req: &str, payload: &Value) -> Result<Opt
     request_lock(db, req).await?;
     let prior = sqlx::query_as::<_, (String, String, String)>(
         "select c.payload::text,i.id::text,i.status from private.release_write_commands c
- join private.release_items i on i.id=c.withdrawal_id where c.request_id=$1::text::uuid",
+ join private.release_items_v2 i on i.id=c.withdrawal_id where c.request_id=$1::text::uuid",
     )
     .bind(req)
     .fetch_optional(db)
@@ -122,7 +122,7 @@ pub(in crate::invoice_repository::jobs) async fn review(
         return Ok(response);
     }
     let claim: String = sqlx::query_scalar(
-        "select claim_id::text from private.release_items where id=$1::text::uuid and not own",
+        "select claim_id::text from private.release_items_v2 where id=$1::text::uuid and not own",
     )
     .bind(&key)
     .fetch_optional(&mut *db)

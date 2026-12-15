@@ -12,6 +12,7 @@ pub(super) mod emergency;
 pub(super) mod handover;
 pub(super) mod offers;
 mod review;
+pub(super) mod starts;
 
 pub(super) use cancel::cancel;
 pub(super) use review::{review, withdraw};
@@ -47,11 +48,6 @@ fn reason(raw: &str, min: usize) -> Result<&str> {
     }
     Ok(r)
 }
-fn first(r: &PgRow) -> Result<Option<Timestamp>> {
-    r.try_get::<Option<&str>, _>("first_start")?
-        .map(stamp)
-        .transpose()
-}
 fn text<'a>(r: &'a PgRow, key: &str) -> Result<&'a str> {
     Ok(r.try_get(key)?)
 }
@@ -70,13 +66,13 @@ pub(super) async fn list(db: &mut PgConnection, p: Page) -> Result<Value> {
     // range, while Rust applies the cross-range pending-first ordering.
     let items=sqlx::query("select * from (
  (select id::text,claim_id::text,job_id::text,title,lecturer_id::text,display_name,status,reason,review_reason,
-  created_at::text,resolved_at::text,claim_status,first_start::text,invoiced,own,emergency
-  from private.release_items w where status='pending' and ($1::text is null or job_id=$1::text::uuid)
+  created_at::text,resolved_at::text,claim_status,invoiced,own,emergency
+  from private.release_items_v2 w where status='pending' and ($1::text is null or job_id=$1::text::uuid)
   order by w.created_at desc,w.id limit 200)
  union all
  (select id::text,claim_id::text,job_id::text,title,lecturer_id::text,display_name,status,reason,review_reason,
-  created_at::text,resolved_at::text,claim_status,first_start::text,invoiced,own,emergency
-  from private.release_items w where status<>'pending' and ($1::text is null or job_id=$1::text::uuid)
+  created_at::text,resolved_at::text,claim_status,invoiced,own,emergency
+  from private.release_items_v2 w where status<>'pending' and ($1::text is null or job_id=$1::text::uuid)
   order by w.created_at desc,w.id limit 200)
  ) ranges")
  .bind(&key).fetch_all(&mut *db).await?;
@@ -86,28 +82,45 @@ pub(super) async fn list(db: &mut PgConnection, p: Page) -> Result<Value> {
             stamp(text(r, "created_at")?)?,
         ))
     })?;
+    let item_starts = if manager {
+        starts::load(db, &ordered, "claim_id").await?
+    } else {
+        Default::default()
+    };
     let mut requests = Vec::with_capacity(ordered.len());
     for r in ordered {
         let state = text(&r, "status")?;
-        let can = reviewable(&r, manager, now)?;
+        let can = reviewable(
+            &r,
+            manager,
+            now,
+            item_starts.get(text(&r, "claim_id")?).copied(),
+        )?;
         requests.push(json!({"id":text(&r,"id")?,"claim_id":text(&r,"claim_id")?,"job_id":text(&r,"job_id")?,"job_title":text(&r,"title")?,
  "lecturer_id":text(&r,"lecturer_id")?,"lecturer_name":text(&r,"display_name")?,"status":state,"reason":text(&r,"reason")?,
  "review_reason":r.try_get::<Option<&str>,_>("review_reason")?,"created_at":instant(text(&r,"created_at")?)?,
  "resolved_at":r.try_get::<Option<&str>,_>("resolved_at")?.map(instant).transpose()?,"can_review":can}))
     }
-    let rows=bounded(sqlx::query("select c.id::text,first_start::text,emergency,invoiced,
- exists(select from private.release_items w where w.claim_id=c.id and w.status='pending') pending
- from private.release_claims c where c.own and c.status='confirmed' and ($1::text is null or c.job_id=$1::text::uuid)
- order by c.first_start,c.id limit 50001").bind(key).fetch_all(db).await?)?;
+    let rows=bounded(sqlx::query("select c.id::text,emergency,invoiced,
+ exists(select from private.release_items_v2 w where w.claim_id=c.id and w.status='pending') pending
+ from private.release_claims_v2 c where c.own and c.status='confirmed' and ($1::text is null or c.job_id=$1::text::uuid) limit 50001").bind(key).fetch_all(&mut *db).await?)?;
+    let starts_by_claim = starts::load(db, &rows, "id").await?;
     let mut claims = Vec::with_capacity(rows.len());
-    for r in rows {
-        let Some(start) = first(&r)? else { continue };
+    let mut ranked = Vec::with_capacity(rows.len());
+    for r in &rows {
+        let id = text(r, "id")?;
+        if let Some(&start) = starts_by_claim.get(id) {
+            ranked.push((start, id, r));
+        }
+    }
+    ranked.sort_unstable_by_key(|&(start, id, _)| (start, id));
+    for (start, claim_id, r) in ranked {
         let can = teacher
             && start > now
-            && !flag(&r, "emergency")?
-            && !flag(&r, "invoiced")?
-            && !flag(&r, "pending")?;
-        claims.push(json!({"claim_id":text(&r,"id")?,"starts_at":start.to_string(),"can_withdraw":can,"requires_approval":short(start,now)}))
+            && !flag(r, "emergency")?
+            && !flag(r, "invoiced")?
+            && !flag(r, "pending")?;
+        claims.push(json!({"claim_id":claim_id,"starts_at":start.to_string(),"can_withdraw":can,"requires_approval":short(start,now)}))
     }
     Ok(json!({"items":requests,"claims":claims,"can_review":manager}))
 }
@@ -148,9 +161,13 @@ impl Locked {
         if current != "confirmed" && !day {
             return Err(STALE);
         }
-        let row=sqlx::query("select first_start::text,own,invoiced,emergency from private.release_claims where id=$1::text::uuid")
- .bind(&claim).fetch_one(&mut *db).await?;
-        let first = first(&row)?.ok_or(BAD)?;
+        let row = sqlx::query(
+            "select own,invoiced,emergency from private.release_claims_v2 where id=$1::text::uuid",
+        )
+        .bind(&claim)
+        .fetch_one(&mut *db)
+        .await?;
+        let first = starts::one(db, &claim).await?.ok_or(BAD)?;
         if !day
             && (flag(&row, "invoiced")? || flag(&row, "emergency")? || first <= Timestamp::now())
         {
@@ -302,12 +319,12 @@ pub(super) async fn cancel_amendment(
     Ok(())
 }
 
-fn reviewable(r: &PgRow, manager: bool, now: Timestamp) -> Result<bool> {
+fn reviewable(r: &PgRow, manager: bool, now: Timestamp, first: Option<Timestamp>) -> Result<bool> {
     Ok(manager
         && !flag(r, "own")?
         && text(r, "status")? == "pending"
         && text(r, "claim_status")? == "confirmed"
         && !flag(r, "invoiced")?
         && !flag(r, "emergency")?
-        && first(r)?.is_some_and(|t| t > now))
+        && first.is_some_and(|t| t > now))
 }

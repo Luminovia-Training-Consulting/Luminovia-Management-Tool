@@ -31,11 +31,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where s.released_at is null"#,
     ),
     Projection::new(
-        "release_claims",
+        "release_claims_v2",
         r#"select c.id,c.job_id,c.lecturer_id,c.status,c.lecturer_id=a.id as own,j.title,j.course_run_id,
  exists(select from public.invoice_items i where i.claim_id=c.id) as invoiced,
- exists(select from private.emergency_assignment_days e where e.source_claim_id=c.id) as emergency,
- (select s.starts_at from public.assignment_sessions s where s.claim_id=c.id order by s.starts_at limit 1) as first_start
+ exists(select from private.emergency_assignment_days e where e.source_claim_id=c.id) as emergency
  from public.job_claims c join public.jobs j on j.id=c.job_id cross join private.market_actor a
  where a.manager or a.id=c.lecturer_id or c.id in(select id from private.decision_target) or (current_setting('request.path',true)='/rpc/claim_replacement' and a.teacher and exists(select from private.replacement_offers o
  where o.original_claim_id=c.id and o.status='open' and o.id=nullif(current_setting('luminovia.replacement_id',true),'')::uuid and (o.mode='open' or a.id=any(o.invited_user_ids)))) or (current_setting('request.path',true)='/rpc/respond_job_substitution' and
@@ -43,15 +42,19 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and sub.id=nullif(current_setting('luminovia.substitution_id',true),'')::uuid and sub.status in ('pending','accepting')))"#,
     ),
     Projection::new(
-        "release_items",
+        "release_session_times",
+        "select c.id as claim_id,s.starts_at from public.assignment_sessions s join private.release_claims_v2 c on c.id=s.claim_id",
+    ),
+    Projection::new(
+        "release_items_v2",
         r#"select w.id,w.claim_id,w.lecturer_id,w.reason,w.review_reason,w.status,w.created_at,w.resolved_at,
- c.job_id,c.title,c.status as claim_status,c.first_start,c.invoiced,c.own,c.emergency,p.display_name
- from private.assignment_withdrawals w join private.release_claims c on c.id=w.claim_id and c.lecturer_id=w.lecturer_id
+ c.job_id,c.title,c.status as claim_status,c.invoiced,c.own,c.emergency,p.display_name
+ from private.assignment_withdrawals w join private.release_claims_v2 c on c.id=w.claim_id and c.lecturer_id=w.lecturer_id
  join public.profiles p on p.id=w.lecturer_id"#,
     ),
     Projection::new(
         "release_target",
-        r#"select c.id,c.job_id,c.lecturer_id,c.course_run_id from private.release_claims c cross join private.market_actor a
+        r#"select c.id,c.job_id,c.lecturer_id,c.course_run_id from private.release_claims_v2 c cross join private.market_actor a
  where c.id=nullif(current_setting('luminovia.release_id',true),'')::uuid and (
  c.id in(select id from private.decision_target) or (current_setting('request.path',true)='/rpc/claim_replacement' and a.teacher and exists(select from private.replacement_offers o
  where o.original_claim_id=c.id and o.status='open' and o.id=nullif(current_setting('luminovia.replacement_id',true),'')::uuid and (o.mode='open' or a.id=any(o.invited_user_ids)))) or (current_setting('request.path',true) in ('/rpc/request_replacement','/rpc/propose_job_substitution','/rpc/substitution_candidates') and (a.manager or (a.teacher and c.own)))
@@ -91,7 +94,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  exists(select from private.training_block_imports b where b.job_id=c.job_id) block,
  exists(select from private.reader_grants where permission='courses.manage') as courses,
  exists(select from private.reader_roles where role in ('admin','management')) as staff
- from private.release_claims c join public.jobs j on j.id=c.job_id where (select manager from private.market_actor)"#,
+ from private.release_claims_v2 c join public.jobs j on j.id=c.job_id where (select manager from private.market_actor)"#,
     ),
     Projection::new(
         "handover_sessions",

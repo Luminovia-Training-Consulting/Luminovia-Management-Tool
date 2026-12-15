@@ -83,12 +83,20 @@ pub(in crate::invoice_repository::jobs) async fn cases(
     // non-pending rows. Select the matching cursor and range once per page.
     macro_rules! range {
         ($column:literal, $predicate:literal) => {
-            concat!("select id::text,claim_id::text,job_id::text,title,display_name,status,
-                created_at::text,resolved_at::text,claim_status,own,invoiced,emergency,first_start::text
-                from private.release_items w where ", $predicate,
-                " and ($1::text is null or ", $column, "<$1::text::timestamptz or (",
-                $column, "=$1::text::timestamptz and w.id>$2::text::uuid))
-                order by ", $column, " desc,w.id limit 201")
+            concat!(
+                "select id::text,claim_id::text,job_id::text,title,display_name,status,
+                created_at::text,resolved_at::text,claim_status,own,invoiced,emergency
+                from private.release_items_v2 w where ",
+                $predicate,
+                " and ($1::text is null or ",
+                $column,
+                "<$1::text::timestamptz or (",
+                $column,
+                "=$1::text::timestamptz and w.id>$2::text::uuid))
+                order by ",
+                $column,
+                " desc,w.id limit 201"
+            )
         };
     }
     let sql = if p.p_history {
@@ -96,7 +104,16 @@ pub(in crate::invoice_repository::jobs) async fn cases(
     } else {
         range!("w.created_at", "w.status='pending'")
     };
-    let rows = sqlx::query(sql).bind(at).bind(key).fetch_all(db).await?;
+    let rows = sqlx::query(sql)
+        .bind(at)
+        .bind(key)
+        .fetch_all(&mut *db)
+        .await?;
+    let starts = if manager && !p.p_history {
+        super::starts::load(db, &rows, "claim_id").await?
+    } else {
+        Default::default()
+    };
     let now = Timestamp::now();
     let mut items = vec![];
     let mut next = Value::Null;
@@ -111,7 +128,7 @@ pub(in crate::invoice_repository::jobs) async fn cases(
             next = json!({"at":resolved.as_ref().unwrap_or(&created),"id":key});
         }
         items.push(json!({"id":key,"claim_id":text(r,"claim_id")?,"job_id":text(r,"job_id")?,"job_title":text(r,"title")?,"lecturer_name":text(r,"display_name")?,
-   "status":text(r,"status")?,"created_at":created,"resolved_at":resolved,"can_review":reviewable(r,manager,now)?}));
+   "status":text(r,"status")?,"created_at":created,"resolved_at":resolved,"can_review":reviewable(r,manager,now,starts.get(text(r,"claim_id")?).copied())?}));
     }
     Ok(json!({"items":items,"next_cursor":next}))
 }

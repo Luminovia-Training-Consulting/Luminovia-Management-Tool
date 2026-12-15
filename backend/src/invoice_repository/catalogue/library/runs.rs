@@ -43,7 +43,7 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
  from private.library_runs r where auth.uid()=$1::text::uuid and ($2::text is null or r.id=$2::text::uuid)
  and ($3::text is null or r.organisation_id=$3::text::uuid)
  and ($4::text is null or r.created_at<$4::text::timestamptz or (r.created_at=$4::text::timestamptz and r.id>$5::text::uuid))
- and (not $6 or exists(select from private.library_offers j where j.course_run_id=r.id and j.company_internal and j.mine))
+ and (not $6 or exists(select from private.library_offers_v2 j where j.course_run_id=r.id and j.company_internal and j.mine))
  order by r.created_at desc,r.id limit 50")
  .bind(&actor).bind(q.run.as_deref().map(id).transpose()?).bind(q.company.as_deref().map(id).transpose()?)
  .bind(q.before_at.as_deref()).bind(q.before_id.as_deref().map(id).transpose()?).bind(q.internal).fetch_all(&mut *db).await?;
@@ -85,18 +85,27 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
             json!({"id":text(&slot,"id")?,"starts_at":instant(text(&slot,"starts_at")?)?,"ends_at":instant(text(&slot,"ends_at")?)?}),
         )?;
     }
-    let offers=sqlx::query("select id::text,course_run_id::text,title,status,company_internal,claim_deadline::text,capacity,starts_at::text,mine
- from private.library_offers j where course_run_id=any($1::text[]::uuid[]) and (not $2 or (company_internal and mine))
+    let offers=sqlx::query("select id::text,course_run_id::text,title,status,company_internal,claim_deadline::text,capacity,mine
+ from private.library_offers_v2 j where course_run_id=any($1::text[]::uuid[]) and (not $2 or (company_internal and mine))
  order by j.course_run_id,j.id limit 2001").bind(&ids).bind(q.internal).fetch_all(&mut *db).await?;
     if offers.len() > 2000 {
         return Err(ReadError::TooLarge);
     }
+    let keys = offers
+        .iter()
+        .map(|j| text(j, "id"))
+        .collect::<Result<Vec<_>>>()?;
+    let mut starts = if keys.is_empty() {
+        HashMap::new()
+    } else {
+        crate::invoice_repository::period::claim_starts(
+            db,
+            sqlx::query(crate::invoice_repository::amendments::LIBRARY_OFFER_SLOTS).bind(&keys),
+        )
+        .await?
+    };
     let mut claims = HashMap::<String, Vec<Value>>::new();
     if q.assignments && !offers.is_empty() {
-        let keys = offers
-            .iter()
-            .map(|j| text(j, "id").map(str::to_owned))
-            .collect::<Result<Vec<_>>>()?;
         let rows = sqlx::query(
             "select job_id::text,lecturer_id::text,display_name from private.library_assignments
  where job_id=any($1::text[]::uuid[]) order by job_id,lecturer_id limit 10001",
@@ -117,7 +126,9 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
     for j in offers {
         let pos = *index.get(text(&j, "course_run_id")?).ok_or(INVALID)?;
         let key = text(&j, "id")?;
-        let first = time(&j, "starts_at")?
+        let first = starts
+            .remove(key)
+            .map(utc)
             .into_iter()
             .map(|at| json!({"starts_at":at}))
             .collect::<Vec<_>>();

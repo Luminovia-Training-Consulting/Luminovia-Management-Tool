@@ -8,15 +8,21 @@ pub(in crate::invoice_repository::jobs) async fn assignments(
     db: &mut PgConnection,
     _: Empty,
 ) -> Result<Value> {
-    let rows=bounded(sqlx::query("select id::text,job_id::text,title,display_name,own,first_start::text,first_job::text from private.swap_assignments order by title,id limit 50001").fetch_all(db).await?)?;
+    let rows=bounded(sqlx::query("select id::text,job_id::text,title,display_name,own from private.swap_assignments_v2 order by title,id limit 50001").fetch_all(&mut *db).await?)?;
+    let first_start =
+        crate::invoice_repository::jobs::release::starts::load(db, &rows, "id").await?;
+    let first_job = crate::invoice_repository::jobs::release::starts::jobs(db, &rows).await?;
     let mut list = vec![];
     let now = Timestamp::now();
     for r in rows {
-        let Some(start) = r.try_get::<Option<&str>, _>("first_job")? else {
+        let Some(start) = first_job.get(text(&r, "job_id")?) else {
             continue;
         };
-        if stamp(start)? <= now
-            || (flag(&r, "own")? && short(stamp(text(&r, "first_start")?)?.as_microsecond()))
+        if *start <= now
+            || (flag(&r, "own")?
+                && first_start
+                    .get(text(&r, "id")?)
+                    .is_none_or(|t| short(t.as_microsecond())))
         {
             continue;
         }
@@ -238,7 +244,7 @@ pub(in crate::invoice_repository::jobs) async fn open(
     }
     locks(db, &teacher, &teacher, &request.actor, &job, &claim).await?;
     let source = Source::load(db, true).await?.ok_or(BAD)?;
-    if sqlx::query("select id from private.release_claims where id=$1::text::uuid and emergency union all select id from private.swap_write_offers where original_claim_id=$1::text::uuid and status='open'")
+    if sqlx::query("select id from private.release_claims_v2 where id=$1::text::uuid and emergency union all select id from private.swap_write_offers where original_claim_id=$1::text::uuid and status='open'")
  .bind(&claim).fetch_optional(&mut *db).await?.is_some(){return Err(BAD)}
     let people = source
         .people(db, "", selected.then_some(invited.as_slice()))

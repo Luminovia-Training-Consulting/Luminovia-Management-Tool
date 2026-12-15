@@ -45,17 +45,21 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join private.library_runs r on r.id=s.course_run_id"#,
     ),
     Projection::new(
-        "library_offers",
+        "library_offers_v2",
         r#"select j.id,j.course_run_id,j.title,j.status,j.company_internal,j.claim_deadline,j.capacity,
- s.starts_at,j.id in (select job_id from public.job_claims where lecturer_id=auth.uid() and status='confirmed') as mine
+ j.id in (select job_id from public.job_claims where lecturer_id=auth.uid() and status='confirmed') as mine
  from public.jobs j join private.library_runs r on r.id=j.course_run_id
  join private.reader_visible_jobs v on v.id=j.id join private.reader_customer_jobs c on c.id=j.id
- left join lateral (select starts_at from public.job_sessions where job_id=j.id order by starts_at limit 1) s on true"#,
+"#,
+    ),
+    Projection::new(
+        "library_offer_slots",
+        "select s.job_id,s.starts_at from public.job_sessions s join private.library_offers_v2 j on j.id=s.job_id",
     ),
     Projection::new(
         "library_assignments",
         r#"select c.job_id,c.lecturer_id,p.display_name,c.lecturer_id=auth.uid() as mine
- from public.job_claims c join private.library_offers j on j.id=c.job_id
+ from public.job_claims c join private.library_offers_v2 j on j.id=c.job_id
  left join public.profiles p on p.id=c.lecturer_id
  where c.status='confirmed' and (exists(select from private.reader_grants where permission='jobs.manage')
  or (c.lecturer_id=auth.uid() and exists(select from private.reader_roles where role in ('lecturer','senior_lecturer'))))"#,

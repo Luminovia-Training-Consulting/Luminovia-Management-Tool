@@ -3,12 +3,15 @@
 use super::{Projection, commands::Commands};
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
-        "swap_assignments",
-        r#"select c.id,c.job_id,c.title,c.own,c.first_start,p.display_name,
- (select s.starts_at from public.job_sessions s where s.job_id=c.job_id order by s.starts_at limit 1) first_job
- from private.release_claims c join public.profiles p on p.id=c.lecturer_id
+        "swap_assignments_v2",
+        r#"select c.id,c.job_id,c.title,c.own,p.display_name
+ from private.release_claims_v2 c join public.profiles p on p.id=c.lecturer_id
  where c.status='confirmed' and not c.invoiced and not c.emergency and
  not exists(select from private.replacement_offers o where o.original_claim_id=c.id and o.status='open')"#,
+    ),
+    Projection::new(
+        "swap_job_times",
+        "select s.job_id,s.starts_at from public.job_sessions s where exists(select from private.swap_assignments_v2 a where a.job_id=s.job_id)",
     ),
     Projection::new(
         "swap_board",
