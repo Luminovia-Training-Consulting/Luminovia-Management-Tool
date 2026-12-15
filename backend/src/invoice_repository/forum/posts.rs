@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::write_limits::{Capacity, Rate};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -28,10 +29,7 @@ pub(super) struct Delete {
 }
 
 async fn rate(db: &mut PgConnection) -> Result<()> {
-    let nth: Option<String> = sqlx::query_scalar(
-        "select p.created_at::text from private.forum_own_posts p order by p.created_at desc offset 19 limit 1")
-        .fetch_optional(db).await?;
-    if crate::invoice_repository::period::reached(jiff::Timestamp::now(), nth.as_deref(), 60)? {
+    if Rate::ForumPost.reached(db, None).await? {
         return Err(LIMIT);
     }
     Ok(())
@@ -123,15 +121,7 @@ pub(super) async fn add(db: &mut PgConnection, input: Add) -> Result<Value> {
     if lock(db).await?.closed {
         return Err(DENIED);
     }
-    // Tombstones still consume one of the thread's 500 slots.
-    let full = sqlx::query(
-        "select 1 from private.forum_entries where thread_id=$1::text::uuid offset 499 limit 1",
-    )
-    .bind(&thread)
-    .fetch_optional(&mut *db)
-    .await?
-    .is_some();
-    if full {
+    if Capacity::Thread(&thread).full(db).await? {
         return Err(LIMIT);
     }
     rate(db).await?;
@@ -214,10 +204,7 @@ pub(super) async fn edit(db: &mut PgConnection, input: Edit) -> Result<Value> {
         return Err(STALE);
     }
     let observed = jiff::Timestamp::now();
-    let nth: Option<String> = sqlx::query_scalar(
-        "select r.created_at::text from private.forum_own_revisions r order by r.created_at desc offset 19 limit 1")
-        .fetch_optional(&mut *db).await?;
-    if crate::invoice_repository::period::reached(observed, nth.as_deref(), 60)? {
+    if Rate::ForumRevision.reached(db, Some(observed)).await? {
         return Err(LIMIT);
     }
     let action_at = observed.to_string();

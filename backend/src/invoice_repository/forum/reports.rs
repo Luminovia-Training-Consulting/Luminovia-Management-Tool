@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::write_limits::Rate;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -35,8 +36,7 @@ pub(super) async fn report(db: &mut PgConnection, input: Report) -> Result<Value
     if let Some(key) = existing {
         return Ok(Value::String(key));
     }
-    let nth:Option<String>=sqlx::query_scalar("select r.created_at::text from private.forum_own_cases r order by r.created_at desc offset 4 limit 1").fetch_optional(&mut *db).await?;
-    if crate::invoice_repository::period::reached(jiff::Timestamp::now(), nth.as_deref(), 3600)? {
+    if Rate::ForumReport.reached(db, None).await? {
         return Err(LIMIT);
     }
     let result: String = sqlx::query_scalar(

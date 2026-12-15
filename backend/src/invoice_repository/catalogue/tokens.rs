@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::write_limits::Capacity;
 use crate::invoice_repository::{period::stamp, records::instant};
 use jiff::SignedDuration;
 use sha2::{Digest, Sha256};
@@ -194,8 +195,9 @@ pub(super) async fn issue(db: &mut PgConnection, p: Issue) -> Result<Value> {
         return Err(DENIED);
     }
     let now = Timestamp::now();
-    if sqlx::query("select id from private.api_token_metadata where revoked_at is null and expires_at>$1::text::timestamptz offset 9 limit 1")
- .bind(utc(now)).fetch_optional(&mut *db).await?.is_some(){return Err(BAD)}
+    if Capacity::ActiveTokens(now).full(db).await? {
+        return Err(BAD);
+    }
     let expires = now
         .checked_add(SignedDuration::from_hours(i64::from(p.p_days) * 24))
         .map_err(|_| BAD)?;

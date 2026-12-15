@@ -1,6 +1,7 @@
 //! Portable operation fields and revision tokens. The complete venue,
 //! preset and delivery records are used only for lossless native writes.
 use super::*;
+use crate::invoice_repository::write_limits::Capacity;
 use sha2::{Digest, Sha256};
 
 const VENUE: &[&str] = &[
@@ -359,11 +360,7 @@ async fn save_template(
         )
         .execute(&mut *db)
         .await?;
-        if sqlx::query("select owned from private.plan_ops_owned_templates offset 99 limit 1")
-            .fetch_optional(&mut *db)
-            .await?
-            .is_some()
-        {
+        if Capacity::PlanTemplates.full(db).await? {
             return Err(ReadError::TooLarge);
         }
         Ok(sqlx::query_scalar(

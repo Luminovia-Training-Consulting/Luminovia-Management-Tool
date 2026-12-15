@@ -2,6 +2,7 @@
 //! A retry must reproduce the original payload, even after subsequent edits.
 use super::super::work;
 use super::*;
+use crate::invoice_repository::write_limits::Capacity;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Save {
@@ -154,7 +155,9 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         if f.scope == "operations" && !manager {
             return Err(DENIED);
         }
-        if sqlx::query("select id from private.work_edit_tasks where creator_id=auth.uid() offset 4999 limit 1").fetch_optional(&mut *db).await?.is_some(){return Err(ReadError::TooLarge)}
+        if Capacity::Tasks.full(db).await? {
+            return Err(ReadError::TooLarge);
+        }
         key = sqlx::query_scalar(
             crate::invoice_repository::business_activity::CREATED_WORK_EDIT_TASKS,
         )

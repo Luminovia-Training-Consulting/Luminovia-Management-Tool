@@ -1,5 +1,6 @@
 //! The shared quota, single-request receipt and version allocator.
 use super::{BAD, CONFLICT, DENIED, INVALID, ReadError, Result, eligibility};
+use crate::invoice_repository::write_limits::Rate;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 
@@ -290,8 +291,7 @@ pub(super) async fn reserve(
 }
 
 async fn quota(db: &mut PgConnection, size: i64) -> Result<()> {
-    let nth:Option<String>=sqlx::query_scalar("select created_at::text from private.reservation_recent order by created_at desc offset 9 limit 1").fetch_optional(&mut *db).await?;
-    if crate::invoice_repository::period::reached(jiff::Timestamp::now(), nth.as_deref(), 60)? {
+    if Rate::Reservation.reached(db, None).await? {
         return Err(ReadError::RateLimited);
     }
     let (owner_max,total_max):(i64,i64)=sqlx::query_as(

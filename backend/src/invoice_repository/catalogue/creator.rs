@@ -2,6 +2,7 @@
 //! created. The index carries only its summary, the selected draft its data.
 use super::*;
 use crate::invoice_repository::records::instant;
+use crate::invoice_repository::write_limits::Capacity;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Template {
@@ -213,13 +214,7 @@ async fn insert(
     payload: &Value,
     source: Option<(&str, i32)>,
 ) -> Result<Value> {
-    if sqlx::query(
-        "select id from private.creator_edit_drafts where state='editing' offset 99 limit 1",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .is_some()
-    {
+    if Capacity::CreatorDrafts.full(db).await? {
         return Err(BAD);
     }
     let (enquiry, version) = source.unzip();

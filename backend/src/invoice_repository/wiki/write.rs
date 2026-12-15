@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::write_limits::Rate;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,13 +28,7 @@ async fn check_rate(db: &mut PgConnection) -> Result<()> {
     )
     .execute(&mut *db)
     .await?;
-    let nth: Option<String> = sqlx::query_scalar(
-        "select created_at::text from private.wiki_author_revisions r
- where created_at is not null order by r.created_at desc offset 19 limit 1",
-    )
-    .fetch_optional(db)
-    .await?;
-    if crate::invoice_repository::period::reached(jiff::Timestamp::now(), nth.as_deref(), 60)? {
+    if Rate::WikiRevision.reached(db, None).await? {
         return Err(ReadError::TooLarge);
     }
     Ok(())

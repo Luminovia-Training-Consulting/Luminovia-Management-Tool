@@ -1,5 +1,6 @@
 use super::{BAD, DENIED, INVALID, ReadError, Result, STALE, advisory, context, id, save_task};
 use crate::invoice_repository::period::utc;
+use crate::invoice_repository::write_limits::Capacity;
 use jiff::{SignedDuration, Timestamp};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -86,11 +87,7 @@ pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
             return Err(STALE);
         }
         advisory(db, "work-template:").await?;
-        if sqlx::query("select owned from private.workflow_owned_templates offset 99 limit 1")
-            .fetch_optional(&mut *db)
-            .await?
-            .is_some()
-        {
+        if Capacity::WorkflowTemplates.full(db).await? {
             return Err(ReadError::TooLarge);
         }
         let key: String = crate::invoice_repository::request_keys::fresh()?;
