@@ -11,7 +11,11 @@ use std::io::{self, Write};
 /// retaining dependency objects. Never execute SQL from stored definitions.
 pub(super) fn close_previous_shapes(out: &mut impl Write, writer: bool) -> io::Result<()> {
     // Do not revoke writer-only grants on a reader-only refresh.
-    let optional = if writer { ",'np_optional'" } else { "" };
+    let optional = if writer {
+        ",'np_optional','np_busy'"
+    } else {
+        ""
+    };
     writeln!(
         out,
         r"select format('revoke all on private.%I from public,anon,authenticated,service_role', c.relname)

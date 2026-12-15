@@ -268,7 +268,7 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
         let unavailable = if course {
             BTreeSet::new()
         } else {
-            busy(db, &ids, &dates).await?
+            busy(db, &ids).await?
         };
         let mut available = Vec::new();
         let mut needs_contract = Vec::new();
@@ -342,14 +342,52 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
     }
     Ok(selected)
 }
-async fn busy(db: &mut PgConnection, users: &[&str], dates: &Dates) -> Result<BTreeSet<String>> {
+// A null person denotes a lesson. Sort closures before openings at equal
+// times, so appointments immediately before or after class remain valid.
+pub const CALENDAR_EDGES: &str = "select user_id::text,opening from private.np_calendar_edges where user_id is null or user_id=any($1::text[]::uuid[]) order by boundary_at,opening";
+
+async fn busy(db: &mut PgConnection, users: &[&str]) -> Result<BTreeSet<String>> {
     let mut result = BTreeSet::new();
-    let first = Timestamp::from_microsecond(dates.first).map_err(|_| ReadError::Invalid)?;
-    let last = Timestamp::from_microsecond(dates.last).map_err(|_| ReadError::Invalid)?;
-    for (id,a,b) in bounded(sqlx::query_as::<_,(String,String,String)>("select user_id::text,starts_at::text,ends_at::text
-      from private.np_busy where user_id=any($1::text[]::uuid[]) and starts_at<$2::text::timestamptz and ends_at>$3::text::timestamptz limit 50001")
-      .bind(users).bind(last.to_string()).bind(first.to_string()).fetch_all(db).await?)?{
-        if dates.overlaps(stamp(&a)?.as_microsecond(),stamp(&b)?.as_microsecond()){result.insert(id);}
+    let mut pending = BTreeMap::<String, u64>::new();
+    let mut active_slots = 0_u64;
+    let mut saw_slot = false;
+    let mut rows = sqlx::query(CALENDAR_EDGES).bind(users).fetch(db);
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let row = row?;
+        let opening: bool = row.try_get(1)?;
+        let Some(id) = row.try_get::<Option<&str>, _>(0)? else {
+            saw_slot = true;
+            if opening {
+                // Anyone still busy at the start of a lesson has a conflict.
+                if !pending.is_empty() {
+                    result.extend(std::mem::take(&mut pending).into_keys());
+                }
+                active_slots = active_slots.checked_add(1).ok_or(ReadError::TooLarge)?;
+            } else {
+                active_slots = active_slots.checked_sub(1).ok_or(ReadError::Invalid)?;
+            }
+            continue;
+        };
+        if result.contains(id) {
+            continue;
+        }
+        if opening {
+            if active_slots > 0 {
+                result.insert(id.to_owned());
+            } else {
+                let count = pending.entry(id.to_owned()).or_default();
+                *count = count.checked_add(1).ok_or(ReadError::TooLarge)?;
+            }
+        } else {
+            let count = pending.get_mut(id).ok_or(ReadError::Invalid)?;
+            *count -= 1;
+            if *count == 0 {
+                pending.remove(id);
+            }
+        }
+    }
+    if !saw_slot || active_slots != 0 || !pending.is_empty() {
+        return Err(ReadError::Invalid);
     }
     Ok(result)
 }

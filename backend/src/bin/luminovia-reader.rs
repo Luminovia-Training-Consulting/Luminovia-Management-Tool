@@ -568,7 +568,7 @@ fn main() -> io::Result<()> {
         )?;
         writeln!(
             out,
-            "drop view if exists private.workflow_template_count,private.plan_ops_template_count,private.reservation_rate,private.academy_capacity_facts,private.academy_staff_conflicts,private.academy_publish_facts,private.academy_staff_chat_references,private.np_optional,private.upload_package_status restrict; commit;"
+            "drop view if exists private.workflow_template_count,private.plan_ops_template_count,private.reservation_rate,private.academy_capacity_facts,private.academy_staff_conflicts,private.academy_publish_facts,private.academy_staff_chat_references,private.np_optional,private.np_busy,private.upload_package_status restrict; commit;"
         )?;
         return Ok(());
     }

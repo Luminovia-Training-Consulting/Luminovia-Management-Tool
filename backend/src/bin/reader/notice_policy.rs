@@ -1,6 +1,6 @@
 //! The native policy may examine only the actual recipient pool of the active
 //! command. These views are unavailable to API roles outside the writer session.
-use luminovia_backend::invoice_repository::notice_policy::LearningPreference;
+use luminovia_backend::invoice_repository::notice_policy::{CALENDAR_EDGES, LearningPreference};
 use std::io::{self, Write};
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
@@ -125,18 +125,45 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
           from public.contracts where user_id in(select id from private.np_people where job_updates)
           and exists(select from private.np_job where requires_contract and kind<>'course_offer_published')"#,
         ),
-        (
-            "busy",
-            r#"with people as materialized (select id from private.np_people where job_updates and exists(select from private.np_job where kind<>'course_offer_published'))
-          select a.lecturer_id as user_id,a.starts_at,a.ends_at from public.assignment_sessions a
-           where a.released_at is null and a.lecturer_id in(select id from people) and exists(select from private.np_slots s where a.starts_at<s.ends_at and a.ends_at>s.starts_at)
-          union all select user_id,starts_at,ends_at from public.personal_events e where user_id in(select id from people) and exists(select from private.np_slots s where e.starts_at<s.ends_at and e.ends_at>s.starts_at)
-          union all select user_id,starts_at,ends_at from public.lecturer_availability u where kind='unavailable' and user_id in(select id from people) and exists(select from private.np_slots s where u.starts_at<s.ends_at and u.ends_at>s.starts_at)"#,
-        ),
     ];
     for (name, query) in views {
         install_view(out, login, name, query)?;
     }
+    // Exact query guard: expose ordering alone, never event timestamps.
+    install_view(
+        out,
+        login,
+        "calendar_edges",
+        &format!(
+            r#"
+        with slots as materialized (
+          select starts_at,ends_at from private.np_slots
+          where exists(select from private.np_job where kind<>'course_offer_published')
+        ), bounds as (
+          select (select starts_at from slots order by starts_at limit 1) lo,
+                 (select ends_at from slots order by ends_at desc limit 1) hi
+        ), people as materialized (
+          select id from private.np_people where job_updates
+        ), spans as (
+          select null::uuid user_id,starts_at,ends_at from slots
+          union all
+          select a.lecturer_id,a.starts_at,a.ends_at from public.assignment_sessions a
+          join people p on p.id=a.lecturer_id cross join bounds b
+          where a.released_at is null and a.starts_at<b.hi and a.ends_at>b.lo
+          union all
+          select e.user_id,e.starts_at,e.ends_at from public.personal_events e
+          join people p on p.id=e.user_id cross join bounds b
+          where e.starts_at<b.hi and e.ends_at>b.lo
+          union all
+          select a.user_id,a.starts_at,a.ends_at from public.lecturer_availability a
+          join people p on p.id=a.user_id cross join bounds b
+          where a.kind='unavailable' and a.starts_at<b.hi and a.ends_at>b.lo
+        )
+        select s.user_id,e.opening,e.boundary_at from spans s
+        cross join lateral (values (true,s.starts_at),(false,s.ends_at)) e(opening,boundary_at)
+        where current_query() collate "C"=$edges${CALENDAR_EDGES}$edges$"#
+        ),
+    )?;
     for preference in LearningPreference::ALL {
         let column = preference.column();
         let kinds = kind_list(preference.kinds().iter().copied());

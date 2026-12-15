@@ -74,6 +74,21 @@ updates. The writer installer derives its learning event lists from the same
 Rust mapping. Refresh with both reader and writer logins before upgrading
 the API. A reader-only refresh preserves the previous writer grants.
 
+Job matching processes up to 256 candidate accounts per batch. The writer
+streams ordered start and end markers to Rust for lessons, unreleased
+assignments, personal events and unavailable periods. Only the fixed
+ordering query is authorized. Busy period timestamps stay in PostgreSQL.
+Rust tracks overlapping periods per account, including periods that begin
+in a break and extend into the next lesson. Account exemptions bypass the
+contract check in recommendations and matching notices. They do not bypass
+schedule conflicts, company blocks, audience limits or notification consent.
+General course announcements remain independent of calendar availability.
+
+For recommendations, Rust indexes contract versions once per teacher and
+resolves each course using one version for its full duration. The highest
+version effective at the first lesson takes precedence. Missing, revoked
+or cyclic parent chains invalidate coverage.
+
 Academy publication and chat release use at most three anonymous rows per
 decision. A separate target marker distinguishes a course with no links from
 a course that the writer can no longer access. Rust requires a session and
