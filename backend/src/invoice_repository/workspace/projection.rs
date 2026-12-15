@@ -105,7 +105,7 @@ pub(super) const CATALOGUE: Shape =
     catalogue!(learner:Flag,description:Text,syllabus:Text,venue:Text,delivery_type:Text);
 
 pub(super) const DETAILS: Shape = shape!(" from private.ws_details";
-    snapshot:Time,learner_status:Text,inherited:Flag,settings_version:Integer,url:Text,
+    learner_status:Text,inherited:Flag,settings_version:Integer,url:Text,
     link_version:Integer,company_platform:Flag,training_block_job_id:Text,exam_version:Integer,visible:Flag
 );
 pub(super) const SESSIONS: Shape = shape!(" from private.ws_session_facts s order by s.starts_at,s.id";

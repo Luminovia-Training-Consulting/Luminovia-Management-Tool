@@ -1,6 +1,6 @@
 use super::*;
 use crate::invoice_repository::learning_notices::Notice;
-use detail::{snapshot, time};
+use detail::time;
 mod attendance;
 mod grades;
 mod quiz;
@@ -297,7 +297,7 @@ impl Change<'_> {
         let feedback = self.kind == "feedback";
         let (tag, query) = if feedback {
             require(self.has("learner") || self.has("client"))?;
-            let observed = snapshot(db).await?;
+            let observed = jiff::Timestamp::now();
             require(!self.scope["ends_at"].is_null() && time(&self.scope["ends_at"])? <= observed)?;
             (
                 "course-feedback",

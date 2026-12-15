@@ -1,13 +1,6 @@
 use super::*;
 use crate::invoice_repository::assessments::layout;
 use std::collections::HashMap;
-pub(super) async fn snapshot(db: &mut PgConnection) -> Result<jiff::Timestamp> {
-    let observed: String = sqlx::query_scalar("select snapshot::text from private.ws_details")
-        .fetch_optional(db)
-        .await?
-        .ok_or(INVALID)?;
-    crate::invoice_repository::period::stamp(&observed)
-}
 pub(super) fn time(v: &Value) -> Result<jiff::Timestamp> {
     v.as_str().ok_or(INVALID)?.parse().map_err(|_| INVALID)
 }
@@ -51,7 +44,7 @@ pub(super) async fn load(db: &mut PgConnection, p: Detail) -> Result<Value> {
         out["training_block_job_id"] = w["training_block_job_id"].clone();
     }
     contacts(db, &c, &w, &mut out).await?;
-    let now = time(&w["snapshot"])?;
+    let now = jiff::Timestamp::now();
     let mut sessions = projection::SESSIONS.rows(db).await?;
     for s in &mut sessions {
         if s["version"].is_null() {

@@ -27,7 +27,7 @@ pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option
         .fetch_optional(&mut *db)
         .await?
         .ok_or(if report { BAD } else { DENIED })?;
-    let now = snapshot(db).await?;
+    let now = jiff::Timestamp::now();
     let start = stamp(&starts_at)?;
     let end = stamp(&ends_at)?;
     if report {

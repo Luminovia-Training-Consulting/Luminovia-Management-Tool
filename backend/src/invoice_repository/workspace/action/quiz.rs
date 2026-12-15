@@ -51,7 +51,7 @@ pub(super) async fn configure(db: &mut PgConnection, c: &Change<'_>) -> Result<(
 }
 pub(super) async fn submit(db: &mut PgConnection, c: &Change<'_>) -> Result<Value> {
     require(c.has("learner"))?;
-    let now = snapshot(db).await?;
+    let now = jiff::Timestamp::now();
     if c.scope["starts_at"].is_null() || time(&c.scope["starts_at"])? > now {
         return Err(BAD);
     }
