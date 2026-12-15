@@ -191,7 +191,7 @@ mod linux {
                 let mut delivery = 0usize;
                 let mut python_relay = false;
                 let mut previous = None;
-                // release_changes persists a sorted set. Duplicates would
+                // The release controller persists a sorted set. Duplicates would
                 // make the evidence ambiguous.
                 for item in files {
                     let path = item.as_str().ok_or(INVALID)?;

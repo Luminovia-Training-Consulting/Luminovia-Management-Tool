@@ -55,6 +55,15 @@ from the packaged database health check. The Rust preflight validates the
 readiness command. Rust timers own retention on installations that completed
 the handoff.
 
+Storage-only updates call the verified candidate's
+`luminovia-maintenance --plan-activation` under the existing transient
+systemd sandbox before stopping services. The host supplies relative file
+names, byte-match flags, the preceding inventory and image and site state.
+Rust chooses the activation mode and identifies controller replacement
+and web bind-mount recreation. Missing support or contradictory output
+stops the update before downtime. Ship the controller and maintenance
+binary together. Mixed profiles retain migration-aware host planning.
+
 The [deployment monitor](../../../deploy/hostinger/maintenance/deployment-monitor.md)
 in schemas 4 and 5 reads installation and GitHub release evidence directly
 in Rust. The previously installed systemd unit can reach it through a

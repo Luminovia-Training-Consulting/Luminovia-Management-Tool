@@ -3265,10 +3265,8 @@ class Updater:
         return modules
 
     # Distinguish runtime changes from site/controller changes using actual bytes and the prior inventory.
-    def release_changes(self, manifest):
-        changed = set()
-        runtime_files = set()
-        controller_changed = False
+    def release_facts(self, manifest):
+        files = {}
         omitted = self.direct_edge_modules()
         for item in manifest["files"]:
             name = item["path"]
@@ -3279,31 +3277,55 @@ class Updater:
             if target.is_symlink() or any(parent.is_symlink() for parent in target.parents):
                 raise UpdateError("unsafe_existing_source_path")
             matches = target.is_file() and target.stat().st_size == item["size"] and digest(target) == item["sha256"]
-            if controller:
-                controller_changed = not matches
-            else:
-                runtime_files.add(name)
-                if not matches:
-                    changed.add(name)
+            files[name] = matches
         previous_files = self.state.get("installedRuntimeFiles", [])
         if not isinstance(previous_files, list) or any(not isinstance(name, str) or not allowed_path(name) or name.startswith("site/") or name == CONTROLLER for name in previous_files):
             raise UpdateError("invalid_installed_runtime_inventory")
-        # A known removal never qualifies for a site-only update. Runtime
-        # deletion/reconciliation remains an operator-reviewed full deployment.
-        changed.update(set(previous_files) - runtime_files)
-        return changed, controller_changed, sorted(runtime_files)
+        return files, previous_files
+
+    def activation_plan(self, stage, native, facts, recovering, pending, runtime_changed, old_target):
+        files, previous = facts
+        runtime_files = sorted(name for name in files if name != CONTROLLER)
+        if self.native_only and self.native_only.storage_only:
+            # Only the verified candidate can decide. It receives no credentials,
+            # source bytes or host paths, and cannot name a service to restart.
+            if pending or not native:
+                raise UpdateError("storage_only_disallows_migration_plan")
+            payload = json.dumps({
+                "files": list(files.items()), "previous": previous,
+                "recovering": recovering, "images_changed": runtime_changed,
+                "site_installed": bool(old_target),
+            }, ensure_ascii=False, separators=(",", ":"))
+            result = native.verify_storage_facts(stage, payload, "--plan-activation")
+            plan = re.fullmatch(rb"activation-v1 (full|site_controller) ([01]) ([01])\n", result)
+            if not plan:
+                raise UpdateError("invalid_native_activation_plan")
+            mode, controller, recreate = plan[1].decode("ascii"), plan[2] == b"1", plan[3] == b"1"
+            # A sandbox response must never authorize skipping reconciliation
+            # with a missing target, unhandled removals or mismatched bytes.
+            web = "deploy/hostinger/Caddyfile"
+            if (controller != (files.get(CONTROLLER) is False)
+                    or recreate != (files.get(web) is False or (web in previous and web not in files))
+                    or (mode == "site_controller" and (
+                        recovering or runtime_changed or not old_target or recreate
+                        or not all(files[name] for name in runtime_files)
+                        or not set(previous).issubset(files)))):
+                raise UpdateError("inconsistent_native_activation_plan")
+            return mode, controller, recreate, runtime_files
+
+        # Older mixed packages have no native planner and may include migrations.
+        changed = {name for name in runtime_files if not files[name]}
+        changed.update(set(previous) - set(runtime_files))
+        mode = "full" if recovering or changed or pending or runtime_changed or not old_target else "site_controller"
+        return mode, files.get(CONTROLLER) is False, "deploy/hostinger/Caddyfile" in changed, runtime_files
 
     # Reconcile web services; force recreation only when changed file bind mounts would otherwise retain an old inode.
-    def activate_web(self, changed):
-        forced = []
-        if "deploy/hostinger/Caddyfile" in changed:
-            forced.append("web")
-        normal = [service for service in ("web",) if service not in forced]
-        if normal:
-            self.compose("web", ["up", "-d", "--remove-orphans", "--wait", *normal])
-        if forced:
+    def activate_web(self, recreate):
+        arguments = ["up", "-d", "--remove-orphans", "--wait"]
+        if recreate:
             # File bind mounts keep their old inode after atomic source copying.
-            self.compose("web", ["up", "-d", "--remove-orphans", "--wait", "--force-recreate", "--no-deps", *forced])
+            arguments.extend(["--force-recreate", "--no-deps"])
+        self.compose("web", [*arguments, "web"])
 
     # Replace the updater with a verified private copy only after successful activation.
     def install_controller(self, tree):
@@ -3654,7 +3676,6 @@ class Updater:
         public_unblocked = False
         recovering = self.state.get("manualRecoveryRequired") is True
         mode = "validation"
-        changed = set()
         reviewed = None
         native = None
         previous_relay = self.mail_relay()
@@ -3675,11 +3696,12 @@ class Updater:
                 pending = self.plan_migrations(stage, manifest)
             if recovering and pending:
                 raise UpdateError("forward_recovery_requires_applied_migrations")
-            changed, controller_changed, runtime_files = self.release_changes(manifest)
+            facts = self.release_facts(manifest)
             runtime_changed, database_changed = self.verify_runtime(stage, manifest)
             if (self.www / "current").exists() and not (self.www / "current").is_symlink():
                 raise UpdateError("static_current_must_be_release_symlink")
-            mode = "full" if recovering or changed or pending or runtime_changed or not old_target else "site_controller"
+            mode, controller_changed, recreate_web, runtime_files = self.activation_plan(
+                stage, native, facts, recovering, pending, runtime_changed, old_target)
             if mode == "full":
                 self.preflight_space(stage)
                 self.pull_runtime_images(stage)
@@ -3739,7 +3761,7 @@ class Updater:
                     native.start()
                 self.sql("NOTIFY pgrst, 'reload schema';")
                 self.start_writers()
-                self.activate_web(changed)
+                self.activate_web(recreate_web)
             if self.native_only:
                 self.native_only.running()
             self.promote("releases/" + commit)
