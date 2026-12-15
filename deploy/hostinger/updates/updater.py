@@ -2069,8 +2069,21 @@ class NativeRelease:
         # only accept schema 1 and must first take a compatibility update.
         if not isinstance(build, dict) or type(build.get("schemaVersion")) is not int:
             raise UpdateError("invalid_native_build")
-        self.delivery_only = build["schemaVersion"] == 2
+        # Schema 3 is irreversible on a mixed host. An older controller
+        # rejects it before copying the application or stopping any writers.
+        no_edge = build["schemaVersion"] == 3
+        self.delivery_only = no_edge or build["schemaVersion"] == 2
         incoming = {item["path"] for item in manifest["files"]}
+        if no_edge:
+            if (not self.strict or not self.strict.no_edge or not self.strict.all_edge_handlers_native
+                    or build.get("functionOwner") != "native-functions-v1"
+                    or any(name.startswith("deploy/hostinger/selfhost/runtime/")
+                           or name == "deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc"
+                           or (name.startswith("supabase/functions/") and not name.endswith((".md", ".txt", ".ttf")))
+                           for name in incoming)):
+                raise UpdateError("native_function_handoff_required")
+        elif "functionOwner" in build:
+            raise UpdateError("invalid_native_function_profile")
         if self.delivery_only:
             if (build.get("deliveryOwner") != "native-delivery-v1" or not self.strict
                     or not self.strict.storage_only or self.deliveries != {"notices", "webhook", "push"}
@@ -2080,7 +2093,7 @@ class NativeRelease:
         elif "deliveryOwner" in build:
             raise UpdateError("invalid_native_delivery_profile")
         expected = {
-            "schemaVersion": 2 if self.delivery_only else 1, "commit": manifest["commit"], "toolchain": "1.100.1",
+            "schemaVersion": 3 if no_edge else 2 if self.delivery_only else 1, "commit": manifest["commit"], "toolchain": "1.100.1",
             "target": "x86_64-unknown-linux-gnu", "profile": "release",
             "features": ["calendar-api", "finance-db"],
             "binaries": [{k: files[p][k] for k in ("path", "size", "sha256")} for p in paths],

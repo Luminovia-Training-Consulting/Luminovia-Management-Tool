@@ -918,3 +918,11 @@ The updater omits the five Edge dispatcher sources. It removes installed
 copies only when their previous hashes are known and still match. Retain
 the mixed-host sources in the universal release. Regenerate native gateway
 files with `node scripts/revamp/sync-rust-routes.mjs` after changes.
+
+After every recipient runs the updated controller and has completed both
+native handoffs, the release workflow can set `PORTAL_RUST_NO_EDGE=1`
+together with `PORTAL_RUST_PACKAGE=1`, `PORTAL_RUST_STORAGE_ONLY=1`
+and `PORTAL_RUST_DELIVERY_ONLY=1`. This produces schema 3 without Deno
+configuration, dispatchers or executable Supabase function sources. A
+mixed host rejects this package. Keep the workflow flag unset while
+any recipient still depends on those files.

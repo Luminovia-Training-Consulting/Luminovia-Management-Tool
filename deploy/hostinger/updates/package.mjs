@@ -444,7 +444,7 @@ function rustSources(sourceRoot, commit, workspace) {
     return {sourceTree, cargoLockSha256};
 }
 
-function rustArtifacts(sourceRoot, commit, deliveryOnly = false) {
+function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge) {
     if (process.arch !== "x64") throw new Error("KVM1 requires x86-64.");
     const workspace = mkdtempSync("/tmp/luminovia-cargo-");
     try {
@@ -512,7 +512,7 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly = false) {
             join(workspace, "backend/src/bin/reader/projection-inventory.json"),
         ).toString("utf8"));
         const metadata = Buffer.from(JSON.stringify({
-            schemaVersion: deliveryOnly ? 2 : 1, commit, toolchain: RUST_TOOLCHAIN, target: RUST_TARGET, projections,
+            schemaVersion: noEdge ? 3 : deliveryOnly ? 2 : 1, commit, toolchain: RUST_TOOLCHAIN, target: RUST_TARGET, projections,
             authEvents: "auth-audit-v1",
             scheduleOwner: "native-schedules-v2",
             ingress: "native-ingress-v1",
@@ -520,6 +520,7 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly = false) {
             profileHandoff: "reserved-identity-v1",
             xapiIdentity: "operator-xapi-key-v1",
             profile: "release", features: RUST_FEATURES, cargoLockSha256, sourceTree, binaries, ...financeTools,
+            ...(noEdge ? {functionOwner: "native-functions-v1"} : {}),
             ...(deliveryOnly ? {deliveryOwner: "native-delivery-v1"} : {}),
         }) + "\n");
         if (metadata.length > 16384) throw new Error("Oversized Rust build metadata.");
@@ -865,6 +866,12 @@ export function createRelease(options) {
     if (deliverySetting !== "0" && deliverySetting !== "1")
         throw new Error("PORTAL_RUST_DELIVERY_ONLY must be 0 or 1.");
     const deliveryOnly = deliverySetting === "1";
+    const edgeSetting = process.env.PORTAL_RUST_NO_EDGE ?? "0";
+    if (!["0", "1"].includes(edgeSetting))
+        throw new Error("PORTAL_RUST_NO_EDGE must be 0 or 1.");
+    const noEdge = edgeSetting === "1";
+    if (noEdge && !deliveryOnly)
+        throw new Error("An Edge-free release requires native delivery.");
     if (deliveryOnly && !storageOnly)
         throw new Error("Native delivery-only packaging requires storage-only mode.");
     if (storageOnly && (!rust || options.installedBaseline !== "d9d0bed6"))
@@ -1014,6 +1021,16 @@ export function createRelease(options) {
         plainFile(source, sourceRoot);
         collected.set("deploy/hostinger/mail-templates/" + kind + ".html", source);
     }
+    if (noEdge) {
+        // Retain notices and font assets, never executable Edge code. Use
+        // an allowlist so a new module extension cannot evade the cutover.
+        for (const path of collected.keys()) {
+            if (path.startsWith("deploy/hostinger/selfhost/runtime/") ||
+                path === "deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc" ||
+                (path.startsWith("supabase/functions/") &&
+                 !/\.(?:md|txt|ttf)$/.test(path))) collected.delete(path);
+        }
+    }
     const forbiddenValues = options.forbiddenValues ?? [];
     if (
         !Array.isArray(forbiddenValues) ||
@@ -1089,7 +1106,7 @@ export function createRelease(options) {
         }
         const generated = deliveryOnly ? new Map() : workerArtifacts(sourceRoot, tracked);
         if (rust) {
-            for (const [path, data] of rustArtifacts(sourceRoot, commit, deliveryOnly)) {
+            for (const [path, data] of rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge)) {
                 if (generated.has(path) || collected.has(path)) throw new Error("Duplicate release path.");
                 generated.set(path, data);
             }
