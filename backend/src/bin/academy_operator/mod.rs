@@ -67,11 +67,33 @@ pub(super) fn planned_terms(value: Value) -> Option<String> {
     serde_json::to_string(&terms).ok()
 }
 
+pub(super) fn quota_state(used: i64, limit: i64) -> &'static str {
+    if used < limit {
+        "available"
+    } else if used == limit {
+        "at_capacity"
+    } else {
+        "over_capacity"
+    }
+}
+
 fn input() -> Result<Vec<u8>> {
     let mut buf = Vec::new();
     std::io::stdin().take(65537).read_to_end(&mut buf)?;
     require(buf.len() <= 65536 && buf.iter().find(|c| !c.is_ascii_whitespace()) == Some(&b'{'))?;
     Ok(buf)
+}
+
+/// Validate the exact JSON that the vendor will sign. No private key,
+/// access to the registry or database connection is required.
+pub(super) fn inspect_terms() -> Result<Value> {
+    let bytes = input()?;
+    require(bytes.len() <= 12222)?;
+    let value: Value = serde_json::from_slice(&bytes)?;
+    require(value["limits"].is_object())?;
+    let terms: Terms = serde_json::from_slice(&bytes)?;
+    let [starts, expires, grace] = verify::validate_terms(&terms)?;
+    Ok(json!({"starts":starts,"expires":expires,"grace":grace}))
 }
 
 // Offline verification has no database connection or mutation path. The

@@ -58,16 +58,6 @@ pub(super) async fn read(
     Ok(result)
 }
 
-fn quota_state(used: i64, limit: i64) -> &'static str {
-    if used < limit {
-        "available"
-    } else if used == limit {
-        "at_capacity"
-    } else {
-        "over_capacity"
-    }
-}
-
 // Ordinary status works with a version-only ledger. During a health check
 // reduce each source to its fingerprint inside the operator. Never emit SQL.
 async fn ledger(db: &mut PgConnection, inventory: bool) -> Result<(Value, Option<&'static str>)> {

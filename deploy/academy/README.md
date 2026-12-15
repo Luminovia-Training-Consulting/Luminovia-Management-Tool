@@ -211,9 +211,16 @@ verified socket configuration in either mode. A configured operator cannot
 fall back to SQL on a missing socket or an invalid executable. Only the
 storage-only flag also disables historical schema replay.
 
-With the operator configured, the offline licence verifier also uses
-`luminovia-academy --verify-licence`. Install the matching binary before
-updating the scripts. This command reads the signed envelope, installation
+Offline licence verification, customer registry decisions, runtime handoff
+verification, health reporting and public HTTP checks require Rust. Install
+the matching `luminovia-academy` binary and set `PORTAL_ACADEMY_OPERATOR_BIN`
+before updating those scripts. With no configured path, a source checkout
+outside storage-only mode can build the locked operator using Cargo offline
+with cached dependencies. This does not enable database access. A configured
+operator is never substituted on failure.
+
+The vendor signs the same bytes checked by `--validate-terms`. Only the
+vendor process has the private key. Use `--verify-licence` for verification. This command reads the signed envelope, installation
 binding and observation time in milliseconds over stdin. Its only environment
 input is the independent public key in `PORTAL_ACADEMY_VERIFY_KEY`. It
 returns the verified terms and their state without opening a database
@@ -375,8 +382,10 @@ and ingress before inventory access. It then uses `--health-report` to
 evaluate licence state, quota receipts, the migration ledger and service
 health. Both commands receive bounded JSON over stdin with an empty
 environment. The database transport keeps its separate socket checks.
-A rejected native command never triggers replay. Only installations with
-replay enabled and no configured operator load the JavaScript policy.
+A rejected native command never triggers replay. Historical inventory
+transports can still supply release-specific ledger facts. The same Rust
+policy checks their quota usage and compares the ledger against the
+expected inventory. No JavaScript health policy is installed.
 
 Save the JSON output from the successful `recovery.py backup` command to a root-owned file with permissions `0600`. Run the monitor from the source checkout of the deployed signed release, with the same expected installation and release as the deployment. The licence file and receipt must belong to the account running the monitor. A root operator can use a root-owned private copy of each. The key file contains the issuer's public verification key.
 

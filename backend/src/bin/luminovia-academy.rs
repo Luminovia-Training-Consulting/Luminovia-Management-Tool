@@ -10,6 +10,16 @@ mod academy_registry;
 async fn main() {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
     if let [mode] = args.as_slice() {
+        if mode == "--public-evidence" {
+            match academy_public::offline() {
+                Ok(value) => println!("{value}"),
+                Err(reason) => {
+                    eprintln!("academy_public_{reason}");
+                    std::process::exit(1)
+                }
+            }
+            return;
+        }
         if mode == "--check-public" {
             match academy_public::run().await {
                 Ok(count) => println!("{count}"),
@@ -34,6 +44,14 @@ async fn main() {
                 std::process::exit(1)
             };
             println!("{report}");
+            return;
+        }
+        if mode == "--validate-terms" {
+            let Ok(window) = academy_operator::inspect_terms() else {
+                eprintln!("academy_licence_terms");
+                std::process::exit(1)
+            };
+            println!("{window}");
             return;
         }
         if mode == "--verify-licence" || mode == "--verify-renewal" {

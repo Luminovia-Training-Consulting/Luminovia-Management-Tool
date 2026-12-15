@@ -3,10 +3,9 @@ use sha2::{Digest, Sha256};
 
 pub(super) async fn check(
     mut response: Response,
-    size: u64,
-    digest: &str,
-    uncached: bool,
+    probe: &super::paths::Probe,
 ) -> Result<(), &'static str> {
+    let size = probe.size;
     if response
         .content_length()
         .is_some_and(|length| length > size)
@@ -24,11 +23,27 @@ pub(super) async fn check(
         }
         hash.update(&chunk);
     }
-    if total != size || format!("{:x}", hash.finalize()) != digest {
-        return Err("signed_bytes");
+    probe.verify(
+        response.status().as_u16(),
+        total,
+        &format!("{:x}", hash.finalize()),
+        response.headers(),
+    )
+}
+impl super::paths::Probe {
+    pub(super) fn verify(
+        &self,
+        status: u16,
+        total: u64,
+        digest: &str,
+        headers: &reqwest::header::HeaderMap,
+    ) -> Result<(), &'static str> {
+        if status != 200 || total != self.size || digest != self.digest {
+            return Err("signed_bytes");
+        }
+        if self.uncached() && !super::headers::directive(headers, "no-store") {
+            return Err("shell_cache");
+        }
+        Ok(())
     }
-    if uncached && !super::headers::directive(response.headers(), "no-store") {
-        return Err("shell_cache");
-    }
-    Ok(())
 }

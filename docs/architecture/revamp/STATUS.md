@@ -43,7 +43,11 @@ Storage-only health checks compare the installed ledger with the release pin
 without unpacking a local SQL archive. The operator validates container
 ownership and ingress before database access and computes the Academy
 health report. Docker inspection and backup file access stay in the
-local monitor. The replay policy loads only without a native operator.
+local monitor. Rust also evaluates historical inventory facts. The duplicate
+JavaScript monitor, licence transitions, handoff checks and public HTTP
+client have been retired. The operator validates terms before signing and
+verifies the resulting signature independently. Node retains private-key
+handling and local file coordination.
 
 The Academy browser installer uses the matching Rust maintenance binary.
 After signature verification, `--plan-academy-staging` binds the browser

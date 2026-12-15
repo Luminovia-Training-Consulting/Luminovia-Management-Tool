@@ -1,11 +1,8 @@
 /** Review and register an offline customer academy draft. No remote side effects. */
-import {
-  nativeRegistry,
-  decideRegistry,
-} from "./academy-registry-operator.mjs";
+import { decideRegistry } from "./academy-registry-operator.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { createHash, createPrivateKey, createPublicKey } from "node:crypto";
+import { createPrivateKey, createPublicKey } from "node:crypto";
 import { constants } from "node:fs";
 import {
   link,
@@ -79,23 +76,6 @@ const registrySchema = z.strictObject({
 });
 
 /** A random request ID fixes the installation UUID across previews and retry. */
-function installationId(requestId) {
-  const bytes = createHash("sha256")
-    .update("Luminovia Academy Draft Identity v1\n" + requestId)
-    .digest()
-    .subarray(0, 16);
-  bytes[6] = (bytes[6] & 0x0f) | 0x80;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  return bytes
-    .toString("hex")
-    .replace(/^(.{8})(.{4})(.{4})(.{4})(.+)$/, "$1-$2-$3-$4-$5");
-}
-
-const approvalHash = (draft) =>
-  createHash("sha256")
-    .update("Luminovia Academy Draft Approval v1\n" + JSON.stringify(draft))
-    .digest("hex");
-
 function draftBindings(drafts) {
   const bindings = decideRegistry("drafts", {
     drafts: drafts.map((draft) => JSON.stringify(draft)),
@@ -129,8 +109,8 @@ function parseDraft(input) {
 /** Canonical private input and exact downstream targets, with no generated secrets. */
 export function planCustomerAcademyDraft(input) {
   const draft = parseDraft(input);
-  const binding = nativeRegistry() ? draftBindings([draft])[0] : null;
-  const id = binding?.installation_id ?? installationId(draft.request_id);
+  const binding = draftBindings([draft])[0];
+  const id = binding.installation_id;
   let runtime;
   try {
     runtime = describeAcademyRuntime({
@@ -156,7 +136,7 @@ export function planCustomerAcademyDraft(input) {
       ],
       limits: draft.licence.limits,
     },
-    approval_sha256: binding?.approval_sha256 ?? approvalHash(draft),
+    approval_sha256: binding.approval_sha256,
   };
 }
 
@@ -214,7 +194,7 @@ async function readPrivateJson(path, maxBytes) {
   }
 }
 
-async function readRegistry(root) {
+async function readRegistry(root, candidate) {
   let record;
   try {
     record = await readPrivateJson(join(root, registryFile), maxRegistryBytes);
@@ -226,46 +206,25 @@ async function readRegistry(root) {
   if (!parsed.success)
     throw new Error("The private draft registry does not match its schema.");
   const { data } = parsed;
-  if (nativeRegistry()) {
-    const bindings = draftBindings(data.drafts.map((receipt) => receipt.draft));
-    if (
-      data.drafts.some(
-        (receipt, index) =>
-          receipt.installation_id !== bindings[index].installation_id ||
-          receipt.approval_sha256 !== bindings[index].approval_sha256,
-      )
+  // Check new domains and host roots in the same Rust pass as stored
+  // bindings. Retries reuse their original binding and must match its hash.
+  const drafts = data.drafts.map((receipt) => receipt.draft);
+  if (
+    candidate &&
+    !drafts.some((item) => item.request_id === candidate.request_id)
+  )
+    drafts.push(candidate);
+  const bindings = draftBindings(drafts);
+  if (
+    data.drafts.some(
+      (receipt, index) =>
+        receipt.installation_id !== bindings[index].installation_id ||
+        receipt.approval_sha256 !== bindings[index].approval_sha256,
     )
-      throw new Error(
-        "The private draft registry has conflicting or modified receipts.",
-      );
-    return data;
-  }
-  const domains = new Set(),
-    targets = new Map(),
-    requests = new Set();
-  for (const receipt of data.drafts) {
-    const { draft } = receipt;
-    const hostPaths = targets.get(draft.target.host_reference) ?? [];
-    if (
-      receipt.installation_id !== installationId(draft.request_id) ||
-      receipt.approval_sha256 !== approvalHash(draft) ||
-      requests.has(draft.request_id) ||
-      domains.has(draft.target.portal_origin) ||
-      hostPaths.some((directory) =>
-        overlaps(directory, draft.target.runtime_directory),
-      )
-    ) {
-      throw new Error(
-        "The private draft registry has conflicting or modified receipts.",
-      );
-    }
-    requests.add(draft.request_id);
-    domains.add(draft.target.portal_origin);
-    targets.set(draft.target.host_reference, [
-      ...hostPaths,
-      draft.target.runtime_directory,
-    ]);
-  }
+  )
+    throw new Error(
+      "The private draft registry has conflicting or modified receipts.",
+    );
   return data;
 }
 
@@ -276,21 +235,6 @@ function existingReceipt(registry, plan) {
   );
   if (existing && existing.approval_sha256 !== plan.approval_sha256)
     throw new Error("This request already has a different approved draft.");
-  if (
-    !existing &&
-    registry.drafts.some(
-      ({ draft: approved }) =>
-        approved.target.portal_origin === draft.target.portal_origin ||
-        (approved.target.host_reference === draft.target.host_reference &&
-          overlaps(
-            approved.target.runtime_directory,
-            draft.target.runtime_directory,
-          )),
-    )
-  )
-    throw new Error(
-      "The domain or host runtime directory belongs to another approved draft.",
-    );
   return existing;
 }
 
@@ -331,7 +275,7 @@ async function loadPlan(root, sourcePath) {
 
 export async function previewCustomerAcademyDraft(root, sourcePath) {
   const plan = await loadPlan(root, sourcePath);
-  const receipt = existingReceipt(await readRegistry(root), plan);
+  const receipt = existingReceipt(await readRegistry(root, plan.draft), plan);
   return { ...plan, status: receipt ? "approved-draft" : "preview" };
 }
 
@@ -407,7 +351,7 @@ export async function approveCustomerAcademyDraft(root, sourcePath, approval) {
   if (approval !== "APPROVE " + plan.approval_sha256)
     throw new Error("Approval does not match this draft. Preview it again.");
   return withRegistryLock(root, async () => {
-    const registry = await readRegistry(root);
+    const registry = await readRegistry(root, plan.draft);
     const existing = existingReceipt(registry, plan);
     if (existing) return { receipt: existing, created: false };
     const receipt = {

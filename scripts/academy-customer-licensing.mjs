@@ -6,10 +6,7 @@ import {
   reference,
   releaseCommit,
 } from "../src/features/branding/academy-licence-fields.ts";
-import { validateAcademyLicenceTerms } from "./academy-licence.mjs";
-
 import {
-  nativeRegistry,
   decideRegistry,
   projectDraft,
   projectLicence,
@@ -82,109 +79,13 @@ export function parseLicenceRequest(input) {
 /** Calculate the reviewed transition for the licensed terms issued by the CLI. */
 export function planLicenceAction(receipt, input, previous) {
   const request = parseLicenceRequest(input);
-  if (nativeRegistry()) {
-    return readPlan(
-      decideRegistry("licence", {
-        draft: projectDraft(receipt),
-        wire: JSON.stringify(request),
-        previous: projectLicence(previous),
-      }),
-    );
-  }
-  if (request.version === 1 && previous?.tier === "trial")
-    throw new Error("Use a version 2 request to issue the next licensed term.");
-  return planRecordedTransition(receipt, request, previous);
-}
-
-/** Recompute a receipt from its original format without changing signed wire terms. */
-function planRecordedTransition(receipt, request, previous) {
-  const adopting = ["adopt-licensed", "adopt-trial"].includes(request.action);
-  const issuing = ["initial-licensed", "initial-trial"].includes(
-    request.action,
+  return readPlan(
+    decideRegistry("licence", {
+      draft: projectDraft(receipt),
+      wire: JSON.stringify(request),
+      previous: projectLicence(previous),
+    }),
   );
-  if (request.action_id === request.draft_request_id)
-    throw new Error("Use a separate licence action ID.");
-  if (previous) {
-    if (
-      request.preceding_licence_sha256 !== previous.licence_sha256 ||
-      request.issued_at <= previous.request.issued_at ||
-      request.expires_at <= previous.request.expires_at
-    )
-      throw new Error(
-        "The licence must follow the current receipt and extend its validity.",
-      );
-    if (
-      (request.action !== "renew" && request.action !== "convert-trial") ||
-      (request.action === "convert-trial" && previous.tier !== "trial")
-    )
-      throw new Error(
-        "The requested change is unavailable for the current licence tier.",
-      );
-  } else {
-    if (request.preceding_licence_sha256 !== null || (!issuing && !adopting))
-      throw new Error(
-        "Start with an initial licence or register an existing signed licence.",
-      );
-    if (
-      issuing &&
-      (request.release_commit !== receipt.draft.licence.release_commit ||
-        JSON.stringify(request.limits) !==
-          JSON.stringify(receipt.draft.licence.limits))
-    )
-      throw new Error(
-        "The first licence must match the approved release and limits.",
-      );
-  }
-
-  const approvedPackage = receipt.draft.licence.lms_package;
-  if (
-    !previous &&
-    approvedPackage &&
-    (request.lms_package ?? "premium") !== approvedPackage
-  ) {
-    throw new Error(
-      "The first licence must match the approved Academy LMS package.",
-    );
-  }
-
-  if (adopting !== (request.existing_licence_sha256 !== null))
-    throw new Error(
-      "An existing envelope hash is required only when registering a licence.",
-    );
-
-  if (
-    previous?.request.lms_package === "standard" &&
-    request.lms_package === undefined
-  )
-    throw new Error("Confirm the Academy LMS package explicitly on renewal.");
-  const { issued_at, starts_at, expires_at, grace_until } = request;
-  // Only historical records use the old commercial tier metadata. It is
-  // outside the signed entitlement terms, which keep their existing format.
-  let tier = "licensed";
-  if (request.version === 1) {
-    if (request.action === "renew") tier = previous.tier;
-    if (["initial-trial", "adopt-trial"].includes(request.action))
-      tier = "trial";
-  }
-  const terms = {
-    installation_id: receipt.installation_id,
-    edition: receipt.draft.target.edition,
-    release_commit: request.release_commit,
-    issued_at,
-    starts_at,
-    expires_at,
-    grace_until,
-    modules: [request.lms_package === "standard" ? "lms-standard" : "lms"],
-    limits: request.limits,
-  };
-  validateAcademyLicenceTerms(terms);
-  const approval_sha256 = sha256(
-    "Luminovia Academy Licence Approval v1\n" +
-      receipt.approval_sha256 +
-      "\n" +
-      JSON.stringify(request),
-  );
-  return { terms, tier, approval_sha256 };
 }
 
 /** Verify append-only history, including receipts written by earlier operators. */
@@ -197,55 +98,31 @@ export function indexLicenceActions(registry) {
   const previousByAction = new Map();
   const termsByAction = new Map();
   const rows = registry.licences ?? [];
-  const plans =
-    nativeRegistry() && rows.length
-      ? decideRegistry("history", {
-          drafts: registry.drafts.map(projectDraft),
-          licences: rows.map(
-            ({
-              request,
-              installation_id,
-              approval_sha256,
-              tier,
-              licence_sha256,
-              envelope,
-            }) => ({
-              request: JSON.stringify(request),
-              installation_id,
-              approval_sha256,
-              tier,
-              licence_sha256,
-              envelope,
-            }),
-          ),
-        })
-      : undefined;
-  if (
-    plans !== undefined &&
-    (!Array.isArray(plans) || plans.length !== rows.length)
-  )
+  const plans = decideRegistry("history", {
+    drafts: registry.drafts.map(projectDraft),
+    licences: rows.map(
+      ({
+        request,
+        installation_id,
+        approval_sha256,
+        tier,
+        licence_sha256,
+        envelope,
+      }) => ({
+        request: JSON.stringify(request),
+        installation_id,
+        approval_sha256,
+        tier,
+        licence_sha256,
+        envelope,
+      }),
+    ),
+  });
+  if (!Array.isArray(plans) || plans.length !== rows.length)
     throw new Error("Incomplete Academy licence history.");
   for (const [index, receipt] of rows.entries()) {
-    const draft = drafts.get(receipt.request.draft_request_id);
     const previous = latest.get(receipt.request.draft_request_id);
-    const plan = plans
-      ? readPlan(plans[index])
-      : draft && planRecordedTransition(draft, receipt.request, previous);
-    if (
-      !plan ||
-      (!plans &&
-        (actions.has(receipt.request.action_id) ||
-          receipt.installation_id !== plan.terms.installation_id ||
-          receipt.approval_sha256 !== plan.approval_sha256 ||
-          receipt.tier !== plan.tier ||
-          receipt.licence_sha256 !== sha256(receipt.envelope) ||
-          (receipt.request.existing_licence_sha256 !== null &&
-            receipt.request.existing_licence_sha256 !==
-              receipt.licence_sha256)))
-    )
-      throw new Error(
-        "The private registry has conflicting or modified licence receipts.",
-      );
+    const plan = readPlan(plans[index]);
     actions.set(receipt.request.action_id, receipt);
     termsByAction.set(receipt.request.action_id, plan.terms);
     if (previous) previousByAction.set(receipt.request.action_id, previous);

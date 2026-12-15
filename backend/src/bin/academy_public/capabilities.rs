@@ -26,18 +26,30 @@ pub(super) async fn check(
     edition: &str,
     standard: bool,
 ) -> Result<(), &'static str> {
-    if response.status() != 200
+    http(response.status().as_u16(), response.headers())?;
+    let bytes = super::headers::bounded(response).await?;
+    identity(&bytes, id, edition, standard)
+}
+pub(super) fn http(status: u16, headers: &reqwest::header::HeaderMap) -> Result<(), &'static str> {
+    if status != 200
         || !["private", "no-store"]
             .iter()
-            .all(|v| super::headers::directive(response.headers(), v))
+            .all(|v| super::headers::directive(headers, v))
     {
         return Err("capabilities_http");
     }
-    let bytes = super::headers::bounded(response).await?;
+    Ok(())
+}
+pub(super) fn identity(
+    bytes: &[u8],
+    id: &str,
+    edition: &str,
+    standard: bool,
+) -> Result<(), &'static str> {
     if !bytes.trim_ascii_start().starts_with(b"{") {
         return Err("capabilities_identity");
     }
-    let c: Capabilities = serde_json::from_slice(&bytes).map_err(|_| "capabilities_identity")?;
+    let c: Capabilities = serde_json::from_slice(bytes).map_err(|_| "capabilities_identity")?;
     if c.installation_id != id
         || c.edition != edition
         || c.licence_status != "active"

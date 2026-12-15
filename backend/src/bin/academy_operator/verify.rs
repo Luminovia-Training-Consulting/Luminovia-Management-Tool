@@ -51,7 +51,7 @@ fn terms(cmd: &Command, raw: &str) -> Result<Terms> {
     Ok(t)
 }
 
-pub(super) fn validate_terms(t: &Terms) -> Result<()> {
+pub(super) fn validate_terms(t: &Terms) -> Result<[i64; 3]> {
     let id = t
         .installation_id
         .parse::<luminovia_backend::identifiers::UserId>()?;
@@ -85,7 +85,7 @@ pub(super) fn validate_terms(t: &Terms) -> Result<()> {
             && expires <= grace
             && grace - expires <= time::Duration::days(30),
     )?;
-    Ok(())
+    Ok([starts, expires, grace].map(|date| (date.unix_timestamp_nanos() / 1_000_000) as i64))
 }
 pub(super) fn signed(cmd: &Command) -> Result<(Terms, String, Option<String>)> {
     require(match cmd.action.as_str() {

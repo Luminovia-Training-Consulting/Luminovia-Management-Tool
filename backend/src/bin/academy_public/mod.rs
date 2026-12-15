@@ -2,13 +2,17 @@
 //! browser key and the full DNS answer set. No access to operator credentials.
 mod bytes;
 mod capabilities;
+mod evidence;
 mod headers;
+pub(super) use evidence::run as offline;
 mod network;
 mod paths;
 use reqwest::header::{ACCEPT_ENCODING, LOCATION};
 use serde::Deserialize;
 use std::{io::Read, net::IpAddr, sync::Arc};
 
+const RESTRICTED: [&str; 2] = ["/backend/auth/v1/admin/users", "/backend/storage/v1/bucket"];
+const CAPABILITIES: &str = "/backend/rest/v1/rpc/installation_capabilities";
 const CALLBACK: &str = "/auth/callback?academy-acceptance=1";
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -78,6 +82,12 @@ impl Plan {
         paths::validate(&self.probes)?;
         network::addresses(&self.addresses)
     }
+    fn redirect(&self, status: u16, location: Option<&str>) -> Result<(), &'static str> {
+        if status != 308 || location != Some(format!("https://{}{CALLBACK}", self.host).as_str()) {
+            return Err("redirect");
+        }
+        Ok(())
+    }
     async fn check(&self, ip: IpAddr) -> Result<(), &'static str> {
         let client = network::client(&self.host, ip)?;
         let get = |url: String| client.get(url).header(ACCEPT_ENCODING, "identity");
@@ -88,11 +98,11 @@ impl Plan {
                 .await
                 .map_err(|_| "transport")?;
             let mut locations = r.headers().get_all(LOCATION).iter();
-            if r.status() != 308
-                || locations.next().and_then(|v| v.to_str().ok())
-                    != Some(format!("{origin}{CALLBACK}").as_str())
-                || locations.next().is_some()
-            {
+            self.redirect(
+                r.status().as_u16(),
+                locations.next().and_then(|v| v.to_str().ok()),
+            )?;
+            if locations.next().is_some() {
                 return Err("redirect");
             }
             headers::bounded(r).await?;
@@ -105,17 +115,15 @@ impl Plan {
             if r.status() != 200 {
                 return Err("signed_bytes");
             }
-            bytes::check(r, p.size, &p.digest, p.uncached()).await?;
+            bytes::check(r, p).await?;
         }
-        let r = get(format!(
-            "{origin}/backend/rest/v1/rpc/installation_capabilities"
-        ))
-        .header("apikey", &self.key)
-        .send()
-        .await
-        .map_err(|_| "transport")?;
+        let r = get(format!("{origin}{CAPABILITIES}"))
+            .header("apikey", &self.key)
+            .send()
+            .await
+            .map_err(|_| "transport")?;
         capabilities::check(r, &self.installation_id, &self.edition, self.standard).await?;
-        for path in ["/backend/auth/v1/admin/users", "/backend/storage/v1/bucket"] {
+        for path in RESTRICTED {
             let r = get(format!("{origin}{path}"))
                 .send()
                 .await

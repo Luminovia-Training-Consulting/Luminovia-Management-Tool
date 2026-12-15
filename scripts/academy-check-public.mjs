@@ -1,8 +1,6 @@
 /** Read-only evidence for a signed Academy target's public ingress. */
 import { createHash } from "node:crypto";
 import { Resolver } from "node:dns/promises";
-import http from "node:http";
-import https from "node:https";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
@@ -17,8 +15,8 @@ import {
   verifyAcademyRuntimeHandoff,
 } from "./academy-runtime-handoff.mjs";
 import { planAcademyStaging } from "./academy-staging-plan.mjs";
-import { execFile } from "node:child_process";
-import { nativeRegistry } from "./academy-registry-operator.mjs";
+import { execFile, spawnSync } from "node:child_process";
+import { offlineAcademyOperator } from "./academy-licence.mjs";
 
 const reservedOrigins = new Set([
   "https://cms.luminovia.org",
@@ -41,12 +39,6 @@ const uncachedPaths = [
   "/manifest.webmanifest?package=1",
   "/sw.js",
 ];
-const deniedPaths = [
-  "/backend/auth/v1/admin/users",
-  "/backend/storage/v1/bucket",
-];
-const capabilitiesPath = "/backend/rest/v1/rpc/installation_capabilities";
-const redirectPath = "/auth/callback?academy-acceptance=1";
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 class PublicCheckFailure extends Error {
@@ -72,58 +64,12 @@ async function resolvePublicAddresses(hostname) {
   return [...ipv4, ...ipv6];
 }
 
-function readEndpoint({ hostname, address, path, secure = true, key, limit }) {
-  return new Promise((fulfil, reject) => {
-    const transport = secure ? https : http;
-    const request = transport.get(
-      {
-        hostname: address,
-        path,
-        ...(secure && { servername: hostname, rejectUnauthorized: true }),
-        agent: false,
-        signal: AbortSignal.timeout(8000),
-        headers: {
-          host: hostname,
-          "accept-encoding": "identity",
-          ...(key && { apikey: key }),
-        },
-      },
-      async (response) => {
-        try {
-          const chunks = [];
-          let bytes = 0;
-          for await (const chunk of response) {
-            bytes += chunk.length;
-            requireEvidence(bytes <= limit, "response_size");
-            chunks.push(chunk);
-          }
-          fulfil({
-            status: response.statusCode,
-            headers: response.headers,
-            body: Buffer.concat(chunks, bytes),
-          });
-        } catch (error) {
-          reject(error);
-        }
-      },
-    );
-    request.on("error", reject);
-  });
-}
-
-function cacheDirective(response, directive) {
-  return (response.headers["cache-control"] ?? "")
-    .toLowerCase()
-    .split(",")
-    .some((value) => value.trim() === directive);
-}
-
 // Only the public key and release metadata cross this boundary. In particular,
 // never pass the staging configuration, environment or signed licence.
-function checkNative(input) {
+function checkNative(binary, input) {
   return new Promise((resolve, reject) => {
     const child = execFile(
-      process.env.PORTAL_ACADEMY_OPERATOR_BIN,
+      binary,
       ["--check-public"],
       {
         env: {},
@@ -149,9 +95,68 @@ function checkNative(input) {
   });
 }
 
+// A caller-supplied transport must never fall through to a real connection.
+// Rust validates every address before issuing the bounded probe list.
+async function checkSupplied(binary, plan, request) {
+  const decide = (responses) => {
+    const input = JSON.stringify({ plan, responses });
+    requireEvidence(Buffer.byteLength(input) <= 524288, "response_size");
+    const result = spawnSync(binary, ["--public-evidence"], {
+      env: {},
+      input,
+      encoding: "utf8",
+      timeout: 15000,
+      maxBuffer: 131072,
+    });
+    if (result.error || result.status !== 0 || result.stderr) {
+      const reason = /^academy_public_([a-z_]{1,40})\n$/.exec(
+        result.stderr,
+      )?.[1];
+      throw new PublicCheckFailure(reason ?? "transport");
+    }
+    return JSON.parse(result.stdout);
+  };
+  const { requests } = decide();
+  const responses = await Promise.all(
+    plan.addresses.map(async (address) => {
+      const rows = [];
+      for (const { path, secure, limit, hash, capabilities } of requests) {
+        const response = await request({
+          hostname: plan.host,
+          address,
+          path,
+          secure,
+          limit,
+          ...(capabilities ? { key: plan.key } : {}),
+        });
+        const bytes = Buffer.from(response.body ?? "");
+        requireEvidence(
+          bytes.length <= limit,
+          hash ? "signed_bytes" : "response_size",
+        );
+        rows.push({
+          status: response.status,
+          size: bytes.length,
+          location: response.headers?.location,
+          cache: response.headers?.["cache-control"],
+          digest: hash ? sha256(bytes) : undefined,
+          body: capabilities
+            ? new TextDecoder("utf-8", { fatal: true }).decode(bytes)
+            : undefined,
+        });
+      }
+      return rows;
+    }),
+  );
+  requireEvidence(
+    decide(responses).checked === plan.addresses.length,
+    "transport",
+  );
+}
+
 export async function checkAcademyPublic(
   { handoff, handoffPublicKey, ...inputs },
-  { resolveAddresses = resolvePublicAddresses, request = readEndpoint } = {},
+  { resolveAddresses = resolvePublicAddresses, request } = {},
 ) {
   let target;
   let handoffDigest;
@@ -197,12 +202,8 @@ export async function checkAcademyPublic(
   } catch {
     throw new PublicCheckFailure("dns");
   }
-  const native = nativeRegistry();
+  const operator = offlineAcademyOperator();
   requireEvidence(addresses.length > 0 && addresses.length <= 8, "addresses");
-  if (!native) {
-    const { publicAddress } = await import("./notification-push-worker.mjs");
-    requireEvidence(addresses.every(publicAddress), "addresses");
-  }
 
   const shell = Buffer.from(files.get("index.html")).toString("utf8");
   const entryAssets = Array.from(
@@ -239,80 +240,19 @@ export async function checkAcademyPublic(
     return { path, size: bytes.byteLength, digest: sha256(bytes) };
   });
 
-  const checkAddress = async (address) => {
-    const get = (path, options = {}) =>
-      request({ hostname, address, path, limit: 8192, ...options });
-    if (plan.infrastructure.tls === "acme") {
-      const redirect = await get(redirectPath, { secure: false });
-      requireEvidence(
-        redirect.status === 308 &&
-          redirect.headers.location === plan.browser.origin + redirectPath,
-        "redirect",
-      );
-    }
-    for (const { path, size, digest } of probes) {
-      const response = await get(path, { limit: size });
-      requireEvidence(
-        response.status === 200 && sha256(response.body) === digest,
-        "signed_bytes",
-      );
-      if (uncachedPaths.includes(path) || downloadPaths.includes(path))
-        requireEvidence(cacheDirective(response, "no-store"), "shell_cache");
-    }
-    const response = await get(capabilitiesPath, {
-      key: inputs.publicConfig.VITE_SUPABASE_PUBLISHABLE_KEY,
-    });
-    requireEvidence(
-      response.status === 200 &&
-        cacheDirective(response, "no-store") &&
-        cacheDirective(response, "private"),
-      "capabilities_http",
-    );
-    let body;
-    try {
-      body = JSON.parse(response.body);
-    } catch {
-      throw new PublicCheckFailure("capabilities_identity");
-    }
-    const expected = {
+  try {
+    const input = {
+      host: hostname,
+      addresses,
+      probes,
       installation_id: target.installation_id,
       edition: target.edition,
-      licence_status: "active",
-      customer_ready: false,
-      lms_available: false,
-      marketplace_available: false,
-      company_premium_switch_available: false,
-      ...(standard && body?.academy_standard_only === true
-        ? { academy_standard_only: true }
-        : {}),
+      tls: plan.infrastructure.tls,
+      standard,
+      key: inputs.publicConfig.VITE_SUPABASE_PUBLISHABLE_KEY,
     };
-    requireEvidence(
-      body &&
-        typeof body === "object" &&
-        Object.keys(body).length === Object.keys(expected).length &&
-        Object.entries(expected).every(
-          ([field, value]) => body[field] === value,
-        ),
-      "capabilities_identity",
-    );
-    for (const path of deniedPaths)
-      requireEvidence((await get(path)).status === 404, "restricted_route");
-  };
-  try {
-    if (native) {
-      await checkNative({
-        host: hostname,
-        addresses,
-        probes,
-        installation_id: target.installation_id,
-        edition: target.edition,
-        tls: plan.infrastructure.tls,
-        standard,
-        key: inputs.publicConfig.VITE_SUPABASE_PUBLISHABLE_KEY,
-      });
-    } else {
-      await Promise.all(addresses.map(checkAddress));
-    }
+    if (request === undefined) await checkNative(operator, input);
+    else await checkSupplied(operator, input, request);
   } catch (error) {
     if (error instanceof PublicCheckFailure) throw error;
     throw new PublicCheckFailure("transport");

@@ -1,10 +1,7 @@
 /** Private, offline decision transport. The registry lock and all signing
  * keys stay with the caller. Only project fields required by the operator. */
 import { spawnSync } from "node:child_process";
-import {
-  requireAcademyOperator,
-  validateAcademyLicenceTerms,
-} from "./academy-licence.mjs";
+import { offlineAcademyOperator } from "./academy-licence.mjs";
 
 const maxBytes = 8 * 1024 * 1024;
 const hash = /^[0-9a-f]{64}$/;
@@ -13,17 +10,8 @@ function invalid() {
     "Academy registry decision rejected. Check the approved terms, receipt chain and operator version.",
   );
 }
-export function nativeRegistry() {
-  const binary = process.env.PORTAL_ACADEMY_OPERATOR_BIN;
-  const mode = process.env.PORTAL_RUST_STORAGE_ONLY ?? "0";
-  if (mode !== "0" && mode !== "1") invalid();
-  if (binary === undefined && mode === "0") return false;
-  requireAcademyOperator(binary);
-  return true;
-}
 export function decideRegistry(action, fields) {
-  const binary = process.env.PORTAL_ACADEMY_OPERATOR_BIN;
-  requireAcademyOperator(binary);
+  const binary = offlineAcademyOperator();
   const input = JSON.stringify({ action, ...fields });
   if (Buffer.byteLength(input) > maxBytes) invalid();
   const result = spawnSync(binary, ["--registry-plan"], {
@@ -69,6 +57,7 @@ export function readPlan(plan) {
   )
     invalid();
   const terms = JSON.parse(plan.terms);
-  validateAcademyLicenceTerms(terms);
+  // The operator validates each signed term in the same bounded batch.
+  if (!terms || typeof terms !== "object" || Array.isArray(terms)) invalid();
   return { terms, tier: plan.tier, approval_sha256: plan.approval_sha256 };
 }

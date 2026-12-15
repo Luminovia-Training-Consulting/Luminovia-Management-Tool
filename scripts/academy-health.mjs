@@ -11,6 +11,7 @@ import { academyHealthInventory } from "./academy-installation.mjs";
 import { inventoryBytes } from "./academy-installation-facts.mjs";
 import {
   requireAcademyOperator,
+  offlineAcademyOperator,
   verifyAcademyLicence,
 } from "./academy-licence.mjs";
 import { readRuntimeHandoffFile } from "./academy-runtime-handoff.mjs";
@@ -166,13 +167,16 @@ function nativeHealth(binary, mode, facts) {
   if (
     !["healthy", "degraded"].includes(row?.status) ||
     !["format-only", "unverified"].includes(row.file_validation) ||
+    !["legacy_metadata", "matched", "target_mismatch"].includes(
+      row.staged_licence,
+    ) ||
     !row.database?.state ||
     !row.quotas?.seats ||
     !row.quotas?.storage
   )
     throw new Error("academy_health_operator");
-  const { status, file_validation, database, quotas } = row;
-  return { status, file_validation, database, quotas };
+  const { status, file_validation, staged_licence, database, quotas } = row;
+  return { status, file_validation, staged_licence, database, quotas };
 }
 
 export async function monitorAcademy(
@@ -196,7 +200,8 @@ export async function monitorAcademy(
     !Number.isFinite(now)
   )
     throw new Error("academy_health_input");
-  const binary = process.env.PORTAL_ACADEMY_OPERATOR_BIN;
+  const configured = process.env.PORTAL_ACADEMY_OPERATOR_BIN;
+  const binary = offlineAcademyOperator();
   const licence = verifyAcademyLicence(envelope, publicKey, expected, now);
   // Reuse the staged identity and private runtime verification. Execute only
   // against the owned container ID from the explicitly local Docker socket.
@@ -222,12 +227,6 @@ export async function monitorAcademy(
       await readAcademyOperatorInput(join(root, "browser/release.json"))
     ).toString(),
   );
-  const stagedLicence = !Object.hasOwn(receipt, "licence")
-    ? "legacy_metadata"
-    : receipt.licence?.sha256 ===
-        createHash("sha256").update(envelope).digest("hex")
-      ? "matched"
-      : "target_mismatch";
   const ids = docker([
     "ps",
     "--all",
@@ -260,18 +259,16 @@ export async function monitorAcademy(
   )
     throw new Error("academy_health_docker");
 
-  if (binary !== process.env.PORTAL_ACADEMY_OPERATOR_BIN)
+  if (
+    configured !== process.env.PORTAL_ACADEMY_OPERATOR_BIN ||
+    binary !== offlineAcademyOperator()
+  )
     throw new Error("academy_health_operator");
-  const replay =
-    binary === undefined ? await import("./academy-health-replay.mjs") : null;
-  const { services, topology } =
-    binary !== undefined
-      ? nativeHealth(binary, "--health-topology", {
-          records,
-          context,
-          expectIngress,
-        })
-      : replay.replayTopology(records, context, expectIngress);
+  const { services, topology } = nativeHealth(binary, "--health-topology", {
+    records,
+    context,
+    expectIngress,
+  });
   let current = null;
   let target_mismatch = false;
   if (services.db === "healthy") {
@@ -322,6 +319,7 @@ export async function monitorAcademy(
     now,
   );
   const facts = {
+    legacy_facts: configured === undefined,
     services,
     topology,
     current,
@@ -335,12 +333,12 @@ export async function monitorAcademy(
     },
     limits: licence.terms.limits,
     licence_status: licence.state,
-    staged_licence: stagedLicence,
+    licence_digest: createHash("sha256").update(envelope).digest("hex"),
+    ...(Object.hasOwn(receipt, "licence")
+      ? { staged_digest: receipt.licence?.sha256 ?? null }
+      : {}),
   };
-  const report =
-    binary !== undefined
-      ? nativeHealth(binary, "--health-report", facts)
-      : replay.replayReport(facts);
+  const report = nativeHealth(binary, "--health-report", facts);
   return {
     version: 1,
     ...report,
@@ -349,7 +347,6 @@ export async function monitorAcademy(
     edition: expected.edition,
     release_commit: expected.release_commit,
     licence_status: licence.state,
-    staged_licence: stagedLicence,
     topology,
     services,
     backup,

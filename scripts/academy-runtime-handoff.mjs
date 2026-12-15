@@ -1,11 +1,5 @@
 /** Signed, minimal operator handoff for one approved Academy runtime. */
-import {
-  createHash,
-  createPublicKey,
-  KeyObject,
-  sign,
-  verify,
-} from "node:crypto";
+import { createPublicKey, KeyObject, sign } from "node:crypto";
 import {
   closeSync,
   constants,
@@ -16,10 +10,7 @@ import {
 } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
-import {
-  decideRegistry,
-  nativeRegistry,
-} from "./academy-registry-operator.mjs";
+import { decideRegistry } from "./academy-registry-operator.mjs";
 
 const domain = "Luminovia Academy Runtime Handoff v1\n";
 const targetSchema = z.strictObject({
@@ -61,31 +52,18 @@ export function verifyAcademyRuntimeHandoff(bytes, trustedKey) {
     encode(envelope) !== source
   )
     throw new Error("academy_runtime_handoff_signature");
-  if (nativeRegistry()) {
-    const result = decideRegistry("runtime", {
-      wire: source,
-      public_key: key
-        .export({ type: "spki", format: "der" })
-        .toString("base64url"),
-    });
-    if (
-      typeof result?.sha256 !== "string" ||
-      !/^[a-f0-9]{64}$/.test(result.sha256)
-    )
-      throw new Error("academy_runtime_handoff_signature");
-    return { target: envelope.target, sha256: result.sha256 };
-  }
-  const signature = Buffer.from(envelope.signature, "base64url");
-  const contents = payload(envelope.target);
+  const result = decideRegistry("runtime", {
+    wire: source,
+    public_key: key
+      .export({ type: "spki", format: "der" })
+      .toString("base64url"),
+  });
   if (
-    signature.toString("base64url") !== envelope.signature ||
-    !verify(null, contents, key, signature)
+    typeof result?.sha256 !== "string" ||
+    !/^[a-f0-9]{64}$/.test(result.sha256)
   )
     throw new Error("academy_runtime_handoff_signature");
-  return {
-    target: envelope.target,
-    sha256: createHash("sha256").update(contents).digest("hex"),
-  };
+  return { target: envelope.target, sha256: result.sha256 };
 }
 
 /** Validate and read the same bounded operator-file descriptor. */

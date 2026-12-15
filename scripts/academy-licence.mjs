@@ -8,45 +8,74 @@ import {
   createPublicKey,
   KeyObject,
   sign,
-  verify,
 } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { lstatSync, realpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { readFile } from "node:fs/promises";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const domain = "Luminovia Academy Licence v1\n";
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const commit = /^[0-9a-f]{40}$/;
 const editions = new Set(["customer-self-hosted", "customer-managed"]);
-const envelopeTtl = 30 * 86_400_000;
-
-/** Accept a closed signed document and reject fields that another version could interpret differently. */
-function exactKeys(value, keys) {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    !Array.isArray(value) &&
-    Object.keys(value).length === keys.length &&
-    keys.every((key) => Object.hasOwn(value, key))
-  );
-}
-
-function instant(value) {
-  if (
-    typeof value !== "string" ||
-    value.startsWith("0000") ||
-    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)
-  )
-    throw new Error("academy_licence_timestamp");
-  const timestamp = Date.parse(value);
-  if (
-    !Number.isFinite(timestamp) ||
-    new Date(timestamp).toISOString() !== value
-  )
-    throw new Error("academy_licence_timestamp");
-  return timestamp;
+// Operator installs pin the binary. Only a source checkout in compatibility
+// mode may build from the locked crate. Never pass the calling environment,
+// operator inputs or vendor key material to Cargo.
+let sourceOperator;
+export function offlineAcademyOperator() {
+  const configured = process.env.PORTAL_ACADEMY_OPERATOR_BIN;
+  const mode = process.env.PORTAL_RUST_STORAGE_ONLY ?? "0";
+  if (mode !== "0" && mode !== "1")
+    throw new Error("academy_native_operator_required");
+  if (configured !== undefined || mode === "1") {
+    requireAcademyOperator(configured);
+    return configured;
+  }
+  if (!sourceOperator) {
+    const env = {
+      CARGO_PROFILE_DEV_DEBUG: "0",
+      CARGO_INCREMENTAL: "0",
+      CARGO_BUILD_JOBS: "3",
+    };
+    for (const name of ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME", "TMPDIR"])
+      if (process.env[name] !== undefined) env[name] = process.env[name];
+    const build = spawnSync(
+      "cargo",
+      [
+        "build",
+        "--locked",
+        "--offline",
+        "--message-format=json",
+        "--features",
+        "finance-db",
+        "--bin",
+        "luminovia-academy",
+      ],
+      {
+        cwd: fileURLToPath(new URL("../backend/", import.meta.url)),
+        env,
+        encoding: "utf8",
+        maxBuffer: 16 * 1024 * 1024,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    if (build.error || build.status !== 0)
+      throw new Error("academy_native_operator_required");
+    const artifact = build.stdout
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+      .find(
+        (row) =>
+          row.reason === "compiler-artifact" &&
+          row.target?.name === "luminovia-academy" &&
+          row.executable,
+      );
+    sourceOperator = artifact?.executable;
+  }
+  requireAcademyOperator(sourceOperator);
+  return sourceOperator;
 }
 
 function trustedKey(input, type) {
@@ -61,56 +90,37 @@ function trustedKey(input, type) {
   return key;
 }
 
-/** Use mutually agreed whole-number limits. This version binds one exact release commit. */
-export function validateAcademyLicenceTerms(terms) {
+function validateWire(input) {
+  if (typeof input !== "string" || Buffer.byteLength(input) > 12222)
+    throw new Error("academy_licence_terms");
+  const result = spawnSync(offlineAcademyOperator(), ["--validate-terms"], {
+    encoding: "utf8",
+    env: {},
+    input,
+    maxBuffer: 4096,
+    timeout: 15000,
+  });
+  if (result.error || result.status !== 0)
+    throw new Error("academy_licence_terms");
+  const window = JSON.parse(result.stdout);
   if (
-    !exactKeys(terms, [
-      "installation_id",
-      "edition",
-      "release_commit",
-      "issued_at",
-      "starts_at",
-      "expires_at",
-      "grace_until",
-      "modules",
-      "limits",
-    ]) ||
-    !uuid.test(terms.installation_id) ||
-    !editions.has(terms.edition) ||
-    !commit.test(terms.release_commit) ||
-    !Array.isArray(terms.modules) ||
-    terms.modules.length !== 1 ||
-    !["lms", "lms-standard"].includes(terms.modules[0]) ||
-    !exactKeys(terms.limits, [
-      "seat_count",
-      "storage_bytes",
-      "api_requests_per_minute",
-    ]) ||
-    !Object.values(terms.limits).every(
-      (limit) => Number.isSafeInteger(limit) && limit > 0,
+    ![window?.starts, window?.expires, window?.grace].every(
+      Number.isSafeInteger,
     )
   )
     throw new Error("academy_licence_terms");
-  const issued = instant(terms.issued_at);
-  const starts = instant(terms.starts_at);
-  const expires = instant(terms.expires_at);
-  const grace = instant(terms.grace_until);
-  if (
-    issued > starts ||
-    starts >= expires ||
-    grace < expires ||
-    grace - expires > envelopeTtl
-  )
-    throw new Error("academy_licence_validity");
-  return { starts, expires, grace };
+  return window;
+}
+
+export function validateAcademyLicenceTerms(terms) {
+  return validateWire(JSON.stringify(terms));
 }
 
 /** Vendor-only signing. Consumers never import or obtain this private key from their portal. */
 export function signAcademyLicence(terms, privateKey) {
-  validateAcademyLicenceTerms(terms);
-  const message = Buffer.from(JSON.stringify(terms), "utf8").toString(
-    "base64url",
-  );
+  const wire = JSON.stringify(terms);
+  validateWire(wire);
+  const message = Buffer.from(wire, "utf8").toString("base64url");
   return (
     message +
     "." +
@@ -135,7 +145,14 @@ export function requireAcademyOperator(binary) {
 }
 
 // Never send database settings or a private signing key to the offline process.
-function verifyOffline(binary, envelope, publicKey, expected, now, previousEnvelope) {
+function verifyOffline(
+  binary,
+  envelope,
+  publicKey,
+  expected,
+  now,
+  previousEnvelope,
+) {
   const renewal = previousEnvelope !== undefined;
   requireAcademyOperator(binary);
   const { installation_id, edition, release_commit } = expected;
@@ -171,7 +188,10 @@ function verifyOffline(binary, envelope, publicKey, expected, now, previousEnvel
     const code = result.stderr?.trim();
     if (
       renewal &&
-      ["academy_install_renewal_inactive", "academy_install_renewal_issue_time"].includes(code)
+      [
+        "academy_install_renewal_inactive",
+        "academy_install_renewal_issue_time",
+      ].includes(code)
     )
       throw new Error(code);
     throw new Error("academy_licence_rejected");
@@ -207,29 +227,16 @@ export function verifyAcademyLicenceRenewal({
   expected,
   now = Date.now(),
 }) {
-  const binary = process.env.PORTAL_ACADEMY_OPERATOR_BIN;
-  if (binary !== undefined) {
-    requireEnvelope(previousEnvelope);
-    requireEnvelope(envelope);
-    return verifyOffline(binary, envelope, publicKey, expected, now, previousEnvelope);
-  }
-  const { terms: previous } = verifyAcademyLicence(
-    previousEnvelope,
-    publicKey,
-    expected,
-    now,
-  );
-  const { state, terms } = verifyAcademyLicence(
+  requireEnvelope(previousEnvelope);
+  requireEnvelope(envelope);
+  return verifyOffline(
+    offlineAcademyOperator(),
     envelope,
     publicKey,
     expected,
     now,
+    previousEnvelope,
   );
-  if (state === "not-yet-valid")
-    throw new Error("academy_install_renewal_inactive");
-  if (terms.issued_at <= previous.issued_at)
-    throw new Error("academy_install_renewal_issue_time");
-  return { previous, state, terms };
 }
 
 /** Check canonical encoding, detached signature, signed terms and out-of-band installation binding. */
@@ -240,44 +247,13 @@ export function verifyAcademyLicence(
   now = Date.now(),
 ) {
   requireEnvelope(envelope);
-  const binary = process.env.PORTAL_ACADEMY_OPERATOR_BIN;
-  if (binary !== undefined)
-    return verifyOffline(binary, envelope, publicKey, expected, now);
-  const [message, encodedSignature] = envelope.split(".");
-  const bytes = Buffer.from(message, "base64url");
-  const signature = Buffer.from(encodedSignature, "base64url");
-  if (
-    bytes.toString("base64url") !== message ||
-    signature.toString("base64url") !== encodedSignature
-  )
-    throw new Error("academy_licence_encoding");
-  if (
-    !verify(
-      null,
-      Buffer.from(domain + message),
-      trustedKey(publicKey, "public"),
-      signature,
-    )
-  )
-    throw new Error("academy_licence_signature");
-  const terms = JSON.parse(bytes.toString("utf8"));
-  const { starts, expires, grace } = validateAcademyLicenceTerms(terms);
-  if (
-    !Number.isFinite(now) ||
-    terms.installation_id !== expected.installation_id ||
-    terms.edition !== expected.edition ||
-    terms.release_commit !== expected.release_commit
-  )
-    throw new Error("academy_licence_binding");
-  const state =
-    now < starts
-      ? "not-yet-valid"
-      : now < expires
-        ? "active"
-        : now < grace
-          ? "grace"
-          : "expired";
-  return { state, terms };
+  return verifyOffline(
+    offlineAcademyOperator(),
+    envelope,
+    publicKey,
+    expected,
+    now,
+  );
 }
 
 if (

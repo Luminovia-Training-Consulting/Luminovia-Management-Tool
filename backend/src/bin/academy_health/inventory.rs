@@ -31,12 +31,22 @@ pub(super) fn evaluate(input: &Value) -> Option<Value> {
         let ledger = c.get("migration_ledger").filter(|v| !v.is_null());
         let complete = ledger
             .and_then(|l| l.get("count").and_then(Value::as_u64))
-            .is_some_and(|n| n > 0)
+            .is_some_and(|n| n > 0 && n <= 9_007_199_254_740_991)
             && ledger
                 .and_then(|l| l.get("last_version").and_then(Value::as_str))
                 .is_some_and(|s| s.len() == 14 && s.bytes().all(|b| b.is_ascii_digit()));
-        let native = c.get("native_inventory")?.as_object()?;
-        let state = match native.get("ledger")? {
+        // A release-specific inventory must supply the expected ledger.
+        // Never reinterpret a malformed native receipt as historical facts.
+        let legacy = input["legacy_facts"] == true;
+        let ledger_state = if legacy {
+            if c.get("native_inventory").is_some() {
+                return None;
+            }
+            &Value::Null
+        } else {
+            c.get("native_inventory")?.get("ledger")?
+        };
+        let state = match ledger_state {
             Value::Null => {
                 let exp = input.get("expected_ledger")?;
                 if !complete {
@@ -66,12 +76,17 @@ pub(super) fn evaluate(input: &Value) -> Option<Value> {
             ("seats", "occupied_seats"),
             ("storage", "used_storage_bytes"),
         ] {
-            let state = native.get(field)?.as_str()?;
-            if !matches!(state, "available" | "at_capacity" | "over_capacity") {
+            let used = usage.get(key)?.as_i64()?;
+            let limit = quotas[field]["limit"].as_i64()?;
+            if !(0..=9_007_199_254_740_991).contains(&used) || limit <= 0 {
+                return None;
+            }
+            let state = crate::academy_operator::quota_state(used, limit);
+            if !legacy && c["native_inventory"][field] != state {
                 return None;
             }
             quotas[field]["state"] = json!(state);
-            quotas[field]["used"] = json!(usage.get(key)?.as_u64()?);
+            quotas[field]["used"] = json!(used);
         }
         let access = c
             .get("course_access_status")
