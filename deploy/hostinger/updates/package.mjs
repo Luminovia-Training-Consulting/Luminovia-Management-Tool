@@ -3,7 +3,6 @@
  * allowed paths, exact file/migration hashes, public build values and pinned
  * images; worker artifacts retain locked dependencies and license evidence.
  */
-import {nativeComposePlan} from "./native-compose.mjs";
 import {compatibilityContracts} from "../../../scripts/revamp/generate-portal-registry.mjs";
 import {requirePortalRoutes} from "../../../scripts/revamp/portal-routes.mjs";
 import {installedHistory, matchesInstalledInventory, migrationSources, storageOnlyHistory, storageOnlyMode} from "../../../scripts/migration-history.mjs";
@@ -408,7 +407,7 @@ function readRustArtifact(workspace, name) {
 
 // Use only regular files in this commit's backend tree. Even ignored Cargo
 // configuration, generated sources and previous target outputs stay outside.
-function rustSources(sourceRoot, commit, workspace) {
+function rustSources(sourceRoot, commit, workspace, crate = "backend") {
     const git = (...args) => execFileSync("/usr/bin/git", ["--no-replace-objects", ...args], {
         cwd: sourceRoot,
         env: {PATH: "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", HOME: workspace},
@@ -416,7 +415,7 @@ function rustSources(sourceRoot, commit, workspace) {
         stdio: ["ignore", "pipe", "pipe"],
         maxBuffer: 4 * 1024 * 1024,
     });
-    const sourceTree = git("rev-parse", "--verify", commit + ":backend").trim();
+    const sourceTree = git("rev-parse", "--verify", commit + ":" + crate).trim();
     if (!SHA.test(sourceTree)) throw new Error("Missing backend source tree.");
     const entries = git("ls-tree", "-r", "-z", sourceTree, "--",
         "Cargo.lock", "Cargo.toml", "rust-toolchain.toml", "src", "examples", "tests");
@@ -428,15 +427,15 @@ function rustSources(sourceRoot, commit, workspace) {
         if (!match) throw new Error("Unexpected backend source entry.");
         const [, oid, name] = match;
         safePath("deploy/hostinger/rust/" + name);
-        const input = join(sourceRoot, "backend", name);
+        const input = join(sourceRoot, crate, name);
         plainFile(input, sourceRoot);
         const data = readWorkerInput(input);
         bytes += data.length;
         const blob = createHash("sha1").update("blob " + data.length + "\0").update(data).digest("hex");
         if (blob !== oid || bytes > MAX_FILE_BYTES)
-            throw new Error("Backend source does not match the release tree.");
+            throw new Error("Rust source does not match the release tree.");
         if (name === "Cargo.lock") cargoLockSha256 = hash(data);
-        const output = join(workspace, "backend", name);
+        const output = join(workspace, crate, name);
         mkdirSync(dirname(output), {recursive: true, mode: 0o700});
         writeFileSync(output, data, {flag: "wx", mode: 0o600});
     }
@@ -446,22 +445,26 @@ function rustSources(sourceRoot, commit, workspace) {
     return {sourceTree, cargoLockSha256};
 }
 
-// The release and the preflight verifier share a single native service.
-// Never rewrite a Python command, its environment, or its mounts in place.
-function relayCompose(source, native) {
-    const start = source.indexOf("\n  mail-relay:\n");
-    const end = source.indexOf("\n  # Transactional source", start);
-    if (start < 0 || end <= start ||
-        source.indexOf("\n  mail-relay:\n", start + 1) !== -1 ||
-        !/^\n  # Transactional source[^\n]*\n  db:\n/.test(source.slice(end)) ||
-        /^  [a-z0-9_-]+:/m.test(source.slice(start + 1 + "  mail-relay:\n".length, end)) ||
-        !native.startsWith("  mail-relay:\n") || !native.endsWith("\n") ||
-        /python|mail-relay\.py|SERVICE_ROLE_KEY/.test(native))
-        throw new Error("Unexpected native mail relay boundary.");
-    return Buffer.from(source.slice(0, start + 1) + native + source.slice(end + 1));
+// The renderer is a build tool only. Never invoke a candidate server binary.
+// Compile the exact tool checkout with its own lockfile in the isolated build.
+function renderCompose(workspace, cargo, build, inputs, nativeCompose) {
+    const cwd = join(workspace, COMPOSE_TOOL);
+    const tool = {...build, cwd, env: {...build.env, CARGO_PROFILE_DEV_DEBUG: "0"}};
+    execFileSync(cargo, ["fetch", "--locked", "--target", RUST_TARGET], tool);
+    execFileSync(cargo, ["build", "--frozen", "--target", RUST_TARGET,
+        "--bin", "migration-history"], tool);
+    const renderer = join(workspace, "target", RUST_TARGET, "debug", "migration-history");
+    plainFile(renderer, workspace);
+    return execFileSync(renderer, ["compose", nativeCompose ? "5" : "4"], {
+        ...tool, stdio: ["pipe", "pipe", "pipe"], timeout: 10000,
+        input: JSON.stringify(inputs),
+    });
 }
 
-function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose) {
+const COMPOSE_TOOL = "scripts/revamp/migration-history";
+const COMPOSE_FILE = "deploy/hostinger/selfhost/compose.yml";
+
+function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, inputs) {
     if (process.arch !== "x64") throw new Error("KVM1 requires x86-64.");
     const workspace = mkdtempSync("/tmp/luminovia-cargo-");
     try {
@@ -495,6 +498,11 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose) 
         const version = execFileSync(join(toolchain, "rustc"), ["-vV"], build).toString().split("\n");
         if (!version.includes("release: " + RUST_TOOLCHAIN) || !version.includes("host: " + RUST_TARGET))
             throw new Error("Incompatible KVM1 Rust compiler.");
+        const artifacts = new Map();
+        if (noEdge) {
+            rustSources(sourceRoot, commit, workspace, COMPOSE_TOOL);
+            artifacts.set(COMPOSE_FILE, renderCompose(workspace, cargo, build, inputs, nativeCompose));
+        }
         execFileSync(cargo, ["fetch", "--locked", "--target", RUST_TARGET], build);
         const targets = [...RUST_BINS, ...FINANCE_TOOLS.keys()];
         execFileSync(cargo, [
@@ -510,7 +518,6 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose) 
             "--features", "revamp-tools", "--bin", RELEASE_CHECK,
         ], build);
 
-        const artifacts = new Map();
         const binaries = [];
         const financeTools = {};
         const reviewTool = readRustArtifact(workspace, RELEASE_CHECK);
@@ -1153,26 +1160,18 @@ export function createRelease(options) {
             );
         }
         const generated = deliveryOnly ? new Map() : workerArtifacts(sourceRoot, tracked);
+        const composeInputs = [];
         if (noEdge) {
-            const compose = "deploy/hostinger/selfhost/compose.yml";
-            const relay = "backend/src/bin/maintenance/native-relay.yml";
-            if (!tracked?.has(compose) || !tracked.has(relay)) throw new Error("Untracked relay input.");
-            const fragment = join(sourceRoot, relay);
-            plainFile(fragment, sourceRoot);
-            const rendered = relayCompose(
-                readWorkerInput(collected.get(compose)).toString("utf8"),
-                readWorkerInput(fragment).toString("utf8"),
-            );
-            collected.delete(compose);
-            generated.set(compose, rendered);
+            const fragments = [COMPOSE_FILE, "backend/src/bin/maintenance/native-relay.yml"];
+            if (nativeCompose) fragments.push("backend/src/bin/maintenance/native-health.yml");
+            for (const name of fragments) {
+                if (!tracked?.has(name)) throw new Error("Untracked native Compose input.");
+                const file = name === COMPOSE_FILE ? collected.get(name) : join(sourceRoot, name);
+                plainFile(file, sourceRoot);
+                composeInputs.push(new TextDecoder("utf-8", {fatal: true}).decode(readWorkerInput(file)));
+            }
+            collected.delete(COMPOSE_FILE);
             if (nativeCompose) {
-                const health = "backend/src/bin/maintenance/native-health.yml";
-                if (!tracked.has(health)) throw new Error("Untracked native database healthcheck.");
-                const check = join(sourceRoot, health);
-                plainFile(check, sourceRoot);
-                generated.set(compose, Buffer.from(nativeComposePlan(
-                    rendered.toString("utf8"), readWorkerInput(check).toString("utf8"),
-                )));
                 collected.delete("deploy/hostinger/finance/native-compose.yml");
                 for (const [destination, fragmentName] of [
                     ["deploy/hostinger/selfhost/compose.native.yml", "native-gateway.yml"],
@@ -1187,7 +1186,7 @@ export function createRelease(options) {
             }
         }
         if (rust) {
-            for (const [path, data] of rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose)) {
+            for (const [path, data] of rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, composeInputs)) {
                 if (generated.has(path) || collected.has(path)) throw new Error("Duplicate release path.");
                 generated.set(path, data);
             }

@@ -21,6 +21,13 @@ Earlier compatibility profiles still use adapters. The standalone
 [relay setup command](../../../deploy/hostinger/selfhost/README.md#create-configuration-once)
 is part of the Rust maintenance binary.
 
+The release packager builds the repository’s Rust migration-history tool in
+the isolated Cargo workspace from tracked sources and its own lockfile.
+The compose subcommand reads a bounded JSON array on standard input. Profile
+4 expects the self-host file and native relay fragment. Profile 5 adds the
+database readiness fragment and verifies the legacy scheduler digest before
+replacement. Only the rendered Compose file enters the package.
+
 Schema 5 removes the Deno service definition and the SQL scheduler fallback
 from the packaged database health check. The Rust preflight validates the
 readiness command. Rust timers own retention on installations that completed

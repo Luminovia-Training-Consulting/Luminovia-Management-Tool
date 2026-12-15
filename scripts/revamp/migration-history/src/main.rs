@@ -1,3 +1,4 @@
+mod compose;
 use migration_history::{History, sha256, write_new};
 use std::{env, ffi::OsStr, io, path::Path};
 
@@ -66,6 +67,7 @@ fn main() -> io::Result<()> {
         return Ok(());
     }
     let (history, pin) = match args.as_slice() {
+        [cmd, profile] if cmd == "compose" => return compose::run(profile),
         [cmd, directory, output] if cmd == "zip" => {
             return publish_zip(Path::new(directory), Path::new(output));
         }
@@ -101,7 +103,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             return Err(io::Error::other(
-                "usage: zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
+                "usage: compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
             ));
         }
     };
