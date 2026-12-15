@@ -399,9 +399,18 @@ Course readiness and start planning read authorized runs in groups of 32.
 Rust groups the rows by run ID and calculates each checklist in the
 original course order. Each query retains at most 4,096 rows per group.
 If a query exceeds that threshold, its partial results are discarded and
-the worker reads that dataset separately per run under the existing
-50,000-row limit. Single-course writes and maintenance alerts keep their
-own scopes. These changes use the existing views.
+the worker reads that dataset separately per run. Most datasets retain
+a 50,000-row cap. The staffing query reads a combined stream of up to
+150,000 session, position and assignment records per run. Rust limits
+expanded matches to 50,000 and rejects overflow before saving a receipt.
+
+Course confirmation, training overview, readiness and start alerts share
+one Rust staffing calculation. It matches the job, session and exact time
+window. Only positions missing a session reference can cover simultaneous
+sessions by time alone. The receipt preserves the original timestamp text,
+sorted instructor IDs and empty suffix for unstaffed sessions. The account
+and alert readers keep their separate access scopes. Publication notices
+also require matching start and end times for each linked session.
 
 The LTI grade reader loads the first 100 results per selected line item
 in one request, preserving name and subject ordering. Rust still counts

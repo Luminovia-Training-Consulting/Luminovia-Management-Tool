@@ -36,6 +36,17 @@ mod facts;
 mod meeting;
 mod planning;
 mod schedule;
+
+pub(super) async fn confirmation_receipt(
+    db: &mut PgConnection,
+    run: &str,
+) -> Result<(String, String)> {
+    let receipt = schedule::receipt(&mut Batch::single(db), run, Facts::Account)
+        .await?
+        .ok_or(BAD)?;
+    Ok((receipt.schedule, receipt.staffing))
+}
+
 mod tasks;
 mod teaching;
 mod work_edit;

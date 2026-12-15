@@ -3,7 +3,6 @@
 use super::{
     InvoiceRepository, InvoiceSession, ReadError, arguments,
     period::{Cursor, stamp, utc},
-    training::receipts::fingerprint,
 };
 use crate::identifiers::parse_uuid_bytes;
 use jiff::Timestamp;

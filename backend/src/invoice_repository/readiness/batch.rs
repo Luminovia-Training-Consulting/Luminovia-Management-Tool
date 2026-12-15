@@ -37,6 +37,16 @@ impl<'a> Batch<'a> {
     }
 
     pub(super) async fn rows(&mut self, sql: &'static str, key: &str) -> Result<Vec<PgRow>> {
+        self.rows_with_limit(sql, key, super::super::MAX_PAYMENTS)
+            .await
+    }
+
+    pub(super) async fn rows_with_limit(
+        &mut self,
+        sql: &'static str,
+        key: &str,
+        limit: usize,
+    ) -> Result<Vec<PgRow>> {
         if !self.ids.is_empty() {
             if !self.ids.iter().any(|id| id == key) {
                 return Err(INVALID);
@@ -64,16 +74,22 @@ impl<'a> Batch<'a> {
                 self.cached.insert(sql, groups);
             }
             if let Some(Some(groups)) = self.cached.get_mut(sql) {
-                return Ok(groups.remove(key).unwrap_or_default());
+                let rows = groups.remove(key).unwrap_or_default();
+                if rows.len() > limit {
+                    return Err(ReadError::TooLarge);
+                }
+                return Ok(rows);
             }
         }
-        bounded(
-            sqlx::query(sql)
-                .bind(&[key][..])
-                .bind(super::super::MAX_PAYMENTS as i64 + 1)
-                .fetch_all(&mut *self.db)
-                .await?,
-        )
+        let rows = sqlx::query(sql)
+            .bind(&[key][..])
+            .bind(limit as i64 + 1)
+            .fetch_all(&mut *self.db)
+            .await?;
+        if rows.len() > limit {
+            return Err(ReadError::TooLarge);
+        }
+        Ok(rows)
     }
 
     pub(super) async fn one(&mut self, sql: &'static str, key: &str) -> Result<Option<PgRow>> {

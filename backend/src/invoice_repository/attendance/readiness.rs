@@ -1,5 +1,4 @@
 use super::*;
-use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -7,50 +6,6 @@ pub(super) struct Confirm {
     p_course_run_id: String,
     p_expected_version: i32,
     p_request_id: String,
-}
-
-async fn digests(db: &mut PgConnection, run: &str) -> Result<(String, String)> {
-    // Preserve the exact UTC/PostgreSQL text representation used by released
-    // schedule receipts. An unstaffed session contributes an empty suffix.
-    let rows = sqlx::query(
-        "select s.id::text,s.starts_at::text,s.ends_at::text,a.lecturer_id::text
- from private.training_slots s left join lateral (
- select distinct b.lecturer_id from private.training_staff_slots t
- join private.training_allocations b on b.job_id=t.job_id and b.run_id=t.run_id
- and b.starts_at=t.starts_at and b.ends_at=t.ends_at
- where t.run_id=s.run_id and (t.course_session_id is null or t.course_session_id=s.id)
- and t.starts_at=s.starts_at and t.ends_at=s.ends_at
- ) a on true where s.run_id=$1::text::uuid order by s.id,a.lecturer_id",
-    )
-    .bind(run)
-    .fetch_all(db)
-    .await?;
-    let mut slots = BTreeMap::<String, (String, Vec<String>)>::new();
-    for r in rows {
-        let key = text(&r, "id")?;
-        let time = format!("{key}:{}:{}", text(&r, "starts_at")?, text(&r, "ends_at")?);
-        let (_, staff) = slots.entry(key.into()).or_insert_with(|| (time, vec![]));
-        if let Some(person) = r.try_get::<Option<String>, _>("lecturer_id")? {
-            staff.push(person)
-        }
-    }
-    if slots.is_empty() {
-        return Err(BAD);
-    }
-    let mut times = vec![];
-    let mut people = vec![];
-    for (key, (time, staff)) in slots {
-        times.push(time);
-        people.push(if staff.is_empty() {
-            format!("{key}:")
-        } else {
-            format!("{key}:{{{}}}", staff.join(","))
-        });
-    }
-    Ok((
-        fingerprint(&times.join("|")),
-        fingerprint(&people.join("|")),
-    ))
 }
 
 pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Value> {
@@ -73,7 +28,8 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
         }
         return Ok(Value::String(result));
     }
-    let (schedule, staff) = digests(db, &run).await?;
+    let (schedule, staff) =
+        crate::invoice_repository::readiness::confirmation_receipt(db, &run).await?;
     sqlx::query(crate::activity_facts_sql::CONFIRM_INSERT)
         .bind(&run)
         .execute(&mut *db)

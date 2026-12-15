@@ -1,7 +1,7 @@
 pub(super) mod delivery;
 use super::{
-    BTreeMap, BTreeSet, HashMap, HashSet, PgConnection, PgRow, ReadError, Row, TimeZone, Timestamp,
-    Value, json,
+    BTreeMap, HashMap, HashSet, PgConnection, PgRow, ReadError, Row, TimeZone, Timestamp, Value,
+    json,
     operations::Course,
     receipts::{epoch, fingerprint},
     selected, stamp,
@@ -62,43 +62,21 @@ impl Checks {
         else {
             return Ok(false);
         };
-        let mut by_time = HashMap::<SlotKey, HashMap<Option<&str>, Vec<&str>>>::new();
-        for booking in &c.bookings {
-            let time = (booking.start, booking.end);
-            if let Some(keys) = self.links.get(&(booking.job.clone(), time)) {
-                let assignments = by_time.entry(time).or_default();
-                for key in keys {
-                    assignments
-                        .entry(key.as_deref())
-                        .or_default()
-                        .push(&booking.teacher);
-                }
-            }
-        }
-        let mut times = vec![];
-        let mut people = vec![];
+        let mut coverage = crate::invoice_repository::staffing::Coverage::default();
         for (id, slot) in &c.slots {
-            times.push(format!("{id}:{}:{}", slot.raw_start, slot.raw_end));
-            let time = (slot.start, slot.end);
-            let mut assigned = BTreeSet::new();
-            if let Some(assignments) = by_time.get(&time) {
-                for session in [None, Some(id.as_str())] {
-                    if let Some(teachers) = assignments.get(&session) {
-                        assigned.extend(teachers.iter().copied());
-                    }
-                }
-            }
-            if assigned.is_empty() {
-                return Ok(false);
-            }
-            people.push(format!(
-                "{id}:{{{}}}",
-                assigned.into_iter().collect::<Vec<_>>().join(",")
-            ));
+            coverage.session(id, (slot.start, slot.end), &slot.raw_start, &slot.raw_end)?;
         }
-        Ok(!times.is_empty()
-            && fingerprint(&times.join("|")) == schedule
-            && fingerprint(&people.join("|")) == staff)
+        for ((job, time), links) in &self.links {
+            for session in links {
+                coverage.position(job, *time, session.as_deref());
+            }
+        }
+        for booking in &c.bookings {
+            coverage.assignment(&booking.job, (booking.start, booking.end), &booking.teacher);
+        }
+        Ok(coverage
+            .receipt()?
+            .is_some_and(|r| r.matches(Some(schedule), Some(staff))))
     }
     fn preparation(&self, c: &Course, details: &Value) -> Result<(bool, bool, bool), ReadError> {
         let zone =

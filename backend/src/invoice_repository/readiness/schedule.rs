@@ -1,7 +1,5 @@
 //! Reproduce the change detectors recorded by earlier course checklists.
 use super::*;
-use crate::invoice_repository::request_keys::hex;
-use md5::{Digest, Md5};
 type Schedule = BTreeMap<String, String>;
 pub(super) type Days = BTreeMap<String, Schedule>;
 pub(super) async fn days(db: &mut PgConnection, run: &str) -> Result<Days> {
@@ -129,63 +127,57 @@ pub(super) async fn staffing(
     settings: &Value,
     scope: Facts,
 ) -> Result<(bool, bool)> {
-    let rows = batch.rows(facts_query!(scope, "select s.id::text,s.starts_at::text,s.ends_at::text,a.lecturer_id::text,s.run_id::text as batch_id from ", "training_slots s
- left join ", "training_staff_slots l on l.run_id=s.run_id and (l.course_session_id is null or l.course_session_id=s.id) and (l.starts_at,l.ends_at)=(s.starts_at,s.ends_at)
- left join ", "training_allocations a on a.job_id=l.job_id and (a.starts_at,a.ends_at)=(s.starts_at,s.ends_at)
- where s.run_id=any($1::text[]::uuid[]) limit $2"),run).await?;
-    // Borrow the bounded result set. A join can repeat a session for
-    // multiple people, but must never change its timestamps.
-    let mut slots = BTreeMap::new();
-    for row in &rows {
-        let id: &str = row.try_get(0)?;
-        let start: &str = row.try_get(1)?;
-        let end: &str = row.try_get(2)?;
-        let (first, last, people) = slots
-            .entry(id)
-            .or_insert_with(|| (start, end, BTreeSet::new()));
-        if (*first, *last) != (start, end) {
-            return Err(INVALID);
-        }
-        if let Some(person) = row.try_get::<Option<&str>, _>(3)? {
-            people.insert(person);
-        }
-    }
-    if slots.is_empty() || slots.values().any(|(_, _, people)| people.is_empty()) {
+    let Some(receipt) = receipt(batch, run, scope).await? else {
         return Ok((false, false));
-    }
-    let (Some(schedule), Some(staffing)) = (
-        settings["confirmed_schedule"].as_str(),
-        settings["confirmed_staffing"].as_str(),
-    ) else {
-        return Ok((true, false));
     };
-
-    // Preserve the stored checklist byte format without allocating the two
-    // concatenated lists. These digests detect edits, not authentication.
-    let mut times = Md5::new();
-    let mut labels = Md5::new();
-    for (index, (id, (start, end, people))) in slots.into_iter().enumerate() {
-        if index != 0 {
-            times.update(b"|");
-            labels.update(b"|");
-        }
-        for part in [id, ":", start, ":", end] {
-            times.update(part.as_bytes());
-        }
-        labels.update(id.as_bytes());
-        labels.update(b":{");
-        for (i, person) in people.into_iter().enumerate() {
-            if i != 0 {
-                labels.update(b",");
-            }
-            labels.update(person.as_bytes());
-        }
-        labels.update(b"}");
-    }
     Ok((
-        true,
-        schedule == hex(&times.finalize()) && staffing == hex(&labels.finalize()),
+        receipt.complete,
+        receipt.matches(
+            settings["confirmed_schedule"].as_str(),
+            settings["confirmed_staffing"].as_str(),
+        ),
     ))
+}
+
+pub(super) async fn receipt(
+    batch: &mut Batch<'_>,
+    run: &str,
+    scope: Facts,
+) -> Result<Option<crate::invoice_repository::staffing::Receipt>> {
+    // One snapshot, one copy of each fact. Avoid multiplying parallel
+    // sessions by all possible positions and allocations on the server.
+    const MAX: usize = crate::invoice_repository::MAX_PAYMENTS;
+    let rows = batch
+        .rows_with_limit(
+            facts_query!(
+                scope,
+                "select 'session' kind,id::text session_id,starts_at::text,ends_at::text,
+         null::text job_id,null::text person,run_id::text batch_id from ",
+                "training_slots where run_id=any($1::text[]::uuid[])
+         union all select 'position',course_session_id::text,starts_at::text,ends_at::text,
+         job_id::text,null::text,run_id::text from ",
+                "training_staff_slots where run_id=any($1::text[]::uuid[])
+         union all select 'assignment',null::text,starts_at::text,ends_at::text,
+         job_id::text,lecturer_id::text,run_id::text from ",
+                "training_allocations where run_id=any($1::text[]::uuid[]) limit $2"
+            ),
+            run,
+            3 * MAX,
+        )
+        .await?;
+    let mut coverage = crate::invoice_repository::staffing::Coverage::default();
+    for row in &rows {
+        let start: &str = row.try_get(2)?;
+        let end: &str = row.try_get(3)?;
+        let time = (stamp(start)?, stamp(end)?);
+        match row.try_get::<&str, _>(0)? {
+            "session" => coverage.session(row.try_get(1)?, time, start, end)?,
+            "position" => coverage.position(row.try_get(4)?, time, row.try_get(1)?),
+            "assignment" => coverage.assignment(row.try_get(4)?, time, row.try_get(5)?),
+            _ => return Err(INVALID),
+        }
+    }
+    coverage.receipt()
 }
 
 pub(super) fn contact_ready(v: &Value) -> bool {

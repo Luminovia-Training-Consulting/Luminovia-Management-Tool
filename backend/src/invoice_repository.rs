@@ -85,6 +85,7 @@ mod pwa;
 mod readiness;
 mod single_capacity;
 pub mod slot_write;
+mod staffing;
 mod submission_policy;
 pub use readiness::course_start_ready;
 mod registry;

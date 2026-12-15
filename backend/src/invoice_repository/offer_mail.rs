@@ -31,10 +31,11 @@ async fn complete(db: &mut PgConnection, job: &str) -> Result<bool> {
     }
     let mut rows = sqlx::query(
         "select j.urgent_reopened_at is not null urgent,j.claim_deadline::text deadline,
- schedule.starts_at::text starts_at,schedule.plan is not null planned
+ schedule.starts_at::text starts_at,schedule.ends_at::text ends_at,
+ schedule.plan_start::text plan_start,schedule.plan_end::text plan_end
  from private.offer_mail_job j left join (
- select s.starts_at,p.id as plan from private.offer_mail_slots s
- full join private.offer_mail_plan p on (p.id,p.starts_at,p.ends_at)=(s.course_session_id,s.starts_at,s.ends_at)
+ select s.starts_at,s.ends_at,p.starts_at as plan_start,p.ends_at as plan_end from private.offer_mail_slots s
+ full join private.offer_mail_plan p on p.id=s.course_session_id
  ) schedule on true",
     )
     .fetch(&mut *db);
@@ -68,7 +69,14 @@ async fn complete(db: &mut PgConnection, job: &str) -> Result<bool> {
             valid = false;
             continue;
         };
-        if !row.try_get::<bool, _>("planned")? || !future(start, at)? {
+        // Both sides use the same timestamptz wire format in this statement.
+        // Match the referenced session, never another one at the same time.
+        let end = row.try_get::<Option<&str>, _>("ends_at")?;
+        if end.is_none()
+            || row.try_get::<Option<&str>, _>("plan_start")? != Some(start)
+            || row.try_get::<Option<&str>, _>("plan_end")? != end
+            || !future(start, at)?
+        {
             valid = false;
         }
     }
