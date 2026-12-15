@@ -205,38 +205,67 @@ pub(super) async fn conflicts(
             groups.entry(key).or_default().extend_from_slice(&bookings);
         }
     }
-    let first = runs
+    // A series can wait for an organisation lock. Recheck the earliest
+    // slot after that wait, before accepting even a resource-free series.
+    let mut windows: Vec<Slot> = runs
         .iter()
-        .flat_map(|r| &r.slots)
-        .map(|s| s.0)
-        .min()
-        .ok_or(BAD)?;
-    let last = runs
-        .iter()
-        .flat_map(|r| &r.slots)
-        .map(|s| s.1)
-        .max()
-        .ok_or(BAD)?;
+        .flat_map(|run| run.slots.iter().copied())
+        .collect();
+    windows.sort_unstable();
+    let first = windows.first().ok_or(BAD)?.0;
+    if first <= Timestamp::now() {
+        return Err(BAD);
+    }
     if !groups.is_empty() {
-        let rows = bounded(sqlx::query(
+        // Merge [start,end) windows once. A long series can have months of
+        // gaps. Skip unrelated sessions before decoding delivery settings.
+        let mut merged: Vec<Slot> = Vec::with_capacity(windows.len());
+        for slot in windows {
+            if let Some(previous) = merged.last_mut()
+                && slot.0 <= previous.1
+            {
+                previous.1 = previous.1.max(slot.1);
+            } else {
+                merged.push(slot);
+            }
+        }
+        let last = merged.last().ok_or(BAD)?.1;
+        let mut rows = sqlx::query(
             "select class_id::text,delivery_type,venue,defaults::text,config::text,starts_at::text,ends_at::text
              from private.calendar_recorded where not(id=any($1::text[]::uuid[]))
              and starts_at<$2::text::timestamptz and ends_at>$3::text::timestamptz limit $4")
-            .bind(replaced).bind(utc(last)).bind(utc(first)).bind(LIMIT).fetch_all(db).await?)?;
-        for row in rows {
+            .bind(replaced).bind(utc(last)).bind(utc(first)).bind(LIMIT).fetch(db);
+        let mut count = 0usize;
+        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+            let row = row?;
+            count += 1;
+            if count > MAX_PAYMENTS {
+                return Err(ReadError::TooLarge);
+            }
+            let slot = (stamp(row.try_get(5)?)?, stamp(row.try_get(6)?)?);
+            if slot.1 <= slot.0 {
+                return Err(INVALID);
+            }
+            let index = merged.partition_point(|window| window.1 <= slot.0);
+            if merged
+                .get(index)
+                .is_none_or(|&window| !overlap(window, slot))
+            {
+                continue;
+            }
             let mut config = row
                 .try_get::<Option<String>, _>(3)?
                 .map(decode)
                 .transpose()?
                 .unwrap_or(Value::Null);
-            if let Some(data) = row.try_get::<Option<String>, _>(4)? {
-                if let (Some(base), Value::Object(add)) = (config.as_object_mut(), decode(data)?) {
+            if let Some(data) = row.try_get::<Option<String>, _>(4)?
+                && let Value::Object(add) = decode(data)?
+            {
+                if let Some(base) = config.as_object_mut() {
                     base.extend(add);
+                } else if config.is_null() {
+                    config = Value::Object(add);
                 }
-            }
-            let slot = (stamp(row.try_get(5)?)?, stamp(row.try_get(6)?)?);
-            if slot.1 <= slot.0 {
-                return Err(INVALID);
             }
             let other = Run::new(
                 row.try_get(0)?,

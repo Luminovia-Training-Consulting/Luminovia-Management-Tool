@@ -79,9 +79,10 @@ async fn schedule(
     if rows.len() > 60 {
         return Err(BAD);
     }
+    let now = Timestamp::now();
     let delta = if o.schedule == "shift" {
         let first = calendar::day(o.first_day.as_deref().ok_or(BAD)?)?;
-        if first < zone.to_datetime(Timestamp::now()).date() {
+        if first < zone.to_datetime(now).date() {
             return Err(BAD);
         }
         let original = zone
@@ -109,7 +110,7 @@ async fn schedule(
         );
         if slot.0 >= slot.1
             || times.iter().any(|&old| calendar::overlap(slot, old))
-            || o.offer_id.is_some() && slot.0 <= Timestamp::now()
+            || o.offer_id.is_some() && slot.0 <= now
         {
             return Err(BAD);
         }
