@@ -14,6 +14,21 @@ validated chain and derive their first and last session from raw times.
 Chat retention retries only fenced subgroups in chronological order, with
 a cap of 16 failed bulk attempts per page before individual retries.
 
+Rust resolves the highest accepted assignment revision for dashboard
+fees, personal fee lists, assignment detail and confirmation documents.
+One repeatable-read transaction reads the authorized version numbers and
+then requests terms for the selected claim/version pairs. A null version
+identifies the original assignment. Revised currency follows the revised
+amount in the confirmation and its document hash. Session lists and
+customer job titles use the unversioned index, avoiding duplicate entries.
+
+Refresh the reader with the API stopped before switching versions. The
+new assignment projections keep finance and customer access independent.
+The reader limits revision data to the exact Rust statements that bind
+selected versions. Refresh the reader again whenever those SQL constants
+change. The four former latest-only views lose their API grants. No stored
+assignment, accepted document or payment record is rewritten.
+
 Rust applies the same CV and full-block contract prerequisites to ordinary
 lecturer bookings, targeted job notices and personal recommendations. An
 account exemption still bypasses both requirements. Topic preferences

@@ -1,6 +1,6 @@
 //! Same signed fee corrections for the dashboard, detail and export.
 //! Selection always binds the requesting account, even for managers.
-use super::super::{pricing::money, records::cents};
+use super::amendments::ScopeFor;
 use super::*;
 
 #[derive(Deserialize)]
@@ -25,21 +25,20 @@ pub(super) async fn fees(db: &mut PgConnection, p: Fees) -> Result<Value> {
         .iter()
         .map(|x| id(x))
         .collect::<Result<Vec<_>>>()?;
-    let rows=sqlx::query("select job_id::text,total_amount::text,revised,currency,revised_currency
-        from private.discovery_owned where auth.uid()=$1::text::uuid and job_id=any($2::text[]::uuid[]) order by job_id limit 251")
-        .bind(id(&p.p_actor)?).bind(ids).fetch_all(db).await?;
-    if rows.len() > 250 {
-        return Err(INVALID);
-    }
+    let actor = id(&p.p_actor)?;
+    let rows = amendments::amounts(
+        db,
+        ScopeFor::OwnJobs {
+            actor: &actor,
+            jobs: &ids,
+        },
+    )
+    .await?;
     let mut list = Vec::with_capacity(rows.len());
     for r in rows {
-        let total = r
-            .try_get::<Option<&str>, _>("revised")?
-            .unwrap_or(r.try_get("total_amount")?);
-        let currency = r
-            .try_get::<Option<&str>, _>("revised_currency")?
-            .unwrap_or(r.try_get("currency")?);
-        list.push(json!({"job_id":r.try_get::<&str,_>("job_id")?,"total_amount":money(cents(total)?.into())?,"currency":currency}));
+        let mut fee = amendments::total(&r)?;
+        fee["job_id"] = json!(r.try_get::<&str, _>("job_id")?);
+        list.push(fee);
     }
     Ok(Value::Array(list))
 }
@@ -47,24 +46,31 @@ pub(super) async fn fees(db: &mut PgConnection, p: Fees) -> Result<Value> {
 pub(super) async fn detail(db: &mut PgConnection, p: Detail) -> Result<Value> {
     let actor = id(&p.p_actor)?;
     let job = id(&p.p_job_id)?;
-    let mut rows=sqlx::query("select o.id::text,f.amount::text,f.total_amount::text,f.currency,f.terms,f.rate_unit,
-        f.revised_amount,f.revised_total,f.revised_unit,f.revised_terms,o.revised_currency,c.terms_version,c.created_at::text
-        from private.discovery_owned o join private.discovery_confirmation c on c.id=o.id
-        join private.discovery_confirmation_fee f on f.id=o.id
-        where auth.uid()=$1::text::uuid and o.job_id=$2::text::uuid limit 2")
-        .bind(&actor).bind(&job).fetch_all(&mut *db).await?;
-    if rows.len() > 1 {
+    let mut versions = amendments::latest(
+        db,
+        ScopeFor::OwnJobs {
+            actor: &actor,
+            jobs: std::slice::from_ref(&job),
+        },
+    )
+    .await?;
+    if versions.len() > 1 {
         return Err(STALE);
     }
-    let Some(row) = rows.pop() else {
+    let Some((claim, version)) = versions.pop_first() else {
         return Ok(Value::Null);
     };
-    let claim = row.try_get::<&str, _>("id")?;
+    let row = sqlx::query(amendments::OWN_DETAIL)
+        .bind(&actor)
+        .bind(&claim)
+        .bind(version)
+        .fetch_one(&mut *db)
+        .await?;
     let slots = sqlx::query(
         "select id::text,starts_at::text,ends_at::text from private.planner_slots s
         where s.claim_id=$1::text::uuid order by s.starts_at,s.id limit 10001",
     )
-    .bind(claim)
+    .bind(&claim)
     .fetch_all(db)
     .await?;
     if slots.len() > 10000 {
@@ -79,9 +85,6 @@ pub(super) async fn detail(db: &mut PgConnection, p: Detail) -> Result<Value> {
         "created_at":instant(row.try_get("created_at")?)?,"terms_version":row.try_get::<i32,_>("terms_version")?,
         "assignment_sessions":sessions});
     discovery::references::accepted_fee(&row, &mut data)?;
-    if let Some(currency) = row.try_get::<Option<&str>, _>("revised_currency")? {
-        data["currency"] = json!(currency);
-    }
     Ok(data)
 }
 
@@ -107,7 +110,7 @@ pub(super) async fn cases(db: &mut PgConnection, p: Cases) -> Result<Value> {
         }
     } else {
         let rows = sqlx::query(
-            "select c.job_id::text,c.title,c.time_zone from private.discovery_confirmation c
+            "select c.job_id::text,c.title,c.time_zone from private.discovery_assignment c
             join private.reader_customer_jobs j on j.id=c.job_id
             where exists(select from private.planner_slots s where s.lecturer_id=$1::text::uuid
              and s.claim_id=c.id and s.starts_at>$2::text::timestamptz)

@@ -393,6 +393,17 @@ impl Projection {
                 "{};",
                 rows.replace(":'finance_reader'", &format!("'{login}'"))
             )?;
+        } else if let [first, rest @ ..] =
+            luminovia_backend::invoice_repository::revision_statements(name)
+        {
+            write!(
+                out,
+                "select source.* from ({rows}) source where (select authorized from private.dashboard_reader) and current_query() collate \"C\" in ($revision${first}$revision$"
+            )?;
+            for statement in rest {
+                write!(out, ",$revision${statement}$revision$")?;
+            }
+            writeln!(out, ");")?;
         } else {
             writeln!(
                 out,

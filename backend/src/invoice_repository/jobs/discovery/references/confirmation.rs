@@ -27,7 +27,7 @@ pub(in crate::invoice_repository::jobs) fn accepted_fee(
     ] {
         data[field] = money(cents(effective(row, new, field)?)?.into())?;
     }
-    data["currency"] = json!(row.try_get::<&str, _>("currency")?);
+    data["currency"] = json!(effective(row, "revised_currency", "currency")?);
     data["terms"] = json!(effective(row, "revised_terms", "terms")?);
     data["rate_unit"] = json!(effective(row, "revised_unit", "rate_unit")?);
     Ok(())
@@ -72,11 +72,16 @@ pub(in crate::invoice_repository::jobs) async fn confirmation(
         return Err(crate::invoice_repository::ReadError::BadRequest);
     }
     let key = id(&p.p_claim_id)?;
-    let r=sqlx::query("select c.status,c.created_at::text,c.amended::text,c.version,c.display_name,c.title,c.description,c.time_zone,c.delivery_type,
- c.accepted_title,c.accepted_scope,c.accepted_zone,c.accepted_mode,c.terms_version,c.contract_version,
- p.customer_name,p.revised,p.location from private.discovery_confirmation c left join private.discovery_confirmation_place p using(id)
- where c.id=$1::text::uuid").bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let amended = r.try_get::<Option<i32>, _>("version")?;
+    let amended = amendments::latest(db, amendments::ScopeFor::Confirmation(&key))
+        .await?
+        .remove(&key)
+        .ok_or(DENIED)?;
+    let r = sqlx::query(amendments::CONFIRMATION)
+        .bind(&key)
+        .bind(amended)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let mode = effective(&r, "accepted_mode", "delivery_type")?;
     let place = if matches!(mode, "onsite" | "hybrid") {
         optional(&r, "revised")?
@@ -107,10 +112,9 @@ pub(in crate::invoice_repository::jobs) async fn confirmation(
  "terms_version":r.try_get::<i32,_>("terms_version")?,"planned_minutes":minutes,"sessions":sessions,
  "amount":null,"total_amount":null,"currency":null,"rate_unit":null,"terms":null,
  "paid_teaching_minutes":null,"teaching_unit_minutes":null,"additional_compensation":null});
-    if let Some(row)=sqlx::query("select amount::text,total_amount::text,currency,terms,rate_unit,revised_amount,revised_total,revised_unit,revised_terms,
- training_snapshot::text from private.discovery_confirmation_fee where id=$1::text::uuid").bind(key).fetch_optional(db).await?{
- fees(&row,&mut data,amended.is_some())?
- }
+    if r.try_get::<bool, _>("fee_visible")? {
+        fees(&r, &mut data, amended.is_some())?;
+    }
     let hash = format!("{:x}", Sha256::digest(canonical(&data).as_bytes()));
     let lines = p
         .p_render_lines

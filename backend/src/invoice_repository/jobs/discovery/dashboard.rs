@@ -117,27 +117,22 @@ async fn assignment_overview(
         .map(|(_, r)| r.try_get::<&str, _>(3))
         .collect::<std::result::Result<Vec<_>, _>>()?;
     let mut claims = HashMap::<String, PgRow>::new();
-    for row in sqlx::query("select id::text,job_id::text,title,company_internal,total_amount::text,currency,revised,revised_currency
-        from private.discovery_owned where id=any($1::text[]::uuid[]) limit 6").bind(ids).fetch_all(db).await? {
-        if claims.insert(row.try_get(0)?,row).is_some(){return Err(INVALID);}
+    for row in amendments::amounts(db, amendments::ScopeFor::Dashboard(&ids)).await? {
+        if claims.insert(row.try_get("id")?, row).is_some() {
+            return Err(INVALID);
+        }
     }
     let mut items = Vec::with_capacity(ordered.len());
     for (_, row) in ordered {
         let claim = claims.get(row.try_get::<&str, _>(3)?).ok_or(INVALID)?;
-        let internal: bool = claim.try_get(3)?;
+        let internal: bool = claim.try_get("company_internal")?;
         let fee = if internal {
             Value::Null
         } else {
-            let total = claim
-                .try_get::<Option<&str>, _>(6)?
-                .unwrap_or(claim.try_get(4)?);
-            let currency = claim
-                .try_get::<Option<&str>, _>(7)?
-                .unwrap_or(claim.try_get(5)?);
-            json!({"total_amount":money(cents(total)?.into())?,"currency":currency})
+            amendments::total(claim)?
         };
         items.push(json!({"id":row.try_get::<&str,_>(0)?,"starts_at":instant(row.try_get(1)?)?,"ends_at":instant(row.try_get(2)?)?,
- "accepted_fee":fee,"job":{"id":claim.try_get::<&str,_>(1)?,"title":claim.try_get::<&str,_>(2)?,"company_internal":internal}}))
+ "accepted_fee":fee,"job":{"id":claim.try_get::<&str,_>("job_id")?,"title":claim.try_get::<&str,_>("title")?,"company_internal":internal}}))
     }
     Ok((assignments.len(), count, items))
 }

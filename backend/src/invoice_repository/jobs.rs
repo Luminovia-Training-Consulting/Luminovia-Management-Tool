@@ -5,6 +5,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 mod allocate;
+mod amendments;
+pub use amendments::revision_statements;
 mod briefing;
 mod candidates;
 pub(super) mod changes;

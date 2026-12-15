@@ -126,7 +126,7 @@ mod orders;
 mod publication_material;
 pub mod scheduled;
 mod subject;
-pub use jobs::{JOB_ROUTES, JobRequest};
+pub use jobs::{JOB_ROUTES, JobRequest, revision_statements};
 mod canonical;
 mod consent_effects;
 mod contracts;
