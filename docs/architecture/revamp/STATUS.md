@@ -8,6 +8,20 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Delivery records and personal statements share the Rust invoice ranking.
+Non-interim items take precedence, followed by newest creation time and
+lowest invoice UUID. Each path retains its existing visibility and status
+rules. Delivery pages fetch active item keys for distinct claims in a
+single request after pagination. History and edit checks skip that request.
+Only finance users and the lecturer on the claim can read invoice keys.
+Reconciliation selects the lowest linked customer invoice UUID in Rust
+before loading all its item keys to detect grouped invoices across periods.
+
+Refresh the reader and writer before API activation for `evidence_sessions`
+and `evidence_invoice_items`. The latter accepts only the invoice lookup
+statement. Retire `evidence_records` with `--retire-aggregates` after
+refreshing all dependent views.
+
 Training block reservations and final claim admission now read separate
 streams of offer starts and unreleased assignment ends. Rust checks the
 reservation deadline and any active assignment for the same module. Final

@@ -73,13 +73,35 @@ pub(super) async fn newest_id(
     while let Some(row) = std::future::poll_fn(|cx| keys.as_mut().poll_next(cx)).await {
         let row = row?;
         let key: String = row.try_get(0)?;
-        let at = match row.try_get::<Option<&str>, _>(1)? {
-            None => i128::MAX,
-            Some("infinity") => i128::MAX - 1,
-            Some("-infinity") => i128::MIN,
-            Some(s) => super::period::stamp(s)?.as_nanosecond(),
-        };
+        let at = creation_time(row.try_get(1)?)?;
         latest = latest.max(Some((at, key)));
     }
     Ok(latest.map(|(_, key)| key))
+}
+
+fn creation_time(value: Option<&str>) -> Result<i128, ReadError> {
+    Ok(match value {
+        None => i128::MAX,
+        Some("infinity") => i128::MAX - 1,
+        Some("-infinity") => i128::MIN,
+        Some(s) => super::period::stamp(s)?.as_nanosecond(),
+    })
+}
+
+/// Prefer non-interim items, then the newest invoice, then the lowest UUID.
+/// Preserve ASC NULLS LAST for interim and DESC NULLS FIRST for creation.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct InvoiceRank(u8, std::cmp::Reverse<i128>, pub(super) String);
+impl InvoiceRank {
+    pub(super) fn read(row: &PgRow) -> Result<Self, ReadError> {
+        let interim = row
+            .try_get::<Option<bool>, _>("interim")?
+            .map_or(2, u8::from);
+        let created = creation_time(row.try_get("created_at")?)?;
+        Ok(Self(
+            interim,
+            std::cmp::Reverse(created),
+            row.try_get("id")?,
+        ))
+    }
 }

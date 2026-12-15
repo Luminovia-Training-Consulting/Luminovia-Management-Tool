@@ -276,7 +276,7 @@ const ITEMS: &str =
 const PAYMENTS: &str = "select invoice_id::text,amount::text from private.reconcile_payments where invoice_id=any($1::text[]::uuid[]) limit $2";
 const CUSTOMER:&str="select item.claim_id::text,item.id::text,item.number,item.total_amount::text from private.reconcile_customer item
  join private.reconcile_base c on c.id=item.claim_id and c.currency=item.currency
- where item.claim_id=any($1::text[]::uuid[]) order by item.id limit $2";
+ where item.claim_id=any($1::text[]::uuid[]) limit $2";
 
 async fn rows(
     db: &mut PgConnection,
@@ -348,7 +348,19 @@ async fn customer_balances(
     facts: &mut HashMap<String, Facts>,
 ) -> Result<HashMap<String, Balance>, ReadError> {
     let mut balances = HashMap::new();
-    let selected = rows(db, CUSTOMER, ids).await?;
+    // A claim can have several customer links. Preserve the lowest UUID
+    // preference before loading the full item sets for the selected bills.
+    let mut selected = HashMap::<String, (String, PgRow)>::new();
+    for row in rows(db, CUSTOMER, ids).await? {
+        let claim: &str = row.try_get("claim_id")?;
+        let id: &str = row.try_get("id")?;
+        if selected
+            .get(claim)
+            .is_none_or(|(best, _)| id < best.as_str())
+        {
+            selected.insert(claim.to_owned(), (id.to_owned(), row));
+        }
+    }
     if selected.is_empty() {
         return Ok(balances);
     }
@@ -356,10 +368,8 @@ async fn customer_balances(
     // requested export, or has a different currency. Read all its item keys
     // in one bounded query, without duplicating the invoice amounts.
     let mut first = HashMap::<String, String>::new();
-    for row in &selected {
-        first
-            .entry(row.try_get("id")?)
-            .or_insert(row.try_get("claim_id")?);
+    for (claim, (id, _)) in &selected {
+        first.entry(id.clone()).or_insert_with(|| claim.clone());
     }
     let keys: Vec<_> = first.keys().cloned().collect();
     let mut grouped = HashSet::new();
@@ -370,16 +380,12 @@ async fn customer_balances(
             grouped.insert(id.to_owned());
         }
     }
-    for r in selected {
+    for (id, r) in selected.into_values() {
         let f = target(facts, &r)?;
-        if f.customer.is_some() {
-            continue;
-        }
-        let id: &str = r.try_get("id")?;
-        let shared = grouped.contains(id);
+        let shared = grouped.contains(&id);
         if !shared {
             balances.insert(
-                id.to_owned(),
+                id,
                 Balance {
                     original: amount(r.try_get("total_amount")?)?,
                     ..Default::default()

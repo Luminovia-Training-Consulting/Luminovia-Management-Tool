@@ -4,6 +4,7 @@ use super::{
     super::{
         MAX_PAYMENTS,
         canonical::canonical,
+        ordered_rows::InvoiceRank,
         period::{bounded, date, elapsed, midnight, stamp},
         pricing::money,
         records::cents,
@@ -57,12 +58,12 @@ async fn window(
 }
 #[derive(Default)]
 struct Payment {
-    current: Option<PgRow>,
+    current: Option<(InvoiceRank, PgRow)>,
     series: i128,
     paid: i128,
     reserved: bool,
 }
-macro_rules! invoices {($condition:literal)=>{concat!("select id::text,claim_id::text,number,status::text,total_amount::text,due_on::text,series_approval_id::text,exception_approval_id::text,kind::text,gross_amount::text,base_amount::text,amended from private.statement_invoices", $condition)}}
+macro_rules! invoices {($condition:literal)=>{concat!("select id::text,claim_id::text,number,status::text,total_amount::text,due_on::text,series_approval_id::text,exception_approval_id::text,kind::text,gross_amount::text,base_amount::text,amended,interim,created_at::text from private.statement_invoices", $condition)}}
 async fn payments(db: &mut PgConnection, keys: &[String]) -> Result<BTreeMap<String, Payment>> {
     let mut ledger = BTreeMap::<String, Payment>::new();
     if keys.is_empty() {
@@ -72,9 +73,7 @@ async fn payments(db: &mut PgConnection, keys: &[String]) -> Result<BTreeMap<Str
    ledger.entry(key).or_default().reserved=true;
  }
     let mut bills = BTreeMap::new();
-    let query = invoices!(
-        " where claim_id=any($1::text[]::uuid[]) order by interim,created_at desc,id limit $2"
-    );
+    let query = invoices!(" where claim_id=any($1::text[]::uuid[]) limit $2");
     for row in bounded(
         sqlx::query(query)
             .bind(keys)
@@ -95,7 +94,10 @@ async fn payments(db: &mut PgConnection, keys: &[String]) -> Result<BTreeMap<Str
             paid: 0,
             items: vec![],
         });
-        line.current.get_or_insert(row);
+        let rank = InvoiceRank::read(&row)?;
+        if line.current.as_ref().is_none_or(|(best, _)| rank < *best) {
+            line.current = Some((rank, row));
+        }
     }
     if bills.is_empty() {
         return Ok(ledger);
@@ -214,7 +216,7 @@ pub(super) async fn read(db: &mut PgConnection, args: Input) -> Result<Value> {
             Ok(payment
                 .current
                 .as_ref()
-                .map(|r| r.try_get::<Option<&str>, _>(i))
+                .map(|(_, r)| r.try_get::<Option<&str>, _>(i))
                 .transpose()?
                 .flatten())
         };

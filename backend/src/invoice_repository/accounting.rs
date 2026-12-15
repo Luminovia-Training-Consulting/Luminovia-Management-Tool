@@ -14,7 +14,7 @@ mod approval;
 mod browser;
 mod claims;
 mod customer_links;
-mod evidence;
+pub(super) mod evidence;
 mod expenses;
 mod exports;
 mod journal;

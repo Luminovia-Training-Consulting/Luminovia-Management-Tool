@@ -304,7 +304,7 @@ async fn apply(db: &mut PgConnection, p: Request, action: &str, payload: Value) 
         p.p_expected_version.checked_add(1).ok_or(INVALID)?,
     )
     .await?;
-    let result = render(&load(db, &key).await?)?;
+    let result = detail(db, &key).await?;
     sqlx::query("insert into private.evidence_write_ops(actor_id,request_id,payload,result) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::jsonb)").bind(req).bind(operation.to_string()).bind(result.to_string()).execute(db).await?;
     Ok(result)
 }
