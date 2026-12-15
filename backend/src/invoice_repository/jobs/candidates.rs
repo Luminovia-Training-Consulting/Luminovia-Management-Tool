@@ -273,10 +273,10 @@ async fn search(
             .as_ref()
             .is_some_and(|d| d.first > now.as_microsecond())
         && (replacement
-            || field(&job, "claim_deadline")?
-                .map(stamp)
-                .transpose()?
-                .is_none_or(|t| t > now));
+            || crate::invoice_repository::vacancies::before_deadline(
+                field(&job, "claim_deadline")?,
+                now,
+            )?);
     if !open && (invitation || reopen) {
         return Ok(json!([]));
     }
@@ -284,14 +284,16 @@ async fn search(
         .as_ref()
         .map(|_| Offer::new(&job, &slots))
         .transpose()?;
-    let priority = field(&job, "selection_ends_at")?
-        .map(stamp)
-        .transpose()?
-        .is_some_and(|t| t > now);
-    let selection = (!draft || reopen)
-        && matches!(field(&job, "audience_state")?, Some("active" | "expired"))
-        && (field(&job, "audience")? == Some("selected")
-            || priority && field(&job, "audience")? == Some("priority"));
+    let selection = if draft && !reopen {
+        Default::default()
+    } else {
+        crate::invoice_repository::audience::Audience::at(
+            field(&job, "audience_state")?,
+            field(&job, "audience")?,
+            field(&job, "selection_ends_at")?,
+            now,
+        )?
+    };
     staff.restrictions(db, &key).await?;
     let people = people(
         db,
@@ -334,7 +336,7 @@ async fn search(
             } else if qualified.as_ref().is_some_and(|q| !q.contains(&id))
                 || staff.excluded.contains(&id)
                 || company && !person.try_get::<bool, _>("member")?
-                || selection && (!priority || !person.try_get::<bool, _>("invited")?)
+                || !selection.allows(person.try_get("invited")?)
             {
                 "not_eligible"
             } else if busy.contains(&id) {

@@ -50,7 +50,7 @@ impl Calendar {
             }
             offers.push(v);
         }
-        for r in bounded(sqlx::query("select s.id::text,starts_at::text,ends_at::text from private.correct_slots s where released_at is null order by s.starts_at,s.id limit 50001 for update")
+        for r in bounded(sqlx::query("select s.id::text,starts_at::text,ends_at::text from private.correct_slots s where released_at is null order by s.starts_at,s.id limit 61 for update")
  .fetch_all(&mut *db).await?)?{
  let t=span(&r)?;
  let mut v=session(t)?;
@@ -76,27 +76,46 @@ impl Calendar {
         {
             return Err(BAD);
         }
-        if !sqlx::query_scalar::<_, bool>("select exists(select from private.correct_teacher)")
-            .fetch_one(&mut *db)
-            .await?
-        {
+        // A missing teacher role takes precedence over calendar blockers.
+        // Return a single fact row even when the course has many submissions.
+        let (teacher, released, submitted, replaced): (bool, bool, bool, bool) = sqlx::query_as(
+            "select exists(select from private.correct_teacher),
+                exists(select from private.correct_slots s where released_at is not null
+                    and not exists(select from private.correct_outdated o where o.session_id=s.id)),
+                exists(select from private.correct_delivery where latest_submission_id is not null),
+                exists(select from private.correct_replacement)",
+        )
+        .fetch_one(&mut *db)
+        .await?;
+        if !teacher {
             return Err(DENIED);
         }
-        if sqlx::query_scalar::<_,bool>("select exists(select from private.correct_slots s where released_at is not null and not exists(select from private.correct_outdated o where o.session_id=s.id))
- or exists(select from private.correct_delivery where latest_submission_id is not null)
- or exists(select from private.correct_replacement)").fetch_one(&mut *db).await?{return Err(BAD)}
+        if released || submitted || replaced {
+            return Err(BAD);
+        }
         if flag(&s.job, "requires_contract")? {
             let agreements=bounded(sqlx::query("select id::text,parent_contract_id::text,effective_from::text,expires_at::text,status,revoked_at is not null revoked from private.correct_agreements order by version desc limit 50001").fetch_all(&mut *db).await?)?;
             if coverage(&agreements, first, last)?.is_none() {
                 return Err(BAD);
             }
         }
-        let busy=bounded(sqlx::query("select starts_at::text,ends_at::text from (select starts_at,ends_at from private.correct_other union all select starts_at,ends_at from private.correct_calendar union all select starts_at,ends_at from private.correct_blocked) busy
- where starts_at<$1::text::timestamptz and ends_at>$2::text::timestamptz limit 50001")
- .bind(time(last)?).bind(time(first)?).fetch_all(&mut *db).await?)?;
-        for row in busy {
-            if overlaps(&desired, span(&row)?) {
-                return Err(STALE);
+        {
+            let mut rows=sqlx::query("select starts_at::text,ends_at::text from (
+                select starts_at,ends_at from private.correct_other
+                union all select starts_at,ends_at from private.correct_calendar
+                union all select starts_at,ends_at from private.correct_blocked) busy
+                where starts_at<$1::text::timestamptz and ends_at>$2::text::timestamptz limit 50001")
+                .bind(time(last)?).bind(time(first)?).fetch(&mut *db);
+            let mut count = 0usize;
+            while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+                let row = row?;
+                count += 1;
+                if count > 50000 {
+                    return Err(ReadError::TooLarge);
+                }
+                if overlaps(&desired, span(&row)?) {
+                    return Err(STALE);
+                }
             }
         }
         let mut result = Self {
@@ -116,10 +135,42 @@ impl Calendar {
         let run = s.job.try_get::<Option<&str>, _>("course_run_id")?;
         let mut course = BTreeMap::new();
         if let Some(run) = run {
-            if sqlx::query_scalar::<_,bool>("select exists(select from private.correct_runs where archived_at is not null)
- or exists(select from private.correct_enrolled) or exists(select from private.correct_completed) or exists(select from private.correct_readiness where confirmed_at is not null)
- or exists(select from private.correct_roll) or exists(select from private.correct_attendance) or exists(select from private.correct_evidence)
- or exists(select from private.correct_timesheets) or exists(select from private.correct_delivery)").fetch_one(&mut *db).await?{return Err(BAD)}
+            // Changes to the actual schedule require an untouched course.
+            let (
+                archived,
+                enrolled,
+                completed,
+                confirmed,
+                roll,
+                attendance,
+                evidence,
+                timesheets,
+                delivery,
+            ): (bool, bool, bool, bool, bool, bool, bool, bool, bool) = sqlx::query_as(
+                "select exists(select from private.correct_runs where archived_at is not null),
+                    exists(select from private.correct_enrolled),
+                    exists(select from private.correct_completed),
+                    exists(select from private.correct_readiness where confirmed_at is not null),
+                    exists(select from private.correct_roll),
+                    exists(select from private.correct_attendance),
+                    exists(select from private.correct_evidence),
+                    exists(select from private.correct_timesheets),
+                    exists(select from private.correct_delivery)",
+            )
+            .fetch_one(&mut *db)
+            .await?;
+            if archived
+                || enrolled
+                || completed
+                || confirmed
+                || roll
+                || attendance
+                || evidence
+                || timesheets
+                || delivery
+            {
+                return Err(BAD);
+            }
             let rows=sqlx::query("select id::text,starts_at::text,ends_at::text from private.correct_courses s order by s.id limit 61 for update").fetch_all(&mut *db).await?;
             if rows.len() != assigned.len() {
                 return Err(BAD);

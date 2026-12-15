@@ -86,9 +86,6 @@ fn flag(r: &PgRow, key: &str) -> Result<bool> {
 fn text<'a>(r: &'a PgRow, key: &str) -> Result<&'a str> {
     Ok(r.try_get(key)?)
 }
-fn instant_field(r: &PgRow, key: &str) -> Result<Option<Timestamp>> {
-    r.try_get::<Option<&str>, _>(key)?.map(stamp).transpose()
-}
 fn restricted(job: &PgRow, person: &PgRow, now: Timestamp) -> Result<bool> {
     if flag(job, "blocked")? || flag(job, "rejected")? || flag(job, "source")? {
         return Ok(true);
@@ -99,19 +96,14 @@ fn restricted(job: &PgRow, person: &PgRow, now: Timestamp) -> Result<bool> {
     {
         return Ok(true);
     }
-    if text(job, "status")? == "published"
-        && matches!(
-            job.try_get::<Option<&str>, _>("audience_state")?,
-            Some("active" | "expired")
-        )
-    {
-        let active = instant_field(job, "selection_ends_at")?.is_some_and(|t| t > now);
-        let mode = job.try_get::<Option<&str>, _>("audience")?;
-        if (mode == Some("selected") || mode == Some("priority") && active)
-            && (!active || !flag(job, "invited")?)
-        {
-            return Ok(true);
-        }
+    if text(job, "status")? == "published" {
+        let selection = crate::invoice_repository::audience::Audience::at(
+            job.try_get("audience_state")?,
+            job.try_get("audience")?,
+            job.try_get("selection_ends_at")?,
+            now,
+        )?;
+        return Ok(!selection.allows(flag(job, "invited")?));
     }
     Ok(false)
 }
@@ -188,11 +180,11 @@ impl Command {
         let deadline = if self.replacement {
             None
         } else {
-            job.try_get::<Option<&str>,_>("claim_deadline")?
+            job.try_get::<Option<&str>, _>("claim_deadline")?
         };
         if !draft && state != "published" && !(market && matches!(state, "draft" | "filled"))
             || flag(&job, "archived")?
-            || !super::super::vacancies::before_deadline(deadline,now)?
+            || !super::super::vacancies::before_deadline(deadline, now)?
         {
             return Ok(status("unavailable"));
         }
@@ -251,7 +243,7 @@ impl Command {
         };
         let now = Timestamp::now();
         if dates.first <= now.as_microsecond()
-            || !super::super::vacancies::before_deadline(deadline,now)?
+            || !super::super::vacancies::before_deadline(deadline, now)?
             || restricted(&job, &person, now)?
         {
             return Ok(status("unavailable"));

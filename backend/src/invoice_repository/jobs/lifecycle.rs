@@ -96,6 +96,12 @@ async fn audit(db: &mut PgConnection, action: &str, key: &str, data: Value) -> R
         .await?;
     Ok(())
 }
+// Retrieve just the first fact through the timestamp index. Both publication
+// paths evaluate the time boundary in Rust.
+async fn first_slot(db: &mut PgConnection, key: &str) -> Result<Option<Timestamp>> {
+    sqlx::query_scalar::<_,String>("select starts_at::text from private.lifecycle_slots s where job_id=$1::text::uuid order by s.starts_at limit 1")
+    .bind(key).fetch_optional(db).await?.as_deref().map(stamp).transpose()
+}
 async fn renew(db: &mut PgConnection, key: &str, teachers: BTreeSet<String>) -> Result<()> {
     let mut missing = Vec::new();
     for user in teachers {
@@ -142,7 +148,18 @@ async fn transition(
             _ => {}
         }
     }
-    if action=="published"&&sqlx::query_scalar::<_,bool>("select exists(select from private.market_plans where id=$1::text::uuid and state='scheduled')").bind(key).fetch_one(&mut *db).await?{return Err(BAD)}
+    if action == "published" {
+        let plan = sqlx::query_scalar::<_, Option<String>>(
+            "select state::text from private.market_plans where id=$1::text::uuid",
+        )
+        .bind(key)
+        .fetch_optional(&mut *db)
+        .await?
+        .flatten();
+        if plan.as_deref() == Some("scheduled") {
+            return Err(BAD);
+        }
+    }
     let staffed = action == "published" && status == "draft" && run.is_some() && confirmed > 0;
     if staffed {
         let preview = publication::preview(
@@ -181,8 +198,7 @@ async fn transition(
         }
         Some(Timestamp::from_microsecond(slots[0].0).map_err(|_| BAD)?)
     } else {
-        sqlx::query_scalar::<_,String>("select starts_at::text from private.lifecycle_slots s where job_id=$1::text::uuid order by s.starts_at limit 1")
- .bind(key).fetch_optional(&mut *db).await?.as_deref().map(stamp).transpose()?
+        first_slot(db, key).await?
     };
     let now = Timestamp::now();
     if deadline.zip(first).is_some_and(|(d, f)| d > f)
@@ -347,10 +363,9 @@ pub(super) async fn set_status(db: &mut PgConnection, p: Status) -> Result<Value
         return Err(BAD);
     }
     if desired == "published" {
-        let first=sqlx::query_scalar::<_,String>("select starts_at::text from private.lifecycle_slots s where job_id=$1::text::uuid order by s.starts_at limit 1")
- .bind(&key).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+        let first = first_slot(db, &key).await?.ok_or(BAD)?;
         let now = Timestamp::now();
-        if stamp(&first)? <= now
+        if first <= now
             || deadline
                 .as_deref()
                 .map(stamp)

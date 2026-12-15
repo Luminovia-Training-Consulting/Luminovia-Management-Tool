@@ -88,23 +88,19 @@ impl Import {
             if rejected {
                 return Err(BLOCKED);
             }
-            let plans=sqlx::query("select state,audience,selection_ends_at::text,
+            // One publication plan per job. Read the invitation in the same snapshot.
+            let plan=sqlx::query("select state,audience,selection_ends_at::text,
                 exists(select from private.import_invitees where job_id=$1::text::uuid and lecturer_id=$2::text::uuid) as invited
                 from private.import_plans where job_id=$1::text::uuid")
-                .bind(job).bind(teacher).fetch_all(&mut *db).await?;
-            for p in plans {
-                if !matches!(p.try_get::<&str, _>("state")?, "active" | "expired") {
-                    continue;
-                }
-                let open = p
-                    .try_get::<Option<&str>, _>("selection_ends_at")?
-                    .map(stamp)
-                    .transpose()?
-                    .is_some_and(|t| t.as_microsecond() > now);
-                let audience = p.try_get::<&str, _>("audience")?;
-                if (audience == "selected" || audience == "priority" && open)
-                    && !(open && p.try_get::<bool, _>("invited")?)
-                {
+                .bind(job).bind(teacher).fetch_optional(&mut *db).await?;
+            if let Some(p) = plan {
+                let selection = crate::invoice_repository::audience::Audience::at(
+                    p.try_get("state")?,
+                    p.try_get("audience")?,
+                    p.try_get("selection_ends_at")?,
+                    jiff::Timestamp::from_microsecond(now).map_err(|_| super::BAD)?,
+                )?;
+                if !selection.allows(p.try_get("invited")?) {
                     return Err(BLOCKED);
                 }
             }

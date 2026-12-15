@@ -33,16 +33,17 @@ fn admission(row: &PgRow, now: Timestamp) -> Result<Option<Timestamp>> {
             value(row, "status")?,
             Some("published" | "filled" | "archived")
         )
-        && matches!(value(row, "state")?, Some("active" | "expired"))
     {
-        let end = value(row, "selection_ends_at")?.map(stamp).transpose()?;
-        let active = end.is_some_and(|t| t > now);
-        match value(row, "audience")? {
-            Some("selected") if !active || !flag(row, "invited")? => return Err(ReadError::Denied),
-            Some("selected") => until = end,
-            Some("priority") if active && !flag(row, "invited")? => return Err(ReadError::Denied),
-            _ => {}
+        let selection = super::audience::Audience::at(
+            value(row, "state")?,
+            value(row, "audience")?,
+            value(row, "selection_ends_at")?,
+            now,
+        )?;
+        if !selection.allows(flag(row, "invited")?) {
+            return Err(ReadError::Denied);
         }
+        until = selection.expires();
     }
     if !flag(row, "training")? {
         return Ok(until);

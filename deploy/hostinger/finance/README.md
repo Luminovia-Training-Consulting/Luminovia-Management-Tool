@@ -717,6 +717,24 @@ and pending withdrawals close in that transaction. The installer scopes
 three previous status triggers to the remaining legacy writers. A calendar
 conflict rolls back the transfer before returning the conflict receipt.
 
+### Publication windows and schedule corrections
+
+The Rust API uses the same invitation window for candidate search, allocation,
+an existing job matched by a course import, notice targeting and the final
+claim check. For active or expired plans, a selected-only invitation closes
+at the cutoff. Priority offers become available to the wider eligible audience
+at that instant. An absent cutoff closes selected-only access and ends priority.
+A positive infinite cutoff keeps an invitation window open. The final claim
+still carries a finite selected-only deadline into its transaction guard.
+Existing assignees keep their course access. Scoped database views continue
+to enforce visibility independently of recommendation and booking rules.
+
+Calendar corrections read role and submission facts together. Rust rejects
+changes to a course schedule after enrolment, readiness confirmation or
+teaching activity. It checks calendar conflicts against the requested sessions
+individually, so gaps and adjoining intervals remain available. No projection
+refresh is needed for these API changes.
+
 The replacement marketplace and assignment picker use scoped schedule, contract and offer facts. The command login processes open, cancel and claim requests with compatible request receipts. Both handover flows transfer room ownership within the same transaction. Reinstall the reader and command projections before enabling these routes.
 
 Course offer defaults now derive source_revision in Rust, preserving UUID order, microsecond precision and the existing editor payload. The status-only command requires jobs.manage and rejects any job with assignment history. Install projections for both service logins together.

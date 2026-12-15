@@ -27,6 +27,7 @@ mod chat;
 mod chat_effects;
 mod chat_history;
 mod chat_write;
+mod audience;
 mod claim_rules;
 mod claims;
 mod comments;

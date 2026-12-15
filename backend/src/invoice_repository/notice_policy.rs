@@ -5,7 +5,7 @@ use super::{
     ReadError,
     contracts::coverage,
     exchange::publication::Dates,
-    period::{bounded, stamp},
+    period::bounded,
     pricing::quote::Offer,
     subject::{Areas, Profile},
 };
@@ -156,14 +156,6 @@ fn text<'a>(row: &'a PgRow, name: &str) -> Result<Option<&'a str>> {
 fn flag(row: &PgRow, name: &str) -> Result<bool> {
     Ok(row.try_get::<Option<bool>, _>(name)? == Some(true))
 }
-fn deadline(row: &PgRow, name: &str, now: Timestamp) -> Result<bool> {
-    match text(row, name)? {
-        None | Some("-infinity") => Ok(false),
-        Some("infinity") => Ok(true),
-        Some(t) => Ok(stamp(t)? > now),
-    }
-}
-
 async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<String>> {
     let job=sqlx::query("select id::text,status::text,created_by::text,capacity::integer,requires_contract,course_run_id::text,
         company_internal,own_lecturers_only,claim_deadline::text,audience_state,audience,selection_ends_at::text,
@@ -200,8 +192,7 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
     let now = jiff::Timestamp::now();
     let open = |instant: Timestamp| -> Result<bool> {
         Ok(dates.first > instant.as_microsecond()
-            && (text(&job, "claim_deadline")?.is_none()
-                || deadline(&job, "claim_deadline", instant)?))
+            && super::vacancies::before_deadline(text(&job, "claim_deadline")?, instant)?)
     };
     if !course
         && (!open(now)? || i64::from(job.try_get::<i32, _>("capacity")?) <= confirmed.len() as i64)
@@ -210,10 +201,12 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
     }
     let confirmed: BTreeSet<_> = confirmed.into_iter().collect();
     let company = run && (flag(&job, "company_internal")? || flag(&job, "own_lecturers_only")?);
-    let window = deadline(&job, "selection_ends_at", now)?;
-    let restricted = matches!(text(&job, "audience_state")?, Some("active" | "expired"))
-        && (text(&job, "audience")? == Some("selected")
-            || window && text(&job, "audience")? == Some("priority"));
+    let selection = super::audience::Audience::at(
+        text(&job, "audience_state")?,
+        text(&job, "audience")?,
+        text(&job, "selection_ends_at")?,
+        now,
+    )?;
     // A course offer announcement is intentionally broader than an invitation
     // to claim a free slot. It does not depend on pay, dates or availability.
     let offer = if course {
@@ -229,7 +222,7 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
         let accepted=confirmed.contains(user);
         if !flag(&row,"job_updates")? || flag(&row,"blocked")?
             || (company && !flag(&row,"member")? && (course || !flag(&row,"direct")?))
-            || (restricted && !accepted && (!window || !flag(&row,"invited")?))
+            || (!accepted && !selection.allows(flag(&row,"invited")?))
             || (!course && (accepted || text(&job,"created_by")?==Some(user))) {continue}
         if let Some(o)=&offer && o.for_teacher(&row)?.is_none(){continue}
         candidates.push(row)
