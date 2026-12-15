@@ -131,7 +131,7 @@ async fn submit(raw: &[u8], recipient: &str, settings: &Value, academy: bool) ->
 async fn deliver(config: &Config, raw: &[u8], recipient: &str, auth_listener: bool) -> Outcome<()> {
     let settings = ipc::call("get_mail_delivery_transport", json!({})).await?;
     if auth_listener && config.capture_auth_while_unconfigured && settings["enabled"] == false {
-        return message::capture(raw, recipient).await;
+        return outbound::capture(raw, recipient).await;
     }
     check_transport(&settings, true)?;
     submit(

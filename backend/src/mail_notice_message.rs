@@ -64,7 +64,7 @@ pub fn encode(message: NoticeMessage<'_>) -> Result<Vec<u8>, MessageError> {
         return Err(MessageError::MessageTooLarge);
     };
     let subject_wire_len = encoded_subject_len(message.subject);
-    let subject_words = encoded_subject(message.subject);
+    let subject_words = encoded_words(message.subject);
 
     let mut out =
         Vec::with_capacity(256 + subject_wire_len + message.academy_lease.map_or(0, str::len));
@@ -356,7 +356,9 @@ fn encoded_subject_len(subject: &str) -> usize {
     total + count.saturating_sub(1) * 3
 }
 
-fn encoded_subject(subject: &str) -> Vec<u8> {
+/// RFC 2047 encoded words, folded at UTF-8 boundaries for a short header prefix.
+/// Callers bound the header length before encoding.
+pub fn encoded_words(subject: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(encoded_subject_len(subject));
     let bytes = subject.as_bytes();
     let mut at = 0;

@@ -6,7 +6,7 @@ use tokio::{
     time::{Duration, timeout},
 };
 
-const LIMIT: usize = 4 * 1024 * 1024;
+use luminovia_backend::mail_smtp_transport::MAX_MESSAGE_BYTES as LIMIT;
 async fn line<S: AsyncReadExt + Unpin>(s: &mut S) -> Outcome<(u16, Vec<u8>)> {
     let mut b = Vec::new();
     loop {
@@ -139,7 +139,7 @@ pub(super) async fn smtp(settings: &Value, message: Option<Message<'_>>) -> Outc
         let tcp = connect(host, port).await?;
         if security == "implicit_tls" {
             let mut s = secure(host, tcp).await?;
-            deliver(&mut s, settings, message, host, user, pass, sender).await
+            deliver(&mut s, settings, message, user, pass, sender).await
         } else if security == "starttls" {
             let mut s = tcp;
             if reply(&mut s).await? != 220 {
@@ -152,7 +152,7 @@ pub(super) async fn smtp(settings: &Value, message: Option<Message<'_>>) -> Outc
                 return Err(Failure::Tls);
             }
             let mut s = secure(host, s).await?;
-            deliver(&mut s, settings, message, host, user, pass, sender).await
+            deliver(&mut s, settings, message, user, pass, sender).await
         } else {
             Err(Failure::Config)
         }
@@ -164,7 +164,6 @@ async fn deliver<S: AsyncReadExt + AsyncWriteExt + Unpin>(
     s: &mut S,
     settings: &Value,
     message: Option<Message<'_>>,
-    _host: &str,
     user: &str,
     pass: &str,
     sender: &str,
@@ -183,8 +182,44 @@ async fn deliver<S: AsyncReadExt + AsyncWriteExt + Unpin>(
         return Err(Failure::Protocol);
     }
     if let Some((id, token)) = lease {
-        if super::ipc::call("authorize_academy_notification_email",json!({"p_id":id,"p_lease_token":token,"p_recipient":recipient,"p_transport_version":settings["version"]})).await?!=Value::Bool(true){return Err(Failure::Scope)}
+        let authorized = super::ipc::call(
+            "authorize_academy_notification_email",
+            json!({"p_id":id,"p_lease_token":token,"p_recipient":recipient,
+                   "p_transport_version":settings["version"]}),
+        )
+        .await?;
+        if authorized != Value::Bool(true) {
+            return Err(Failure::Scope);
+        }
     }
+    submit(s, sender, recipient, raw).await
+}
+
+// The development capture address is fixed. It never receives provider credentials.
+pub(super) async fn capture(raw: &[u8], recipient: &str) -> Outcome<()> {
+    if raw.is_empty() || raw.len() > LIMIT || !super::mailbox(recipient) {
+        return Err(Failure::Protocol);
+    }
+    let mut stream = timeout(
+        Duration::from_secs(8),
+        tokio::net::TcpStream::connect(("mailpit", 1025)),
+    )
+    .await
+    .map_err(|_| Failure::Timeout)?
+    .map_err(|_| Failure::Connect)?;
+    if reply(&mut stream).await? != 220 {
+        return Err(Failure::Protocol);
+    }
+    hello(&mut stream).await?;
+    submit(&mut stream, "no-reply@example.invalid", recipient, raw).await
+}
+
+async fn submit<S: AsyncReadExt + AsyncWriteExt + Unpin>(
+    s: &mut S,
+    sender: &str,
+    recipient: &str,
+    raw: &[u8],
+) -> Outcome<()> {
     match cmd(s, format!("MAIL FROM:<{sender}>").as_bytes()).await? {
         250 | 251 => (),
         code @ 400..=599 => return Err(Failure::Rejected(code)),
