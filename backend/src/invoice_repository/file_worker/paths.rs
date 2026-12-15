@@ -121,7 +121,7 @@ pub(super) async fn learning(
     .fetch_optional(&mut *db)
     .await?;
     if let Some((path, scanner, edition, false, false)) = row {
-        if format_receipt(&scanner, &edition) || scanner.starts_with("ClamAV ") {
+        if accepted_file_receipt(&scanner, &edition) {
             return Ok(json!(path));
         }
     }

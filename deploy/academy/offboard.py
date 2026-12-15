@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from typing import NamedTuple
 from uuid import UUID, uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -166,6 +167,13 @@ def read_line(source):
     return line
 
 
+class RetainedObject(NamedTuple):
+    object_path: str
+    archive_path: str
+    size_bytes: int
+    sha256: str
+
+
 def write_snapshot(archive, source, expected, edition):
     if read_line(source) != b"@metadata\n":
         recovery.fail("missing database export identity")
@@ -188,7 +196,9 @@ def write_snapshot(archive, source, expected, edition):
                     validate_file(file, name)
                     file["archive_path"] = "files/" + file["id"]
                     entry.write(json.dumps(file, ensure_ascii=False).encode("utf-8") + b"\n")
-                    yield file, name
+                    # The snapshot must finish before starting Storage reads.
+                    # Avoid retaining names, MIME types and full manifest rows.
+                    yield RetainedObject(name, file["archive_path"], file["size_bytes"], file["sha256"])
                 else:
                     entry.write(line)
     if line != b"@complete\n" or source.read(1):
@@ -211,17 +221,17 @@ def validate_file(file, name):
         recovery.fail("invalid retained file metadata")
 
 
-def write_file(archive, source, file):
+def write_file(archive, source, file: RetainedObject):
     checksum = hashlib.sha256()
     size = 0
-    with archive.open(file["archive_path"], "w", force_zip64=True) as entry:
+    with archive.open(file.archive_path, "w", force_zip64=True) as entry:
         while block := source.read(BUFFER_SIZE):
             size += len(block)
-            if size > file["size_bytes"]:
+            if size > file.size_bytes:
                 recovery.fail("retained file bytes differ from the approved version")
             checksum.update(block)
             entry.write(block)
-    if size != file["size_bytes"] or checksum.hexdigest() != file["sha256"]:
+    if size != file.size_bytes or checksum.hexdigest() != file.sha256:
         recovery.fail("retained file bytes differ from the approved version")
 
 
@@ -230,8 +240,8 @@ def pack(output, expected, edition, recipient, docker, containers):
         with ZipFile(encrypted, "w", compression=ZIP_DEFLATED) as archive:
             with docker.database(containers["db"]) as source:
                 files = list(write_snapshot(archive, source, expected, edition))
-            for file, name in files:
-                with docker.file(containers["storage"], name) as stream:
+            for file in files:
+                with docker.file(containers["storage"], file.object_path) as stream:
                     write_file(archive, stream, file)
 
 

@@ -1,8 +1,8 @@
 //! Read-only, pipe-based handover. No HTTP, Docker, SQL or key access from
 //! this filter. An incomplete snapshot can never emit the terminal marker.
 mod queries;
-use luminovia_backend::file_verification::FILE_VALIDATION_RECEIPT;
-use serde::Deserialize;
+use luminovia_backend::file_verification::accepted_file_receipt;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::{self, BufRead, Read, Write};
 
@@ -23,51 +23,68 @@ pub(super) fn dispatch(arg: &std::ffi::OsStr) -> io::Result<()> {
     out.flush()
 }
 
+// Only this closed set crosses the private pipe to the packer. It removes
+// object_path before writing the public manifest inside the encrypted ZIP.
+#[derive(Deserialize, Serialize)]
+struct FileRecord {
+    id: String,
+    document_id: String,
+    version: u32,
+    object_path: String,
+    original_name: String,
+    mime_type: String,
+    size_bytes: u64,
+    sha256: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct Evidence<'a> {
     kind: &'a str,
     scanner_version: Option<String>,
-    attendance: bool,
+    // This flag is only a link, never approval. A distinct required key
+    // also prevents a legacy filter from accepting the new proof shape.
+    attendance_link: bool,
+    scope: Option<String>,
+    document_status: Option<String>,
+    document_mime: Option<String>,
+    current_version: Option<bool>,
+    owner_matches: Option<bool>,
+    uploader_matches: Option<bool>,
     resource: bool,
     exam: bool,
     #[serde(flatten)]
-    metadata: serde_json::Map<String, Value>,
+    metadata: FileRecord,
 }
 impl Evidence<'_> {
-    fn approved(&self) -> bool {
+    fn approved(&self, edition: &str) -> bool {
         match self.kind {
             "participant_submission" => true, // selected by the active version and its expected digest
             "material" if self.resource || self.exam => true,
-            "material" if self.attendance => self.scanner_version.as_deref().is_some_and(|v| {
-                v.starts_with("ClamAV ")
-                    || v == FILE_VALIDATION_RECEIPT
-                    || v == "Academy file validation v1 (no malware scan)"
-            }),
+            "material" if self.attendance_link => {
+                self.current_version == Some(true)
+                    && self.metadata.version == 1
+                    && self.scope.as_deref() == Some("personal")
+                    && self.document_status.as_deref() == Some("clean")
+                    && self.owner_matches == Some(true)
+                    && self.uploader_matches == Some(true)
+                    && self.document_mime.as_deref() == Some("application/pdf")
+                    && self.metadata.mime_type == "application/pdf"
+                    && self
+                        .scanner_version
+                        .as_deref()
+                        .is_some_and(|v| accepted_file_receipt(v, edition))
+            }
             _ => false,
         }
     }
 }
-fn redact_file(input: &[u8]) -> io::Result<Option<Value>> {
+fn write_file(input: &[u8], edition: &str, out: &mut impl Write) -> io::Result<()> {
     let proof: Evidence<'_> = serde_json::from_slice(input).map_err(|_| invalid())?;
-    if !proof.approved() {
-        return Ok(None);
+    if proof.approved(edition) {
+        serde_json::to_writer(&mut *out, &proof.metadata)?;
+        out.write_all(b"\n")?;
     }
-    let mut item = proof.metadata;
-    // Export storage metadata needed by the local packer only. The packer
-    // removes object_path before serialising files.jsonl to the archive.
-    item.retain(|key, _| {
-        matches!(
-            key.as_str(),
-            "id" | "document_id"
-                | "version"
-                | "object_path"
-                | "original_name"
-                | "mime_type"
-                | "size_bytes"
-                | "sha256"
-        )
-    });
-    Ok(Some(Value::Object(item)))
+    Ok(())
 }
 
 fn line(input: &mut impl BufRead, buffer: &mut Vec<u8>) -> io::Result<()> {
@@ -80,6 +97,7 @@ fn line(input: &mut impl BufRead, buffer: &mut Vec<u8>) -> io::Result<()> {
 }
 
 fn snapshot(mut input: impl BufRead, out: &mut impl Write) -> io::Result<()> {
+    let mut edition = None;
     let mut buf = Vec::new();
     line(&mut input, &mut buf)?;
     for &(section, _) in queries::SECTIONS {
@@ -108,6 +126,7 @@ fn snapshot(mut input: impl BufRead, out: &mut impl Write) -> io::Result<()> {
                     {
                         return Err(invalid());
                     }
+                    edition = item["edition"].as_str().map(str::to_owned);
                     item.as_object_mut().ok_or_else(invalid)?.remove("pending");
                     writeln!(out, "{item}")?;
                 }
@@ -129,11 +148,7 @@ fn snapshot(mut input: impl BufRead, out: &mut impl Write) -> io::Result<()> {
                     }
                     writeln!(out, "{item}")?;
                 }
-                "files" => {
-                    if let Some(item) = redact_file(&buf)? {
-                        writeln!(out, "{item}")?
-                    }
-                }
+                "files" => write_file(&buf, edition.as_deref().ok_or_else(invalid)?, out)?,
                 _ => out.write_all(&buf)?, // preserve decimal precision and snapshot bytes
             }
             seen = true;

@@ -1,6 +1,6 @@
 //! Trusted-service file lifecycle. Call through the private worker transport,
 //! commit only on success, and keep each remote write under its upload lease.
-use crate::file_verification::FILE_VALIDATION_RECEIPT;
+use crate::file_verification::{FILE_VALIDATION_RECEIPT, accepted_file_receipt, format_receipt};
 use crate::identifiers::parse_uuid_bytes;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -143,7 +143,6 @@ use WorkerError::{
     BadRequest as BAD, Denied as DENIED, StateChanged as STATE, Superseded as STALE,
 };
 
-const ACADEMY_FORMAT: &str = "Academy file validation v1 (no malware scan)";
 const DELETION_LOCK: &str = "permanent-deletion";
 
 pub async fn execute(
@@ -252,12 +251,6 @@ fn id(value: &str) -> Result<String> {
 
 pub(super) fn digest(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|v| matches!(v,b'0'..=b'9'|b'a'..=b'f'))
-}
-
-fn format_receipt(version: &str, edition: &str) -> bool {
-    version == FILE_VALIDATION_RECEIPT
-        || (version == ACADEMY_FORMAT
-            && matches!(edition, "customer-managed" | "customer-self-hosted"))
 }
 
 /// Receipt length is a property of the upload channel. Neither academy
