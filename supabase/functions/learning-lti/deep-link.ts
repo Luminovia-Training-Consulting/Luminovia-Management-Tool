@@ -1,4 +1,5 @@
 /** Signed Deep Linking tool responses stage course content for authenticated review. */
+import { storageOnly } from "../_shared/native.ts";
 import { boundedBytes, RequestBodyTooLarge } from "../_shared/bounded-body.ts";
 import {
   bounded,
@@ -13,6 +14,9 @@ import {
   ProtocolUnavailable,
 } from "./protocol.ts";
 
+const legacySettings = storageOnly
+  ? undefined
+  : (await import("./deep-link-legacy.ts")).selectionSettings;
 const decoder = new TextDecoder("utf-8", { fatal: true });
 const dataClaim = "https://purl.imsglobal.org/spec/lti-dl/claim/";
 export type LineItem = {
@@ -53,15 +57,29 @@ export function createLtiDeepLink(
     "X-Content-Type-Options": "nosniff",
   };
   return {
-    settings(data: string, gradeServiceEnabled: boolean) {
+    settings(
+      data: string,
+      gradeServiceEnabled: boolean,
+      projection?: Record<string, unknown>,
+    ) {
+      const policy = projection ?? legacySettings?.(gradeServiceEnabled);
+      if (
+        !policy || policy.accept_lineitem !== gradeServiceEnabled ||
+        policy.auto_create !== false || policy.accept_multiple !== false ||
+        !Array.isArray(policy.accept_types) || policy.accept_types.length !== 1 ||
+        policy.accept_types[0] !== "ltiResourceLink" ||
+        !Array.isArray(policy.accept_presentation_document_targets) ||
+        policy.accept_presentation_document_targets.length !== 1 ||
+        policy.accept_presentation_document_targets[0] !== "window"
+      ) throw new ProtocolUnavailable();
       return {
         [dataClaim + "deep_linking_settings"]: {
           deep_link_return_url: base + "/deep-link-return",
-          accept_types: ["ltiResourceLink"],
-          accept_presentation_document_targets: ["window"],
-          accept_multiple: false,
-          accept_lineitem: gradeServiceEnabled,
-          auto_create: false,
+          accept_types: policy.accept_types,
+          accept_presentation_document_targets: policy.accept_presentation_document_targets,
+          accept_multiple: policy.accept_multiple,
+          accept_lineitem: policy.accept_lineitem,
+          auto_create: policy.auto_create,
           data,
         },
       };

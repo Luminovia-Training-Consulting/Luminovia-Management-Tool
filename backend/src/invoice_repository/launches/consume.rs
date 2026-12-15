@@ -125,6 +125,18 @@ pub(super) async fn consume(db: &mut PgConnection, q: Authorization) -> Result<V
     let registered = tool.try_get::<Option<Vec<String>>, _>("registration_scopes")?;
     if q.p_message_claims {
         out["message_claims"] = message_claims(&out, selection.role);
+        if out["deep_link_data"].is_string() {
+            // Match selection::project: at most one resource, staged for review.
+            // Only the signing gateway knows the public callback origin.
+            let settings = json!({
+                "accept_types": ["ltiResourceLink"],
+                "accept_presentation_document_targets": ["window"],
+                "accept_multiple": false,
+                "accept_lineitem": out["ags_enabled"] == true,
+                "auto_create": false,
+            });
+            out["deep_link_settings"] = settings;
+        }
         // Bind the short-lived token to this one-time authorization. Entropy
         // failure rolls the transaction back before the hint is consumed.
         let issued = jiff::Timestamp::now().as_second();

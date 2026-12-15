@@ -33,6 +33,7 @@ export interface AuthorizedLaunch {
   role: "Instructor" | "Learner";
   nrps_enabled?: boolean;
   deep_link_data?: string;
+  deep_link_settings?: Record<string, unknown>;
   resource_link_id?: string;
   resource_custom?: Record<string, string>;
   ags_enabled?: boolean;
@@ -339,6 +340,7 @@ export function createLtiHandler(options: {
         ? options.deepLink!.settings(
           launch.deep_link_data,
           launch.ags_enabled === true,
+          launch.deep_link_settings,
         )
         : options.advantage?.claims(launch) ?? {};
       return json(200, {

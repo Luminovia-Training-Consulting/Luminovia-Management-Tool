@@ -65,3 +65,13 @@ export function responseSelection(input: Record<string, unknown>) {
   ) return { authorized: false } as const;
   return { authorized: true, data, item: selectedItem(items) } as const;
 }
+
+export function selectionSettings(gradeServiceEnabled: boolean) {
+  return {
+    accept_types: ["ltiResourceLink"],
+    accept_presentation_document_targets: ["window"],
+    accept_multiple: false,
+    accept_lineitem: gradeServiceEnabled,
+    auto_create: false,
+  };
+}
