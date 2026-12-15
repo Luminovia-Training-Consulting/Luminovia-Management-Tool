@@ -8,6 +8,13 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Learning analytics streams grade and non-draft review revision numbers
+for the authorized roster. Rust selects one revision per course and learner
+or submission attempt. Only the chosen scores and states are requested.
+The report limit counts distinct records, so editing one grade repeatedly
+does not exhaust it. Refresh the reader before the API to provide
+`learning_grade_history` and `learning_submission_history`.
+
 The curriculum catalogue reads up to 64 scoped course IDs at a time,
 resolves revision numbers in Rust, then requests up to eight documents
 in catalogue order. Copying a lesson compares the requested version

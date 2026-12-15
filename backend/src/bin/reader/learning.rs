@@ -81,18 +81,18 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join private.learning_roster e on e.course_run_id=q.run_id and e.user_id=q.user_id where e.staff or e.teacher"#,
     ),
     Projection::new(
-        "learning_grades",
-        r#"select e.course_run_id as run_id,g.grade_percent from private.learning_roster e
- cross join lateral (select grade_percent from private.course_gradebook_revisions
- where run_id=e.course_run_id and user_id=e.user_id order by revision desc limit 1) g where e.staff or e.teacher"#,
+        "learning_grade_history",
+        r#"select g.run_id,g.user_id,g.revision,g.grade_percent from private.learning_roster e
+ join private.course_gradebook_revisions g on g.run_id=e.course_run_id and g.user_id=e.user_id
+ where e.staff or e.teacher"#,
     ),
     Projection::new(
-        "learning_submissions",
-        r#"select a.run_id,t.user_id,v.state from private.course_assignments a
+        "learning_submission_history",
+        r#"select a.run_id,t.user_id,t.id attempt_id,v.version,v.state from private.course_assignments a
  join private.course_assignment_attempts t on t.assignment_id=a.id
  join private.learning_roster e on e.course_run_id=a.run_id and e.user_id=t.user_id
- left join lateral (select state from private.course_assignment_reviews
- where attempt_id=t.id and state<>'draft' order by version desc limit 1) v on true where e.staff or e.teacher"#,
+ left join private.course_assignment_reviews v on v.attempt_id=t.id and v.state<>'draft'
+ where e.staff or e.teacher"#,
     ),
     Projection::new(
         "learning_decisions",

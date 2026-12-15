@@ -199,10 +199,13 @@ async fn picked(
 /// The reader permits revision payloads only in statements binding the
 /// selected version. Version enumeration itself never returns signed terms.
 pub fn revision_statements(view: &str) -> &'static [&'static str] {
+    use super::learning::assessment;
     use super::materials::catalogue;
     use super::settlement::reconciliation;
     use super::{forecast, staff, summary};
     match view {
+        "learning_grade_history" => &[assessment::GRADE_VERSIONS, assessment::GRADES],
+        "learning_submission_history" => &[assessment::REVIEW_VERSIONS, assessment::SUBMISSIONS],
         "materials_source_versions" => &[catalogue::SOURCE_VERSIONS],
         "materials_source_payload" => &[catalogue::SOURCE_PAYLOAD],
         "passport_versions" => &[super::edge_users::PASSPORT_VERSIONS],

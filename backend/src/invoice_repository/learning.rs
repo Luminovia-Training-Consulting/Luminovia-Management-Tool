@@ -1,6 +1,6 @@
 //! LMS cohorts. Keep the roster and its per-user assessment facts inside a
 //! single authenticated snapshot. Only aggregate values leave this service.
-mod assessment;
+pub(super) mod assessment;
 mod report;
 use super::{
     InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError,

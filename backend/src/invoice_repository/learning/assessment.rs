@@ -3,8 +3,39 @@
 use super::{HashMap, HashSet, MAX_PAYMENTS, PgConnection, ReadError, Value, bounded, json};
 const MIN: usize = 3;
 const QUIZ: &str = "select run_id::text,user_id::text,score,passed from private.learning_quizzes where run_id=any($1::text[]::uuid[]) limit $2";
-const GRADES: &str = "select run_id::text,grade_percent from private.learning_grades where run_id=any($1::text[]::uuid[]) limit $2";
-const SUBMISSIONS: &str = "select run_id::text,user_id::text,state::text from private.learning_submissions where run_id=any($1::text[]::uuid[]) limit $2";
+pub(in crate::invoice_repository) const GRADE_VERSIONS: &str = "select run_id::text,user_id::text,revision from private.learning_grade_history where run_id=any($1::text[]::uuid[])";
+pub(in crate::invoice_repository) const REVIEW_VERSIONS: &str = "select run_id::text,attempt_id::text,version from private.learning_submission_history where run_id=any($1::text[]::uuid[])";
+pub(in crate::invoice_repository) const GRADES: &str =
+    "select g.run_id::text,g.grade_percent from private.learning_grade_history g
+ join unnest($1::text[]::uuid[],$2::text[]::uuid[],$3::integer[]) picked(course,person,rev)
+ on g.run_id=picked.course and g.user_id=picked.person and g.revision=picked.rev limit $4";
+pub(in crate::invoice_repository) const SUBMISSIONS:&str="select s.run_id::text,s.user_id::text,s.state::text from private.learning_submission_history s
+ join unnest($1::text[]::uuid[],$2::text[]::uuid[],$3::integer[]) picked(course,attempt,rev)
+ on s.run_id=picked.course and s.attempt_id=picked.attempt and s.version is not distinct from picked.rev limit $4";
+
+// Bound distinct grades or attempts, not raw revisions. No historical
+// grade or review text enters the metadata stream. A NULL review keeps
+// attempts which have no non-draft review in the submission denominator.
+async fn latest(
+    db: &mut PgConnection,
+    statement: &'static str,
+    ids: &[String],
+) -> Result<(Vec<String>, Vec<String>, Vec<Option<i32>>), ReadError> {
+    let mut rows = sqlx::query_as::<_, (String, String, Option<i32>)>(statement)
+        .bind(ids)
+        .fetch(db);
+    let mut current = HashMap::<_, Option<i32>>::new();
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let (run, key, version) = row?;
+        let head = current.entry((run, key)).or_default();
+        *head = (*head).max(version);
+        if current.len() > MAX_PAYMENTS {
+            return Err(ReadError::TooLarge);
+        }
+    }
+    let ((runs, keys), versions): ((Vec<_>, Vec<_>), Vec<_>) = current.into_iter().unzip();
+    Ok((runs, keys, versions))
+}
 const DECISIONS: &str = "select run_id::text,user_id::text,competency_id::text from private.learning_decisions where run_id=any($1::text[]::uuid[]) limit $2";
 
 #[derive(Default)]
@@ -79,13 +110,20 @@ pub(super) async fn load(db: &mut PgConnection, ids: &[String]) -> Result<Value,
             row.0 = row.0.max(score);
             row.1 |= passed;
         }
+        let (runs, keys, versions) = latest(db, GRADE_VERSIONS, ids).await?;
+        let expected = runs.len();
         let grades: Vec<(String, Option<i32>)> = bounded(
             sqlx::query_as(GRADES)
-                .bind(ids)
+                .bind(runs)
+                .bind(keys)
+                .bind(versions)
                 .bind(limit)
                 .fetch_all(&mut *db)
                 .await?,
         )?;
+        if grades.len() != expected {
+            return Err(ReadError::Invalid);
+        }
         for (id, score) in grades {
             let a = data.get_mut(&id).ok_or(ReadError::Invalid)?;
             a.grades += 1;
@@ -93,13 +131,20 @@ pub(super) async fn load(db: &mut PgConnection, ids: &[String]) -> Result<Value,
                 a.numeric.add(s)?;
             }
         }
+        let (runs, keys, versions) = latest(db, REVIEW_VERSIONS, ids).await?;
+        let expected = runs.len();
         let submissions: Vec<(String, String, Option<String>)> = bounded(
             sqlx::query_as(SUBMISSIONS)
-                .bind(ids)
+                .bind(runs)
+                .bind(keys)
+                .bind(versions)
                 .bind(limit)
                 .fetch_all(&mut *db)
                 .await?,
         )?;
+        if submissions.len() != expected {
+            return Err(ReadError::Invalid);
+        }
         for (id, user, state) in submissions {
             let a = data.get_mut(&id).ok_or(ReadError::Invalid)?;
             a.submissions += 1;
