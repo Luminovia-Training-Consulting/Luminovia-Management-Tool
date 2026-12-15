@@ -975,3 +975,15 @@ native image reader returns the stored PNG bytes without converting
 the image to a base64 JSON value. The private file gateway remains
 responsible for authenticated writes and downloads. Compatibility profiles
 continue using the Edge adapter for public PWA reads.
+
+In storage-only mode, file and document adapters obtain the admitted actor
+from Rust via `portal_access` with `p_include_actor`. Existing callers still
+receive a boolean by default. Lecturer invitations use `reserve_invitation`
+with `p_invitation` for normalization, reservation and delivery decisions.
+Supabase Auth handles delivery after the transaction commits.
+
+The files worker validates PNG chunks, checksums and bounded zlib scanlines
+for avatars, logos and app icons. The publisher checks the bytes again before
+writing. The storage-only package omits the JavaScript PNG parser. The file
+adapter streams course source PDFs with the grant's byte limit and verifies
+the digest before audit and final authorization.

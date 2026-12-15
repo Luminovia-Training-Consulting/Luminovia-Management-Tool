@@ -24,6 +24,34 @@ pub use document_download::DownloadPlan;
 pub use document_input::document_input;
 pub use upload_input::upload_input;
 
+/// Validate a client avatar with a bounded standard-base64 input. This pure
+/// projection intentionally does not acquire a database connection.
+pub fn validate_avatar(body: &[u8]) -> Value {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Input {
+        base64: String,
+        max_exclusive: usize,
+    }
+    const LIMIT: usize = 2 * 1024 * 1024 + 1;
+    let Ok(input) = serde_json::from_slice::<Input>(body) else {
+        return Value::Null;
+    };
+    if !(58..=LIMIT).contains(&input.max_exclusive)
+        || input.base64.len() > (input.max_exclusive - 1).div_ceil(3) * 4
+    {
+        return Value::Null;
+    }
+    // STANDARD requires canonical padding and rejects nonzero trailing bits.
+    let Ok(bytes) = STANDARD.decode(input.base64) else {
+        return Value::Null;
+    };
+    super::png::validate(&bytes, input.max_exclusive)
+        .map(|(width, height)| json!({"width": width, "height": height}))
+        .unwrap_or(Value::Null)
+}
+
 pub const FILE_WORKER_ROUTES: &[&str] = &[
     "/rest/v1/rpc/deletion_upload_begin",
     "/rest/v1/rpc/deletion_upload_end",

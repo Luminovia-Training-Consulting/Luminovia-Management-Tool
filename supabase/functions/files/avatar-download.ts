@@ -1,7 +1,7 @@
 /**
  * Narrow avatar-read path through the currently visible selection. Return one exact clean version without granting broad access to personal documents or Storage URLs.
  */
-import {LEGACY_MAX_AVATAR_SIZE, validateAvatar} from "./avatar.ts";
+import {LEGACY_MAX_AVATAR_SIZE, validateAvatar} from "./avatar-validation.ts";
 
 // Exact server-read version; recheck status and document binding before returning bytes.
 interface AvatarVersion {

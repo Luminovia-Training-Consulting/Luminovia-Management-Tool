@@ -78,6 +78,7 @@ mod portal;
 mod profiles;
 mod progress;
 mod publication;
+mod png;
 mod pwa;
 mod readiness;
 mod single_capacity;

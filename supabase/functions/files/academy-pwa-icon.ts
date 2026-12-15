@@ -2,7 +2,7 @@ import {
   boundedFormData,
   RequestBodyTooLarge,
 } from "../_shared/bounded-body.ts";
-import { validateAvatar } from "./avatar.ts";
+import { ImageValidationUnavailable, validatedIcon } from "./avatar-validation.ts";
 import { fileValidationReceipt } from "./file-validation-receipt.ts";
 
 const variants = [
@@ -29,14 +29,6 @@ interface Dependencies {
     data: unknown;
     error: { code: string } | null;
   }>;
-}
-
-function base64(bytes: Uint8Array) {
-  let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += 8192) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-  }
-  return btoa(binary);
 }
 
 /** The caller's existing authenticated gateway owns Origin, session and response headers. */
@@ -82,7 +74,7 @@ export async function uploadAcademyPwaIcon(
   ) {
     return json(400, { error: "invalid_request" });
   }
-  const images: Uint8Array[] = [];
+  const images: string[] = [];
   for (const { name, edge, limit } of variants) {
     const file = form.get(name);
     if (!(file instanceof File)) return json(400, { error: "invalid_request" });
@@ -92,19 +84,16 @@ export async function uploadAcademyPwaIcon(
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
     try {
-      const { width, height } = await validateAvatar(bytes, limit + 1);
-      if (width !== edge || height !== edge) {
-        return json(415, { error: "invalid_icon" });
-      }
-    } catch {
+      images.push(await validatedIcon(bytes, limit, edge));
+    } catch (error) {
+      if (error instanceof ImageValidationUnavailable) throw error;
       return json(415, { error: "invalid_icon" });
     }
-    images.push(bytes);
   }
 
   const after = await dependencies.check(version);
   if (after.error) return authorization(after.error);
-  const [icon_192, icon_512, maskable_512] = images.map(base64);
+  const [icon_192, icon_512, maskable_512] = images;
   const published = await dependencies.publish(version, {
     icon_192,
     icon_512,

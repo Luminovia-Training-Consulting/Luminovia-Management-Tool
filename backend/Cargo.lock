@@ -1518,6 +1518,7 @@ dependencies = [
  "aes-gcm",
  "axum",
  "base64 0.22.1",
+ "flate2",
  "form_urlencoded",
  "getrandom 0.4.4",
  "hkdf 0.12.4",

@@ -1,4 +1,4 @@
-import { validateAvatar } from "./avatar.ts";
+import { ImageValidationUnavailable, validateAvatar } from "./avatar-validation.ts";
 import { fileValidationReceipt } from "./file-validation-receipt.ts";
 
 export const logoMaxBytes = 256 * 1024;
@@ -8,7 +8,8 @@ export async function verifyAcademyLogo(
 ) {
   try {
     await validateAvatar(bytes, logoMaxBytes + 1);
-  } catch {
+  } catch (error) {
+    if (error instanceof ImageValidationUnavailable) throw error;
     return 415;
   }
   return { version: fileValidationReceipt };

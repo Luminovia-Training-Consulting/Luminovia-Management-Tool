@@ -164,6 +164,7 @@ impl Worker {
             ("files", "academy_asset_input") => return Ok(file_worker::academy_asset_input(body)),
             ("files", "document_input") => return Ok(file_worker::document_input(body)),
             ("files", "upload_input") => return Ok(file_worker::upload_input(body)),
+            ("files", "validate_avatar") => return Ok(file_worker::validate_avatar(body)),
             ("identity", "account_creation_input") => {
                 return Ok(identity_worker::account_creation_input(body));
             }

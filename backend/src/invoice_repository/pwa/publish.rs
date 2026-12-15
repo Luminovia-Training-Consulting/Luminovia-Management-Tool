@@ -40,23 +40,22 @@ fn receipt(s: &str) -> Result<()> {
     }
     Ok(())
 }
-// Reject malformed envelopes or a mix-up between differently sized images.
-// The file processor performs full CRC and decompressed scanline validation.
-fn png(bytes: Vec<u8>, limit: usize, edge: Option<u32>) -> Result<Vec<u8>> {
-    if !(57..=limit).contains(&bytes.len())
-        || !bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
-        || bytes[24] != 8
-        || !matches!(bytes[25], 2 | 6)
-        || bytes[26..29] != [0; 3]
-        || !bytes.ends_with(b"\0\0\0\0IEND\xaeB\x60\x82")
-    {
+// Keep the public byte ceiling inclusive while using the validator's
+// exclusive limit. The shared validator checks CRCs and decoded scanlines.
+fn png(bytes: Vec<u8>, inclusive_limit: usize, edge: Option<u32>) -> Result<Vec<u8>> {
+    if !(57..=inclusive_limit).contains(&bytes.len()) {
         return Err(BAD);
     }
-    for dimension in [&bytes[16..20], &bytes[20..24]] {
-        let n = u32::from_be_bytes(dimension.try_into().map_err(|_| BAD)?);
-        if !(1..=512).contains(&n) || edge.is_some_and(|size| size != n) {
-            return Err(BAD);
-        }
+    let (width, height) = crate::invoice_repository::png::validate(
+        &bytes,
+        inclusive_limit.checked_add(1).ok_or(BAD)?,
+    )
+    .ok_or(BAD)?;
+    if !(1..=512).contains(&width)
+        || !(1..=512).contains(&height)
+        || edge.is_some_and(|size| width != size || height != size)
+    {
+        return Err(BAD);
     }
     Ok(bytes)
 }

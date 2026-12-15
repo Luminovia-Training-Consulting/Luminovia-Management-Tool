@@ -33,7 +33,7 @@ import {
 import { withUploadLease } from "./deletion-lease.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import { fileVerification } from "./file-validation-receipt.ts";
-import { validateAvatar } from "./avatar.ts";
+import { MAX_AVATAR_SIZE, validateAvatar } from "./avatar-validation.ts";
 import { uploadAcademyPwaIcon } from "./academy-pwa-icon.ts";
 import { logoMaxBytes, verifyAcademyLogo } from "./academy-logo.ts";
 import { selectedAvatarBytes } from "./avatar-download.ts";
@@ -404,7 +404,9 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         kind,
       } = projected.data;
       const expected = projected.data.expectedMime;
-      if (file.size === 0) return json(413, { error: "file_size" });
+      if (file.size === 0 || (kind === "avatar" && file.size >= MAX_AVATAR_SIZE)) {
+        return json(413, { error: "file_size" });
+      }
       // Reject impossible formats before allocating a second copy of the file.
       if (expected === null || (pdf && expected !== undefined && expected !== "application/pdf")) {
         return json(415, { error: "unsupported_type" });
@@ -1292,7 +1294,8 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       ? error.message
       : "";
     return json(
-      code === "deletion_unavailable" || code === "download_unavailable"
+      code === "deletion_unavailable" || code === "download_unavailable" ||
+        code === "image_validation_unavailable"
         ? 503
         : code === "access_denied"
         ? 403
@@ -1315,6 +1318,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
             "file_size",
             "unsupported_type",
             "avatar_image_invalid",
+            "image_validation_unavailable",
           ].includes(code)
           ? code
           : "invalid_request",
