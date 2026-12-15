@@ -31,7 +31,36 @@ fn assignment(row: &PgRow) -> Result<Timestamp> {
         time(row, "extension")?,
     ))
 }
+// Select the latest applicable attempt before considering its review.
+// A new attempt with no review must invalidate an older release.
+async fn pin_versions(db: &mut PgConnection) -> Result<()> {
+    let mut extension: Option<i32> = None;
+    let mut allowance: Option<i32> = None;
+    let mut attempt: Option<(i32, String, Option<i32>)> = None;
+    {
+        let mut rows=sqlx::query("select kind,revision,attempt_id::text,review from private.learning_worker_window_versions").fetch(&mut *db);
+        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+            let row = row?;
+            let version: i32 = row.try_get(1)?;
+            match row.try_get::<&str, _>(0)? {
+                "extension" => extension = extension.max(Some(version)),
+                "allowance" => allowance = allowance.max(Some(version)),
+                "attempt" => {
+                    attempt = attempt.max(Some((version, row.try_get(2)?, row.try_get(3)?)))
+                }
+                _ => return Err(DENIED),
+            }
+        }
+    }
+    let number = |v: Option<i32>| v.map(|n| n.to_string()).unwrap_or_default();
+    let (_, id, review) = attempt.unwrap_or_default();
+    sqlx::query("select set_config('luminovia.scan_extension',$1,true),set_config('luminovia.scan_attempt',$2,true),
+        set_config('luminovia.scan_review',$3,true),set_config('luminovia.scan_allowance',$4,true)")
+        .bind(number(extension)).bind(id).bind(number(review)).bind(number(allowance)).execute(db).await?;
+    Ok(())
+}
 pub(super) async fn admit(db: &mut PgConnection) -> Result<()> {
+    pin_versions(db).await?;
     let row=sqlx::query("select w::text as snapshot,w.assignment_id is not null as graded,w.is_exam,
  w.base_due::text,w.team_due::text,w.extension::text,w.base_limit,w.team_limit,w.attempt_no,w.review_state,
  w.starts_at::text,w.ends_at::text,w.extra_minutes,w.required,w.published_at is not null as published,

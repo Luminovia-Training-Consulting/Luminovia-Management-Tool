@@ -65,6 +65,7 @@ pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()>
     for (name, query) in [
         ("scope", scope.as_str()),
         ("facts", FACTS),
+        ("window_versions", WINDOW_VERSIONS),
         ("window", WINDOW),
         ("authorized", AUTHORIZED),
     ] {
@@ -118,6 +119,28 @@ const FACTS: &str = r#"select w.*,r.organisation_id,
  and not exists(select from public.document_versions v join private.deletion_storage_fences f on f.path=v.object_path
  where v.document_id=w.document_id and f.bucket in ('portal-clean','portal-quarantine'))"#;
 
+// Stream only version identifiers. Reviews stay tied to their own attempt.
+// Unrelated learners, draft feedback and document contents are excluded.
+const WINDOW_VERSIONS: &str = r#"with target as (
+ select w.actor,w.run_id,w.assignment_id,w.is_exam,g.id team
+ from private.learning_worker_facts w
+ left join private.course_assignment_team_members m on m.assignment_id=w.assignment_id and m.user_id=w.actor
+ left join private.course_assignment_teams g on g.id=m.team_id
+ where w.kind='participant_submission' and w.premium and w.verified and w.learner
+ and exists(select from private.course_submissions t where t.version_id=w.version_id and t.withdrawn_at is null)
+)
+select 'extension'::text as kind,x.version as revision,null::uuid as attempt_id,null::integer as review
+ from target w join private.course_assignment_extensions x on x.assignment_id=w.assignment_id and x.user_id=w.actor
+union all
+select 'attempt',t.attempt_no,t.id,r.version from target w
+ join private.course_assignment_attempts t on t.assignment_id=w.assignment_id and
+ (t.team_id=w.team or (w.team is null and t.team_id is null and t.user_id=w.actor))
+ left join private.course_assignment_reviews r on r.attempt_id=t.id and r.state<>'draft'
+union all
+select 'allowance',x.revision,null,null from target w
+ join private.course_exam_time_revisions x on x.run_id=w.run_id and x.participant_id=w.actor
+ where w.is_exam and w.assignment_id is null"#;
+
 // Bind raw versions to the requesting learner and immutable upload. No
 // file names, storage keys, grading notes, or other learners are projected.
 const WINDOW: &str = r#"select w.actor,w.run_id,w.version_id,w.assignment_id,w.is_exam,
@@ -134,14 +157,34 @@ const WINDOW: &str = r#"select w.actor,w.run_id,w.version_id,w.assignment_id,w.i
  left join private.course_assignment_definitions d on d.assignment_id=a.id and d.version=a.published_version
  left join private.course_assignment_team_members m on m.assignment_id=a.id and m.user_id=w.actor
  left join private.course_assignment_teams g on g.id=m.team_id
- left join lateral(select version,due_at from private.course_assignment_extensions where assignment_id=a.id and user_id=w.actor order by version desc limit 1) ext on true
- left join lateral(select id,attempt_no from private.course_assignment_attempts where assignment_id=a.id and (team_id=g.id or (g.id is null and team_id is null and user_id=w.actor)) order by attempt_no desc limit 1) attempt on true
- left join lateral(select version,state from private.course_assignment_reviews where attempt_id=attempt.id and state<>'draft' order by version desc limit 1) review on true
+ left join private.course_assignment_extensions ext on ext.assignment_id=a.id and ext.user_id=w.actor
+ and ext.version=nullif(current_setting('luminovia.scan_extension',true),'')::integer
+ left join private.course_assignment_attempts attempt on attempt.assignment_id=a.id and
+ (attempt.team_id=g.id or (g.id is null and attempt.team_id is null and attempt.user_id=w.actor))
+ and attempt.id=nullif(current_setting('luminovia.scan_attempt',true),'')::uuid
+ left join private.course_assignment_reviews review on review.attempt_id=attempt.id and review.state<>'draft'
+ and review.version=nullif(current_setting('luminovia.scan_review',true),'')::integer
  left join private.course_timed_exams e on e.run_id=w.run_id and w.is_exam and w.assignment_id is null
  left join private.course_exam_settings settings on settings.run_id=e.run_id
- left join lateral(select revision,extra_minutes from private.course_exam_time_revisions where run_id=e.run_id and participant_id=w.actor order by revision desc limit 1) allowance on true
+ left join private.course_exam_time_revisions allowance on allowance.run_id=e.run_id and allowance.participant_id=w.actor
+ and allowance.revision=nullif(current_setting('luminovia.scan_allowance',true),'')::integer
  left join private.course_submission_settings general on general.run_id=w.run_id and not w.is_exam and w.assignment_id is null
  where w.kind='participant_submission' and w.premium and w.verified and w.learner
+ -- Rust selects the versions. Every later use rejects stale or missing keys
+ -- even when the changed fact was absent during the initial read.
+ and ext.version is not distinct from nullif(current_setting('luminovia.scan_extension',true),'')::integer
+ and attempt.id is not distinct from nullif(current_setting('luminovia.scan_attempt',true),'')::uuid
+ and review.version is not distinct from nullif(current_setting('luminovia.scan_review',true),'')::integer
+ and allowance.revision is not distinct from nullif(current_setting('luminovia.scan_allowance',true),'')::integer
+ and not exists(select from private.course_assignment_extensions x
+ where x.assignment_id=a.id and x.user_id=w.actor and (ext.version is null or x.version>ext.version))
+ and not exists(select from private.course_assignment_attempts x where x.assignment_id=a.id
+ and (x.team_id=g.id or (g.id is null and x.team_id is null and x.user_id=w.actor))
+ and (attempt.id is null or (x.attempt_no,x.id)>(attempt.attempt_no,attempt.id)))
+ and not exists(select from private.course_assignment_reviews x where x.attempt_id=attempt.id and x.state<>'draft'
+ and (review.version is null or x.version>review.version))
+ and not exists(select from private.course_exam_time_revisions x where x.run_id=e.run_id and x.participant_id=w.actor
+ and (allowance.revision is null or x.revision>allowance.revision))
  and exists(select from private.course_submissions t where t.version_id=w.version_id and t.withdrawn_at is null)"#;
 
 const AUTHORIZED: &str = r#"select w.* from private.learning_worker_facts w where

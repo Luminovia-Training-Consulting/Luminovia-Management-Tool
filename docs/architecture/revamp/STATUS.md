@@ -8,6 +8,13 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+The file scanner resolves extension, attempt, review and timed exam
+allowance identifiers in Rust before calculating admission. It binds them
+to the current transaction. Subsequent reads and writes reject changed
+identifiers and deadlines, including a new review after admission.
+Stop the old scanner and refresh the worker views before activation.
+`learning_worker_window_versions` returns identifiers only.
+
 Commission reports and the platform dashboard now use a shared Rust
 selector for agreement and financial versions. A change to the agreement
 alone preserves the previous financial snapshot. Open offers have no claim
