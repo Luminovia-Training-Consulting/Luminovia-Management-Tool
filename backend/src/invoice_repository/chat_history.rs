@@ -1,8 +1,7 @@
 //! Internal chat transcript. The visibility views apply room, membership,
 //! version and personal deletion filters before decryption.
 use super::{
-    InvoiceRepository, InvoiceSession, ReadError, arguments, chat, parse_uuid_bytes,
-    period::{Cursor, bounded},
+    InvoiceRepository, InvoiceSession, ReadError, arguments, chat, parse_uuid_bytes, period::Cursor,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -47,10 +46,10 @@ fn id(s: &str) -> Result<String> {
 fn text(v: &Value) -> Result<&str> {
     v.as_str().ok_or(INVALID)
 }
-fn fields(v: &Value, keys: &str) -> Value {
+fn fields(v: &mut Value, keys: &str) -> Value {
     Value::Object(
         keys.split_whitespace()
-            .map(|k| (k.into(), v[k].clone()))
+            .map(|k| (k.into(), v[k].take()))
             .collect(),
     )
 }
@@ -105,51 +104,74 @@ pub(super) fn room_title(row: &sqlx::postgres::PgRow) -> Result<&str> {
 }
 
 async fn list(db: &mut PgConnection, previews: bool) -> Result<Value> {
-    let rows = bounded(
-        sqlx::query(
+    // Consume encrypted room previews in small batches. The decryptor uses
+    // its own restricted key pool, never this streaming connection.
+    let mut data = Vec::new();
+    {
+        let mut stream = sqlx::query(
             "select room_id::text,kind,job_id::text,owner_id::text,title,last_message_at::text,
-         muted,marked,personal_history_cleared,id::text,ciphertext,job_title,peer_title
-         from private.history_room_list limit 50001",
-        )
-        .fetch_all(&mut *db)
-        .await?,
-    )?;
-    // The watermark, hidden-message filter and membership stay in the
-    // projection. Stream one room key per unread message without a row cap.
-    let mut unread = std::collections::HashMap::<String, i64>::new();
-    if !rows.is_empty() {
-        let mut stream = sqlx::query_scalar::<_, String>(
-            "select room_id::text from private.history_unread_facts",
+             muted,marked,personal_history_cleared,id::text,ciphertext,job_title,peer_title
+             from private.history_room_list limit 50001",
         )
         .fetch(&mut *db);
-        while let Some(key) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
-            *unread.entry(key?).or_default() += 1;
+        loop {
+            let mut batch = Vec::with_capacity(100);
+            while batch.len() < 100 {
+                let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await
+                else {
+                    break;
+                };
+                if data.len() + batch.len() >= super::MAX_PAYMENTS {
+                    return Err(ReadError::TooLarge);
+                }
+                batch.push(row?);
+            }
+            let end = batch.len() < 100;
+            let rooms = if previews {
+                projection::reveal(batch, projection::room).await?
+            } else {
+                batch
+                    .iter()
+                    .map(projection::room)
+                    .collect::<Result<Vec<_>>>()?
+            };
+            for mut row in rooms {
+                let mut room = fields(&mut row, "kind title job_id owner_id last_message_at muted");
+                room["id"] = row["room_id"].take();
+                if previews {
+                    let deleted = row["personal_history_cleared"] == true && row["id"].is_null();
+                    room["personal_deleted"] = json!(deleted);
+                    room["manual_unread"] = json!(!deleted && row["marked"] == true);
+                    room["last_message_preview"] = json!(row["body"].as_str().map(preview));
+                }
+                data.push(room);
+            }
+            if end {
+                break;
+            }
         }
     }
-    let rows = if previews {
-        projection::reveal(rows, projection::room).await?
-    } else {
-        rows.iter()
-            .map(projection::room)
-            .collect::<Result<Vec<_>>>()?
-    };
-    let mut data = Vec::with_capacity(rows.len());
-    for r in rows {
-        let deleted = r["personal_history_cleared"] == true && r["id"].is_null();
-        let mut room = fields(&r, "kind title job_id owner_id last_message_at muted");
-        room["unread_count"] = json!(
-            unread
-                .get(text(&r["room_id"])?)
-                .copied()
-                .unwrap_or_default()
-        );
-        room["id"] = r["room_id"].clone();
-        if previews {
-            room["personal_deleted"] = json!(deleted);
-            room["manual_unread"] = json!(!deleted && r["marked"] == true);
-            room["last_message_preview"] = json!(r["body"].as_str().map(preview));
+    if !data.is_empty() {
+        // Allocate one counter per room, never one String per unread message.
+        let mut positions = std::collections::HashMap::with_capacity(data.len());
+        for (index, room) in data.iter().enumerate() {
+            if positions.insert(text(&room["id"])?, index).is_some() {
+                return Err(INVALID);
+            }
         }
-        data.push(room);
+        let mut totals = vec![0i64; data.len()];
+        let mut stream =
+            sqlx::query("select room_id::text from private.history_unread_facts").fetch(db);
+        while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
+            let row = row?;
+            if let Some(&index) = positions.get(row.try_get::<&str, _>(0)?) {
+                totals[index] += 1;
+            }
+        }
+        drop(positions);
+        for (room, total) in data.iter_mut().zip(totals) {
+            room["unread_count"] = json!(total);
+        }
     }
     Ok(Value::Array(data))
 }

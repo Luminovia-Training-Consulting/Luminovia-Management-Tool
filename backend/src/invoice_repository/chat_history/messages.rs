@@ -180,7 +180,7 @@ mentions.entry(r.try_get("id")?).or_default().push(json!({"user_id":r.try_get::<
         );
         out["reactions"] = Value::Array(reactions.remove(&key).unwrap_or_default());
         if mode != Mode::Plain {
-            out["content_version"] = row["content_version"].clone();
+            out["content_version"] = row["content_version"].take();
             out["mentions"] = Value::Array(mentions.remove(&key).unwrap_or_default());
             out["can_moderate"] = json!(moderate);
         }
