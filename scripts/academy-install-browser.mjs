@@ -25,7 +25,11 @@ import {
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, parseEnv } from "node:util";
-import { verifyAcademyLicence } from "./academy-licence.mjs";
+import {
+  verifyAcademyLicence,
+  verifyAcademyLicenceRenewal,
+} from "./academy-licence.mjs";
+export { verifyAcademyLicenceRenewal };
 import {
   planAcademyStaging,
   readAcademyOperatorInput,
@@ -213,33 +217,6 @@ export function requireStoppedAcademyIngress(root, project) {
       .some((service) => service === "web" || service === "api-ingress")
   )
     throw new Error("academy_install_ingress_must_be_stopped");
-}
-
-/** Both licence envelopes use the exact same operator-selected trust and release. */
-export function verifyAcademyLicenceRenewal({
-  previousEnvelope,
-  envelope,
-  publicKey,
-  expected,
-  now,
-}) {
-  const { terms: previous } = verifyAcademyLicence(
-    previousEnvelope,
-    publicKey,
-    expected,
-    now,
-  );
-  const { state, terms } = verifyAcademyLicence(
-    envelope,
-    publicKey,
-    expected,
-    now,
-  );
-  if (state === "not-yet-valid")
-    throw new Error("academy_install_renewal_inactive");
-  if (terms.issued_at <= previous.issued_at)
-    throw new Error("academy_install_renewal_issue_time");
-  return { previous, state, terms };
 }
 
 function licensedThroughput(terms) {

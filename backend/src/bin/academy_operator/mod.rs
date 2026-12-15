@@ -69,7 +69,7 @@ fn input() -> Result<Vec<u8>> {
 
 // Offline verification has no database connection or mutation path. The
 // supplied observation time is never used for admission to a write.
-pub(super) fn offline() -> Result<Value> {
+pub(super) fn offline(renewal: bool) -> Result<Value> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Request {
@@ -77,29 +77,36 @@ pub(super) fn offline() -> Result<Value> {
         edition: String,
         release_commit: String,
         envelope: String,
+        previous_envelope: Option<String>,
         observed_ms: i64,
     }
     let req: Request = serde_json::from_slice(&input()?)?;
+    require(renewal == req.previous_envelope.is_some())?;
     let observed =
         OffsetDateTime::from_unix_timestamp_nanos(i128::from(req.observed_ms) * 1_000_000)?;
-    let (t, raw, _) = verify::signed(&Command {
-        action: "status".into(),
+    let (t, raw, previous) = verify::signed(&Command {
+        action: if renewal { "renew_check" } else { "status" }.into(),
         installation_id: req.installation_id,
         edition: req.edition,
         release_commit: req.release_commit,
         envelope: req.envelope,
-        previous_envelope: None,
+        previous_envelope: req.previous_envelope,
         first_administrator: None,
         first_profile: None,
         brand: None,
         enabled: None,
     })?;
     let state = match licence::signed_state(&t, observed)? {
+        "scheduled" if renewal => return Err("academy_install_renewal_inactive".into()),
         "scheduled" => "not-yet-valid",
         other => other,
     };
     let terms: Value = serde_json::from_str(&raw)?;
-    Ok(json!({"state":state,"terms":terms}))
+    let mut result = json!({"state":state,"terms":terms});
+    if let Some(old) = previous {
+        result["previous"] = serde_json::from_str(&old)?;
+    }
+    Ok(result)
 }
 
 pub(super) async fn run() -> Result<Value> {

@@ -180,7 +180,10 @@ updating the scripts. This command reads the signed envelope, installation
 binding and observation time in milliseconds over stdin. Its only environment
 input is the independent public key in `PORTAL_ACADEMY_VERIFY_KEY`. It
 returns the verified terms and their state without opening a database
-connection. A rejection ends verification. Each write independently checks
+connection. For renewals, `--verify-renewal` takes an additional
+`previous_envelope` and verifies both signatures with the same key and release
+binding in one process. The successor must have a later issue time and must
+already have started. A rejection ends verification. Each write independently checks
 the licence using the operator clock. Offline vendor signing still uses Node.
 
 For Compose, create `$runtime_root/data/operator-socket` before starting the

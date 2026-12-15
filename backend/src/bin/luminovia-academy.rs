@@ -7,11 +7,18 @@ mod academy_operator;
 async fn main() {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
     if let [mode] = args.as_slice() {
-        if mode == "--verify-licence" {
-            match academy_operator::offline() {
+        if mode == "--verify-licence" || mode == "--verify-renewal" {
+            match academy_operator::offline(mode == "--verify-renewal") {
                 Ok(receipt) => println!("{receipt}"),
-                Err(_) => {
-                    eprintln!("academy_licence_rejected");
+                Err(error) => {
+                    let code = match error.to_string().as_str() {
+                        "academy_install_renewal_inactive" => "academy_install_renewal_inactive",
+                        "academy_install_renewal_issue_time" => {
+                            "academy_install_renewal_issue_time"
+                        }
+                        _ => "academy_licence_rejected",
+                    };
+                    eprintln!("{code}");
                     std::process::exit(1)
                 }
             }

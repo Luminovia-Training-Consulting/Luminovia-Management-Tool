@@ -18,12 +18,20 @@ fn open(key: &VerifyingKey, envelope: &str) -> Result<String> {
 }
 
 fn moment(s: &str) -> Result<OffsetDateTime> {
+    let bytes = s.as_bytes();
     require(
-        s.len() == 24
-            && s.as_bytes()[10] == b'T'
-            && s.as_bytes()[17] != b'6'
-            && s.as_bytes()[19] == b'.'
-            && s.ends_with('Z')
+        bytes.len() == 24
+            && [0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18, 20, 21, 22]
+                .into_iter()
+                .all(|index| bytes[index].is_ascii_digit())
+            && bytes[4] == b'-'
+            && bytes[7] == b'-'
+            && bytes[10] == b'T'
+            && bytes[13] == b':'
+            && bytes[16] == b':'
+            && bytes[17] < b'6'
+            && bytes[19] == b'.'
+            && bytes[23] == b'Z'
             && !s.starts_with("0000"),
     )?;
     Ok(OffsetDateTime::parse(s, &Rfc3339)?)
@@ -108,7 +116,9 @@ pub(super) fn signed(cmd: &Command) -> Result<(Terms, String, Option<String>)> {
         .map(|value| open(&key, value))
         .transpose()?;
     if let Some(old) = previous.as_deref() {
-        require(terms(cmd, old)?.issued_at < t.issued_at)?;
+        if terms(cmd, old)?.issued_at >= t.issued_at {
+            return Err("academy_install_renewal_issue_time".into());
+        }
     }
     Ok((t, current, previous))
 }

@@ -135,7 +135,8 @@ export function requireAcademyOperator(binary) {
 }
 
 // Never send database settings or a private signing key to the offline process.
-function verifyOffline(binary, envelope, publicKey, expected, now) {
+function verifyOffline(binary, envelope, publicKey, expected, now, previousEnvelope) {
+  const renewal = previousEnvelope !== undefined;
   requireAcademyOperator(binary);
   const { installation_id, edition, release_commit } = expected;
   if (
@@ -147,15 +148,17 @@ function verifyOffline(binary, envelope, publicKey, expected, now) {
     !commit.test(release_commit)
   )
     throw new Error("academy_licence_binding");
-  const result = spawnSync(binary, ["--verify-licence"], {
+  const mode = renewal ? "--verify-renewal" : "--verify-licence";
+  const result = spawnSync(binary, [mode], {
     encoding: "utf8",
     timeout: 15000,
-    maxBuffer: 16384,
+    maxBuffer: renewal ? 32768 : 16384,
     input: JSON.stringify({
       installation_id,
       edition,
       release_commit,
       envelope,
+      previous_envelope: previousEnvelope,
       observed_ms: now,
     }),
     env: {
@@ -164,17 +167,69 @@ function verifyOffline(binary, envelope, publicKey, expected, now) {
         .toString(),
     },
   });
-  if (result.error || result.status !== 0)
+  if (result.error || result.status !== 0) {
+    const code = result.stderr?.trim();
+    if (
+      renewal &&
+      ["academy_install_renewal_inactive", "academy_install_renewal_issue_time"].includes(code)
+    )
+      throw new Error(code);
     throw new Error("academy_licence_rejected");
-  const { state, terms } = JSON.parse(result.stdout);
+  }
+  const { state, terms, previous } = JSON.parse(result.stdout);
+  const bound = (value) =>
+    value?.installation_id === installation_id &&
+    value.edition === edition &&
+    value.release_commit === release_commit;
   if (
     !["not-yet-valid", "active", "grace", "expired"].includes(state) ||
-    terms?.installation_id !== installation_id ||
-    terms.edition !== edition ||
-    terms.release_commit !== release_commit
+    !bound(terms) ||
+    (renewal && (!bound(previous) || state === "not-yet-valid"))
   )
     throw new Error("academy_licence_binding");
-  return { state, terms };
+  return renewal ? { previous, state, terms } : { state, terms };
+}
+
+function requireEnvelope(envelope) {
+  if (
+    typeof envelope !== "string" ||
+    envelope.length > 16384 ||
+    !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{86}$/.test(envelope)
+  )
+    throw new Error("academy_licence_encoding");
+}
+
+/** Both licence envelopes use the exact same operator-selected trust and release. */
+export function verifyAcademyLicenceRenewal({
+  previousEnvelope,
+  envelope,
+  publicKey,
+  expected,
+  now = Date.now(),
+}) {
+  const binary = process.env.PORTAL_ACADEMY_OPERATOR_BIN;
+  if (binary !== undefined) {
+    requireEnvelope(previousEnvelope);
+    requireEnvelope(envelope);
+    return verifyOffline(binary, envelope, publicKey, expected, now, previousEnvelope);
+  }
+  const { terms: previous } = verifyAcademyLicence(
+    previousEnvelope,
+    publicKey,
+    expected,
+    now,
+  );
+  const { state, terms } = verifyAcademyLicence(
+    envelope,
+    publicKey,
+    expected,
+    now,
+  );
+  if (state === "not-yet-valid")
+    throw new Error("academy_install_renewal_inactive");
+  if (terms.issued_at <= previous.issued_at)
+    throw new Error("academy_install_renewal_issue_time");
+  return { previous, state, terms };
 }
 
 /** Check canonical encoding, detached signature, signed terms and out-of-band installation binding. */
@@ -184,12 +239,7 @@ export function verifyAcademyLicence(
   expected,
   now = Date.now(),
 ) {
-  if (
-    typeof envelope !== "string" ||
-    envelope.length > 16384 ||
-    !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{86}$/.test(envelope)
-  )
-    throw new Error("academy_licence_encoding");
+  requireEnvelope(envelope);
   const binary = process.env.PORTAL_ACADEMY_OPERATOR_BIN;
   if (binary !== undefined)
     return verifyOffline(binary, envelope, publicKey, expected, now);
