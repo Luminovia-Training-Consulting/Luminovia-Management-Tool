@@ -61,8 +61,11 @@ fn policy_record(row: &PgRow) -> Result<Value> {
     )
 }
 async fn context(db: &mut PgConnection, run: &str, user: Option<&str>) -> Result<PgRow> {
-    sqlx::query("select set_config('luminovia.progress_run',$1,true),set_config('luminovia.progress_user',coalesce($2::text,auth.uid()::text),true)")
- .bind(run).bind(user).execute(&mut *db).await?;
+    let scope = match user {
+        Some(user) => sqlx::query("select set_config('luminovia.progress_run',$1,true),set_config('luminovia.progress_user',$2,true)").bind(run).bind(user),
+        None => sqlx::query("select set_config('luminovia.progress_run',$1,true),set_config('luminovia.progress_user',auth.uid()::text,true)").bind(run),
+    };
+    scope.execute(&mut *db).await?;
     sqlx::query("select actor::text,manager,teacher,premium,internal,writable,jobs,staff,title,time_zone,locale from private.progress_context")
  .fetch_optional(db).await?.ok_or(DENIED)
 }

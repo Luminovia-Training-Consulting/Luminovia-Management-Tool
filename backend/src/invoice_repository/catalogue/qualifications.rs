@@ -55,13 +55,14 @@ fn optional(row: &PgRow, key: &str) -> Result<Option<String>> {
         .transpose()
 }
 async fn teacher(db: &mut PgConnection, key: Option<&str>) -> Result<String> {
-    sqlx::query_scalar(
-        "select id::text from private.skill_people where id=coalesce($1::text::uuid,auth.uid())",
-    )
-    .bind(key)
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)
+    let query = match key {
+        Some(user) => {
+            sqlx::query_scalar("select id::text from private.skill_people where id=$1::text::uuid")
+                .bind(user)
+        }
+        None => sqlx::query_scalar("select id::text from private.skill_people where id=auth.uid()"),
+    };
+    query.fetch_optional(db).await?.ok_or(DENIED)
 }
 pub(super) async fn certificates(db: &mut PgConnection, p: Search) -> Result<Value> {
     let mut c = Cursor::new(p.p_before_at, p.p_before_id, p.p_limit, 50)?;
