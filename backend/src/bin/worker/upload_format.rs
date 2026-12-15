@@ -36,9 +36,15 @@ pub(super) fn detection(bytes: &[u8]) -> Detection {
 
 fn office_mime(bytes: &[u8]) -> Result<Option<&'static str>, ()> {
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| ())?;
-    if zip.len() > 4096 {
+    if zip.len() > 4096
+        || zip.has_duplicate_names()
+        || zip.has_overlapping_entries().map_err(|_| ())?
+    {
         return Err(());
     }
+    // Refuse ambiguous Office parts even when distinct raw ZIP names
+    // are decoded to the same component by the archive reader.
+    let mut names = std::collections::HashSet::with_capacity(zip.len());
     let mut content_types = false;
     let mut doc = false;
     let mut sheet = false;
@@ -47,7 +53,12 @@ fn office_mime(bytes: &[u8]) -> Result<Option<&'static str>, ()> {
         let file = zip.by_index_raw(i).map_err(|_| ())?;
         let decoded = file.name().map_err(|_| ())?;
         let name = decoded.as_ref();
-        if file.encrypted() || file.size() > 32 * 1024 * 1024 || !safe_path(name) {
+        if file.encrypted()
+            || file.is_symlink()
+            || file.size() > 32 * 1024 * 1024
+            || !safe_path(name)
+            || !names.insert(name.to_owned())
+        {
             return Err(());
         }
         if name.eq_ignore_ascii_case("vbaproject.bin")
@@ -75,5 +86,6 @@ fn office_mime(bytes: &[u8]) -> Result<Option<&'static str>, ()> {
 }
 
 fn safe_path(path: &str) -> bool {
-    !path.starts_with('/') && !path.contains('\\') && path.split('/').all(|p| p != ".." && p != ".")
+    let path = path.strip_suffix('/').unwrap_or(path);
+    !path.contains(['\\', '\0']) && path.split('/').all(|p| !matches!(p, "" | ".." | "."))
 }

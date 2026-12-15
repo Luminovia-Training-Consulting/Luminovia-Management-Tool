@@ -3,7 +3,7 @@
  * inventory and optionally sign the exact bytes for offline distribution.
  */
 import { deepStrictEqual } from "node:assert";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   createHash,
   createPrivateKey,
@@ -30,12 +30,6 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import {
-  Uint8ArrayReader,
-  Uint8ArrayWriter,
-  ZipReader,
-  ZipWriter,
-} from "@zip.js/zip.js";
 import { decideRegistry } from "./academy-registry-operator.mjs";
 import {
   academyOpenApi,
@@ -54,7 +48,10 @@ import {
   academyClientAssets,
   academyClientPaths,
 } from "./academy-client-assets.mjs";
-import { verifyAcademyLicence } from "./academy-licence.mjs";
+import {
+  offlineAcademyOperator,
+  verifyAcademyLicence,
+} from "./academy-licence.mjs";
 import { validatePublicConfig } from "./public-config.ts";
 
 const packageName = "academy-browser.zip";
@@ -530,6 +527,27 @@ function inventory(files) {
   });
 }
 
+// The operator only sees bounded public bytes on its private input pipe.
+// Archive reads return byte ranges, avoiding a second full archive transfer.
+function browserArchive(mode, input) {
+  const writing = mode === "--browser-pack";
+  if (input.length > maxArchiveBytes)
+    throw new Error("Customer browser archive exceeds its byte budget.");
+  const result = spawnSync(offlineAcademyOperator(), [mode], {
+    input,
+    env: {},
+    timeout: 60000,
+    maxBuffer: writing ? maxArchiveBytes : 1024 * 1024,
+  });
+  if (result.error || result.status !== 0 || !result.stdout?.length)
+    throw new Error(
+      writing
+        ? "Cannot create customer browser archive."
+        : "Unexpected entry in customer browser archive.",
+    );
+  return result.stdout;
+}
+
 /** Fixed entry order, stored data and normalized ZIP timestamps make stable inputs reproducible. */
 export async function writeAcademyBrowserPackage({
   dist,
@@ -548,17 +566,13 @@ export async function writeAcademyBrowserPackage({
   const files = readBrowserOutput(dist);
   validateBrowserOutput(files, metadata, approvedBrandAssets, "none", true);
   const records = inventory(files);
-  const writer = new ZipWriter(new Uint8ArrayWriter(), {
-    level: 0,
-    unixMode: 0o100644,
-    lastModDate: new Date(2000, 0, 1),
-    extendedTimestamp: false,
-    useWebWorkers: false,
-    zip64: false,
-  });
-  for (const { path } of records)
-    await writer.add("browser/" + path, new Uint8ArrayReader(files.get(path)));
-  const archive = await writer.close();
+  const archive = browserArchive(
+    "--browser-pack",
+    Buffer.concat([
+      Buffer.from(JSON.stringify(records) + "\n"),
+      ...records.map(({ path }) => files.get(path)),
+    ]),
+  );
   const manifest = parseManifest({
     version: 1,
     kind: "customer-academy-browser",
@@ -604,57 +618,21 @@ async function verifyAcademyArchive(
   const archive = readRegular(join(directory, packageName), maxArchiveBytes);
   if (sha256(archive) !== manifest.archive.sha256)
     throw new Error("Customer browser archive checksum does not match.");
-  const reader = new ZipReader(new Uint8ArrayReader(archive), {
-    checkSignature: true,
-    strictness: "strict",
-    useWebWorkers: false,
-  });
+  const index = JSON.parse(text(browserArchive("--browser-index", archive)));
+  if (!Array.isArray(index) || index.length !== manifest.files.length)
+    throw new Error("Customer browser inventory does not match.");
   const files = new Map();
-  const canonicalPaths = new Set();
-  let total = 0;
-  try {
-    for await (const entry of reader.getEntriesGenerator()) {
-      const { filename, uncompressedSize } = entry;
-      const path = filename.slice("browser/".length);
-      if (
-        !filename.startsWith("browser/") ||
-        !approvedPath(path) ||
-        canonicalPaths.has(path.toLowerCase()) ||
-        entry.directory ||
-        entry.encrypted ||
-        entry.symlink ||
-        entry.unixMode !== 0o100644 ||
-        entry.compressionMethod !== 0 ||
-        files.size >= maxFiles ||
-        uncompressedSize < 1 ||
-        uncompressedSize > maxFileBytes
-      )
-        throw new Error("Unexpected entry in customer browser archive.");
-      total += uncompressedSize;
-      if (total > maxTotalBytes)
-        throw new Error("Customer browser archive exceeds its byte budget.");
-      const bytes = Buffer.alloc(uncompressedSize);
-      let offset = 0;
-      await entry.getData(
-        new WritableStream({
-          write(chunk) {
-            if (offset + chunk.length > bytes.length)
-              throw new Error(
-                "Customer archive entry exceeds its declared size.",
-              );
-            bytes.set(chunk, offset);
-            offset += chunk.length;
-          },
-        }),
-        { checkSignature: true },
-      );
-      if (offset !== bytes.length)
-        throw new Error("Customer archive entry length does not match.");
-      files.set(path, bytes);
-      canonicalPaths.add(path.toLowerCase());
-    }
-  } finally {
-    await reader.close();
+  for (const [path, offset, length] of index) {
+    if (
+      !Number.isSafeInteger(offset) ||
+      offset < 0 ||
+      !Number.isSafeInteger(length) ||
+      length < 1 ||
+      length > maxFileBytes ||
+      offset + length > archive.length
+    )
+      throw new Error("Customer archive entry length does not match.");
+    files.set(path, archive.subarray(offset, offset + length));
   }
   deepStrictEqual(
     inventory(files),

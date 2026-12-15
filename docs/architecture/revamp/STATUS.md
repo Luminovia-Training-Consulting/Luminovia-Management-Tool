@@ -104,9 +104,14 @@ handling and local file coordination.
 The Rust Academy operator validates browser manifests, bounded inventories
 and detached Ed25519 signatures. The operator receives the digest of the
 original manifest bytes, the licence digest, signature and public key for
-release verification. Node retains archive I/O, pre-open path checks,
-browser content checks and private signing. A reserialized manifest is
-never substituted for signed bytes.
+release verification. Rust builds deterministic stored ZIPs from the sorted
+inventory and validates archive entries, bounds, modes, CRCs and names.
+The index contains only ranges into the same archive that Node hashed.
+Node retains file I/O, pre-open path checks, browser content checks and
+private signing. A reserialized manifest is never substituted for signed
+bytes. Existing packages keep their original ZIP bytes and signatures.
+Regenerated packages require a fresh signature because the ZIP headers
+can differ from older builds.
 
 The Academy browser installer uses the matching Rust maintenance binary.
 After signature verification, `--plan-academy-staging` binds the browser

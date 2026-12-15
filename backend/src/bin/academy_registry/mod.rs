@@ -1,5 +1,7 @@
 //! Offline private registry decisions. The caller retains its registry lock
 //! and signing keys. No paths, subprocesses or database access here.
+pub(super) mod archive;
+mod archive_writer;
 mod browser_inventory;
 mod drafts;
 mod fulfilment;

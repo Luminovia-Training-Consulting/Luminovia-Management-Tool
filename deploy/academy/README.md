@@ -69,7 +69,8 @@ The command creates a private directory with empty `data`, `backups` and `browse
 For browser builds, package checks and signed releases, set
 `PORTAL_ACADEMY_OPERATOR_BIN` to the absolute path of the matching
 `luminovia-academy` executable. The operator must support the
-`browser-manifest` and `browser-release` registry actions. Storage-only
+`browser-manifest` and `browser-release` registry actions and the
+`--browser-pack` and `--browser-index` commands. Storage-only
 installations require this pin. A source checkout in compatibility mode
 can build the locked operator offline with the Rust toolchain and a
 populated Cargo cache. Update the operator before updating the scripts.

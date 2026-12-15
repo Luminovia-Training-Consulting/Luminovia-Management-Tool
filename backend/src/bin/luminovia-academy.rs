@@ -10,6 +10,13 @@ mod academy_registry;
 async fn main() {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
     if let [mode] = args.as_slice() {
+        if mode == "--browser-pack" || mode == "--browser-index" {
+            if academy_registry::archive::run(mode == "--browser-pack").is_none() {
+                eprintln!("academy_archive_rejected");
+                std::process::exit(1);
+            }
+            return;
+        }
         if mode == "--public-evidence" {
             match academy_public::offline() {
                 Ok(value) => println!("{value}"),

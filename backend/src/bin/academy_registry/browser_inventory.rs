@@ -50,10 +50,10 @@ struct Archive {
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Entry {
-    path: String,
-    sha256: String,
-    bytes: u64,
+pub(super) struct Entry {
+    pub(super) path: String,
+    pub(super) sha256: String,
+    pub(super) bytes: u64,
 }
 
 pub(super) fn plan(input: &Value) -> Option<Value> {
@@ -88,7 +88,7 @@ pub(super) fn plan(input: &Value) -> Option<Value> {
     Some(serde_json::json!({"wire":serde_json::to_string(&m).ok()?}))
 }
 
-fn valid(rows: &[Entry]) -> bool {
+pub(super) fn valid(rows: &[Entry]) -> bool {
     if rows.is_empty() || rows.len() > 1024 {
         return false;
     }
@@ -114,7 +114,7 @@ fn valid(rows: &[Entry]) -> bool {
     true
 }
 
-fn approved(path: &str) -> bool {
+pub(super) fn approved(path: &str) -> bool {
     if FIXED.contains(&path) {
         return true;
     }
