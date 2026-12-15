@@ -149,19 +149,22 @@ pub(super) async fn search(db: &mut PgConnection, p: Search) -> Result<Value> {
     // Search metadata only after the viewer's live resource ACL. Advance by
     // the last examined row, including excluded library and tag matches.
     for _ in 0..MAX_PAYMENTS.div_ceil(128) {
-        let rows=sqlx::query(r#"select r.*,r.id::text key,r.run_id::text course,r.deleted_at::text deleted,m.content::text,m.revision
-            from private.learning_file_visible r left join private.learning_file_current m on m.id=r.id
+        let rows=sqlx::query(r#"select r.*,r.id::text key,r.run_id::text course,r.deleted_at::text deleted
+            from private.learning_file_visible r
             where r.deleted_at is null and r.status='clean' and (r.edition='internal' or r.valid_hash)
             and ($1::text is null or r.run_id=$1::text::uuid)
             and ($2::text is null or (r.original_name collate "C",r.id)>($2,$3::text::uuid))
             order by r.original_name collate "C",r.id limit 128"#)
             .bind(&course).bind(cursor.as_ref().map(|c|&c.0)).bind(cursor.as_ref().map(|c|&c.1)).fetch_all(&mut *db).await?;
+        let keys = rows
+            .iter()
+            .map(|r| text(r, "key"))
+            .collect::<Result<Vec<_>>>()?;
+        let mut metadata = metadata::load(db, &keys).await?;
         for r in &rows {
-            let m = r
-                .try_get::<Option<&str>, _>("content")?
-                .map(parse)
-                .transpose()?
-                .unwrap_or(Value::Null);
+            let (revision, m) = metadata
+                .remove(text(r, "key")?)
+                .map_or((None, Value::Null), |(n, value)| (Some(n), value));
             let name = text(r, "original_name")?;
             if !visible(r, &m, category)? || !contains(&m, name, &search) {
                 continue;
@@ -170,7 +173,6 @@ pub(super) async fn search(db: &mut PgConnection, p: Search) -> Result<Value> {
                 skip -= 1;
                 continue;
             }
-            let revision = r.try_get::<Option<i32>, _>("revision")?;
             let writable = flag(r, "writable")?;
             items.push(json!({"id":text(r,"key")?,"course_id":text(r,"course")?,"course_title":text(r,"title")?,
                 "organisation_name":r.try_get::<Option<&str>,_>("organisation_name")?,"name":name,

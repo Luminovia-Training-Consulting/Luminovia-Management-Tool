@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 mod archive;
 mod library;
-mod metadata;
+pub(super) mod metadata;
 pub(super) mod publish;
 
 type Result<T> = std::result::Result<T, ReadError>;

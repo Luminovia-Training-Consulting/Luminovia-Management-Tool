@@ -202,12 +202,17 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
     use super::attempt_history;
     use super::commission;
     use super::learning::assessment;
+    use super::learning_files::metadata;
     use super::materials::catalogue;
     use super::progress::status;
     use super::settlement::reconciliation;
     use super::{earnings, preferences::statement};
     use super::{forecast, staff, summary};
     match view {
+        "learning_file_pin_versions" => &[metadata::PINS],
+        "learning_file_pinned_framework" => &[metadata::FRAMEWORK],
+        "learning_file_revisions" => &[metadata::VERSIONS],
+        "learning_file_metadata" => &[metadata::METADATA],
         "assessment_own_allowances" => &[super::assessments::OWN_TIME],
         "assessment_time_history" => &[super::assessments::exam::HISTORY],
         "progress_review_facts" => &[status::REVIEW_KEYS, status::REVIEW_STATE],

@@ -88,14 +88,26 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join private.learning_file_visible r on r.id=m.resource_id where r.manager or r.teacher"#,
     ),
     Projection::new(
-        "learning_file_current",
-        r#"select r.id,m.content,m.revision from private.learning_file_visible r
- join lateral(select content,revision from private.course_material_metadata_revisions where resource_id=r.id order by revision desc limit 1) m on true"#,
+        "learning_file_revisions",
+        "select r.id,m.revision from private.learning_file_visible r
+ join private.course_material_metadata_revisions m on m.resource_id=r.id",
     ),
     Projection::new(
-        "learning_file_framework",
-        r#"select p.run_id,p.framework_id,p.framework_revision,d.content->'competencies' competencies
- from private.learning_file_publishers c join lateral(select * from private.lms_course_competency_pins where run_id=c.id order by revision desc limit 1) p on true
+        "learning_file_metadata",
+        "select r.id,m.revision,m.content from private.learning_file_visible r
+ join private.course_material_metadata_revisions m on m.resource_id=r.id
+ where not exists(select from private.course_material_metadata_revisions newer
+ where newer.resource_id=r.id and newer.revision>m.revision)",
+    ),
+    Projection::new(
+        "learning_file_pin_versions",
+        "select p.run_id,p.revision from private.learning_file_publishers c
+ join private.lms_course_competency_pins p on p.run_id=c.id where c.manager or c.teacher",
+    ),
+    Projection::new(
+        "learning_file_pinned_framework",
+        r#"select p.run_id,p.revision,p.framework_id,p.framework_revision,d.content->'competencies' competencies
+ from private.learning_file_publishers c join private.lms_course_competency_pins p on p.run_id=c.id
  join private.lms_competency_framework_revisions d on d.framework_id=p.framework_id and d.revision=p.framework_revision
  where c.manager or c.teacher"#,
     ),

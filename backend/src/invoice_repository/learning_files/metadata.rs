@@ -10,8 +10,15 @@ pub(super) struct Edit {
 }
 
 async fn allowed(db: &mut PgConnection, run: &str) -> Result<Vec<Value>> {
-    let pin=sqlx::query("select framework_id::text,framework_revision,competencies::text from private.learning_file_framework where run_id=$1::text::uuid")
-        .bind(run).fetch_optional(db).await?;
+    let mut pins = super::super::amendments::reduce(db, sqlx::query(PINS).bind(run), 1).await?;
+    let Some(revision) = pins.pop_first().and_then(|(_, rev)| rev) else {
+        return Ok(Vec::new());
+    };
+    let pin = sqlx::query(FRAMEWORK)
+        .bind(run)
+        .bind(revision)
+        .fetch_optional(db)
+        .await?;
     let Some(row) = pin else {
         return Ok(Vec::new());
     };
@@ -180,24 +187,62 @@ async fn current(
     key: &str,
     destination: Option<&str>,
 ) -> Result<(i32, Value)> {
-    let rows: Vec<(String, i32, String)> = sqlx::query_as(
-        "select id::text,revision,content::text from private.learning_file_current
-         where id in ($1::text::uuid,$2::text::uuid)",
-    )
-    .bind(key)
-    .bind(destination)
-    .fetch_all(db)
-    .await?;
-    let mut source = (0, Value::Null);
-    for (id, revision, content) in rows {
-        if destination == Some(id.as_str()) && revision != 0 {
-            return Ok((0, Value::Null));
-        }
-        if id == key {
-            source = (revision, parse(&content)?);
+    let ids = std::iter::once(key).chain(destination).collect::<Vec<_>>();
+    let mut data = load(db, &ids).await?;
+    if destination.is_some_and(|id| data.contains_key(id)) {
+        return Ok((0, Value::Null));
+    }
+    Ok(data.remove(key).unwrap_or_default())
+}
+
+pub(in crate::invoice_repository) const PINS: &str = "select run_id::text,revision from private.learning_file_pin_versions where run_id=$1::text::uuid limit 50001";
+pub(in crate::invoice_repository) const FRAMEWORK: &str = "select framework_id::text,framework_revision,competencies::text from private.learning_file_pinned_framework where run_id=$1::text::uuid and revision=$2";
+pub(in crate::invoice_repository) const VERSIONS: &str = "select id::text,revision from private.learning_file_revisions where id=any($1::text[]::uuid[])";
+pub(in crate::invoice_repository) const METADATA:&str="select id::text,revision,content::text from private.learning_file_metadata m
+ join unnest($1::text[]::uuid[],$2::integer[]) picked(resource,rev) on m.id=picked.resource and m.revision=picked.rev limit 129";
+
+// Search and copy both restrict the revision stream to the current page.
+// Only the history endpoint can read older content, and only for staff.
+pub(super) async fn load(
+    db: &mut PgConnection,
+    ids: &[&str],
+) -> Result<std::collections::BTreeMap<String, (i32, Value)>> {
+    let mut data = std::collections::BTreeMap::new();
+    if ids.is_empty() {
+        return Ok(data);
+    }
+    if ids.len() > 128 {
+        return Err(ReadError::TooLarge);
+    }
+    let mut versions = std::collections::BTreeMap::new();
+    {
+        let mut rows = sqlx::query_as::<_, (String, i32)>(VERSIONS)
+            .bind(ids)
+            .fetch(&mut *db);
+        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+            let (key, revision) = row?;
+            let entry = versions.entry(key).or_insert(revision);
+            *entry = (*entry).max(revision);
         }
     }
-    Ok(source)
+    if versions.is_empty() {
+        return Ok(data);
+    }
+    let (keys, numbers): (Vec<_>, Vec<_>) = versions.into_iter().unzip();
+    let rows = sqlx::query_as::<_, (String, i32, String)>(METADATA)
+        .bind(&keys)
+        .bind(numbers)
+        .fetch_all(db)
+        .await?;
+    for (id, revision, content) in rows {
+        if data.insert(id, (revision, parse(&content)?)).is_some() {
+            return Err(INVALID);
+        }
+    }
+    if data.len() != keys.len() {
+        return Err(STALE);
+    }
+    Ok(data)
 }
 pub(super) async fn edit(db: &mut PgConnection, p: Edit) -> Result<Value> {
     let key = id(&p.p_resource_id)?;

@@ -8,6 +8,11 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Course file search, copy and editing resolve the current metadata revision
+in Rust. Only the selected, still-current payload is readable through the
+ordinary file endpoint. The library resolves the pinned competency framework
+in Rust as well. Refresh reader projections before upgrading the API.
+
 Workspace detail and navigation stream the selected course's session
 boundaries into Rust. The first indexed start remains the catalogue seek
 key to avoid scanning unrelated courses when paging. Meeting links retain
