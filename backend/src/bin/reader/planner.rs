@@ -40,7 +40,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         or exists(select from private.delivery_scope v where v.id=r.id and v.teacher))
     then r.id end as course_run_id,
     case when access.id is not null then r.organisation_id end as organisation_id,
-    case when access.id is not null then coalesce(o.name,j.customer_name) end as organisation_name
+    case when access.id is not null then o.name end as organisation_name,
+    case when access.id is not null and o.name is null then j.customer_name end as customer_name_fallback
     from private.reader_unblocked_jobs visible join public.jobs j on j.id=visible.id
     left join public.course_runs r on r.id=j.course_run_id left join public.organisations o on o.id=r.organisation_id
     left join private.reader_customer_jobs access on access.id=j.id

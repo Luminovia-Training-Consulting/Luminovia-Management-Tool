@@ -101,7 +101,8 @@ pub(in super::super) async fn metadata(db: &mut PgConnection, m: Metadata) -> Re
         return Ok(json!([]));
     }
     let rows = sqlx::query(
-        "select id::text,title,course_run_id::text,organisation_id::text,organisation_name
+        "select id::text,title,course_run_id::text,organisation_id::text,organisation_name,
+        to_jsonb(j)->>'customer_name_fallback' as customer_name_fallback
  from private.planner_metadata j where j.id=any($1::text[]::uuid[]) order by j.id",
     )
     .bind(&ids)
@@ -123,9 +124,13 @@ pub(in super::super) async fn metadata(db: &mut PgConnection, m: Metadata) -> Re
     let mut items = Vec::with_capacity(rows.len());
     for r in rows {
         let id = text(&r, "id")?;
+        let organisation_name = r
+            .try_get::<Option<&str>, _>("organisation_name")?
+            .or(r.try_get::<Option<&str>, _>("customer_name_fallback")?)
+            .unwrap_or_default();
         items.push(json!({"id":id,"title":text(&r,"title")?,"course_run_id":r.try_get::<Option<&str>,_>("course_run_id")?,
  "organisation_id":r.try_get::<Option<&str>,_>("organisation_id")?,
- "organisation_name":r.try_get::<Option<&str>,_>("organisation_name")?.unwrap_or_default(),
+ "organisation_name":organisation_name,
  "topics":topics.remove(id).unwrap_or_default()}));
     }
     Ok(Value::Array(items))

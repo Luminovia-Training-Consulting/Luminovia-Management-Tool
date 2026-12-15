@@ -1192,6 +1192,18 @@ export function createRelease(options) {
                 checkedInputs.set(name, bytes);
                 return new TextDecoder("utf-8", {fatal: true}).decode(bytes);
             };
+            const dbRoot = "deploy/hostinger/supabase/upstream/volumes/db/";
+            // The upstream empty development seed is not mounted on KVM.
+            collected.delete(dbRoot + "init/data.sql");
+            const catalogue = "deploy/hostinger/backups/database-summary.sql";
+            reviewed(catalogue);
+            runtimeInputs.catalogueSha256 = hash(checkedInputs.get(catalogue));
+            runtimeInputs.bootstrap = Object.create(null);
+            for (const name of collected.keys()) {
+                if (!name.startsWith(dbRoot)) continue;
+                reviewed(name);
+                runtimeInputs.bootstrap[name.slice(dbRoot.length)] = hash(checkedInputs.get(name));
+            }
             runtimeInputs.web = reviewed("deploy/hostinger/compose.yml");
             runtimeInputs.provenance = JSON.parse(reviewed("deploy/hostinger/selfhost/postgres-upgrade-provenance.json"));
             if (collected.has(PG_PROOF)) {

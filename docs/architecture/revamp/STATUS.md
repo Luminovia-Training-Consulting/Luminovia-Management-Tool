@@ -8,6 +8,18 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+The calendar planner picks an organisation label in Rust. Only callers with
+customer visibility can receive the fallback name, and only when the
+organisation name is absent. Update the API before the reader. The API also
+accepts the older combined name column.
+
+For native release profiles 4 and 5, the Rust package verifier pins the
+seven Supabase initialization scripts mounted by Compose and the read-only
+database inventory used by host maintenance. It rejects additional backend
+SQL scripts. The builder omits the empty upstream development seed and
+checks the packaged bytes against the bytes submitted for verification.
+These build checks do not change installed database routines.
+
 Training block imports select stored rows by organisation, source and the
 external IDs in the request. Rust matches complete ordered session lists.
 Identical schedules count once per job or unassigned run. A matching title
@@ -267,8 +279,8 @@ These changes do not switch deployment profiles or remove installed SQL.
 ## H5P runtime
 
 The isolated [H5P runtime](../../../deploy/lms-content/h5p/README.md) has a
-separate Rust binary and systemd service. Build its browser assets with
-`npm run build:native` to omit the Node listener. The portal update does
+separate Rust binary and systemd service. Both `npm run build` and
+`npm run build:native` produce only static browser assets. The portal update does
 not switch the independent wildcard host to the new service.
 
 ## Native worker contracts
