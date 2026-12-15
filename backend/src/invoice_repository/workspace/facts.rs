@@ -12,19 +12,21 @@ pub(in crate::invoice_repository) async fn course(
     } else {
         &projection::COURSE
     };
-    let row = sqlx::query(source.query)
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
-    let mut course = source.build(&row)?;
-    let observed = jiff::Timestamp::now();
-    course["ended"] = json!(
-        !course["ends_at"].is_null()
-            && detail::time(&course["ends_at"])? < observed
-    );
+    let mut course = timed(db, source).await?;
     if !flag(&course, "disclosed") {
         course["venue"] = json!("");
     }
+    Ok(course)
+}
+
+pub(super) async fn timed(db: &mut PgConnection, source: &projection::Shape) -> Result<Value> {
+    let mut course = source.one(db).await?;
+    if course.is_null() {
+        return Err(DENIED);
+    }
+    course["ended"] = json!(
+        !course["ends_at"].is_null() && detail::time(&course["ends_at"])? < jiff::Timestamp::now()
+    );
     Ok(course)
 }
 

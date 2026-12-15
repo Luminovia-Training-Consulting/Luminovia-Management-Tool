@@ -87,6 +87,19 @@ macro_rules! course {
 pub(super) const COURSE: Shape = course!("");
 pub(super) const ACADEMY: Shape = course!(" where not internal and standard and writable");
 
+// Navigation never needs the description, venue or delivery details.
+// Keep the long syllabus out of the default and compact response paths.
+macro_rules! navigation {
+    ($($extra:ident:$kind:ident),*) => {shape!(" from private.ws_course_facts";
+        internal:Flag,manager:Flag,teacher:Flag,learner:Flag,client:Flag,staff:Flag,
+        premium:Flag,ends_at:Time,exam_required:Flag $(,$extra:$kind)*
+    )};
+}
+pub(super) const ACCESS: Shape = navigation!();
+pub(super) const NAVIGATION: Shape =
+    navigation!(id:Text,title:Text,time_zone:Text,starts_at:Time,organisation_name:Text);
+pub(super) const SYLLABUS: Shape = navigation!(id:Text,title:Text,time_zone:Text,starts_at:Time,organisation_name:Text,syllabus:Text);
+
 macro_rules! catalogue {
     ($($extra:ident:$kind:ident),*) => {shape!(
         " from private.ws_catalogue_facts c

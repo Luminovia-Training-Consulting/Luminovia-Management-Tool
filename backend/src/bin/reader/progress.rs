@@ -124,11 +124,12 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join private.course_assignment_reviews r on r.attempt_id=attempt.id and r.state<>'draft'"#,
     ),
     Projection::new(
-        "progress_quiz",
-        r#"select q.version,exists(select from private.course_quiz_attempts a
- where a.run_id=q.run_id and a.quiz_version=q.version and a.user_id=s.user_id and a.passed) passed
+        "progress_quiz_attempts",
+        r#"select q.version,a.passed
  from private.progress_subject s join private.course_quizzes q on q.run_id=s.run_id
- join private.course_quiz_versions v on v.run_id=q.run_id and v.version=q.version and v.published"#,
+ join private.course_quiz_versions v on v.run_id=q.run_id and v.version=q.version and v.published
+ left join private.course_quiz_attempts a on a.run_id=q.run_id
+ and a.quiz_version=q.version and a.user_id=s.user_id"#,
     ),
     Projection::new(
         "progress_followups",

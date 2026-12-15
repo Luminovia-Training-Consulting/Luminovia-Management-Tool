@@ -72,15 +72,26 @@ fn fields(row: &Value, keys: &str) -> Value {
             .collect(),
     )
 }
-async fn context(db: &mut PgConnection, run: &str) -> Result<Value> {
+async fn bind_run(db: &mut PgConnection, run: &str) -> Result<()> {
     sqlx::query("select set_config('luminovia.workspace_run',$1,true)")
         .bind(id(run)?)
         .execute(&mut *db)
         .await?;
+    Ok(())
+}
+async fn context(db: &mut PgConnection, run: &str) -> Result<Value> {
+    bind_run(db, run).await?;
     facts::course(db, false).await
 }
+async fn premium(db: &mut PgConnection) -> Result<bool> {
+    sqlx::query_scalar("select premium from private.ws_course_facts")
+        .fetch_optional(db)
+        .await?
+        .ok_or(DENIED)
+}
 async fn entitlement(db: &mut PgConnection, p: Run) -> Result<Value> {
-    Ok(json!({"lms_enabled":context(db,&p.p_run_id).await?["premium"]}))
+    bind_run(db, &p.p_run_id).await?;
+    Ok(json!({"lms_enabled":premium(db).await?}))
 }
 async fn navigation(db: &mut PgConnection, p: Navigation) -> Result<Value> {
     let (run, include) = match p {
@@ -97,7 +108,13 @@ async fn navigation(db: &mut PgConnection, p: Navigation) -> Result<Value> {
             }),
         ),
     };
-    let c = context(db, &run).await?;
+    bind_run(db, &run).await?;
+    let shape = match include {
+        None => &projection::ACCESS,
+        Some(false) => &projection::NAVIGATION,
+        Some(true) => &projection::SYLLABUS,
+    };
+    let c = facts::timed(db, shape).await?;
     if !flag(&c, "internal") {
         return Err(DENIED);
     }

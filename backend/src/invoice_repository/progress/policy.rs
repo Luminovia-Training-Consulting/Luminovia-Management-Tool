@@ -13,18 +13,20 @@ pub(super) struct Change {
     p_expected_version: i32,
 }
 
-pub(super) async fn framework(db: &mut PgConnection, pin: Option<i32>) -> Result<Value> {
+async fn framework(db: &mut PgConnection) -> Result<Value> {
     let row: Option<(i32, Option<String>)> = sqlx::query_as(
-        "select revision,content::text from private.progress_framework
- where $1::integer is null or revision=$1 order by revision desc limit 1",
+        "select revision,content::text from private.progress_framework order by revision desc limit 1",
     )
-    .bind(pin)
     .fetch_optional(db)
     .await?;
-    let Some((revision, Some(body))) = row else {
-        return Ok(Value::Null);
-    };
-    let mut value = parse(&body)?;
+    match row {
+        Some((revision, Some(body))) => framework_record(revision, &body),
+        _ => Ok(Value::Null),
+    }
+}
+
+pub(super) fn framework_record(revision: i32, body: &str) -> Result<Value> {
+    let mut value = parse(body)?;
     for k in ["competencies", "levels"] {
         let entries = value[k].as_array_mut().ok_or(INVALID)?;
         for entry in entries.iter_mut() {
@@ -56,7 +58,7 @@ pub(super) async fn read(db: &mut PgConnection, input: Key) -> Result<Value> {
     let ctx = context(db, &id(&input.p_run_id)?, None).await?;
     let manage = ctx.try_get::<bool, _>("manager")? && ctx.try_get::<bool, _>("writable")?;
     let latest = policy(db, None).await?;
-    let framework = framework(db, None).await?;
+    let framework = framework(db).await?;
     let assignments = sqlx::query_as::<_, (String, String)>(
         "select id::text,title from private.progress_assignments a order by title,a.id",
     )
@@ -137,7 +139,7 @@ async fn publish(db: &mut PgConnection, run: &str, p: &Value, revision: i32) -> 
         return Err(BAD);
     }
     if let Some(n) = pin {
-        let current = framework(db, None).await?;
+        let current = framework(db).await?;
         let contains = |key: &str, id: Option<&str>| {
             current[key]
                 .as_array()

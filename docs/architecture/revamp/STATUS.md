@@ -8,6 +8,19 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+For completion status and certificate issuance, Rust decides whether
+the current published quiz has a successful attempt. A quiz with no attempts
+keeps the requirement open. Absence of a published quiz waives it. The
+reader exposes the subject's result flags without answer content. Deploy
+the matching reader before the API. Only after switching all API processes
+can the optional `--retire-aggregates` operation remove `progress_quiz`.
+
+The completion read combines pinned policy, review, competency and
+certificate facts in one statement. Rust streams the attendance rows
+and selects the last end time without a database sort. The LMS entitlement
+request reads a single flag and navigation reads the syllabus only when
+requested.
+
 Course closeout reads participants and evidence for the current published
 quiz, exam scores and clean submissions in a single scoped statement.
 Rust matches evidence by learner and emits missing grades and submissions

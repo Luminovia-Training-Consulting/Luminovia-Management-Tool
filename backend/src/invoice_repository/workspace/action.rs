@@ -108,9 +108,7 @@ pub(super) async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
     )
     .await?;
     lock(db, "select id from private.ws_lock_company for share").await?;
-    if !matches!(kind, "resource_share" | "resource_remove")
-        || flag(&context(db, &run).await?, "premium")
-    {
+    if !matches!(kind, "resource_share" | "resource_remove") || super::premium(db).await? {
         lock(
             db,
             "select organisation_id from private.ws_lock_premium for share",
