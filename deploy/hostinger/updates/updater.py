@@ -1562,13 +1562,21 @@ class NativeOnly:
         return (self.storage_only and self.portal and self.invite and self.account_invites
                 and self.account_create and self.deletions and bool(self.accounts))
 
+    @property
+    def all_edge_handlers_native(self):
+        # Calendar and recovery have no Edge entry point on storage-only hosts.
+        # Keep the shared adapters until the last independent handler moves.
+        return (self.direct_accounts and self.integration and self.website
+                and self.documents and self.uploads and self.branding
+                and self.lti_full and self.login and self.mail_admin)
+
     def removal_stack(self, tree, configuration):
         # The base project passes the gate even without the overlay. Verify
         # both sides of the actual transport before opening writers.
         accounts = Path(tree) / "supabase/functions/accounts/index.ts"
         ipc = Path(tree) / "supabase/functions/_shared/native.ts"
         self.require((self.direct_accounts or "PORTAL_RUST_REMOVAL_WORKER" in accounts.read_text(encoding="utf-8"))
-                     and '"removal"' in ipc.read_text(encoding="utf-8"))
+                     and (self.all_edge_handlers_native or '"removal"' in ipc.read_text(encoding="utf-8")))
         protected = (self.ETC / "removal", self.ETC / "workers", Path("/run/credentials"))
         protected += (RemovalAccounts.ETC, RemovalAccounts.DIRECTORY)
         for service, spec in configuration["services"].items():
@@ -3042,6 +3050,12 @@ class Updater:
         # only when both the worker and the gateway have handed over its route.
         modules = set()
         if self.native_only and self.native_only.storage_only:
+            if self.native_only.all_edge_handlers_native:
+                modules.update("supabase/functions/_shared/" + name for name in (
+                    "auth-admin.ts", "auth-user.ts", "bounded-body.ts", "file-bytes.ts",
+                    "file-evidence.ts", "gateway.ts", "invitation-availability.ts",
+                    "invitation-delivery-rejection.ts", "invitation-input.ts", "native.ts",
+                    "request-logging.ts", "service-rpc.ts", "storage.ts"))
             if self.native_only.direct_accounts:
                 modules.update("supabase/functions/accounts/" + name for name in (
                     "index.ts", "handler.ts", "openapi.ts", "deletion-result.ts"))

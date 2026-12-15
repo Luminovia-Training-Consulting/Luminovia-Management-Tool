@@ -44,9 +44,10 @@ fn office_mime(bytes: &[u8]) -> Result<Option<&'static str>, ()> {
     let mut sheet = false;
     let mut deck = false;
     for i in 0..zip.len() {
-        let file = zip.by_index(i).map_err(|_| ())?;
-        let name = file.name();
-        if file.size() > 32 * 1024 * 1024 || !safe_path(name) {
+        let file = zip.by_index_raw(i).map_err(|_| ())?;
+        let decoded = file.name().map_err(|_| ())?;
+        let name = decoded.as_ref();
+        if file.encrypted() || file.size() > 32 * 1024 * 1024 || !safe_path(name) {
             return Err(());
         }
         if name.eq_ignore_ascii_case("vbaproject.bin")
