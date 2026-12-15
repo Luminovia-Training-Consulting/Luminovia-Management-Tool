@@ -74,8 +74,11 @@ For browser builds, package checks and signed releases, set
 installations require this pin. A source checkout in compatibility mode
 can build the locked operator offline with the Rust toolchain and a
 populated Cargo cache. Install the operator and scripts from the same
-revision together. The archive commands now receive brand and API metadata
-as a bounded header before the payload. Mixed versions reject the input
+revision together. The archive commands receive the brand and locally generated reference
+API and workflow documents in a bounded header before the payload.
+Only signed release verification can admit reviewed nonempty historical
+catalogues. Plain package verification and signing can read the original
+empty 1.1.0 catalogue. New builds always require the current contract. Mixed versions reject the input
 before publication. The Vite trace remains private to the build machine.
 
 Build and sign the matching brand and edition using `node scripts/academy-browser-package.mjs`. Obtain the signed licence, detached browser signature and two trusted public keys through the agreed delivery channels. Keep both signing keys with their respective issuers. Store the exact source commit in the independently reviewed target JSON.

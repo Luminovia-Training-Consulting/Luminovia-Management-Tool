@@ -184,201 +184,17 @@ function backendUrl(url) {
   return url.replace(/\/+$/, "");
 }
 
-// Reviewed full-document fingerprints from prior tracked releases. Some
-// revisions shipped distinct operations under the same version.
-const reviewedHistoricCatalogueDigests = new Set([
-  "193ee8fbcd27ef61541dbc590ad4ae49c7e1170413843779ba72aadeb314cc19", // 1.2.0 at 9fc7124b
-  "53dc4e16854b8da09dfa47ca7b3b0882bf844916eeb5a82fd54a919e73019f2a", // 1.3.0 at a14b2bf1
-  "9cc7a71d028c715080c16f3fc9828ec5eb20a29ec19ecf3a9ac77508f39dbb95", // 1.4.0 at 731f644a
-  "ba24dc961d0fa4420504a30cc7ca95ef4f61194224af8388fc555038a4ca35a9", // 1.5.0 at 3e3b813e
-  "e19599cb547f487c1f35d853070fe8781ec4b06f545b6ba6dcaa0859def6d8a6", // 1.6.0 at 0463b0e9
-  "5f307b8f9fc211356c01cca2914027239dd13d0871c5ab65fc7c1fc2cd82a28e", // 1.7.0 at c9f7b5cb
-  "44d2a909c86d8c6f916bb37233524550f62b9acc5f374795edf280663fa53f1b", // 1.8.0 at 77967930
-  "341d6a96873640dd27a134ef41e588d58a04ea0b7904a0da4e7ccee44b30e726", // 1.9.0 at 804eef6f
-  "f75ff4c7c483ad495a9f922b79b9b5af30373e2ec3d4b3d075bd42dba7b5d421", // 1.10.0 at 110c0fc7
-  "77a6e204bad3611ee62dadd3adcb4117a188d26ca66b28488a6ec743f92a57b1", // 1.10.0 at e4de7f5c
-  "1da01bcd83818c8a2b5ef3870dfd834ae83cc835a8ae49f7852365aeaddd2eca", // 1.10.0 at 6559dda0
-  "1be1659610492cdf09549ada6b1bc911c3078835ca57eb0b99d56c21f8b83b34", // 1.11.0 at 47a1a01a
-  "c211b4b4d39554279e5c6aa244664425712721f1514f3157c3c6c1b50a183db8", // 1.11.0 at 0598f02f
-  "4dfabdf95e002ecc600a89d7e5fb514ddeabac25c93d9674d22a7b2cc26ce802", // 1.12.0 at f3566df4
-  "06f3245a20e1e37b10bfc24555e305b76634058b02a9dcbf67bcf55a0f760706", // 1.13.0 at 29cb416b
-  "38baff0f6c0645806c171f34ce6315ecb80c90648f25cc545e5eabb7b01595c1", // 1.13.0 at eb70d4c1
-  "347d199d9d7ae5910b073edb59d81cf3a13102e8c16b935628d95a85ed59ab15", // 1.14.0 at 0c5dc0b7
-  "c0fbb7602238e0415aabf411d87c36243d20a4c05cedf9a081bce7ff16bf4068", // 1.15.0 at 8c0ffb25
-  "e93e0540d0b71fa919ab4229601ad83966c635fb4a4a42713870b201b4af4559", // 1.16.0 at f52a291d
-  "0a55af348cc077552579ea62e8601ac9314264c3a218ce4dabeb3037a9f12d45", // 1.16.0 at 81dabb85
-  "f36a3b5c5baa0793ac6974f9ecac555ebbb284cd327e7684398f34f78676991c", // 1.17.0 at 35fd7b04
-  "1ccca68d725f9e1963262f0d681c3e10e3408de9dcf57d247e460987940f3d55", // 1.17.0 at 1b039ae5
-  "3af7271f0bcc77ce87e56fdbaee4f706486f108097d77a7978de73c1e9c78b32", // 1.18.0 at 325f1736
-  "7a684096aec80074d984d307cc6629d11e8a84feda7385878b032003b38c024c", // 1.18.0 at b86c6927
-  "36db1a6eee90c837ab19872cc24297543be6bba398d5669c3a0c97f233120792", // 1.19.0 at bda967fa
-  "3c04917afcd2375d0505d771412f425d32a95232ad957601d927b0d34f468001", // 1.20.0 at e4763f06
-  "b7d534eb7db74ff7bc2e4a48826d374d005e7d85fdf8a32f1c35c062b1b386ba", // 1.21.0 at ff12036f
-  "42af2ce29e10952417230a4af184aad7811c60c0e63baea797549eeba015f263", // 1.22.0 at 2bea4aa6
-  "f11b8701a3a21471a5aa512056eeec20dadd26252a3d5a199295686f047438a2", // 1.23.0 at d355a867
-  "48cd02400c2caa6d17adef84661d171fa43fd5ec6e5a8b76365f92d06e95cb0e", // 1.24.0 at 746e1b2c
-  "525694fd71b2da5fdb0e9db2d191709561e49fbcf757f08a8f5c5e00d93205e6", // 1.25.0 at 07dc3047
-  "ca0d23471b82a757384bba6c4cbd69aa0ea6a2ac18ce9eeac732660e6f890684", // 1.26.0 at 2f8409fc
-  "35c70d4d2eb31dcf558b00f59b4fc78dd4084900996cc5a7f15d15277df46a2c", // 1.27.0 at 80f1cf71
-  "18da7946feae760905ee6e84074c1f10a1f9eab652739c928cd8584045e63dc5", // 1.28.0 at 6dbe42ab
-  "aaddce805db2ca452464911eb2584732c9775fe1293e2ef6afa9cd6601f54765", // 1.29.0 at ef8a724f
-  "357c7a0b831c57e752e1c900bc88e4907108957054e3a4a74aec53d2fa5dc26a", // 1.30.0 at 72b60eec
-  "abdf4557bc499a06e85cf92bf9f900cf9ef135f21e32a72eba037906c368c0a7", // 1.31.0 at dac6ad2c
-  "7258117b1fb505f2e1a612fdc20282cc4a80c80c24f7d2e0917aeac08993b10f", // 1.32.0 at 80b21cca
-  "a26045e621e5519cbfe4580bfdcf00e68fc2712c795671a74c90e283fb9b5296", // 1.33.0 at bb83068f
-  "d4c139a21fa64fb6a39d8a0596b828afb2162e59f6033ccbcbfed6150d0a5b5d", // 1.34.0 at dc5d10bb
-  "2aa99ba92870cbe472fd9a44ec688ce2017321140bc25f5d3275b2a9bf344530", // 1.35.0 at a47ed0da
-  "ed65d5c0c0e5d3e100f44dea53978c37c06c97d391eb7dbb8f5123348a2df6a9", // 1.36.0 at a7acbdfb
-  "2cdb94859a7ad8264987406b1b3add7fa2563c007c01f1f017d81667c22ff93d", // 1.36.0 at ca0ef6e9
-  "2647f0e2741685481803398ce567e89efc4e83429961c0cfc9a3adb2eee62623", // 1.36.0 at af97d678
-  "1d4cb0a7caf5c84dbf4459822f42c45df7bdd24de2a15c5dcc79b528d34d9702", // 1.36.0 at ab9248c0
-  "b67f2a025e0df68b1933c4e5cc98225326a58b743aefbe870e46da6c11cec035", // 1.37.0 at dc159a63
-  "7f59813264e4c5dbad1ab5a71506828674d84901d12bda640068dc1458e5398f", // 1.37.0 at ad17eff0
-  "76a6e18c85ff66cf4e235a740e899486b376a9a87c1a24bae8873203807cc96a", // 1.37.0 at 9b828637
-  "7a4d993d7e5892114913041d8f22414a2ad26a4854f6ff2295966a2022d13c1c", // 1.38.0 at 1a5d90d5
-]);
-
-const reviewedHistoricWorkflowDigests = new Map([
-  [
-    "7a4d993d7e5892114913041d8f22414a2ad26a4854f6ff2295966a2022d13c1c",
-    "16b7001de9c8063ae58fd278b139e82f12492eb7adad774fdcafd93201757f0b",
-  ],
-]);
-
-/** Check the template identity before removing only its installation-specific values. */
-function historicCatalogueDigest(api, brand, backend) {
-  const normalized = structuredClone(api);
-  const identity = normalized["x-portal-installation"];
-  const capabilities =
-    normalized.paths?.["/rest/v1/rpc/installation_capabilities"]?.get
-      ?.responses?.["200"]?.content?.["application/json"]?.schema?.properties;
-  if (
-    normalized.info?.title !== `${brand.name} API` ||
-    !isDeepStrictEqual(normalized.servers, [{ url: backend }]) ||
-    !isDeepStrictEqual(capabilities?.installation_id, {
-      const: brand.installationId,
-    }) ||
-    !isDeepStrictEqual(capabilities?.edition, { const: brand.edition })
-  )
-    return null;
-
-  // The outer API identity is matched by the caller before this fallback.
-  normalized.info.title = null;
-  normalized.servers[0].url = null;
-  identity.installation_id = null;
-  identity.edition = null;
-  capabilities.installation_id.const = null;
-  capabilities.edition.const = null;
-  return canonicalDigest(normalized);
+// Build the reference from the local edition, never from archive metadata
+// supplied by the packaged OpenAPI document. Rust owns compatibility policy.
+function catalogue(brand, release) {
+  const api = academyOpenApi(backendUrl(brand.backend), brand);
+  const workflows = academyWorkflowIndex(api, projectAcademyExplorer(api));
+  return { api, workflows, release };
 }
 
-function canonicalDigest(document) {
-  return sha256(
-    JSON.stringify(document, (_key, value) =>
-      value && typeof value === "object" && !Array.isArray(value)
-        ? Object.fromEntries(
-            Object.keys(value)
-              .sort()
-              .map((key) => [key, value[key]]),
-          )
-        : value,
-    ),
-  );
-}
-
-function historicWorkflowMatches(workflows, api, digest) {
-  if (
-    !workflows ||
-    workflows.apiVersion !== api.info.version ||
-    !isDeepStrictEqual(workflows.installation, api["x-portal-installation"])
-  ) {
-    return false;
-  }
-  const normalized = {
-    ...workflows,
-    installation: {
-      ...workflows.installation,
-      installation_id: null,
-      edition: null,
-    },
-  };
-  return canonicalDigest(normalized) === digest;
-}
-
-/** Associate every render surface and its dormant public contract with the same customer build. */
-function catalogue(brand) {
-  const apiBackend = backendUrl(brand.backend);
-  return { apiBackend, expectedApi: academyOpenApi(apiBackend, brand) };
-}
-
-function validateCatalogue(
-  files,
-  brand,
-  { apiBackend, expectedApi },
-  apiHistory,
-  requireClients = false,
-) {
-  const api = JSON.parse(text(files.get("api/openapi.json")));
-  const matchesCurrentCatalogue = isDeepStrictEqual(api, expectedApi);
-  const historicalCatalogue =
-    !matchesCurrentCatalogue && apiHistory === "verified-release"
-      ? historicCatalogueDigest(api, brand, apiBackend)
-      : null;
-  // Keep the original empty-catalogue exception exact. Nonempty catalogue
-  // history requires a verified release signature in addition to its digest.
-  if (apiHistory !== "none" && api.info?.version === "1.1.0") {
-    deepStrictEqual(
-      api,
-      {
-        openapi: "3.1.0",
-        servers: [{ url: apiBackend }],
-        "x-portal-installation": {
-          installation_id: brand.installationId,
-          edition: brand.edition,
-          customer_ready: false,
-        },
-        info: {
-          title: `${brand.name} API`,
-          version: "1.1.0",
-          description:
-            "Customer operations become available only when the installation has passed the edition readiness checks.",
-        },
-        paths: {},
-        components: { securitySchemes: {} },
-      },
-      "Historic customer API differs from the original catalogue.",
-    );
-  } else if (
-    !matchesCurrentCatalogue &&
-    !reviewedHistoricCatalogueDigests.has(historicalCatalogue)
-  ) {
-    throw new Error("Customer API differs from the reviewed course profile.");
-  }
-  const workflowFile = files.get("api/workflows.json");
-  const historicalWorkflow =
-    reviewedHistoricWorkflowDigests.get(historicalCatalogue);
-  if (
-    api.info.version === expectedApi.info.version ||
-    historicalWorkflow ||
-    workflowFile
-  ) {
-    const workflows = workflowFile && JSON.parse(text(workflowFile));
-    const matches = historicalWorkflow
-      ? historicWorkflowMatches(workflows, api, historicalWorkflow)
-      : isDeepStrictEqual(
-          workflows,
-          academyWorkflowIndex(
-            expectedApi,
-            projectAcademyExplorer(expectedApi),
-          ),
-        );
-    if (!matches) {
-      throw new Error(
-        "Customer workflow index differs from the reviewed contract.",
-      );
-    }
-  }
+function validateClients(files, requireClients = false) {
   if (requireClients || academyClientPaths.some((path) => files.has(path))) {
+    const api = JSON.parse(text(files.get("api/openapi.json")));
     for (const [path, source] of academyClientAssets(api)) {
       if (!files.get(path)?.equals(Buffer.from(source)))
         throw new Error(
@@ -409,11 +225,11 @@ export async function writeAcademyBrowserPackage({
   const archive = browserArchive(
     "--browser-pack",
     metadata,
-    contract.expectedApi.info.version,
+    contract,
     records,
     files,
   );
-  validateCatalogue(files, metadata, contract, "none", true);
+  validateClients(files, true);
   for (const [path, bytes] of approvedBrandAssets ?? []) {
     if (!files.get(path)?.equals(bytes))
       throw new Error(
@@ -457,24 +273,14 @@ function readAcademyManifest(directory) {
 }
 
 /** Verify the archive against the previously read manifest without extracting any file. */
-async function verifyAcademyArchive(
-  directory,
-  manifest,
-  apiHistory = "legacy-empty",
-) {
+async function verifyAcademyArchive(directory, manifest, release) {
   const archive = readRegular(join(directory, packageName), maxArchiveBytes);
   if (sha256(archive) !== manifest.archive.sha256)
     throw new Error("Customer browser archive checksum does not match.");
-  const contract = catalogue(manifest);
+  const contract = catalogue(manifest, release);
   const index = JSON.parse(
     text(
-      browserArchive(
-        "--browser-index",
-        manifest,
-        contract.expectedApi.info.version,
-        undefined,
-        archive,
-      ),
+      browserArchive("--browser-index", manifest, contract, undefined, archive),
     ),
   );
   if (!Array.isArray(index) || index.length !== manifest.files.length)
@@ -497,7 +303,7 @@ async function verifyAcademyArchive(
     manifest.files,
     "Customer browser inventory does not match.",
   );
-  validateCatalogue(files, manifest, contract, apiHistory);
+  validateClients(files);
   return files;
 }
 
@@ -589,21 +395,21 @@ export async function verifyAcademyBrowserRelease({
   if (typeof signature !== "string" || !/^[A-Za-z0-9_-]{86}$/.test(signature))
     throw new Error("academy_browser_release_signature");
   const publicKey = releaseKey(releasePublicKey, "public");
-  const proof = decideRegistry("browser-release", {
+  const evidence = {
     manifest_sha256: sha256(bytes),
     licence_sha256: sha256(licence),
     signature,
     public_key: publicKey
       .export({ type: "spki", format: "der" })
       .toString("base64url"),
-  });
+  };
+  const proof = decideRegistry("browser-release", evidence);
   if (proof?.verified !== true)
     throw new Error("academy_browser_release_signature");
-  const files = await verifyAcademyArchive(
-    directory,
-    manifest,
-    "verified-release",
-  );
+  const files = await verifyAcademyArchive(directory, manifest, {
+    ...evidence,
+    manifest: bytes.toString("utf8"),
+  });
   return {
     manifest,
     licenceState: state,

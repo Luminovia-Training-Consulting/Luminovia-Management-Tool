@@ -15,18 +15,20 @@ type Files<'a> = std::collections::BTreeMap<&'a str, &'a [u8]>;
 #[derive(serde::Deserialize)]
 struct Request {
     brand: serde_json::Value,
-    #[serde(default)]
-    version: String,
+    contract: Option<super::catalogue::Contract>,
     #[serde(default)]
     files: Vec<Entry>,
 }
 
-fn validate(files: &Files<'_>, request: &Request, sbom_only: bool) -> Result<(), &'static str> {
+fn validate(
+    files: &Files<'_>,
+    request: &Request,
+    sbom_only: bool,
+    archive: Option<&[u8]>,
+) -> Result<(), &'static str> {
     let brand = &request.brand;
     if !sbom_only {
-        if request.version.is_empty() {
-            return Err(INVALID);
-        }
+        let contract = request.contract.as_ref().ok_or(INVALID)?;
         if browser_inventory::FIXED
             .iter()
             .any(|&p| !p.starts_with("api/") && !files.contains_key(p))
@@ -41,7 +43,13 @@ fn validate(files: &Files<'_>, request: &Request, sbom_only: bool) -> Result<(),
         {
             return Err("Required PWA/runtime chunks are missing.");
         }
-        super::browser_shell::validate(files, brand, &request.version)?;
+        let api = super::browser_shell::validate(files, brand, contract.version().ok_or(INVALID)?)?;
+        contract.validate(
+            api,
+            files.get("api/workflows.json").copied(),
+            brand,
+            archive,
+        )?;
         for (path, bytes) in files {
             if path.rsplit_once('.').is_some_and(|(_, ext)| {
                 matches!(ext, "js" | "css" | "html" | "json" | "webmanifest" | "txt")
@@ -63,14 +71,15 @@ fn validate(files: &Files<'_>, request: &Request, sbom_only: bool) -> Result<(),
 // file bytes. Validate in the same process, without a second payload copy.
 pub(crate) fn run(mode: &str) -> Result<(), &'static str> {
     let mut raw = Vec::new();
-    let max = LIMIT + 1024 * 1024;
+    const HEADER: usize = 8 * 1024 * 1024;
+    let max = LIMIT + HEADER;
     io::stdin()
         .lock()
         .take((max + 1) as u64)
         .read_to_end(&mut raw)
         .map_err(|_| INVALID)?;
     let n = raw.iter().position(|&b| b == b'\n').ok_or(INVALID)?;
-    if n > 1024 * 1024 || raw.len() - n - 1 > LIMIT {
+    if n > HEADER || raw.len() - n - 1 > LIMIT {
         return Err(INVALID);
     }
     let request: Request = serde_json::from_slice(&raw[..n]).map_err(|_| INVALID)?;
@@ -81,7 +90,7 @@ pub(crate) fn run(mode: &str) -> Result<(), &'static str> {
             .iter()
             .map(|(path, start, size)| (path.as_str(), &payload[*start..*start + *size]))
             .collect();
-        validate(&files, &request, false)?;
+        validate(&files, &request, false, Some(payload))?;
         serde_json::to_vec(&index).map_err(|_| INVALID)?
     } else {
         let only = mode == "--browser-sbom";
@@ -94,7 +103,7 @@ pub(crate) fn run(mode: &str) -> Result<(), &'static str> {
             return Err(INVALID);
         }
         let files = split(&request.files, payload).ok_or(INVALID)?;
-        validate(&files.iter().copied().collect(), &request, only)?;
+        validate(&files.iter().copied().collect(), &request, only, None)?;
         if only {
             b"ok".to_vec()
         } else {

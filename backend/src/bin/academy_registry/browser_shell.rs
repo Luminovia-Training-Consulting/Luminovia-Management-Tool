@@ -5,7 +5,7 @@ pub(super) fn validate(
     files: &BTreeMap<&str, &[u8]>,
     brand: &Value,
     current_version: &str,
-) -> Result<(), &'static str> {
+) -> Result<Value, &'static str> {
     let index = std::str::from_utf8(
         *files
             .get("index.html")
@@ -99,5 +99,5 @@ pub(super) fn validate(
     {
         return Err("The PWA cache does not pass edition preflight.");
     }
-    Ok(())
+    Ok(api)
 }

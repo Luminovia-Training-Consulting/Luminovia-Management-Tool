@@ -14,7 +14,7 @@ export function inventory(files) {
   });
 }
 
-export function browserArchive(mode, metadata, version, records, data) {
+export function browserArchive(mode, metadata, contract, records, data) {
   const {
     sourceRevision,
     edition,
@@ -34,11 +34,11 @@ export function browserArchive(mode, metadata, version, records, data) {
     themeColor,
   };
   const header = Buffer.from(
-    JSON.stringify({ brand, version, files: records }) + "\n",
+    JSON.stringify({ brand, contract, files: records }) + "\n",
   );
   const parts = records ? records.map(({ path }) => data.get(path)) : [data];
   if (
-    header.length > 1024 * 1024 ||
+    header.length > 8 * 1024 * 1024 ||
     parts.reduce((n, part) => n + part.length, 0) > 65 * 1024 * 1024
   )
     throw new Error("Customer browser archive exceeds its byte budget.");
@@ -70,7 +70,7 @@ export function validateAcademyBrowserInventory(
   const response = browserArchive(
     "--browser-sbom",
     { sourceRevision, edition },
-    "",
+    undefined,
     inventory(files),
     files,
   );
