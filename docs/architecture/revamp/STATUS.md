@@ -15,6 +15,29 @@ still use database time. The files worker selects PDF rendering parameters
 and the passport snapshot time. Storage-only bundles omit the public
 Academy asset adapter and the Portal HTTP PostgREST transport.
 
+The [schema 4 gateway](../../../deploy/hostinger/finance/README.md#native-gateway-without-the-edge-container)
+runs without executable Edge functions, Deno or the Python mail relay.
+Earlier compatibility profiles still use adapters. The standalone
+[relay setup command](../../../deploy/hostinger/selfhost/README.md#create-configuration-once)
+is part of the Rust maintenance binary.
+
+The Rust calendar checks requested sessions in start order for each run,
+class, room and venue. Sessions that meet at an endpoint do not conflict.
+If several conflicts apply, the response prioritizes a collision within
+the run, then a shared class, then a shared room or venue. The response
+keeps the caller's run and session order. Catalogue imports resolve up to
+50 topic labels in a single locked lookup and reject ambiguous labels.
+
+Chat history uses a timestamp and message ID cursor. A context page includes
+its visible anchor. Later pages exclude the boundary message. Reply previews
+verify message versions and retrieve visible parents in one snapshot. Rust
+decrypts a quoted message once per room within a batch. Hidden or removed
+parents yield a null preview.
+
+To check a specific installation, use the [routine inventory](rpc-retirement.md#measure-remaining-routines)
+and compare its fingerprint with the retirement queue. A successful build
+does not establish which routes are active on the host.
+
 See the [service installation guide](../../../deploy/hostinger/finance/README.md)
 and [host requirements](native-only-preflight.md). Building the binaries
 does not activate this profile or remove installed routines. The sections
