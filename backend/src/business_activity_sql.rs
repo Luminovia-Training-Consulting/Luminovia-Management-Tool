@@ -449,7 +449,9 @@ commands! {
         DELETED_REPLAN_OFFERS: "deleted",
             "delete from private.replan_offers where job_id=$1::text::uuid", "id";
         CREATED_REPLAN_OFFERS: "created",
-            "insert into private.replan_offers(job_id,starts_at,ends_at) values($1::text::uuid,$2::text::timestamptz,$3::text::timestamptz)", "id";
+            "insert into private.replan_offers(job_id,starts_at,ends_at)
+             select $1::text::uuid,s.start_at::text::timestamptz,s.end_at::text::timestamptz
+             from unnest($2::text[],$3::text[]) as s(start_at,end_at)", "id";
         DELETED_REPLAN_OFFERS_2: "deleted",
             "delete from private.replan_offers where course_session_id=any($1::text[]::uuid[])", "id";
         CREATED_REPLAN_OFFERS_2: "created",

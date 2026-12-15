@@ -179,9 +179,16 @@ async fn fence(db: &mut PgConnection, s: &Scope) -> Result<String> {
                 .await?,
         )?;
         objects = planned_objects(&paths)?;
-        for bucket in BUCKETS {
-            sqlx::query("insert into private.deletion_storage_fences(bucket,path) select $1,path from unnest($2::text[]) path on conflict do nothing").bind(bucket).bind(&paths).execute(&mut *db).await?;
-        }
+        sqlx::query(
+            "insert into private.deletion_storage_fences(bucket,path)
+            select b.bucket,p.path from unnest($1::text[]) with ordinality p(path,path_order)
+            cross join unnest($2::text[]) with ordinality b(bucket,bucket_order)
+            order by b.bucket_order,p.path_order on conflict do nothing",
+        )
+        .bind(&paths)
+        .bind(&BUCKETS[..])
+        .execute(&mut *db)
+        .await?;
     }
     if let Some(p) = s.selector("public.documents") {
         let sql=format!("update public.documents x set deleted_at=$1::text::timestamptz where x.deleted_at is null and ({p})

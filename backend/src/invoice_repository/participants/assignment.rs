@@ -152,11 +152,35 @@ async fn store(db: &mut PgConnection, user: &str, run: &str, action_at: &str) ->
 }
 
 async fn grant(db: &mut PgConnection, room: &str, user: &str, action_at: &str) -> Result<()> {
-    let previous:Option<bool>=sqlx::query_scalar("select removed_at is null from private.participant_assign_members where room_id=$1::text::uuid for update")
-        .bind(room).fetch_optional(&mut *db).await?;
+    // Lock membership and origin rows in the same room order as before, but
+    // fetch both states in one round trip. LATERAL keeps each guarded view's
+    // row lock explicit and preserves the per-room write decisions below.
+    let state = sqlx::query(
+        "select m.room_id is not null as member_exists,m.removed_at is null as active,
+                o.manual,o.unknown,o.room_id is not null as origin_exists
+         from (select 1) seed
+         left join lateral (
+           select room_id,removed_at from private.participant_assign_members
+           where room_id=$1::text::uuid for update
+         ) m on true
+         left join lateral (
+           select room_id,manual,unknown from private.participant_assign_origins
+           where room_id=$1::text::uuid and (m.room_id is null or m.room_id=$1::text::uuid)
+           for update
+         ) o on true",
+    )
+    .bind(room)
+    .fetch_one(&mut *db)
+    .await?;
+    let member_exists: bool = state.try_get("member_exists")?;
+    let previous: Option<bool> = member_exists.then(|| state.try_get("active")).transpose()?;
     let active = previous == Some(true);
-    let origin:Option<(bool,bool)>=sqlx::query_as("select manual,unknown from private.participant_assign_origins where room_id=$1::text::uuid for update")
-        .bind(room).fetch_optional(&mut *db).await?;
+    let origin_exists: bool = state.try_get("origin_exists")?;
+    let origin: Option<(bool, bool)> = if origin_exists {
+        Some((state.try_get("manual")?, state.try_get("unknown")?))
+    } else {
+        None
+    };
     // Memberships predating origin tracking must survive a later assignment release.
     if let Some((manual, unknown)) = origin {
         sqlx::query("update private.participant_assign_origins set assignment=true,manual=$2,unknown=$3 where room_id=$1::text::uuid")

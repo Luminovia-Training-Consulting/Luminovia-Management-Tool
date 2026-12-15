@@ -41,30 +41,27 @@ impl InvoiceRepository {
         session: &InvoiceSession,
         path: &'static str,
     ) -> Result<Transaction<'static, Postgres>> {
-        let isolation = match path {
+        macro_rules! settings {
+            ($isolation:literal) => {
+                concat!($isolation, ";set local search_path='';set local statement_timeout='5s';",
+                "set local lock_timeout='2s';set local row_security=off;set local datestyle='ISO, YMD'")
+            };
+        }
+        let setup = match path {
             "/rpc/preview_course_deletions" | "/rpc/deletion_preview" => {
-                "set transaction isolation level repeatable read, read write"
+                settings!("set transaction isolation level repeatable read, read write")
             }
             "/rpc/deletion_confirm"
             | "/rpc/platform_json_plan"
             | "/rpc/reassign_organisation_contact" => {
-                "set transaction isolation level read committed, read write"
+                settings!("set transaction isolation level read committed, read write")
             }
             _ => return Err(DENIED),
         };
         let pool = self.deletion.as_ref().ok_or(ReadError::Unavailable)?;
         self.scoped(session, false, path).await?.commit().await?;
         let mut tx = pool.begin().await?;
-        sqlx::query(isolation).execute(&mut *tx).await?;
-        for setting in [
-            "set local search_path=''",
-            "set local statement_timeout='5s'",
-            "set local lock_timeout='2s'",
-            "set local row_security=off",
-            "set local datestyle='ISO, YMD'",
-        ] {
-            sqlx::query(setting).execute(&mut *tx).await?;
-        }
+        sqlx::Executor::execute(&mut *tx, setup).await?;
         let claims = json!({"sub":session.actor.to_string(),"role":"authenticated","aal":session.assurance,"session_id":session.session_id});
         sqlx::query(crate::invoice_repository::REQUEST)
             .bind(claims.to_string())

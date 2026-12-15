@@ -183,17 +183,22 @@ async fn submit(
     };
     sqlx::query("select set_config('luminovia.submission_client',$1,true),set_config('luminovia.submission_version',$2,true),set_config('luminovia.submission_approval',$3,true)")
  .bind(&req.client).bind(&req.version).bind(approval).execute(&mut *db).await?;
-    let actor: String =
-        sqlx::query_scalar("select id::text from private.submission_lock_profile for share")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
-    for lock in [actor.clone(), format!("invoice:{actor}")] {
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-            .bind(lock)
-            .execute(&mut *db)
-            .await?;
-    }
+    // Keep the profile row lock and the historical actor-then-invoice
+    // advisory lock order, but acquire all three in one database roundtrip.
+    let _: String = sqlx::query_scalar(
+        "with actor as materialized (
+            select id::text from private.submission_lock_profile for share
+         ), actor_lock as materialized (
+            select pg_advisory_xact_lock(hashtextextended(id,0)) held from actor
+         ), invoice_lock as materialized (
+            select pg_advisory_xact_lock(hashtextextended('invoice:'||id,0)) held
+            from actor cross join actor_lock
+         )
+         select actor.id from actor cross join invoice_lock",
+    )
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(DENIED)?;
     // An exact retry is confirmed before consulting today's schedule or PDF.
     if let Some(previous) = persist::previous(db, &req).await? {
         return Ok(Value::String(previous));

@@ -173,6 +173,67 @@ async fn administration(db: &mut PgConnection, now: Timestamp) -> Result<u64> {
     Ok(removed)
 }
 
+// Only static statements use the simple protocol. Keep login and scope
+// values bound separately, before allowing any worker to access rows.
+enum TransactionProfile {
+    Retention,
+    Delivery,
+    AuthEvents,
+    Push,
+}
+impl TransactionProfile {
+    async fn prepare(self, db: &mut PgConnection, login: &str) -> Result<()> {
+        macro_rules! settings {
+            ($path:literal, $clock:literal, $lock:literal, $timeout:literal) => {
+                concat!(
+                    "set transaction isolation level read committed, read write;",
+                    "set local search_path=",
+                    $path,
+                    ";",
+                    $clock,
+                    "set local lock_timeout='",
+                    $lock,
+                    "';",
+                    "set local statement_timeout='",
+                    $timeout,
+                    "';",
+                    "set local idle_in_transaction_session_timeout='10s'"
+                )
+            };
+        }
+        let sql = match self {
+            Self::Retention => settings!(
+                "''",
+                "set local timezone='UTC';set local datestyle='ISO, YMD';",
+                "2s",
+                "30s"
+            ),
+            Self::Delivery => settings!(
+                "''",
+                "set local timezone='UTC';set local datestyle='ISO, YMD';",
+                "2s",
+                "20s"
+            ),
+            Self::AuthEvents => settings!(
+                "pg_catalog",
+                "set local timezone='UTC';set local datestyle='ISO, YMD';",
+                "2s",
+                "15s"
+            ),
+            Self::Push => settings!("pg_catalog", "", "5s", "20s"),
+        };
+        sqlx::Executor::execute(&mut *db, sql).await?;
+        if !sqlx::query_scalar::<_, bool>(ROLE)
+            .bind(login)
+            .fetch_one(db)
+            .await?
+        {
+            return Err(refused());
+        }
+        Ok(())
+    }
+}
+
 async fn run(
     options: &PgConnectOptions,
     installation: &str,
@@ -183,24 +244,7 @@ async fn run(
     let mut connection = PgConnection::connect_with(options).await?;
     let mut tx = connection.begin().await?;
     let db = &mut *tx;
-    for sql in [
-        "set transaction isolation level read committed,read write",
-        "set local search_path=''",
-        "set local timezone='UTC'",
-        "set local datestyle='ISO, YMD'",
-        "set local lock_timeout='2s'",
-        "set local statement_timeout='30s'",
-        "set local idle_in_transaction_session_timeout='10s'",
-    ] {
-        sqlx::query(sql).execute(&mut *db).await?;
-    }
-    if !sqlx::query_scalar::<_, bool>(ROLE)
-        .bind(LOGIN)
-        .fetch_one(&mut *db)
-        .await?
-    {
-        return Err(refused());
-    }
+    TransactionProfile::Retention.prepare(db, LOGIN).await?;
     sqlx::query("select set_config('luminovia.maintenance_installation',$1,true),set_config('luminovia.maintenance_job',$2,true)")
         .bind(installation).bind(job).execute(&mut *db).await?;
     // A shared lock blocks re-scheduling old jobs during the tick. The view owner

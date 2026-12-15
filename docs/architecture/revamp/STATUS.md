@@ -8,6 +8,19 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+The Rust course planner reuses the authorized origin within a single
+locked series and reapplies it for each run. Replanning an independent
+job sends up to 60 validated time pairs in one command. The reader and
+writer share the exact statement for activity capture. Refresh the
+command projections with the matching reader before enabling the writer.
+Each inserted session must still produce one activity record.
+
+Invoice submission locks the profile, actor and invoice in that order
+in a single request. Enrolment reads the current membership and its
+origin under the room lock. Deletion review fences all planned storage
+paths in bucket order with one insert. The maintenance workers share
+transaction setup while keeping separate role and timeout settings.
+
 The Rust reader can compare [installed trigger bindings](rpc-retirement.md#inspect-installed-trigger-bindings)
 with function definitions pinned by the native installers. The report
 separates missing and changed bindings from unclassified triggers.

@@ -1,6 +1,6 @@
 //! One-shot replacement for configure_web_push. Only a public VAPID key
 //! crosses this boundary. No HTTP, browser, worker key or service_role.
-use super::{Connection, PgConnection, ROLE, Result, env, refused};
+use super::{Connection, PgConnection, Result, env, refused};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use std::io::{self, Read, Write};
@@ -101,22 +101,7 @@ pub(crate) async fn configure() -> std::result::Result<(), &'static str> {
 async fn apply(conn: &mut PgConnection, installation: &str, change: Change) -> Result<u64> {
     let mut tx = conn.begin().await?;
     let db = &mut *tx;
-    for command in [
-        "set transaction isolation level read committed, read write",
-        "set local search_path=pg_catalog",
-        "set local lock_timeout='5s'",
-        "set local statement_timeout='20s'",
-        "set local idle_in_transaction_session_timeout='10s'",
-    ] {
-        sqlx::query(command).execute(&mut *db).await?;
-    }
-    if !sqlx::query_scalar::<_, bool>(ROLE)
-        .bind(LOGIN)
-        .fetch_one(&mut *db)
-        .await?
-    {
-        return Err(refused());
-    }
+    super::TransactionProfile::Push.prepare(db, LOGIN).await?;
     sqlx::query("select set_config('luminovia.push_installation',$1,true),pg_advisory_xact_lock(hashtextextended('portal:push-key',0))")
         .bind(installation).execute(&mut *db).await?;
     let (key, enabled): (Option<String>, bool) =

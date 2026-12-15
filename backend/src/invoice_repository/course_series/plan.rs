@@ -172,8 +172,14 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
     let mut ids = Vec::new();
     crate::invoice_repository::period::arm_zone(db, &p.p_time_zone).await?;
     let mut patterns = json!({});
-    for ((input, run), (contact, delivery)) in p.p_runs.iter().zip(runs).zip(defaults) {
-        let origin = crate::invoice_repository::job_effects::origin(db, Some(&org)).await?;
+    let origin = crate::invoice_repository::job_effects::origin(db, Some(&org)).await?;
+    for (index, ((input, run), (contact, delivery))) in
+        p.p_runs.iter().zip(runs).zip(defaults).enumerate()
+    {
+        // inserted() clears the setting. The actor and company stay locked.
+        if index != 0 {
+            crate::invoice_repository::job_effects::set_origin(db, origin).await?;
+        }
         crate::invoice_repository::authoring::template(db, &template, None).await?;
         let key: String = sqlx::query_scalar(
             crate::invoice_repository::taxonomy::arm(

@@ -18,11 +18,19 @@ pub(super) async fn origin(
     } else {
         return Err(ReadError::Denied);
     };
+    set_origin(db, value).await?;
+    Ok(value)
+}
+
+pub(super) async fn set_origin(
+    db: &mut PgConnection,
+    value: &'static str,
+) -> Result<(), ReadError> {
     sqlx::query("select set_config('luminovia.run_origin',$1,true)")
         .bind(value)
         .execute(db)
         .await?;
-    Ok(value)
+    Ok(())
 }
 
 pub(super) async fn inserted(db: &mut PgConnection) -> Result<(), ReadError> {

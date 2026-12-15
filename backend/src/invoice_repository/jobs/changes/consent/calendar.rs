@@ -95,13 +95,24 @@ pub(super) async fn plan(db: &mut PgConnection, c: &Case) -> Result<()> {
             .bind(&jobs[0])
             .execute(&mut *db)
             .await?;
-        for (start, end) in next {
+        let starts = next
+            .iter()
+            .map(|(start, _)| time(*start))
+            .collect::<Result<Vec<_>>>()?;
+        let ends = next
+            .iter()
+            .map(|(_, end)| time(*end))
+            .collect::<Result<Vec<_>>>()?;
+        let inserted =
             sqlx::query(crate::invoice_repository::business_activity::CREATED_REPLAN_OFFERS)
                 .bind(&jobs[0])
-                .bind(time(start)?)
-                .bind(time(end)?)
+                .bind(starts)
+                .bind(ends)
                 .execute(&mut *db)
-                .await?;
+                .await?
+                .rows_affected();
+        if inserted != next.len() as u64 {
+            return Err(STALE);
         }
         return Ok(());
     };

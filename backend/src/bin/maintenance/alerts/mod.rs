@@ -87,24 +87,9 @@ async fn cycle(options: &PgConnectOptions, installation: &str) -> Result<Option<
     let mut conn = PgConnection::connect_with(options).await?;
     let mut tx = conn.begin().await?;
     let db = &mut *tx;
-    for sql in [
-        "set transaction isolation level read committed, read write",
-        "set local search_path=''",
-        "set local timezone='UTC'",
-        "set local datestyle='ISO, YMD'",
-        "set local lock_timeout='2s'",
-        "set local statement_timeout='20s'",
-        "set local idle_in_transaction_session_timeout='10s'",
-    ] {
-        sqlx::query(sql).execute(&mut *db).await?;
-    }
-    if !sqlx::query_scalar::<_, bool>(super::ROLE)
-        .bind(LOGIN)
-        .fetch_one(&mut *db)
-        .await?
-    {
-        return Err(refused());
-    }
+    super::TransactionProfile::Delivery
+        .prepare(db, LOGIN)
+        .await?;
     sqlx::query("select set_config('luminovia.alert_installation',$1,true)")
         .bind(installation)
         .execute(&mut *db)
