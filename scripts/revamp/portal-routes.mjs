@@ -16,7 +16,7 @@ export function requirePortalRoutes(caddy) {
   let native = false;
   let post = false;
   for (const line of caddy.toString("utf8").split("\n")) {
-    const [directive, ...fields] = line.trim().split(/\s+/);
+    const [directive, ...fields] = line.replace(/(^|\s)#.*$/, "").trim().split(/\s+/);
     if (directive.startsWith("@rust") && fields[0] === "{") {
       native = true;
       post = false;

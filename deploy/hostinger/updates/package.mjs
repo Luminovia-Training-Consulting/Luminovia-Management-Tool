@@ -939,17 +939,24 @@ export function createRelease(options) {
             throw new Error("Release source has uncommitted tracked changes.");
     };
     verifyCheckout();
+    // Bind the early API checks to the exact bytes staged after compilation.
+    const checkedInputs = new Map();
     if (storageOnly) {
-        const gateway = join(sourceRoot, "deploy/hostinger/Caddyfile");
+        const name = "deploy/hostinger/Caddyfile";
+        const gateway = join(sourceRoot, name);
         plainFile(gateway, sourceRoot);
-        requirePortalRoutes(readWorkerInput(gateway));
+        const input = readWorkerInput(gateway);
+        requirePortalRoutes(input);
+        checkedInputs.set(name, input);
     }
     if (!noEdge) {
         for (const [relative, expected] of compatibilityContracts()) {
             const path = join(sourceRoot, relative);
             plainFile(path, sourceRoot);
-            if (readWorkerInput(path).toString("utf8") !== expected)
+            const input = readWorkerInput(path);
+            if (!input.equals(Buffer.from(expected)))
                 throw new Error("Refresh Edge contracts with node scripts/revamp/generate-portal-registry.mjs");
+            checkedInputs.set(relative, input);
         }
     }
     const tracked =
@@ -1217,6 +1224,8 @@ export function createRelease(options) {
                 );
             }
             const data = path === null ? generated.get(name) : readFileSync(path);
+            if (checkedInputs.has(name) && !checkedInputs.get(name).equals(data))
+                throw new Error("Checked API input changed during release assembly.");
             total += data.length;
             if (total > MAX_TOTAL_BYTES || data.length !== info.size)
                 throw new Error("Release input changed or exceeded its size bound.");
