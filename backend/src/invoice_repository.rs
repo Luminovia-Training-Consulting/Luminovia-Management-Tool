@@ -16,6 +16,7 @@ mod archives;
 mod assessments;
 mod assignment_snapshot;
 mod assistance;
+mod attempt_history;
 mod attendance;
 mod audience;
 mod authoring;

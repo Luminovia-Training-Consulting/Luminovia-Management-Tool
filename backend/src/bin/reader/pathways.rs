@@ -253,14 +253,13 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join private.course_quiz_versions v on v.run_id=h.run_id and v.version=h.version and v.published"#,
     ),
     Projection::new(
-        "paths_attempts",
-        r#"select a.id,a.published_version,d.title,d.rubric,t.team_rubric,t.id as attempt_id,r.version,r.state,r.scores
+        "paths_attempt_history",
+        r#"select a.id,a.published_version,d.title,d.rubric,t.team_rubric,t.id as attempt_id,t.attempt_no,r.version,r.state,r.scores
  from private.course_assignments a join private.paths_subject s on s.id=a.run_id and s.assessor and s.writable
- join lateral(select x.id,x.assignment_version,x.team_rubric from private.course_assignment_attempts x where x.assignment_id=a.id
- and ((x.team_id is null and x.user_id=s.person) or exists(select from private.course_assignment_team_members m
- where m.team_id=x.team_id and m.assignment_id=a.id and m.user_id=s.person)) order by x.attempt_no desc limit 1) t on true
+ join private.course_assignment_attempts t on t.assignment_id=a.id and ((t.team_id is null and t.user_id=s.person) or exists(select from private.course_assignment_team_members m
+ where m.team_id=t.team_id and m.assignment_id=a.id and m.user_id=s.person))
  join private.course_assignment_definitions d on d.assignment_id=a.id and d.version=t.assignment_version
- join lateral(select v.version,v.state,v.scores from private.course_assignment_reviews v where v.attempt_id=t.id and v.state<>'draft' order by v.version desc limit 1) r on true"#,
+ left join private.course_assignment_reviews r on r.attempt_id=t.id and r.state<>'draft'"#,
     ),
 ];
 

@@ -131,15 +131,19 @@ pub(super) async fn load(
         }
     }
     if !assignments.is_empty() {
-        for r in sqlx::query("select id::text,attempt_id::text,assignment_version::int,team_rubric::text,rubric::text,version::int,state::text,scores::text from private.grading_work where id=any($1::text[]::uuid[])")
- .bind(&assignments).fetch_all(db).await?{
- let state=optional(&r,"state")?;
- let score=if state.as_deref()==Some("released"){work_score(&r)?}else{None};
- out.insert(text(&r,"id")?,Evidence::new(json!({
+        use super::super::attempt_history::{self, Scope};
+        for r in attempt_history::load(db, Scope::Grade(&assignments)).await? {
+            let state = optional(&r, "state")?;
+            let score = if state.as_deref() == Some("released") {
+                work_score(&r)?
+            } else {
+                None
+            };
+            out.insert(text(&r,"id")?,Evidence::new(json!({
  "attempt":text(&r,"attempt_id")?,"revision":r.try_get::<Option<i32>,_>("version")?,
  "assignment_version":int(&r,"assignment_version")?,"review_state":state
  }),score));
- }
+        }
     }
     Ok(out)
 }

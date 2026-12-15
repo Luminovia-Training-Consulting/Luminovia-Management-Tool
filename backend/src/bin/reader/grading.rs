@@ -80,15 +80,15 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join private.course_exam_results r on r.run_id=e.run_id and r.participant_id=s.user_id where e.published_at is not null and r.score is not null"#,
     ),
     Projection::new(
-        "grading_work",
-        r#"select a.id,t.id as attempt_id,t.assignment_version,t.team_rubric,d.rubric,r.version,r.state,r.scores
+        "grading_attempt_history",
+        r#"select a.id,t.id as attempt_id,t.attempt_no,t.assignment_version,t.team_rubric,d.rubric,r.version,r.state,r.scores
  from private.course_assignments a join private.grading_subject s on s.run=a.run_id and s.assessor
- join lateral(select x.id,x.assignment_version,x.team_rubric from private.course_assignment_attempts x where x.assignment_id=a.id and
- ((x.team_id is null and x.user_id=s.user_id) or exists(select from private.course_assignment_team_members m
- join private.paths_learners l on l.run=s.run and l.learner=m.user_id where m.assignment_id=x.assignment_id and m.team_id=x.team_id and m.user_id=s.user_id))
- order by x.attempt_no desc limit 1) t on true
+ join private.course_assignment_attempts t on t.assignment_id=a.id and
+ ((t.team_id is null and t.user_id=s.user_id) or exists(select from private.course_assignment_team_members m
+ join private.paths_learners l on l.run=s.run and l.learner=m.user_id where m.assignment_id=t.assignment_id and m.team_id=t.team_id and m.user_id=s.user_id))
+
  join private.course_assignment_definitions d on d.assignment_id=a.id and d.version=t.assignment_version
- left join lateral(select v.version,v.state,v.scores from private.course_assignment_reviews v where v.attempt_id=t.id and v.state<>'draft' order by v.version desc limit 1) r on true"#,
+ left join private.course_assignment_reviews r on r.attempt_id=t.id and r.state<>'draft'"#,
     ),
 ];
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {

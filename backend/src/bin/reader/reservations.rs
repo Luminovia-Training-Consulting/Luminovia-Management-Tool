@@ -201,10 +201,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join public.documents d on d.id=v.document_id"#,
     ),
     Projection::new(
-        "reservation_latest",
+        "reservation_versions",
         r#"select v.version,exists(select from private.organisation_contract_files f
  where f.document_id=v.document_id) contract_bound from private.reservation_scope a
- join public.document_versions v on v.document_id=a.document_id and v.document_id=a.replace_id order by v.version desc limit 1"#,
+ join public.document_versions v on v.document_id=a.document_id and v.document_id=a.replace_id"#,
     ),
     Projection::new(
         "reservation_recent",

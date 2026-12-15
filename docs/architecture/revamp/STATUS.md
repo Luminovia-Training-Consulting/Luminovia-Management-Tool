@@ -8,6 +8,14 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Weighted grading and competency decisions use the latest assignment
+attempt and its latest non-draft review. Rust selects both before checking
+release status, so an unreviewed resubmission supersedes old evidence.
+Their distinct assessor scopes remain in `grading_attempt_history` and
+`paths_attempt_history`. Replacement uploads derive the next document
+version from `reservation_versions` under the document lock. Any contract
+binding still prevents replacement. Refresh the reader before the API.
+
 Learning analytics streams grade and non-draft review revision numbers
 for the authorized roster. Rust selects one revision per course and learner
 or submission attempt. Only the chosen scores and states are requested.

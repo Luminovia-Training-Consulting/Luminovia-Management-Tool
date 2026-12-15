@@ -33,8 +33,8 @@ fn units(value: &Value) -> Result<i64> {
     super::super::records::cents(value.as_str().unwrap_or(&raw))
 }
 pub(super) async fn assignments(db: &mut PgConnection, key: Option<&str>) -> Result<Vec<Value>> {
-    let rows=sqlx::query("select id::text,title,attempt_id::text,version::int,scores::text,team_rubric::text,rubric::text from private.paths_attempts a
- where state='released' and (($1::text is null and published_version is not null) or a.id=$1::text::uuid) order by title,a.id").bind(key).fetch_all(db).await?;
+    use super::super::attempt_history::{self, Scope};
+    let rows = attempt_history::load(db, Scope::Path(key)).await?;
     let mut options = Vec::new();
     for r in rows {
         let rubric = optional(&r, "team_rubric")?.unwrap_or(text(&r, "rubric")?);
