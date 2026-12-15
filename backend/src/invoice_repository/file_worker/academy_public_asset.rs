@@ -2,16 +2,16 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Brand {
+struct Brand<'a> {
     version: i64,
-    name: String,
-    short_name: String,
-    theme_color: String,
+    name: &'a str,
+    short_name: &'a str,
+    theme_color: &'a str,
 }
 
-fn brand_valid(value: &Value) -> Option<Brand> {
-    let brand: Brand = serde_json::from_value(value.clone()).ok()?;
+fn brand_valid(value: &Value) -> Option<Brand<'_>> {
+    // Project just the four public fields. Do not copy or disclose extra metadata.
+    let brand = Brand::deserialize(value).ok()?;
     if brand.version <= 0
         || brand.version > i32::MAX as i64
         || brand.name.is_empty()

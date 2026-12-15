@@ -459,11 +459,13 @@ function renderRuntime(workspace, cargo, build, inputs, nativeCompose) {
         ...tool, stdio: ["pipe", "pipe", "pipe"], timeout: 10000,
         input: JSON.stringify(inputs),
     });
-    const {compose, runtime} = JSON.parse(result.toString("utf8"));
+    const {compose, runtime, owners} = JSON.parse(result.toString("utf8"));
     if (typeof compose !== "string" || !compose.endsWith("\n") ||
         runtime?.postgresMajor !== 17 || runtime.reviewed !== true || !Array.isArray(runtime.images))
         throw new Error("Missing native runtime inventory.");
-    return {compose: Buffer.from(compose), runtime};
+    if (owners?.schemaVersion !== (nativeCompose ? 5 : 4))
+        throw new Error("Unverified native package ownership.");
+    return {compose: Buffer.from(compose), runtime, owners};
 }
 
 const COMPOSE_TOOL = "scripts/revamp/migration-history";
@@ -505,11 +507,30 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, 
             throw new Error("Incompatible KVM1 Rust compiler.");
         const artifacts = new Map();
         let runtime;
+        let owners = deliveryOnly
+            ? {schemaVersion: 2, deliveryOwner: "native-delivery-v1"}
+            : {schemaVersion: 1};
         if (noEdge) {
             rustSources(sourceRoot, commit, workspace, COMPOSE_TOOL);
+            // All native fragments come from the already Git-verified private
+            // backend tree. Never reopen the working copy after compilation.
+            const fragment = name => readWorkerInput(join(workspace, "backend/src/bin/maintenance", name));
+            const text = name => new TextDecoder("utf-8", {fatal: true}).decode(fragment(name));
+            inputs.fragments.push(text("native-relay.yml"));
+            if (nativeCompose) {
+                inputs.fragments.push(text("native-health.yml"));
+                for (const [destination, name] of [
+                    ["deploy/hostinger/selfhost/compose.native.yml", "native-gateway.yml"],
+                    ["deploy/hostinger/finance/native-mail-admin.yml", "native-mail-admin.yml"],
+                ]) {
+                    artifacts.set(destination, fragment(name));
+                    inputs.paths.push(destination);
+                }
+            }
             const plan = renderRuntime(workspace, cargo, build, inputs, nativeCompose);
             artifacts.set(COMPOSE_FILE, plan.compose);
             runtime = plan.runtime;
+            owners = plan.owners;
         }
         execFileSync(cargo, ["fetch", "--locked", "--target", RUST_TARGET], build);
         const targets = [...RUST_BINS, ...FINANCE_TOOLS.keys()];
@@ -544,7 +565,7 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, 
             join(workspace, "backend/src/bin/reader/projection-inventory.json"),
         ).toString("utf8"));
         const metadata = Buffer.from(JSON.stringify({
-            schemaVersion: nativeCompose ? 5 : noEdge ? 4 : deliveryOnly ? 2 : 1, commit, toolchain: RUST_TOOLCHAIN, target: RUST_TARGET, projections,
+            ...owners, commit, toolchain: RUST_TOOLCHAIN, target: RUST_TARGET, projections,
             authEvents: "auth-audit-v1",
             scheduleOwner: "native-schedules-v2",
             ingress: "native-ingress-v1",
@@ -552,9 +573,6 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, 
             profileHandoff: "reserved-identity-v1",
             xapiIdentity: "operator-xapi-key-v1",
             profile: "release", features: RUST_FEATURES, cargoLockSha256, sourceTree, binaries, ...financeTools,
-            ...(nativeCompose ? {composeOwner: "native-compose-v1"} : {}),
-            ...(noEdge ? {functionOwner: "native-functions-v1", relayOwner: "native-relay-v1"} : {}),
-            ...(deliveryOnly ? {deliveryOwner: "native-delivery-v1"} : {}),
         }) + "\n");
         if (metadata.length > 16384) throw new Error("Oversized Rust build metadata.");
         artifacts.set("deploy/hostinger/rust/build.json", metadata);
@@ -1086,16 +1104,6 @@ export function createRelease(options) {
         plainFile(source, sourceRoot);
         collected.set("deploy/hostinger/mail-templates/" + kind + ".html", source);
     }
-    if (noEdge) {
-        // Retain notices and font assets, never executable Edge code. Use
-        // an allowlist so a new module extension cannot evade the cutover.
-        for (const path of collected.keys()) {
-            if (path.startsWith("deploy/hostinger/selfhost/runtime/") ||
-                path === "deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc" ||
-                (path.startsWith("supabase/functions/") &&
-                 !/\.(?:md|txt|ttf)$/.test(path))) collected.delete(path);
-        }
-    }
     const forbiddenValues = options.forbiddenValues ?? [];
     if (
         !Array.isArray(forbiddenValues) ||
@@ -1173,14 +1181,10 @@ export function createRelease(options) {
         let nativeRuntime;
         const runtimeInputs = {fragments: [], installed: history.installed};
         if (noEdge) {
-            const fragments = [COMPOSE_FILE, "backend/src/bin/maintenance/native-relay.yml"];
-            if (nativeCompose) fragments.push("backend/src/bin/maintenance/native-health.yml");
-            for (const name of fragments) {
-                if (!tracked?.has(name)) throw new Error("Untracked native Compose input.");
-                const file = name === COMPOSE_FILE ? collected.get(name) : join(sourceRoot, name);
-                plainFile(file, sourceRoot);
-                runtimeInputs.fragments.push(new TextDecoder("utf-8", {fatal: true}).decode(readWorkerInput(file)));
-            }
+            const composePath = collected.get(COMPOSE_FILE);
+            if (!tracked?.has(COMPOSE_FILE)) throw new Error("Untracked Compose input.");
+            plainFile(composePath, sourceRoot);
+            runtimeInputs.fragments.push(new TextDecoder("utf-8", {fatal: true}).decode(readWorkerInput(composePath)));
             // Bind the Rust decision to the exact web and proof bytes staged below.
             const reviewed = (name) => {
                 if (!tracked.has(name) || !collected.has(name))
@@ -1199,17 +1203,11 @@ export function createRelease(options) {
             collected.delete(COMPOSE_FILE);
             if (nativeCompose) {
                 collected.delete("deploy/hostinger/finance/native-compose.yml");
-                for (const [destination, fragmentName] of [
-                    ["deploy/hostinger/selfhost/compose.native.yml", "native-gateway.yml"],
-                    ["deploy/hostinger/finance/native-mail-admin.yml", "native-mail-admin.yml"],
-                ]) {
-                    const name = "backend/src/bin/maintenance/" + fragmentName;
-                    if (!tracked.has(name)) throw new Error("Untracked native Compose overlay.");
-                    const path = join(sourceRoot, name);
-                    plainFile(path, sourceRoot);
-                    collected.set(destination, path);
-                }
+                // Replaced below with the exact bytes compiled into the verifier.
+                collected.delete("deploy/hostinger/selfhost/compose.native.yml");
+                collected.delete("deploy/hostinger/finance/native-mail-admin.yml");
             }
+            runtimeInputs.paths = [...collected.keys()].filter(name => !name.startsWith("site/"));
         }
         if (rust) {
             const built = rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, runtimeInputs);

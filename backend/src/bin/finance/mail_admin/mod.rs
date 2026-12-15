@@ -21,7 +21,7 @@ struct Admin {
     auth: DashboardRepository,
     origin: HeaderValue,
     invitations: bool,
-    relay: relay::Relay,
+    relay: Option<relay::Relay>,
     capacity: Semaphore,
 }
 type AppState = (DashboardRepository, Arc<Semaphore>);
@@ -45,7 +45,15 @@ pub(super) fn configure(
         auth,
         origin: HeaderValue::from_str(&origin).map_err(|_| invalid)?,
         invitations,
-        relay: relay::Relay::load()?,
+        // Status remains available when the optional test relay is down, as
+        // it does in the Edge handler. POST checks fail closed below.
+        relay: relay::Relay::load()
+            .map_err(|_| {
+                eprintln!(
+                    "Mail connection checks disabled: relay credentials or client unavailable"
+                );
+            })
+            .ok(),
         capacity: Semaphore::new(4),
     };
     Ok(router.route(
@@ -70,6 +78,10 @@ async fn handle(
     if origin.is_some_and(|value| value != admin.origin) || origins.next().is_some() {
         return (
             StatusCode::FORBIDDEN,
+            [
+                (header::CACHE_CONTROL, "no-store"),
+                (header::VARY, "Origin"),
+            ],
             Json(json!({"error":"origin_not_allowed"})),
         )
             .into_response();
@@ -83,6 +95,7 @@ async fn handle(
         }
     };
     let output = response.headers_mut();
+    output.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     output.insert(header::VARY, HeaderValue::from_static("Origin"));
     if let Some(origin) = origin {
         output.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin.clone());
@@ -137,6 +150,9 @@ impl Admin {
                 protocol,
                 send_to_self,
             } => {
+                if self.relay.is_none() {
+                    return Err(UNAVAILABLE);
+                }
                 let recipient = if send_to_self {
                     Some(
                         email
@@ -171,10 +187,14 @@ impl Admin {
             if !serde_json::from_slice::<Value>(&result).is_ok_and(|v| v.is_object()) {
                 return Err(DENIED);
             }
-            return Ok(json!({"relay_configured":true,"invitations_enabled":self.invitations}));
+            return Ok(
+                json!({"relay_configured":self.relay.is_some(),"invitations_enabled":self.invitations}),
+            );
         }
         let ticket: String = serde_json::from_slice(&result).map_err(|_| UNAVAILABLE)?;
         self.relay
+            .as_ref()
+            .ok_or(UNAVAILABLE)?
             .execute(&ticket, recipient)
             .await
             .map_err(|_| UNAVAILABLE)

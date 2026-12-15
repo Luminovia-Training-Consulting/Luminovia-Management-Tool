@@ -26,7 +26,7 @@ const SAFE_ERRORS: &[&str] = &[
 ];
 
 pub(super) struct Relay {
-    token: Zeroizing<String>,
+    token: Zeroizing<Vec<u8>>,
     client: Client,
 }
 
@@ -48,17 +48,18 @@ impl Relay {
             .map_err(|_| "mail relay unavailable")?;
         let opened = file.metadata().map_err(|_| "mail relay unavailable")?;
         if opened.len() > 8193
+            || opened.permissions().mode() & 0o077 != 0
             || !opened.is_file()
             || opened.dev() != before.dev()
             || opened.ino() != before.ino()
         {
             return Err("mail relay unavailable");
         }
-        let mut bytes = Vec::with_capacity(opened.len() as usize);
+        let mut bytes = Zeroizing::new(Vec::with_capacity(8194));
         file.take(8194)
             .read_to_end(&mut bytes)
             .map_err(|_| "mail relay unavailable")?;
-        if bytes.len() > 8193 {
+        if bytes.len() > 8193 || bytes.len() as u64 != opened.len() {
             return Err("mail relay unavailable");
         }
         if bytes.last() == Some(&b'\n') {
@@ -67,10 +68,10 @@ impl Relay {
                 bytes.pop();
             }
         }
-        let token = String::from_utf8(bytes).map_err(|_| "mail relay unavailable")?;
-        if !(20..=8192).contains(&token.len())
-            || !token
-                .bytes()
+        if !(20..=8192).contains(&bytes.len())
+            || !bytes
+                .iter()
+                .copied()
                 .all(|byte| byte.is_ascii_alphanumeric() || b"._~-".contains(&byte))
         {
             return Err("mail relay unavailable");
@@ -82,7 +83,7 @@ impl Relay {
             .build()
             .map_err(|_| "mail relay unavailable")?;
         Ok(Self {
-            token: Zeroizing::new(token),
+            token: bytes,
             client,
         })
     }
@@ -103,7 +104,7 @@ impl Relay {
         // A ticket can only be claimed once. Authenticate the exact body
         // without sending a reusable control token over the local port.
         let body = serde_json::to_vec(&payload).map_err(|_| ())?;
-        let mut mac = Hmac::<Sha256>::new_from_slice(self.token.as_bytes()).map_err(|_| ())?;
+        let mut mac = Hmac::<Sha256>::new_from_slice(self.token.as_slice()).map_err(|_| ())?;
         mac.update(b"mail-check-v1\0");
         mac.update(&body);
         let tag = format!("{:x}", mac.finalize().into_bytes());
@@ -134,7 +135,7 @@ impl Relay {
             }
             bytes.extend_from_slice(&chunk);
         }
-        let mut mac = Hmac::<Sha256>::new_from_slice(self.token.as_bytes()).map_err(|_| ())?;
+        let mut mac = Hmac::<Sha256>::new_from_slice(self.token.as_slice()).map_err(|_| ())?;
         mac.update(b"mail-result-v1\0");
         mac.update(tag.as_bytes());
         mac.update(&bytes);

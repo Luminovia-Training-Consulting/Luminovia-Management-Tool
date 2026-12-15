@@ -947,6 +947,24 @@ picker. Decimal charges stay strings. The existing company membership
 check applies even to staff. Refresh the receivable projections with the
 gateway and binaries so both picker routes share those restrictions.
 
+### Native package inventory and mail status
+
+For schema 4 and 5, the offline Rust release tool validates the non-browser
+input inventory before emitting the runtime ownership fields in build.json.
+Unexpected JavaScript or TypeScript, old delivery workers, Deno inputs and
+application migration files stop packaging. Under supabase/functions only
+the three published font distribution files are accepted. The gateway and
+mail overlays for schema 5 use the same verified backend tree that supplies
+the compiled maintenance verifier. The updater still checks the final package
+against the installed profile before enabling it.
+
+When native mail administration is enabled, an unreadable or invalid relay
+credential at API startup disables connection checks. An authorized status
+request reports relay_configured=false. A check returns HTTP 503 without
+queuing a ticket. Repair the credential and restart the finance service to
+reload it. The status field describes local configuration, not relay reachability.
+The service manager must still be able to load any required unit credentials.
+
 ### Native gateway without the Edge container
 
 The optional `PORTAL_RUST_NO_EDGE=1` setting must match in both

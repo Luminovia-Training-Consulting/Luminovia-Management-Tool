@@ -2,6 +2,7 @@
 //! Compose text. Neither the migration archive nor a database is opened.
 mod images;
 mod inventory;
+mod owners;
 mod proof;
 use serde_json::{Value, json};
 use std::{
@@ -27,6 +28,7 @@ pub(super) fn run(profile: &OsStr) -> io::Result<()> {
     let fragments: Vec<String> =
         serde_json::from_value(input.remove("fragments").ok_or_else(missing)?)?;
     let backend = super::compose::render(profile, &fragments)?;
+    let owners = owners::verified(input.get("paths").ok_or_else(missing)?, profile == "5")?;
     let web = input
         .get("web")
         .and_then(Value::as_str)
@@ -50,7 +52,7 @@ pub(super) fn run(profile: &OsStr) -> io::Result<()> {
     }
     serde_json::to_writer(
         io::stdout().lock(),
-        &json!({"compose":backend,"runtime":runtime}),
+        &json!({"compose":backend,"runtime":runtime,"owners":owners}),
     )?;
     Ok(())
 }
