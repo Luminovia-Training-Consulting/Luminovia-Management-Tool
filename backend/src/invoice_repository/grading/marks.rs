@@ -56,11 +56,14 @@ async fn latest(
     users: &[String],
     staff: bool,
 ) -> Result<HashMap<String, Value>> {
-    let rows=sqlx::query("select distinct on(g.user_id) g.user_id::text,revision::int,attempt_id::text,quiz_version::int,source_score::int,source_passed,policy_version::int,grade_percent::int,grade_label,corrected,created_at::text,reason
- from private.grading_revisions g where g.user_id=any($1::text[]::uuid[]) order by g.user_id,g.revision desc").bind(users).fetch_all(db).await?;
-    rows.iter()
-        .map(|r| Ok((text(r, "user_id")?, grade(r, staff)?)))
-        .collect()
+    let mut rows=sqlx::query("select distinct on(g.user_id) g.user_id::text,revision::int,attempt_id::text,quiz_version::int,source_score::int,source_passed,policy_version::int,grade_percent::int,grade_label,corrected,created_at::text,reason
+ from private.grading_revisions g where g.user_id=any($1::text[]::uuid[]) order by g.user_id,g.revision desc").bind(users).fetch(db);
+    let mut latest = HashMap::with_capacity(users.len());
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let row = row?;
+        latest.insert(text(&row, "user_id")?, grade(&row, staff)?);
+    }
+    Ok(latest)
 }
 // Assessor-only projection. Keep just one candidate per learner as rows
 // arrive. Highest score wins, then newest submission, then lowest UUID.

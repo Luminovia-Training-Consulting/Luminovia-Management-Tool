@@ -173,10 +173,10 @@ pub(super) async fn handle(worker: &Worker, base: &str, request: Request<Incomin
         return response;
     }
     if action == "list" || action == "results" {
-        let Some(object) = result.as_object() else {
+        let Value::Object(mut object) = result else {
             return error(503, "temporarily_unavailable");
         };
-        let Some(rows) = object.get("rows").and_then(Value::as_array) else {
+        let Some(Value::Array(mut rows)) = object.remove("rows") else {
             return error(503, "temporarily_unavailable");
         };
         let Some(input) = object.get("input").and_then(Value::as_object) else {
@@ -207,9 +207,7 @@ pub(super) async fn handle(worker: &Worker, base: &str, request: Request<Incomin
         }) {
             return error(503, "temporarily_unavailable");
         }
-        let mut output = Vec::with_capacity(rows.len());
-        for row in rows {
-            let mut row = row.clone();
+        for row in &mut rows {
             let id = row[key].as_str().unwrap_or_default();
             if action == "results" {
                 row["id"] = json!(format!("{canonical}/results/{id}"));
@@ -217,7 +215,6 @@ pub(super) async fn handle(worker: &Worker, base: &str, request: Request<Incomin
             } else {
                 row["id"] = json!(format!("{canonical_collection}/{id}"));
             }
-            output.push(row);
         }
         let mut headers = Vec::new();
         if let Some(next) = next {
@@ -247,7 +244,7 @@ pub(super) async fn handle(worker: &Worker, base: &str, request: Request<Incomin
         }
         return reply(
             200,
-            json!(output),
+            Value::Array(rows),
             Some(if action == "results" { RESULT } else { LIST }),
             &headers,
         );

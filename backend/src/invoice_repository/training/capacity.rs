@@ -70,10 +70,12 @@ pub(super) async fn read(db: &mut PgConnection, ctx: &Context) -> Result<Value, 
         if kind == "unavailable" && end > ctx.now && absences.len() < 100 {
             absences.push(json!({"id":row.try_get::<&str,_>(0)?,"name":row.try_get::<&str,_>(2)?,"starts_at":utc(start),"ends_at":utc(end)}));
         }
-        for week in &mut weeks {
-            if start >= week.end || end <= week.start {
-                continue;
-            }
+        let first = weeks.partition_point(|week| week.end <= start);
+        for week in weeks
+            .iter_mut()
+            .skip(first)
+            .take_while(|week| week.start < end)
+        {
             let schedule = week.people.entry(who.into()).or_default();
             schedule.add(
                 start.max(week.start),
@@ -87,11 +89,13 @@ pub(super) async fn read(db: &mut PgConnection, ctx: &Context) -> Result<Value, 
             let who: &str = row.try_get(0)?;
             let start = stamp(row.try_get(1)?)?;
             let end = stamp(row.try_get(2)?)?;
-            for week in &mut weeks {
-                if start < week.end
-                    && end > week.start
-                    && let Some(s) = week.people.get_mut(who)
-                {
+            let first = weeks.partition_point(|week| week.end <= start);
+            for week in weeks
+                .iter_mut()
+                .skip(first)
+                .take_while(|week| week.start < end)
+            {
+                if let Some(s) = week.people.get_mut(who) {
                     s.add(start.max(week.start), end.min(week.end), false);
                 }
             }
