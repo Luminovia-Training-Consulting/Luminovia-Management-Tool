@@ -8,6 +8,14 @@ import {
 } from "../src/features/branding/academy-licence-fields.ts";
 import { validateAcademyLicenceTerms } from "./academy-licence.mjs";
 
+import {
+  nativeRegistry,
+  decideRegistry,
+  projectDraft,
+  projectLicence,
+  readPlan,
+} from "./academy-registry-operator.mjs";
+
 export const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
 
 const instant = z.iso.datetime({ precision: 3 });
@@ -74,6 +82,15 @@ export function parseLicenceRequest(input) {
 /** Calculate the reviewed transition for the licensed terms issued by the CLI. */
 export function planLicenceAction(receipt, input, previous) {
   const request = parseLicenceRequest(input);
+  if (nativeRegistry()) {
+    return readPlan(
+      decideRegistry("licence", {
+        draft: projectDraft(receipt),
+        wire: JSON.stringify(request),
+        previous: projectLicence(previous),
+      }),
+    );
+  }
   if (request.version === 1 && previous?.tier === "trial")
     throw new Error("Use a version 2 request to issue the next licensed term.");
   return planRecordedTransition(receipt, request, previous);
@@ -179,20 +196,52 @@ export function indexLicenceActions(registry) {
   const actions = new Map();
   const previousByAction = new Map();
   const termsByAction = new Map();
-  for (const receipt of registry.licences ?? []) {
+  const rows = registry.licences ?? [];
+  const plans =
+    nativeRegistry() && rows.length
+      ? decideRegistry("history", {
+          drafts: registry.drafts.map(projectDraft),
+          licences: rows.map(
+            ({
+              request,
+              installation_id,
+              approval_sha256,
+              tier,
+              licence_sha256,
+              envelope,
+            }) => ({
+              request: JSON.stringify(request),
+              installation_id,
+              approval_sha256,
+              tier,
+              licence_sha256,
+              envelope,
+            }),
+          ),
+        })
+      : undefined;
+  if (
+    plans !== undefined &&
+    (!Array.isArray(plans) || plans.length !== rows.length)
+  )
+    throw new Error("Incomplete Academy licence history.");
+  for (const [index, receipt] of rows.entries()) {
     const draft = drafts.get(receipt.request.draft_request_id);
     const previous = latest.get(receipt.request.draft_request_id);
-    const plan =
-      draft && planRecordedTransition(draft, receipt.request, previous);
+    const plan = plans
+      ? readPlan(plans[index])
+      : draft && planRecordedTransition(draft, receipt.request, previous);
     if (
       !plan ||
-      actions.has(receipt.request.action_id) ||
-      receipt.installation_id !== plan.terms.installation_id ||
-      receipt.approval_sha256 !== plan.approval_sha256 ||
-      receipt.tier !== plan.tier ||
-      receipt.licence_sha256 !== sha256(receipt.envelope) ||
-      (receipt.request.existing_licence_sha256 !== null &&
-        receipt.request.existing_licence_sha256 !== receipt.licence_sha256)
+      (!plans &&
+        (actions.has(receipt.request.action_id) ||
+          receipt.installation_id !== plan.terms.installation_id ||
+          receipt.approval_sha256 !== plan.approval_sha256 ||
+          receipt.tier !== plan.tier ||
+          receipt.licence_sha256 !== sha256(receipt.envelope) ||
+          (receipt.request.existing_licence_sha256 !== null &&
+            receipt.request.existing_licence_sha256 !==
+              receipt.licence_sha256)))
     )
       throw new Error(
         "The private registry has conflicting or modified licence receipts.",

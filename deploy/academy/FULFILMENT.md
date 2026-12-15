@@ -1,5 +1,7 @@
 # Review and confirm a private Academy handover
 
+Install the matching `luminovia-academy` binary before updating the registry scripts. Set `PORTAL_ACADEMY_OPERATOR_BIN` to its trusted absolute path. This is mandatory with `PORTAL_RUST_STORAGE_ONLY=1`. The offline `--registry-plan` command checks draft identities, licence transitions and handover receipts in bounded batches over standard input. It receives private draft data and signed licence records, never signing keys. The caller retains the registry lock. A rejected decision or unavailable configured binary stops the operation.
+
 Use the [approved Academy draft](README.md#review-a-private-customer-academy-draft), its [signed runtime handoff](RUNTIME-HANDOFF.md), and an issued licence for the same installation and source release. Enter the customer agreement reference in the licence request. Export both signed files into the private registry before delivering them through the agreed channel. Obtain the issuer public keys independently of the delivery artifacts.
 
 ```sh

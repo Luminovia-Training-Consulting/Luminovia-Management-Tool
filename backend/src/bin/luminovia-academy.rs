@@ -3,11 +3,20 @@
 mod academy_export;
 mod academy_health;
 mod academy_operator;
+mod academy_registry;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
     if let [mode] = args.as_slice() {
+        if mode == "--registry-plan" {
+            let Some(result) = academy_registry::run() else {
+                eprintln!("academy_registry_rejected");
+                std::process::exit(1)
+            };
+            println!("{result}");
+            return;
+        }
         if mode == "--health-topology" || mode == "--health-report" {
             let Some(report) = academy_health::run(mode == "--health-topology") else {
                 eprintln!("academy_health_rejected");

@@ -1,4 +1,8 @@
 /** Review and register an offline customer academy draft. No remote side effects. */
+import {
+  nativeRegistry,
+  decideRegistry,
+} from "./academy-registry-operator.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createHash, createPrivateKey, createPublicKey } from "node:crypto";
@@ -92,6 +96,23 @@ const approvalHash = (draft) =>
     .update("Luminovia Academy Draft Approval v1\n" + JSON.stringify(draft))
     .digest("hex");
 
+function draftBindings(drafts) {
+  const bindings = decideRegistry("drafts", {
+    drafts: drafts.map((draft) => JSON.stringify(draft)),
+  });
+  if (
+    !Array.isArray(bindings) ||
+    bindings.length !== drafts.length ||
+    bindings.some(
+      (binding) =>
+        !z.uuid().safeParse(binding?.installation_id).success ||
+        !digestSchema.safeParse(binding?.approval_sha256).success,
+    )
+  )
+    throw new Error("Invalid Academy draft bindings.");
+  return bindings;
+}
+
 function parseDraft(input) {
   const result = draftSchema.safeParse(input);
   if (!result.success) {
@@ -108,7 +129,8 @@ function parseDraft(input) {
 /** Canonical private input and exact downstream targets, with no generated secrets. */
 export function planCustomerAcademyDraft(input) {
   const draft = parseDraft(input);
-  const id = installationId(draft.request_id);
+  const binding = nativeRegistry() ? draftBindings([draft])[0] : null;
+  const id = binding?.installation_id ?? installationId(draft.request_id);
   let runtime;
   try {
     runtime = describeAcademyRuntime({
@@ -134,7 +156,7 @@ export function planCustomerAcademyDraft(input) {
       ],
       limits: draft.licence.limits,
     },
-    approval_sha256: approvalHash(draft),
+    approval_sha256: binding?.approval_sha256 ?? approvalHash(draft),
   };
 }
 
@@ -204,6 +226,20 @@ async function readRegistry(root) {
   if (!parsed.success)
     throw new Error("The private draft registry does not match its schema.");
   const { data } = parsed;
+  if (nativeRegistry()) {
+    const bindings = draftBindings(data.drafts.map((receipt) => receipt.draft));
+    if (
+      data.drafts.some(
+        (receipt, index) =>
+          receipt.installation_id !== bindings[index].installation_id ||
+          receipt.approval_sha256 !== bindings[index].approval_sha256,
+      )
+    )
+      throw new Error(
+        "The private draft registry has conflicting or modified receipts.",
+      );
+    return data;
+  }
   const domains = new Set(),
     targets = new Map(),
     requests = new Set();

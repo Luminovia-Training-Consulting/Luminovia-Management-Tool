@@ -42,15 +42,20 @@ fn terms(cmd: &Command, raw: &str) -> Result<Terms> {
     let value: Value = serde_json::from_str(raw)?;
     require(value["limits"].is_object())?;
     let t: Terms = serde_json::from_str(raw)?;
-    let id = t
-        .installation_id
-        .parse::<luminovia_backend::identifiers::UserId>()?;
     require(
-        t.installation_id == id.to_string()
-            && t.installation_id == cmd.installation_id
+        t.installation_id == cmd.installation_id
             && t.edition == cmd.edition
             && t.release_commit == cmd.release_commit,
     )?;
+    validate_terms(&t)?;
+    Ok(t)
+}
+
+pub(super) fn validate_terms(t: &Terms) -> Result<()> {
+    let id = t
+        .installation_id
+        .parse::<luminovia_backend::identifiers::UserId>()?;
+    require(t.installation_id == id.to_string())?;
     require(
         matches!(
             t.edition.as_str(),
@@ -80,7 +85,7 @@ fn terms(cmd: &Command, raw: &str) -> Result<Terms> {
             && expires <= grace
             && grace - expires <= time::Duration::days(30),
     )?;
-    Ok(t)
+    Ok(())
 }
 pub(super) fn signed(cmd: &Command) -> Result<(Terms, String, Option<String>)> {
     require(match cmd.action.as_str() {

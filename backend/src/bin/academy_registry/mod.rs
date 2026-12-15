@@ -1,0 +1,152 @@
+//! Offline private registry decisions. The caller retains its registry lock
+//! and signing keys. No paths, subprocesses or database access here.
+mod drafts;
+mod fulfilment;
+mod transition;
+use luminovia_backend::upload_policy::canonical_sha256;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
+use std::io::{self, Read};
+
+fn approval(draft: &Value, domain: &str, wire: &str) -> Option<Value> {
+    let parent = draft["approval_sha256"].as_str()?;
+    if !canonical_sha256(parent) {
+        return None;
+    }
+    let mut sha = Sha256::new();
+    sha.update(format!(
+        "Luminovia Academy {domain} Approval v1\n{parent}\n"
+    ));
+    sha.update(wire.as_bytes());
+    Some(json!(format!("{:x}", sha.finalize())))
+}
+
+fn handoff(draft: &Value, wire: &str, plan: &Value) -> Option<Value> {
+    let handoff = plan["handoff_sha256"].as_str()?;
+    let licence = plan["licence_sha256"].as_str()?;
+    if !canonical_sha256(handoff) || !canonical_sha256(licence) {
+        return None;
+    }
+    let payload = format!(
+        r#"{{"request":{wire},"handoff_sha256":"{handoff}","licence_sha256":"{licence}"}}"#
+    );
+    approval(draft, "Fulfilment", &payload)
+}
+
+fn licence(
+    draft: &Value,
+    wire: &str,
+    request: &Value,
+    previous: Option<&Value>,
+    historical: bool,
+) -> Option<Value> {
+    let mut plan = transition::plan(draft, request, previous, historical)?;
+    plan["approval_sha256"] = approval(draft, "Licence", wire)?;
+    Some(plan)
+}
+
+fn history(input: &Value) -> Option<Value> {
+    let mut drafts = HashMap::new();
+    for draft in input["drafts"].as_array()? {
+        if drafts
+            .insert(draft["draft"]["request_id"].as_str()?, draft)
+            .is_some()
+        {
+            return None;
+        }
+    }
+    let mut latest = HashMap::new();
+    let mut actions = HashSet::new();
+    let mut plans = Vec::new();
+    for row in input["licences"].as_array()? {
+        let wire = row["request"].as_str()?;
+        let request: Value = serde_json::from_str(wire).ok()?;
+        let key = request["draft_request_id"].as_str()?;
+        let draft = *drafts.get(key)?;
+        let plan = licence(draft, wire, &request, latest.get(key), true)?;
+        if !actions.insert(request["action_id"].as_str()?.to_owned())
+            || draft["installation_id"] != row["installation_id"]
+            || row["tier"] != plan["tier"]
+            || row["approval_sha256"] != plan["approval_sha256"]
+            || row["licence_sha256"]
+                != format!("{:x}", Sha256::digest(row["envelope"].as_str()?.as_bytes()))
+            || (!request["existing_licence_sha256"].is_null()
+                && request["existing_licence_sha256"] != row["licence_sha256"])
+        {
+            return None;
+        }
+        latest.insert(
+            key.to_owned(),
+            json!({"request":request,"tier":row["tier"],"licence_sha256":row["licence_sha256"]}),
+        );
+        plans.push(plan);
+    }
+    Some(Value::Array(plans))
+}
+
+fn evaluate(input: Value) -> Option<Value> {
+    let mode = input["action"].as_str()?;
+    if mode == "drafts" {
+        return drafts::plan(&input);
+    }
+    if mode == "history" {
+        return history(&input);
+    }
+    if mode == "confirmed" {
+        let mut unique = HashSet::new();
+        for row in input["entries"].as_array()? {
+            let receipt = &row["receipt"];
+            let request = &receipt["request"];
+            if !unique.insert(request["draft_request_id"].as_str()?)
+                || !fulfilment::valid(&row["draft"], receipt, &row["licence"])
+                || handoff(&row["draft"], row["wire"].as_str()?, receipt)?
+                    != receipt["approval_sha256"]
+                || serde_json::from_str::<Value>(row["wire"].as_str()?)
+                    .ok()?
+                    .ne(request)
+            {
+                return None;
+            }
+        }
+        return Some(Value::Bool(true));
+    }
+    let draft = input.get("draft")?;
+    let wire = input["wire"].as_str()?;
+    let request: Value = serde_json::from_str(wire).ok()?;
+    match mode {
+        "licence" => licence(
+            draft,
+            wire,
+            &request,
+            input.get("previous").filter(|p| !p.is_null()),
+            false,
+        ),
+        "fulfilment" => {
+            let mut plan = fulfilment::plan(
+                draft,
+                &request,
+                input.get("licence")?,
+                input.get("artifacts")?,
+            )?;
+            plan["approval_sha256"] = handoff(draft, wire, &plan)?;
+            Some(plan)
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn run() -> Option<Value> {
+    // Allow escaping of serialized requests within the 4 MiB registry.
+    const MAX: u64 = 8 * 1024 * 1024;
+    let mut bytes = Vec::new();
+    io::stdin()
+        .lock()
+        .take(MAX + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX {
+        return None;
+    }
+    evaluate(serde_json::from_slice(&bytes).ok()?)
+}

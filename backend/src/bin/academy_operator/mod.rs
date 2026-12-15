@@ -39,7 +39,7 @@ struct Brand {
     short_name: String,
     theme_color: String,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Terms {
     installation_id: String,
@@ -49,15 +49,22 @@ struct Terms {
     starts_at: String,
     expires_at: String,
     grace_until: String,
-    limits: Limits,
     modules: [String; 1],
+    limits: Limits,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Limits {
     seat_count: i64,
     storage_bytes: i64,
     api_requests_per_minute: i64,
+}
+
+// Field order is part of the vendor's v1 signed JSON wire format.
+pub(super) fn planned_terms(value: Value) -> Option<String> {
+    let terms: Terms = serde_json::from_value(value).ok()?;
+    verify::validate_terms(&terms).ok()?;
+    serde_json::to_string(&terms).ok()
 }
 
 fn input() -> Result<Vec<u8>> {
