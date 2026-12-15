@@ -10,10 +10,12 @@ use sqlx::{Row, postgres::PgRow};
 const ACCESS: &str = "select r.authorized, exists(select from private.reader_grants where permission='finance.gross.read'),
  m.organisation_id::text, exists(select from private.reader_roles where role in ('lecturer','senior_lecturer'))
  from private.dashboard_reader r left join private.dashboard_memberships m on true limit 1";
-const PLATFORM: &str = "select job_currency,claim_currency,
- ledger_currency,ledger_total::text,revised_platform::text,ledger_platform::text from private.commission_claim_inputs
- where claim_id is not null limit $1";
-// This projection is disjoint from commission_claim_inputs and requires both
+pub(super) const PLATFORM: &str = "select job_currency,claim_currency,
+ ledger_currency,ledger_total::text,revised_platform::text,ledger_platform::text from private.commission_base
+ join unnest($2::text[]::uuid[],$3::integer[]) picked(k,price) on picked.k=claim_id
+ left join private.commission_prices p on p.priced_claim=claim_id and p.version=picked.price
+ where picked.price is null or p.version is not null limit $1";
+// This projection is disjoint from commission_base and requires both
 // gross and finance access for internal revenue. Prices belong to jobs, not
 // sessions. Use the same first-claim order as the dated finance reports.
 pub(super) const VERSIONS: &str = "select claim_id::text,version from private.forecast_versions where company_internal limit 50001";
@@ -64,10 +66,22 @@ impl InvoiceRepository {
             tx.commit().await?;
             return Ok(b"[]".to_vec());
         };
-        let rows = sqlx::query(sql)
-            .bind(MAX_PAYMENTS as i64 + 1)
-            .fetch_all(&mut *tx)
-            .await?;
+        let query = sqlx::query(sql).bind(MAX_PAYMENTS as i64 + 1);
+        let rows = if gross {
+            let selected =
+                super::commission::select_versions(&mut tx, None, None, MAX_PAYMENTS).await?;
+            let result = query
+                .bind(&selected.ids)
+                .bind(selected.prices)
+                .fetch_all(&mut *tx)
+                .await?;
+            if result.len() != selected.ids.len() {
+                return Err(ReadError::Invalid);
+            }
+            result
+        } else {
+            query.fetch_all(&mut *tx).await?
+        };
         if rows.len() > MAX_PAYMENTS {
             return Err(ReadError::TooLarge);
         }

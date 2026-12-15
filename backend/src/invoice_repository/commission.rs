@@ -42,7 +42,11 @@ impl CommissionRequest {
         Some(Self { job, organisation })
     }
 }
-const INPUTS: &str = "
+pub(super) const VERSIONS:&str="select claim_id::text,version,financial from private.commission_versions
+where ($1::text::uuid is null or job_id=$1::text::uuid) and ($2::text::uuid is null or organisation_id=$2::text::uuid
+ or (organisation_id is null and run_organisation_id=$2::text::uuid))
+";
+pub(super) const INPUTS: &str = "
 select job_id::text,title,status::text,capacity,time_zone,rate_unit::text,
        job_currency,job_rate::text,job_total::text,offer_id::text,
        organisation_id::text,organisation_name,offer_currency,offer_rate::text,offer_total::text,
@@ -53,10 +57,54 @@ select job_id::text,title,status::text,capacity,time_zone,rate_unit::text,
        revised_rate,revised_total,revised_percent::text,revised_platform::text,
        revised_net::text,revised_net_total::text,run_organisation_id::text,
        job_customer_name,claim_lecturer_id::text,claimed_at::text
-from private.commission_claim_inputs
-where ($1::uuid is null or job_id=$1::uuid) and ($2::uuid is null or organisation_id=$2::uuid
- or (organisation_id is null and run_organisation_id=$2::uuid))
+from private.commission_base c
+left join unnest($4::text[]::uuid[],$5::integer[],$6::integer[]) picked(k,rev,price) on picked.k=c.claim_id
+left join private.commission_terms t on t.amended_claim=c.claim_id and t.version=picked.rev
+left join private.commission_prices p on p.priced_claim=c.claim_id and p.version=picked.price
+where ($1::text::uuid is null or job_id=$1::text::uuid) and ($2::text::uuid is null or organisation_id=$2::text::uuid
+ or (organisation_id is null and run_organisation_id=$2::text::uuid))
+and (c.claim_id is null or picked.k is not null)
+and (picked.rev is null or t.version is not null) and (picked.price is null or p.version is not null)
 order by job_id,claim_id limit $3";
+
+// A later change may update only the lecturer agreement. Keep the last
+// financial revision separately so that the platform amount is retained.
+#[derive(Default)]
+pub(super) struct Selected {
+    pub ids: Vec<String>,
+    terms: Vec<Option<i32>>,
+    pub prices: Vec<Option<i32>>,
+}
+pub(super) async fn select_versions(
+    db: &mut sqlx::PgConnection,
+    job: Option<&str>,
+    organisation: Option<&str>,
+    limit: usize,
+) -> Result<Selected, ReadError> {
+    let mut rows = sqlx::query_as::<_, (String, Option<i32>, bool)>(VERSIONS)
+        .bind(job)
+        .bind(organisation)
+        .fetch(db);
+    let mut latest = HashMap::<String, (Option<i32>, Option<i32>)>::new();
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let (id, version, financial) = row?;
+        let head = latest.entry(id).or_default();
+        head.0 = head.0.max(version);
+        if financial {
+            head.1 = head.1.max(version);
+        }
+        if latest.len() > limit {
+            return Err(ReadError::TooLarge);
+        }
+    }
+    let mut picked = Selected::default();
+    for (id, (terms, price)) in latest {
+        picked.ids.push(id);
+        picked.terms.push(terms);
+        picked.prices.push(price);
+    }
+    Ok(picked)
+}
 const SLOTS: &str =
     "select job_id::text,starts_at::text,ends_at::text from private.commission_slot_inputs
 where job_id=any($1::text[]::uuid[]) order by job_id,starts_at,id limit $2";
@@ -87,20 +135,39 @@ impl InvoiceRepository {
         sqlx::query("set local time zone 'UTC'")
             .execute(&mut *tx)
             .await?;
+        let selected = select_versions(
+            &mut tx,
+            req.job.as_deref(),
+            req.organisation.as_deref(),
+            MAX_INVOICES,
+        )
+        .await?;
         let rows = sqlx::query(INPUTS)
             .bind(req.job)
             .bind(req.organisation)
             .bind(MAX_INVOICES as i64 + 1)
+            .bind(&selected.ids)
+            .bind(selected.terms)
+            .bind(selected.prices)
             .fetch_all(&mut *tx)
             .await?;
         if rows.len() > MAX_INVOICES {
             return Err(ReadError::TooLarge);
         }
         let mut ids = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         for row in &rows {
+            if let Some(id) = row.try_get::<Option<&str>, _>("claim_id")?
+                && !seen.insert(id)
+            {
+                return Err(ReadError::Invalid);
+            }
             if open_daily(row)? {
                 ids.push(row.try_get::<&str, _>("job_id")?);
             }
+        }
+        if seen.len() != selected.ids.len() {
+            return Err(ReadError::Invalid);
         }
         let slots = if ids.is_empty() {
             vec![]

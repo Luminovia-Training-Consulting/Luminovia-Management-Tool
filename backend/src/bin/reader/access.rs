@@ -161,7 +161,7 @@ where c.status in ('confirmed','cancelled') and (select operational from private
        or (exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) and c.lecturer_id=(select auth.uid())))"#,
     ),
     Projection::new(
-        "commission_claim_inputs",
+        "commission_base",
         r#"select j.id as job_id, j.title, j.status, j.capacity, j.time_zone, j.rate_unit,
        j.currency as job_currency, j.amount as job_rate, j.total_amount as job_total,
        f.job_id as offer_id, f.organisation_id,
@@ -176,9 +176,6 @@ where c.status in ('confirmed','cancelled') and (select operational from private
        l.currency as ledger_currency,l.gross_amount as ledger_rate,l.gross_total_amount as ledger_total,
        l.platform_percent as ledger_percent,l.platform_total_amount as ledger_platform,
        l.lecturer_net_amount as ledger_net,l.lecturer_net_total_amount as ledger_net_total,
-       revision.rate as revised_rate, revision.total as revised_total,
-       a.platform_percent as revised_percent,a.platform_total_amount as revised_platform,
-       a.lecturer_net_amount as revised_net,a.lecturer_net_total_amount as revised_net_total,
        r.organisation_id as run_organisation_id, j.customer_name as job_customer_name,
        c.lecturer_id as claim_lecturer_id, c.created_at as claimed_at
 from public.jobs j
@@ -188,17 +185,27 @@ left join public.organisations o on o.id=coalesce(f.organisation_id,r.organisati
 left join public.job_claims c on c.job_id=j.id and c.status='confirmed'
 left join private.claim_revenue_ledger l on l.claim_id=c.id and l.job_id=j.id
 left join public.profiles p on p.id=coalesce(l.lecturer_id,c.lecturer_id)
-left join lateral (
-  select accepted->>'amount' as rate, accepted->>'total_amount' as total
-  from private.assignment_amendments where claim_id=c.id order by version desc limit 1
-) revision on true
-left join lateral (
-  select m.platform_percent,m.platform_total_amount,m.lecturer_net_amount,m.lecturer_net_total_amount
-  from private.assignment_financial_amendments m
-  join private.assignment_amendments v on v.id=m.amendment_id
-  where m.claim_id=c.id order by v.version desc limit 1
-) a on true
 where not j.company_internal and exists(select from private.reader_grants where permission='finance.gross.read')"#,
+    ),
+    Projection::new(
+        "commission_versions",
+        "select c.claim_id,c.job_id,c.organisation_id,c.run_organisation_id,v.version,m.amendment_id is not null as financial
+ from private.commission_base c
+ left join private.assignment_amendments v on v.claim_id=c.claim_id
+ left join private.assignment_financial_amendments m on m.amendment_id=v.id and m.claim_id=c.claim_id
+ where c.claim_id is not null",
+    ),
+    Projection::new(
+        "commission_terms",
+        "select c.claim_id as amended_claim,v.version,v.accepted->>'amount' as revised_rate,v.accepted->>'total_amount' as revised_total
+ from private.commission_base c join private.assignment_amendments v on v.claim_id=c.claim_id",
+    ),
+    Projection::new(
+        "commission_prices",
+        "select c.claim_id as priced_claim,v.version,m.platform_percent as revised_percent,m.platform_total_amount as revised_platform,
+ m.lecturer_net_amount as revised_net,m.lecturer_net_total_amount as revised_net_total
+ from private.commission_base c join private.assignment_financial_amendments m on m.claim_id=c.claim_id
+ join private.assignment_amendments v on v.id=m.amendment_id and v.claim_id=c.claim_id",
     ),
     Projection::new(
         "commission_slot_inputs",
