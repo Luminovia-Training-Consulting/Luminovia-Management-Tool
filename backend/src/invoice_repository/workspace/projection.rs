@@ -77,11 +77,11 @@ macro_rules! shape {
     };
 }
 macro_rules! course {
-    ($scope:literal) => {shape!(concat!(" from private.ws_course_facts c",$scope);
+    ($scope:literal) => {shape!(concat!(" from private.ws_course_base c",$scope);
         id:Text,organisation_id:Text,internal:Flag,writable:Flag,manager:Flag,teacher:Flag,
         client:Flag,learner:Flag,standard:Flag,premium:Flag,disclosed:Flag,staff:Flag,
         title:Text,description:Text,syllabus:Text,time_zone:Text,venue:Text,
-        delivery_type:Text,organisation_name:Text,starts_at:Time,ends_at:Time,exam_required:Flag
+        delivery_type:Text,organisation_name:Text,exam_required:Flag
     )};
 }
 pub(super) const COURSE: Shape = course!("");
@@ -90,19 +90,20 @@ pub(super) const ACADEMY: Shape = course!(" where not internal and standard and 
 // Navigation never needs the description, venue or delivery details.
 // Keep the long syllabus out of the default and compact response paths.
 macro_rules! navigation {
-    ($($extra:ident:$kind:ident),*) => {shape!(" from private.ws_course_facts";
+    ($($extra:ident:$kind:ident),*) => {shape!(" from private.ws_course_base";
         internal:Flag,manager:Flag,teacher:Flag,learner:Flag,client:Flag,staff:Flag,
-        premium:Flag,ends_at:Time,exam_required:Flag $(,$extra:$kind)*
+        premium:Flag,exam_required:Flag $(,$extra:$kind)*
     )};
 }
 pub(super) const ACCESS: Shape = navigation!();
 pub(super) const NAVIGATION: Shape =
-    navigation!(id:Text,title:Text,time_zone:Text,starts_at:Time,organisation_name:Text);
-pub(super) const SYLLABUS: Shape = navigation!(id:Text,title:Text,time_zone:Text,starts_at:Time,organisation_name:Text,syllabus:Text);
+    navigation!(id:Text,title:Text,time_zone:Text,organisation_name:Text);
+pub(super) const SYLLABUS: Shape =
+    navigation!(id:Text,title:Text,time_zone:Text,organisation_name:Text,syllabus:Text);
 
 macro_rules! catalogue {
     ($($extra:ident:$kind:ident),*) => {shape!(
-        " from private.ws_catalogue_runs c
+        " from private.ws_catalogue_index c
          where ($2::text is null or (c.starts_at is null and ($1::text is not null or c.id>$2::text::uuid))
          or c.starts_at<$1::text::timestamptz or (c.starts_at=$1::text::timestamptz and c.id>$2::text::uuid))
          and ($3='' or strpos(lower(c.title),$3)>0 or strpos(lower(c.organisation_name),$3)>0

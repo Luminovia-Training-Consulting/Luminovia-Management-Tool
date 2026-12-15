@@ -24,9 +24,29 @@ pub(super) async fn timed(db: &mut PgConnection, source: &projection::Shape) -> 
     if course.is_null() {
         return Err(DENIED);
     }
+    let mut bounds = sqlx::query_as::<_, (String, String)>(
+        "select starts_at::text,ends_at::text from private.ws_course_times",
+    )
+    .fetch(db);
+    let mut first = None;
+    let mut last = None;
+    while let Some(row) = std::future::poll_fn(|cx| bounds.as_mut().poll_next(cx)).await {
+        let (start, end) = row?;
+        let begin = super::super::period::stamp(&start)?;
+        let finish = super::super::period::stamp(&end)?;
+        if first.as_ref().is_none_or(|(t, _)| begin < *t) {
+            first = Some((begin, start))
+        }
+        if last.as_ref().is_none_or(|(t, _)| finish > *t) {
+            last = Some((finish, end))
+        }
+    }
     course["ended"] = json!(
-        !course["ends_at"].is_null() && detail::time(&course["ends_at"])? < jiff::Timestamp::now()
+        last.as_ref()
+            .is_some_and(|(t, _)| *t < jiff::Timestamp::now())
     );
+    course["starts_at"] = schedule_time(first)?;
+    course["ends_at"] = schedule_time(last)?;
     Ok(course)
 }
 

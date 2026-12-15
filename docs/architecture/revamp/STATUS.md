@@ -8,6 +8,12 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Workspace detail and navigation stream the selected course's session
+boundaries into Rust. The first indexed start remains the catalogue seek
+key to avoid scanning unrelated courses when paging. Meeting links retain
+their independent time-based access check. Refresh the reader before the API
+for `ws_course_base`, `ws_course_times` and `ws_catalogue_index`.
+
 PDF submission and upload preflight use the same Rust allowance selector
 as timed exam scheduling. Written exam deadlines, learner lists and edits
 use one latest revision per learner and paper. An explicit zero for a paper
@@ -210,7 +216,7 @@ Analytics reads revision numbers only where net amounts are visible.
 Rust selects a single version per assignment and checks the result against
 the session IDs. Both queries apply the same lecturer and organisation filters.
 Refresh the reader before the API to provide `analytics_revisions`, `analytics_terms`,
-`ws_catalogue_runs` and `ws_detail_facts`. The workspace catalogue now reads
+`ws_catalogue_index` and `ws_detail_facts`. The workspace catalogue now reads
 only the fields used for cards, details and teacher lookup. After old APIs
 stop, `--retire-aggregates` can remove the superseded `analytics_claims`,
 `ws_catalogue_facts` and `ws_details` views with RESTRICT.

@@ -31,30 +31,36 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and (internal or standard or current_setting('request.path',true)='/rpc/course_workspace_entitlement')"#,
     ),
     Projection::new(
-        "ws_course_facts",
+        "ws_course_base",
         r#"select a.*,t.title,t.description,t.syllabus,r.time_zone,
  visible.venue,r.delivery_type,o.name organisation_name,
- schedule.*,
  a.premium and exists(select from private.course_exam_settings e where e.run_id=r.id and e.required) exam_required
  from private.reader_ws_scope a join public.course_runs r on r.id=a.id
  join public.course_templates t on t.id=r.template_id
  left join public.organisations o on a.disclosed and o.id=r.organisation_id
  left join lateral (select r.venue where a.disclosed) visible on true
- cross join lateral (select
- (select s.starts_at from public.course_sessions s where s.course_run_id=r.id order by s.starts_at limit 1) starts_at,
- (select s.ends_at from public.course_sessions s where s.course_run_id=r.id order by s.ends_at desc limit 1) ends_at) schedule"#,
+"#,
     ),
     Projection::new(
-        "ws_catalogue_runs",
-        r#"select c.id,c.title,c.time_zone,c.organisation_name,c.starts_at,c.ends_at,c.premium,
- c.learner,c.description,c.syllabus,c.venue,c.delivery_type,c.internal
- from private.ws_course_facts c where current_setting('request.path',true)='/rpc/my_course_workspaces'"#,
+        "ws_course_times",
+        "select s.starts_at,s.ends_at from private.reader_ws_scope c
+ join public.course_sessions s on s.course_run_id=c.id
+ where c.id=nullif(current_setting('luminovia.workspace_run',true),'')::uuid",
+    ),
+    // Keep the first indexed start solely as the seek key. Page-local
+    // counts and timing information are calculated in Rust.
+    Projection::new(
+        "ws_catalogue_index",
+        r#"select c.id,c.title,c.time_zone,c.organisation_name,
+ (select s.starts_at from public.course_sessions s where s.course_run_id=c.id order by s.starts_at limit 1) starts_at,
+ c.premium,c.learner,c.description,c.syllabus,c.venue,c.delivery_type,c.internal
+ from private.ws_course_base c where current_setting('request.path',true)='/rpc/my_course_workspaces'"#,
     ),
     // One display name per active profile. The person identifier and
     // claims stay private, even when several people share a name.
     Projection::new(
         "ws_catalogue_teachers",
-        r#"select c.id course_id,p.display_name from private.ws_catalogue_runs c
+        r#"select c.id course_id,p.display_name from private.ws_catalogue_index c
  join public.profiles p on p.active and exists(
  select from public.job_claims claim join public.jobs j on j.id=claim.job_id
  where claim.lecturer_id=p.id and j.course_run_id=c.id and claim.status='confirmed' and (c.internal or
@@ -87,8 +93,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  from private.reader_ws_detail c join public.course_runs r on r.id=c.id
  left join private.course_workspace_settings s on s.run_id=c.id and c.premium
  left join private.course_meeting_links link on link.course_run_id=c.id and c.disclosed and c.premium
- and r.delivery_type='online' and not coalesce(
- (select s.ends_at<now() from public.course_sessions s where s.course_run_id=c.id order by s.ends_at desc limit 1),false)
+ and r.delivery_type='online' and (not exists(select from public.course_sessions s where s.course_run_id=c.id)
+ or exists(select from public.course_sessions s where s.course_run_id=c.id and s.ends_at>=now()))
  left join private.course_exam_settings es on es.run_id=c.id and c.premium
  left join private.course_timed_exams t on t.run_id=c.id and c.premium"#,
     ),
