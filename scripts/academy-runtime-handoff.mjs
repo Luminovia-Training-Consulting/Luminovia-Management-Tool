@@ -16,6 +16,10 @@ import {
 } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
+import {
+  decideRegistry,
+  nativeRegistry,
+} from "./academy-registry-operator.mjs";
 
 const domain = "Luminovia Academy Runtime Handoff v1\n";
 const targetSchema = z.strictObject({
@@ -50,12 +54,30 @@ export function verifyAcademyRuntimeHandoff(bytes, trustedKey) {
   const envelope = envelopeSchema.parse(JSON.parse(source));
   const key =
     trustedKey instanceof KeyObject ? trustedKey : createPublicKey(trustedKey);
-  const signature = Buffer.from(envelope.signature, "base64url");
-  const contents = payload(envelope.target);
+
   if (
     key.type !== "public" ||
     key.asymmetricKeyType !== "ed25519" ||
-    encode(envelope) !== source ||
+    encode(envelope) !== source
+  )
+    throw new Error("academy_runtime_handoff_signature");
+  if (nativeRegistry()) {
+    const result = decideRegistry("runtime", {
+      wire: source,
+      public_key: key
+        .export({ type: "spki", format: "der" })
+        .toString("base64url"),
+    });
+    if (
+      typeof result?.sha256 !== "string" ||
+      !/^[a-f0-9]{64}$/.test(result.sha256)
+    )
+      throw new Error("academy_runtime_handoff_signature");
+    return { target: envelope.target, sha256: result.sha256 };
+  }
+  const signature = Buffer.from(envelope.signature, "base64url");
+  const contents = payload(envelope.target);
+  if (
     signature.toString("base64url") !== envelope.signature ||
     !verify(null, contents, key, signature)
   )

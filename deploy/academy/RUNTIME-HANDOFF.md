@@ -1,5 +1,7 @@
 # Approved Academy runtime handoff
 
+For native verification, set `PORTAL_ACADEMY_OPERATOR_BIN` to the absolute path of the matching trusted `luminovia-academy` binary before running the runtime configuration or public checks. Storage-only mode requires it. The offline operator checks the canonical handoff, Ed25519 signature and digest using the separately supplied public key. It never needs the signing key.
+
 The private draft registry records the approved installation. The issuer can export an Ed25519-signed handoff once the draft is approved.
 
 ```sh

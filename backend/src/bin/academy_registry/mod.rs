@@ -2,6 +2,7 @@
 //! and signing keys. No paths, subprocesses or database access here.
 mod drafts;
 mod fulfilment;
+mod runtime;
 mod transition;
 use luminovia_backend::upload_policy::canonical_sha256;
 use serde_json::{Value, json};
@@ -87,6 +88,9 @@ fn history(input: &Value) -> Option<Value> {
 
 fn evaluate(input: Value) -> Option<Value> {
     let mode = input["action"].as_str()?;
+    if mode == "runtime" {
+        return runtime::verify(&input);
+    }
     if mode == "drafts" {
         return drafts::plan(&input);
     }
