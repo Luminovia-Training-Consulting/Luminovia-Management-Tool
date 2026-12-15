@@ -48,6 +48,11 @@ impl fmt::Display for ParseUuidError {
 
 impl std::error::Error for ParseUuidError {}
 
+/// Whether a storage key component uses the canonical lowercase UUID spelling.
+pub fn canonical_uuid(input: &str) -> bool {
+    parse_uuid_bytes(input).is_ok() && !input.bytes().any(|b| b.is_ascii_uppercase())
+}
+
 /// Parses exactly 36 bytes of UUID text into its 16-byte representation.
 ///
 /// The parser accepts uppercase and lowercase ASCII hexadecimal digits,

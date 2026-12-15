@@ -173,7 +173,7 @@ pub(super) async fn contract(db: &mut PgConnection, form: Contract) -> Result<Va
     let name = form.p_name.as_deref().ok_or(BAD)?;
     let size = form
         .p_size
-        .filter(|v| (1..=104_857_600).contains(v))
+        .filter(|v| (1..=crate::upload_policy::MAX_FILE_SIZE as i64).contains(v))
         .ok_or(BAD)?;
     if !(1..=200).contains(&name.chars().count())
         || name

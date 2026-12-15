@@ -44,6 +44,4 @@ async fn lock(db: &mut PgConnection, query: &'static str) -> Result<()> {
     Ok(())
 }
 
-fn hex_digest(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|c| matches!(c,b'0'..=b'9' | b'a'..=b'f'))
-}
+use crate::upload_policy::canonical_sha256 as hex_digest;

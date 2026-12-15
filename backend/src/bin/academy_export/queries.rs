@@ -120,14 +120,18 @@ pub(super) const SECTIONS: &[(&str, &str)] = &[
     document.mime_type as document_mime, document.current_version_id=version.id as current_version,
     document.owner_id=version.uploaded_by as owner_matches,
     document.uploaded_by=version.uploaded_by as uploader_matches,
-    exists(select from private.course_resources r where r.version_id=version.id and r.removed_at is null) resource,
-    exists(select from private.course_exam_documents r where r.version_id=version.id and r.removed_at is null) exam,
-    exists(select from private.course_attendance_evidence e
+    case when document.kind='material' then
+      exists(select from private.course_resources r where r.version_id=version.id and r.removed_at is null)
+      else false end resource,
+    case when document.kind='material' then
+      exists(select from private.course_exam_documents r where r.version_id=version.id and r.removed_at is null)
+      else false end exam,
+    case when document.kind='material' then exists(select from private.course_attendance_evidence e
        join public.course_sessions s on s.id=e.session_id
        join private.academy_course_material_intake i on i.run_id=s.course_run_id
        and i.session_id=e.session_id and i.version_id=e.version_id
        where e.version_id=version.id and e.source='academy_scan' and i.purpose='attendance_evidence'
-       and i.expected_sha256=version.sha256) attendance_link
+       and i.expected_sha256=version.sha256) else false end attendance_link
  from public.document_versions version join public.documents document on document.id=version.document_id
  where version.status='clean' and document.deleted_at is null
  and not exists(select from private.deletion_operations op where op.kind='document' and op.target_id=document.id)

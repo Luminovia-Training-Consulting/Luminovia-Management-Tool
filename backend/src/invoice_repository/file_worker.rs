@@ -251,9 +251,7 @@ fn id(value: &str) -> Result<String> {
     Ok(value.to_ascii_lowercase())
 }
 
-pub(super) fn digest(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|v| matches!(v,b'0'..=b'9'|b'a'..=b'f'))
-}
+pub(super) use crate::upload_policy::canonical_sha256 as digest;
 
 /// Receipt length is a property of the upload channel. Neither academy
 /// nor course submissions use the compact rejection format.

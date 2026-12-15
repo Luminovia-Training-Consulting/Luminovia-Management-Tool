@@ -2,6 +2,10 @@
 //! this filter. An incomplete snapshot can never emit the terminal marker.
 mod queries;
 use luminovia_backend::file_verification::accepted_file_receipt;
+use luminovia_backend::{
+    identifiers::canonical_uuid,
+    upload_policy::{MAX_FILE_SIZE, canonical_sha256},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::{self, BufRead, Read, Write};
@@ -35,6 +39,27 @@ struct FileRecord {
     mime_type: String,
     size_bytes: u64,
     sha256: Option<String>,
+}
+
+impl FileRecord {
+    // Reject an inconsistent object before it reaches the packer. Only
+    // approved rows must have complete metadata, since unrelated versions
+    // can legitimately lack a clean object or digest.
+    fn validate(&self) -> io::Result<()> {
+        let mut parts = self.object_path.split('/');
+        if !(1..=MAX_FILE_SIZE as u64).contains(&self.size_bytes)
+            || !self.sha256.as_deref().is_some_and(canonical_sha256)
+            || !parts.next().is_some_and(canonical_uuid)
+            || !canonical_uuid(&self.document_id)
+            || !canonical_uuid(&self.id)
+            || parts.next() != Some(self.document_id.as_str())
+            || parts.next() != Some(self.id.as_str())
+            || parts.next().is_some()
+        {
+            return Err(invalid());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Deserialize)]
@@ -81,6 +106,7 @@ impl Evidence<'_> {
 fn write_file(input: &[u8], edition: &str, out: &mut impl Write) -> io::Result<()> {
     let proof: Evidence<'_> = serde_json::from_slice(input).map_err(|_| invalid())?;
     if proof.approved(edition) {
+        proof.metadata.validate()?;
         serde_json::to_writer(&mut *out, &proof.metadata)?;
         out.write_all(b"\n")?;
     }

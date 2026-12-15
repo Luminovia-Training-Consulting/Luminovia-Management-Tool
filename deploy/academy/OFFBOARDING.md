@@ -11,7 +11,11 @@ and every parent directory must be root-owned, free of symlinks and closed
 to group and other writes. The exporter sends the database snapshot through
 the Rust filter in memory. It rejects a missing installation identity,
 incomplete stream or pending deletion. Finish outstanding deletion operations
-before entering maintenance. The operator receives no Docker socket or
+before entering maintenance. For each retained version the filter checks
+the lowercase SHA-256 format, a size of 1 byte to 100 MiB and a three-UUID
+object path ending in the document ID and version ID. The packer checks the
+actual bytes against the recorded length and digest during encryption.
+The operator receives no Docker socket or
 database password as an argument. Never save raw snapshot output in a log.
 The standalone SQL fixture is no longer an export entry point.
 

@@ -53,7 +53,7 @@ impl<'a> Input<'a> {
                 return Err(BAD);
             }
         }
-        if !(1..=104_857_600).contains(&self.size)
+        if !(1..=crate::upload_policy::MAX_FILE_SIZE as i64).contains(&self.size)
             || !(1..=200).contains(&self.name.chars().count())
             || self
                 .name

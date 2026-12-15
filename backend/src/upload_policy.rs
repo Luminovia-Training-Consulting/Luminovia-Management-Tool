@@ -1,8 +1,16 @@
 //! Dependency-free upload format policy. Detection is performed by a trusted
 //! caller and its result is kept distinct from client supplied MIME metadata.
 
-/// Maximum accepted source size, matching the current file edge function.
+/// Common limit for reservations, stored objects and retained export files.
 pub const MAX_FILE_SIZE: usize = 100 * 1024 * 1024;
+
+/// Canonical SHA-256 representation used in file grants and reservations.
+pub fn canonical_sha256(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
 
 /// A MIME result produced by an independent trusted byte detector.
 #[derive(Clone, Copy, Eq, PartialEq)]

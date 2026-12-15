@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-const MAX_FILE_BYTES: usize = 100 * 1024 * 1024;
+use crate::upload_policy::MAX_FILE_SIZE as MAX_FILE_BYTES;
 const MAX_SCOPED_BYTES: usize = 10 * 1024 * 1024;
 
 #[derive(Deserialize)]
