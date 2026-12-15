@@ -130,6 +130,33 @@ pub(super) fn plan(original: &str) -> Result<Plan, &'static str> {
     if server.len() > 1024 * 1024 {
         return Err("updated environment too large");
     }
+    let rendered = parse(&server)?;
+    let notification = notification(&rendered)?;
+    Ok(Plan {
+        server,
+        notification,
+    })
+}
+
+pub(crate) fn notification(
+    values: &std::collections::BTreeMap<String, String>,
+) -> Result<String, &'static str> {
+    for key in [
+        "SERVICE_ROLE_KEY",
+        "SUPABASE_PUBLIC_URL",
+        "SITE_URL",
+        "MAIL_RELAY_USERNAME",
+        "MAIL_RELAY_PASSWORD",
+    ] {
+        if values.get(key).is_none_or(String::is_empty) {
+            return Err("required notification environment missing");
+        }
+    }
+    let username = &values["MAIL_RELAY_USERNAME"];
+    let password = &values["MAIL_RELAY_PASSWORD"];
+    if !valid_user(username) || password.len() < 40 {
+        return Err("invalid relay settings");
+    }
     let public = secure(&values["SUPABASE_PUBLIC_URL"], false)?;
     let app = secure(&values["SITE_URL"], true)?;
     let notification = [
@@ -151,10 +178,7 @@ pub(super) fn plan(original: &str) -> Result<Plan, &'static str> {
         .map(|(k, v)| format!("{k}='{v}'\n"))
         .collect();
     parse(&notification)?;
-    Ok(Plan {
-        server,
-        notification,
-    })
+    Ok(notification)
 }
 fn valid_user(s: &str) -> bool {
     let Some(hex) = s

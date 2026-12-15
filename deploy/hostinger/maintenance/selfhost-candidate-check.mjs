@@ -10,7 +10,7 @@ import {createServer} from "node:net";
 import {request as httpsRequest} from "node:https";
 import {dirname, isAbsolute, join, relative, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
-import {createConfiguration, writeConfiguration,} from "../selfhost/generate-env.mjs";
+import {createConfiguration} from "../../../scripts/testing/fixtures/native-selfhost-env.mjs";
 import {assertLocalDocker, cleanEnvironment,} from "../../../scripts/runtime-lib.mjs";
 import {requireReplayMode} from "../../../scripts/migration-history.mjs";
 import {maintenanceMigrations} from "./daily-updates.mjs";
@@ -829,7 +829,8 @@ export async function checkCandidate({
         const ports = await allocateCandidatePorts();
         assert.equal(new Set(Object.values(ports)).size, 3);
         const origin = "https://127.0.0.1:" + ports.public;
-        const generated = createConfiguration({
+        const envFile = join(scratch, "selfhost.env");
+        const generated = createConfiguration(envFile, {
             portalOrigin: origin,
             apiOrigin: origin + "/backend",
             dataDirectory: join(scratch, "runtime-data"),
@@ -851,8 +852,12 @@ export async function checkCandidate({
                 .filter(([key]) => /KEY|SECRET|PASS|TOKEN|USERNAME/.test(key))
                 .map(([, value]) => value),
         ];
-        const envFile = join(scratch, "selfhost.env");
-        writeConfiguration(envFile, generated);
+        // Only the fresh private candidate file receives Mailpit overrides.
+        const candidateText = Object.entries(generated.server).map(([key, value]) => {
+            if (/[\r\n\0']/.test(value)) throw new Error("invalid candidate setting");
+            return key + "='" + value + "'\n";
+        }).join("");
+        writeFileSync(envFile, candidateText, {flag: "w", mode: 0o600});
         mkdirSync(join(scratch, "certs"));
         await run("openssl", candidateCertificateArguments(join(scratch, "certs")));
         mkdirSync(join(scratch, "www/releases/candidate"), {recursive: true});

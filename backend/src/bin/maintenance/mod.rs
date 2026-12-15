@@ -9,6 +9,8 @@ pub(crate) mod publication;
 pub(crate) mod push;
 #[cfg(unix)]
 pub(crate) mod relay_env;
+#[cfg(target_os = "linux")]
+pub(crate) mod setup;
 pub(crate) use provision::emit;
 
 use jiff::{SignedDuration, Timestamp};

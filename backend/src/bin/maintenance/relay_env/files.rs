@@ -61,7 +61,7 @@ fn read_checked(path: &Path, expected: &fs::Metadata) -> Result<String, &'static
     }
     String::from_utf8(bytes).map_err(|_| BAD)
 }
-fn exclusive(path: &Path, contents: &str) -> Result<(), &'static str> {
+pub(crate) fn exclusive(path: &Path, contents: &str) -> Result<(), &'static str> {
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -81,15 +81,16 @@ fn exclusive(path: &Path, contents: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-pub(super) fn migrate(path: &Path, apply: bool) -> Result<bool, &'static str> {
-    if apply && effective_uid()? != 0 {
-        return Err("apply mail relay migration as root");
-    }
-    let parent = path.parent().ok_or(BAD)?;
-    if fs::canonicalize(path).map_err(|_| BAD)? != path {
+pub(crate) fn locked_directory(
+    parent: &Path,
+) -> Result<(fs::File, std::path::PathBuf), &'static str> {
+    if !parent.is_absolute() || fs::canonicalize(parent).map_err(|_| BAD)? != parent {
         return Err(BAD);
     }
     let expected = inspect(parent, true)?;
+    if expected.permissions().mode() & 0o777 != 0o700 {
+        return Err(BAD);
+    }
     let dir = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC | libc::O_NOFOLLOW)
@@ -100,9 +101,18 @@ pub(super) fn migrate(path: &Path, apply: bool) -> Result<bool, &'static str> {
     if opened.dev() != expected.dev() || opened.ino() != expected.ino() {
         return Err(BAD);
     }
-    // Resolve every subsequent operation relative to this locked directory.
     use std::os::fd::AsRawFd;
     let base = std::path::PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()));
+    Ok((dir, base))
+}
+
+pub(super) fn migrate(path: &Path, apply: bool) -> Result<bool, &'static str> {
+    if apply && effective_uid()? != 0 {
+        return Err("apply mail relay migration as root");
+    }
+    let parent = path.parent().ok_or(BAD)?;
+    let (dir, base) = locked_directory(parent)?;
+    // Resolve every subsequent operation relative to this locked directory.
     let name = path.file_name().ok_or(BAD)?;
     let path = base.join(name);
     let mut worker_name = name.to_owned();

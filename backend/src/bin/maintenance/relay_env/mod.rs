@@ -1,6 +1,7 @@
 //! Standalone relay setup. Never print private environment contents.
-mod files;
+pub(crate) mod files;
 mod plan;
+pub(crate) use plan::notification;
 
 pub(crate) fn run(path: &std::path::Path, apply: bool) -> Result<(), &'static str> {
     let changed = files::migrate(path, apply)?;

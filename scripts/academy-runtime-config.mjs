@@ -10,12 +10,9 @@ import { isIP } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
+import { maintenance } from "./native-maintenance.mjs";
 import { z } from "zod";
 import { academyDomainLabels } from "../src/features/branding/academy-customer-draft-schema.ts";
-import {
-  createConfiguration,
-  writeConfiguration,
-} from "../deploy/hostinger/selfhost/generate-env.mjs";
 import {
   readRuntimeHandoffFile,
   verifyAcademyRuntimeHandoff,
@@ -81,26 +78,6 @@ export function initializeAcademyRuntime(
   if (typeof bindAddress !== "string" || isIP(bindAddress) !== 4)
     throw new Error("academy_runtime_bind_address");
 
-  const configuration = createConfiguration({
-    portalOrigin: identity.portal_origin,
-    apiOrigin: identity.api_base_url,
-    dataDirectory: identity.data_directory,
-    network: identity.backend_network,
-  });
-  Object.assign(configuration.server, {
-    COMPOSE_PROJECT_NAME: identity.compose_project,
-    ACADEMY_INSTALLATION_ID: identity.installation_id,
-    ACADEMY_EDITION: identity.edition,
-    ACADEMY_BIND_ADDRESS: bindAddress,
-    PORTAL_DOMAIN: new URL(identity.portal_origin).hostname,
-    PORTAL_WWW_DIR: identity.browser_directory,
-    PORTAL_INVITES_ENABLED: "false",
-    ACADEMY_NOTIFICATION_MAIL_ENABLED: "false",
-    GLOBAL_S3_BUCKET: identity.compose_project + "-files",
-    STORAGE_TENANT_ID: identity.compose_project,
-    SMTP_SENDER_NAME: "Academy",
-  });
-
   // Exclusive creation never resets secrets or retained data, including empty
   // existing directories and symbolic links. All children are operator-owned.
   mkdirSync(root, { mode: 0o700 });
@@ -111,7 +88,16 @@ export function initializeAcademyRuntime(
       identity.browser_directory,
     ])
       mkdirSync(path, { mode: 0o700 });
-    writeConfiguration(join(root, "runtime.env"), configuration);
+    const result = maintenance([
+      "--generate-academy-env",
+      root,
+      identity.portal_origin,
+      identity.installation_id,
+      identity.edition,
+      bindAddress,
+    ]);
+    if (result.status !== 0)
+      throw result.error ?? new Error("academy_runtime_generator");
     writeFileSync(
       join(root, "installation.json"),
       JSON.stringify(identity, null, 2) + "\n",

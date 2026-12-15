@@ -9,6 +9,12 @@ mod xapi;
 async fn main() -> std::process::ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let result = match &args[..] {
+        #[cfg(target_os = "linux")]
+        [arg, rest @ ..] if arg == "--generate-env" => maintenance::setup::run(rest),
+        #[cfg(target_os = "linux")]
+        [arg, rest @ ..] if arg == "--generate-academy-env" => {
+            maintenance::setup::academy::run(rest)
+        }
         #[cfg(unix)]
         [arg, file] if arg == "--configure-mail-relay" => {
             maintenance::relay_env::run(file.as_ref(), false)
@@ -68,7 +74,7 @@ async fn main() -> std::process::ExitCode {
                 .map_err(|_| "cannot emit publication views")
         }
         _ => Err(
-            "expected --configure-mail-relay FILE [--apply], --xapi-deliver ARCHIVE, --xapi-dispatch COURSES CHECKPOINT, --render-native-clusters, --emit-push-views, --configure-web-push, --render-storage-reference, --render-storage-routes, --verify-storage-routes, --verify-storage-history, --verify-schedule-owners INSTALLATION, --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --refresh-publication-views, --auth-events-tick, --emit-auth-events-views or --emit-auth-events-handoff",
+            "expected --generate-env --help, --generate-academy-env ROOT ORIGIN ID EDITION BIND, --configure-mail-relay FILE [--apply], --xapi-deliver ARCHIVE, --xapi-dispatch COURSES CHECKPOINT, --render-native-clusters, --emit-push-views, --configure-web-push, --render-storage-reference, --render-storage-routes, --verify-storage-routes, --verify-storage-history, --verify-schedule-owners INSTALLATION, --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --refresh-publication-views, --auth-events-tick, --emit-auth-events-views or --emit-auth-events-handoff",
         ),
     };
     if let Err(message) = result {

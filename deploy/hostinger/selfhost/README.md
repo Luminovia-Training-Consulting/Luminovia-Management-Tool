@@ -34,16 +34,29 @@ File uploads use bounded type, signature, size and image-structure validation be
 
 ## Create configuration once
 
-Run from the repository root, using an ignored private output path:
+Generate the initial environment with the Rust maintenance CLI from the
+matching release on Linux. For Academy initialization and the isolated
+candidate tools, set `LUMINOVIA_MAINTENANCE_BINARY` to the absolute path of
+that binary. In a source checkout with no override, the tools use Cargo
+with the locked backend dependencies and the repository Rust toolchain.
+Keep the output under an ignored private path:
 
-    node deploy/hostinger/selfhost/generate-env.mjs \
-      --output .local/hostinger/selfhost.env \
+    sudo /opt/luminovia-portal/finance/luminovia-maintenance --generate-env \
+      --output /opt/luminovia-portal/private/selfhost.env \
       --portal-origin https://cms.luminovia.org \
       --api-origin https://cms.luminovia.org/backend \
       --data-dir /opt/luminovia-portal/data
 
-The command creates three mode-0600 files: the private server file, `<server-env>.notification.env` for the disabled worker, and a `.public.env` containing only `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The notification file has only its own service-role key and generated internal relay credential; provider mail passwords remain in Vault. Existing files are never overwritten. Credential values are never printed. Do not copy either private file into a frontend build or static
-document root.
+The output parent directory must already exist, be owned by the invoking user (root in this example), and deny
+access to group and other users (mode 0700 or stricter). The command creates
+three mode-0600 files: the private server file, `<server-env>.notification.env` for the disabled worker, and a `.public.env` containing only `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The notification file has only its own service-role key and generated internal relay credential; provider mail passwords remain in Vault. Existing files are never overwritten. Credential values are never printed. Do not copy either private file into a frontend build or static
+document root. Existing output files are never overwritten; choose a new path
+or move the existing files deliberately before generating another environment.
+This command generates initial configuration only. For an existing install,
+`--configure-mail-relay` is a separate operation that inspects and, with
+`--apply`, updates only the mail relay settings; it does not regenerate the
+environment. Do not use either command as live-change advice: review changes
+and use the deployment's normal isolated candidate and rollout process.
 
 Review the [privileged authenticator rollout and recovery rehearsal](PRIVILEGED-MFA.md) before enabling enforcement.
 

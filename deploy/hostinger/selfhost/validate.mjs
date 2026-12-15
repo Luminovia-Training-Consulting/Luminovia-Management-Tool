@@ -10,7 +10,7 @@ import {tmpdir} from "node:os";
 import {dirname, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {spawnSync} from "node:child_process";
-import {createConfiguration, writeConfiguration} from "./generate-env.mjs";
+import {createConfiguration as provision, generate} from "../../../scripts/testing/fixtures/native-selfhost-env.mjs";
 import {checkGatewayRouting} from "./gateway-check.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -23,7 +23,9 @@ try {
         apiOrigin: "https://portal.example.invalid/backend",
         dataDirectory: resolve(directory, "data"),
     };
-    const configuration = createConfiguration(options);
+    const output = resolve(directory, "selfhost.env");
+    const createConfiguration = (values) => provision(resolve(directory, "invalid-input.env"), values);
+    const configuration = provision(output, options);
     const server = configuration.server;
     for (const [key, role] of [
         ["ANON_KEY", "anon"],
@@ -147,8 +149,7 @@ try {
     assert.throws(() =>
         createConfiguration({...options, dataDirectory: "relative"}),
     );
-    const output = resolve(directory, "private", "selfhost.env");
-    const paths = writeConfiguration(output, configuration);
+    const paths = configuration.paths;
     assert.equal(paths.length, 3);
     assert(paths.every((path) => (statSync(path).mode & 0o777) === 0o600));
     const original = readFileSync(output);
@@ -159,28 +160,10 @@ try {
     assert(workerFile.includes(server.SERVICE_ROLE_KEY));
     assert(!publicFile.includes(server.MAIL_RELAY_PASSWORD));
     assert(!publicFile.includes(server.PORTAL_MAIL_RELAY_CONTROL_TOKEN));
-    assert.throws(() => writeConfiguration(output, configuration));
+    assert.throws(() => provision(output, options));
     assert.deepEqual(readFileSync(output), original);
 
-    const generator = resolve(here, "generate-env.mjs");
-    const generatorArgs = (destination, flags = []) => [
-        generator,
-        "--output",
-        destination,
-        "--portal-origin",
-        "https://portal.example.invalid",
-        "--api-origin",
-        "https://portal.example.invalid/backend",
-        "--data-dir",
-        resolve(directory, "data"),
-        ...flags,
-    ];
-    const runGenerator = (destination, flags = []) =>
-        spawnSync(
-            process.execPath,
-            generatorArgs(destination, flags),
-            {encoding: "utf8", timeout: 10_000},
-        );
+    const runGenerator = (destination, flags) => generate(destination, options, flags);
     const readSetting = (path, name) => {
         const match = readFileSync(path, "utf8").match(
             new RegExp(`^${name}='(true|false)'$`, "m"),
