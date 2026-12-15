@@ -45,6 +45,29 @@ pub(super) fn validate<'a>(
     paths: impl Iterator<Item = &'a str>,
     standalone: Option<bool>,
 ) -> Result<(), &'static str> {
+    let files = storage_paths(paths)?;
+    for required in [
+        &format!("{NOTICES}LICENSE-DejaVu.txt"),
+        &format!("{NOTICES}README.md"),
+        "deploy/hostinger/selfhost/compose.native.yml",
+        "deploy/hostinger/selfhost/envoy/cds.native.yaml",
+        "deploy/hostinger/finance/native-mail-admin.yml",
+    ] {
+        if !files.contains(required) {
+            return Err("incomplete native runtime inputs");
+        }
+    }
+    if Some(files.contains("deploy/hostinger/finance/native-compose.yml")) == standalone {
+        return Err("invalid native Compose layout");
+    }
+    Ok(())
+}
+
+// Transitional builds validate their explicit Edge and delivery exceptions
+// separately. The rest of the package must meet the native storage policy.
+pub(super) fn storage_paths<'a>(
+    paths: impl Iterator<Item = &'a str>,
+) -> Result<BTreeSet<&'a str>, &'static str> {
     let mut files = BTreeSet::new();
     for path in paths {
         let extension = path
@@ -92,11 +115,6 @@ pub(super) fn validate<'a>(
     }
     for required in [
         CATALOGUE,
-        &format!("{NOTICES}LICENSE-DejaVu.txt"),
-        &format!("{NOTICES}README.md"),
-        "deploy/hostinger/selfhost/compose.native.yml",
-        "deploy/hostinger/selfhost/envoy/cds.native.yaml",
-        "deploy/hostinger/finance/native-mail-admin.yml",
         "deploy/hostinger/Caddyfile",
         "deploy/hostinger/compose.yml",
     ] {
@@ -104,8 +122,5 @@ pub(super) fn validate<'a>(
             return Err("incomplete native runtime inputs");
         }
     }
-    if Some(files.contains("deploy/hostinger/finance/native-compose.yml")) == standalone {
-        return Err("invalid native Compose layout");
-    }
-    Ok(())
+    Ok(files)
 }

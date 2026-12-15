@@ -1,34 +1,30 @@
-//! Read the standalone controller's embedded inventory as data, never Python.
-//! Only archive paths present in this build are returned. The installed
-//! controller retains historical names for digest-checked cleanup.
+//! A storage-only host can temporarily retain Edge ingress and optional
+//! delivery workers. Account for the exact inputs before declaring ownership.
+#[path = "../../../../../backend/src/bin/common/delivery_inputs.rs"]
+mod delivery_inputs;
+#[path = "../../../../../backend/src/bin/common/edge_inputs.rs"]
+mod edge_inputs;
+#[path = "../../../../../backend/src/bin/common/retired_inputs.rs"]
+mod retired_inputs;
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, io};
 
-fn valid_component(name: &str) -> bool {
-    !name.is_empty()
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || matches!(b, b'_' | b'-'))
+const PDF_NOTICES: &[&str] = &[
+    "supabase/functions/course-documents/vendor/licenses/fontkit-LICENSE.txt",
+    "supabase/functions/course-documents/vendor/licenses/pako-LICENSE.txt",
+    "supabase/functions/course-documents/vendor/licenses/pdf-lib-LICENSE.txt",
+    "supabase/functions/course-documents/vendor/licenses/pdf-lib-standard-fonts-LICENSE.txt",
+    "supabase/functions/course-documents/vendor/licenses/pdf-lib-upng-LICENSE.txt",
+    "supabase/functions/course-documents/vendor/licenses/tslib-LICENSE.txt",
+];
+
+fn invalid() -> io::Error {
+    io::Error::other("invalid Edge retirement inventory")
 }
 
-fn allowed(path: &str) -> bool {
-    let Some(relative) = path.strip_prefix("supabase/functions/") else {
-        return false;
-    };
-    if matches!(
-        relative,
-        "course-documents/vendor/pdf-runtime.js" | "course-documents/vendor/pdf-runtime.d.ts"
-    ) {
-        return true;
-    }
-    relative.split_once('/').is_some_and(|(family, name)| {
-        valid_component(family) && name.strip_suffix(".ts").is_some_and(valid_component)
-    })
-}
-
-pub(super) fn plan(input: &Value) -> io::Result<Value> {
-    let invalid = || io::Error::other("invalid Edge retirement inventory");
-    let source = input["controller"].as_str().ok_or_else(invalid)?;
+// The updater may remove only the same historical modules as the Rust
+// package planner. Treat its embedded list as data and never execute it.
+fn verify_controller(source: &str, retired: &BTreeSet<&str>) -> io::Result<()> {
     let mut definitions = source.match_indices("RETIRED_EDGE_MODULES = frozenset(");
     let (start, marker) = definitions.next().ok_or_else(invalid)?;
     if definitions.next().is_some() || !source[..start].ends_with('\n') {
@@ -38,43 +34,61 @@ pub(super) fn plan(input: &Value) -> io::Result<Value> {
         .split_once(")\n")
         .ok_or_else(invalid)?;
     let entries: Vec<&str> = serde_json::from_str(array)?;
-    let mut retired = BTreeSet::new();
-    for path in entries {
-        if !allowed(path) || !retired.insert(path) {
-            return Err(invalid());
-        }
+    if entries.len() != retired.len() || entries.into_iter().collect::<BTreeSet<_>>() != *retired {
+        return Err(invalid());
     }
-    let mut present = BTreeSet::new();
+    Ok(())
+}
+
+pub(super) fn plan(input: &Value) -> io::Result<Value> {
+    let retired: BTreeSet<_> = retired_inputs::HISTORICAL.iter().copied().collect();
+    verify_controller(input["controller"].as_str().ok_or_else(invalid)?, &retired)?;
+    let delivery = input["deliveryOnly"].as_bool().ok_or_else(invalid)?;
+    let mut paths = BTreeSet::new();
     for item in input["paths"].as_array().ok_or_else(invalid)? {
-        let path = item.as_str().ok_or_else(invalid)?;
-        if !path.starts_with("supabase/functions/") || !present.insert(path) {
+        if !paths.insert(item.as_str().ok_or_else(invalid)?) {
             return Err(invalid());
         }
     }
-    // Calendar and recovery are always routed directly. Other entrypoints
-    // are still required until the installed gateway switches them over.
-    for family in [
-        "calendar-feed",
-        "human-recovery",
-        "accounts",
-        "company-integration",
-        "course-documents",
-        "files",
-        "human-login",
-        "invite-lecturer",
-        "learning-lti",
-        "mail-admin",
-        "portal-api",
-        "website-enquiries",
-    ] {
-        let name = format!("supabase/functions/{family}/index.ts");
-        let direct = matches!(family, "calendar-feed" | "human-recovery");
-        if retired.contains(name.as_str()) != direct
-            || (!direct && !present.contains(name.as_str()))
-        {
-            return Err(invalid());
+    let mut omit = Vec::new();
+    for &path in &retired {
+        if paths.remove(path) {
+            omit.push(path);
         }
     }
-    let omit: Vec<_> = retired.intersection(&present).copied().collect();
-    Ok(json!({"omit":omit}))
+    // Some historical names remain in the host's conditional cleanup
+    // groups for older installations. Never require them in a new package.
+    for path in edge_inputs::GROUPS
+        .iter()
+        .flat_map(|(_, group)| group.iter().copied())
+        .chain(retired_inputs::ASSETS.iter().copied())
+        .chain(PDF_NOTICES.iter().copied())
+        .chain([
+            "scripts/mail-relay.py",
+            "deploy/hostinger/selfhost/compose.yml",
+        ])
+    {
+        if !retired.contains(path) && !paths.remove(path) {
+            return Err(io::Error::other(format!(
+                "missing transitional input: {path}"
+            )));
+        }
+    }
+    let workers = delivery_inputs::DELIVERY
+        .iter()
+        .find(|(name, _)| *name == "delivery")
+        .ok_or_else(invalid)?
+        .1;
+    for &path in workers {
+        if paths.remove(path) == delivery {
+            return Err(io::Error::other("inconsistent delivery worker inventory"));
+        }
+    }
+    super::owners::storage_paths(paths.into_iter())?;
+    let owners = if delivery {
+        json!({"schemaVersion":2,"deliveryOwner":"native-delivery-v1"})
+    } else {
+        json!({"schemaVersion":1})
+    };
+    Ok(json!({"omit":omit,"owners":owners}))
 }

@@ -72,6 +72,24 @@ This describes the last recorded installation. Check running services and
 the [database routine inventory](rpc-retirement.md) separately before
 retiring any compatibility code. Keep private state files on the host.
 
+## Transitional storage-only releases
+
+For packages that retain Edge ingress, the Rust release planner checks the
+collected non-browser paths, including generated delivery artifacts. It
+requires the reviewed Edge runtime, active adapters, lockfiles, PDF assets
+and distribution notices. Historical modules may already be absent. The
+updater's historical list must agree with the Rust catalogue before the
+builder can omit any of those modules.
+
+With native delivery enabled, the planner rejects legacy delivery workers
+and their unit files. With legacy delivery enabled, it requires the complete
+worker set. Both profiles still include the relay until its separate handoff.
+These checks do not authorize any removal on an installed host.
+
+All storage-only builds verify the seven mounted initialization files and
+the database inventory query against the same digests. The unused empty
+development seed is excluded. No migration replay is required.
+
 ## Schema 5 Compose
 
 Before enabling `PORTAL_RUST_NATIVE_COMPOSE=1` in the release workflow, install

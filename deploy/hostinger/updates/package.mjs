@@ -464,7 +464,8 @@ function renderRuntime(workspace, cargo, build, inputs, nativeCompose) {
     if (runtime?.postgresMajor !== 17 || runtime.reviewed !== true || !Array.isArray(runtime.images))
         throw new Error("Missing native runtime inventory.");
     if (profile === "storage-edge") {
-        if (!Array.isArray(plan.omit)) throw new Error("Missing Edge retirement plan.");
+        if (!Array.isArray(plan.omit) || owners?.schemaVersion !== (inputs.deliveryOnly ? 2 : 1))
+            throw new Error("Missing Edge retirement plan.");
         return plan;
     }
     if (typeof compose !== "string" || !compose.endsWith("\n"))
@@ -513,14 +514,12 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, 
             throw new Error("Incompatible KVM1 Rust compiler.");
         const artifacts = new Map();
         let runtime;
-        let owners = deliveryOnly
-            ? {schemaVersion: 2, deliveryOwner: "native-delivery-v1"}
-            : {schemaVersion: 1};
+        let owners = {schemaVersion: 1};
         let omit = [];
         if (noEdge || inputs.controller !== undefined)
             rustSources(sourceRoot, commit, workspace, COMPOSE_TOOL);
         if (inputs.controller !== undefined) {
-            ({omit, runtime} = renderRuntime(workspace, cargo, build, inputs, nativeCompose));
+            ({omit, runtime, owners} = renderRuntime(workspace, cargo, build, inputs, nativeCompose));
         } else if (noEdge) {
             // All native fragments come from the already Git-verified private
             // backend tree. Never reopen the working copy after compilation.
@@ -1198,27 +1197,28 @@ export function createRelease(options) {
                 // Preserve the reviewed JSON field order across the Rust parser.
                 runtimeInputs.inventoryWire = JSON.stringify(runtimeInputs.proof.migrationInventory);
             }
+            const dbRoot = "deploy/hostinger/supabase/upstream/volumes/db/";
+            // The upstream empty development seed is not mounted on KVM.
+            collected.delete(dbRoot + "init/data.sql");
+            const catalogue = "deploy/hostinger/backups/database-summary.sql";
+            reviewed(catalogue);
+            runtimeInputs.catalogueSha256 = hash(checkedInputs.get(catalogue));
+            runtimeInputs.bootstrap = Object.create(null);
+            for (const name of collected.keys()) {
+                if (!name.startsWith(dbRoot)) continue;
+                reviewed(name);
+                runtimeInputs.bootstrap[name.slice(dbRoot.length)] = hash(checkedInputs.get(name));
+            }
             if (!noEdge) {
                 runtimeInputs.backend = reviewed(COMPOSE_FILE);
                 runtimeInputs.controller = reviewed("deploy/hostinger/updates/updater.py");
-                runtimeInputs.paths = [...collected.keys()].filter(path => path.startsWith("supabase/functions/"));
+                runtimeInputs.deliveryOnly = deliveryOnly;
+                runtimeInputs.paths = [...collected.keys(), ...generated.keys()].filter(path => !path.startsWith("site/"));
             } else {
                 // A rendered replacement will be staged under this name.
                 runtimeInputs.fragments.push(reviewed(COMPOSE_FILE));
                 checkedInputs.delete(COMPOSE_FILE);
                 collected.delete(COMPOSE_FILE);
-                const dbRoot = "deploy/hostinger/supabase/upstream/volumes/db/";
-                // The upstream empty development seed is not mounted on KVM.
-                collected.delete(dbRoot + "init/data.sql");
-                const catalogue = "deploy/hostinger/backups/database-summary.sql";
-                reviewed(catalogue);
-                runtimeInputs.catalogueSha256 = hash(checkedInputs.get(catalogue));
-                runtimeInputs.bootstrap = Object.create(null);
-                for (const name of collected.keys()) {
-                    if (!name.startsWith(dbRoot)) continue;
-                    reviewed(name);
-                    runtimeInputs.bootstrap[name.slice(dbRoot.length)] = hash(checkedInputs.get(name));
-                }
                 if (nativeCompose) {
                     collected.delete("deploy/hostinger/finance/native-compose.yml");
                     // Replaced below with the exact bytes compiled into the verifier.

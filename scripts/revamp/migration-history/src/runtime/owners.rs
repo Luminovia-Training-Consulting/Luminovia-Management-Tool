@@ -23,20 +23,6 @@ pub(super) fn verified(
     {
         return Err(io::Error::other("unreviewed native PDF font or licence"));
     }
-    let bootstrap = input
-        .get("bootstrap")
-        .and_then(Value::as_object)
-        .ok_or_else(invalid)?;
-    if input.get("catalogueSha256").and_then(Value::as_str) != Some(CATALOGUE_HASH)
-        || bootstrap.len() != BOOTSTRAP.len()
-        || BOOTSTRAP
-            .iter()
-            .any(|(file, pin)| bootstrap.get(*file).and_then(Value::as_str) != Some(*pin))
-    {
-        return Err(io::Error::other(
-            "unreviewed Supabase initialization scripts",
-        ));
-    }
     let paths = input
         .get("paths")
         .and_then(Value::as_array)
@@ -56,4 +42,28 @@ pub(super) fn verified(
         owners["composeOwner"] = json!("native-compose-v1");
     }
     Ok(owners)
+}
+
+pub(super) fn database(input: &serde_json::Map<String, Value>) -> io::Result<()> {
+    let invalid = || io::Error::other("missing database file inventory");
+    let bootstrap = input
+        .get("bootstrap")
+        .and_then(Value::as_object)
+        .ok_or_else(invalid)?;
+    if input.get("catalogueSha256").and_then(Value::as_str) != Some(CATALOGUE_HASH)
+        || bootstrap.len() != BOOTSTRAP.len()
+        || BOOTSTRAP
+            .iter()
+            .any(|(file, pin)| bootstrap.get(*file).and_then(Value::as_str) != Some(*pin))
+    {
+        return Err(io::Error::other(
+            "unreviewed Supabase initialization scripts",
+        ));
+    }
+    Ok(())
+}
+pub(super) fn storage_paths<'a>(paths: impl Iterator<Item = &'a str>) -> io::Result<()> {
+    native_inputs::storage_paths(paths)
+        .map(|_| ())
+        .map_err(io::Error::other)
 }
