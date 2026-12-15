@@ -93,16 +93,15 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "organisation_course_jobs",
         r#"select j.id,j.course_run_id,j.status,j.capacity,j.title,j.created_at,r.archived,r.jobs actor_jobs,
  null::bigint confirmed,
- c.company_match,c.actor_claim,c.slots,c.started,
- null::text[] confirmations
+ c.company_match,c.actor_claim,null::boolean slots,null::boolean started,
+ null::text[] confirmations,c.first_active_start
  from private.organisation_company_course r join public.jobs j on j.course_run_id=r.id
  join private.reader_job_owners owner on owner.job_id=j.id and owner.organisation_id=r.organisation_id
  left join lateral (
   select coalesce(l.organisation_id,r.organisation_id)=r.organisation_id company_match,
    c.lecturer_id=r.actor_id and r.teacher actor_claim,
-   exists(select from public.assignment_sessions s where s.claim_id=c.id and s.released_at is null) slots,
-   exists(select from public.assignment_sessions s where s.claim_id=c.id
-     and s.released_at is null and s.starts_at<=statement_timestamp()) started
+   (select s.starts_at from public.assignment_sessions s where s.claim_id=c.id
+     and s.released_at is null order by s.starts_at limit 1) first_active_start
   from public.job_claims c left join private.claim_revenue_ledger l on l.claim_id=c.id
   where c.job_id=j.id and c.status='confirmed' order by c.id limit 1
  ) c on true"#,

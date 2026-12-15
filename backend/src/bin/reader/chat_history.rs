@@ -47,6 +47,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join private.chat_topic_message_pins p on p.message_id=m.id
  where r.kind='topic' and m.deleted_at is null and current_setting('request.path',true)='/rpc/chat_topic_pinned_messages'"#,
     ),
+    // A personal clear also hides the physical activity time from sorting.
+    // The compact list needs a visibility lookup only after such a clear.
     Projection::new(
         "history_room_list",
         r#"select r.id room_id,r.kind,r.job_id,r.owner_id,
@@ -61,12 +63,14 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  from private.reader_chat_scope s join public.chat_rooms r on r.id=s.id
  join public.chat_members me on me.room_id=r.id and me.user_id=auth.uid() and me.removed_at is null
  left join public.jobs j on j.id=r.job_id
- left join lateral (select x.created_at from public.messages x where x.room_id=r.id order by x.created_at desc,x.id desc limit 1) physical on true
+ left join lateral (select x.created_at from public.messages x where x.room_id=r.id
+ and me.personal_history_cleared is not true order by x.created_at desc,x.id desc limit 1) physical on true
  left join lateral (select x.id,x.created_at,x.deleted_at,x.body from public.messages x where x.room_id=r.id
+ and (me.personal_history_cleared or current_setting('request.path',true)='/rpc/chat_rooms_with_manual_unread')
  and not exists(select from private.chat_hidden_messages h where h.user_id=auth.uid() and h.message_id=x.id)
  order by x.created_at desc,x.id desc limit 1) latest on true
  where current_setting('request.path',true) in ('/rpc/chat_rooms_with_manual_unread','/rpc/chat_rooms_list')
- order by coalesce(physical.created_at,r.created_at) desc,r.id"#,
+ order by coalesce(physical.created_at,latest.created_at,r.created_at) desc,r.id"#,
     ),
     Projection::new(
         "history_unread_facts",

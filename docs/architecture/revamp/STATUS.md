@@ -15,8 +15,18 @@ requires review and a different title produces a parallel-course warning.
 A fully recognised package skips the native candidate scan. The 50,000-row
 limit still applies to candidate sessions when a scan is required.
 
-Deploy the updated Rust API before refreshing the attendance and training
-block reader views. It accepts both the previous zero revision and an absent
+The company assignment reader now returns the earliest unreleased session
+of a confirmed claim. Rust uses one clock reading for both the claim and
+the overall course. A missing session or a start at or before that instant
+rules out a change request. The API detects earlier reader views during
+the membership lookup and can still consume their slot and start flags.
+After a personal chat clear, room ordering uses the latest visible message
+or room creation time. The compact room list can skip the preview lookup
+for other rooms.
+
+Deploy the updated Rust API before refreshing the company assignment,
+attendance and training block reader views. The API accepts both the
+previous zero revision and an absent
 revision for an unsigned lesson. The new views leave that default and the
 public display of empty course codes to Rust. The API response shapes and
 the database grants stay unchanged.
