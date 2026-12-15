@@ -61,11 +61,17 @@ pub(super) async fn export(db: &mut PgConnection, q: Page) -> Result<Value> {
     .await?
     .ok_or(DENIED)?;
     let max = maximum(&parse(&questions)?)?;
-    let mut page=sqlx::query("select s.learner_id::text,s.display_name,s.submitted_at::text,g.revision::int,g.points::text,g.released_at::text
- from private.grading_submissions s join lateral(select revision,points,released_at from private.grading_scores
- where exam_revision=s.exam_revision and learner_id=s.learner_id and released_at<=$3::text::timestamptz order by revision desc limit 1) g on true
- where s.exam_revision=$1 and ($2::text is null or s.learner_id>$2::text::uuid) order by s.learner_id limit 101")
- .bind(q.p_revision).bind(after).bind(&cutoff).fetch_all(db).await?;
+    // Limit people, then choose the last review released by the cutoff for each person.
+    let mut page=super::super::ordered_rows::first(db,sqlx::query(
+        "select s.learner_id::text,s.display_name,s.submitted_at::text,g.revision::int,g.points::text,g.released_at::text
+         from (select learner_id,display_name,submitted_at,exam_revision from private.grading_submissions s
+               where s.exam_revision=$1 and ($2::text is null or s.learner_id>$2::text::uuid)
+               and exists(select from private.grading_scores r where r.exam_revision=s.exam_revision
+                   and r.learner_id=s.learner_id and r.released_at<=$3::text::timestamptz)
+               order by s.learner_id limit 101) s
+         join private.grading_scores g on g.learner_id=s.learner_id and g.exam_revision=s.exam_revision
+         where g.released_at<=$3::text::timestamptz order by s.learner_id,g.revision desc")
+        .bind(q.p_revision).bind(after).bind(&cutoff)).await?;
     let more = page.len() > 100;
     page.truncate(100);
     let mut rows = Vec::new();

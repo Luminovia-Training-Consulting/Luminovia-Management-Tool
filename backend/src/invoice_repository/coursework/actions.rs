@@ -119,12 +119,12 @@ pub(super) async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
     {
         return Err(DENIED);
     }
-    let versions:Option<(i32,Option<i32>)>=sqlx::query_as("select version,published_version from private.coursework_definitions where id=$1::text::uuid and (latest or version=published_version) order by version desc limit 1")
-        .bind(&key).fetch_optional(&mut *db).await?;
-    if versions.is_none() && action != "save" {
-        return Err(DENIED);
-    }
-    let (version, published) = versions.unwrap_or_default();
+    let head=super::super::ordered_rows::latest(db,sqlx::query("select version::int,published_version from private.coursework_definitions where id=$1::text::uuid and (latest or version=published_version)").bind(&key),"version").await?;
+    let (version, published): (i32, Option<i32>) = match head {
+        Some(row) => (n(&row, "version")?, row.try_get("published_version")?),
+        None if action == "save" => (0, None),
+        None => return Err(DENIED),
+    };
     let mut result = key.clone();
     match action {
         "save" => save(db, &s, &key, v, version, expected).await?,
@@ -162,13 +162,12 @@ pub(super) async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
             {
                 return Err(BAD);
             }
-            let prior:Option<(i32,String)>=sqlx::query_as("select version,due_at::text from private.coursework_extensions where user_id=$1::text::uuid order by version desc limit 1")
-                .bind(&user).fetch_optional(&mut *db).await?;
+            let prior = assignments::current_extension(db, &user).await?;
             if prior.as_ref().map_or(0, |x| x.0) != expected {
                 return Err(STALE);
             }
             if let Some((_, at)) = prior
-                && stamp(&at)? >= next
+                && at >= next
             {
                 return Err(BAD);
             }

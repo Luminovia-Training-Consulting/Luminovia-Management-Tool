@@ -42,11 +42,19 @@ pub(super) async fn review(
 ) -> Result<String> {
     let key = value_id(v, "attempt_id")?;
     let denied = || if imported.is_some() { STALE } else { DENIED };
+    let head = super::super::ordered_rows::number(
+        db,
+        sqlx::query(
+            "select version::int from private.coursework_reviews where attempt_id=$1::text::uuid",
+        )
+        .bind(&key),
+    )
+    .await?;
     let r=sqlx::query("select a.user_id::text,a.team_id::text,a.mine,a.assignment_version,a.current_member,a.team_rubric::text,a.rubric::text,
         r.version,r.scores::text,r.state,r.feedback,r.private_note,exists(select from private.coursework_attempts later where later.attempt_no>a.attempt_no
         and (later.team_id=a.team_id or (a.team_id is null and later.team_id is null and later.user_id=a.user_id))) later
-        from private.coursework_attempts a left join lateral(select * from private.coursework_reviews where attempt_id=a.id order by version desc limit 1) r on true
-        where a.id=$1::text::uuid").bind(&key).fetch_optional(&mut *db).await?.ok_or_else(denied)?;
+        from private.coursework_attempts a left join private.coursework_reviews r on r.attempt_id=a.id and r.version=$2
+        where a.id=$1::text::uuid").bind(&key).bind(head).fetch_optional(&mut *db).await?.ok_or_else(denied)?;
     let user = text(&r, "user_id")?;
     if user == s.actor || (flag(&r, "mine")? && (imported.is_some() || s.learner)) {
         return Err(denied());

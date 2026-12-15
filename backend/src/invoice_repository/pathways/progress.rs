@@ -26,13 +26,24 @@ pub(super) async fn read(
     if people.is_empty() {
         return Ok(HashMap::new());
     }
+    let mut exceptions = HashMap::<(String, i32), (i32, bool)>::new();
+    {
+        let mut history=sqlx::query_as::<_,(String,i32,i32,bool)>("select user_id::text,position::int,revision::int,active from private.paths_exceptions where user_id=any($1::text[]::uuid[])").bind(users).fetch(&mut *db);
+        while let Some(row) = std::future::poll_fn(|cx| history.as_mut().poll_next(cx)).await {
+            let (user, position, revision, active) = row?;
+            let current = exceptions
+                .entry((user, position))
+                .or_insert((revision, active));
+            if revision > current.0 {
+                *current = (revision, active);
+            }
+        }
+    }
     let rows=sqlx::query("select m.user_id::text,s.position::int,s.course_id::text,s.title,s.curriculum_course_id::text,
  s.published,s.archived_at is not null archived,e.status::text,e.updated_at::text,r.id::text receipt,r.created_at::text,
- exists(select from private.paths_receipts h where h.run_id=s.run and h.user_id=m.user_id) history,
- x.revision::int,x.active from private.paths_members m cross join private.paths_steps s
+ exists(select from private.paths_receipts h where h.run_id=s.run and h.user_id=m.user_id) history from private.paths_members m cross join private.paths_steps s
  left join private.paths_enrolments e on e.course_run_id=s.run and e.user_id=m.user_id
  left join private.paths_receipts r on r.run_id=s.run and r.user_id=m.user_id and r.revoked_at is null
- left join lateral (select revision,active from private.paths_exceptions where position=s.position and user_id=m.user_id order by revision desc limit 1) x on true
  where m.user_id=any($1::text[]::uuid[]) order by s.position").bind(users).fetch_all(db).await?;
     for row in rows {
         let status = optional(&row, "status")?;
@@ -46,26 +57,22 @@ pub(super) async fn read(
         } else {
             None
         };
-        let exception = match row.try_get::<Option<i32>, _>("revision")? {
-            Some(v) => Some((v, flag(&row, "active")?)),
-            None => None,
-        };
-        people
-            .get_mut(&text(&row, "user_id")?)
-            .ok_or(INVALID)?
-            .push(Fact {
-                position: row.try_get("position")?,
-                course: optional(&row, "course_id")?,
-                title: text(&row, "title")?,
-                required: required(def, optional(&row, "curriculum_course_id")?),
-                available: row.try_get::<Option<bool>, _>("published")? == Some(true)
-                    && !flag(&row, "archived")?,
-                enrolled,
-                removed: status.as_deref() == Some("removed"),
-                receipt,
-                completed,
-                exception,
-            });
+        let user = text(&row, "user_id")?;
+        let person = people.get_mut(&user);
+        let exception = exceptions.remove(&(user, row.try_get("position")?));
+        person.ok_or(INVALID)?.push(Fact {
+            position: row.try_get("position")?,
+            course: optional(&row, "course_id")?,
+            title: text(&row, "title")?,
+            required: required(def, optional(&row, "curriculum_course_id")?),
+            available: row.try_get::<Option<bool>, _>("published")? == Some(true)
+                && !flag(&row, "archived")?,
+            enrolled,
+            removed: status.as_deref() == Some("removed"),
+            receipt,
+            completed,
+            exception,
+        });
     }
     let rules = parse(&text(program, "path_rules")?)?;
     let sequential = flag(program, "sequential")?;

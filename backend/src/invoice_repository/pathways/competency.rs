@@ -29,8 +29,16 @@ async fn context(db: &mut PgConnection, run: &str) -> Result<PgRow> {
     .ok_or(DENIED)
 }
 pub(super) async fn pin(db: &mut PgConnection) -> Result<(i32, Value)> {
-    let r=sqlx::query("select p.revision::int,p.framework_id::text,p.framework_revision::int,d.content::text from private.paths_pins p left join private.paths_definitions d on d.framework_id=p.framework_id and d.revision=p.framework_revision order by p.revision desc limit 1")
- .fetch_optional(db).await?;
+    let Some(pin) = super::super::ordered_rows::number(
+        db,
+        sqlx::query("select revision::int from private.paths_pins"),
+    )
+    .await?
+    else {
+        return Ok((0, Value::Null));
+    };
+    let r=sqlx::query("select p.revision::int,p.framework_id::text,p.framework_revision::int,d.content::text from private.paths_pins p left join private.paths_definitions d on d.framework_id=p.framework_id and d.revision=p.framework_revision where p.revision=$1")
+ .bind(pin).fetch_optional(db).await?;
     let Some(row) = r else {
         return Ok((0, Value::Null));
     };

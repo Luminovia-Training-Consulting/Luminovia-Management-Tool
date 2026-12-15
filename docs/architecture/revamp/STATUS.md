@@ -8,6 +8,19 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Coursework and grading share Rust revision selection. The assignment list
+pages attempts before attaching reviews. Eligibility considers the newest
+attempt and its latest non-draft review. Grade exports page people before
+selecting scores, and the weighted gradebook checks the current published
+paper even when its learner has no released review. Completion combines
+quiz attempts, certificate revocations, framework pins and levels in Rust.
+
+Learning programmes and JSON planning use the same curriculum revision.
+Portfolio lists fetch the chosen bodies by entry and revision while detail
+and export retain history. Invitation workers and administrators share the
+same Rust retry limits over their separately authorized activity streams.
+These changes use existing projections and do not require new schema objects.
+
 Rust resolves course boundaries for readiness, meeting edits, reminders,
 ratings, repeat requests, enrolment and evaluations. Readiness paging uses
 an indexed start and existence filters. Meeting writes verify the observed

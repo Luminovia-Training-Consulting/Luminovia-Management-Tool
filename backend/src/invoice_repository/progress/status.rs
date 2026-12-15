@@ -16,7 +16,61 @@ fn lookup(list: &Value, key: &Value) -> Option<(usize, String)> {
         .find(|(_, item)| item["id"] == *key)
         .map(|(i, item)| (i, item["title"].as_str().unwrap_or_default().into()))
 }
-async fn requirements(db: &mut PgConnection, rules: &Value, facts: &PgRow) -> Result<Value> {
+#[derive(Default)]
+struct CompletionFacts {
+    pin: Option<i32>,
+    level: Option<(i32, String)>,
+    issued: bool,
+    revoked: Option<jiff::Timestamp>,
+    quiz: Option<i32>,
+    passed: bool,
+}
+impl CompletionFacts {
+    // Independent histories must never multiply one another's rows.
+    async fn load(db: &mut PgConnection, competency: bool) -> Result<Self> {
+        let mut facts = Self::default();
+        let mut rows=sqlx::query("select 'quiz' kind,version::int rev,null::text data,passed from private.progress_quiz_attempts
+            union all select 'certificate',null,revoked_at::text,null from private.progress_certificates
+            union all select 'pin',revision::int,null,null from private.progress_framework where $1
+            union all select 'level',revision::int,level_id::text,null from private.progress_levels where $1")
+            .bind(competency).fetch(db);
+        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+            let r = row?;
+            match text(&r, "kind")? {
+                "quiz" => {
+                    let version = r.try_get::<i32, _>("rev")?;
+                    if facts
+                        .quiz
+                        .replace(version)
+                        .is_some_and(|prior| prior != version)
+                    {
+                        return Err(INVALID);
+                    }
+                    facts.passed |= r.try_get::<Option<bool>, _>("passed")? == Some(true);
+                }
+                "pin" => facts.pin = facts.pin.max(Some(r.try_get("rev")?)),
+                "level" => {
+                    facts.level = facts
+                        .level
+                        .max(Some((r.try_get("rev")?, r.try_get("data")?)))
+                }
+                "certificate" => match r.try_get::<Option<&str>, _>("data")? {
+                    Some(raw) => facts.revoked = facts.revoked.max(Some(stamp(raw)?)),
+                    None => facts.issued = true,
+                },
+                _ => return Err(INVALID),
+            }
+        }
+        Ok(facts)
+    }
+}
+
+async fn requirements(
+    db: &mut PgConnection,
+    rules: &Value,
+    facts: &PgRow,
+    completion: &CompletionFacts,
+) -> Result<Value> {
     if rules.is_null() {
         return Ok(Value::Null);
     }
@@ -52,8 +106,8 @@ async fn requirements(db: &mut PgConnection, rules: &Value, facts: &PgRow) -> Re
             Some(body) => policy::framework_record(pin, body)?,
             None => Value::Null,
         };
-        let current: Option<i32> = facts.try_get("current_pin")?;
-        let chosen: Option<&str> = facts.try_get("chosen_level")?;
+        let current = completion.pin;
+        let chosen = completion.level.as_ref().map(|(_, level)| level.as_str());
         let title = lookup(&framework["competencies"], &rules["competency_id"])
             .map(|(_, name)| name)
             .unwrap_or_default();
@@ -88,19 +142,14 @@ pub(super) async fn read(db: &mut PgConnection, input: Key) -> Result<Value> {
          (select title from private.progress_assignments where id=p.assignment_id) assignment_title,
          (select content::text from private.progress_framework where revision=p.competency_pin
           limit 1) framework_body,
-         (select revision from private.progress_framework where p.competency_pin is not null
-          order by revision desc limit 1) current_pin,
-         (select level_id::text from private.progress_levels where p.competency_pin is not null
-          order by revision desc limit 1) chosen_level,
-         (select user_id::text from private.progress_certificates where revoked_at is null limit 1) issued_to,
-         (select revoked_at::text from private.progress_certificates where revoked_at is not null
-          order by revoked_at desc limit 1) last_revoked,",
+         ",
         "from private.progress_subject s left join private.progress_policies p on p.version=s.policy_version"
     )).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     let completed = text(&facts, "status")? == "completed";
     let rules = policy_record(&facts)?;
     let percent = rules["attendance_percent"].as_i64().unwrap_or(80);
-    let policy = requirements(db, &rules, &facts).await?;
+    let completion = CompletionFacts::load(db, rules["competency_pin"].is_number()).await?;
+    let policy = requirements(db, &rules, &facts, &completion).await?;
     let mut count = 0_usize;
     let mut ended = 0_usize;
     let mut verified = 0_usize;
@@ -142,18 +191,11 @@ pub(super) async fn read(db: &mut PgConnection, input: Key) -> Result<Value> {
     let ends = ends.map(|(_, wire)| wire);
     // Without a published quiz this requirement is met. A published quiz with no attempts
     // returns one null result. Any successful attempt satisfies the rule.
-    let attempts = sqlx::query_as::<_, (i32, Option<bool>)>(
-        "select distinct version,passed from private.progress_quiz_attempts",
-    )
-    .fetch_all(db)
-    .await?;
-    let quiz = attempts.first().map(|(version, _)| *version);
-    let passed = quiz.is_none() || attempts.iter().any(|(_, result)| *result == Some(true));
-    let issued = facts.try_get::<Option<&str>, _>("issued_to")?.is_some();
-    let reverify = facts
-        .try_get::<Option<&str>, _>("last_revoked")?
-        .map(stamp)
-        .transpose()?
+    let quiz = completion.quiz;
+    let passed = quiz.is_none() || completion.passed;
+    let issued = completion.issued;
+    let reverify = completion
+        .revoked
         .is_some_and(|at| update.is_none_or(|u| u <= at));
     let satisfied = |name: &str| {
         policy[name].is_null()

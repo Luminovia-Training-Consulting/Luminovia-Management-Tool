@@ -14,14 +14,18 @@ pub(super) struct Change {
 }
 
 async fn framework(db: &mut PgConnection) -> Result<Value> {
-    let row: Option<(i32, Option<String>)> = sqlx::query_as(
-        "select revision,content::text from private.progress_framework order by revision desc limit 1",
+    let row = crate::invoice_repository::ordered_rows::latest(
+        db,
+        sqlx::query("select revision,content::text from private.progress_framework"),
+        "revision",
     )
-    .fetch_optional(db)
     .await?;
     match row {
-        Some((revision, Some(body))) => framework_record(revision, &body),
-        _ => Ok(Value::Null),
+        Some(row) => match row.try_get::<Option<&str>, _>("content")? {
+            Some(body) => framework_record(row.try_get("revision")?, body),
+            None => Ok(Value::Null),
+        },
+        None => Ok(Value::Null),
     }
 }
 
@@ -41,13 +45,16 @@ pub(super) fn framework_record(revision: i32, body: &str) -> Result<Value> {
     )
 }
 async fn policy(db: &mut PgConnection, version: Option<i32>) -> Result<Value> {
-    let row = sqlx::query(policy_fields!(
-        "select",
-        "from private.progress_policies p
- where $1::integer is null or p.version=$1 order by p.version desc limit 1"
-    ))
-    .bind(version)
-    .fetch_optional(db)
+    let row = super::super::ordered_rows::latest(
+        db,
+        sqlx::query(policy_fields!(
+            "select",
+            "from private.progress_policies p
+ where $1::integer is null or p.version=$1"
+        ))
+        .bind(version),
+        "version",
+    )
     .await?;
     row.as_ref()
         .map(policy_record)
@@ -205,10 +212,15 @@ pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value
     if action != "verify" && !ctx.try_get::<bool, _>("manager")? {
         return Err(DENIED);
     }
-    let head: i32 =
-        sqlx::query_scalar("select version from private.progress_policies where version is not null order by version desc limit 1")
-            .fetch_optional(&mut *db)
-            .await?.unwrap_or_default();
+    let head = crate::invoice_repository::ordered_rows::latest(
+        db,
+        sqlx::query("select version from private.progress_policies where version is not null"),
+        "version",
+    )
+    .await?
+    .map(|row| row.try_get::<i32, _>("version"))
+    .transpose()?
+    .unwrap_or_default();
     let mut learner = None;
     let mut requirement = None;
     let revision;
@@ -290,8 +302,12 @@ pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value
             if !(3..=500).contains(&reason.chars().count()) {
                 return Err(BAD);
             }
-            let latest:i32=sqlx::query_scalar("select revision from private.progress_decisions where policy_version=$1 and requirement=$2 and revision is not null order by revision desc limit 1")
- .bind(current).bind(kind).fetch_optional(&mut *db).await?.unwrap_or_default();
+            let latest = crate::invoice_repository::ordered_rows::latest(
+                db,
+                sqlx::query("select revision from private.progress_decisions where policy_version=$1 and requirement=$2 and revision is not null")
+                    .bind(current).bind(kind),
+                "revision",
+            ).await?.map(|row| row.try_get::<i32, _>("revision")).transpose()?.unwrap_or_default();
             if latest != expected {
                 return Err(STALE);
             }

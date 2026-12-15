@@ -94,28 +94,49 @@ pub(super) async fn load(
         }
     }
     if need_quiz || need_timed || need_written {
-        // Each requested source returns at most one row. Restrict written
-        // scores to the newest published exam before looking for its review.
+        // A newly published paper with no released score must invalidate the
+        // older paper's score. Select numeric keys before reading question bodies.
+        let mut keys=sqlx::query("select 'quiz' kind,g.revision::int rev,null::int review
+              from private.grading_subject s join private.grading_revisions g on g.user_id=s.user_id and s.assessor
+              join private.grading_policies p on p.version=g.policy_version where $1
+            union all select 'timed',version::int,null::int from private.grading_timed where $2
+            union all select 'written',e.revision::int,r.revision::int from private.grading_exams e
+             left join private.grading_scores r on r.exam_revision=e.revision
+              and r.learner_id in(select user_id from private.grading_subject) where $3")
+            .bind(need_quiz).bind(need_timed).bind(need_written).fetch(&mut *db);
+        let (mut quiz_key, mut timed_key, mut paper) = (None, None, None);
+        while let Some(row) = std::future::poll_fn(|cx| keys.as_mut().poll_next(cx)).await {
+            let row = row?;
+            let rev = int(&row, "rev")?;
+            match row.try_get::<&str, _>("kind")? {
+                "quiz" => quiz_key = quiz_key.max(Some(rev)),
+                "timed" => timed_key = timed_key.max(Some(rev)),
+                "written" => {
+                    paper = paper.max(Some((rev, row.try_get::<Option<i32>, _>("review")?)))
+                }
+                _ => return Err(INVALID),
+            }
+        }
+        drop(keys);
+        let (exam_key, review_key) = paper.map_or((None, None), |(n, r)| (Some(n), r));
         let row=sqlx::query("select q.*,t.*,w.* from (select 1) seed
             left join (
                 select g.source_score::int,g.grade_percent::text,g.grade_label,g.revision::int,
                        g.attempt_id::text,g.quiz_version::int,p.scheme,p.bands::text
                 from private.grading_subject s join private.grading_revisions g on g.user_id=s.user_id and s.assessor
-                join private.grading_policies p on p.version=g.policy_version
-                where $1 order by g.revision desc limit 1
+                join private.grading_policies p on p.version=g.policy_version where g.revision=$1
             ) q on true
             left join (
                 select version::int timed_version,score::text timed_score
-                from private.grading_timed where $2 order by version desc limit 1
+                from private.grading_timed where version=$2
             ) t on true
             left join (
                 select e.revision::int exam_revision,e.questions::text,r.revision::int review_revision,r.points::text
-                from (select revision,questions from private.grading_exams where $3 order by revision desc limit 1) e
-                join private.grading_scores r on r.exam_revision=e.revision
+                from private.grading_exams e join private.grading_scores r on r.exam_revision=e.revision
                 join private.grading_subject s on s.user_id=r.learner_id
-                order by r.revision desc limit 1
+                where e.revision=$3 and r.revision=$4
             ) w on true")
-            .bind(need_quiz).bind(need_timed).bind(need_written).fetch_one(&mut *db).await?;
+            .bind(quiz_key).bind(timed_key).bind(exam_key).bind(review_key).fetch_one(&mut *db).await?;
         if row.try_get::<Option<i32>, _>("revision")?.is_some() {
             out.insert("quiz".to_owned(), quiz(&row)?);
         }

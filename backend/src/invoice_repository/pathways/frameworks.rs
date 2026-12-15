@@ -81,8 +81,8 @@ pub(super) async fn update(
         }
     }
     let (head,archived):(i32,bool)=sqlx::query_as("select revision::int,archived from private.path_skill_framework where id=$1::text::uuid for update").bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let current:Option<(i32,String)>=sqlx::query_as("select revision::int,content::text from private.paths_definitions where framework_id=$1::text::uuid order by revision desc limit 1")
- .bind(&key).fetch_optional(&mut *db).await?;
+    let current:Option<(i32,String)>=sqlx::query_as("select revision::int,content::text from private.paths_definitions where framework_id=$1::text::uuid and revision=$2")
+ .bind(&key).bind(head).fetch_optional(&mut *db).await?;
     let content = if archive {
         if desired == archived && (head == expected || head == next) {
             return Ok(json!({"id":key,"revision":head}));

@@ -31,9 +31,14 @@ struct Revision {
 }
 impl Revision {
     async fn current(db: &mut PgConnection) -> Result<Self> {
+        let current = super::super::ordered_rows::number(
+            db,
+            sqlx::query("select version::int from private.enrol_welcome"),
+        )
+        .await?;
         let row=sqlx::query("select version::int,description,objectives,joining_instructions,heading,welcome_message,schedule_information,contact_instructions,protect_instructions,attachment_ids::text[],published_at::text
- from private.enrol_welcome order by version desc limit 1")
- .fetch_optional(db).await?;
+ from private.enrol_welcome where version=$1")
+ .bind(current).fetch_optional(db).await?;
         let mut content = json!({});
         for key in BASIC.into_iter().chain(EXTRA) {
             content[key] = if let Some(r) = &row {

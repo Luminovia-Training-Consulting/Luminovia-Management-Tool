@@ -23,10 +23,15 @@ impl Entry {
         let row:Option<(i32,bool,bool)>=sqlx::query_as("select state_revision::int,archived_at is not null,deleted_at is not null from private.path_port_entries where id=$1::text::uuid for update")
  .bind(&id).fetch_optional(&mut *db).await?;
         let (state, archived, deleted) = row.unwrap_or_default();
-        let latest:Option<(i32,String,String,String)>=sqlx::query_as("select revision::int,title,body,reflection::text from private.path_port_revisions where entry_id=$1::text::uuid order by revision desc limit 1")
- .bind(&id).fetch_optional(db).await?;
-        let (revision, title, body, reflection) =
-            latest.unwrap_or_else(|| (0, String::new(), String::new(), "{}".into()));
+        let latest=super::super::ordered_rows::latest(db,sqlx::query("select revision::int from private.path_port_revisions where entry_id=$1::text::uuid").bind(&id),"revision").await?;
+        let (revision, title, body, reflection): (i32, String, String, String) = if let Some(row) =
+            latest
+        {
+            sqlx::query_as("select revision::int,title,body,reflection::text from private.path_port_revisions where entry_id=$1::text::uuid and revision=$2")
+                .bind(&id).bind(row.try_get::<i32,_>("revision")?).fetch_optional(db).await?.ok_or(STALE)?
+        } else {
+            (0, String::new(), String::new(), "{}".into())
+        };
         Ok(Self {
             id,
             state,

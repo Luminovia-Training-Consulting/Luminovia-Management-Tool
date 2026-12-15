@@ -71,22 +71,19 @@ pub(super) async fn retry(db: &mut PgConnection, p: Retry) -> Result<Value> {
         .await?
         .ok_or(DENIED)?;
     }
-    if sqlx::query(
-        "select 1
-      from private.invite_academy_requests
-      where retry_of=$1::text::uuid
-      and (actor_id,request_id,email) is distinct
-      from (auth.uid(),$2::text::uuid,$3::text)",
-    )
-    .bind(&req.source)
-    .bind(&req.key)
-    .bind(&req.email)
-    .fetch_optional(&mut *db)
-    .await?
-    .is_some()
-    {
-        return Err(CONFLICT);
+    // Keep retry_of as the indexed lookup and compare the idempotency tuple in Rust.
+    let mut attempts=sqlx::query("select actor_id::text,request_id::text,email,auth.uid()::text as actor from private.invite_academy_requests where retry_of=$1::text::uuid")
+        .bind(&req.source).fetch(&mut *db);
+    while let Some(previous) = std::future::poll_fn(|cx| attempts.as_mut().poll_next(cx)).await {
+        let previous = previous?;
+        if previous.try_get::<Option<&str>, _>("actor_id")? != Some(previous.try_get("actor")?)
+            || previous.try_get::<Option<&str>, _>("request_id")? != Some(req.key.as_str())
+            || previous.try_get::<Option<&str>, _>("email")? != Some(req.email.as_str())
+        {
+            return Err(CONFLICT);
+        }
     }
+    drop(attempts);
     let mut result = reserve(db, &req, &t, "invite", course, admin).await?;
     result
         .as_object_mut()
@@ -175,34 +172,31 @@ impl InvoiceRepository {
     }
 
     // A threshold is reached exactly when the Nth most recent event falls
-    // inside its window. Read only those timestamps from each scoped view.
+    // inside its window. Retain only threshold timestamps and pending state.
     pub(in crate::invoice_repository) async fn invitation_limits(
         db: &mut PgConnection,
         worker: bool,
     ) -> Result<(bool, bool)> {
         use super::super::period::reached;
-        const HOURLY_REQUESTS: i64 = 30;
-        const INSTALLATION_INVITES: i64 = 20;
-        const OWN_INVITES: i64 = 5;
         const INVITE_WINDOW: i64 = 15 * 60;
+        #[derive(Default)]
+        struct Threshold<const N: usize> {
+            seen: usize,
+            nth: Option<String>,
+        }
+        impl<const N: usize> Threshold<N> {
+            fn observe(&mut self, raw: &str) {
+                if self.seen < N {
+                    self.seen += 1;
+                    if self.seen == N {
+                        self.nth = Some(raw.to_owned());
+                    }
+                }
+            }
+        }
         macro_rules! facts {
             ($source:literal) => {
-                concat!(
-                    "with activity as materialized (
-                        select own,destination,local_installation,mode,status,created_at from ", $source, "
-                    )
-                    select
-                        (select created_at::text from activity a where own and created_at is not null
-                            order by a.created_at desc limit 1 offset $1) as actor_request,
-                        (select status from activity where destination and status in ('reserved','cleanup')
-                            limit 1) as pending,
-                        (select created_at::text from activity a where mode='invite' and local_installation
-                            and created_at is not null order by a.created_at desc limit 1 offset $2) as installation_invite,
-                        (select created_at::text from activity a where mode='invite' and own
-                            and created_at is not null order by a.created_at desc limit 1 offset $3) as actor_invite,
-                        (select created_at::text from activity a where mode='invite' and destination
-                            and created_at is not null order by a.created_at desc limit 1) as address_invite"
-                )
+                concat!("select own,destination,local_installation,mode::text,status::text,created_at::text from ",$source," a order by a.created_at desc nulls last")
             };
         }
         let sql = if worker {
@@ -210,22 +204,50 @@ impl InvoiceRepository {
         } else {
             facts!("private.invite_academy_activity")
         };
-        let row = sqlx::query(sql)
-            .bind(HOURLY_REQUESTS - 1)
-            .bind(INSTALLATION_INVITES - 1)
-            .bind(OWN_INVITES - 1)
-            .fetch_one(db)
-            .await?;
+        let mut requests = Threshold::<30>::default();
+        let mut local = Threshold::<20>::default();
+        let mut actor = Threshold::<5>::default();
+        let mut address = Threshold::<1>::default();
+        let mut pending = false;
+        let mut rows = sqlx::query(sql).fetch(db);
+        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+            let row = row?;
+            let yes = |name: &str| {
+                row.try_get::<Option<bool>, _>(name)
+                    .map(|v| v == Some(true))
+            };
+            let destination = yes("destination")?;
+            pending |= destination
+                && matches!(
+                    row.try_get::<Option<&str>, _>("status")?,
+                    Some("reserved" | "cleanup")
+                );
+            let Some(at) = row.try_get::<Option<&str>, _>("created_at")? else {
+                continue;
+            };
+            let own = yes("own")?;
+            if own {
+                requests.observe(at);
+            }
+            if row.try_get::<Option<&str>, _>("mode")? == Some("invite") {
+                if own {
+                    actor.observe(at);
+                }
+                if destination {
+                    address.observe(at);
+                }
+                if yes("local_installation")? {
+                    local.observe(at);
+                }
+            }
+        }
         let observed = jiff::Timestamp::now();
-        if reached(observed, row.try_get("actor_request")?, 60 * 60)? {
+        if reached(observed, requests.nth.as_deref(), 3600)? {
             return Err(ReadError::RateLimited);
         }
-        let blocked = reached(observed, row.try_get("installation_invite")?, INVITE_WINDOW)?
-            || reached(observed, row.try_get("actor_invite")?, INVITE_WINDOW)?
-            || reached(observed, row.try_get("address_invite")?, INVITE_WINDOW)?;
-        Ok((
-            row.try_get::<Option<&str>, _>("pending")?.is_some(),
-            blocked,
-        ))
+        let blocked = reached(observed, local.nth.as_deref(), INVITE_WINDOW)?
+            || reached(observed, actor.nth.as_deref(), INVITE_WINDOW)?
+            || reached(observed, address.nth.as_deref(), INVITE_WINDOW)?;
+        Ok((pending, blocked))
     }
 }

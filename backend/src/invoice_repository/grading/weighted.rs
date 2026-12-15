@@ -8,8 +8,7 @@ pub(super) struct Page {
 }
 
 pub(super) async fn policy(db: &mut PgConnection) -> Result<Value> {
-    let row=sqlx::query("select version::int,threshold::int,missing_required,separate_reviewer,items::text,categories::text,created_at::text from private.grading_policy order by version desc limit 1")
- .fetch_optional(db).await?;
+    let row=super::super::ordered_rows::latest(db,sqlx::query("select version::int,threshold::int,missing_required,separate_reviewer,items::text,categories::text,created_at::text from private.grading_policy"),"version").await?;
     let Some(r) = row else { return Ok(Value::Null) };
     Ok(
         json!({"version":int(&r,"version")?,"threshold":int(&r,"threshold")?,"missing_required":text(&r,"missing_required")?,
@@ -40,8 +39,7 @@ pub(super) async fn exemptions(db: &mut PgConnection, version: i32) -> Result<Va
     Ok(out)
 }
 pub(super) async fn draft(db: &mut PgConnection) -> Result<Value> {
-    let row=sqlx::query("select revision::int,policy_version::int,prior_release::int,fingerprint,reviewed_at::text,own_review,reason from private.grading_reviews order by revision desc limit 1")
- .fetch_optional(db).await?;
+    let row=super::super::ordered_rows::latest(db,sqlx::query("select revision::int,policy_version::int,prior_release::int,fingerprint,reviewed_at::text,own_review,reason from private.grading_reviews"),"revision").await?;
     let Some(r) = row else { return Ok(Value::Null) };
     Ok(
         json!({"revision":int(&r,"revision")?,"policy_version":int(&r,"policy_version")?,"prior_release":int(&r,"prior_release")?,
@@ -49,11 +47,14 @@ pub(super) async fn draft(db: &mut PgConnection) -> Result<Value> {
     )
 }
 pub(super) async fn latest(db: &mut PgConnection) -> Result<i32> {
-    Ok(sqlx::query_scalar(
-        "select revision::int from private.grading_releases order by revision desc limit 1",
+    Ok(super::super::ordered_rows::latest(
+        db,
+        sqlx::query("select revision::int from private.grading_releases"),
+        "revision",
     )
-    .fetch_optional(db)
     .await?
+    .map(|r| int(&r, "revision"))
+    .transpose()?
     .unwrap_or(0))
 }
 pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {

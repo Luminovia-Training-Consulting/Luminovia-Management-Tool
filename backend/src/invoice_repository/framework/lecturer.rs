@@ -129,8 +129,17 @@ pub(super) async fn register(db: &mut PgConnection, input: Registration) -> Resu
         sqlx::query("select id from private.contract_versions where id=$1::text::uuid and user_id=$2::text::uuid and document_version_id is not null")
             .bind(id).bind(&user).fetch_optional(&mut *db).await?.ok_or(BAD)?;
     }
-    let version=sqlx::query_scalar::<_,i32>("select version from private.contract_versions where user_id=$1::text::uuid order by version desc limit 1")
-        .bind(&user).fetch_optional(&mut *db).await?.unwrap_or_default().checked_add(1).ok_or(BAD)?;
+    let version = super::super::ordered_rows::number(
+        db,
+        sqlx::query(
+            "select version::int from private.contract_versions where user_id=$1::text::uuid",
+        )
+        .bind(&user),
+    )
+    .await?
+    .unwrap_or_default()
+    .checked_add(1)
+    .ok_or(BAD)?;
     let status = if end.is_some_and(|until| until <= Timestamp::now()) {
         "expired"
     } else {

@@ -72,12 +72,12 @@ pub(super) async fn apply(db: &mut PgConnection, p: Change) -> Result<Value> {
                     | "schedule_publish"
             ),
     )?;
-    let published: i32 = sqlx::query_scalar(
-        "select version from private.materials_revisions order by version desc limit 1",
+    let published = super::super::ordered_rows::number(
+        db,
+        sqlx::query("select version::int from private.materials_revisions"),
     )
-    .fetch_optional(&mut *db)
     .await?
-    .unwrap_or(0);
+    .unwrap_or_default();
     if action == "migrate" {
         if !a.manager {
             return Err(DENIED);

@@ -77,8 +77,27 @@ async fn actor(db: &mut PgConnection) -> Result<PgRow> {
 async fn selected(db: &mut PgConnection) -> Result<PgRow> {
     sqlx::query("select id::text,organisation_id::text,title,description,sequential,version::int,archived_at is not null archived,path_rules::text,name,manager,learner,grades from private.paths_selected").fetch_optional(db).await?.ok_or(DENIED)
 }
+pub(super) async fn curriculum_snapshot(
+    db: &mut PgConnection,
+) -> Result<Option<(i32, Option<String>)>> {
+    let Some(revision) = super::ordered_rows::number(
+        db,
+        sqlx::query("select revision::int from private.paths_curricula"),
+    )
+    .await?
+    else {
+        return Ok(None);
+    };
+    let body = sqlx::query_scalar(
+        "select curriculum::text from private.paths_curricula where revision=$1",
+    )
+    .bind(revision)
+    .fetch_one(db)
+    .await?;
+    Ok(Some((revision, body)))
+}
 async fn curriculum(db: &mut PgConnection) -> Result<Value> {
-    let row:Option<(i32,Option<String>)>=sqlx::query_as("select revision::int,curriculum::text from private.paths_curricula order by revision desc limit 1").fetch_optional(db).await?;
+    let row = curriculum_snapshot(db).await?;
     if let Some((revision, Some(body))) = row {
         let mut value = parse(&body)?;
         value

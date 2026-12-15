@@ -64,9 +64,23 @@ pub(super) async fn execute(db: &mut PgConnection, mut p: Input) -> Result<Value
     Ok(json!(true))
 }
 async fn open(db: &mut PgConnection, s: &Scope, round: i32, v: &Value) -> Result<()> {
-    let last:Option<(i32,String)>=sqlx::query_as("select round_number,stage from private.coursework_rounds order by round_number desc limit 1")
-        .fetch_optional(&mut *db).await?;
-    if round != last.as_ref().map_or(1, |r| r.0 + 1) || last.is_some_and(|r| r.1 != "released") {
+    let last = super::super::ordered_rows::latest(
+        db,
+        sqlx::query("select round_number::int,stage from private.coursework_rounds"),
+        "round_number",
+    )
+    .await?;
+    let last = last
+        .map(|row| {
+            Ok::<_, sqlx::Error>((
+                row.try_get::<i32, _>("round_number")?,
+                row.try_get::<String, _>("stage")?,
+            ))
+        })
+        .transpose()?;
+    if Some(round) != last.as_ref().map_or(Some(1), |r| r.0.checked_add(1))
+        || last.is_some_and(|r| r.1 != "released")
+    {
         return Err(STALE);
     }
     fields(

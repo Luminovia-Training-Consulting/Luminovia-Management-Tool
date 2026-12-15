@@ -102,7 +102,7 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
     let mut learners = Vec::new();
     let mut total = 0i64;
     if ctx.staff {
-        if let Some(r)=sqlx::query("select version::int,scheme,bands::text,created_at::text from private.grading_policies order by version desc limit 1").fetch_optional(&mut *db).await?{
+        if let Some(r)=super::super::ordered_rows::latest(&mut *db,sqlx::query("select version::int,scheme,bands::text,created_at::text from private.grading_policies"),"version").await?{
  policy=json!({"version":int(&r,"version")?,"scheme":text(&r,"scheme")?,"bands":parse(&text(&r,"bands")?)?,"created_at":time(&r,"created_at")?});
  }
         {
@@ -168,9 +168,10 @@ pub(super) async fn export(db: &mut PgConnection, q: Course) -> Result<Value> {
     if !Context::load(db, &q.p_run_id).await?.staff {
         return Err(DENIED);
     }
-    let rows=sqlx::query("select p.user_id::text,p.display_name,g.revision::int,g.attempt_id::text,g.quiz_version::int,g.source_score::int,g.source_passed,g.policy_version::int,g.grade_percent::int,g.grade_label,g.corrected,g.created_at::text
- from private.grading_people p join lateral(select * from private.grading_revisions where user_id=p.user_id order by revision desc limit 1) g on true
- order by p.display_name,p.user_id limit 5001").fetch_all(db).await?;
+    let rows=super::super::ordered_rows::first(db,sqlx::query("select p.user_id::text,p.display_name,g.revision::int,g.attempt_id::text,g.quiz_version::int,g.source_score::int,g.source_passed,g.policy_version::int,g.grade_percent::int,g.grade_label,g.corrected,g.created_at::text
+ from (select user_id,display_name from private.grading_people p where exists(select from private.grading_revisions g where g.user_id=p.user_id)
+ order by display_name,user_id limit 5001) p join private.grading_revisions g on g.user_id=p.user_id
+ order by p.display_name,p.user_id,g.revision desc")).await?;
     if rows.len() > 5000 {
         return Err(BAD);
     }

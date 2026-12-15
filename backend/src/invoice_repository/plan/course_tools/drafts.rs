@@ -58,7 +58,12 @@ pub(super) async fn quiz_change(
 }
 
 pub(super) async fn curriculum(db: &mut PgConnection, run: &str) -> Result<Value> {
-    let r=sqlx::query("select p.version published,p.content::text active,d.version draft,d.content::text proposed,d.state from private.plan_tool_editors a left join lateral (select version,content from private.materials_revisions order by version desc limit 1) p on true left join private.materials_draft d on true").fetch_optional(db).await?.ok_or(DENIED)?;
+    let version=crate::invoice_repository::ordered_rows::number(db,sqlx::query(
+        "select version::int from private.materials_revisions where exists(select from private.plan_tool_editors)"
+    )).await?;
+    let r=sqlx::query("select p.version published,p.content::text active,d.version draft,d.content::text proposed,d.state
+        from private.plan_tool_editors a left join private.materials_revisions p on p.version=$1
+        left join private.materials_draft d on true").bind(version).fetch_optional(db).await?.ok_or(DENIED)?;
     let posted = r
         .try_get::<Option<i32>, _>("published")?
         .unwrap_or_default();

@@ -193,8 +193,16 @@ pub(super) async fn exception(db: &mut PgConnection, q: Exception) -> Result<Val
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let current:Option<(i32,bool,String)>=sqlx::query_as("select revision::int,active,reason from private.path_write_exceptions where position=$1 order by revision desc limit 1")
- .bind(q.p_position).fetch_optional(&mut *db).await?;
+    let current=super::super::ordered_rows::latest(db,sqlx::query("select revision::int,active,reason from private.path_write_exceptions where position=$1").bind(q.p_position),"revision").await?;
+    let current = current
+        .map(|r| {
+            Ok::<_, sqlx::Error>((
+                r.try_get::<i32, _>("revision")?,
+                r.try_get::<bool, _>("active")?,
+                r.try_get::<String, _>("reason")?,
+            ))
+        })
+        .transpose()?;
     let next = q.p_expected_revision.checked_add(1).ok_or(STALE)?;
     let (version, active, previous) = current.unwrap_or_default();
     if version == next && active == q.p_active && previous == reason {

@@ -42,9 +42,20 @@ pub(super) async fn execute(db: &mut PgConnection, c: &Change<'_>) -> Result<Val
         return Err(BAD);
     }
     serial(db, format!("course-gradebook:{}", c.run)).await?;
-    let policy = sqlx::query_as::<_,(i32,String,String)>(
-        "select version,scheme,bands::text from private.ws_edit_policies order by version desc limit 1",
-    ).fetch_optional(&mut *db).await?;
+    let policy: Option<(i32, String, String)> = crate::invoice_repository::ordered_rows::latest(
+        &mut *db,
+        sqlx::query("select version,scheme,bands::text from private.ws_edit_policies"),
+        "version",
+    )
+    .await?
+    .map(|r| {
+        Ok::<_, sqlx::Error>((
+            r.try_get("version")?,
+            r.try_get("scheme")?,
+            r.try_get("bands")?,
+        ))
+    })
+    .transpose()?;
     if policy.as_ref().map_or(0, |p| p.0) != c.expected {
         return Err(STALE);
     }
@@ -92,9 +103,8 @@ pub(super) async fn execute(db: &mut PgConnection, c: &Change<'_>) -> Result<Val
     } else {
         None
     };
-    let prior = sqlx::query(
-        "select revision,attempt_id::text as id,quiz_version,source_score as score,source_passed as passed from private.ws_edit_grades order by revision desc limit 1",
-    ).fetch_optional(&mut *db).await?;
+    let prior = crate::invoice_repository::ordered_rows::latest(&mut *db,
+        sqlx::query("select revision,attempt_id::text as id,quiz_version,source_score as score,source_passed as passed from private.ws_edit_grades"), "revision").await?;
     let prior_revision = prior
         .as_ref()
         .map(|r| r.try_get::<i32, _>("revision"))

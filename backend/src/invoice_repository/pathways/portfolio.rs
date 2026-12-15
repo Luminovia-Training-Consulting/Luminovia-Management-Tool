@@ -74,21 +74,34 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
     }
     let entry = q.p_entry_id.as_deref().map(id).transpose()?;
     let full = q.p_export || entry.is_some();
-    let headers=sqlx::query("select e.id::text,e.archived_at::text,e.state_revision::int,v.revision::int from private.paths_entries e
- join lateral(select revision,created_at from private.paths_history where entry_id=e.id order by revision desc limit 1) v on true
- where ($1::text is null or e.id=$1::text::uuid) order by v.created_at desc,e.id").bind(&entry).fetch_all(&mut *db).await?;
+    // Pick each entry's head by revision, then sort the entries by that
+    // revision's timestamp. A backdated edit still supersedes an older revision.
+    let selected=super::super::ordered_rows::first(db,sqlx::query("select e.id::text,e.archived_at::text,e.state_revision::int,v.revision::int,v.created_at::text
+        from private.paths_entries e join private.paths_history v on v.entry_id=e.id
+        where ($1::text is null or e.id=$1::text::uuid) order by e.id,v.revision desc").bind(&entry)).await?;
+    let mut headers = Vec::with_capacity(selected.len());
+    for row in selected {
+        let at = super::super::period::stamp(row.try_get("created_at")?)?;
+        headers.push((std::cmp::Reverse(at), text(&row, "id")?, row));
+    }
+    headers.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     if entry.is_some() && headers.is_empty() {
         return Err(DENIED);
     }
     let ids = headers
         .iter()
-        .map(|r| text(r, "id"))
-        .collect::<Result<Vec<_>>>()?;
+        .map(|(_, key, _)| key.clone())
+        .collect::<Vec<_>>();
+    let heads = headers
+        .iter()
+        .map(|(_, _, row)| row.try_get::<i32, _>("revision"))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
     let files = evidence(db, &ids).await?;
     let mut history: HashMap<String, Vec<Value>> = HashMap::new();
-    for r in sqlx::query("select entry_id::text,revision::int,title,body,reflection::text,created_at::text from private.paths_history h
- where entry_id=any($1::text[]::uuid[]) and ($2 or not exists(select from private.paths_history newer where newer.entry_id=h.entry_id and newer.revision>h.revision))
- order by h.revision desc").bind(&ids).bind(full).fetch_all(&mut *db).await?{
+    for r in sqlx::query("select h.entry_id::text,h.revision::int,h.title,h.body,h.reflection::text,h.created_at::text from private.paths_history h
+ join unnest($1::text[]::uuid[],$3::int[]) chosen(entry_id,revision) on chosen.entry_id=h.entry_id
+ where ($2 or h.revision=chosen.revision)
+ order by h.revision desc").bind(&ids).bind(full).bind(heads).fetch_all(&mut *db).await?{
  let mut version=item(&r,&files)?;
  version["created_at"]=json!(instant(&text(&r,"created_at")?)?);
  history.entry(text(&r,"entry_id")?).or_default().push(version);
@@ -101,8 +114,7 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
  "revoked_at":optional(&r,"revoked_at")?.as_deref().map(instant).transpose()?,"course":optional(&r,"title")?,"teacher":optional(&r,"display_name")?}));
  }
     let mut entries = Vec::new();
-    for r in headers {
-        let key = text(&r, "id")?;
+    for (_, key, r) in headers {
         let versions = history.remove(&key).ok_or(INVALID)?;
         let current = versions.first().ok_or(INVALID)?.clone();
         entries.push(json!({"id":key,"archived_at":optional(&r,"archived_at")?.as_deref().map(instant).transpose()?,

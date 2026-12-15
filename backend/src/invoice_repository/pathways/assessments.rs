@@ -9,8 +9,20 @@ fn points(v: &Value) -> Result<i64> {
         .ok_or(INVALID)
 }
 pub(super) async fn exam(db: &mut PgConnection) -> Result<Value> {
-    let result=sqlx::query("select exam_revision::int,review_revision::int,title,questions::text,points::text from private.paths_exam order by exam_revision desc,review_revision desc limit 1")
- .fetch_optional(db).await?;
+    let mut heads = sqlx::query_as::<_, (i32, i32)>(
+        "select exam_revision::int,review_revision::int from private.paths_exam",
+    )
+    .fetch(&mut *db);
+    let mut latest = None;
+    while let Some(row) = std::future::poll_fn(|cx| heads.as_mut().poll_next(cx)).await {
+        latest = latest.max(Some(row?));
+    }
+    drop(heads);
+    let Some((exam, grade)) = latest else {
+        return Ok(Value::Null);
+    };
+    let result=sqlx::query("select exam_revision::int,review_revision::int,title,questions::text,points::text from private.paths_exam where exam_revision=$1 and review_revision=$2")
+ .bind(exam).bind(grade).fetch_optional(db).await?;
     let Some(r) = result else {
         return Ok(Value::Null);
     };
@@ -161,8 +173,8 @@ pub(super) async fn decide(
     };
     let assignment = checked_assignment(db, data).await?;
     let exam = checked_exam(db, data).await?;
-    let previous=sqlx::query("select revision::int,level_id::text,evidence_note,quiz_id::text,assignment_evidence::text,text_exam_evidence::text from private.paths_decisions where pin_revision=$1 and competency_id=$2::text::uuid order by revision desc limit 1")
- .bind(revision).bind(&skill).fetch_optional(&mut *db).await?;
+    let previous=super::super::ordered_rows::latest(db,sqlx::query("select revision::int,level_id::text,evidence_note,quiz_id::text,assignment_evidence::text,text_exam_evidence::text from private.paths_decisions where pin_revision=$1 and competency_id=$2::text::uuid")
+ .bind(revision).bind(&skill),"revision").await?;
     let next = expected.checked_add(1).ok_or(STALE)?;
     if let Some(row) = previous {
         let version: i32 = row.try_get("revision")?;

@@ -29,3 +29,35 @@ pub(super) async fn first(
     }
     Ok(selected)
 }
+
+/// Retain the winning row without materialising all prior versions.
+/// Use only for a single scope with a non-null integer revision.
+pub(super) async fn latest(
+    db: &mut PgConnection,
+    query: Query<'_, Postgres, PgArguments>,
+    column: &str,
+) -> Result<Option<PgRow>, ReadError> {
+    let mut rows = query.fetch(db);
+    let mut current = None;
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let row = row?;
+        let revision: i32 = row.try_get(column)?;
+        if current.as_ref().is_none_or(|(best, _)| revision > *best) {
+            current = Some((revision, row));
+        }
+    }
+    Ok(current.map(|(_, row)| row))
+}
+
+/// For large documents transfer only the numeric identifiers first.
+pub(super) async fn number(
+    db: &mut PgConnection,
+    query: Query<'_, Postgres, PgArguments>,
+) -> Result<Option<i32>, ReadError> {
+    let mut rows = query.fetch(db);
+    let mut result = None;
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        result = result.max(Some(row?.try_get(0)?));
+    }
+    Ok(result)
+}

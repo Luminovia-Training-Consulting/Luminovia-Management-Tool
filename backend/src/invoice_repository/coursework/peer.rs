@@ -47,8 +47,18 @@ pub(super) async fn read(db: &mut PgConnection, p: Read) -> Result<Value> {
     let mut result = json!({"round_number":null,"rounds":rounds,"assignment_rubric":null,"scoring_rubric":null,"available_assignments":available,
         "prompt":null,"stage":null,"can_write":s.writable,"can_moderate":s.staff&&s.writable,"entries":[],"reviews":[],
         "assignment":null,"received":null,"own_entry":null});
-    let round=sqlx::query("select round_number,prompt,stage,assignment_rubric::text,scoring_rubric::text from private.coursework_rounds where $1::int is null or round_number=$1 order by round_number desc limit 1")
-        .bind(p.p_round_number).fetch_optional(&mut *db).await?;
+    let selected = match p.p_round_number {
+        Some(n) => Some(n),
+        None => {
+            super::super::ordered_rows::number(
+                db,
+                sqlx::query("select round_number::int from private.coursework_rounds"),
+            )
+            .await?
+        }
+    };
+    let round=sqlx::query("select round_number,prompt,stage,assignment_rubric::text,scoring_rubric::text from private.coursework_rounds where round_number=$1")
+        .bind(selected).fetch_optional(&mut *db).await?;
     let Some(r) = round else {
         return if p.p_round_number.is_some() {
             Err(BAD)
