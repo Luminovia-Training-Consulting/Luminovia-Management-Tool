@@ -1,0 +1,14 @@
+# Optional selfhost overlay for the authenticated mail administration API.
+# Keep the relay's existing control-token authentication enabled; publish only
+# on host loopback for the finance service.
+services:
+  functions:
+    environment:
+      PORTAL_MAIL_RELAY_CONTROL_TOKEN: ""
+      PORTAL_MAIL_RELAY_URL: ""
+  mail-relay:
+    environment:
+      PORTAL_RUST_MAIL_ADMIN_INGRESS: "1"
+  auth:
+    ports:
+      - "127.0.0.1:18768:8080"

@@ -42,6 +42,25 @@ impl DashboardRepository {
         account_auth::authenticate(&self.client, &self.endpoint, &self.key, authorization).await
     }
 
+    pub(super) async fn session_with_email(
+        &self,
+        authorization: HeaderValue,
+    ) -> Result<
+        (
+            luminovia_backend::invoice_repository::InvoiceSession,
+            Option<String>,
+        ),
+        StatusCode,
+    > {
+        account_auth::session::authenticate_with_email(
+            &self.client,
+            &self.endpoint,
+            &self.key,
+            authorization,
+        )
+        .await
+    }
+
     pub(super) async fn direct_read(
         &self,
         reader: &luminovia_backend::invoice_repository::InvoiceRepository,

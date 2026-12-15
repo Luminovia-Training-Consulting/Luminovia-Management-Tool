@@ -73,7 +73,7 @@ pub(crate) fn resource(base: &Url, path: &'static str) -> Url {
 }
 
 #[cfg(feature = "finance-db")]
-mod session {
+pub(crate) mod session {
     use super::*;
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use luminovia_backend::{
@@ -91,6 +91,8 @@ mod session {
         role: String,
         aud: String,
         is_anonymous: bool,
+        email: Option<String>,
+        email_confirmed_at: Option<String>,
     }
 
     #[derive(serde::Deserialize)]
@@ -129,7 +131,10 @@ mod session {
 
     // Only the response to the exact caller token is allowed to supply the
     // account. Local JWT decoding has no authority without this comparison.
-    fn verified_session(claims: Claims, body: &[u8]) -> Option<InvoiceSession> {
+    fn verified_session_with_email(
+        claims: Claims,
+        body: &[u8],
+    ) -> Option<(InvoiceSession, Option<String>)> {
         let user: Identity = serde_json::from_slice(body).ok()?;
         if user.is_anonymous || user.role != claims.role || user.aud != claims.aud {
             return None;
@@ -138,19 +143,42 @@ mod session {
         if claims.sub.parse::<UserId>().ok()? != actor {
             return None;
         }
-        Some(InvoiceSession {
-            actor,
-            session_id: claims.session_id,
-            assurance: claims.aal,
-        })
+        let email = user
+            .email_confirmed_at
+            .filter(|at| !at.is_empty())
+            .and(user.email);
+        Some((
+            InvoiceSession {
+                actor,
+                session_id: claims.session_id,
+                assurance: claims.aal,
+            },
+            email,
+        ))
+    }
+
+    #[cfg(test)]
+    fn verified_session(claims: Claims, body: &[u8]) -> Option<InvoiceSession> {
+        verified_session_with_email(claims, body).map(|(session, _)| session)
     }
 
     pub(crate) async fn authenticate(
         client: &Client,
         base: &Url,
         key: &HeaderValue,
-        mut authorization: HeaderValue,
+        authorization: HeaderValue,
     ) -> Result<InvoiceSession, StatusCode> {
+        authenticate_with_email(client, base, key, authorization)
+            .await
+            .map(|(session, _)| session)
+    }
+
+    pub(crate) async fn authenticate_with_email(
+        client: &Client,
+        base: &Url,
+        key: &HeaderValue,
+        mut authorization: HeaderValue,
+    ) -> Result<(InvoiceSession, Option<String>), StatusCode> {
         let issuer = resource(base, "/auth/v1");
         let claims = claims(&authorization, issuer.as_str()).ok_or(StatusCode::UNAUTHORIZED)?;
         authorization.set_sensitive(true);
@@ -179,7 +207,7 @@ mod session {
             }
             body.extend_from_slice(&chunk);
         }
-        verified_session(claims, &body).ok_or(StatusCode::UNAUTHORIZED)
+        verified_session_with_email(claims, &body).ok_or(StatusCode::UNAUTHORIZED)
     }
 
     #[cfg(test)]

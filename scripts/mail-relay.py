@@ -853,12 +853,15 @@ class ControlHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, _format: str, *_args: Any) -> None:
         return
 
-    def send_json(self, status: int, value: dict[str, Any]) -> None:
+    def send_json(self, status: int, value: dict[str, Any], request_tag: bytes | None = None) -> None:
         body = json.dumps(value, separators=(",", ":")).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
+        if request_tag is not None:
+            tag = hmac.digest(self.control_token.encode(), b"mail-result-v1\0" + request_tag + body, "sha256")
+            self.send_header("X-Mail-Result", tag.hex())
         self.end_headers()
         self.wfile.write(body)
 
@@ -885,7 +888,11 @@ class ControlHandler(http.server.BaseHTTPRequestHandler):
             return
         expected = f"Bearer {self.control_token}".encode()
         supplied = self.headers.get("Authorization", "").encode()
-        if not hmac.compare_digest(supplied, expected):
+        direct = os.environ.get("PORTAL_RUST_MAIL_ADMIN_INGRESS", "0")
+        tags = self.headers.get_all("X-Mail-Check", [])
+        if (direct == "1" and (len(tags) != 1 or not re.fullmatch(r"[a-f0-9]{64}", tags[0]))) or (
+            direct != "1" and (direct != "0" or not hmac.compare_digest(supplied, expected))
+        ):
             self.send_json(401, {"error": "unauthorized"})
             return
         if self.headers.get_content_type() != "application/json":
@@ -895,7 +902,15 @@ class ControlHandler(http.server.BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= 1024:
                 raise ValueError
-            body = json.loads(self.rfile.read(length))
+            raw = self.rfile.read(length)
+            request_tag = None
+            if direct == "1":
+                request_tag = tags[0].encode("ascii")
+                tag = hmac.digest(self.control_token.encode(), b"mail-check-v1\0" + raw, "sha256")
+                if not hmac.compare_digest(request_tag, tag.hex().encode("ascii")):
+                    self.send_json(401, {"error": "unauthorized"})
+                    return
+            body = json.loads(raw)
             test_id = body.get("test_id") if isinstance(body, dict) else None
             recipient = body.get("recipient") if isinstance(body, dict) else None
             if (
@@ -914,7 +929,7 @@ class ControlHandler(http.server.BaseHTTPRequestHandler):
             return
         try:
             result = self.relay.connection_test_http(test_id, recipient)
-            self.send_json(200, result)
+            self.send_json(200, result, request_tag)
         except RelayFailure:
             self.send_json(503, {"status": "failed", "error_code": "configuration_unavailable"})
 

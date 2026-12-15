@@ -729,6 +729,8 @@ class NativeOnly:
     PORTAL = "PORTAL_RUST_PORTAL_INGRESS"
     INTEGRATION = "PORTAL_RUST_INTEGRATION_INGRESS"
     LOGIN = "PORTAL_RUST_LOGIN_INGRESS"
+    MAIL_ADMIN = "PORTAL_RUST_MAIL_ADMIN_INGRESS"
+    INGRESS = (WEBSITE, PORTAL, LOGIN, INTEGRATION, MAIL_ADMIN)
     HTTP = "LUMINOVIA_INTEGRATION_HTTP"
     STORAGE = "PORTAL_RUST_STORAGE_ONLY"
     WEB = ("NATIVE_ONLY", "FINANCE", "PRICING", "CHAT", "XAPI", "MAIL", "DELETION", "PLANS", "CALENDAR")
@@ -829,8 +831,8 @@ class NativeOnly:
         path = host.private / "web.env"
         # Leave older Compose-only syntax alone when the switch is absent.
         web = {}
-        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS|PORTAL_INGRESS|LOGIN_INGRESS|INTEGRATION_INGRESS)\b", path.read_text(encoding="utf-8")):
-            web = read_environment(path, unique=("PORTAL_RUST_NATIVE_ONLY", cls.STORAGE, cls.WEBSITE, cls.PORTAL, cls.LOGIN, cls.INTEGRATION))
+        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS|PORTAL_INGRESS|LOGIN_INGRESS|MAIL_ADMIN_INGRESS|INTEGRATION_INGRESS)\b", path.read_text(encoding="utf-8")):
+            web = read_environment(path, unique=("PORTAL_RUST_NATIVE_ONLY", cls.STORAGE, *cls.INGRESS))
         switch = web.get("PORTAL_RUST_NATIVE_ONLY", "0")
         cls.require(switch in ("0", "1") and os.environ.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch
                     and env.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch)
@@ -843,22 +845,14 @@ class NativeOnly:
             value = env.get(key, "0")
             cls.require(value in ("0", "1") and os.environ.get(key, value) == value
                         and (value == "0" or storage == "1"))
-        portal = env.get(cls.PORTAL, "0")
-        cls.require(portal in ("0", "1") and web.get(cls.PORTAL, "0") == portal
-                    and os.environ.get(cls.PORTAL, portal) == portal
-                    and (portal == "0" or storage == "1"))
-        integration = env.get(cls.INTEGRATION, "0")
-        cls.require(integration in ("0", "1") and web.get(cls.INTEGRATION, "0") == integration
-                    and os.environ.get(cls.INTEGRATION, integration) == integration
-                    and (integration == "0" or storage == "1"))
-        login = env.get(cls.LOGIN, "0")
-        cls.require(login in ("0", "1") and web.get(cls.LOGIN, "0") == login
-                    and os.environ.get(cls.LOGIN, login) == login
-                    and (login == "0" or storage == "1"))
-        website = env.get(cls.WEBSITE, "0")
-        cls.require(website in ("0", "1") and web.get(cls.WEBSITE, "0") == website
-                    and os.environ.get(cls.WEBSITE, website) == website)
-        if website == "1":
+        for flag in cls.INGRESS:
+            value = env.get(flag, "0")
+            cls.require(value in ("0", "1") and web.get(flag, "0") == value
+                        and os.environ.get(flag, value) == value
+                        and (value == "0" or storage == "1"))
+        if env.get(cls.MAIL_ADMIN) == "1":
+            cls.require(env.get("PORTAL_RUST_MAIL_WORKER") == "1")
+        if env.get(cls.WEBSITE) == "1":
             cls.require(storage == "1")
             for settings in (env, web, os.environ):
                 cls.require(settings.get("PORTAL_WEBSITE_ENQUIRIES_ENABLED", "false") == "false"
@@ -926,6 +920,17 @@ class NativeOnly:
         if self.login:
             routes[self.LOGIN] = "1"
             self.approval(self.ETC / "human-login/ingress.approved")
+        self.mail_admin = env.get(self.MAIL_ADMIN, "0") == "1"
+        if self.mail_admin:
+            routes[self.MAIL_ADMIN] = "1"
+            credential = self.ETC / "mail-relay/control.token"
+            info = credential.lstat()
+            self.require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o077
+                         and info.st_nlink == 1 and 20 <= info.st_size <= 8193)
+            self.files[credential] = digest(credential)
+            token = env.get("PORTAL_MAIL_RELAY_CONTROL_TOKEN", "")
+            self.require(re.fullmatch(r"[a-zA-Z0-9._~-]{20,8192}", token)
+                         and credential.read_bytes() in (token.encode(), token.encode() + b"\n"))
         self.website = env.get(self.WEBSITE, "0") == "1"
         if self.website:
             routes[self.WEBSITE] = "1"
@@ -935,6 +940,8 @@ class NativeOnly:
             edge[self.INTEGRATION] = "1"
         if self.login:
             edge[self.LOGIN] = "1"
+        if self.mail_admin:
+            edge[self.MAIL_ADMIN] = "1"
         if self.portal:
             edge[self.PORTAL] = "1"
         edge.update(PORTAL_RUST_EDGE_USERS="1", PORTAL_RUST_FINANCE="1")
@@ -943,7 +950,7 @@ class NativeOnly:
         self.require(env.get("PORTAL_RUST_RUNTIME") == "1"
                      and all(web.get(k) == v and env.get(k, v) == v for k, v in routes.items())
                      and all(env.get(k) == v for k, v in edge.items())
-                     and all(not k.startswith("PORTAL_RUST_") or k in routes or k in (self.STORAGE, self.WEBSITE, self.PORTAL, self.LOGIN, self.INTEGRATION) for k in web)
+                     and all(not k.startswith("PORTAL_RUST_") or k in routes or k in (self.STORAGE, *self.INGRESS) for k in web)
                      and not any(k in env or k in web for k in self.REMOTE[:2]))
         domain = web.get("PORTAL_DOMAIN", "")
         origin = "https://" + domain
@@ -977,6 +984,8 @@ class NativeOnly:
             }
             if self.storage_only:
                 self.expected["mail-relay"][self.STORAGE] = "1"
+            if self.mail_admin:
+                self.expected["mail-relay"][self.MAIL_ADMIN] = "1"
             self.mail_gid = env.get("PORTAL_RUST_MAIL_GID", "")
             self.require(re.fullmatch(r"[1-9][0-9]*", self.mail_gid))
         # Compose gives ambient variables precedence over --env-file.
@@ -1004,6 +1013,13 @@ class NativeOnly:
             }, {"PORTAL_WEBHOOK_DESTINATIONS", "PORTAL_WEBHOOK_POLL_SECONDS"})
 
         api = self.settings(self.ETC / "finance.env")
+        mail_config = {}
+        if self.mail_admin:
+            invites = env.get("PORTAL_INVITES_ENABLED", "false")
+            self.require(invites in ("true", "false"))
+            mail_config["LUMINOVIA_MAIL_ADMIN_INVITES"] = invites
+            self.expected["functions"]["PORTAL_INVITES_ENABLED"] = invites
+        self.require(all(not k.startswith("LUMINOVIA_MAIL_ADMIN_") or k in mail_config for k in api))
         portal_config = {}
         if self.portal:
             platform = self.settings(self.ETC / "workers/platform.env")
@@ -1025,7 +1041,7 @@ class NativeOnly:
         for family in ("CHAT", "XAPI", "CALENDAR", "DELETION"):
             roles[family] = env.get("PORTAL_RUST_" + family + "_LOGIN")
         self.service(NativeRelease.API, api, {
-            **portal_config,
+            **portal_config, **mail_config,
             **db, "LUMINOVIA_CALENDAR_DB_SOCKET": socket, "LUMINOVIA_CALENDAR_DB_DATABASE": "postgres",
             "LUMINOVIA_FINANCE_SUPABASE_URL": public, "LUMINOVIA_FINANCE_PUBLISHABLE_KEY": key,
             "LUMINOVIA_DASHBOARD_SQLX": "1",
@@ -1173,7 +1189,7 @@ class NativeOnly:
                              and (not name.startswith("LUMINOVIA_REMOVAL_") or name in expected))
                 self.require(name != self.HTTP or name in expected)
                 self.require(not name.startswith("LUMINOVIA_LOGIN_") or name in expected)
-                self.require(not name.startswith("LUMINOVIA_PORTAL_") or name in expected)
+                self.require(not name.startswith(("LUMINOVIA_PORTAL_", "LUMINOVIA_MAIL_ADMIN_")) or name in expected)
                 if name in expected:
                     self.require(name not in actual)
                     actual[name] = os.fsdecode(value)
@@ -1184,6 +1200,8 @@ class NativeOnly:
     def rendered(self, tree, kind, configuration):
         if kind == "web":
             caddy = (Path(tree) / "deploy/hostinger/Caddyfile").read_text(encoding="utf-8")
+            if self.mail_admin:
+                self.require("{$PORTAL_RUST_MAIL_ADMIN_INGRESS:0}" in caddy and "reverse_proxy @nativeMailAdmin unix//srv/.platform-finance.sock" in caddy)
             if self.portal:
                 self.require("{$PORTAL_RUST_PORTAL_INGRESS:0}" in caddy and "reverse_proxy @nativePortal unix//srv/.platform-finance.sock" in caddy)
             if self.integration:
@@ -1206,10 +1224,15 @@ class NativeOnly:
             if service in ("web", "functions", "mail-relay"):
                 self.require(values.get(self.STORAGE, "0") == expected.get(self.STORAGE, "0"))
             if service in ("web", "functions"):
-                self.require(values.get(self.INTEGRATION, "0") == expected.get(self.INTEGRATION, "0"))
-                self.require(values.get(self.LOGIN, "0") == expected.get(self.LOGIN, "0"))
-                self.require(values.get(self.PORTAL, "0") == expected.get(self.PORTAL, "0"))
-                self.require(values.get(self.WEBSITE, "0") == expected.get(self.WEBSITE, "0"))
+                self.require(all(values.get(k, "0") == expected.get(k, "0") for k in self.INGRESS))
+            if service == "auth" and self.mail_admin:
+                ports = [p for p in spec.get("ports", []) if str(p.get("target")) == "8080"]
+                self.require(len(ports) == 1 and ports[0].get("host_ip") == "127.0.0.1"
+                             and str(ports[0].get("published")) == "18768"
+                             and ports[0].get("protocol", "tcp") == "tcp")
+            if service == "functions" and self.mail_admin:
+                self.require(not values.get("PORTAL_MAIL_RELAY_CONTROL_TOKEN")
+                             and not values.get("PORTAL_MAIL_RELAY_URL"))
             if service == "functions" and self.website:
                 self.require(not values.get("PORTAL_WEBSITE_INTEGRATION_TOKEN"))
             if service in ("web", "auth", "db"):
@@ -1290,20 +1313,18 @@ class NativeOnly:
             kind = "web" if service == "web" else "backend"
             container = self.host.compose(kind, ["ps", "--quiet", service]).decode().strip()
             self.require(re.fullmatch(r"[a-f0-9]{64}", container))
+            if service == "auth" and self.mail_admin:
+                ports = self.host.command(["docker", "inspect", "--type=container", "--format",
+                                           '{{json (index .NetworkSettings.Ports "8080/tcp")}}', container])
+                self.require(json.loads(ports) == [{"HostIp": "127.0.0.1", "HostPort": "18768"}])
             if service == "functions" and self.REMOVAL_UNIT in self.services:
                 self.removal_mounts(container)
             # Request only reviewed settings. No credentials in argv or logs.
             names = " ".join('"' + k + '"' for k in expected)
             if service in ("web", "functions", "mail-relay") and not self.storage_only:
                 names += ' "' + self.STORAGE + '"'
-            if service in ("web", "functions") and not self.integration:
-                names += ' "' + self.INTEGRATION + '"'
-            if service in ("web", "functions") and not self.login:
-                names += ' "' + self.LOGIN + '"'
-            if service in ("web", "functions") and not self.portal:
-                names += ' "' + self.PORTAL + '"'
-            if service in ("web", "functions") and not self.website:
-                names += ' "' + self.WEBSITE + '"'
+            disabled = [k for k in self.INGRESS if k not in expected] if service in ("web", "functions") else []
+            names += "".join(' "' + k + '"' for k in disabled)
             if service == "functions" and not self.accounts:
                 names += ' "' + RemovalAccounts.FLAG + '"'
             template = ('{{range .Config.Env}}{{if eq (index (split . "=") 0) ' + names
@@ -1312,14 +1333,9 @@ class NativeOnly:
             values = output.decode().strip().splitlines()
             if service in ("web", "functions", "mail-relay") and not self.storage_only and self.STORAGE + "=0" in values:
                 values.remove(self.STORAGE + "=0")
-            if service in ("web", "functions") and not self.website and self.WEBSITE + "=0" in values:
-                values.remove(self.WEBSITE + "=0")
-            if service in ("web", "functions") and not self.integration and self.INTEGRATION + "=0" in values:
-                values.remove(self.INTEGRATION + "=0")
-            if service in ("web", "functions") and not self.login and self.LOGIN + "=0" in values:
-                values.remove(self.LOGIN + "=0")
-            if service in ("web", "functions") and not self.portal and self.PORTAL + "=0" in values:
-                values.remove(self.PORTAL + "=0")
+            for flag in disabled:
+                if flag + "=0" in values:
+                    values.remove(flag + "=0")
             if service == "functions" and not self.accounts and RemovalAccounts.FLAG + "=0" in values:
                 # Older functions containers predate this opt-in. Missing and 0
                 # both select the default. Reject duplicates and any other value.
@@ -1337,6 +1353,7 @@ class NativeRelease:
     WEBSITE_PROXY_SERVICE = "luminovia-website-proxy.service"
     INTEGRATION_SOCKET = "luminovia-integration-proxy.socket"
     INTEGRATION_SERVICE = "luminovia-integration-proxy.service"
+    MAIL_ADMIN_DROPIN = "luminovia-finance.service.d/mail-admin.conf"
     LOGIN_DROPIN = "luminovia-worker@entry.service.d/login.conf"
     LOGIN_SOCKET = "luminovia-login-proxy.socket"
     LOGIN_SERVICE = "luminovia-login-proxy.service"
@@ -1418,6 +1435,10 @@ class NativeRelease:
             if not release.strict or not release.strict.storage_only or "entry" not in release.workers:
                 raise UpdateError("native_login_requires_storage_worker")
             release.proxy_units(stage, manifest, (cls.LOGIN_SERVICE, cls.LOGIN_SOCKET, cls.LOGIN_DROPIN))
+        if env.get(NativeOnly.MAIL_ADMIN) == "1":
+            if not release.strict or not release.strict.storage_only or "mail" not in release.workers:
+                raise UpdateError("native_mail_admin_requires_mail_worker")
+            release.proxy_units(stage, manifest, (cls.MAIL_ADMIN_DROPIN,))
         release.inventory(stage, manifest)
         if release.deliveries:
             if not release.strict or not release.strict.storage_only:
@@ -1427,8 +1448,11 @@ class NativeRelease:
             if not release.strict:
                 raise UpdateError("native_removal_strict_profile_required")
             release.strict.removal_host(manifest)
-        if "mail" in release.workers:
-            name = "deploy/hostinger/finance/native-mail.yml"
+        overlays = ["native-mail.yml"] if "mail" in release.workers else []
+        if env.get(NativeOnly.MAIL_ADMIN) == "1":
+            overlays.append("native-mail-admin.yml")
+        for overlay_name in overlays:
+            name = "deploy/hostinger/finance/" + overlay_name
             entry = next((f for f in manifest["files"] if f["path"] == name), None)
             overlay = Path(stage) / name
             if (not entry or overlay.is_symlink() or not overlay.is_file()
@@ -1744,8 +1768,8 @@ class NativeRelease:
                         or digest(path) != paths.get(name)):
                     raise UpdateError("native_proxy_unit_mismatch")
             self.strict.files[installed] = paths[name]
-            if unit == self.LOGIN_DROPIN:
-                unit = "luminovia-worker@entry.service"
+            if unit in (self.LOGIN_DROPIN, self.MAIL_ADMIN_DROPIN):
+                unit = self.API if unit == self.MAIL_ADMIN_DROPIN else "luminovia-worker@entry.service"
                 properties = (("DropInPaths", str(installed)), ("NeedDaemonReload", "no"))
             else:
                 properties = (("FragmentPath", str(installed)), ("DropInPaths", ""), ("NeedDaemonReload", "no"))
@@ -2087,6 +2111,8 @@ class Updater:
                 configs.extend(["-f", str(directory.parent / "finance/native-removal-auth.yml")])
             if NativeRelease.mail_relay(config):
                 configs.extend(["-f", str(directory.parent / "finance/native-mail.yml")])
+                if config.get(NativeOnly.MAIL_ADMIN) == "1":
+                    configs.extend(["-f", str(directory.parent / "finance/native-mail-admin.yml")])
             if NativeRelease.database_socket(config) and not base_database:
                 configs.extend(["-f", str(directory.parent / "finance/native-database.yml")])
         return self.command(["docker", "compose", "--project-directory", str(directory), "--env-file", str(env), *configs, *arguments], timeout=600)
@@ -2212,7 +2238,7 @@ class Updater:
 
     # Match the public build URL and publishable-key digest to this instance's configuration.
     def verify_public_build(self, manifest):
-        env = read_environment(self.private / "selfhost.env", unique=("PORTAL_RUST_REMOVAL_", NativeOnly.WEBSITE, NativeOnly.PORTAL, NativeOnly.LOGIN, NativeOnly.INTEGRATION, *NativeOnly.DELIVERY_FLAGS))
+        env = read_environment(self.private / "selfhost.env", unique=("PORTAL_RUST_REMOVAL_", *NativeOnly.INGRESS, *NativeOnly.DELIVERY_FLAGS))
         expected = env.get("SUPABASE_PUBLISHABLE_KEY", "")
         url = env.get("SUPABASE_PUBLIC_URL", "")
         if not expected.startswith("sb_publishable_") or not url.startswith("https://"):
@@ -2535,6 +2561,8 @@ class Updater:
             if self.native_only.portal:
                 modules.update("supabase/functions/portal-api/" + name
                                for name in ("index.ts", "handler.ts", "native-route.ts", "legacy-route.ts"))
+            if self.native_only.mail_admin:
+                modules.update("supabase/functions/mail-admin/" + name for name in ("index.ts", "handler.ts"))
             if self.native_only.login:
                 modules.update("supabase/functions/human-login/" + name
                                for name in ("index.ts", "handler.ts", "legacy.ts"))

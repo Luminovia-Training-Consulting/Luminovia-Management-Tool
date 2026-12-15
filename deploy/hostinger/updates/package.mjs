@@ -368,6 +368,8 @@ const RUST_OPTIONAL_FILES = [
     "deploy/hostinger/finance/native-database.py",
     "deploy/hostinger/finance/native-database.yml",
     "deploy/hostinger/finance/native-mail.yml",
+    "deploy/hostinger/finance/native-mail-admin.yml",
+    "deploy/hostinger/finance/luminovia-finance.service.d/mail-admin.conf",
 ];
 
 function isLinuxX64Pie(data) {

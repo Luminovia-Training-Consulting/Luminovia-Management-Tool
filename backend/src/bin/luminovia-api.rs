@@ -246,6 +246,8 @@ async fn transport(mut request: Request, next: Next) -> Response {
         && request.uri().path() == "/functions/v1/calendar-feed"
     {
         Duration::from_secs(11)
+    } else if cfg!(feature = "finance-db") && request.uri().path() == "/functions/v1/mail-admin" {
+        Duration::from_secs(32)
     } else {
         REQUEST_TIMEOUT
     };

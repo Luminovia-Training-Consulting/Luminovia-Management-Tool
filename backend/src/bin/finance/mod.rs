@@ -2,6 +2,7 @@
 //! requests use the scoped Rust repository, even when a connection fails.
 
 mod direct;
+mod mail_admin;
 pub(super) mod portal;
 mod repository;
 #[cfg(test)]
@@ -166,6 +167,8 @@ pub(super) fn routes(
             let router = all().iter().fold(Router::new(), |router, &path| {
                 router.route(path, any(summary))
             });
+            let router =
+                mail_admin::configure(router, base.to_str().ok_or(invalid)?, repository.clone())?;
             Ok(router
                 .route("/functions/v1/files", axum::routing::get(academy_asset))
                 .with_state((repository, Arc::new(Semaphore::new(IN_FLIGHT)))))
