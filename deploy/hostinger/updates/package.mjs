@@ -3,7 +3,7 @@
  * allowed paths, exact file/migration hashes, public build values and pinned
  * images; worker artifacts retain locked dependencies and license evidence.
  */
-import {portalRegistrySource} from "../../../scripts/revamp/generate-portal-registry.mjs";
+import {compatibilityContracts, portalRegistrySource} from "../../../scripts/revamp/generate-portal-registry.mjs";
 import {requirePortalRoutes} from "../../../scripts/revamp/portal-routes.mjs";
 import {installedHistory, matchesInstalledInventory, migrationSources, storageOnlyHistory, storageOnlyMode} from "../../../scripts/migration-history.mjs";
 import {execFileSync} from "node:child_process";
@@ -916,6 +916,14 @@ export function createRelease(options) {
         plainFile(registry, sourceRoot);
         if (readWorkerInput(registry).toString("utf8") !== portalRegistrySource())
             throw new Error("Refresh the native portal registry with node scripts/revamp/generate-portal-registry.mjs");
+    }
+    if (!noEdge) {
+        for (const [relative, expected] of compatibilityContracts()) {
+            const path = join(sourceRoot, relative);
+            plainFile(path, sourceRoot);
+            if (readWorkerInput(path).toString("utf8") !== expected)
+                throw new Error("Refresh Edge contracts with node scripts/revamp/generate-portal-registry.mjs");
+        }
     }
     const tracked =
         options.verifyGit === false

@@ -1,11 +1,12 @@
-// The Edge HTTP facade sends each alias to the authenticated POST handler.
+// The portal HTTP facade sends each alias to the authenticated POST handler.
 // A GET-only public alias or a commented path cannot satisfy that contract.
-import {
+import portal from "../../backend/src/contracts/portal.json" with { type: "json" };
+const {
   portalHttpActions,
   portalHttpMethods,
   portalHttpPutTargets,
   portalHttpPutVersions,
-} from "../../supabase/functions/_shared/portal-http-methods.ts";
+} = portal;
 
 export function requirePortalRoutes(caddy) {
   const pending = new Set(

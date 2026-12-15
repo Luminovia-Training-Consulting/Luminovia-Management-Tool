@@ -60,7 +60,7 @@ import {
   installationBrand,
   type InstallationBrand,
 } from "../../lib/installation-brand.ts";
-import { accountOpenApi } from "../../../supabase/functions/accounts/openapi.ts";
+import accountOpenApi from "../../../backend/src/contracts/accounts.json";
 import {
   analyticsAccessSchema,
   analyticsReportSchema,

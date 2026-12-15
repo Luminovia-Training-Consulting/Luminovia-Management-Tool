@@ -47,7 +47,7 @@ Send `Authorization: Bearer <account-planning-token>` and omit the browser Origi
 
 ## Account HTTP facade
 
-Base: `/functions/v1/accounts/v1`. Machine-readable OpenAPI: `/functions/v1/accounts/openapi.json`; owning contract: [openapi.ts](../supabase/functions/accounts/openapi.ts), enforced by [handler.ts](../supabase/functions/accounts/handler.ts).
+Base: `/functions/v1/accounts/v1`. Machine-readable OpenAPI: `/functions/v1/accounts/openapi.json`; owning contract: [accounts.json](../backend/src/contracts/accounts.json), served by the [Rust gateway](../backend/src/bin/finance/portal/openapi.rs).
 
 | Method | Path relative to facade base               | Purpose                                                                                            |
 | ------ | ------------------------------------------ | -------------------------------------------------------------------------------------------------- |

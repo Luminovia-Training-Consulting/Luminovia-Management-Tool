@@ -2,27 +2,14 @@
  * Generates API references from real replayed PostgreSQL migrations.
  * Documented signatures and grants come from the temporary database catalogue.
  */
-import {readFile, writeFile} from "node:fs/promises";
+import {writeFile} from "node:fs/promises";
 import {readMigrationSourceInventory} from "./migration-source-inventory.mjs";
 import {format} from "prettier";
-import ts from "typescript";
+import accountOpenApi from "../backend/src/contracts/accounts.json" with {type: "json"};
 import {withTestDatabase} from "./testing/database.mjs";
 
 /** Load the actual published account contract without maintaining a second route list. */
-async function accountOperations() {
-    const source = await readFile(
-        new URL("../supabase/functions/accounts/openapi.ts", import.meta.url),
-        "utf8",
-    );
-    const compiled = ts.transpileModule(source, {
-        compilerOptions: {
-            module: ts.ModuleKind.ESNext,
-            target: ts.ScriptTarget.ES2022,
-        },
-    }).outputText;
-    const {accountOpenApi} = await import(
-        `data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`
-        );
+function accountOperations() {
     return Object.entries(accountOpenApi.paths).flatMap(([path, methods]) =>
         Object.entries(methods).map(([method, operation]) => ({
             method: method.toUpperCase(),
@@ -67,7 +54,7 @@ await withTestDatabase("api_reference", async ({sql}) => {
     const migrations = await readMigrationSourceInventory(
         new URL("../supabase/migrations/", import.meta.url),
     );
-    const accountRoutes = await accountOperations();
+    const accountRoutes = accountOperations();
     // Defaults are PostgreSQL expressions; escape table delimiters rather than changing signatures.
     const cell = (value) =>
         String(value).replaceAll("|", "\\|").replaceAll("\n", " ");
@@ -128,7 +115,7 @@ Send \`Authorization: Bearer <account-planning-token>\` and omit the browser Ori
 
 ## Account HTTP facade
 
-Base: \`/functions/v1/accounts/v1\`. Machine-readable OpenAPI: \`/functions/v1/accounts/openapi.json\`; owning contract: [openapi.ts](../supabase/functions/accounts/openapi.ts), enforced by [handler.ts](../supabase/functions/accounts/handler.ts).
+Base: \`/functions/v1/accounts/v1\`. Machine-readable OpenAPI: \`/functions/v1/accounts/openapi.json\`; owning contract: [accounts.json](../backend/src/contracts/accounts.json), served by the [Rust gateway](../backend/src/bin/finance/portal/openapi.rs).
 
 | Method | Path relative to facade base | Purpose |
 | --- | --- | --- |

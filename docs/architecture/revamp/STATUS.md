@@ -67,9 +67,10 @@ legacy RPC path could duplicate an enrolment or consume a second login attempt.
 | Retired recovery alias | Storage-only Caddy returns 410 locally | Existing profiles keep the old ingress |
 | Calendar subscriptions | Rust calendar reader handles the public feed through Caddy | Direct Edge calls in storage-only mode return 503 |
 
-After editing the reviewed portal method registry, run
+After editing the reviewed account or portal JSON in `backend/src/contracts`, run
 `node scripts/revamp/generate-portal-registry.mjs` and commit the generated Rust
-table with the change. Storage-only packaging compares the source and table
+table and the two mixed-host compatibility modules. The Rust server, API explorer
+and documentation use the backend contracts. Storage-only packaging compares the source and table
 before building the release. GET route metadata can be reused for 30 seconds.
 This cache excludes token routes, credentials, permissions and response data.
 

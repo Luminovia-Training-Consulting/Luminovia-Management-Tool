@@ -1,11 +1,26 @@
-import {
+import portal from "../../../backend/src/contracts/portal.json";
+
+type PortalHttpMethod = "GET" | "PUT" | "PATCH" | "DELETE";
+type PortalHttpAction = {
+  argument: string;
+  values: readonly (string | boolean)[];
+  target?: string;
+  version?: string;
+};
+
+type PortalHttpWriteMethod = Exclude<PortalHttpMethod, "GET">;
+
+const {
   portalHttpActions,
-  type PortalHttpAction,
   portalHttpMethods,
-  type PortalHttpMethod,
   portalHttpPutTargets,
   portalHttpPutVersions,
-} from "../../../supabase/functions/_shared/portal-http-methods.ts";
+} = portal as {
+  portalHttpActions: Readonly<Record<string, Partial<Record<PortalHttpWriteMethod, PortalHttpAction>>>>;
+  portalHttpMethods: Readonly<Record<string, PortalHttpMethod>>;
+  portalHttpPutTargets: Readonly<Record<string, string>>;
+  portalHttpPutVersions: Readonly<Record<string, string>>;
+};
 
 const rpcPrefix = "/rest/v1/rpc/";
 export const portalHttpAliasPrefix = "/functions/v1/portal-api/v1/";
