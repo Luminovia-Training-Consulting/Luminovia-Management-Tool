@@ -153,6 +153,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
 // A skipped BEFORE trigger must not be able to turn an opted-out insert into
 // a conflict update. Only exact prefiltered users and resources opt out here.
 fn hooks(out: &mut impl Write, login: &str) -> io::Result<()> {
+    let relay = super::notification_create::relay_insert();
     let jobs="((current_setting('luminovia.filter_origin',true) in ('lifecycle','release') and new.kind='job_reopened')
       or (current_setting('luminovia.filter_origin',true)='published'
           and new.kind in ('job_matching','job_reopened') and new.resource_id::text=current_setting('luminovia.published_job',true)))";
@@ -176,7 +177,7 @@ fn hooks(out: &mut impl Write, login: &str) -> io::Result<()> {
  and starts_with(pg_get_triggerdef(t.oid),$start${shape} WHEN $start$))))
  then '{login}' else '' end)::regrole;
 create or replace trigger {name} before insert on public.notifications for each row
- when (not coalesce(session_user='{login}'::name and current_user='authenticated'
+ when (not coalesce({relay} or session_user='{login}'::name and current_user='authenticated'
    and current_setting('request.method',true)='POST' and pg_trigger_depth()=0 and
     ({reminders}(current_setting('luminovia.filter_stage',true)='insert' and {condition}
       and new.kind=current_setting('luminovia.filter_kind',true)

@@ -66,6 +66,27 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     ])
 }
 
+// The relay installer owns the view marker. A custom setting alone cannot
+// claim a reminder handoff, even when a caller assumes the service role.
+pub(super) fn relay_gate(statement: &str) -> String {
+    let fingerprint = super::participant_hooks::fingerprint(&[statement]);
+    format!(
+        r#"(case when current_user='service_role'::name
+      and current_setting('role',true)='service_role' and pg_trigger_depth()=0
+      and current_setting('luminovia.relay_operation',true) in ('refresh_email','refresh_push')
+      then obj_description(to_regclass('private.relay_reminder_insert'),'pg_class') collate "C"
+         ='Luminovia Rust reminders v1 '||session_user::text and {fingerprint}
+      else false end)"#
+    )
+}
+
+pub(super) fn relay_insert() -> String {
+    format!(
+        "({} and new.kind in ('task_due','session_reminder','qualification_expiring','contract_expiring'))",
+        relay_gate(luminovia_backend::reminder_sql::INSERT)
+    )
+}
+
 // Split INSERT from UPDATE so even a nested update to a native batch retains
 // the original enqueue semantics. Recognize stock, reminder-only and repeated
 // installations. Fail the installer transaction on an unrecognized hook.
@@ -78,6 +99,7 @@ pub(super) fn separate_writers(out: &mut impl Write, login: &str) -> io::Result<
  from pg_class where oid=to_regclass('private.native_notice_change') and relkind='v'
  \gexec"#
     )?;
+    let relay = relay_insert();
     for name in ["queue_notification_email", "queue_notification_push"] {
         let update = format!("{name}_on_refresh");
         let function = format!("EXECUTE FUNCTION private.{name}()");
@@ -104,7 +126,7 @@ pub(super) fn separate_writers(out: &mut impl Write, login: &str) -> io::Result<
 
 {refresh_sql} {function};
 {insert_sql}
- when (not coalesce(session_user='{login}'::name and current_user='authenticated' and pg_trigger_depth()=0 and
+ when (not coalesce({relay} or session_user='{login}'::name and current_user='authenticated' and pg_trigger_depth()=0 and
  ((current_setting('request.path',true)='/rpc/refresh_my_notifications'
  and new.kind in ('session_reminder','task_due','qualification_expiring','contract_expiring') and new.user_id=auth.uid())
  or (current_setting('luminovia.notice_insert',true)='rust-v1'

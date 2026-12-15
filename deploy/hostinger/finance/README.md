@@ -530,6 +530,20 @@ and channel outbox entries atomically. Other notification kinds and gateway
 sessions continue to use their existing hooks. Delivery workers still
 recheck preferences and authorization before external delivery.
 
+The scheduled mail and push scans share the Rust reminder window with
+self-service refresh. Refresh the command and `--mail-worker` projections
+before starting the new worker. Keep the same dedicated relay login.
+The command installer binds the three exact worker statements to the
+relay view marker. An older worker statement still uses the original hooks.
+
+Each batch selects delivery preferences for the IDs returned by its insert.
+The worker chooses channels in Rust and records the current device consent
+generation for push. An incomplete or duplicate receipt set aborts the
+transaction, including the scan timestamps. A conflict with an existing
+reminder produces no receipt and no new delivery. The worker handles only
+internal installations. Academy delivery and other notice producers retain
+their separate authorization checks.
+
 ### Personal calendar
 
 The reader handles my_calendar_subscriptions and export_my_calendar. Private

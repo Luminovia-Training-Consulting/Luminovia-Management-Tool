@@ -11,6 +11,7 @@ pub use prepare::{
     authorize_academy_notification_email, prepare_notification_email, prepare_notification_push,
 };
 mod execute;
+mod reminder_delivery;
 mod reminders;
 pub use execute::execute;
 mod outbox;
@@ -319,12 +320,14 @@ pub async fn complete_mail_connection_test(
     } else {
         "failed"
     };
-    sqlx::query("update private.relay_test set status=$1,error_code=$2,finished_at=$3::text::timestamptz")
-        .bind(status)
-        .bind(error)
-        .bind(jiff::Timestamp::now().to_string())
-        .execute(&mut **tx)
-        .await?;
+    sqlx::query(
+        "update private.relay_test set status=$1,error_code=$2,finished_at=$3::text::timestamptz",
+    )
+    .bind(status)
+    .bind(error)
+    .bind(jiff::Timestamp::now().to_string())
+    .execute(&mut **tx)
+    .await?;
     sqlx::query(crate::worker_transitions::CONNECTION)
         .bind(actor)
         .bind(version)

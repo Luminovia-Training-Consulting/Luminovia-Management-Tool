@@ -14,10 +14,6 @@ pub(super) fn views(out: &mut impl Write) -> io::Result<()> {
  and exists(select from public.profiles p where p.id=notification_preferences.user_id and p.active)","select,update(user_id)"),
  ("devices","user_id,id,last_reminder_scan_at","private.push_subscriptions",
  "active and expires_at>now() and user_id in(select user_id from private.relay_reminder_push)","select,update(last_reminder_scan_at)"),
- ("insert","user_id,kind,resource_id","public.notifications",
- "kind in('task_due','session_reminder','qualification_expiring','contract_expiring')
- and user_id in(select user_id from private.relay_reminder_email union all select user_id from private.relay_reminder_push)",
- "insert")
  ]{
  writeln!(out,"create or replace view private.relay_reminder_{suffix} with (security_barrier=true) as
  select {fields} from {table} where {restriction} with local check option;

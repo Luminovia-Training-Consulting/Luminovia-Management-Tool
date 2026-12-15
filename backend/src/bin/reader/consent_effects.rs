@@ -31,6 +31,8 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let relay = super::participant_hooks::fingerprint(&[
         luminovia_backend::invoice_repository::mail_worker::DISABLE_GONE,
     ]);
+    let email = super::notification_create::relay_gate(luminovia_backend::reminder_sql::EMAIL);
+    let push = super::notification_create::relay_gate(luminovia_backend::reminder_sql::PUSH);
     let epoch = "((old.version IS DISTINCT FROM new.version) OR ((old.enabled AND old.activation) IS DISTINCT FROM (new.enabled AND new.activation)))";
     let downgrade = r#"(((old.terms -> 'modules'::text) = '["lms"]'::jsonb) AND ((new.terms -> 'modules'::text) = '["lms-standard"]'::jsonb))"#;
     for (name,event,table,func,args,predicate,skip) in [
@@ -52,9 +54,9 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
            and current_setting('request.path',true) in ('/rpc/set_company_lms_activation','/rpc/set_company_premium','/rpc/save_organisation',
            '/rpc/course_catalogue_json_apply','/rpc/platform_json_plan')")),
         ("notification_email_channel_preference","BEFORE INSERT","private.notification_email_outbox",
-         "check_notification_channel_enqueue","'email'","",format!("{writer} and new.notification_id::text=any(string_to_array(current_setting('luminovia.approved_email',true),','))")),
+         "check_notification_channel_enqueue","'email'","",format!("({email} or ({writer} and new.notification_id::text=any(string_to_array(current_setting('luminovia.approved_email',true),','))))")),
         ("notification_push_channel_preference","BEFORE INSERT","private.notification_push_outbox",
-         "check_notification_channel_enqueue","'push'","",format!("{writer} and new.notification_id::text=any(string_to_array(current_setting('luminovia.approved_push',true),','))")),
+         "check_notification_channel_enqueue","'push'","",format!("({push} or ({writer} and new.notification_id::text=any(string_to_array(current_setting('luminovia.approved_push',true),','))))")),
         ("cancel_downgraded_academy_webhooks","AFTER UPDATE OF terms","private.installation_verified_licence",
          "cancel_downgraded_academy_webhooks","",downgrade,
          "current_user=session_user and session_user=:'licence_table_owner'::name and inet_server_addr() is null

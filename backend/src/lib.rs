@@ -48,13 +48,13 @@ pub mod mail_notice_copy;
 #[cfg(feature = "finance-db")]
 pub mod mail_notice_delivery;
 #[cfg(feature = "finance-db")]
-pub mod mail_notice_relay;
-#[cfg(feature = "finance-db")]
 pub mod mail_notice_message;
 #[cfg(feature = "finance-db")]
 pub mod mail_notice_offer;
 #[cfg(all(feature = "finance-db", target_os = "linux"))]
 pub mod mail_notice_queue;
+#[cfg(feature = "finance-db")]
+pub mod mail_notice_relay;
 #[cfg(feature = "finance-db")]
 pub mod mail_notice_round;
 #[cfg(feature = "finance-db")]
@@ -62,6 +62,8 @@ pub mod mail_smtp_transport;
 pub mod platform_split;
 pub mod portal_route;
 pub mod qualification_passport;
+#[cfg(feature = "finance-db")]
+pub mod reminder_sql;
 #[cfg(feature = "finance-db")]
 pub mod removal_identity;
 pub mod teaching_price;

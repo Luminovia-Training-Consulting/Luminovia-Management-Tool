@@ -1,5 +1,11 @@
 #[path = "mail_worker/preparation.rs"]
 mod preparation;
+#[path = "mail_worker/reminder_channels.rs"]
+mod reminder_channels;
+#[path = "mail_worker/reminder_delivery.rs"]
+mod reminder_delivery;
+#[path = "mail_worker/reminder_outbox.rs"]
+mod reminder_outbox;
 #[path = "mail_worker/reminders.rs"]
 mod reminders;
 // Dedicated relay/notification worker. No routes or authenticated grants.
@@ -177,6 +183,9 @@ pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()>
     )?;
     preparation::views(out)?;
     reminders::views(out)?;
+    reminder_delivery::views(out, login)?;
+    reminder_channels::views(out)?;
+    reminder_outbox::views(out)?;
     super::delivery_events::install(out, login, true)?;
     super::activity_facts::worker_transitions::install(out, login, true)?;
     writeln!(out, "commit;")

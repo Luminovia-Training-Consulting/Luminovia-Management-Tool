@@ -1,4 +1,4 @@
-//! The dedicated worker keeps the ordinary notification queue triggers.
+//! A reminder and its selected deliveries commit together on the relay connection.
 //! One read-only snapshot covers all accounts claimed for this batch.
 use super::super::InvoiceRepository;
 use super::*;
@@ -15,15 +15,6 @@ const CLAIM:&str="with locked as (select id from private.relay_reminder_devices 
  and (last_reminder_scan_at is null or last_reminder_scan_at<=$2::text::timestamptz)
  order by user_id,id for update skip locked)
  update private.relay_reminder_devices set last_reminder_scan_at=$3::text::timestamptz where id in(select id from locked) returning user_id::text";
-const SOURCES:&str="(select 'session_reminder' as kind,id::text from private.notice_upcoming s
- where starts_at>$1::text::timestamptz and starts_at<=$2::text::timestamptz order by s.starts_at,s.id limit 200)
- union all (select 'contract_expiring',id::text from private.notice_agreements c
- where status='active' and revoked_at is null and effective_from<=$1::text::timestamptz
- and expires_at>$1::text::timestamptz and expires_at<=$3::text::timestamptz order by c.expires_at,c.id limit 200)
- union all (select 'task_due',id::text from private.work_visible t where assignee_id=auth.uid() and state in ('open','doing')
- and due_at between $4::text::timestamptz and $2::text::timestamptz order by t.due_at,t.id limit 500)
- union all (select 'qualification_expiring',id::text from private.notice_topics l where valid_until>$1::text::timestamptz and
- valid_until<=$3::text::timestamptz order by l.valid_until,l.id limit 100)";
 
 /// Keep the authorization snapshot per recipient, but batch writes on the
 /// scoped worker connection. All three columns advance together.
@@ -38,21 +29,18 @@ impl PendingReminders {
         if self.users.is_empty() {
             return Ok(0);
         }
-        let result = sqlx::query(
-            "insert into private.relay_reminder_insert(user_id,kind,resource_id)
-             select r.recipient::uuid,r.kind,r.id::uuid
-             from unnest($1::text[],$2::text[],$3::text[]) as r(recipient,kind,id)
-             on conflict do nothing",
-        )
-        .bind(&self.users)
-        .bind(&self.kinds)
-        .bind(&self.resources)
-        .execute(db)
-        .await?;
+        let ids = sqlx::query_scalar::<_, String>(crate::reminder_sql::INSERT)
+            .bind(&self.users)
+            .bind(&self.kinds)
+            .bind(&self.resources)
+            .fetch_all(&mut *db)
+            .await?;
+        let count = ids.len() as u64;
+        super::reminder_delivery::enqueue(db, &ids).await?;
         self.users.clear();
         self.kinds.clear();
         self.resources.clear();
-        Ok(result.rows_affected())
+        Ok(count)
     }
 }
 
@@ -102,9 +90,7 @@ pub(super) async fn refresh(
     let Some(first) = users.first() else {
         return Ok(0);
     };
-    let next_day = after(reference, 86400)?;
-    let next_month = after(reference, 30 * 86400)?;
-    let last_week = after(reference, -7 * 86400)?;
+    let window = crate::invoice_repository::reminder_sources::Window::new(reference)?;
     let mut read = recipient::as_recipient(db, reader, first).await?;
     let mut count = 0;
     let mut pending = PendingReminders::default();
@@ -115,13 +101,7 @@ pub(super) async fn refresh(
                 .execute(&mut *read)
                 .await?;
         }
-        let rows: Vec<(String, String)> = sqlx::query_as(SOURCES)
-            .bind(&at)
-            .bind(&next_day)
-            .bind(&next_month)
-            .bind(&last_week)
-            .fetch_all(&mut *read)
-            .await?;
+        let rows = window.due(&mut read).await?;
         for (kind, resource) in rows {
             pending.users.push(user.clone());
             pending.kinds.push(kind);
