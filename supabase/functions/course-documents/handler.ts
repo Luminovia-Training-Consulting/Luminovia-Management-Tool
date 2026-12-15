@@ -5,6 +5,7 @@ import {boundedBytes, boundedJson, RequestBodyTooLarge} from "../_shared/bounded
 import {academyPdfBrand} from "./brand.ts";
 
 export interface DocumentCommand {
+    delivery: "storage" | "csv" | "pdf";
     name: string;
     renderLines: boolean;
     journal: string | null;
@@ -12,9 +13,18 @@ export interface DocumentCommand {
     args: Record<string, unknown>;
 }
 
+export interface DownloadPlan {
+    path: string;
+    sha256: string;
+    exactSize: number | null;
+    mime: string;
+    filename: string;
+}
+
 interface Dependencies {
     origins: string[];
     documentInput?: (body: Record<string, unknown>) => Promise<DocumentCommand | null>;
+    documentDownload?: (request: Record<string, unknown>, facts: Record<string, unknown>) => Promise<DownloadPlan | null>;
     authenticate: (token: string) => Promise<boolean | string>;
     recordDownload?: (actor: string, resource: string) => Promise<void>;
     rpc: (
@@ -98,11 +108,7 @@ export function createCourseDocumentHandler(dependencies: Dependencies) {
             const body = raw as Record<string, unknown>;
             const kind = body.kind;
             if (typeof kind !== "string") return json(400, "invalid_request");
-            const submission = kind === "participant_submission";
-            const portfolioEvidence = kind === "portfolio_evidence";
-            const teachingOutline = kind === "teaching_outline";
             const attendance = kind === "attendance" || kind === "attendance_session";
-            const retained = kind === "retained_course_file";
             const command = dependencies.documentInput
                 ? await dependencies.documentInput(body)
                 : (await import("./legacy.ts")).documentInput(
@@ -112,6 +118,7 @@ export function createCourseDocumentHandler(dependencies: Dependencies) {
             const {name, args, renderLines: nativeLines} = command;
             if ((command.journal !== null && !uuid(command.journal)) ||
                 !["none", "submission", "retained"].includes(command.receipt) ||
+                !["storage", "pdf", "csv"].includes(command.delivery) ||
                 typeof nativeLines !== "boolean" || nativeLines !== (args.p_render_lines === true)) {
                 return json(503, "document_unavailable");
             }
@@ -140,63 +147,28 @@ export function createCourseDocumentHandler(dependencies: Dependencies) {
             let bytes: Uint8Array,
                 mime = "application/pdf",
                 filename = `${brandPrefix}-${kind}.pdf`;
-            if (
-                kind === "resource" || kind === "attendance_evidence" ||
-                kind === "exam" ||
-                kind === "request_resource" ||
-                kind === "wiki_resource" ||
-                kind === "course_chat_attachment" || retained || submission || portfolioEvidence || teachingOutline
-            ) {
-                const fileId = body.id;
-                if (!uuid(fileId)) return json(403, "document_unavailable");
-                const exactProtectedVersion = retained || submission || portfolioEvidence || teachingOutline;
-                let exactSize: number | undefined;
-                if (kind === "course_chat_attachment" || exactProtectedVersion) {
-                    const size = first.data.size_bytes;
-                    const limit = submission || portfolioEvidence ? maxSubmissionBytes : maxStoredDocumentBytes;
-                    if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 1 || size > limit) {
-                        return json(403, "document_unavailable");
-                    }
-                    exactSize = size;
-                }
-                let objectPath: string | null = null;
-                if (exactProtectedVersion) {
-                    if (!uuid(first.data.version_id) ||
-                        first.data.version_id !== String(body.version_id).toLowerCase() ||
-                        typeof first.data.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(first.data.sha256)) {
-                        return json(403, "document_unavailable");
-                    }
-                    objectPath = (submission
-                        ? await dependencies.submissionPath?.(fileId, first.data.version_id)
-                        : portfolioEvidence
-                        ? await dependencies.portfolioPath?.(first.data.version_id, first.data.sha256)
-                        : await dependencies.retainedPath?.(first.data.version_id, first.data.sha256)) ?? null;
-                } else if (kind === "wiki_resource") {
-                    if (!uuid(first.data.version_id) || !dependencies.wikiPath)
-                        return json(403, "document_unavailable");
-                    objectPath = await dependencies.wikiPath(fileId, first.data.version_id);
-                } else if (typeof first.data.object_path === "string") {
-                    objectPath = first.data.object_path;
-                }
-                if (
-                    kind === "course_chat_attachment" &&
-                    first.data.version_id !== String(body.version_id).toLowerCase()
-                ) {
+            if (command.delivery === "storage") {
+                const plan = dependencies.documentDownload
+                    ? await dependencies.documentDownload(body, first.data)
+                    : await (await import("./legacy.ts")).legacyDocumentDownload(body, first.data, dependencies, {
+                        maxStoredDocumentBytes, maxSubmissionBytes,
+                    });
+                if (!plan) return json(403, "document_unavailable");
+                if (typeof plan.path !== "string" || !plan.path ||
+                    !/^[a-f0-9]{64}$/.test(plan.sha256) ||
+                    (plan.exactSize !== null && (!Number.isSafeInteger(plan.exactSize) || plan.exactSize < 1 || plan.exactSize > maxStoredDocumentBytes)) ||
+                    typeof plan.mime !== "string" || typeof plan.filename !== "string") {
                     return json(403, "document_unavailable");
                 }
-                if (!objectPath || typeof first.data.sha256 !== "string")
-                    return json(403, "document_unavailable");
-                const stream = await dependencies.download(objectPath);
-                const verified = exactSize === undefined
-                    ? await readLegacyDocument(stream, first.data.sha256)
-                    : await readMatchingFileBytes(stream, exactSize, first.data.sha256);
+                const stream = await dependencies.download(plan.path);
+                const verified = plan.exactSize === null
+                    ? await readLegacyDocument(stream, plan.sha256)
+                    : await readMatchingFileBytes(stream, plan.exactSize, plan.sha256);
                 if (!verified) return json(503, "document_integrity_failed");
                 bytes = verified;
-                mime = String(first.data.mime_type ?? "application/octet-stream");
-                filename = String(first.data.name ?? "course-resource")
-                    .replace(/[^A-Za-z0-9._-]/g, "_")
-                    .slice(0, 120);
-            } else if (attendance && body.format === "csv") {
+                mime = plan.mime;
+                filename = plan.filename.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120);
+            } else if (command.delivery === "csv") {
                 if (first.data.report_scope !== "session") return json(403, "document_unavailable");
                 if (dependencies.nativeDocumentRendering) {
                     if (typeof first.data.csv !== "string" || !first.data.csv.startsWith("\uFEFF") ||

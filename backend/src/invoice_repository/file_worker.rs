@@ -8,6 +8,8 @@ use sqlx::{PgConnection, Postgres, Row, Transaction};
 
 mod academy_asset_input;
 mod academy_public_asset;
+mod document_download;
+mod document_headers;
 mod document_input;
 mod evidence;
 mod licence;
@@ -18,6 +20,7 @@ mod upload_input;
 pub use academy_asset_input::academy_asset_input;
 pub use academy_public_asset::academy_public_asset;
 pub(super) use academy_public_asset::academy_public_asset_value;
+pub use document_download::DownloadPlan;
 pub use document_input::document_input;
 pub use upload_input::upload_input;
 

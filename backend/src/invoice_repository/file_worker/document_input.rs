@@ -9,7 +9,7 @@ pub fn document_input(body: &[u8]) -> Value {
         .unwrap_or(Value::Null)
 }
 
-fn route(v: Value) -> Option<Value> {
+pub(super) fn route(v: Value) -> Option<Value> {
     let obj = v.as_object()?;
     let kind = v["kind"].as_str()?;
     let only = |fields: &[&str]| {
@@ -158,5 +158,14 @@ fn route(v: Value) -> Option<Value> {
         "retained_course_file" => "retained",
         _ => "none",
     };
-    Some(json!({"name":name,"args":args,"renderLines":lines,"journal":journal,"receipt":receipt}))
+    let delivery = if lines {
+        "pdf"
+    } else if args["p_format"] == "csv" {
+        "csv"
+    } else {
+        "storage"
+    };
+    Some(
+        json!({"delivery":delivery,"name":name,"args":args,"renderLines":lines,"journal":journal,"receipt":receipt}),
+    )
 }

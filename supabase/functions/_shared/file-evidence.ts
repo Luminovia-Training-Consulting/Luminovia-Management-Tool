@@ -24,19 +24,6 @@ interface Evidence {
   };
 }
 
-export async function courseFilePath(version: string, digest: string) {
-  const result = await workerRequest<{ object_path: string }>(
-    "files",
-    "file_evidence_metadata",
-    JSON.stringify({
-      p_kind: "course",
-      p_version_id: version,
-      p_sha256: digest,
-    }),
-  );
-  return result.error ? null : result.data?.object_path ?? null;
-}
-
 // Bound to a single HTTP request. Fetch the document and exact version in
 // one snapshot. Grant checks and the post-download receipt stay independent.
 export function evidenceReader(

@@ -182,6 +182,17 @@ impl Worker {
             }
             _ => {}
         }
+        let download = if self.family == "files" && name == "document_download" {
+            match file_worker::DownloadPlan::prepare(body)
+                .map_err(|e| e.code())?
+                .direct()
+            {
+                Ok(ready) => return Ok(ready),
+                Err(pending) => Some(pending),
+            }
+        } else {
+            None
+        };
         let pool = match &self.store {
             Store::Removal(worker) => return worker.call(tenant, name, body).await,
             Store::Portal(repository) => {
@@ -276,6 +287,11 @@ impl Worker {
             "launch" => {
                 invoke!(launch_worker:lti_ags_service,lti_complete_dynamic_registration,lti_issue_service_token,lti_resource_memberships,lti_service_registration,receive_lti_deep_link,lti_course_memberships)
             }
+            "files" if name == "document_download" => download
+                .ok_or(ACCESS)?
+                .resolve(&mut tx, tenant)
+                .await
+                .map_err(|e| e.code()),
             "files" if file_worker::FILE_WORKER_ROUTES.contains(&path) => {
                 file_worker::execute(&mut tx, tenant, path, body)
                     .await
