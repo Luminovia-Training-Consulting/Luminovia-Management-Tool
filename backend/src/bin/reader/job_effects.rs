@@ -67,6 +67,18 @@ pub(super) struct Effect(
     &'static str,
 );
 
+impl Effect {
+    pub(super) fn trigger_pin(&self) -> (String, String, String, String) {
+        let Self(table, _, name, function, digest, _, _) = self;
+        (
+            (*table).to_owned(),
+            (*name).to_owned(),
+            (*function).to_owned(),
+            (*digest).to_owned(),
+        )
+    }
+}
+
 const EFFECTS: &[Effect] = &[
     Effect(
         "public.jobs",
@@ -174,6 +186,10 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         )?;
     }
     guard(out, login, EFFECTS)
+}
+
+pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
+    EFFECTS.iter().map(Effect::trigger_pin).collect()
 }
 impl Effect {
     pub(super) const fn new(

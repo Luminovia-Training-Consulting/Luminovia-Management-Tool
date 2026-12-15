@@ -121,3 +121,44 @@ Blocking reasons may overlap. Outside the registry, counts refer to individual
 SQL and PL/pgSQL routines, including overloads and trigger functions. These
 may include infrastructure and access controls. The report grants no approval
 and does not prove that a production installation uses native routes.
+
+## Inspect installed trigger bindings
+
+Use the same trusted PostgreSQL 17 operator connection as for the routine
+inventory. Keep the report private. This pipeline emits no DDL.
+
+```sh
+set -o pipefail
+luminovia-reader --trigger-inventory |
+  psql -X -qAt -v ON_ERROR_STOP=1 |
+  luminovia-reader --trigger-status
+```
+
+The first command emits a read-only query. The database supplies two
+ordered streams in one repeatable-read transaction. The first enumerates
+trigger OIDs independently of the function joins. The second returns
+binding metadata and definition hashes. Source text, trigger arguments,
+profile records and course data stay on the server. Rust rejects mismatched
+registries, unexpected PostgreSQL versions, incomplete streams, duplicate
+objects, and captures above 16 MiB or 32,768 bindings.
+
+The report covers non-internal table and view triggers in public, private,
+auth and storage. It excludes event triggers. Its registry uses the same
+function fingerprints as the installers for job effects, course webhooks,
+claims and commission, capacity, calendar, learning history and activity.
+The snapshot digest includes the database identity and registry. Compare
+snapshots only for the same installation and reader revision.
+
+| State | Meaning |
+| --- | --- |
+| missing | The expected table and trigger name were absent. This can include optional modules. |
+| unclassified | The binding has no entry in this registry. It may belong to Supabase or to an integrity control. |
+| function_changed | The function schema, name or definition digest differs from the installer. |
+| nonstandard_mode | The expected function is present, but the trigger is disabled, replica-only or always enabled. |
+| conditional | The function matches, the trigger uses the ordinary firing mode, and a WHEN clause exists. |
+| unconditional | The function matches in ordinary firing mode and has no WHEN clause. |
+
+The trigger digest is for comparing captures. A WHEN clause alone does
+not prove a Rust handoff. Inspect the exact predicate, caller identities,
+nested writes and installed routes before considering any retirement.
+No status grants approval to disable a trigger or remove a function.

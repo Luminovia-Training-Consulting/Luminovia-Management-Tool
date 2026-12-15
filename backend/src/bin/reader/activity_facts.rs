@@ -122,6 +122,20 @@ const HOOKS: &[Hook] = &[
     },
 ];
 
+pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
+    HOOKS
+        .iter()
+        .map(|h| {
+            (
+                format!("private.{}", h.table),
+                h.name.to_owned(),
+                h.routine.to_owned(),
+                h.digest.to_owned(),
+            )
+        })
+        .collect()
+}
+
 // Use the exact same gate for the trigger and the event insert. In particular
 // a query whose text differs on the wire cannot commit a duplicate event.
 fn gate(statements: impl Iterator<Item = &'static str>) -> String {

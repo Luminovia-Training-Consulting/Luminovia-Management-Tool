@@ -111,6 +111,14 @@ const TEXT_EXAM: Effect = Effect::new(
     and current_query()=$stmt$update private.assess_text_papers set published_at=clock_timestamp() where revision=$1 returning revision$stmt$"#,
 );
 
+pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
+    EFFECTS
+        .iter()
+        .chain(std::iter::once(&TEXT_EXAM))
+        .map(Effect::trigger_pin)
+        .collect()
+}
+
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     for (name, digest) in [
         (

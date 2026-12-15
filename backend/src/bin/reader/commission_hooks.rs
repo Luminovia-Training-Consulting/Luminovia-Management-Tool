@@ -18,21 +18,8 @@ pub(super) fn cleared_rate() -> String {
 }
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let handled = cleared_rate();
-    for (name, event, func, digest) in [
-        (
-            "company_internal_billing_guard",
-            "BEFORE INSERT OR UPDATE OF job_id",
-            "guard_company_internal_billing",
-            "e337aa51b21f01e558aa5e895552d7cd7940e487eecdbade573b7bc25fce981f",
-        ),
-        (
-            "training_block_commission_guard",
-            "BEFORE INSERT OR UPDATE",
-            "guard_training_block_commission",
-            "43949c6f6f4aef9a9ea7289acedd996b0d3073a265359e737849b914cd13e383",
-        ),
-    ] {
-        let table = "private.job_commission_offers";
+    for &(name, event, func, digest) in HOOKS {
+        let table = TABLE;
         let shape = format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");
         let call = format!("EXECUTE FUNCTION private.{func}()");
         let seal = format!(
@@ -58,4 +45,26 @@ select format('comment on trigger {name} on {table} is %L',{seal})
         )?;
     }
     Ok(())
+}
+
+const TABLE: &str = "private.job_commission_offers";
+const HOOKS: &[(&str, &str, &str, &str)] = &[
+    (
+        "company_internal_billing_guard",
+        "BEFORE INSERT OR UPDATE OF job_id",
+        "guard_company_internal_billing",
+        "e337aa51b21f01e558aa5e895552d7cd7940e487eecdbade573b7bc25fce981f",
+    ),
+    (
+        "training_block_commission_guard",
+        "BEFORE INSERT OR UPDATE",
+        "guard_training_block_commission",
+        "43949c6f6f4aef9a9ea7289acedd996b0d3073a265359e737849b914cd13e383",
+    ),
+];
+pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
+    HOOKS
+        .iter()
+        .map(|&(name, _, func, hash)| (TABLE.into(), name.into(), func.into(), hash.into()))
+        .collect()
 }

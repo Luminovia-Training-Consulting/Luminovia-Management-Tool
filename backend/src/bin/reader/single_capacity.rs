@@ -6,6 +6,17 @@ use std::io::{self, Write};
 #[path = "../../single_capacity_sql.rs"]
 pub(super) mod queries;
 
+const FUNCTION_SHA: &str = "5c818eb290d784aba1ec3d2891ed7b3ea5e5ed04ad2fef97629e2b5a87200763";
+
+pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
+    vec![(
+        "public.jobs".into(),
+        "keep_single_lecturer_capacity".into(),
+        "keep_single_lecturer_capacity".into(),
+        FUNCTION_SHA.into(),
+    )]
+}
+
 fn matches(statements: &[&str]) -> String {
     let hashes = statements
         .iter()
@@ -76,7 +87,7 @@ grant select on private.retained_{name} to authenticated;"#
 select (case when exists(select from pg_trigger t where t.tgrelid='public.jobs'::regclass
  and t.tgname='keep_single_lecturer_capacity' and not t.tgisinternal and t.tgenabled='O'
  and t.tgfoid='private.keep_single_lecturer_capacity()'::regprocedure
- and encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex')='5c818eb290d784aba1ec3d2891ed7b3ea5e5ed04ad2fef97629e2b5a87200763'
+ and encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex')='{FUNCTION_SHA}'
  and (pg_get_triggerdef(t.oid)='CREATE TRIGGER keep_single_lecturer_capacity BEFORE INSERT OR UPDATE ON public.jobs FOR EACH ROW EXECUTE FUNCTION private.keep_single_lecturer_capacity()'
  or obj_description(t.oid,'pg_trigger')='Luminovia Rust positions {login} v1 '||encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex')))
  then '{login}' else '' end)::regrole;

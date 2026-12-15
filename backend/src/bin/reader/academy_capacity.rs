@@ -7,6 +7,17 @@ use std::io::{self, Write};
 #[path = "../../enrolment_sql.rs"]
 mod enrolment_sql;
 
+const FUNCTION_SHA: &str = "6469ba6184d9782dced9a30ee3513a684d1352a050269701da10d5cb2a551227";
+
+pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
+    vec![(
+        "public.course_enrolments".into(),
+        "academy_course_capacity".into(),
+        "guard_academy_course_capacity".into(),
+        FUNCTION_SHA.into(),
+    )]
+}
+
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     // The pin projection is scoped to the actor, route, run and learner.
     facts(
@@ -67,7 +78,7 @@ fn trigger(out: &mut impl Write, login: &str, command: bool) -> io::Result<()> {
     let table = "public.course_enrolments";
     let shape = format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");
     let call = "EXECUTE FUNCTION private.guard_academy_course_capacity()";
-    let function = "6469ba6184d9782dced9a30ee3513a684d1352a050269701da10d5cb2a551227";
+    let function = FUNCTION_SHA;
     let manage = digest(sql::CREATED_ENROL_WRITE_REGISTRATION);
     let update = digest(sql::REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION);
     let assign = digest(sql::REVIEWED_CREATED_PARTICIPANT_ASSIGN_ENROLMENTS);

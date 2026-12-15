@@ -201,3 +201,22 @@ select format('comment on trigger {name} on public.job_claims is %L',{seal})
     }
     Ok(())
 }
+
+pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
+    HOOKS
+        .iter()
+        .map(|&(name, _, func, _)| {
+            let hash = SIGNATURES
+                .iter()
+                .find(|(signature, _)| signature.strip_suffix("()") == Some(func))
+                .map(|&(_, hash)| hash)
+                .unwrap_or_default();
+            (
+                "public.job_claims".into(),
+                name.into(),
+                func.into(),
+                hash.into(),
+            )
+        })
+        .collect()
+}

@@ -330,6 +330,8 @@ mod targets;
 mod topics;
 #[path = "reader/training.rs"]
 mod training;
+#[path = "reader/trigger_inventory.rs"]
+mod trigger_inventory;
 #[path = "reader/webhook_worker.rs"]
 mod webhook_worker;
 #[path = "reader/wiki.rs"]
@@ -471,6 +473,17 @@ fn main() -> io::Result<()> {
             )
     };
     let first = args.next();
+    if let Some(mode @ ("--trigger-inventory" | "--trigger-status")) = first.as_deref() {
+        if args.next().is_some() {
+            return Err(io::Error::other("unexpected trigger inventory argument"));
+        }
+        let mut out = io::stdout().lock();
+        return if mode == "--trigger-inventory" {
+            trigger_inventory::query(&mut out)
+        } else {
+            trigger_inventory::status(&mut out)
+        };
+    }
     // Same source as the package metadata. This command emits no DDL.
     if first.as_deref() == Some("--projection-inventory") {
         if args.next().is_some() {

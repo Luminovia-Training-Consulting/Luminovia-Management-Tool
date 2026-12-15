@@ -8,6 +8,11 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+The Rust reader can compare [installed trigger bindings](rpc-retirement.md#inspect-installed-trigger-bindings)
+with function definitions pinned by the native installers. The report
+separates missing and changed bindings from unclassified triggers.
+It never changes the installation.
+
 Course readiness and start planning read authorized runs in groups of 32.
 Rust groups the rows by run ID and calculates each checklist in the
 original course order. Each query retains at most 4,096 rows per group.

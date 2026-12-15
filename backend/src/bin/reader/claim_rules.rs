@@ -76,3 +76,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     )?;
     hooks::install(out, login)
 }
+
+pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
+    hooks::trigger_pins()
+}

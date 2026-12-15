@@ -70,6 +70,20 @@ const HOOKS: &[Hook] = &[
     },
 ];
 
+pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
+    HOOKS
+        .iter()
+        .map(|hook| {
+            (
+                "public.course_enrolments".to_owned(),
+                hook.name.to_owned(),
+                hook.routine.to_owned(),
+                hook.definition.to_owned(),
+            )
+        })
+        .collect()
+}
+
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     const PROBE: &str = "luminovia_learning_pin_check";
     const TABLE: &str = "public.course_enrolments";

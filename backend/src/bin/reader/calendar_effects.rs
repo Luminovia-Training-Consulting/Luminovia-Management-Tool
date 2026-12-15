@@ -125,6 +125,20 @@ const HOOKS: &[Hook] = &[
     },
 ];
 
+pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
+    HOOKS
+        .iter()
+        .map(|hook| {
+            (
+                format!("public.{}", hook.table),
+                hook.name.to_owned(),
+                hook.routine.to_owned(),
+                hook.digest.to_ascii_lowercase(),
+            )
+        })
+        .collect()
+}
+
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     const PROBE: &str = "luminovia_calendar_effects_check";
     for Hook {

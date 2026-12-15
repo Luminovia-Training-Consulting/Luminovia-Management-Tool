@@ -9,6 +9,28 @@ use std::io::{self, Write};
 
 const CAPTURE: &str = "8adbaf14208f72bd3c14361cbe71bab8928ad7dff51eaeb2b80a0c8fc766a157";
 
+pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
+    let mut tables = std::collections::BTreeSet::new();
+    for &(table, _, _, _) in sql::HOOKS
+        .iter()
+        .chain(sql::ADDITIONAL)
+        .chain(sql::COMPOUND)
+    {
+        tables.insert(table);
+    }
+    tables
+        .into_iter()
+        .map(|table| {
+            (
+                table.to_owned(),
+                "capture_business_activity".to_owned(),
+                "capture_business_activity".to_owned(),
+                CAPTURE.to_owned(),
+            )
+        })
+        .collect()
+}
+
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let writer = format!(
         "session_user='{login}'::name and current_user='authenticated'::name and pg_trigger_depth()=0"

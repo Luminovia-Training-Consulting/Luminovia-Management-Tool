@@ -132,6 +132,20 @@ const HOOKS: &[Hook] = &[
     },
 ];
 
+pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
+    HOOKS
+        .iter()
+        .map(|hook| {
+            (
+                hook.table.to_owned(),
+                hook.name.to_owned(),
+                hook.routine.to_owned(),
+                hook.definition.to_owned(),
+            )
+        })
+        .collect()
+}
+
 // PostgreSQL normalizes trigger WHEN expressions when printing them. Parse a
 // probe in the same installer transaction so repeated installs compare that
 // exact normalized guard instead of accepting arbitrary conditions or comments.
