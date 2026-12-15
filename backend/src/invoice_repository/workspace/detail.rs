@@ -129,7 +129,8 @@ pub(super) async fn load(db: &mut PgConnection, p: Detail) -> Result<Value> {
                 )
             })
             .collect::<Vec<_>>();
-        out["exams"] = json!({"required":flag(&c,"exam_required")&&(editor||flag(&w,"visible")),"version":editor.then(||number(&w["exam_version"])),"can_edit":editor&&flag(&c,"writable"),"documents":docs});
+        let visible = w["visible_from"].is_null() || time(&w["visible_from"])? <= now;
+        out["exams"] = json!({"required":flag(&c,"exam_required")&&(editor||visible),"version":editor.then(||number(&w["exam_version"])),"can_edit":editor&&flag(&c,"writable"),"documents":docs});
     }
     out["sessions"] = Value::Array(sessions);
     Ok(out)

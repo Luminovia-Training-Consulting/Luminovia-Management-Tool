@@ -4,6 +4,10 @@ use super::{ReadError, links::secure_url, period::bounded, records::cents};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
+fn uuid_text(value: &str) -> Result<String> {
+    crate::identifiers::parse_uuid_bytes(value).map_err(|_| BAD)?;
+    Ok(value.to_ascii_lowercase())
+}
 
 fn text<'a>(r: &'a PgRow, name: &str) -> Result<Option<&'a str>> {
     Ok(r.try_get(name)?)
@@ -62,19 +66,20 @@ pub(super) fn validate_session(
 }
 
 pub(super) async fn publish_run(db: &mut PgConnection, run: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.author_run',$1::text::uuid::text,true)")
-        .bind(run)
+    let run = uuid_text(run)?;
+    sqlx::query("select set_config('luminovia.author_run',$1,true)")
+        .bind(&run)
         .execute(&mut *db)
         .await?;
     let published: Option<bool> =
         sqlx::query_scalar("select published from private.authoring_runs where id=$1::text::uuid")
-            .bind(run)
+            .bind(&run)
             .fetch_optional(&mut *db)
             .await?;
     if published == Some(false) {
-        delivery(db, run).await?;
-        sqlx::query("select set_config('luminovia.author_published',$1::text::uuid::text,true)")
-            .bind(run)
+        delivery(db, &run).await?;
+        sqlx::query("select set_config('luminovia.author_published',$1,true)")
+            .bind(&run)
             .execute(db)
             .await?;
     }
@@ -86,12 +91,14 @@ pub(super) async fn template(
     template: &str,
     run: Option<&str>,
 ) -> Result<()> {
+    let template = uuid_text(template)?;
+    let run = run.map(uuid_text).transpose()?;
     sqlx::query(
-        "select set_config('luminovia.author_template',$1::text::uuid::text,true),
-        set_config('luminovia.author_existing',coalesce($2::text::uuid::text,''),true)",
+        "select set_config('luminovia.author_template',$1,true),
+        set_config('luminovia.author_existing',$2,true)",
     )
-    .bind(template)
-    .bind(run)
+    .bind(&template)
+    .bind(run.as_deref().unwrap_or(""))
     .execute(&mut *db)
     .await?;
     let linked: Option<bool> = sqlx::query_scalar("select linked from private.authoring_template")

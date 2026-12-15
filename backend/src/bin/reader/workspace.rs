@@ -82,7 +82,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and ((c.manager and exists(select from private.reader_grants where permission='jobs.manage'))
  or (c.teacher and exists(select from private.reader_visible_jobs v join public.job_claims j on j.job_id=v.id
  where v.id=b.job_id and j.lecturer_id=auth.uid() and j.status='confirmed'))) limit 1) training_block_job_id,
- es.version exam_version, coalesce(statement_timestamp()>=t.visible_from,true) visible
+ es.version exam_version, false visible,t.visible_from
  from private.reader_ws_detail c join public.course_runs r on r.id=c.id
  left join private.course_workspace_settings s on s.run_id=c.id and c.premium
  left join private.course_meeting_links link on link.course_run_id=c.id and c.disclosed and c.premium

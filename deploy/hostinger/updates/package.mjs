@@ -631,6 +631,7 @@ function collectTree(
     targetDirectory,
     collected,
     skipTests = false,
+    include = () => true,
 ) {
     const directory = join(sourceRoot, sourceDirectory);
     if (!existsSync(directory))
@@ -649,6 +650,7 @@ function collectTree(
         }
         const target = targetDirectory + "/" + suffix;
         safePath(target);
+        if (!include(target)) return;
         plainFile(path, sourceRoot);
         if (collected.has(target)) throw new Error("Duplicate release path.");
         collected.set(target, path);
@@ -972,6 +974,7 @@ export function createRelease(options) {
         "supabase/functions",
         collected,
         true,
+        (path) => !noEdge || /\.(?:md|txt|ttf)$/.test(path),
     );
     if (!storageOnly) {
         // The deployment mounts only the handler directory. Flatten the
@@ -1017,7 +1020,7 @@ export function createRelease(options) {
     if (history.loose.length) {
         collectTree(sourceRoot, "supabase/migrations", "supabase/migrations", collected);
     }
-    collectTree(
+    if (!noEdge) collectTree(
         sourceRoot,
         "deploy/hostinger/selfhost/runtime",
         "deploy/hostinger/selfhost/runtime",
@@ -1043,6 +1046,7 @@ export function createRelease(options) {
         collected,
     );
     for (const file of REQUIRED_FILES) {
+        if (noEdge && (file === "scripts/mail-relay.py" || file === "deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc")) continue;
         plainFile(join(sourceRoot, file), sourceRoot);
         safePath(file);
         collected.set(file, join(sourceRoot, file));

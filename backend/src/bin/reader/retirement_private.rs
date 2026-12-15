@@ -16,16 +16,31 @@ pub(super) const BATCH: usize = 16;
 const WINDOW: u64 = 4 * 3600;
 
 pub(super) fn pin(name: &str) -> io::Result<(&'static str, &'static str)> {
-    let mut found = PINS.lines().filter_map(|line| {
-        let (candidate, rest) = line.split_once('|')?;
-        if candidate == name {
-            rest.split_once('|')
-        } else {
-            None
+    use std::sync::OnceLock;
+    static INDEX: OnceLock<
+        std::collections::HashMap<&'static str, Option<(&'static str, &'static str)>>,
+    > = OnceLock::new();
+    let index = INDEX.get_or_init(|| {
+        let mut entries = std::collections::HashMap::new();
+        for line in PINS.lines() {
+            let Some((candidate, rest)) = line.split_once('|') else {
+                continue;
+            };
+            let Some(pair) = rest.split_once('|') else {
+                continue;
+            };
+            entries
+                .entry(candidate)
+                .and_modify(|value| *value = None)
+                .or_insert(Some(pair));
         }
+        entries
     });
-    let (arguments, source) = found.next().ok_or_else(reject)?;
-    require(found.next().is_none() && digest(source))?;
+    let (arguments, source) = index
+        .get(name)
+        .and_then(|value| *value)
+        .ok_or_else(reject)?;
+    require(digest(source))?;
     Ok((arguments, source))
 }
 
