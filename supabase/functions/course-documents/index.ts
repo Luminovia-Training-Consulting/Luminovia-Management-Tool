@@ -1,28 +1,28 @@
 import { nativeEnabled, nativeUser, nativeService, nativePortalActor, storageOnly, workerRequest } from "../_shared/native.ts";
 import {documentFacts} from "./rust-facts.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
-import {createClient} from "npm:@supabase/supabase-js@2.119.0";
+import {storageClient} from "../_shared/storage.ts";
 import {createCourseDocumentHandler, type DocumentCommand, type DownloadPlan} from "./handler.ts";
 import {renderNativePdf} from "./native-pdf.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "",
     key = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
-const service = createClient(
-    url,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
-    {auth: {persistSession: false, autoRefreshToken: false}},
-);
-const caller = (token: string) =>
-    createClient(url, key, {
-        global: {headers: {Authorization: `Bearer ${token}`}},
-        auth: {persistSession: false, autoRefreshToken: false},
-    });
+const storage = storageClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");
+const mixed = storageOnly ? undefined : await import("../_shared/rpc-client-legacy.ts");
+const service = mixed?.serviceClient(name => Deno.env.get(name));
+function caller(token: string) {
+    if (!mixed) throw new Error("native session required");
+    return mixed.callerClient(url, key, token);
+}
 const workerRpc = (name:string, args:Record<string,unknown>)=>
-  nativeService("files",name,args,()=>service.rpc(name,args));
+  nativeService("files",name,args,()=>{
+      if (!service) throw new Error("native files worker required");
+      return service.rpc(name,args);
+  });
 const nativeFinanceRendering = storageOnly || Deno.env.get("PORTAL_RUST_FINANCE") === "1";
 const nativeDocumentRendering = nativeEnabled("PORTAL_RUST_EDGE_USERS");
 const nativeDocumentWorker = storageOnly || nativeEnabled("PORTAL_RUST_FILES_WORKER");
-const legacyPaths = storageOnly ? undefined : (await import("./legacy.ts")).legacyPaths(
+const legacyPaths = !service ? undefined : (await import("./legacy.ts")).legacyPaths(
     service, workerRpc, nativeEnabled("PORTAL_RUST_FILES_WORKER"),
 );
 Deno.serve(withRequestLogging("course-documents",
@@ -75,7 +75,7 @@ Deno.serve(withRequestLogging("course-documents",
         ...legacyPaths,
         download: async (path) => {
             // Return the stream so the handler can enforce the grant before buffering bytes.
-            const result = await service.storage.from("portal-clean").download(path).asStream();
+            const result = await storage.from("portal-clean").download(path).asStream();
             if (result.error || !result.data) throw new Error("resource_unavailable");
             return result.data;
         },

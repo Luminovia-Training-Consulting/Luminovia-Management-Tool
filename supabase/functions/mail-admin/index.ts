@@ -1,7 +1,7 @@
-import { nativeUser, nativeWorkerEnabled, workerRequest } from "../_shared/native.ts";
+import { nativeUser, nativeWorkerEnabled, storageOnly, workerRequest } from "../_shared/native.ts";
 /** Deno entry point for caller-authorized, relay-only SMTP/IMAP connection tests. */
 import {withRequestLogging} from "../_shared/request-logging.ts";
-import {createClient} from "npm:@supabase/supabase-js@2.119.0";
+import {userVerifier} from "../_shared/auth-user.ts";
 import { invitationsAvailable } from "../_shared/invitation-availability.ts";
 import {createMailAdminHandler} from "./handler.ts";
 
@@ -27,10 +27,12 @@ const nativeTestInput = nativeWorkerEnabled("identity");
 const allowedOrigins = (Deno.env.get("PORTAL_ALLOWED_ORIGINS") ?? "")
     .split(",").map((value) => value.trim()).filter(Boolean);
 const origins = [appOrigin, ...allowedOrigins].map((value) => new URL(value).origin);
-const caller = (token: string) => createClient(supabaseUrl, anonKey, {
-    auth: {persistSession: false, autoRefreshToken: false},
-    global: {headers: {Authorization: `Bearer ${token}`}},
-});
+const verifyUser = userVerifier(supabaseUrl, anonKey);
+const mixed = storageOnly ? undefined : await import("../_shared/rpc-client-legacy.ts");
+function caller(token: string) {
+    if (!mixed) throw new Error("native mail service required");
+    return mixed.callerClient(supabaseUrl, anonKey, token);
+}
 
 const handler = createMailAdminHandler({
     origins,
@@ -48,7 +50,8 @@ const handler = createMailAdminHandler({
         }
         : undefined,
     authorizeStatus: async (token) => {
-        const result = await nativeUser(token,"get_mail_configuration",{},()=>caller(token).rpc("get_mail_configuration"));
+        const result = await nativeUser(token,"get_mail_configuration",{},()=>
+            caller(token).rpc("get_mail_configuration"));
         if (result.error?.code === "42501") return false;
         if (result.error) throw new Error("mail_status_unavailable");
         return Boolean(result.data);
@@ -57,10 +60,11 @@ const handler = createMailAdminHandler({
         const args={
             p_protocol: protocol,
         };
-        return await nativeUser(userToken,"queue_mail_connection_test",args,()=>caller(userToken).rpc("queue_mail_connection_test",args));
+        return await nativeUser(userToken,"queue_mail_connection_test",args,()=>
+            caller(userToken).rpc("queue_mail_connection_test",args));
     },
     confirmedEmail: async (token) => {
-        const {data, error} = await caller(token).auth.getUser(token);
+        const {data, error} = await verifyUser(token);
         if (error && error.status !== 401 && error.status !== 403)
             throw new Error("mail_recipient_unavailable");
         return data.user?.email_confirmed_at ? data.user.email ?? null : null;

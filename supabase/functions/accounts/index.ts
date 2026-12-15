@@ -5,7 +5,8 @@
 import {nativeService, nativeUser, nativePublic, nativeWorkerEnabled, nativePortalActor, workerRequest, storageOnly} from "../_shared/native.ts";
 import {nativeInvitations, normalizeInvitation, nativeInvitationRejection, accountCreationInput} from "../_shared/invitation-input.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
-import {createClient} from "npm:@supabase/supabase-js@2.119.0";
+import {authAdmin} from "../_shared/auth-admin.ts";
+import {userVerifier} from "../_shared/auth-user.ts";
 import {type AccountCreation, type AcademyPlan, createAccountHandler} from "./handler.ts";
 import { invitationsAvailable } from "../_shared/invitation-availability.ts";
 import {accountOpenApi} from "./openapi.ts";
@@ -13,17 +14,26 @@ import type {DeletionResult} from "./deletion-result.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "";
 const publicKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
-const service = createClient(
-    url,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
-    {auth: {persistSession: false, autoRefreshToken: false}},
-);
-// Create a stateless client per caller JWT so ordinary business operations retain that caller's current database permissions.
-const caller = (token: string) =>
-    createClient(url, publicKey, {
-        global: {headers: {Authorization: `Bearer ${token}`}},
-        auth: {persistSession: false, autoRefreshToken: false},
-    });
+const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const admin = authAdmin(url, serviceKey);
+const verifyUser = userVerifier(url, publicKey);
+const mixed = storageOnly ? undefined : await import("../_shared/rpc-client-legacy.ts");
+const client = mixed?.serviceClient(name => Deno.env.get(name));
+function legacyService() {
+    if (!client) throw new Error("native service required");
+    return client;
+}
+function caller(token: string) {
+    if (!mixed) throw new Error("native user required");
+    return mixed.callerClient(url, publicKey, token);
+}
+
+// Academy operators have a separate account scope. Auth establishes the
+// session and the Rust reservation checks its specific Academy permissions.
+async function academySession(token: string) {
+    const {data, error} = await verifyUser(token);
+    return !error && Boolean(data.user);
+}
 const origins = (Deno.env.get("PORTAL_ALLOWED_ORIGINS") ?? "")
     .split(",")
     .map((value) => value.trim())
@@ -123,7 +133,7 @@ Deno.serve(withRequestLogging("accounts",
         canPublishOpenApi: async () => {
             // The static internal facade description is itself edition scoped.
             // Consult the trusted bootstrap read rather than a build variable.
-            const result = await nativePublic("installation_capabilities", {}, () => service.rpc("installation_capabilities")
+            const result = await nativePublic("installation_capabilities", {}, () => legacyService().rpc("installation_capabilities")
                 .abortSignal(AbortSignal.timeout(3000)));
             if (result.error || typeof result.data?.edition !== "string") {
                 throw new Error("installation_unavailable");
@@ -146,10 +156,7 @@ Deno.serve(withRequestLogging("accounts",
         academyInput: nativeInvitations ? (kind, input) => normalizeInvitation<AcademyPlan>(kind, input) : undefined,
         accountCreationInput: nativeInvitations ? accountCreationInput<AccountCreation> : undefined,
         invitationRejected: nativeInvitationRejection,
-        authenticateAcademy: async (token) => {
-            const user = await caller(token).auth.getUser(token);
-            return !user.error && Boolean(user.data.user);
-        },
+        authenticateAcademy: academySession,
         resolveAcademyActor: async (token) => {
             if (storageOnly) return nativePortalActor(token);
             const client = caller(token);
@@ -161,12 +168,11 @@ Deno.serve(withRequestLogging("accounts",
             return !access.error && access.data === true ? user.data.user.id : null;
         },
         authenticate: async (token) => {
-            const client = caller(token);
             if (!storageOnly) {
-                const user = await client.auth.getUser(token);
+                const user = await verifyUser(token);
                 if (user.error || !user.data.user) return false;
             }
-            const active = await nativeUser(token, "account_me", {}, () => client.rpc("account_me"));
+            const active = await nativeUser(token, "account_me", {}, () => caller(token).rpc("account_me"));
             return !active.error;
         },
         rpc: async (token, name, args) => {
@@ -181,7 +187,7 @@ Deno.serve(withRequestLogging("accounts",
         },
         privilegedRpc: async (name, args) => {
             const family = name === "_record_account_access_mail" ? "entry" : "identity";
-            return nativeService(family, name, args ?? {}, () => service.rpc(name, args));
+            return nativeService(family, name, args ?? {}, () => legacyService().rpc(name, args));
         },
         executeDeletion: async (token, operationId) => {
             if (useRemoval) {
@@ -190,10 +196,10 @@ Deno.serve(withRequestLogging("accounts",
                 return receipt(result.data, operationId);
             }
             const {executeLegacyDeletion} = await import("./deletion-legacy.ts");
-            return executeLegacyDeletion(token, operationId, caller, service, deletionError);
+            return executeLegacyDeletion(token, operationId, caller, legacyService(), deletionError);
         },
         createAccount: async (account) => {
-            const result = await service.auth.admin.createUser({
+            const result = await admin.createUser({
                 email: account.email,
                 password: account.password,
                 email_confirm: true,
@@ -230,15 +236,15 @@ Deno.serve(withRequestLogging("accounts",
                 p_success: success,
             };
             const result = await nativeService("identity", "complete_account_creation", args,
-                () => service.rpc("complete_account_creation", args));
+                () => legacyService().rpc("complete_account_creation", args));
             if (result.error) throw new Error("creation_failed");
         },
         removeCreatedAccount: async (id) => {
-            const result = await service.auth.admin.deleteUser(id);
+            const result = await admin.deleteUser(id);
             if (result.error) throw new Error("creation_cleanup_failed");
         },
         sendInvitation: async (invitation, redirectTo) => {
-            const result = await service.auth.admin.inviteUserByEmail(
+            const result = await admin.inviteUserByEmail(
                 invitation.email,
                 {redirectTo},
             );
@@ -253,7 +259,7 @@ Deno.serve(withRequestLogging("accounts",
                 p_definite_rejection: definite,
             };
             const result = await nativeService("identity", "complete_invitation_delivery_failure", args,
-                () => service.rpc("complete_invitation_delivery_failure", args));
+                () => legacyService().rpc("complete_invitation_delivery_failure", args));
             if (result.error) throw new Error("invitation_unavailable");
         },
         completeInvitation: async (id, userId, displayName, success) => {
@@ -264,7 +270,7 @@ Deno.serve(withRequestLogging("accounts",
                 p_success: success,
             };
             const result = await nativeService("identity", "complete_account_invitation", args,
-                () => service.rpc("complete_account_invitation", args));
+                () => legacyService().rpc("complete_account_invitation", args));
             if (result.error) throw new Error("invitation_unavailable");
         },
     }),

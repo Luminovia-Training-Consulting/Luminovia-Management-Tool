@@ -1,11 +1,13 @@
 import { serviceRpc } from "../_shared/service-rpc.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
-import { createClient } from "npm:@supabase/supabase-js@2.119.0";
+import { gateway, gatewayHeaders } from "../_shared/gateway.ts";
+import { GoTrueClient } from "npm:@supabase/auth-js@2.119.0";
 import { createHumanLoginHandler } from "./handler.ts";
 import { nativeWorkerEnabled, workerRequest } from "../_shared/native.ts";
 
-const url = Deno.env.get("SUPABASE_URL") ?? "";
+const configuredUrl = Deno.env.get("SUPABASE_URL") ?? "";
 const anon = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+const authGateway = gateway(configuredUrl, "auth");
 const workerRpc = serviceRpc("entry");
 if (!workerRpc) throw new Error("service unavailable");
 const nativeEntry = nativeWorkerEnabled("entry");
@@ -28,10 +30,15 @@ Deno.serve(withRequestLogging("human-login", createHumanLoginHandler({
     return result.data === true;
   },
   signIn: async (email, password) => {
-    const client = createClient(url, anon, {
-      auth: { persistSession: false, autoRefreshToken: false },
+    const auth = new GoTrueClient({
+      url: authGateway.url,
+      headers: gatewayHeaders(anon),
+      fetch: authGateway.fetch,
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
     });
-    const result = await client.auth.signInWithPassword({ email, password });
+    const result = await auth.signInWithPassword({ email, password });
     if (result.error?.status === 429) return "rate_limited";
     if (result.error && (!result.error.status || result.error.status >= 500))
       throw new Error("auth_unavailable");
