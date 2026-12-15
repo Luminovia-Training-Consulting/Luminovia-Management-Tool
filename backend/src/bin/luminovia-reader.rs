@@ -636,6 +636,7 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
              private.assessment_text_review,
              private.training_settings,private.timed_preparation,
              private.assessment_papers,private.assessment_files,
+             private.block_prior,private.block_eligibility,private.claim_rule_facts,
              private.notice_claims,
              private.history_room_list,
              private.analytics_claims,private.analytics_claim_amounts,private.commission_claim_inputs,private.earning_claim_inputs,private.grading_work,private.paths_attempts,private.reservation_latest,private.learning_grades,private.learning_submissions,private.materials_sources,private.passport_entries,private.learning_pin_heads,private.staff_finance_claims,private.forecast_claim_inputs,private.reconcile_claims,private.ws_catalogue_facts,private.ws_details restrict;"

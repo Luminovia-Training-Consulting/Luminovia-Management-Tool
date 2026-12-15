@@ -5,9 +5,10 @@ use std::io::{self, Write};
 mod hooks;
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
+    let windows = luminovia_backend::invoice_repository::CLAIM_WINDOWS;
     writeln!(
         out,
-        r#"create or replace view private.claim_rule_facts with (security_barrier=true) as
+        r#"create or replace view private.claim_rule_context with (security_barrier=true) as
  with recursive input as (
   select nullif(current_setting('luminovia.claim_job',true),'')::uuid job,
          nullif(current_setting('luminovia.claim_person',true),'')::uuid person,
@@ -46,16 +47,12 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
  j.status::text status,pub.state::text state,pub.audience::text audience,pub.selection_ends_at,
  exists(select from private.job_publication_invitees v where v.job_id=a.job and v.lecturer_id=a.person and v.cancelled_at is null) invited,
  b.job_id is not null training,b.authorized_publication,b.provisional,j.claim_deadline,
- (select s.starts_at from public.job_sessions s where s.job_id=a.job order by s.starts_at limit 1) first_start,
  q.state::text qualification,
  actor.id=a.person and actor.teacher self_teacher,
  actor.manager and exists(select from private.reader_grants where permission='courses.manage') manager,
  exists(select from private.training_block_assignment_approvals h where h.job_id=a.job and h.lecturer_id=a.person
    and h.approved_by=actor.id and h.request_id=a.request_id) approved,
- exists(select from private.training_block_imports prev join public.job_claims c on c.job_id=prev.job_id
-    join public.assignment_sessions s on s.claim_id=c.id
-    where prev.organisation_id=b.organisation_id and prev.module_key=b.module_key and prev.job_id<>b.job_id
-    and c.lecturer_id=a.person and c.status='confirmed' and s.released_at is null and s.ends_at>statement_timestamp()) prior_active,
+ a.job,a.person,b.organisation_id,b.module_key,
  exists(select from private.job_commission_offers o where o.job_id=a.job) commissioned,
  exists(select from public.job_claims c where c.job_id=a.job and c.status='confirmed') occupied
  from a join public.jobs j on j.id=a.job
@@ -64,12 +61,28 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
  left join private.training_block_imports b on b.job_id=a.job
  left join private.training_module_qualifications q on q.organisation_id=b.organisation_id and q.module_key=b.module_key and q.lecturer_id=a.person
  cross join private.market_actor actor;
- revoke all on private.claim_rule_facts from public,anon,service_role,authenticated;
- grant select on private.claim_rule_facts to authenticated;
+ revoke all on private.claim_rule_context from public,anon,service_role,authenticated;
+ create or replace view private.claim_rule_windows with(security_barrier=true) as
+ with facts as materialized (select * from private.claim_rule_context
+ where current_query() collate "C"=$claim${windows}$claim$)
+ select f.rejected,f.blocked,f.accepted,f.internal_course,f.own_lecturers_only,f.direct_staffing,f.roster,
+ f.status,f.state,f.audience,f.selection_ends_at,f.invited,f.training,f.authorized_publication,f.provisional,
+ f.claim_deadline,f.qualification,f.self_teacher,f.manager,f.approved,f.commissioned,f.occupied,
+ bounds.starts_at,bounds.prior_end
+ from facts f left join lateral (
+   select s.starts_at,null::timestamptz prior_end from public.job_sessions s where f.training and s.job_id=f.job
+   union all
+   select null::timestamptz,s.ends_at from private.training_block_imports prev
+   join public.job_claims c on c.job_id=prev.job_id join public.assignment_sessions s on s.claim_id=c.id
+   where f.training and prev.organisation_id=f.organisation_id and prev.module_key=f.module_key and prev.job_id<>f.job
+   and c.lecturer_id=f.person and c.status='confirmed' and s.released_at is null
+ ) bounds on true;
+ revoke all on private.claim_rule_windows from public,anon,service_role,authenticated;
+ grant select on private.claim_rule_windows to authenticated;
  create or replace view private.claim_rule_locked_job with(security_barrier=true) as
  select id from public.jobs where id=nullif(current_setting('luminovia.claim_job',true),'')::uuid
  and current_query() collate "C"='select id from private.claim_rule_locked_job for update'
- and exists(select from private.claim_rule_facts)
+ and exists(select from private.claim_rule_context)
  with local check option;
  revoke all on private.claim_rule_locked_job from public,anon,service_role,authenticated;
  grant select,update(id) on private.claim_rule_locked_job to authenticated;"#

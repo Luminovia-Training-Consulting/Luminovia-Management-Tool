@@ -8,6 +8,16 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Training block reservations and final claim admission now read separate
+streams of offer starts and unreleased assignment ends. Rust checks the
+reservation deadline and any active assignment for the same module. Final
+admission uses the earliest start and the actor's latest end after acquiring
+the lecturer and job locks. The job context stays private to the writer.
+Refresh the reader and writer together before restarting the API to install
+`block_offer_slots`, `block_prior_windows` and `claim_rule_windows`.
+The corresponding legacy views are eligible for `--retire-aggregates`
+after the refresh.
+
 Exam readiness uses the same Rust decision for training management, the
 course checklist, start alerts and confirmation that a course has no exam.
 For each course and document, the newest student revision supersedes all

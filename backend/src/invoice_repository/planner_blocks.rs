@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-mod assignment;
+pub(super) mod assignment;
 mod documents;
 mod package;
 mod review;

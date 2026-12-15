@@ -209,6 +209,8 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
     use super::{earnings, preferences::statement};
     use super::{forecast, staff, summary};
     match view {
+        "block_offer_slots" => &[super::planner_blocks::assignment::OFFER],
+        "block_prior_windows" => &[super::planner_blocks::assignment::PRIOR],
         "assessment_paper_versions" => &[super::exam_papers::SUBMISSION],
         "timed_student_versions" => &[super::exam_papers::STATE],
         "training_paper_versions" => &[super::exam_papers::TRAINING],

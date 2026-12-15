@@ -15,7 +15,12 @@ fn flag(row: &PgRow, key: &str) -> Result<bool> {
 fn value<'a>(row: &'a PgRow, key: &str) -> Result<Option<&'a str>> {
     Ok(row.try_get(key)?)
 }
-fn admission(row: &PgRow, now: Timestamp) -> Result<Option<Timestamp>> {
+fn admission(
+    row: &PgRow,
+    now: Timestamp,
+    first: Option<Timestamp>,
+    prior: bool,
+) -> Result<Option<Timestamp>> {
     if flag(row, "rejected")? || flag(row, "blocked")? {
         return Err(ReadError::Denied);
     }
@@ -54,13 +59,14 @@ fn admission(row: &PgRow, now: Timestamp) -> Result<Option<Timestamp>> {
     {
         return Err(ReadError::Denied);
     }
-    for field in ["claim_deadline", "first_start"] {
-        if let Some(deadline) = value(row, field)?.map(stamp).transpose()? {
-            if deadline <= now {
-                return Err(ReadError::Denied);
-            }
-            until = Some(until.map_or(deadline, |t| t.min(deadline)));
+    for deadline in [value(row, "claim_deadline")?.map(stamp).transpose()?, first]
+        .into_iter()
+        .flatten()
+    {
+        if deadline <= now {
+            return Err(ReadError::Denied);
         }
+        until = Some(until.map_or(deadline, |t| t.min(deadline)));
     }
     let completed = match value(row, "qualification")? {
         Some("completed") => true,
@@ -70,14 +76,16 @@ fn admission(row: &PgRow, now: Timestamp) -> Result<Option<Timestamp>> {
     if completed && flag(row, "self_teacher")? {
         return Ok(until);
     }
-    if !flag(row, "manager")?
-        || !flag(row, "approved")?
-        || (!completed && flag(row, "prior_active")?)
-    {
+    if !flag(row, "manager")? || !flag(row, "approved")? || (!completed && prior) {
         return Err(ReadError::Denied);
     }
     Ok(until)
 }
+
+pub const CLAIM_WINDOWS:&str = "select occupied,rejected,blocked,accepted,internal_course,own_lecturers_only,direct_staffing,roster,
+        status,state,audience,selection_ends_at::text,invited,training,authorized_publication,provisional,
+        claim_deadline::text,qualification,self_teacher,manager,approved,
+        commissioned,starts_at::text,prior_end::text from private.claim_rule_windows";
 
 pub(super) async fn check(
     db: &mut PgConnection,
@@ -103,12 +111,21 @@ pub(super) async fn check(
         .fetch_optional(&mut *db)
         .await?
         .ok_or(ReadError::Denied)?;
+    let mut windows = sqlx::query(CLAIM_WINDOWS).fetch(&mut *db);
+    let mut facts = None;
+    let mut first: Option<Timestamp> = None;
+    let mut last: Option<Timestamp> = None;
+    while let Some(row) = std::future::poll_fn(|cx| windows.as_mut().poll_next(cx)).await {
+        let row = row?;
+        if let Some(start) = value(&row, "starts_at")?.map(stamp).transpose()? {
+            first = Some(first.map_or(start, |old| old.min(start)));
+        }
+        last = last.max(value(&row, "prior_end")?.map(stamp).transpose()?);
+        facts = Some(row);
+    }
+    drop(windows);
+    let row = facts.ok_or(ReadError::Denied)?;
     let checked_at = Timestamp::now();
-    let row=sqlx::query("select occupied,rejected,blocked,accepted,internal_course,own_lecturers_only,direct_staffing,roster,
-        status,state,audience,selection_ends_at::text,invited,training,authorized_publication,provisional,
-        claim_deadline::text,first_start::text,qualification,self_teacher,manager,approved,prior_active,
-        commissioned from private.claim_rule_facts")
-        .fetch_optional(&mut *db).await?.ok_or(ReadError::Denied)?;
     if flag(&row, "occupied")? {
         return Err(ReadError::Conflict);
     }
@@ -117,7 +134,14 @@ pub(super) async fn check(
     if !allocation && flag(&row, "commissioned")? {
         return Err(ReadError::Conflict);
     }
-    let deadline = admission(&row, checked_at)?.map(utc).unwrap_or_default();
+    let deadline = admission(
+        &row,
+        checked_at,
+        first,
+        last.is_some_and(|end| end > checked_at),
+    )?
+    .map(utc)
+    .unwrap_or_default();
     sqlx::query(
         "select set_config('luminovia.claim_checked','rust-v2',true),
         set_config('luminovia.claim_until',$1,true),set_config('luminovia.claim_ledger',$2,true)",

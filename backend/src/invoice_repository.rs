@@ -30,6 +30,7 @@ mod chat_effects;
 mod chat_history;
 mod chat_write;
 mod claim_rules;
+pub use claim_rules::CLAIM_WINDOWS;
 mod claims;
 mod comments;
 mod course_hooks;

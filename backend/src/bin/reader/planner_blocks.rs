@@ -70,9 +70,9 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "select x.job_id,x.lecturer_id,p.display_name name,x.response,x.changed_at from private.training_block_responses x join public.profiles p on p.id=x.lecturer_id where (select manager from private.block_actor)",
     ),
     Projection::new(
-        "block_eligibility",
-        r#"select j.id job_id,j.status,b.authorized_publication,j.claim_deadline,
- (select s.starts_at from public.job_sessions s where s.job_id=j.id order by s.starts_at limit 1) first_start,b.provisional,q.state qualification,
+        "block_offer_slots",
+        r#"with offer as materialized (select j.id job_id,j.status,b.authorized_publication,j.claim_deadline,
+ b.provisional,q.state qualification,
  case when focus.teacher_id=a.id then exists(select from private.reader_unblocked_jobs where id=j.id)
  else not exists(select from private.allocation_restrictions)
  and (exists(select from public.job_claims c where c.job_id=j.id and c.lecturer_id=focus.teacher_id and c.status='confirmed')
@@ -87,19 +87,24 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  cross join lateral (select case when a.manager and current_setting('request.path',true)='/rpc/confirm_training_block_assignment'
  then (select teacher from private.allocation_scope where offer=j.id) else a.id end teacher_id) focus
  left join private.training_module_qualifications q on q.organisation_id=b.organisation_id and q.module_key=b.module_key and q.lecturer_id=focus.teacher_id
- where focus.teacher_id is not null and (a.manager or (a.teacher and j.id in(select id from private.reader_visible_jobs)))"#,
+ where focus.teacher_id is not null and (a.manager or (a.teacher and j.id in(select id from private.reader_visible_jobs))))
+ select o.*,s.starts_at from offer o left join public.job_sessions s on s.job_id=o.job_id"#,
     ),
     Projection::new(
-        "block_prior",
-        r#"select b.job_id,j.status,x.authorized_publication,j.claim_deadline,
- exists(select from private.training_block_responses z where z.job_id=x.job_id and z.lecturer_id=a.id and z.response='reserved') reserved,
- (select s.starts_at from public.job_sessions s where s.job_id=j.id order by s.starts_at desc nulls last limit 1) last_start,
- (select s.ends_at from public.job_claims c join public.assignment_sessions s on s.claim_id=c.id where c.lecturer_id=a.id and c.job_id=j.id and c.status='confirmed' and s.released_at is null order by s.ends_at desc nulls last limit 1) last_end
+        "block_prior_windows",
+        r#"with prior as (
+ select b.job_id,j.id prior_id,a.id actor,j.status,x.authorized_publication,j.claim_deadline,
+ exists(select from private.training_block_responses z where z.job_id=x.job_id and z.lecturer_id=a.id and z.response='reserved') reserved
  from private.block_actor a join private.training_block_imports b on b.job_id=a.target
  join private.training_block_imports x on x.organisation_id=b.organisation_id and x.module_key=b.module_key and x.job_id<>b.job_id join public.jobs j on j.id=x.job_id
  where a.teacher and current_setting('request.path',true)='/rpc/respond_to_training_block' and b.job_id in(select id from private.reader_visible_jobs)
- and (exists(select from private.training_block_responses z where z.job_id=j.id and z.lecturer_id=a.id and z.response='reserved')
- or exists(select from public.job_claims c where c.job_id=j.id and c.lecturer_id=a.id and c.status='confirmed'))"#,
+)
+ select p.job_id,p.status,p.authorized_publication,p.claim_deadline,false assigned,s.starts_at boundary
+ from prior p join public.job_sessions s on s.job_id=p.prior_id where p.reserved
+ union all
+ select p.job_id,p.status,p.authorized_publication,p.claim_deadline,true,s.ends_at
+ from prior p join public.job_claims c on c.job_id=p.prior_id and c.lecturer_id=p.actor
+ join public.assignment_sessions s on s.claim_id=c.id where c.status='confirmed' and s.released_at is null"#,
     ),
 ];
 

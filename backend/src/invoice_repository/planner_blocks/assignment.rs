@@ -14,11 +14,29 @@ pub(super) struct Confirm {
     p_request_id: String,
     p_reason: String,
 }
+pub(crate) const OFFER: &str = "select status,authorized_publication,claim_deadline::text,starts_at::text,allowed,provisional,qualification
+ from private.block_offer_slots where job_id=$1::text::uuid";
+pub(crate) const PRIOR: &str =
+    "select status,authorized_publication,claim_deadline::text,assigned,boundary::text
+ from private.block_prior_windows where job_id=$1::text::uuid and boundary>$2::text::timestamptz";
+
 pub(super) async fn eligibility(db: &mut PgConnection, key: &str) -> Result<&'static str> {
     let now = Timestamp::now();
-    let row=sqlx::query("select status,authorized_publication,claim_deadline::text,first_start::text,allowed,provisional,qualification from private.block_eligibility where job_id=$1::text::uuid")
- .bind(key).fetch_optional(db).await?;
-    let Some(row) = row else {
+    let mut slots = sqlx::query(OFFER).bind(key).fetch(db);
+    let mut offer = None;
+    while let Some(row) = std::future::poll_fn(|cx| slots.as_mut().poll_next(cx)).await {
+        let row = row?;
+        if row
+            .try_get::<Option<&str>, _>("starts_at")?
+            .map(stamp)
+            .transpose()?
+            .is_some_and(|start| start <= now)
+        {
+            return Ok("unavailable");
+        }
+        offer = Some(row);
+    }
+    let Some(row) = offer else {
         return Ok("unavailable");
     };
     let past = |index: usize| -> Result<bool> {
@@ -31,7 +49,6 @@ pub(super) async fn eligibility(db: &mut PgConnection, key: &str) -> Result<&'st
     if row.try_get::<&str, _>(0)? != "published"
         || !row.try_get::<bool, _>(1)?
         || past(2)?
-        || past(3)?
         || !row.try_get::<bool, _>(4)?
     {
         return Ok("unavailable");
@@ -47,10 +64,23 @@ pub(super) async fn eligibility(db: &mut PgConnection, key: &str) -> Result<&'st
 }
 async fn in_progress(db: &mut PgConnection, key: &str) -> Result<bool> {
     let now = Timestamp::now();
-    for row in rows(db,"select status,authorized_publication,claim_deadline::text,reserved,last_start::text,last_end::text from private.block_prior where job_id=$1::text::uuid limit 50001",key).await?{
- let at=|i:usize|->Result<Option<Timestamp>>{row.try_get::<Option<&str>,_>(i)?.map(stamp).transpose()};
- if at(5)?.is_some_and(|t|t>now) || (row.try_get::<&str,_>(0)?=="published" && row.try_get::<bool,_>(1)? && row.try_get::<bool,_>(3)? && at(2)?.is_none_or(|t|t>now) && at(4)?.is_some_and(|t|t>now)){return Ok(true)}
- }
+    // Two independent streams of boundaries avoid multiplying job and
+    // assignment sessions. A single future match prevents a reservation.
+    let mut windows = sqlx::query(PRIOR).bind(key).bind(utc(now)).fetch(db);
+    while let Some(row) = std::future::poll_fn(|cx| windows.as_mut().poll_next(cx)).await {
+        let row = row?;
+        if row.try_get::<bool, _>("assigned")?
+            || (row.try_get::<&str, _>("status")? == "published"
+                && row.try_get::<bool, _>("authorized_publication")?
+                && row
+                    .try_get::<Option<&str>, _>("claim_deadline")?
+                    .map(stamp)
+                    .transpose()?
+                    .is_none_or(|t| t > now))
+        {
+            return Ok(true);
+        }
+    }
     Ok(false)
 }
 pub(super) async fn respond(db: &mut PgConnection, p: Response) -> Result<Value> {
