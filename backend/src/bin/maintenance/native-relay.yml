@@ -1,0 +1,44 @@
+  mail-relay:
+    image: gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
+    restart: unless-stopped
+    user: "10001:10001"
+    working_dir: /app
+    entrypoint: ["/app/luminovia-worker"]
+    command: ["--mail-relay"]
+    environment:
+      PORTAL_RUST_STORAGE_ONLY: ${PORTAL_RUST_STORAGE_ONLY-0}
+      PORTAL_MAIL_RELAY_API_URL: ""
+      PORTAL_MAIL_RELAY_SERVICE_KEY: ""
+      PORTAL_MAIL_RELAY_USERNAME: ${MAIL_RELAY_USERNAME:?Set MAIL_RELAY_USERNAME}
+      PORTAL_MAIL_RELAY_PASSWORD: ${MAIL_RELAY_PASSWORD:?Set MAIL_RELAY_PASSWORD}
+      PORTAL_MAIL_RELAY_CONTROL_TOKEN: ${PORTAL_MAIL_RELAY_CONTROL_TOKEN:?Set PORTAL_MAIL_RELAY_CONTROL_TOKEN}
+      PORTAL_MAIL_RELAY_CAPTURE_PENDING: ${PORTAL_MAIL_RELAY_CAPTURE_PENDING:-false}
+    network_mode: service:auth
+    volumes:
+      - type: bind
+        source: ../rust/luminovia-worker
+        target: /app/luminovia-worker
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=8m
+    cap_drop:
+      - ALL
+    mem_limit: 96m
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "/app/luminovia-worker", "--mail-relay-health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 5s
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "2"
+    security_opt:
+      - no-new-privileges:true

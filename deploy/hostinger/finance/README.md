@@ -944,6 +944,13 @@ and signed worker response. SMTP and IMAP use TLS with the configured
 hostname and a pinned public address. A lost final DATA reply remains
 an uncertain delivery.
 
+The release builder inserts the service definition from
+`backend/src/bin/maintenance/native-relay.yml` into the standalone Compose
+file. Before stopping services, the controller runs the candidate's
+`luminovia-maintenance --verify-native-relay` against that file in isolation.
+It also checks the resolved executable, bind mount, and health check after
+Compose applies overlays. Keep the controller and verifier in sync.
+
 Install the schema 4 controller before publishing this profile. Older
 controllers reject its build metadata. An installation still serving
 mixed releases keeps the previous relay until the native handoff. A

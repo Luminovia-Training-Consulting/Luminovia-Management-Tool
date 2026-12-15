@@ -105,6 +105,26 @@ fn input() -> Result<String, &'static str> {
     Ok(raw)
 }
 
+/// Bind the unexpanded release definition to this build. Compose's rendered
+/// service is separately checked after environment and overlay resolution.
+pub(crate) fn verify_relay() -> Result<(), &'static str> {
+    let raw = input()?;
+    let expected = include_str!("native-relay.yml");
+    let (_, tail) = raw.split_once("\n  mail-relay:\n").ok_or(BAD)?;
+    let service = expected.strip_prefix("  mail-relay:\n").ok_or(BAD)?;
+    let rest = tail.strip_prefix(service).ok_or(BAD)?;
+    if tail.contains("\n  mail-relay:\n")
+        || !rest.starts_with("  # Transactional source")
+        || !rest
+            .split_once('\n')
+            .is_some_and(|(_, next)| next.starts_with("  db:\n"))
+    {
+        return Err(BAD);
+    }
+    println!("native-relay-v1");
+    Ok(())
+}
+
 /// Preserve the listener's cluster reference without DNS queries or health
 /// probes to a service that does not exist on native installations.
 pub(crate) fn native_clusters() -> Result<(), &'static str> {

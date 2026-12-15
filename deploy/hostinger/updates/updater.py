@@ -2524,6 +2524,11 @@ class NativeRelease:
             native = self.verify_storage_facts(stage, clusters, "--render-native-clusters")
             if not native or native != (envoy / "cds.native.yaml").read_bytes():
                 raise UpdateError("native_cluster_mismatch")
+            if self.native_relay:
+                compose = (envoy.parent / "compose.yml").read_text(encoding="utf-8")
+                if len(compose) > 512 * 1024 or self.verify_storage_facts(
+                        stage, compose, "--verify-native-relay").strip() != b"native-relay-v1":
+                    raise UpdateError("native_relay_mismatch")
         # Storage-only upgrades neither parse nor execute historic SQL. Read
         # signed source bytes as data and hash one record at a time in Rust.
         facts = self.host.sql("""
