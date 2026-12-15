@@ -73,19 +73,13 @@ async fn editable(db: &mut PgConnection, observed: Timestamp) -> Result<Option<S
         return Ok(None);
     }
     let source = sqlx::query(
-        "select archived,first_start::text,last_start::text,
+        "select archived,
          foreign_offer,completed,active,premium,certificates,attempts,documents,exam,ready
-         from private.organisation_schedule_facts",
+         from private.organisation_schedule_state",
     )
     .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
-    let Some(last) = source.try_get::<Option<&str>, _>("last_start")? else {
-        return Ok(None);
-    };
-    if stamp(last)? <= observed {
-        return Ok(None);
-    }
     if flag(&source, "archived")?
         || flag(&source, "foreign_offer")?
         || flag(&source, "certificates")?
@@ -94,20 +88,12 @@ async fn editable(db: &mut PgConnection, observed: Timestamp) -> Result<Option<S
     {
         return Ok(None);
     }
-    let started = stamp(source.try_get("first_start")?)? <= observed;
     for job in &jobs {
-        let staffed = confirmations(&counts, job)?;
-        if changes::external_request(job)?
-            || !changes::staffing_allows_change(
-                job.try_get("capacity")?,
-                staffed,
-                job.try_get("status")?,
-                started,
-            )
-        {
+        if changes::external_request(job)? {
             return Ok(None);
         }
     }
+    let mut phase = changes::SchedulePhase::default();
     // A one-to-one schedule requires one matching token per course slot
     // for every job. Reject duplicates, missing rows and foreign references.
     let mut course = std::collections::HashSet::new();
@@ -118,28 +104,47 @@ async fn editable(db: &mut PgConnection, observed: Timestamp) -> Result<Option<S
             std::collections::HashSet::new(),
         );
     }
-    let mut slots = sqlx::query_as::<_, (Option<String>, Option<String>)>(
-        "select job_id::text,slot::text from private.organisation_schedule_slots",
+    let mut slots = sqlx::query(
+        "select job_id::text,slot::text,starts_at::text from private.organisation_schedule_slots",
     )
     .fetch(db);
     while let Some(row) = std::future::poll_fn(|cx| slots.as_mut().poll_next(cx)).await {
-        let (key, slot) = row?;
-        let Some(slot) = slot else { return Ok(None) };
-        match key {
+        let row = row?;
+        let Some(slot) = row.try_get::<Option<&str>, _>("slot")? else {
+            return Ok(None);
+        };
+        let slot = crate::invoice_repository::parse_uuid_bytes(slot).map_err(|_| DENIED)?;
+        match row.try_get::<Option<&str>, _>("job_id")? {
             Some(job) => {
-                let Some(ids) = offers.get_mut(job.as_str()) else {
+                let Some(ids) = offers.get_mut(job) else {
                     return Ok(None);
                 };
-                if !ids.insert(slot) {
+                if !ids.insert(slot) || ids.len() > 50_000 {
                     return Ok(None);
                 }
             }
             None => {
-                course.insert(slot);
+                if !course.insert(slot) || course.len() > 50_000 {
+                    return Ok(None);
+                }
+                phase.observe(stamp(row.try_get("starts_at")?)?, observed);
             }
         }
     }
-    Ok(offers.values().all(|ids| ids == &course).then_some(counts))
+    if !phase.upcoming || !offers.values().all(|ids| ids == &course) {
+        return Ok(None);
+    }
+    for job in &jobs {
+        if !changes::staffing_allows_change(
+            job.try_get("capacity")?,
+            confirmations(&counts, job)?,
+            job.try_get("status")?,
+            phase.started,
+        ) {
+            return Ok(None);
+        }
+    }
+    Ok(Some(counts))
 }
 
 pub(super) async fn read(db: &mut PgConnection, input: Course) -> Result<Value> {

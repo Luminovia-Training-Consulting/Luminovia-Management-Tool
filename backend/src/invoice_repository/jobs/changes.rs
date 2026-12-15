@@ -8,7 +8,9 @@ use std::collections::{BTreeSet, HashMap};
 mod detail;
 pub(in crate::invoice_repository) use detail::desk;
 mod schedule;
-pub(in crate::invoice_repository) use schedule::{restricted, staffing_allows_change};
+pub(in crate::invoice_repository) use schedule::{
+    SchedulePhase, restricted, staffing_allows_change,
+};
 mod source;
 pub(super) use detail::{Detail, Link, candidates, details, linked};
 mod amounts;

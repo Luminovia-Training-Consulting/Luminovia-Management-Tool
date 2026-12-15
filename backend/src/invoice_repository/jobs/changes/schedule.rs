@@ -2,6 +2,21 @@ use super::*;
 use crate::invoice_repository::{canonical::canonical, training::receipts::fingerprint};
 use std::collections::BTreeMap;
 type Times = (Timestamp, Timestamp);
+// A running session counts as started. Only a strictly later start can
+// support a change. An empty schedule has neither property.
+#[derive(Default)]
+pub(in crate::invoice_repository) struct SchedulePhase {
+    pub(in crate::invoice_repository) started: bool,
+    pub(in crate::invoice_repository) upcoming: bool,
+}
+
+impl SchedulePhase {
+    pub(in crate::invoice_repository) fn observe(&mut self, start: Timestamp, now: Timestamp) {
+        self.started |= start <= now;
+        self.upcoming |= start > now;
+    }
+}
+
 #[derive(Default)]
 struct Offer {
     status: String,
@@ -18,8 +33,7 @@ pub(super) struct Course {
     active: bool,
     enrolled: bool,
     restricted: bool,
-    started: bool,
-    upcoming: bool,
+    phase: SchedulePhase,
     protected: bool,
     locked: BTreeSet<Times>,
     foreign: bool,
@@ -33,7 +47,7 @@ impl Course {
     fn single(&self, key: &str) -> Option<&Offer> {
         if !self.active
             || self.enrolled
-            || self.started
+            || self.phase.started
             || self.foreign
             || self.slots.is_empty()
             || self.offers.len() != 1
@@ -67,7 +81,7 @@ impl Course {
         Some(fingerprint(&canonical(&json!(ordered))))
     }
     pub(super) fn shared(&self) -> bool {
-        if !self.active || self.restricted || !self.upcoming || self.foreign {
+        if !self.active || self.restricted || !self.phase.upcoming || self.foreign {
             return false;
         }
         let capacity = self
@@ -81,7 +95,7 @@ impl Course {
                 !s.external
                     && !s.invalid
                     && s.times == self.slots
-                    && staffing_allows_change(s.capacity, s.staff, &s.status, self.started)
+                    && staffing_allows_change(s.capacity, s.staff, &s.status, self.phase.started)
             })
     }
 }
@@ -141,8 +155,7 @@ pub(super) async fn load(
     for r in bounded(sqlx::query("select course_run_id::text,id::text,starts_at::text,ends_at::text,attendance,history,evidence,delivery,foreign_job from private.change_slots where course_run_id=any($1::text[]::uuid[]) limit 50001").bind(&ids).fetch_all(&mut *db).await?)?{
  let c=result.get_mut(text(&r,"course_run_id")?).ok_or(STALE)?;
  let t=times(&r)?;
- c.started|=t.0<=now;
- c.upcoming|=t.0>now;
+ c.phase.observe(t.0, now);
  c.foreign|=flag(&r,"foreign_job")?;
  let protected=flag(&r,"attendance")?||flag(&r,"history")?||flag(&r,"evidence")?;
  c.protected|=protected;

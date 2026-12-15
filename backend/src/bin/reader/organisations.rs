@@ -107,17 +107,14 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  ) c on true"#,
     ),
     Projection::new(
-        "organisation_schedule_facts",
+        "organisation_schedule_state",
         concat!(
             r#"select r.id,r.archived,
  exists(select from public.course_sessions s join public.job_sessions offer on offer.course_session_id=s.id
    join public.jobs job on job.id=offer.job_id where s.course_run_id=r.id and job.course_run_id is distinct from r.id) foreign_offer,
 "#,
             super::changes::schedule_facts!(),
-            r#",
- (select s.starts_at from public.course_sessions s where s.course_run_id=r.id order by s.starts_at limit 1) first_start,
- (select s.starts_at from public.course_sessions s where s.course_run_id=r.id order by s.starts_at desc limit 1) last_start
- from private.organisation_company_course r"#
+            " from private.organisation_company_course r"
         ),
     ),
     Projection::new(
@@ -142,10 +139,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     // another course nor a teacher or their calendar crosses this boundary.
     Projection::new(
         "organisation_schedule_slots",
-        r#"select null::uuid job_id,s.id slot
+        r#"select null::uuid job_id,s.id slot,s.starts_at
  from private.organisation_company_course r join public.course_sessions s on s.course_run_id=r.id
  union all
- select j.id job_id,s.id slot from private.organisation_company_course r
+ select j.id job_id,s.id slot,null::timestamptz starts_at from private.organisation_company_course r
  join public.jobs j on j.course_run_id=r.id join public.job_sessions o on o.job_id=j.id
  left join public.course_sessions s on s.id=o.course_session_id and s.course_run_id=r.id
  and s.starts_at=o.starts_at and s.ends_at=o.ends_at"#,

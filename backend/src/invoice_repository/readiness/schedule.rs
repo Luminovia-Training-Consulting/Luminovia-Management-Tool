@@ -1,5 +1,7 @@
 //! Reproduce the change detectors recorded by earlier course checklists.
 use super::*;
+use crate::invoice_repository::request_keys::hex;
+use md5::{Digest, Md5};
 type Schedule = BTreeMap<String, String>;
 pub(super) type Days = BTreeMap<String, Schedule>;
 pub(super) async fn days(db: &mut PgConnection, run: &str) -> Result<Days> {
@@ -12,7 +14,7 @@ pub(super) async fn days_with(batch: &mut Batch<'_>, run: &str, scope: Facts) ->
         facts_query!(
             scope,
             "select lecturer_id::text,id::text,starts_at::text,ends_at::text,time_zone,run_id::text as batch_id from ",
-            "start_allocations where run_id=any($1::text[]::uuid[]) order by id limit $2"
+            "start_allocations where run_id=any($1::text[]::uuid[]) limit $2"
         ),
         run,
     )
@@ -82,7 +84,7 @@ pub(super) async fn delivery_with(batch: &mut Batch<'_>, run: &str, scope: Facts
                 facts_query!(
                     scope,
                     "select id::text,config::text,run_id::text as batch_id from ",
-                    "start_delivery_slots where run_id=any($1::text[]::uuid[]) order by id limit $2"
+                    "start_delivery_slots where run_id=any($1::text[]::uuid[]) limit $2"
                 ),
                 run,
             )
@@ -109,6 +111,8 @@ pub(super) async fn delivery_with(batch: &mut Batch<'_>, run: &str, scope: Facts
                     || config["meeting_url"].as_str().is_some_and(secure_url));
             sessions.push(json!([row.try_get::<&str, _>(0)?, config]));
         }
+        // Canonical UUID text sorts in the same order as UUID bytes.
+        sessions.sort_unstable_by(|a, b| a[0].as_str().cmp(&b[0].as_str()));
         complete
     } else if mode == "online" {
         company || secure_url(custom) || secure_url(meeting) || venue.is_some_and(secure_url)
@@ -125,33 +129,62 @@ pub(super) async fn staffing(
     settings: &Value,
     scope: Facts,
 ) -> Result<(bool, bool)> {
-    let mut times = Vec::new();
-    let mut assignments = BTreeMap::<String, BTreeSet<String>>::new();
-    for row in batch.rows(facts_query!(scope, "select s.id::text,s.starts_at::text,s.ends_at::text,a.lecturer_id::text,s.run_id::text as batch_id from ", "training_slots s
+    let rows = batch.rows(facts_query!(scope, "select s.id::text,s.starts_at::text,s.ends_at::text,a.lecturer_id::text,s.run_id::text as batch_id from ", "training_slots s
  left join ", "training_staff_slots l on l.run_id=s.run_id and (l.course_session_id is null or l.course_session_id=s.id) and (l.starts_at,l.ends_at)=(s.starts_at,s.ends_at)
  left join ", "training_allocations a on a.job_id=l.job_id and (a.starts_at,a.ends_at)=(s.starts_at,s.ends_at)
- where s.run_id=any($1::text[]::uuid[]) order by s.id limit $2"),run).await?{
- let key:&str=row.try_get(0)?;
- if !assignments.contains_key(key){times.push(format!("{key}:{}:{}",row.try_get::<&str,_>(1)?,row.try_get::<&str,_>(2)?))}
- let people=assignments.entry(key.to_string()).or_default();
- if let Some(person)=row.try_get::<Option<String>,_>(3)?{people.insert(person);}
- }
-    if assignments.is_empty() || assignments.values().any(BTreeSet::is_empty) {
+ where s.run_id=any($1::text[]::uuid[]) limit $2"),run).await?;
+    // Borrow the bounded result set. A join can repeat a session for
+    // multiple people, but must never change its timestamps.
+    let mut slots = BTreeMap::new();
+    for row in &rows {
+        let id: &str = row.try_get(0)?;
+        let start: &str = row.try_get(1)?;
+        let end: &str = row.try_get(2)?;
+        let (first, last, people) = slots
+            .entry(id)
+            .or_insert_with(|| (start, end, BTreeSet::new()));
+        if (*first, *last) != (start, end) {
+            return Err(INVALID);
+        }
+        if let Some(person) = row.try_get::<Option<&str>, _>(3)? {
+            people.insert(person);
+        }
+    }
+    if slots.is_empty() || slots.values().any(|(_, _, people)| people.is_empty()) {
         return Ok((false, false));
     }
-    let labels = assignments
-        .into_iter()
-        .map(|(key, ids)| {
-            format!(
-                "{key}:{{{}}}",
-                ids.into_iter().collect::<Vec<_>>().join(",")
-            )
-        })
-        .collect::<Vec<_>>();
+    let (Some(schedule), Some(staffing)) = (
+        settings["confirmed_schedule"].as_str(),
+        settings["confirmed_staffing"].as_str(),
+    ) else {
+        return Ok((true, false));
+    };
+
+    // Preserve the stored checklist byte format without allocating the two
+    // concatenated lists. These digests detect edits, not authentication.
+    let mut times = Md5::new();
+    let mut labels = Md5::new();
+    for (index, (id, (start, end, people))) in slots.into_iter().enumerate() {
+        if index != 0 {
+            times.update(b"|");
+            labels.update(b"|");
+        }
+        for part in [id, ":", start, ":", end] {
+            times.update(part.as_bytes());
+        }
+        labels.update(id.as_bytes());
+        labels.update(b":{");
+        for (i, person) in people.into_iter().enumerate() {
+            if i != 0 {
+                labels.update(b",");
+            }
+            labels.update(person.as_bytes());
+        }
+        labels.update(b"}");
+    }
     Ok((
         true,
-        settings["confirmed_schedule"] == fingerprint(&times.join("|"))
-            && settings["confirmed_staffing"] == fingerprint(&labels.join("|")),
+        schedule == hex(&times.finalize()) && staffing == hex(&labels.finalize()),
     ))
 }
 

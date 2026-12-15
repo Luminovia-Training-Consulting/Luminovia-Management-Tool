@@ -85,9 +85,20 @@ for changes to a group schedule. Completed enrolments, active enrolments
 without premium access, quiz attempts, exam documents and required exams
 block changes. Both readers use the same set of anonymous course facts
 under their own access scopes. Install the matching reader before the API.
-The API now needs `organisation_schedule_facts` and `first_active_start`
-on `organisation_course_jobs`. The old `organisation_schedule_course` view
-can be retired after the transition with `--retire-aggregates`.
+The API needs `organisation_schedule_state`, `starts_at` on
+`organisation_schedule_slots` and `first_active_start` on
+`organisation_course_jobs`. Only the company's own course slots carry a
+start time. Rust determines whether any session has started and whether
+any start is still in the future while matching job and course slots.
+A start equal to the observation time counts as started. An empty schedule
+does not qualify for a group change. After all old API instances stop,
+`--retire-aggregates` can remove `organisation_schedule_course` and
+`organisation_schedule_facts` with RESTRICT.
+
+The readiness checklist and alert worker order allocations, delivery
+overrides and staffing in Rust. Confirmation digests use canonical UUID
+ordering and the existing delimiters. Unconfirmed runs skip those digests.
+No stored confirmations need rewriting.
 
 Gradebook previews, publication and competency evidence use the same Rust
 ranking for the current published quiz. Higher scores win, then later
