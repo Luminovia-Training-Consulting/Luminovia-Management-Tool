@@ -1,4 +1,6 @@
 use super::*;
+use serde::de::{MapAccess, Visitor};
+use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::{
     collections::BTreeMap,
@@ -35,9 +37,41 @@ pub(super) struct Checkpoint {
     pub version: u8,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub destination: Option<String>,
+    #[serde(deserialize_with = "unique_map")]
     pub courses: BTreeMap<String, String>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty", default)]
+    #[serde(
+        skip_serializing_if = "BTreeMap::is_empty",
+        default,
+        deserialize_with = "unique_map"
+    )]
     pub pending: BTreeMap<String, Pending>,
+}
+
+fn unique_map<'de, D, T>(deserializer: D) -> std::result::Result<BTreeMap<String, T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct V<T>(std::marker::PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for V<T> {
+        type Value = BTreeMap<String, T>;
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            f.write_str("an object with unique keys")
+        }
+        fn visit_map<A: MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
+            let mut out = BTreeMap::new();
+            while let Some((k, v)) = map.next_entry()? {
+                if out.insert(k, v).is_some() {
+                    return Err(serde::de::Error::custom("duplicate key"));
+                }
+            }
+            Ok(out)
+        }
+    }
+    deserializer.deserialize_map(V(std::marker::PhantomData))
 }
 
 #[derive(Deserialize)]
@@ -79,6 +113,11 @@ pub(super) fn load(path: &Path) -> Result<Checkpoint> {
         Err(()) => return Err(()),
     };
     let state: Checkpoint = serde_json::from_slice(&bytes).map_err(|_| ())?;
+    validate(&state)?;
+    Ok(state)
+}
+
+fn validate(state: &Checkpoint) -> Result<()> {
     if state.version != 1
         || state.destination.as_ref().is_some_and(|s| {
             s.len() != 64
@@ -115,22 +154,33 @@ pub(super) fn load(path: &Path) -> Result<Checkpoint> {
             return Err(());
         }
     }
-    Ok(state)
+    Ok(())
 }
 
 pub(super) fn save(path: &Path, state: &Checkpoint) -> Result<()> {
+    validate(state)?;
     let encoded = serde_json::to_vec(state).map_err(|_| ())?;
     if encoded.len() >= MAX_STATE {
         return Err(());
     }
-    let id = TEMP_ID.fetch_add(1, Ordering::Relaxed);
-    let tmp = path.with_extension(format!("xapi-{}-{id}.tmp", std::process::id()));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&tmp)
-        .map_err(|_| ())?;
+    if fs::symlink_metadata(path).is_ok_and(|m| !m.is_file() || m.file_type().is_symlink()) {
+        return Err(());
+    }
+    let (tmp, mut file) = loop {
+        let id = TEMP_ID.fetch_add(1, Ordering::Relaxed);
+        let tmp = path.with_extension(format!("xapi-{}-{id}.tmp", std::process::id()));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(&tmp)
+        {
+            Ok(file) => break (tmp, file),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return Err(()),
+        }
+    };
     let result = (|| -> Result<()> {
         file.write_all(&encoded).map_err(|_| ())?;
         file.write_all(b"\n").map_err(|_| ())?;

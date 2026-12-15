@@ -3,6 +3,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use std::time::Duration;
 
 const RETRYABLE: [u16; 6] = [408, 429, 500, 502, 503, 504];
+const MAX_RESPONSE_BYTES: usize = 8 * 1024;
 
 pub(super) struct Lrs {
     pub(super) endpoint: Url,
@@ -72,14 +73,24 @@ impl Lrs {
                     .send()
                     .await;
                 let (status, retry_after) = match response {
-                    Ok(r) => {
+                    Ok(mut r) => {
                         let status = r.status().as_u16();
                         let after = r
                             .headers()
                             .get("retry-after")
                             .and_then(|h| h.to_str().ok())
                             .and_then(|s| s.parse::<u64>().ok());
-                        drop(r);
+                        // Drain small response bodies so HTTP keep-alive connections can be reused.
+                        // For oversized bodies, dropping the response closes/cancels the stream.
+                        let mut size = 0usize;
+                        while let Ok(Some(chunk)) = r.chunk().await {
+                            size = size.saturating_add(chunk.len());
+                            if size > MAX_RESPONSE_BYTES {
+                                break;
+                            }
+                        }
+                        // Only the status controls retry. A long response body
+                        // must never turn a permanent rejection into a retry.
                         (status, after)
                     }
                     Err(_) => (0, None),

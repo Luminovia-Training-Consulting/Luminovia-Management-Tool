@@ -3,8 +3,10 @@ use super::Config;
 use axum::{
     Router,
     body::Bytes,
+    extract::Request,
     extract::State,
     http::{HeaderMap, HeaderValue, StatusCode, header},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -13,16 +15,37 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::Sha256;
 use std::sync::Arc;
+use tokio::{
+    sync::Semaphore,
+    time::{Duration, timeout},
+};
 
 type HmacSha256 = Hmac<Sha256>;
 const MAX_BODY: usize = 1024;
 
+#[derive(Clone)]
+struct Guard(Arc<Semaphore>);
+
 pub(super) fn router(config: Arc<Config>) -> Router {
     Router::new()
-        .route("/health", get(health))
         .route("/connection-test", post(connection_test))
         .layer(axum::extract::DefaultBodyLimit::max(MAX_BODY))
+        .layer(middleware::from_fn_with_state(
+            Guard(Arc::new(Semaphore::new(16))),
+            guard,
+        ))
+        .route("/health", get(health))
         .with_state(config)
+}
+
+async fn guard(State(guard): State<Guard>, request: Request, next: Next) -> Response {
+    let Ok(_permit) = guard.0.try_acquire_owned() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    match timeout(Duration::from_secs(85), next.run(request)).await {
+        Ok(response) => response,
+        Err(_) => StatusCode::REQUEST_TIMEOUT.into_response(),
+    }
 }
 
 async fn health(

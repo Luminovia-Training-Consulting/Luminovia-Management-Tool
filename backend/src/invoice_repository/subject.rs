@@ -107,7 +107,8 @@ impl Profile {
                 return Ok(false);
             };
             if !c.try_get::<bool, _>("verified")?
-                || (r.try_get::<bool, _>("evidence")? && !c.try_get::<bool, _>("evidence")?)
+                || (r.try_get::<Option<bool>, _>("evidence")?.unwrap_or(false)
+                    && !c.try_get::<bool, _>("evidence")?)
             {
                 return Ok(false);
             }

@@ -143,7 +143,7 @@ fn audience(w: &mut impl Write) -> io::Result<()> {
  select p.id,exists(select from public.user_roles r where r.user_id=p.id and r.role='senior_lecturer') senior,
  c.mode,c.percent,c.daily_rate,c.currency,exists(select from private.lecturer_takeover_exemptions e where e.lecturer_id=p.id) exempt,
  prefs.teaching_languages languages,m.teaching_languages required,m.qualification_topics::text[] qualifications,
- coalesce(m.document_evidence_required,false) evidence,j.teaching_language,
+ m.document_evidence_required evidence,j.teaching_language,
  exists(select from public.documents d join public.document_versions v on v.id=d.current_version_id and v.document_id=d.id
    where d.owner_id=p.id and d.kind='cv' and d.scope='personal' and d.deleted_at is null and d.status='clean' and v.status='clean') cv
  from portal_publication.job j join public.profiles p on p.active and (j.stage='open' or p.id is distinct from j.created_by)

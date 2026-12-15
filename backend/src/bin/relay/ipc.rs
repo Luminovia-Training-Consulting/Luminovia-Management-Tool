@@ -52,6 +52,17 @@ fn key() -> Outcome<Vec<u8>> {
     if b.len() as u64 != meta.len() {
         return Err(Failure::Config);
     }
+    let after = std::fs::symlink_metadata(path).map_err(|_| Failure::Config)?;
+    if after.dev() != meta.dev()
+        || after.ino() != meta.ino()
+        || after.len() != meta.len()
+        || after.nlink() != 1
+        || after.ctime() != meta.ctime()
+        || after.ctime_nsec() != meta.ctime_nsec()
+        || after.permissions().mode() & 0o077 != 0
+    {
+        return Err(Failure::Config);
+    }
     if b.last() == Some(&b'\n') {
         b.pop();
     }

@@ -8,23 +8,33 @@ use tokio::{
 
 use luminovia_backend::mail_smtp_transport::MAX_MESSAGE_BYTES as LIMIT;
 async fn line<S: AsyncReadExt + Unpin>(s: &mut S) -> Outcome<(u16, Vec<u8>)> {
-    let mut b = Vec::new();
+    let mut b = Vec::with_capacity(128);
     loop {
         let x = timeout(Duration::from_secs(8), s.read_u8())
             .await
             .map_err(|_| Failure::Timeout)?
             .map_err(|_| Failure::Protocol)?;
         b.push(x);
-        if b.len() > 8192 {
+        // RFC 5321 limits a complete SMTP response line to 512 octets.
+        if b.len() > 512 {
             return Err(Failure::Protocol);
         }
         if b.ends_with(b"\r\n") {
             break;
         }
     }
-    let code = std::str::from_utf8(&b)
+    if b.len() < 5
+        || !b[..3].iter().all(u8::is_ascii_digit)
+        || (b.len() > 5 && !matches!(b[3], b' ' | b'-'))
+        || b[3..b.len() - 2]
+            .iter()
+            .any(|c| *c < 0x20 && *c != b'\t' || *c == 0x7f)
+    {
+        return Err(Failure::Protocol);
+    }
+    let code = std::str::from_utf8(&b[..3])
         .ok()
-        .and_then(|x| x.get(..3)?.parse().ok())
+        .and_then(|x| x.parse().ok())
         .ok_or(Failure::Protocol)?;
     Ok((code, b))
 }
@@ -32,7 +42,7 @@ async fn reply<S: AsyncReadExt + Unpin>(s: &mut S) -> Outcome<u16> {
     let (mut c, mut b) = line(s).await?;
     let mut n = 0;
     while b.get(3) == Some(&b'-') {
-        if n == 31 {
+        if n == 99 {
             return Err(Failure::Protocol);
         }
         let (d, x) = line(s).await?;
@@ -46,8 +56,13 @@ async fn reply<S: AsyncReadExt + Unpin>(s: &mut S) -> Outcome<u16> {
     Ok(c)
 }
 async fn cmd<S: AsyncReadExt + AsyncWriteExt + Unpin>(s: &mut S, c: &[u8]) -> Outcome<u16> {
-    s.write_all(c).await.map_err(|_| Failure::Connect)?;
-    s.write_all(b"\r\n").await.map_err(|_| Failure::Connect)?;
+    timeout(Duration::from_secs(8), async {
+        s.write_all(c).await?;
+        s.write_all(b"\r\n").await
+    })
+    .await
+    .map_err(|_| Failure::Timeout)?
+    .map_err(|_| Failure::Connect)?;
     reply(s).await
 }
 
@@ -58,11 +73,15 @@ struct Capabilities {
     login: bool,
 }
 async fn hello<S: AsyncReadExt + AsyncWriteExt + Unpin>(s: &mut S) -> Outcome<Capabilities> {
-    s.write_all(b"EHLO luminovia.internal\r\n")
-        .await
-        .map_err(|_| Failure::Connect)?;
+    timeout(
+        Duration::from_secs(8),
+        s.write_all(b"EHLO luminovia.internal\r\n"),
+    )
+    .await
+    .map_err(|_| Failure::Timeout)?
+    .map_err(|_| Failure::Connect)?;
     let mut caps = Capabilities::default();
-    for _ in 0..32 {
+    for _ in 0..100 {
         let (code, bytes) = line(s).await?;
         if (400..600).contains(&code) {
             return Err(Failure::Rejected(code));
