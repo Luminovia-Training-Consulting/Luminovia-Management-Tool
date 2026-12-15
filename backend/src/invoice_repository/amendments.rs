@@ -203,10 +203,16 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
     use super::commission;
     use super::learning::assessment;
     use super::materials::catalogue;
+    use super::progress::status;
     use super::settlement::reconciliation;
     use super::{earnings, preferences::statement};
     use super::{forecast, staff, summary};
     match view {
+        "progress_review_facts" => &[status::REVIEW_KEYS, status::REVIEW_STATE],
+        "learning_pin_numbers" => &[assessment::PINS],
+        "learning_pinned_decisions" => &[assessment::DECISIONS],
+        "timed_own_versions" => &[super::exams::OWN],
+        "timed_allowance_versions" => &[super::exams::ROSTER],
         "commission_versions" => &[commission::VERSIONS],
         "commission_terms" => &[commission::INPUTS],
         "commission_prices" => &[commission::INPUTS, summary::PLATFORM],

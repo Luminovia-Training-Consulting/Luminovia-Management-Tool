@@ -45,9 +45,6 @@ fn text<'a>(r: &'a PgRow, k: &str) -> Result<&'a str> {
 fn exam_setting(r: &PgRow, key: &str) -> Result<bool> {
     Ok(r.try_get::<Option<bool>, _>(key)?.unwrap_or(false))
 }
-fn exam_allowance(r: &PgRow, key: &str) -> Result<i32> {
-    Ok(r.try_get::<Option<i32>, _>(key)?.unwrap_or_default())
-}
 fn flag(r: &PgRow, k: &str) -> Result<bool> {
     Ok(r.try_get(k)?)
 }
@@ -58,16 +55,45 @@ pub(super) fn extend(at: Timestamp, minutes: i32) -> Result<Timestamp> {
     at.checked_add(SignedDuration::from_secs(i64::from(minutes) * 60))
         .map_err(|_| INVALID)
 }
-async fn latest_allowance(db: &mut PgConnection) -> Result<i32> {
-    let mut amounts = sqlx::query_scalar::<_, i32>(
-        "select extra_minutes::integer from private.timed_allowance_facts",
-    )
-    .fetch(db);
-    let mut maximum = 0;
-    while let Some(amount) = std::future::poll_fn(|cx| amounts.as_mut().poll_next(cx)).await {
-        maximum = maximum.max(amount?);
+pub(super) const OWN: &str = "select revision,extra_minutes from private.timed_own_versions";
+pub(super) const ROSTER: &str = "select participant_id::text,revision,extra_minutes,manager,enrolled from private.timed_allowance_versions";
+
+// A newer zero-minute allowance revokes the previous extension.
+async fn current_allowance(db: &mut PgConnection, query: &'static str) -> Result<(i32, i32)> {
+    let mut rows = sqlx::query_as::<_, (i32, i32)>(query).fetch(db);
+    let mut current = (0, 0);
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        current = current.max(row?);
     }
-    Ok(maximum)
+    Ok(current)
+}
+
+#[derive(Default)]
+struct Allowances {
+    visible: std::collections::HashMap<String, (i32, i32)>,
+    maximum: i32,
+}
+async fn allowances(db: &mut PgConnection) -> Result<Allowances> {
+    let mut rows = sqlx::query_as::<_, (String, i32, i32, bool, bool)>(ROSTER).fetch(db);
+    let mut heads = std::collections::HashMap::new();
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let (id, revision, minutes, manager, enrolled) = row?;
+        let head = heads.entry(id).or_insert((0, 0, false));
+        if revision > head.0 {
+            *head = (revision, minutes, manager && enrolled);
+        }
+        if heads.len() > super::MAX_PAYMENTS {
+            return Err(ReadError::TooLarge);
+        }
+    }
+    let mut result = Allowances::default();
+    for (id, (revision, minutes, visible)) in heads {
+        result.maximum = result.maximum.max(minutes);
+        if visible {
+            result.visible.insert(id, (revision, minutes));
+        }
+    }
+    Ok(result)
 }
 async fn context(db: &mut PgConnection, run: &str) -> Result<()> {
     sqlx::query("select set_config('luminovia.timed_run',$1,true)")

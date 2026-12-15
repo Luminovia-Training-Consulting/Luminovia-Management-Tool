@@ -56,8 +56,8 @@ async fn load(
     let now =
         Timestamp::from_microsecond(Timestamp::now().as_microsecond()).map_err(|_| INVALID)?;
     let slots=sqlx::query("select s.id::text,s.course_run_id::text,s.title,s.lecturer_name,
- s.starts_at::text,s.ends_at::text,s.time_zone,s.signable,s.latest
- from private.att_lessons s where ($1::text is null or (s.starts_at,s.id)<($1::text::timestamptz,$2::text::uuid))
+ s.starts_at::text,s.ends_at::text,s.time_zone,s.signable
+ from private.att_lesson_scope_rows s where ($1::text is null or (s.starts_at,s.id)<($1::text::timestamptz,$2::text::uuid))
  and ($3::text is null or s.course_run_id=$3::text::uuid) and ($4::text is null or s.id=$4::text::uuid)
  and ($4::text is not null or s.ends_at<=$6::text::timestamptz)
  and (s.signable or exists(select from private.att_lesson_versions v where v.session_id=s.id))
@@ -70,6 +70,7 @@ async fn load(
     if keys.is_empty() {
         return Ok(Vec::new());
     }
+    let heads = latest(db, &keys).await?;
     let versions=sqlx::query("select k.id::text,item.revision,item.lecturer_name,item.scheduled_start::text,item.scheduled_end::text,item.time_zone,item.topic,item.description,item.signed_at::text from unnest($1::text[]::uuid[]) k(id)
  cross join lateral (select revision,lecturer_name,scheduled_start,scheduled_end,time_zone,topic,description,signed_at
  from private.att_lesson_versions v where v.session_id=k.id order by v.revision desc limit $2) item
@@ -97,7 +98,7 @@ async fn load(
         items.push(json!({"session_id":key,"course_run_id":text(&s,"course_run_id")?,"title":text(&s,"title")?,
  "lecturer_name":text(&s,"lecturer_name")?,"scheduled_start":utc(stamp(text(&s,"starts_at")?)?),
  "scheduled_end":utc(end),"time_zone":text(&s,"time_zone")?,
- "can_sign":sign,"expected_revision":sign.then_some(s.try_get::<Option<i32>,_>("latest")?.unwrap_or(0)),
+ "can_sign":sign,"expected_revision":sign.then_some(heads.get(key).copied().unwrap_or_default()),
  "signed":signed,"history":versions.collect::<Vec<_>>()}));
     }
     Ok(items)
@@ -149,7 +150,7 @@ pub(super) async fn sign(db: &mut PgConnection, input: Sign) -> Result<Value> {
         .ok_or(DENIED)?;
     let current = sqlx::query(
         "select course_run_id::text,organisation_id::text,starts_at::text,ends_at::text,
- time_zone,blocked,latest from private.att_sign_current",
+ time_zone,blocked from private.att_sign_scope",
     )
     .fetch_optional(&mut *db)
     .await?
@@ -182,7 +183,12 @@ pub(super) async fn sign(db: &mut PgConnection, input: Sign) -> Result<Value> {
     if current.try_get::<bool, _>("blocked")? {
         return Err(DENIED);
     }
-    if current.try_get::<Option<i32>, _>("latest")?.unwrap_or(0) != expected
+    if latest(db, std::slice::from_ref(&key))
+        .await?
+        .get(&key)
+        .copied()
+        .unwrap_or_default()
+        != expected
         || stamp(text(&current, "starts_at")?)? != start
         || stamp(text(&current, "ends_at")?)? != end
     {
@@ -214,4 +220,20 @@ fn receipt(row: &PgRow) -> Result<Value> {
     "time_zone":text(row,"time_zone")?,"topic":text(row,"topic")?,"description":text(row,"description")?,
     "signed_at":instant(text(row,"signed_at")?)?}),
     )
+}
+
+// The signing revision covers all receipts on the session. The actor's
+// visible history can be narrower after a lecturer reassignment.
+async fn latest(
+    db: &mut PgConnection,
+    ids: &[String],
+) -> Result<std::collections::BTreeMap<String, i32>> {
+    let mut rows=sqlx::query_as::<_,(String,i32)>("select session_id::text,revision from private.att_revision_numbers where session_id=any($1::text[]::uuid[])").bind(ids).fetch(db);
+    let mut heads = std::collections::BTreeMap::new();
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let (id, number) = row?;
+        let current = heads.entry(id).or_insert(0);
+        *current = (*current).max(number);
+    }
+    Ok(heads)
 }

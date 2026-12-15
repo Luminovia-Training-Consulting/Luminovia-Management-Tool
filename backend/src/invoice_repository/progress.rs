@@ -10,7 +10,7 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 mod closeout;
 mod policy;
 mod statistics;
-mod status;
+pub(super) mod status;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;

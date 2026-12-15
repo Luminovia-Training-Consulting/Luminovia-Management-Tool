@@ -95,11 +95,15 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where e.staff or e.teacher"#,
     ),
     Projection::new(
-        "learning_decisions",
-        r#"select d.run_id,d.user_id,d.competency_id from private.learning_roster e
+        "learning_pin_numbers",
+        "select p.run_id,p.revision from private.lms_course_competency_pins p
+ where exists(select from private.learning_roster e where e.course_run_id=p.run_id and (e.staff or e.teacher))",
+    ),
+    Projection::new(
+        "learning_pinned_decisions",
+        r#"select d.run_id,d.user_id,d.competency_id,pin.revision from private.learning_roster e
  join public.course_runs r on r.id=e.course_run_id
- cross join lateral (select revision,framework_id from private.lms_course_competency_pins
- where run_id=r.id order by revision desc limit 1) pin
+ join private.lms_course_competency_pins pin on pin.run_id=r.id
  join private.lms_competency_frameworks f on f.id=pin.framework_id and f.organisation_id=r.organisation_id
  join private.lms_competency_decisions d on d.run_id=r.id and d.user_id=e.user_id and d.pin_revision=pin.revision
  where e.staff or e.teacher"#,

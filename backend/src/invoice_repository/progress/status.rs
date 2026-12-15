@@ -40,8 +40,8 @@ async fn requirements(db: &mut PgConnection, rules: &Value, facts: &PgRow) -> Re
     let mut assignment = Value::Null;
     if rules["assignment_id"].is_string() {
         let title: Option<&str> = facts.try_get("assignment_title")?;
-        let state: Option<&str> = facts.try_get("review_state")?;
-        assignment = json!({"title":title.unwrap_or_default(),"met":state==Some("released"),"exception":decision("assignment")});
+        let state = review_state(db).await?;
+        assignment = json!({"title":title.unwrap_or_default(),"met":state.as_deref()==Some("released"),"exception":decision("assignment")});
     }
     let mut competency = Value::Null;
     if let Some(n) = rules["competency_pin"].as_i64() {
@@ -84,8 +84,6 @@ pub(super) async fn read(db: &mut PgConnection, input: Key) -> Result<Value> {
     let facts = sqlx::query(policy_fields!(
         "select s.status::text,
          (select title from private.progress_assignments where id=p.assignment_id) assignment_title,
-         (select state::text from private.progress_reviews where p.assignment_id is not null
-          order by version desc limit 1) review_state,
          (select content::text from private.progress_framework where revision=p.competency_pin
           limit 1) framework_body,
          (select revision from private.progress_framework where p.competency_pin is not null
@@ -183,4 +181,28 @@ pub(super) async fn read(db: &mut PgConnection, input: Key) -> Result<Value> {
         out["policy"] = policy
     }
     Ok(out)
+}
+
+pub(in crate::invoice_repository) const REVIEW_KEYS: &str =
+    "select attempt_no,id::text,version from private.progress_review_facts";
+pub(in crate::invoice_repository) const REVIEW_STATE: &str =
+    "select state::text from private.progress_review_facts where id=$1::text::uuid and version=$2";
+async fn review_state(db: &mut PgConnection) -> Result<Option<String>> {
+    let mut latest = None;
+    {
+        let mut rows = sqlx::query_as::<_, (i32, String, Option<i32>)>(REVIEW_KEYS).fetch(&mut *db);
+        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+            latest = latest.max(Some(row?));
+        }
+    }
+    let Some((_, id, Some(version))) = latest else {
+        return Ok(None);
+    };
+    Ok(Some(
+        sqlx::query_scalar(REVIEW_STATE)
+            .bind(id)
+            .bind(version)
+            .fetch_one(db)
+            .await?,
+    ))
 }

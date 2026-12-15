@@ -3,20 +3,22 @@
 use super::{Projection, commands::Commands};
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
-        "plan_tool_run",
+        "plan_tool_scope",
         r#"select r.id,r.organisation_id,a.id actor,a.manager,
- null::boolean future,
- (select revision from private.course_teaching_outlines o where o.course_run_id=r.id and o.lecturer_id=a.id) outline_revision,
- (select s.ends_at from public.course_sessions s where s.course_run_id=r.id order by s.ends_at desc limit 1) last_end
+ (select revision from private.course_teaching_outlines o where o.course_run_id=r.id and o.lecturer_id=a.id) outline_revision
  from public.course_runs r cross join private.start_actor a where a.internal and r.archived_at is null
  and exists(select from private.reader_roles where role in ('owner','admin','management'))
  and current_setting('request.path',true)='/rpc/platform_json_plan'
  and r.id::text=current_setting('luminovia.plan_tool_run',true)"#,
     ),
     Projection::new(
+        "plan_tool_sessions",
+        r#"select s.ends_at::text from public.course_sessions s join private.plan_tool_scope r on r.id=s.course_run_id"#,
+    ),
+    Projection::new(
         "plan_tool_staff",
         r#"select distinct p.id,p.display_name,p.id=r.actor own,o.revision,f.id file_id,f.original_name
- from private.plan_tool_run r join public.jobs j on j.course_run_id=r.id and j.status<>'archived'
+ from private.plan_tool_scope r join public.jobs j on j.course_run_id=r.id and j.status<>'archived'
  join public.job_claims c on c.job_id=j.id and c.status='confirmed'
  join public.profiles p on p.id=c.lecturer_id and p.active
  left join private.course_teaching_outlines o on o.course_run_id=r.id and o.lecturer_id=p.id
@@ -32,11 +34,11 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "plan_tool_readiness",
         r#"select s.version,s.materials_required,s.customer_required,s.contact_required,s.agreement_required,s.instructions_required,s.preparation_deadline,s.meeting_url,s.instructions
- from private.plan_tool_run r left join private.course_readiness_settings s on s.course_run_id=r.id where r.manager"#,
+ from private.plan_tool_scope r left join private.course_readiness_settings s on s.course_run_id=r.id where r.manager"#,
     ),
     Projection::new(
         "plan_tool_editors",
-        r#"select a.id from private.plan_tool_run r join private.assessment_course a on a.id=r.id and a.staff and a.writable"#,
+        r#"select a.id from private.plan_tool_scope r join private.assessment_course a on a.id=r.id and a.staff and a.writable"#,
     ),
     Projection::new(
         "plan_tool_exam",
@@ -58,13 +60,13 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
 ];
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
-    c.install("plan_tool_lock_","exists(select from private.plan_tool_run)",&[
+    c.install("plan_tool_lock_","exists(select from private.plan_tool_scope)",&[
  ("profile","id","public.profiles","id=auth.uid() and active","select,update(id)"),
  ("run","id","public.course_runs","id::text=current_setting('luminovia.plan_tool_run',true) and archived_at is null","select,update(id)"),
  ("platform","singleton","private.platform_lms_settings","singleton and enabled","select,update(singleton)"),
- ("company","id","public.organisations","id in(select organisation_id from private.plan_tool_run) and archived_at is null","select,update(id)"),
- ("premium","organisation_id","private.company_premium_settings","organisation_id in(select organisation_id from private.plan_tool_run) and enabled and activation","select,update(organisation_id)"),
+ ("company","id","public.organisations","id in(select organisation_id from private.plan_tool_scope) and archived_at is null","select,update(id)"),
+ ("premium","organisation_id","private.company_premium_settings","organisation_id in(select organisation_id from private.plan_tool_scope) and enabled and activation","select,update(organisation_id)"),
  ("roles","role,user_id","public.user_roles","user_id=auth.uid()","select,update(user_id)"),
- ("claims","id","public.job_claims","lecturer_id=auth.uid() and status='confirmed' and job_id in(select j.id from public.jobs j join private.plan_tool_run r on r.id=j.course_run_id)","select,update(id)")
+ ("claims","id","public.job_claims","lecturer_id=auth.uid() and status='confirmed' and job_id in(select j.id from public.jobs j join private.plan_tool_scope r on r.id=j.course_run_id)","select,update(id)")
  ])
 }

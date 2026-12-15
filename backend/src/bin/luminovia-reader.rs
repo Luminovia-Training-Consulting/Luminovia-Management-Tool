@@ -620,6 +620,9 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
              private.correction_assignments_v2,private.series_claims_v2,
              private.discovery_confirmation,private.discovery_confirmation_fee,private.discovery_confirmation_place,
              private.discovery_contracts,private.discovery_owned,private.organisation_schedule_jobs,
+             private.timed_schedule_facts,private.timed_allowance_facts,private.timed_roster,
+             private.learning_decisions,private.plan_tool_run,private.handover_qualifications,
+             private.att_lessons,private.att_sign_current,private.progress_reviews,
              private.analytics_claims,private.analytics_claim_amounts,private.commission_claim_inputs,private.earning_claim_inputs,private.grading_work,private.paths_attempts,private.reservation_latest,private.learning_grades,private.learning_submissions,private.materials_sources,private.passport_entries,private.learning_pin_heads,private.staff_finance_claims,private.forecast_claim_inputs,private.reconcile_claims,private.ws_catalogue_facts,private.ws_details restrict;"
         )?;
         writeln!(

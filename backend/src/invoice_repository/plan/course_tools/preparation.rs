@@ -1,6 +1,5 @@
 use super::*;
 use jiff::Timestamp;
-use crate::invoice_repository::period::stamp;
 const SETTINGS: [&str; 6] = [
     "materials_required",
     "customer_required",
@@ -11,21 +10,25 @@ const SETTINGS: [&str; 6] = [
 ];
 
 pub(super) async fn outline(db: &mut PgConnection, run: &str) -> Result<Value> {
-    let course = sqlx::query(
-        "select manager,outline_revision,last_end::text
-         from private.plan_tool_run",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let course = sqlx::query("select manager,outline_revision from private.plan_tool_scope")
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let manager: bool = course.try_get("manager")?;
     let version: Option<i32> = course.try_get("outline_revision")?;
     let observed = Timestamp::now();
-    let future = course
-        .try_get::<Option<&str>, _>("last_end")?
-        .map(stamp)
-        .transpose()?
-        .is_some_and(|end| end > observed);
+    let mut last_end = None;
+    crate::invoice_repository::period::bounded_rows(
+        db,
+        sqlx::query("select ends_at from private.plan_tool_sessions limit $1"),
+        |row| {
+            let end = crate::invoice_repository::period::stamp(row.try_get("ends_at")?)?;
+            last_end = last_end.max(Some(end));
+            Ok(())
+        },
+    )
+    .await?;
+    let future = last_end.is_some_and(|end| end > observed);
     let mut people = vec![];
     let mut assigned = false;
     let mut own_file = None;

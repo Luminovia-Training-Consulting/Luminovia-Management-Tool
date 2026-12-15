@@ -36,12 +36,12 @@ async fn begin(db: &mut PgConnection, run: &str, version: i32, input: &Value) ->
         return Err(DENIED);
     }
     let (end, current, published): (String, i32, bool) = sqlx::query_as(
-        "select ends_at::text,version,published from private.timed_schedule_facts where required",
+        "select ends_at::text,version,published from private.timed_schedule_base where required",
     )
     .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
-    if jiff::Timestamp::now() < extend(stamp(&end)?, latest_allowance(db).await?)? {
+    if jiff::Timestamp::now() < extend(stamp(&end)?, allowances(db).await?.maximum)? {
         return Err(DENIED);
     }
     if current != version || published {
@@ -116,7 +116,7 @@ pub(super) async fn import(db: &mut PgConnection, input: Import) -> Result<Value
         }
     }
     let actual:Vec<(String,Option<i32>)>=sqlx::query_as(
- "select participant_id::text,score::integer from private.timed_roster where participant_id=any($1::text[]::uuid[])")
+ "select participant_id::text,score::integer from private.timed_roster_base where participant_id=any($1::text[]::uuid[])")
  .bind(&keys).fetch_all(&mut *db).await?;
     if actual.len() != keys.len()
         || actual.iter().any(|(key, value)| {
@@ -146,7 +146,7 @@ async fn persist(
     if !users.is_empty() {
         let written=sqlx::query("insert into private.timed_grade_results(run_id,participant_id,score)
  select $1::text::uuid,input.id,input.score from unnest($2::text[]::uuid[],$3::integer[]) input(id,score)
- join private.timed_roster r on r.participant_id=input.id where true
+ join private.timed_roster_base r on r.participant_id=input.id where true
  on conflict(run_id,participant_id) do update set score=excluded.score")
  .bind(run).bind(&users).bind(points).execute(&mut *db).await?;
         if written.rows_affected() != users.len() as u64 {
@@ -155,7 +155,7 @@ async fn persist(
     }
     if publish {
         let outcomes: Vec<(bool, bool)> = sqlx::query_as(
-            "select score is not null,submitted_at is not null from private.timed_roster",
+            "select score is not null,submitted_at is not null from private.timed_roster_base",
         )
         .fetch_all(&mut *db)
         .await?;

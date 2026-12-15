@@ -36,7 +36,9 @@ async fn latest(
     let ((runs, keys), versions): ((Vec<_>, Vec<_>), Vec<_>) = current.into_iter().unzip();
     Ok((runs, keys, versions))
 }
-const DECISIONS: &str = "select run_id::text,user_id::text,competency_id::text from private.learning_decisions where run_id=any($1::text[]::uuid[]) limit $2";
+pub(in crate::invoice_repository) const PINS: &str = "select run_id::text,revision from private.learning_pin_numbers where run_id=any($1::text[]::uuid[]) limit 50001";
+pub(in crate::invoice_repository) const DECISIONS:&str="select run_id::text,user_id::text,competency_id::text from private.learning_pinned_decisions d
+ join unnest($1::text[]::uuid[],$3::integer[]) picked(course,rev) on d.run_id=picked.course and d.revision=picked.rev limit $2";
 
 #[derive(Default)]
 struct Scores {
@@ -154,10 +156,14 @@ pub(super) async fn load(db: &mut PgConnection, ids: &[String]) -> Result<Value,
                 a.reviewed.insert(user);
             }
         }
+        let pins =
+            super::super::amendments::reduce(db, sqlx::query(PINS).bind(ids), ids.len()).await?;
+        let (runs, revisions): (Vec<_>, Vec<_>) = pins.into_iter().unzip();
         let decisions: Vec<(String, String, String)> = bounded(
             sqlx::query_as(DECISIONS)
-                .bind(ids)
+                .bind(runs)
                 .bind(limit)
+                .bind(revisions)
                 .fetch_all(&mut *db)
                 .await?,
         )?;

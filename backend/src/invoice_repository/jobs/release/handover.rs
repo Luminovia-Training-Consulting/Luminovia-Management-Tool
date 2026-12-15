@@ -81,22 +81,25 @@ pub(in crate::invoice_repository::jobs) async fn allowed(
     {
         let rows = bounded(
             sqlx::query_as::<_, (String, String, bool, Option<String>)>(
-                "select lecturer_id::text,state,reserved,last_end::text
- from private.handover_qualifications where job_id=$1::text::uuid limit 50001",
+                "select lecturer_id::text,state,reserved,ends_at::text
+ from private.handover_training_ends where job_id=$1::text::uuid limit 50001",
             )
             .bind(key)
             .fetch_all(db)
             .await?,
         )?;
+        let mut latest =
+            std::collections::HashMap::<String, (String, bool, Option<Timestamp>)>::new();
         for (id, state, reserved, end) in rows {
+            let end = end.as_deref().map(stamp).transpose()?;
+            let entry = latest.entry(id).or_insert((state, reserved, None));
+            if let Some(end) = end {
+                entry.2 = Some(entry.2.map_or(end, |current| current.max(end)));
+            }
+        }
+        for (id, (state, reserved, end)) in latest {
             if state == "completed"
-                || state == "qualified"
-                    && reserved
-                    && end
-                        .as_deref()
-                        .map(stamp)
-                        .transpose()?
-                        .is_none_or(|t| t <= now)
+                || state == "qualified" && reserved && end.is_none_or(|t| t <= now)
             {
                 ids.insert(id);
             }

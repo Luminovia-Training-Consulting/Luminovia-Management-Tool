@@ -162,8 +162,11 @@ pub(super) async fn extra(db: &mut PgConnection, input: Extra) -> Result<Value> 
     if published || jiff::Timestamp::now() >= stamp(&start)? {
         return Err(STALE);
     }
-    let (revision,old):(i32,i32)=sqlx::query_as("select revision,extra_minutes::integer from private.timed_extra_allowances order by revision desc limit 1")
- .fetch_optional(&mut *db).await?.unwrap_or((0,0));
+    let (revision, old) = current_allowance(
+        db,
+        "select revision,extra_minutes::integer from private.timed_extra_allowances",
+    )
+    .await?;
     if old == minutes {
         return Ok(json!(revision));
     }

@@ -42,40 +42,41 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where p.id=r.participant_id and p.active)))"#,
     ),
     Projection::new(
-        "timed_schedule_facts",
+        "timed_schedule_base",
         r#"select t.title,t.visible_from,t.starts_at,t.ends_at,t.pass_percent,t.version,
  s.required,t.published_at is not null published,c.manager,c.teacher,c.client,c.learner,c.writable,r.submitted_at,
- exists(select from public.course_enrolments e where e.course_run_id=c.id and e.user_id=auth.uid() and e.status='enrolled') enrolled,
- (select x.extra_minutes from private.course_exam_time_revisions x
- where x.run_id=c.id and x.participant_id=auth.uid() order by x.revision desc limit 1)::integer own_extra
+ exists(select from public.course_enrolments e where e.course_run_id=c.id and e.user_id=auth.uid() and e.status='enrolled') enrolled
  from private.timed_scope c join private.course_timed_exams t on t.run_id=c.id
  left join private.course_exam_settings s on s.run_id=c.id
  left join private.course_exam_results r on r.run_id=c.id and r.participant_id=auth.uid()"#,
     ),
     Projection::new(
-        "timed_allowance_facts",
-        r#"select a.extra_minutes from private.timed_scope c
+        "timed_own_versions",
+        "select x.revision,x.extra_minutes from private.timed_scope c
+ join private.course_exam_time_revisions x on x.run_id=c.id and x.participant_id=auth.uid()
+ where c.route='/rpc/course_exam_state'",
+    ),
+    Projection::new(
+        "timed_allowance_versions",
+        r#"select x.participant_id,x.revision,x.extra_minutes,c.manager,e.status='enrolled' enrolled
+ from private.timed_scope c
  join public.course_enrolments e on e.course_run_id=c.id and e.status in ('enrolled','completed')
- join lateral (select x.extra_minutes from private.course_exam_time_revisions x
- where x.run_id=c.id and x.participant_id=e.user_id order by x.revision desc limit 1) a on true
+ join private.course_exam_time_revisions x on x.run_id=c.id and x.participant_id=e.user_id
  where (c.teacher or c.manager) and c.route in
  ('/rpc/course_exam_state','/rpc/save_course_exam_grades','/rpc/import_course_exam_grades')"#,
     ),
     Projection::new(
-        "timed_roster",
+        "timed_roster_base",
         r#"select e.user_id participant_id,p.display_name name,e.status='enrolled' enrolled,r.submitted_at,r.score,
  case when c.manager or c.teacher then r.submitted_version_id end version_id,
  case when c.manager or c.teacher then v.original_name end file_name,
- case when c.manager or c.teacher then active.eligible end eligible,
- a.extra_minutes::integer extra_minutes,a.revision::integer revision
+ case when c.manager or c.teacher then active.eligible end eligible
  from private.timed_scope c join private.course_exam_settings s on s.run_id=c.id and s.required
  join private.course_timed_exams t on t.run_id=c.id
  join public.course_enrolments e on e.course_run_id=c.id and e.status in ('enrolled','completed')
  join public.profiles p on p.id=e.user_id
  left join private.course_exam_results r on r.run_id=c.id and r.participant_id=e.user_id
  left join public.document_versions v on v.id=r.submitted_version_id
- left join lateral (select x.revision,x.extra_minutes from private.course_exam_time_revisions x
- where x.run_id=c.id and x.participant_id=e.user_id and c.manager and e.status='enrolled' order by x.revision desc limit 1) a on true
  cross join lateral (select p.active and exists(select from public.user_roles u where u.user_id=p.id and u.role='participant')
  and exists(select from private.company_participant_memberships m where m.user_id=p.id and m.organisation_id=c.organisation_id and m.status='active') eligible) active
  where c.manager or c.teacher or (c.client and t.published_at is not null and r.score is not null and active.eligible)"#,
@@ -215,17 +216,17 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  ])?;
     c.install("timed_extra_","exists(select from private.timed_writer where route='/rpc/set_course_exam_extra_time' and manager)",&[
  ("enrolment","user_id","public.course_enrolments","course_run_id=(select id from private.timed_writer) and user_id=(select person from private.timed_writer) and status='enrolled'","select,update(user_id)"),
- ("exam","run_id,starts_at,published_at","private.course_timed_exams","run_id=(select id from private.timed_writer) and exists(select from private.timed_schedule_facts where required)","select,update(run_id)"),
+ ("exam","run_id,starts_at,published_at","private.course_timed_exams","run_id=(select id from private.timed_writer) and exists(select from private.timed_schedule_base where required)","select,update(run_id)"),
  ("allowances","run_id,participant_id,revision,extra_minutes","private.course_exam_time_revisions","run_id=(select id from private.timed_writer) and participant_id=(select person from private.timed_writer)","select,insert")
  ])?;
     c.install("timed_import_","exists(select from private.timed_writer where route='/rpc/import_course_exam_grades' and (teacher or manager))",&[
- ("profiles","id","public.profiles","id in(select participant_id from private.timed_roster) and active","select,update(id)"),
- ("roles","user_id","public.user_roles","user_id in(select participant_id from private.timed_roster) and role='participant'","select,update(user_id)"),
- ("members","user_id","private.company_participant_memberships","user_id in(select participant_id from private.timed_roster) and organisation_id=(select organisation_id from private.timed_writer) and status='active'","select,update(user_id)"),
+ ("profiles","id","public.profiles","id in(select participant_id from private.timed_roster_base) and active","select,update(id)"),
+ ("roles","user_id","public.user_roles","user_id in(select participant_id from private.timed_roster_base) and role='participant'","select,update(user_id)"),
+ ("members","user_id","private.company_participant_memberships","user_id in(select participant_id from private.timed_roster_base) and organisation_id=(select organisation_id from private.timed_writer) and status='active'","select,update(user_id)"),
  ("enrolments","user_id","public.course_enrolments","course_run_id=(select id from private.timed_writer) and status in ('enrolled','completed')","select,update(user_id)")
  ])?;
     c.install("timed_grade_","exists(select from private.timed_writer where route in ('/rpc/import_course_exam_grades','/rpc/save_course_exam_grades') and (teacher or manager))",&[
- ("results","run_id,participant_id,score","private.course_exam_results","run_id=(select id from private.timed_writer) and participant_id in(select participant_id from private.timed_roster)","select,insert,update(score)"),
+ ("results","run_id,participant_id,score","private.course_exam_results","run_id=(select id from private.timed_writer) and participant_id in(select participant_id from private.timed_roster_base)","select,insert,update(score)"),
  ("exam","run_id,version,published_at","private.course_timed_exams","run_id=(select id from private.timed_writer)","select,update(version,published_at)")
  ])?;
     c.install("timed_pdf_","exists(select from private.timed_writer where route in ('/rpc/share_course_exam_pdf','/rpc/remove_course_exam_pdf'))",&[

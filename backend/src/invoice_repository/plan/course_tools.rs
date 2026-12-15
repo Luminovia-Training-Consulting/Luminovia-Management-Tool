@@ -39,7 +39,7 @@ pub(super) async fn apply(db: &mut PgConnection, op: Operation<'_>) -> Result<Va
         id(op.request)?;
     }
     sqlx::query("select set_config('luminovia.plan_tool_run',$1,true),set_config('luminovia.materials_run',$1,true)").bind(&run).execute(&mut *db).await?;
-    sqlx::query("select id from private.plan_tool_run")
+    sqlx::query("select id from private.plan_tool_scope")
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;

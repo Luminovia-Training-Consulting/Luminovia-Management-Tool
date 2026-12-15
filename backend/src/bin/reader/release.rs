@@ -104,15 +104,19 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where (select manager from private.market_actor)"#,
     ),
     Projection::new(
-        "handover_qualifications",
+        "handover_training_ends",
         r#"select b.job_id,q.lecturer_id,q.state,
  exists(select from private.training_block_responses r where r.job_id=b.job_id and r.lecturer_id=q.lecturer_id and r.response='reserved') reserved,
- (select s.ends_at from private.training_block_imports other join public.job_claims c on c.job_id=other.job_id and c.status='confirmed'
- join public.assignment_sessions s on s.claim_id=c.id and s.released_at is null
- where c.lecturer_id=q.lecturer_id and other.job_id<>b.job_id and other.organisation_id=b.organisation_id and other.module_key=b.module_key
- order by s.ends_at desc limit 1) last_end
+ s.ends_at
  from private.training_block_imports b join private.training_module_qualifications q on q.organisation_id=b.organisation_id
- and q.module_key=b.module_key where (select manager from private.market_actor)"#,
+ and q.module_key=b.module_key
+ left join lateral (
+ select x.ends_at from private.training_block_imports other
+ join public.job_claims c on c.job_id=other.job_id and c.lecturer_id=q.lecturer_id and c.status='confirmed'
+ join public.assignment_sessions x on x.claim_id=c.id and x.released_at is null
+ where other.job_id<>b.job_id and other.organisation_id=b.organisation_id and other.module_key=b.module_key
+ ) s on true
+ where (select manager from private.market_actor)"#,
     ),
 ];
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {

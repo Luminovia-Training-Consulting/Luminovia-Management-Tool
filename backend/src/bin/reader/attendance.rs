@@ -29,14 +29,13 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     // signable is the actor/claim eligibility bit. Rust applies the end
     // instant. The insert view still independently rejects early signatures.
     Projection::new(
-        "att_lessons",
+        "att_lesson_scope_rows",
         r#"select s.id,r.id course_run_id,r.organisation_id,j.title,p.display_name lecturer_name,s.starts_at,s.ends_at,j.time_zone,
  a.own and c.lecturer_id=a.id own,a.management,
  a.customer and exists(select from private.reader_lms_clients x where x.organisation_id=r.organisation_id) customer,
  a.own and c.lecturer_id=a.id and c.status='confirmed' and s.released_at is null
  and r.archived_at is null and not exists(select from private.company_lecturer_blocks b
- where b.organisation_id=r.organisation_id and b.lecturer_id=c.lecturer_id and b.blocked) signable,
- (select v.revision from private.course_lesson_log_versions v where v.session_id=s.id order by v.revision desc limit 1) latest
+ where b.organisation_id=r.organisation_id and b.lecturer_id=c.lecturer_id and b.blocked) signable
  from public.assignment_sessions s join public.job_claims c on c.id=s.claim_id
  join public.jobs j on j.id=c.job_id join public.course_runs r on r.id=j.course_run_id
  join public.profiles p on p.id=c.lecturer_id cross join private.att_lesson_actor a
@@ -46,23 +45,29 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "att_lesson_versions",
         r#"select v.session_id,v.revision,v.lecturer_name,v.scheduled_start,v.scheduled_end,v.time_zone,v.topic,v.description,v.signed_at
- from private.att_lessons s join private.course_lesson_log_versions v on v.session_id=s.id and v.course_run_id=s.course_run_id
+ from private.att_lesson_scope_rows s join private.course_lesson_log_versions v on v.session_id=s.id and v.course_run_id=s.course_run_id
  where (s.own and v.lecturer_id=auth.uid()) or s.management or (s.customer and v.organisation_id=s.organisation_id)"#,
     ),
     Projection::new(
-        "att_sign_current",
+        "att_sign_scope",
         r#"select s.id,s.claim_id,r.id course_run_id,r.organisation_id,s.starts_at,s.ends_at,j.time_zone,
- exists(select from private.company_lecturer_blocks b where b.organisation_id=r.organisation_id and b.lecturer_id=a.id and b.blocked) blocked,
- (select v.revision from private.course_lesson_log_versions v where v.session_id=s.id order by v.revision desc limit 1) latest
+ exists(select from private.company_lecturer_blocks b where b.organisation_id=r.organisation_id and b.lecturer_id=a.id and b.blocked) blocked
  from private.att_keys a join public.assignment_sessions s on s.id=a.session_key and s.released_at is null
  join public.job_claims c on c.id=s.claim_id and c.lecturer_id=a.id and c.status='confirmed'
  join public.jobs j on j.id=c.job_id join public.course_runs r on r.id=j.course_run_id and r.archived_at is null
  where a.edition='internal' and a.enabled and a.teacher and a.route='/rpc/sign_course_lesson_log'"#,
     ),
     Projection::new(
+        "att_revision_numbers",
+        "select v.session_id,v.revision from private.course_lesson_log_versions v
+ join private.att_lesson_scope_rows s on s.id=v.session_id where s.signable
+ union all select v.session_id,v.revision from private.course_lesson_log_versions v
+ join private.att_sign_scope s on s.id=v.session_id",
+    ),
+    Projection::new(
         "att_sign_versions",
         r#"select v.session_id,v.course_run_id,v.organisation_id,v.revision,v.lecturer_name,v.scheduled_start,v.scheduled_end,v.time_zone,v.topic,v.description,v.signed_at,v.request_id
- from private.course_lesson_log_versions v where v.lecturer_id=auth.uid() and exists(select from private.att_sign_current)"#,
+ from private.course_lesson_log_versions v where v.lecturer_id=auth.uid() and exists(select from private.att_sign_scope)"#,
     ),
     Projection::new(
         "att_scope",
@@ -183,11 +188,11 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  ("requests","actor_id,request_id,payload,result","private.course_readiness_requests","actor_id=auth.uid()","select,insert"),
  ("events","course_run_id,actor_id,action,details","private.course_readiness_events","course_run_id=(select run_key from private.att_keys) and actor_id=auth.uid() and action='sessions_confirmed'","insert")
  ])?;
-    c.install("att_sign_","exists(select from private.att_sign_current)",&[
- ("claim","id","public.job_claims","id=(select claim_id from private.att_sign_current) and lecturer_id=auth.uid() and status='confirmed'","select,update(id)"),
- ("session","id","public.assignment_sessions","id=(select id from private.att_sign_current) and released_at is null","select,update(id)"),
+    c.install("att_sign_","exists(select from private.att_sign_scope)",&[
+ ("claim","id","public.job_claims","id=(select claim_id from private.att_sign_scope) and lecturer_id=auth.uid() and status='confirmed'","select,update(id)"),
+ ("session","id","public.assignment_sessions","id=(select id from private.att_sign_scope) and released_at is null","select,update(id)"),
  ("entry","session_id,revision,course_run_id,organisation_id,lecturer_id,lecturer_name,scheduled_start,scheduled_end,time_zone,topic,description,request_id,signed_at","private.course_lesson_log_versions",
- r#"lecturer_id=auth.uid() and exists(select from private.att_sign_current x where not x.blocked and x.id=session_id
+ r#"lecturer_id=auth.uid() and exists(select from private.att_sign_scope x where not x.blocked and x.id=session_id
  and x.course_run_id=course_lesson_log_versions.course_run_id and x.organisation_id is not distinct from course_lesson_log_versions.organisation_id
  and x.starts_at=scheduled_start and x.ends_at=scheduled_end and x.ends_at<=statement_timestamp())"#,
  "select,insert(session_id,revision,course_run_id,organisation_id,lecturer_id,lecturer_name,scheduled_start,scheduled_end,time_zone,topic,description,request_id)")

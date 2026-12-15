@@ -8,6 +8,18 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+The timed exam schedule selects the latest allowance for each learner
+before deciding when grading can start. Only managers see individual
+allowances for enrolled participants. The signing path takes the session
+lock before checking the lesson log revision, including earlier receipts
+whose contents are outside the current lecturer's history.
+
+Learning analytics chooses competency pins in Rust. Completion considers
+the most recent assignment attempt even when no review has been released.
+The planning tools and training handover read scoped session end times
+instead of requesting a preselected end. Refresh reader and writer together
+with the old API stopped before activating these changes.
+
 Course workspaces and exam file downloads select a learner's current
 time allowance in Rust, including zero-minute revocations. The selected
 revision and deadline are transaction-local. Reads reject a newer revision

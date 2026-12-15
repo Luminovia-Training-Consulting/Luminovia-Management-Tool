@@ -65,7 +65,7 @@ pub(super) async fn read(db: &mut PgConnection, input: Request) -> Result<Value>
     context(db, &id(&input.p_run_id)?).await?;
     require(db, "select id from private.timed_scope").await?;
     let Some(row)=sqlx::query("select title,visible_from::text,starts_at::text,ends_at::text,pass_percent::integer,version,
- required,published,manager,teacher,client,learner,own_extra,writable,submitted_at::text,enrolled from private.timed_schedule_facts")
+ required,published,manager,teacher,client,learner,writable,submitted_at::text,enrolled from private.timed_schedule_base")
  .fetch_optional(&mut *db).await? else{return Ok(Value::Null)};
     let now = jiff::Timestamp::now();
     let start = stamp(text(&row, "starts_at")?)?;
@@ -82,7 +82,7 @@ pub(super) async fn read(db: &mut PgConnection, input: Request) -> Result<Value>
         .try_get::<Option<&str>, _>("submitted_at")?
         .map(instant)
         .transpose()?;
-    let own_end = extend(end, exam_allowance(&row, "own_extra")?)?;
+    let own_end = extend(end, current_allowance(db, OWN).await?.1)?;
     let effective = if learner { own_end } else { end };
     if !grader
         && !client
@@ -98,7 +98,7 @@ pub(super) async fn read(db: &mut PgConnection, input: Request) -> Result<Value>
     if nav {
         let has_rows = required
             && (grader || client)
-            && sqlx::query("select participant_id from private.timed_roster limit 1")
+            && sqlx::query("select participant_id from private.timed_roster_base limit 1")
                 .fetch_optional(db)
                 .await?
                 .is_some();
@@ -106,13 +106,23 @@ pub(super) async fn read(db: &mut PgConnection, input: Request) -> Result<Value>
             json!({"required":required,"published":published,"open":open,"can_grade":can_grade,"has_rows":has_rows}),
         );
     }
+    let times = if grader {
+        allowances(db).await?
+    } else {
+        Allowances::default()
+    };
     let mut rows = vec![];
     if required && (grader || client) {
-        let roster=sqlx::query("select participant_id::text,name,enrolled,submitted_at::text,score,version_id::text,file_name,eligible,extra_minutes,revision
- from private.timed_roster r order by r.name,r.participant_id").fetch_all(&mut *db).await?;
+        let roster=sqlx::query("select participant_id::text,name,enrolled,submitted_at::text,score,version_id::text,file_name,eligible
+ from private.timed_roster_base r order by r.name,r.participant_id").fetch_all(&mut *db).await?;
         for p in roster {
             let allowance = if manager && p.try_get::<bool, _>("enrolled")? {
-                json!({"extra_minutes":exam_allowance(&p,"extra_minutes")?,"revision":exam_allowance(&p,"revision")?})
+                let (revision, minutes) = times
+                    .visible
+                    .get(text(&p, "participant_id")?)
+                    .copied()
+                    .unwrap_or_default();
+                json!({"extra_minutes":minutes,"revision":revision})
             } else {
                 Value::Null
             };
@@ -142,7 +152,7 @@ pub(super) async fn read(db: &mut PgConnection, input: Request) -> Result<Value>
         }
     }
     let deadline = if grader {
-        extend(end, latest_allowance(db).await?)?
+        extend(end, times.maximum)?
     } else {
         effective
     };

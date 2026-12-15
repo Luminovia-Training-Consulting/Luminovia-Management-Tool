@@ -113,15 +113,14 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and d.pin_revision=p.competency_pin and d.competency_id=p.competency_id"#,
     ),
     Projection::new(
-        "progress_reviews",
-        r#"select r.state,r.version from private.progress_subject s
+        "progress_review_facts",
+        r#"select a.id,a.attempt_no,r.state,r.version from private.progress_subject s
  join private.progress_policies p on p.version=s.policy_version
- join lateral (select a.id from private.course_assignment_attempts a where a.assignment_id=p.assignment_id
+ join private.course_assignment_attempts a on a.assignment_id=p.assignment_id
  and ((a.team_id is null and a.user_id=s.user_id) or (s.active and exists(
  select from private.course_assignment_team_members m
  where m.team_id=a.team_id and m.assignment_id=a.assignment_id and m.user_id=s.user_id)))
- order by a.attempt_no desc limit 1) attempt on true
- join private.course_assignment_reviews r on r.attempt_id=attempt.id and r.state<>'draft'"#,
+ left join private.course_assignment_reviews r on r.attempt_id=a.id and r.state<>'draft'"#,
     ),
     Projection::new(
         "progress_quiz_attempts",
