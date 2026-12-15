@@ -50,11 +50,11 @@ pub(super) async fn open(db: &mut PgConnection, input: CourseRoom) -> Result<Val
         )
         .await?;
     }
-    lock(
-        db,
-        "select id from private.academy_chat_open_actor for share",
-    )
-    .await?;
+    let actor: String =
+        sqlx::query_scalar("select id::text from private.academy_chat_open_actor for share")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     lock(
         db,
         "select id from private.academy_chat_open_run for no key update",
@@ -97,22 +97,81 @@ pub(super) async fn open(db: &mut PgConnection, input: CourseRoom) -> Result<Val
     .bind(&course)
     .fetch_one(&mut *db)
     .await?;
-    sqlx::query("insert into private.academy_chat_open_members(room_id,user_id)
-        select $1::text::uuid,user_id from (select auth.uid() user_id union select user_id from private.academy_chat_seed) users")
-        .bind(&room).execute(&mut *db).await?;
-    sqlx::query(
-        "insert into private.academy_chat_open_origins(room_id,user_id,manual,assignment)
-        select $1::text::uuid,u.user_id,u.user_id=auth.uid(),
-          exists(select from private.academy_chat_seed s where s.user_id=u.user_id)
-        from (select auth.uid() user_id union select user_id from private.academy_chat_seed) u",
-    )
-    .bind(&room)
-    .execute(&mut *db)
-    .await?;
+    seed_room(db, &room, &actor).await?;
     sqlx::query(crate::admin_activity::ACADEMY_CHAT_OPEN_AUDIT)
         .bind(&room)
         .bind(json!({"run_id":course}).to_string())
         .execute(db)
         .await?;
     Ok(json!(room))
+}
+
+// Keep one snapshot across all batches. The scoped seed view returns distinct
+// IDs. The creator can also be enrolled and must then retain both origins.
+async fn seed_room(db: &mut PgConnection, room: &str, actor: &str) -> Result<()> {
+    sqlx::query(
+        "declare academy_chat_seed_cursor no scroll cursor for
+        select user_id::text from private.academy_chat_seed order by user_id",
+    )
+    .persistent(false)
+    .execute(&mut *db)
+    .await?;
+    let mut creator_enrolled = false;
+    loop {
+        let batch: Vec<String> =
+            sqlx::query_scalar("fetch forward 256 from academy_chat_seed_cursor")
+                .persistent(false)
+                .fetch_all(&mut *db)
+                .await?;
+        if !batch.is_empty() {
+            creator_enrolled |= batch.iter().any(|id| id == actor);
+            add_members(db, room, actor, &batch, true).await?;
+        }
+        if batch.len() < 256 {
+            break;
+        }
+    }
+    sqlx::query("close academy_chat_seed_cursor")
+        .persistent(false)
+        .execute(&mut *db)
+        .await?;
+    if !creator_enrolled {
+        add_members(db, room, actor, &[actor.to_owned()], false).await?;
+    }
+    Ok(())
+}
+
+async fn add_members(
+    db: &mut PgConnection,
+    room: &str,
+    actor: &str,
+    ids: &[String],
+    assigned: bool,
+) -> Result<()> {
+    let manual: Vec<bool> = ids.iter().map(|id| id == actor).collect();
+    let inserted = sqlx::query(
+        "insert into private.academy_chat_open_members(room_id,user_id)
+       select $1::text::uuid,u from unnest($2::text[]::uuid[]) x(u)",
+    )
+    .bind(room)
+    .bind(ids)
+    .execute(&mut *db)
+    .await?;
+    if inserted.rows_affected() != ids.len() as u64 {
+        return Err(DENIED);
+    }
+    let origins = sqlx::query(
+        "insert into private.academy_chat_open_origins(room_id,user_id,manual,assignment)
+       select $1::text::uuid,u,m,$4::boolean from unnest($2::text[]::uuid[],$3::boolean[]) x(u,m)",
+    )
+    .bind(room)
+    .bind(ids)
+    .bind(manual)
+    .bind(assigned)
+    .execute(db)
+    .await?;
+    if origins.rows_affected() != ids.len() as u64 {
+        return Err(DENIED);
+    }
+    Ok(())
 }

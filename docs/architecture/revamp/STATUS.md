@@ -56,6 +56,12 @@ the run, then a shared class, then a shared room or venue. The response
 keeps the caller's run and session order. Catalogue imports resolve up to
 50 topic labels in a single locked lookup and reject ambiguous labels.
 
+Academy course chat creation reads the authorized membership set from one
+cursor snapshot in batches of 256. Rust assigns manual membership to the
+creator and course membership to each seeded user. An enrolled creator keeps
+both flags on one row. Both writes use the scoped views in the room creation
+transaction and must affect the complete batch before the audit is written.
+
 Chat history uses a timestamp and message ID cursor. A context page includes
 its visible anchor. Later pages exclude the boundary message. Reply previews
 verify message versions and retrieve visible parents in one snapshot. Rust
