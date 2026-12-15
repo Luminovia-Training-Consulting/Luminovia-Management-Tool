@@ -44,10 +44,8 @@ import {
   writeAcademyBrowserInventory,
 } from "./academy-browser-inventory.ts";
 import { loadAcademyBrand } from "./academy-brand-config.ts";
-import {
-  academyClientAssets,
-  academyClientPaths,
-} from "./academy-client-assets.mjs";
+import { offlineAcademyOperator } from "./academy-operator-bin.mjs";
+import { academyClientPaths } from "./academy-client-assets.mjs";
 import { verifyAcademyLicence } from "./academy-licence.mjs";
 import { validatePublicConfig } from "./public-config.ts";
 
@@ -189,19 +187,7 @@ function backendUrl(url) {
 function catalogue(brand, release) {
   const api = academyOpenApi(backendUrl(brand.backend), brand);
   const workflows = academyWorkflowIndex(api, projectAcademyExplorer(api));
-  return { api, workflows, release };
-}
-
-function validateClients(files, requireClients = false) {
-  if (requireClients || academyClientPaths.some((path) => files.has(path))) {
-    const api = JSON.parse(text(files.get("api/openapi.json")));
-    for (const [path, source] of academyClientAssets(api)) {
-      if (!files.get(path)?.equals(Buffer.from(source)))
-        throw new Error(
-          "Customer API client differs from its packaged contract.",
-        );
-    }
-  }
+  return { api, workflows, release, client_format: "academy-clients-v1" };
 }
 
 /** Fixed entry order, stored data and normalized ZIP timestamps make stable inputs reproducible. */
@@ -229,7 +215,6 @@ export async function writeAcademyBrowserPackage({
     records,
     files,
   );
-  validateClients(files, true);
   for (const [path, bytes] of approvedBrandAssets ?? []) {
     if (!files.get(path)?.equals(bytes))
       throw new Error(
@@ -303,7 +288,6 @@ async function verifyAcademyArchive(directory, manifest, release) {
     manifest.files,
     "Customer browser inventory does not match.",
   );
-  validateClients(files);
   return files;
 }
 
@@ -469,6 +453,7 @@ async function buildAcademyBrowserPackage(output) {
           env: {
             PATH,
             NODE_ENV: "production",
+            PORTAL_ACADEMY_OPERATOR_BIN: offlineAcademyOperator(),
             PORTAL_ACADEMY_BRAND_FILE: brandFile,
             PORTAL_ACADEMY_DELIVERY_TRACE: tracePath,
             VITE_SUPABASE_URL: backend,

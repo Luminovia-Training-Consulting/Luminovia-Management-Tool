@@ -679,6 +679,8 @@ async function migrateAcademyInstallation(input) {
       "scripts/academy-installation.mjs",
       "scripts/academy-target.mjs",
       "scripts/native-maintenance.mjs",
+      "scripts/academy-licence.mjs",
+      "scripts/academy-operator-bin.mjs",
       "scripts/academy-staging-plan.mjs",
       "scripts/academy-install-browser.mjs",
       "backend/src/bin/luminovia-maintenance.rs",

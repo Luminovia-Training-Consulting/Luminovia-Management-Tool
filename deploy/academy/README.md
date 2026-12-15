@@ -70,7 +70,12 @@ For browser builds, package checks and signed releases, set
 `PORTAL_ACADEMY_OPERATOR_BIN` to the absolute path of the matching
 `luminovia-academy` executable. The operator must support the
 `browser-manifest` and `browser-release` registry actions and the
-`--browser-pack`, `--browser-index` and `--browser-sbom` commands. Storage-only
+`--browser-pack`, `--browser-index`, `--browser-sbom` and `--browser-clients`
+commands. The client command receives the OpenAPI contract and returns the
+matching `api/client.ts` and `api/client.py` bytes. Archive verification
+checks those bytes against the generated contract assets. Existing packages
+may omit both clients; if either is present, both must be present and match.
+Storage-only
 installations require this pin. A source checkout in compatibility mode
 can build the locked operator offline with the Rust toolchain and a
 populated Cargo cache. Install the operator and scripts from the same
@@ -79,7 +84,10 @@ API and workflow documents in a bounded header before the payload.
 Only signed release verification can admit reviewed nonempty historical
 catalogues. Plain package verification and signing can read the original
 empty 1.1.0 catalogue. New builds always require the current contract. Mixed versions reject the input
-before publication. The Vite trace remains private to the build machine.
+before publication. The parent browser build passes its verified operator
+path to Vite, which uses that operator for client generation; Vite does not
+discover or substitute a different binary. The Vite trace remains private to
+the build machine.
 
 Build and sign the matching brand and edition using `node scripts/academy-browser-package.mjs`. Obtain the signed licence, detached browser signature and two trusted public keys through the agreed delivery channels. Keep both signing keys with their respective issuers. Store the exact source commit in the independently reviewed target JSON.
 

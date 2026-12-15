@@ -50,6 +50,7 @@ fn validate(
             brand,
             archive,
         )?;
+        super::clients::validate(files, archive.is_none())?;
         for (path, bytes) in files {
             if path.rsplit_once('.').is_some_and(|(_, ext)| {
                 matches!(ext, "js" | "css" | "html" | "json" | "webmanifest" | "txt")

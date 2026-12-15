@@ -10,73 +10,21 @@ import {
   sign,
 } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { lstatSync, realpathSync } from "node:fs";
-import { isAbsolute } from "node:path";
 import { readFile } from "node:fs/promises";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
 const domain = "Luminovia Academy Licence v1\n";
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const commit = /^[0-9a-f]{40}$/;
 const editions = new Set(["customer-self-hosted", "customer-managed"]);
-// Operator installs pin the binary. Only a source checkout in compatibility
-// mode may build from the locked crate. Never pass the calling environment,
-// operator inputs or vendor key material to Cargo.
-let sourceOperator;
-export function offlineAcademyOperator() {
-  const configured = process.env.PORTAL_ACADEMY_OPERATOR_BIN;
-  const mode = process.env.PORTAL_RUST_STORAGE_ONLY ?? "0";
-  if (mode !== "0" && mode !== "1")
-    throw new Error("academy_native_operator_required");
-  if (configured !== undefined || mode === "1") {
-    requireAcademyOperator(configured);
-    return configured;
-  }
-  if (!sourceOperator) {
-    const env = {
-      CARGO_PROFILE_DEV_DEBUG: "0",
-      CARGO_INCREMENTAL: "0",
-      CARGO_BUILD_JOBS: "3",
-    };
-    for (const name of ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME", "TMPDIR"])
-      if (process.env[name] !== undefined) env[name] = process.env[name];
-    const build = spawnSync(
-      "cargo",
-      [
-        "build",
-        "--locked",
-        "--offline",
-        "--message-format=json",
-        "--features",
-        "finance-db",
-        "--bin",
-        "luminovia-academy",
-      ],
-      {
-        cwd: fileURLToPath(new URL("../backend/", import.meta.url)),
-        env,
-        encoding: "utf8",
-        maxBuffer: 16 * 1024 * 1024,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    if (build.error || build.status !== 0)
-      throw new Error("academy_native_operator_required");
-    const artifact = build.stdout
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line))
-      .find(
-        (row) =>
-          row.reason === "compiler-artifact" &&
-          row.target?.name === "luminovia-academy" &&
-          row.executable,
-      );
-    sourceOperator = artifact?.executable;
-  }
-  requireAcademyOperator(sourceOperator);
-  return sourceOperator;
-}
+export {
+  offlineAcademyOperator,
+  requireAcademyOperator,
+} from "./academy-operator-bin.mjs";
+import {
+  offlineAcademyOperator,
+  requireAcademyOperator,
+} from "./academy-operator-bin.mjs";
 
 function trustedKey(input, type) {
   const key =
@@ -130,18 +78,6 @@ export function signAcademyLicence(terms, privateKey) {
       trustedKey(privateKey, "private"),
     ).toString("base64url")
   );
-}
-
-export function requireAcademyOperator(binary) {
-  if (!isAbsolute(binary ?? "") || realpathSync(binary) !== binary)
-    throw new Error("academy_native_operator_required");
-  const file = lstatSync(binary);
-  if (
-    !file.isFile() ||
-    (file.mode & 0o6022) !== 0 ||
-    ![0, process.getuid()].includes(file.uid)
-  )
-    throw new Error("academy_native_operator_required");
 }
 
 // Never send database settings or a private signing key to the offline process.

@@ -10,6 +10,13 @@ mod academy_registry;
 async fn main() {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
     if let [mode] = args.as_slice() {
+        if mode == "--browser-clients" {
+            if let Err(reason) = academy_registry::clients::run() {
+                eprintln!("academy_clients_rejected: {reason}");
+                std::process::exit(1);
+            }
+            return;
+        }
         if mode == "--browser-pack" || mode == "--browser-index" || mode == "--browser-sbom" {
             if let Err(reason) = academy_registry::archive::run(mode.to_str().unwrap_or_default()) {
                 eprintln!("academy_archive_rejected: {reason}");

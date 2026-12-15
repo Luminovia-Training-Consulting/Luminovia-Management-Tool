@@ -16,12 +16,16 @@ const CAP: &str = "/paths/~1rest~1v1~1rpc~1installation_capabilities/get/respons
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Contract {
+    client_format: String,
     api: Value,
     workflows: Value,
     release: Option<Value>,
 }
 impl Contract {
     pub(super) fn version(&self) -> Option<&str> {
+        if self.client_format != "academy-clients-v1" {
+            return None;
+        }
         self.api
             .pointer("/info/version")?
             .as_str()
