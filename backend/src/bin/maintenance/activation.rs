@@ -1,5 +1,7 @@
 //! Offline activation decision. The host checks paths and hashes under its
 //! maintenance lock. This process gets no file descriptors for the installation.
+#[path = "../common/native_inputs.rs"]
+mod native_inputs;
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
@@ -61,6 +63,14 @@ pub(crate) fn run() -> Result<(), &'static str> {
         if !path_ok(&name) || files.insert(name, matches).is_some() {
             return Err(INVALID);
         }
+    }
+    // Current native bundles carry the distribution notices outside the
+    // Edge tree. Never impose the new layout on a previous inventory.
+    if files
+        .keys()
+        .any(|name| name.starts_with(native_inputs::NOTICES))
+    {
+        native_inputs::validate(files.keys().map(String::as_str), None)?;
     }
     let controller = files.remove(CONTROLLER) == Some(false);
     if files.is_empty() {

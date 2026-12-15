@@ -1,0 +1,107 @@
+//! Runtime paths shared by the package builder, activation planner and
+//! installed-profile inspector. Browser assets have a separate inventory.
+use std::collections::BTreeSet;
+
+// These are the seven upstream Supabase initialization mounts in Compose.
+// A change to a mount requires review with its upstream source.
+const CATALOGUE: &str = "deploy/hostinger/backups/database-summary.sql";
+const DB: &str = "deploy/hostinger/supabase/upstream/volumes/db/";
+pub(super) const BOOTSTRAP: &[(&str, &str)] = &[
+    (
+        "_supabase.sql",
+        "9dce462adc04137d6afabcf28efa60a6c355270a4b32d7af58891ac4eb964c5f",
+    ),
+    (
+        "jwt.sql",
+        "c1d3f5c01e44646c2e533c5a1c111821cc49cb5a4c2534e08cddad61d8fb0339",
+    ),
+    (
+        "logs.sql",
+        "f0463ce5030907acef49326d2bffd36002df0718035071be7c99bd7fc897c63d",
+    ),
+    (
+        "pooler.sql",
+        "df97ebe148d94cfb92a5e37ebf972dfd496be195f0915ecf14396b2cf50efecb",
+    ),
+    (
+        "realtime.sql",
+        "7e9e442e7fc4dae05544c07b67bede37a00d84644304dfce4d937134cb4c8f88",
+    ),
+    (
+        "roles.sql",
+        "3ad717b225daa38aa982da26750f35641eb404e1eb5e69a763c22236ab96c1b2",
+    ),
+    (
+        "webhooks.sql",
+        "05a61316b899374253891cbba66ce073d9273f33983c3f47961eda3aa26c2823",
+    ),
+];
+
+pub(super) const NOTICES: &str = "deploy/hostinger/licenses/DejaVu/";
+
+pub(super) fn validate<'a>(
+    paths: impl Iterator<Item = &'a str>,
+    standalone: Option<bool>,
+) -> Result<(), &'static str> {
+    let mut files = BTreeSet::new();
+    for path in paths {
+        let extension = path
+            .rsplit_once('.')
+            .map(|(_, ext)| ext.to_ascii_lowercase());
+        if !path.starts_with("deploy/hostinger/")
+            || !files.insert(path)
+            || path.split('/').any(|p| matches!(p, "" | "." | ".."))
+            || path.contains(['\\', '\0'])
+            || path.starts_with("deploy/hostinger/selfhost/runtime/")
+            || path.starts_with("deploy/hostinger/supabase/upstream/volumes/functions/")
+            || path == "deploy/hostinger/notification-mail/worker.py"
+            || match path.strip_prefix(DB) {
+                Some(file) => !BOOTSTRAP.iter().any(|(name, _)| *name == file),
+                None => {
+                    path != CATALOGUE
+                        && matches!(
+                            extension.as_deref(),
+                            Some(
+                                "js" | "cjs"
+                                    | "mjs"
+                                    | "jsx"
+                                    | "ts"
+                                    | "cts"
+                                    | "mts"
+                                    | "tsx"
+                                    | "sql"
+                                    | "psql"
+                                    | "plpgsql"
+                            )
+                        )
+                }
+            }
+        {
+            return Err("unexpected backend input in native package");
+        }
+    }
+    if BOOTSTRAP
+        .iter()
+        .any(|(file, _)| !files.contains(format!("{DB}{file}").as_str()))
+    {
+        return Err("missing Supabase initialization script");
+    }
+    for required in [
+        CATALOGUE,
+        &format!("{NOTICES}LICENSE-DejaVu.txt"),
+        &format!("{NOTICES}README.md"),
+        "deploy/hostinger/selfhost/compose.native.yml",
+        "deploy/hostinger/selfhost/envoy/cds.native.yaml",
+        "deploy/hostinger/finance/native-mail-admin.yml",
+        "deploy/hostinger/Caddyfile",
+        "deploy/hostinger/compose.yml",
+    ] {
+        if !files.contains(required) {
+            return Err("incomplete native runtime inputs");
+        }
+    }
+    if Some(files.contains("deploy/hostinger/finance/native-compose.yml")) == standalone {
+        return Err("invalid native Compose layout");
+    }
+    Ok(())
+}

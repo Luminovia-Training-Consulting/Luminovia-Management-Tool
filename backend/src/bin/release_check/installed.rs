@@ -5,7 +5,11 @@
 //! snapshot with the updater and other writers that honor its advisory lock.
 
 #[cfg(target_os = "linux")]
+#[path = "../common/native_inputs.rs"]
+mod native_inputs;
+#[cfg(target_os = "linux")]
 mod linux {
+    use super::native_inputs;
     use serde_json::Value;
     use std::fs::{self, File, Metadata, OpenOptions, TryLockError};
     use std::io::Read;
@@ -215,6 +219,17 @@ mod linux {
                         | "deploy/hostinger/company-course-webhook/worker.mjs" => delivery += 1,
                         _ => {}
                     }
+                }
+                if files
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .any(|p| p.starts_with(native_inputs::NOTICES))
+                {
+                    if !relay {
+                        return Err("installation_profile_mismatch");
+                    }
+                    native_inputs::validate(files.iter().filter_map(Value::as_str), Some(compose))
+                        .map_err(|_| "installation_profile_mismatch")?;
                 }
                 if (functions && (edge != 0 || delivery != 0)) || (relay && python_relay) {
                     return Err("installation_profile_mismatch");

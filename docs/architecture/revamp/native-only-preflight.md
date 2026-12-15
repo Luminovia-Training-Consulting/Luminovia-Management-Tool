@@ -35,6 +35,15 @@ are unknown. A non-null inventory counts Edge inputs and legacy delivery
 workers and reports whether the Python relay was packaged. A handoff marker
 that conflicts with these files fails with `installation_profile_mismatch`.
 
+For releases with notices under `deploy/hostinger/licenses/DejaVu/`,
+the Rust package builder, activation planner and profile probe use the same
+backend path rules. They require the Supabase initialization mounts and
+maintenance inventory, and reject unexpected SQL, Edge, JavaScript and
+TypeScript runtime inputs. The builder pins the SQL bytes. The activation
+planner checks the incoming path set, leaving the previous inventory usable
+for retirement. The profile probe reads recorded paths only. Older layouts
+remain subject to their existing handoff checks.
+
 This describes the last recorded installation. Check running services and
 the [database routine inventory](rpc-retirement.md) separately before
 retiring any compatibility code. Keep private state files on the host.
