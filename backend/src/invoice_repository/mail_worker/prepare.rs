@@ -4,11 +4,11 @@ use jiff::civil::Time;
 use serde_json::Value;
 
 async fn facts(db: &mut PgConnection, now: jiff::Timestamp) -> Result<Option<Value>> {
-    use super::super::period::{shift, stamp};
+    use super::super::{period::stamp, reminder_sources::contract_due};
     let Some(row)=sqlx::query("select id::text,user_id::text,resource_id::text,kind,locale,email,assignment_change_state,
         time_zone,quiet_start::text,quiet_end::text,email_enabled,version,has_preferences,delivery_channels::text,
         chat,events,invoices,reminders,forum,job_updates,academy_release_commit,release_commit,licence,
-        operational,participant,owner_invoice,unmuted,mail_duplicate,push_duplicate,contract_end,
+        operational,participant,owner_invoice,unmuted,mail_duplicate,push_duplicate,contract_start_at,contract_expires_at,
         reminder_start::text,published_offer,offer_deadline::text from private.relay_recipient")
         .fetch_optional(db).await? else{return Ok(None)};
     let mut n = json!({});
@@ -63,13 +63,11 @@ async fn facts(db: &mut PgConnection, now: jiff::Timestamp) -> Result<Option<Val
     n["upcoming"] = json!(future("reminder_start", false)?);
     n["available"] =
         json!(row.try_get::<bool, _>("published_offer")? && future("offer_deadline", true)?);
-    n["expiring"] = json!(match row.try_get::<Option<&str>, _>("contract_end")? {
-        None | Some("infinity" | "-infinity") => false,
-        Some(raw) => {
-            let expires = stamp(raw)?;
-            expires > now && expires <= shift(now, 30 * 86400)?
-        }
-    });
+    n["expiring"] = json!(contract_due(
+        now,
+        row.try_get("contract_start_at")?,
+        row.try_get("contract_expires_at")?
+    )?);
     Ok(Some(n))
 }
 fn quiet(now: jiff::Timestamp, n: &Value) -> Result<Option<String>> {

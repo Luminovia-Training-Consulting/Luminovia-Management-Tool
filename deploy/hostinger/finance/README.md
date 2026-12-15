@@ -533,6 +533,11 @@ recheck preferences and authorization before external delivery.
 The scheduled mail and push scans share the Rust reminder window with
 self-service refresh. Refresh the command and `--mail-worker` projections
 before starting the new worker. Keep the same dedicated relay login.
+Stop previous senders during the projection refresh. Both mail and push
+now recheck the effective date and expiry against the same Rust clock.
+A contract qualifies from its effective instant up to its expiry, with
+at most 30 days remaining. The previous `contract_end` column stays null
+so an old sender cannot notify before a contract starts.
 The command installer binds the three exact worker statements to the
 relay view marker. An older worker statement still uses the original hooks.
 

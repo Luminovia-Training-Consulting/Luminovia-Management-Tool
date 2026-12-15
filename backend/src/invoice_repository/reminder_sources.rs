@@ -1,7 +1,38 @@
 //! Shared bounded reminder windows for user refresh and the relay worker.
-use super::{ReadError, period::utc};
-use jiff::{SignedDuration, Timestamp};
+use super::{
+    ReadError,
+    period::{shift, stamp, utc},
+};
+use jiff::Timestamp;
 use sqlx::PgConnection;
+
+fn expiry_limit(reference: Timestamp) -> Result<Timestamp, ReadError> {
+    shift(reference, 30 * 24 * 3600)
+}
+
+// Match the inclusive start and exclusive expiry boundaries used when
+// finding due reminders. Recheck at delivery because a lease can wait.
+pub(super) fn contract_due(
+    reference: Timestamp,
+    start: Option<&str>,
+    end: Option<&str>,
+) -> Result<bool, ReadError> {
+    let active = match start {
+        None | Some("infinity") => false,
+        Some("-infinity") => true,
+        Some(raw) => stamp(raw)? <= reference,
+    };
+    if !active {
+        return Ok(false);
+    }
+    match end {
+        None | Some("infinity" | "-infinity") => Ok(false),
+        Some(raw) => {
+            let expires = stamp(raw)?;
+            Ok(reference < expires && expires <= expiry_limit(reference)?)
+        }
+    }
+}
 
 pub(super) struct Window {
     reference: String,
@@ -11,16 +42,11 @@ pub(super) struct Window {
 }
 impl Window {
     pub(super) fn new(reference: Timestamp) -> Result<Self, ReadError> {
-        let add = |seconds| {
-            reference
-                .checked_add(SignedDuration::from_secs(seconds))
-                .map_err(|_| ReadError::Invalid)
-        };
         Ok(Self {
             reference: utc(reference),
-            day: utc(add(24 * 3600)?),
-            month: utc(add(30 * 24 * 3600)?),
-            week: utc(add(-7 * 24 * 3600)?),
+            day: utc(shift(reference, 24 * 3600)?),
+            month: utc(expiry_limit(reference)?),
+            week: utc(shift(reference, -7 * 24 * 3600)?),
         })
     }
 

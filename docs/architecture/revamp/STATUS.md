@@ -40,7 +40,11 @@ admission, status and licence windows. It compares the stored validity dates
 with the persisted terms and checks activation again before committing a
 prepare or enable command. Expired licences can still disable access.
 Storage-only health checks compare the installed ledger with the release pin
-without unpacking a local SQL archive. The API and identity worker count
+without unpacking a local SQL archive. The operator validates container
+ownership and ingress before database access and computes the Academy
+health report. Docker inspection and backup file access stay in the
+local monitor. The replay policy loads only without a native operator.
+The API and identity worker count
 each pending reservation once in Rust using statement-local tokens.
 The database restricts which matches they can see. No contact details or
 account creation times are returned by those two seat projections.
