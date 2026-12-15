@@ -128,16 +128,13 @@ pub(super) async fn document(db: &mut PgConnection, s: &mut Scope, id: &str) -> 
 pub(super) async fn account(db: &mut PgConnection, c: &Catalog, id: &str) -> Result<Scope> {
     ownership::build(db, c, id).await
 }
-fn add_hash(value: &mut Value, key: &str, digests: Vec<String>) {
-    value["counts"][key] = json!(digests.len());
-    value["hashes"][key] = json!(snapshot::digest(digests.concat().as_bytes()));
-}
 pub(super) async fn extend(db: &mut PgConnection, id: &str, value: &mut Value) -> Result<()> {
-    let audit=checked(sqlx::query_scalar::<_,String>("select review_hash from private.deletion_account_audit order by review_hash limit 50001")
-        .fetch_all(&mut *db).await?)?;
-    let rooms = snapshot::owned_rooms(db, id).await?;
-    add_hash(value, "audit_attributions", audit);
-    add_hash(value, "released_chat_ownership", rooms);
+    let (audit_count, audit_hash) = snapshot::audit(db).await?;
+    value["counts"]["audit_attributions"] = json!(audit_count);
+    value["hashes"]["audit_attributions"] = json!(audit_hash);
+    let (room_count, room_hash) = snapshot::owned_rooms(db, id).await?;
+    value["counts"]["released_chat_ownership"] = json!(room_count);
+    value["hashes"]["released_chat_ownership"] = json!(room_hash);
     let blockers = value["blockers"].as_array_mut().ok_or(INVALID)?;
     // Room ownership is released by the accounts worker. No room is added
     // to this scope and the reviewed room digests are rechecked on confirm.

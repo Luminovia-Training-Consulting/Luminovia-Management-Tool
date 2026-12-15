@@ -39,6 +39,11 @@ groups commitments and payments by month in Rust. Its pipeline module
 handles optional scenarios. The older SQL inventory below describes the
 historical comparison target.
 
+Deletion previews resolve table permissions once per snapshot. Rust groups up to
+eight UUID lookups and twelve reference checks per statement, streams row
+fingerprints and preserves the existing digest order. Restricted tables still
+expose only their review digests. Confirmation rebuilds the snapshot under lock.
+
 The Rust calendar checks requested sessions in start order for each run,
 class, room and venue. Sessions that meet at an endpoint do not conflict.
 If several conflicts apply, the response prioritizes a collision within

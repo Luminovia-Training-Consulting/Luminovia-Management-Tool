@@ -210,7 +210,7 @@ pub(super) async fn snapshot(
     s: &Scope,
     actor: &authority::Actor,
 ) -> Result<()> {
-    use super::super::snapshot::digest;
+    use super::super::snapshot::digest_list;
     let expected = op.expected.as_ref().ok_or(CHANGED)?;
     // Use exactly the preview dispatch (including restricted row digests,
     // invoice authority, root cardinality and contact reassignment hashes).
@@ -246,7 +246,7 @@ pub(super) async fn snapshot(
             hashes.push(markers::original_document(&row?)?);
         }
         hashes.sort_unstable();
-        now["hashes"]["public.documents"] = json!(digest(hashes.concat().as_bytes()));
+        now["hashes"]["public.documents"] = json!(digest_list(&hashes));
     }
     if now != *expected {
         return Err(CHANGED);

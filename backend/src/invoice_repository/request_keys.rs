@@ -39,7 +39,7 @@ pub(super) fn secret() -> Result<String, super::ReadError> {
     Ok(hex(bytes.as_ref()))
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(super) fn hex(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
     const HEX: &[u8] = b"0123456789abcdef";
     for &b in bytes {

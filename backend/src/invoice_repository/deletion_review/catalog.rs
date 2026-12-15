@@ -19,11 +19,25 @@ impl Foreign {
     }
 
     pub(super) fn join(&self, alias: &str) -> String {
-        self.columns
+        let capacity = self
+            .columns
             .iter()
-            .map(|(a, b)| format!("x.{a}={alias}.{b}"))
-            .collect::<Vec<_>>()
-            .join(" and ")
+            .map(|(a, b)| a.len() + b.len() + alias.len() + 4)
+            .sum::<usize>()
+            + self.columns.len().saturating_sub(1) * 5;
+        let mut out = String::with_capacity(capacity);
+        for (index, (local, remote)) in self.columns.iter().enumerate() {
+            if index > 0 {
+                out.push_str(" and ");
+            }
+            out.push_str("x.");
+            out.push_str(local);
+            out.push('=');
+            out.push_str(alias);
+            out.push('.');
+            out.push_str(remote);
+        }
+        out
     }
 }
 // Only ordinary unquoted names are supported. Unknown schemas and compound
@@ -92,58 +106,109 @@ impl Catalog {
     pub(super) async fn freeze(&self, db: &mut PgConnection, s: &mut Scope) -> Result<()> {
         s.merge();
         let mut out = Scope::default();
-        for (t, p) in s.0.drain(..) {
-            table(&t)?;
-            let keys = self.keys.get(&t).ok_or(INVALID)?;
-            let cols = keys
-                .iter()
-                .map(|k| format!("x.{}", k.0))
-                .collect::<Vec<_>>()
-                .join(",");
-            let single = keys.len() == 1 && keys[0].1;
-            let expr = if single {
-                cols
-            } else {
-                format!("row({cols})::text")
-            };
-            let sql = format!(
-                "select quote_literal(({expr})::text) from {t} x where {p} order by {expr} limit 50001"
-            );
-            let ids = checked(
-                sqlx::query_scalar::<_, String>(AssertSqlSafe(sql))
-                    .persistent(false)
-                    .fetch_all(&mut *db)
-                    .await?,
-            )?;
-            let notices = matches!(
-                t.as_str(),
-                "public.notifications"
-                    | "private.notification_email_outbox"
-                    | "private.notification_push_outbox"
-                    | "private.customer_order_receipts"
-            );
-            if ids.is_empty() {
-                if notices {
-                    out.add(&t, p)
+        let mut pending = s.0.drain(..).peekable();
+        while let Some((table_name, predicate)) = pending.next() {
+            table(&table_name)?;
+            let keys = self.keys.get(&table_name).ok_or(INVALID)?;
+            if let [(column, true)] = keys.as_slice() {
+                // Keep one statement snapshot for adjacent UUID relations.
+                // Each branch retains its own overflow sentinel. Composite
+                // keys use PostgreSQL's native record spelling below.
+                let mut size = predicate.len();
+                let mut batch = vec![(table_name, predicate, column)];
+                while batch.len() < 8 {
+                    let Some((name, filter)) = pending.peek() else {
+                        break;
+                    };
+                    table(name)?;
+                    let [(key, true)] = self.keys.get(name).ok_or(INVALID)?.as_slice() else {
+                        break;
+                    };
+                    if size.saturating_add(filter.len()) > 128 * 1024 {
+                        break;
+                    }
+                    size += filter.len();
+                    let (name, filter) = pending.next().ok_or(INVALID)?;
+                    batch.push((name, filter, key));
                 }
-                continue;
-            }
-            let ids = ids.join(",");
-            let selected = if single {
-                format!("{expr} = any(array[{ids}]::uuid[])")
+                freeze_uuid(db, batch, &mut out).await?;
             } else {
-                format!("{expr} in ({ids})")
-            };
-            out.add(
-                &t,
-                if notices {
-                    format!("({p}) or ({selected})")
-                } else {
-                    selected
-                },
-            )
+                let cols = keys
+                    .iter()
+                    .map(|(name, _)| format!("x.{name}"))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let expr = format!("row({cols})::text");
+                let sql = format!(
+                    "select quote_literal(({expr})::text) from {table_name} x where {predicate} order by {expr} limit 50001"
+                );
+                let ids = checked(
+                    sqlx::query_scalar::<_, String>(AssertSqlSafe(sql))
+                        .persistent(false)
+                        .fetch_all(&mut *db)
+                        .await?,
+                )?;
+                let selection = (!ids.is_empty()).then(|| format!("{expr} in ({})", ids.join(",")));
+                frozen(&mut out, table_name, predicate, selection);
+            }
         }
+        drop(pending);
         *s = out;
         Ok(())
+    }
+}
+
+async fn freeze_uuid(
+    db: &mut PgConnection,
+    batch: Vec<(String, String, &String)>,
+    out: &mut Scope,
+) -> Result<()> {
+    let mut sql = String::new();
+    let mut ids = vec![Vec::<String>::new(); batch.len()];
+    for (index, (name, filter, column)) in batch.iter().enumerate() {
+        if index != 0 {
+            sql.push_str(" union all ");
+        }
+        sql.push_str(&format!(
+            "(select {index}::integer,x.{column}::text from {name} x where {filter} limit 50001)"
+        ));
+    }
+    let mut rows = sqlx::query(AssertSqlSafe(sql)).persistent(false).fetch(db);
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let row = row?;
+        let group = ids
+            .get_mut(row.try_get::<i32, _>(0)? as usize)
+            .ok_or(INVALID)?;
+        if group.len() >= LIMIT {
+            return Err(ReadError::TooLarge);
+        }
+        // Validate every character before using the canonical UUID as a literal.
+        group.push(uuid(row.try_get(1)?)?);
+    }
+    for ((name, predicate, column), mut keys) in batch.into_iter().zip(ids) {
+        let selection = (!keys.is_empty()).then(|| {
+            // Canonical lowercase UUID text and PostgreSQL UUIDs have the
+            // same byte order. Keep prior plan snapshots reproducible.
+            keys.sort_unstable();
+            format!("x.{column} = any(array['{}']::uuid[])", keys.join("','"))
+        });
+        frozen(out, name, predicate, selection);
+    }
+    Ok(())
+}
+
+fn frozen(out: &mut Scope, t: String, p: String, selection: Option<String>) {
+    let notices = matches!(
+        t.as_str(),
+        "public.notifications"
+            | "private.notification_email_outbox"
+            | "private.notification_push_outbox"
+            | "private.customer_order_receipts"
+    );
+    match selection {
+        Some(selected) if notices => out.add(&t, format!("({p}) or ({selected})")),
+        Some(selected) => out.add(&t, selected),
+        None if notices => out.add(&t, p),
+        None => {}
     }
 }

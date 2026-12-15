@@ -1,16 +1,94 @@
 use super::*;
+use md5::{Digest, Md5};
 
 pub(super) fn digest(data: &[u8]) -> String {
     super::super::request_keys::fingerprint(data)
 }
 
-/// Plan and execution must hash exactly the same ordered, persisted room bytes.
-pub(super) async fn owned_rooms(db: &mut PgConnection, owner: &str) -> Result<Vec<String>> {
-    let rooms=checked(sqlx::query_scalar::<_,String>(
-        "select to_jsonb(r)::text from public.chat_rooms r where r.owner_id=$1::text::uuid order by r.id limit 50001")
-        .bind(owner).fetch_all(db).await?)?;
-    Ok(rooms.into_iter().map(|r| digest(r.as_bytes())).collect())
+// Existing plans fingerprint the concatenation of the hexadecimal row
+// fingerprints. Feed those bytes directly, without allocating a second copy.
+pub(super) fn digest_list(rows: &[String]) -> String {
+    let mut hash = Md5::new();
+    for row in rows {
+        hash.update(row.as_bytes());
+    }
+    super::super::request_keys::hex(hash.finalize().as_slice())
 }
+
+/// Only use for sources that already have a stable canonical order.
+async fn ordered(db: &mut PgConnection, owner: Option<&str>) -> Result<(usize, String)> {
+    let query = if let Some(id) = owner {
+        sqlx::query("select to_jsonb(r)::text from public.chat_rooms r where r.owner_id=$1::text::uuid order by r.id limit 50001").bind(id)
+    } else {
+        sqlx::query(
+            "select review_hash from private.deletion_account_audit order by review_hash limit 50001",
+        )
+    };
+    let mut rows = query.fetch(db);
+    let mut count = 0;
+    let mut hash = Md5::new();
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let row = row?;
+        if count >= LIMIT {
+            return Err(ReadError::TooLarge);
+        }
+        let value: &str = row.try_get(0)?;
+        if owner.is_some() {
+            hash.update(digest(value.as_bytes()).as_bytes());
+        } else {
+            hash.update(value.as_bytes());
+        }
+        count += 1;
+    }
+    Ok((
+        count,
+        super::super::request_keys::hex(hash.finalize().as_slice()),
+    ))
+}
+
+pub(super) async fn audit(db: &mut PgConnection) -> Result<(usize, String)> {
+    ordered(db, None).await
+}
+pub(super) async fn owned_rooms(db: &mut PgConnection, owner: &str) -> Result<(usize, String)> {
+    ordered(db, Some(owner)).await
+}
+
+/// Restrict each reference check independently. Labels stay in Rust, and
+/// each matching row returns only the index of its check, never row contents.
+async fn references(
+    db: &mut PgConnection,
+    checks: &mut Vec<(String, String)>,
+    blockers: &mut Vec<Value>,
+) -> Result<()> {
+    if checks.is_empty() {
+        return Ok(());
+    }
+    let mut counts = vec![0usize; checks.len()];
+    let mut sql = String::new();
+    for (index, (_, query)) in checks.iter().enumerate() {
+        if index != 0 {
+            sql.push_str(" union all ");
+        }
+        sql.push_str(&format!("select {index}::integer from ({query}) as hits"));
+    }
+    let mut stream = sqlx::query_scalar::<_, i32>(AssertSqlSafe(sql))
+        .persistent(false)
+        .fetch(db);
+    while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
+        let n = counts.get_mut(row? as usize).ok_or(INVALID)?;
+        *n += 1;
+        if *n > LIMIT {
+            return Err(ReadError::TooLarge);
+        }
+    }
+    for ((kind, _), count) in checks.drain(..).zip(counts) {
+        if count > 0 {
+            blockers.push(json!({"code":"referenced","kind":kind,"count":count}));
+        }
+    }
+    Ok(())
+}
+
 pub(super) async fn review(db: &mut PgConnection, cat: &Catalog, s: &Scope) -> Result<Value> {
     review_with(db, cat, s, false, false).await
 }
@@ -36,8 +114,19 @@ async fn review_with(
     let mut blockers = Vec::new();
     let mut total = 0usize;
     let mut deliveries = 0;
-    for (t, p) in &s.0 {
-        catalog::table(t)?;
+    // Resolve privileges in a single statement, keeping the scope's order.
+    let names = s.0.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>();
+    for name in &names {
+        catalog::table(name)?;
+    }
+    let privileges=sqlx::query_as::<_,(i64,bool)>(
+        "select name::regclass::oid::bigint,has_table_privilege(current_user,name::regclass,'SELECT')
+         from unnest($1::text[]) with ordinality as input(name,pos) order by pos"
+    ).bind(&names).fetch_all(&mut *db).await?;
+    if privileges.len() != names.len() {
+        return Err(INVALID);
+    }
+    for ((t, p), (oid, raw)) in s.0.iter().zip(privileges) {
         let outbox = matches!(
             t.as_str(),
             "private.notification_email_outbox" | "private.notification_push_outbox"
@@ -48,72 +137,55 @@ async fn review_with(
             "null::text"
         };
         let mut digests = Vec::new();
-        // Cursor bounds memory even when many rows contain long text. PostgreSQL's
+        // Stream long text one row at a time. PostgreSQL's
         // canonical jsonb text preserves numeric scale and original timestamp types.
         // Extra platform relations grant only identifiers and a row digest.
         // Never fetch integration secrets or other protected row contents.
-        let (oid,raw):(i64,bool)=sqlx::query_as("select $1::text::regclass::oid::bigint,has_table_privilege(current_user,$1::text::regclass,'SELECT')").bind(t).fetch_one(&mut *db).await?;
         let keys = extra && remaining::projection(t).is_some();
         let raw = raw && !keys;
         let select = if keys {
-            remaining::query(format!(
-                "declare deletion_rows no scroll cursor for select x.review_hash,{state} from {t} x where {p}"
-            ))
+            remaining::query(format!("select x.review_hash,{state} from {t} x where {p}"))
         } else if raw {
-            format!(
-                "declare deletion_rows no scroll cursor for select to_jsonb(x)::text,{state} from {t} x where {p}"
-            )
+            format!("select to_jsonb(x)::text,{state} from {t} x where {p}")
         } else if other {
             format!(
-                "declare deletion_rows no scroll cursor for select x.review_hash,{state} from private.deletion_other_digest_{oid} x where {p}"
+                "select x.review_hash,{state} from private.deletion_other_digest_{oid} x where {p}"
             )
         } else {
-            format!(
-                "declare deletion_rows no scroll cursor for select x.review_hash,{state} from private.deletion_digest_{oid} x where {p}"
-            )
+            format!("select x.review_hash,{state} from private.deletion_digest_{oid} x where {p}")
         };
-        sqlx::query(AssertSqlSafe(select))
-            .persistent(false)
-            .execute(&mut *db)
-            .await?;
-        loop {
-            let rows = sqlx::query_as::<_, (String, Option<String>)>(
-                "fetch forward 64 from deletion_rows",
-            )
-            .persistent(false)
-            .fetch_all(&mut *db)
-            .await?;
-            let last = rows.len() < 64;
-            total += rows.len();
-            if total > LIMIT {
-                return Err(ReadError::TooLarge);
-            }
-            for (canonical, state) in rows {
-                if matches!(state.as_deref(), Some("leased" | "sending" | "uncertain")) {
+        {
+            let select = format!("{select} limit {}", LIMIT - total + 1);
+            let mut rows = sqlx::query(AssertSqlSafe(select))
+                .persistent(false)
+                .fetch(&mut *db);
+            while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+                let row = row?;
+                total += 1;
+                if total > LIMIT {
+                    return Err(ReadError::TooLarge);
+                }
+                let state: Option<&str> = row.try_get(1)?;
+                if matches!(state, Some("leased" | "sending" | "uncertain")) {
                     deliveries += 1;
                 }
+                let canonical: &str = row.try_get(0)?;
                 digests.push(if raw {
                     digest(canonical.as_bytes())
                 } else {
-                    canonical
+                    canonical.to_owned()
                 });
             }
-            if last {
-                break;
-            }
         }
-        sqlx::query("close deletion_rows")
-            .persistent(false)
-            .execute(&mut *db)
-            .await?;
         digests.sort_unstable();
         counts[t] = json!(digests.len());
-        hashes[t] = json!(digest(digests.concat().as_bytes()));
+        hashes[t] = json!(digest_list(&digests));
         if digests.is_empty() {
             continue;
         }
         // A retained binding protects the whole version history, even
         // when an older version has no inbound reference of its own.
+        let mut checks = Vec::new();
         let retained = match t.as_str() {
             "private.organisation_contract_files" => Some("x.retained_at is not null"),
             "public.document_versions" => Some(
@@ -125,16 +197,7 @@ async fn review_with(
         if let Some(condition) = retained {
             let sql = format!("select 1::int from {t} x where ({p}) and {condition} limit 50001");
             let sql = if extra { remaining::query(sql) } else { sql };
-            let n = checked(
-                sqlx::query_scalar::<_, i32>(AssertSqlSafe(sql))
-                    .persistent(false)
-                    .fetch_all(&mut *db)
-                    .await?,
-            )?
-            .len();
-            if n > 0 {
-                blockers.push(json!({"code":"referenced","kind":"retained_contract","count":n}));
-            }
+            checks.push(("retained_contract".to_owned(), sql));
         }
         for fk in cat.references(t) {
             catalog::table(&fk.child)?;
@@ -159,17 +222,15 @@ async fn review_with(
                 fk.join("y")
             );
             let sql = if extra { remaining::query(sql) } else { sql };
-            let n = checked(
-                sqlx::query_scalar::<_, i32>(AssertSqlSafe(sql))
-                    .persistent(false)
-                    .fetch_all(&mut *db)
-                    .await?,
-            )?
-            .len();
-            if n > 0 {
-                blockers.push(json!({"code":"referenced","kind":fk.child,"count":n}));
+            // Do not multiply a large selector across many foreign keys.
+            checks.push((fk.child.clone(), sql));
+            if checks.len() >= 12
+                || checks.iter().map(|(_, q)| q.len()).sum::<usize>() >= 128 * 1024
+            {
+                references(db, &mut checks, &mut blockers).await?;
             }
         }
+        references(db, &mut checks, &mut blockers).await?;
     }
     if deliveries > 0 {
         blockers.push(

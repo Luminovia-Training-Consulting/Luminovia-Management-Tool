@@ -9,13 +9,16 @@ impl Scope {
         self.0.push((table.to_owned(), predicate.into()));
     }
     pub(super) fn selector(&self, table: &str) -> Option<String> {
-        let clauses = self
-            .0
-            .iter()
-            .filter(|(t, _)| t == table)
-            .map(|(_, p)| format!("({p})"))
-            .collect::<Vec<_>>();
-        (!clauses.is_empty()).then(|| clauses.join(" or "))
+        let mut clauses = String::new();
+        for (_, predicate) in self.0.iter().filter(|(t, _)| t == table) {
+            if !clauses.is_empty() {
+                clauses.push_str(" or ");
+            }
+            clauses.push('(');
+            clauses.push_str(predicate);
+            clauses.push(')');
+        }
+        (!clauses.is_empty()).then_some(clauses)
     }
     // Payments, including voided ones, are references. A payment preview
     // has its own unconditional blocker. All other roots must leave them
@@ -36,18 +39,19 @@ impl Scope {
         Ok(())
     }
     pub(super) fn merge(&mut self) {
-        let mut seen = BTreeSet::new();
-        self.0 = self
-            .0
-            .iter()
-            .filter_map(|(t, _)| {
-                if seen.insert(t) {
-                    Some((t.clone(), self.selector(t)?))
-                } else {
-                    None
-                }
-            })
-            .collect()
+        let mut positions: BTreeMap<String, usize> = BTreeMap::new();
+        let mut merged: Vec<(String, String)> = Vec::new();
+        for (table, predicate) in self.0.drain(..) {
+            if let Some(&index) = positions.get(&table) {
+                merged[index].1.push_str(" or (");
+                merged[index].1.push_str(&predicate);
+                merged[index].1.push(')');
+            } else {
+                positions.insert(table.clone(), merged.len());
+                merged.push((table, format!("({predicate})")));
+            }
+        }
+        self.0 = merged;
     }
     pub(super) fn from(&self, table: &str, col: &str) -> Option<String> {
         self.selector(table).map(|p| {
