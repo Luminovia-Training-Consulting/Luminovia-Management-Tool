@@ -632,22 +632,27 @@ function localOperator(binary, timeout, compose, strictInventory) {
           )
         )
           reject();
-        // Only the matched storage-only operator may attest the installed
-        // baseline. Never interpret arbitrary fields from a legacy executor.
-        if (strictInventory && command.action === "inventory") {
+        // All native operators compute quotas against the exact signed terms.
+        // Only storage-only installs can use the compiled ledger baseline.
+        if (command.action === "inventory") {
           const { storage_baseline, quota_states } = row;
           const states = ["available", "at_capacity", "over_capacity"];
-          const ledger = clean.migration_ledger;
           if (
-            !["verified", "ledger_mismatch", "missing_ledger"].includes(storage_baseline) ||
             !states.includes(quota_states?.seats) ||
-            !states.includes(quota_states?.storage) ||
-            (storage_baseline === "verified" &&
-              (!ledger?.count || !ledger.last_version || !ledger.sha256))
+            !states.includes(quota_states?.storage)
           )
             reject();
+          if (strictInventory) {
+            const ledger = clean.migration_ledger;
+            if (
+              !["verified", "ledger_mismatch", "missing_ledger"].includes(storage_baseline) ||
+              (storage_baseline === "verified" &&
+                (!ledger?.count || !ledger.last_version || !ledger.sha256))
+            )
+              reject();
+          }
           clean.native_inventory = {
-            ledger: storage_baseline,
+            ledger: strictInventory ? storage_baseline : null,
             seats: quota_states.seats,
             storage: quota_states.storage,
           };

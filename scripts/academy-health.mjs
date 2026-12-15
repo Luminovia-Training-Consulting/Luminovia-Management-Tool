@@ -397,20 +397,8 @@ export async function monitorAcademy(
         /^[0-9]{14}$/.test(ledger.last_version);
       const usage = current.quota_usage;
       const native = current.native_inventory;
-      let ledgerState;
-      if (native) {
-        ledgerState = native.ledger;
-        quotas.seats = {
-          state: native.seats,
-          used: usage.occupied_seats,
-          limit: limits.seat_count,
-        };
-        quotas.storage = {
-          state: native.storage,
-          used: usage.used_storage_bytes,
-          limit: limits.storage_bytes,
-        };
-      } else {
+      let ledgerState = native?.ledger;
+      if (ledgerState == null) {
         // Replay-capable installations may have a release-specific SQL tail.
         const { academyMigrationInventory, loadAcademyMigrations } =
           await import("./academy-migrations.mjs");
@@ -422,6 +410,19 @@ export async function monitorAcademy(
               ledger.sha256 === expectedLedger.sha256
             ? "verified"
             : "ledger_mismatch";
+      }
+      if (native) {
+        quotas.seats = {
+          state: native.seats,
+          used: usage.occupied_seats,
+          limit: limits.seat_count,
+        };
+        quotas.storage = {
+          state: native.storage,
+          used: usage.used_storage_bytes,
+          limit: limits.storage_bytes,
+        };
+      } else {
         quotas.seats = quotaCapacity(usage?.occupied_seats, limits.seat_count);
         quotas.storage = quotaCapacity(usage?.used_storage_bytes, limits.storage_bytes);
       }
