@@ -2,7 +2,7 @@
 mod project;
 use super::{
     InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, parse_uuid_bytes,
-    period::{bounded, date, midnight, stamp},
+    period::{bounded, bounded_rows, date, midnight, stamp},
     vacancies,
 };
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
@@ -77,18 +77,11 @@ impl Context {
         self.scope == Scope::Staff && self.net && self.gross
     }
 }
-type Session = (String, String, String);
-type Cash = (String, String, String);
 #[derive(Default)]
 struct Facts {
-    sessions: Vec<Session>,
     claims: Vec<PgRow>,
     anchors: super::staff::Anchors,
     jobs: Vec<(PgRow, i64)>,
-    payments: Vec<Cash>,
-    repayments: Vec<Cash>,
-    receipts: Vec<(String, String, String, Option<String>)>,
-    refunds: Vec<(Option<String>, String, String, String, Option<String>)>,
 }
 const SESSIONS:&str="select id::text,starts_at::text,ends_at::text from private.analytics_sessions
  where starts_at < $2::text::timestamptz and ends_at > $1::text::timestamptz
@@ -204,21 +197,28 @@ impl InvoiceRepository {
         let mut facts = Facts::default();
         let start = begin.to_string();
         let stop = end.to_string();
-        facts.sessions = bounded(
-            sqlx::query_as(SESSIONS)
+        let mut calendar = project::Calendar::new(&ctx)?;
+        let mut ids = HashSet::<String>::new();
+        bounded_rows(
+            &mut tx,
+            sqlx::query(SESSIONS)
                 .bind(&start)
                 .bind(&stop)
                 .bind(&owner)
-                .bind(&org)
-                .bind(limit)
-                .fetch_all(&mut *tx)
-                .await?,
-        )?;
-        let ids = facts
-            .sessions
-            .iter()
-            .map(|(id, ..)| id.as_str())
-            .collect::<HashSet<_>>();
+                .bind(&org),
+            |row| {
+                let key: &str = row.try_get("id")?;
+                if !ids.contains(key) {
+                    ids.insert(key.to_owned());
+                }
+                calendar.session(
+                    &ctx,
+                    stamp(row.try_get("starts_at")?)?,
+                    stamp(row.try_get("ends_at")?)?,
+                )
+            },
+        )
+        .await?;
         if !ids.is_empty() {
             let mut rows = sqlx::query(CLAIMS)
                 .bind(ids.into_iter().collect::<Vec<_>>())
@@ -254,48 +254,41 @@ impl InvoiceRepository {
             )
             .await?;
         }
-        if ctx.lecturer_cash && begin <= now {
-            facts.payments = bounded(
-                sqlx::query_as(PAYMENTS)
-                    .bind(&start)
-                    .bind(&stop)
-                    .bind(&owner)
-                    .bind(limit)
-                    .fetch_all(&mut *tx)
-                    .await?,
-            )?;
-            facts.repayments = bounded(
-                sqlx::query_as(REPAYMENTS)
-                    .bind(from.to_string())
-                    .bind(until.to_string())
-                    .bind(&owner)
-                    .bind(limit)
-                    .fetch_all(&mut *tx)
-                    .await?,
-            )?;
-        }
-        if ctx.gross && begin <= now {
-            facts.receipts = bounded(
-                sqlx::query_as(RECEIPTS)
-                    .bind(&start)
-                    .bind(&stop)
-                    .bind(&org)
-                    .bind(limit)
-                    .fetch_all(&mut *tx)
-                    .await?,
-            )?;
-            facts.refunds = bounded(
-                sqlx::query_as(REFUNDS)
-                    .bind(&start)
-                    .bind(&stop)
-                    .bind(&org)
-                    .bind(limit)
-                    .fetch_all(&mut *tx)
-                    .await?,
-            )?;
+        if begin <= now {
+            if ctx.lecturer_cash {
+                bounded_rows(
+                    &mut tx,
+                    sqlx::query(PAYMENTS).bind(&start).bind(&stop).bind(&owner),
+                    |row| calendar.cash(&ctx, &row, project::Movement::Payment),
+                )
+                .await?;
+                bounded_rows(
+                    &mut tx,
+                    sqlx::query(REPAYMENTS)
+                        .bind(from.to_string())
+                        .bind(until.to_string())
+                        .bind(&owner),
+                    |row| calendar.cash(&ctx, &row, project::Movement::Repayment),
+                )
+                .await?;
+            }
+            if ctx.gross {
+                bounded_rows(
+                    &mut tx,
+                    sqlx::query(RECEIPTS).bind(&start).bind(&stop).bind(&org),
+                    |row| calendar.cash(&ctx, &row, project::Movement::Receipt),
+                )
+                .await?;
+                bounded_rows(
+                    &mut tx,
+                    sqlx::query(REFUNDS).bind(&start).bind(&stop).bind(&org),
+                    |row| calendar.cash(&ctx, &row, project::Movement::Refund),
+                )
+                .await?;
+            }
         }
         tx.commit().await?;
-        tokio::task::spawn_blocking(move || project::render(ctx, facts))
+        tokio::task::spawn_blocking(move || project::render(ctx, facts, calendar))
             .await
             .map_err(|_| ReadError::Unavailable)?
     }

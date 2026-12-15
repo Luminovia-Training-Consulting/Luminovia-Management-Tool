@@ -49,6 +49,26 @@ pub(super) fn date(s: &str) -> Option<Date> {
     let d = s.parse::<Date>().ok()?;
     (s == d.to_string() && ("1900-01-01"..="2200-01-01").contains(&s)).then_some(d)
 }
+/// The final SQL parameter must be LIMIT. Fetch one extra row per source
+/// to reject partial reports, without retaining a second copy of the input.
+pub(super) async fn bounded_rows(
+    db: &mut sqlx::PgConnection,
+    query: sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
+    mut visit: impl FnMut(sqlx::postgres::PgRow) -> Result<(), ReadError>,
+) -> Result<(), ReadError> {
+    let mut rows = query.bind(MAX_PAYMENTS as i64 + 1).fetch(db);
+    let mut count = 0;
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let row = row?;
+        if count == MAX_PAYMENTS {
+            return Err(ReadError::TooLarge);
+        }
+        visit(row)?;
+        count += 1;
+    }
+    Ok(())
+}
+
 pub(super) fn bounded<T>(v: Vec<T>) -> Result<Vec<T>, ReadError> {
     if v.len() > MAX_PAYMENTS {
         Err(ReadError::TooLarge)

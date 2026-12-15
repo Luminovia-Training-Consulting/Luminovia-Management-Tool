@@ -21,6 +21,15 @@ revision for an unsigned lesson. The new views leave that default and the
 public display of empty course codes to Rust. The API response shapes and
 the database grants stay unchanged.
 
+Rust now accumulates session durations and four cash movement streams
+directly into report months. Each stream has its own row limit. Claim IDs
+remain distinct and the first appointment still determines the booking
+period. Expense options and training block review share the bounded reader.
+
+Use the matching luminovia-academy binary with the handoff scripts. Its
+registry planner prepares the canonical target for signing and returns
+the verified target on read. The signing key stays with the caller.
+
 Keep API, worker and database clocks synchronized. Rust compares licence
 windows, publication deadlines, attendance and catalogue cutoffs against
 the application clock. Lock-sensitive lease checks and deletion guards

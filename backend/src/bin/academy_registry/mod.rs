@@ -110,6 +110,7 @@ fn evaluate(input: Value) -> Option<Value> {
     let mode = input["action"].as_str()?;
     match mode {
         "runtime" => return runtime::verify(&input),
+        "runtime-target" => return runtime::prepare(input),
         "drafts" | "draft-plan" | "verify-drafts" => return drafts::plan(&input),
         "history" => return history(&input),
         "licence-summary" => return licence_summary::plan(&input),

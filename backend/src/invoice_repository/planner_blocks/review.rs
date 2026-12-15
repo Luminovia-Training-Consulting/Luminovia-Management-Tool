@@ -65,22 +65,13 @@ async fn sessions(
         "select job_id::text,starts_at::text,ends_at::text from private.block_slots s
          where job_id=any($1::text[]::uuid[]) limit $2"
     };
-    let mut times = sqlx::query(query)
-        .bind(keys)
-        .bind(super::super::MAX_PAYMENTS as i64 + 1)
-        .fetch(db);
-    let mut seen = 0;
-    while let Some(row) = std::future::poll_fn(|cx| times.as_mut().poll_next(cx)).await {
-        let row = row?;
-        seen += 1;
-        if seen > super::super::MAX_PAYMENTS {
-            return Err(ReadError::TooLarge);
-        }
+    super::super::period::bounded_rows(db, sqlx::query(query).bind(keys), |row| {
         result
             .entry(row.try_get(0)?)
             .or_default()
-            .add(row.try_get(1)?, row.try_get(2)?, detail)?;
-    }
+            .add(row.try_get(1)?, row.try_get(2)?, detail)
+    })
+    .await?;
     Ok(result)
 }
 // Only serialize fields shared by public offers and staff listings. A new

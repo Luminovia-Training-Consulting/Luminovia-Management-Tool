@@ -52,23 +52,15 @@ async fn candidates(
     }
     // Never prefilter individual slots by time. Dropping extra sessions would
     // turn a partial overlap into a false duplicate. Group by the whole job.
-    let mut stream = sqlx::query(
+    let query = sqlx::query(
         "select run_id::text,job_id::text,title,job_title,starts_at::text,ends_at::text
          from private.block_native n where organisation_id=$1::text::uuid
          order by n.run_id,n.job_id,n.starts_at,n.ends_at limit $2",
     )
-    .bind(org)
-    .bind(super::super::MAX_PAYMENTS as i64 + 1)
-    .fetch(db);
+    .bind(org);
     let mut first: Option<PgRow> = None;
     let mut slots = Times::new();
-    let mut seen = 0;
-    while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
-        let row = row?;
-        seen += 1;
-        if seen > super::super::MAX_PAYMENTS {
-            return Err(ReadError::TooLarge);
-        }
+    super::super::period::bounded_rows(db, query, |row| {
         if let Some(head) = &first {
             if head.try_get::<&str, _>("run_id")? != row.try_get::<&str, _>("run_id")?
                 || head.try_get::<Option<&str>, _>("job_id")?
@@ -84,7 +76,9 @@ async fn candidates(
             stamp(row.try_get("ends_at")?)?,
         ));
         first.get_or_insert(row);
-    }
+        Ok(())
+    })
+    .await?;
     if let Some(head) = first {
         record(index, &slots, &head)?;
     }

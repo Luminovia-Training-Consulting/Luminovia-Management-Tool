@@ -3,6 +3,7 @@ use super::*;
 use crate::invoice_repository::{records::day, settlement::decimal};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use std::collections::HashMap;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Filters {
@@ -23,12 +24,11 @@ pub(super) struct Key {
 }
 
 async fn authorize(db: &mut PgConnection, staff: bool) -> Result<String> {
-    let (finance, personal, name): (bool, bool, String) = sqlx::query_as(
-        "select finance,personal,time_zone from private.expense_actor",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let (finance, personal, name): (bool, bool, String) =
+        sqlx::query_as("select finance,personal,time_zone from private.expense_actor")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     if (staff && !finance) || (!staff && !personal) {
         return Err(DENIED);
     }
@@ -42,11 +42,26 @@ async fn authorize(db: &mut PgConnection, staff: bool) -> Result<String> {
 pub(super) async fn options(db: &mut PgConnection, _: Empty) -> Result<Value> {
     authorize(db, false).await?;
     let claims:Vec<(String,String)>=sqlx::query_as("select id::text,title from private.expense_assignments c order by created_at desc,c.id limit 200").fetch_all(&mut *db).await?;
+    if claims.is_empty() {
+        return Ok(json!([]));
+    }
     let ids = claims.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>();
-    let mut slots = BTreeMap::<String, Vec<Value>>::new();
-    for row in bounded(sqlx::query("select claim_id::text,id::text,starts_at::text from private.expense_slots s where claim_id=any($1::text[]::uuid[]) order by s.starts_at,s.id limit $2").bind(ids).bind(LIMIT).fetch_all(db).await?)?{
-  slots.entry(row.try_get(0)?).or_default().push(json!({"id":row.try_get::<&str,_>(1)?,"starts_at":instant(row.try_get(2)?)?}));
- }
+    let mut slots = HashMap::<String, Vec<Value>>::with_capacity(ids.len());
+    super::super::period::bounded_rows(
+        db,
+        sqlx::query(
+            "select claim_id::text,id::text,starts_at::text from private.expense_slots s
+         where claim_id=any($1::text[]::uuid[]) order by s.starts_at,s.id limit $2",
+        )
+        .bind(ids),
+        |row| {
+            slots.entry(row.try_get(0)?).or_default().push(json!({
+                "id":row.try_get::<&str,_>(1)?,"starts_at":instant(row.try_get(2)?)?
+            }));
+            Ok(())
+        },
+    )
+    .await?;
     Ok(Value::Array(claims.into_iter().map(|(key,title)|json!({"claim_id":key,"title":title,"sessions":slots.remove(&key).unwrap_or_default()})).collect()))
 }
 pub(super) async fn invoices(db: &mut PgConnection, p: Key) -> Result<Value> {

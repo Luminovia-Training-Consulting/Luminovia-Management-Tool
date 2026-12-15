@@ -68,9 +68,15 @@ impl Month {
         }))
     }
 }
-struct Calendar(BTreeMap<Date, Month>);
+pub(super) enum Movement {
+    Payment,
+    Repayment,
+    Receipt,
+    Refund,
+}
+pub(super) struct Calendar(BTreeMap<Date, Month>);
 impl Calendar {
-    fn new(ctx: &Context) -> Result<Self, ReadError> {
+    pub(super) fn new(ctx: &Context) -> Result<Self, ReadError> {
         let mut day = ctx.from.first_of_month();
         let mut months = BTreeMap::new();
         while day < ctx.until {
@@ -102,7 +108,7 @@ impl Calendar {
         let date = ctx.zone.to_datetime(at).date().first_of_month();
         self.0.get_mut(&date).ok_or(ReadError::Invalid)
     }
-    fn session(
+    pub(super) fn session(
         &mut self,
         ctx: &Context,
         from: Timestamp,
@@ -123,20 +129,40 @@ impl Calendar {
         }
         Ok(())
     }
-    fn cash(
+    pub(super) fn cash(
         &mut self,
         ctx: &Context,
-        at: Timestamp,
-        code: &str,
-        raw: &str,
-        customer: bool,
-        negative: bool,
+        row: &sqlx::postgres::PgRow,
+        movement: Movement,
     ) -> Result<(), ReadError> {
+        let (at, customer, negative) = match movement {
+            Movement::Payment => (stamp(row.try_get("paid_at")?)?, false, false),
+            Movement::Repayment => {
+                let day = date(row.try_get("received_on")?).ok_or(ReadError::Invalid)?;
+                (midnight(day, &ctx.zone)?, false, true)
+            }
+            Movement::Receipt => (
+                stamp(row.try_get("paid_at")?)?,
+                true,
+                row.try_get::<Option<&str>, _>("reverses_id")?.is_some(),
+            ),
+            Movement::Refund => {
+                let at = match row.try_get::<Option<&str>, _>("refunded_at")? {
+                    Some(at) => at,
+                    None => row.try_get("created_at")?,
+                };
+                (
+                    stamp(at)?,
+                    true,
+                    row.try_get::<Option<&str>, _>("reverses_id")?.is_none(),
+                )
+            }
+        };
         if at > ctx.now || at < ctx.begin || at >= ctx.end {
             return Ok(());
         }
-        let b = self.month(ctx, at)?.balance(code)?;
-        let value = i128::from(cents(raw)?) * if negative { -1 } else { 1 };
+        let b = self.month(ctx, at)?.balance(row.try_get("currency")?)?;
+        let value = i128::from(cents(row.try_get("amount")?)?) * if negative { -1 } else { 1 };
         if customer {
             b.customer += value
         } else {
@@ -145,12 +171,7 @@ impl Calendar {
         Ok(())
     }
 }
-pub(super) fn render(ctx: Context, f: Facts) -> Result<Vec<u8>, ReadError> {
-    let mut cal = Calendar::new(&ctx)?;
-    for (_id, start, end) in f.sessions {
-        let start = stamp(&start)?;
-        cal.session(&ctx, start, stamp(&end)?)?;
-    }
+pub(super) fn render(ctx: Context, f: Facts, mut cal: Calendar) -> Result<Vec<u8>, ReadError> {
     for row in f.claims {
         let id: &str = row.try_get("id")?;
         let at = stamp(row.try_get("first_start")?)?;
@@ -197,26 +218,6 @@ pub(super) fn render(ctx: Context, f: Facts) -> Result<Vec<u8>, ReadError> {
             .positions
             .checked_add(vacancies)
             .ok_or(ReadError::Invalid)?;
-    }
-    for (at, code, amount) in f.payments {
-        cal.cash(&ctx, stamp(&at)?, &code, &amount, false, false)?;
-    }
-    for (day, code, amount) in f.repayments {
-        let at = midnight(date(&day).ok_or(ReadError::Invalid)?, &ctx.zone)?;
-        cal.cash(&ctx, at, &code, &amount, false, true)?;
-    }
-    for (at, code, amount, reversed) in f.receipts {
-        cal.cash(&ctx, stamp(&at)?, &code, &amount, true, reversed.is_some())?;
-    }
-    for (at, created, code, amount, reversed) in f.refunds {
-        cal.cash(
-            &ctx,
-            stamp(&at.unwrap_or(created))?,
-            &code,
-            &amount,
-            true,
-            reversed.is_none(),
-        )?;
     }
     let months = cal
         .0
