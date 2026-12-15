@@ -268,7 +268,24 @@ fn decode<T: serde::de::DeserializeOwned>(line: &str) -> io::Result<T> {
     serde_json::from_str(line).map_err(|_| reject())
 }
 
-pub(super) fn queue(out: &mut impl Write) -> io::Result<()> {
+fn counts(group: &Queue) -> serde_json::Value {
+    let mut reasons = BTreeMap::new();
+    for blocks in group.blocked.values() {
+        for reason in blocks {
+            *reasons.entry(reason).or_insert(0usize) += 1;
+        }
+    }
+    let ready: usize = group.review_batches.iter().map(Vec::len).sum();
+    serde_json::json!({
+        "registered_names": group.absent.len() + group.blocked.len() + ready,
+        "absent": group.absent.len(),
+        "awaiting_review": ready,
+        "blocked": group.blocked.len(),
+        "blocking_reasons": reasons
+    })
+}
+
+pub(super) fn queue(out: &mut impl Write, summary: bool) -> io::Result<()> {
     use sha2::{Digest, Sha256};
     // Keep only parsed facts and the current line. Check both the closing
     // marker and the byte budget before emitting even a partial queue.
@@ -337,14 +354,34 @@ pub(super) fn queue(out: &mut impl Write) -> io::Result<()> {
             .candidates
             .insert(item.oid, (schema, item.name, blocks));
     }
-    let data = serde_json::json!({
-        "format":"review-queue-v1",
-        "registry_sha256":public::registry(),
-        "routine_set_sha256":format!("{:x}",fingerprint.finalize()),
-        "public":report.group("public",&routes,public::MAX_BATCH),
-        "private":report.group("private",&pinned,private::BATCH),
-        "outside_review_scope":other
-    });
+    let public_group = report.group("public", &routes, public::MAX_BATCH);
+    let private_group = report.group("private", &pinned, private::BATCH);
+    let digest = format!("{:x}", fingerprint.finalize());
+    let data = if summary {
+        let mut languages = BTreeMap::new();
+        let mut triggers = 0usize;
+        for item in &other {
+            *languages.entry(&item.language).or_insert(0usize) += 1;
+            triggers += usize::from(item.trigger);
+        }
+        serde_json::json!({
+            "format":"retirement-status-v1",
+            "registry_sha256":public::registry(),
+            "routine_set_sha256":digest,
+            "public":counts(&public_group),
+            "private":counts(&private_group),
+            "outside_review_scope":{"routines":other.len(),"by_language":languages,"trigger_routines":triggers}
+        })
+    } else {
+        serde_json::json!({
+            "format":"review-queue-v1",
+            "registry_sha256":public::registry(),
+            "routine_set_sha256":digest,
+            "public":public_group,
+            "private":private_group,
+            "outside_review_scope":other
+        })
+    };
     serde_json::to_writer_pretty(&mut *out, &data)?;
     writeln!(out)
 }

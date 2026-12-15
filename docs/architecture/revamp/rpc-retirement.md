@@ -108,3 +108,16 @@ The registry digest covers the dedicated finance, import, framework,
 delivery, work and editor routes as well as the shared request dispatcher.
 Collect fresh evidence for reviews made against the older partial registry.
 An authenticated Rust route is only the first eligibility condition.
+
+## Measure remaining routines
+
+Pipe the same raw inventory into `luminovia-reader --retirement-status` for a
+compact report without routine names. The reader validates the complete input
+before emitting counts. Compare the registry and routine-set fingerprints
+with the review queue to confirm that both describe the same snapshot.
+
+Each registered name is absent, awaiting independent review or blocked.
+Blocking reasons may overlap. Outside the registry, counts refer to individual
+SQL and PL/pgSQL routines, including overloads and trigger functions. These
+may include infrastructure and access controls. The report grants no approval
+and does not prove that a production installation uses native routes.

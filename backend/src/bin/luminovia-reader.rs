@@ -489,7 +489,7 @@ fn main() -> io::Result<()> {
     }
     if matches!(
         first.as_deref(),
-        Some("--retirement-inventory" | "--retirement-queue")
+        Some("--retirement-inventory" | "--retirement-queue" | "--retirement-status")
     ) {
         if args.next().is_some() {
             return Err(retirement::reject());
@@ -498,7 +498,7 @@ fn main() -> io::Result<()> {
         return if first.as_deref() == Some("--retirement-inventory") {
             retirement_inventory::query(&mut out)
         } else {
-            retirement_inventory::queue(&mut out)
+            retirement_inventory::queue(&mut out, first.as_deref() == Some("--retirement-status"))
         };
     }
     if first.as_deref() == Some("--private-retirement-catalogue") {
