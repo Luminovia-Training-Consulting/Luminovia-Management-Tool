@@ -39,27 +39,6 @@ export function handoffTarget({ draft, installation_id }) {
   };
 }
 
-export function indexFulfilments(registry, { drafts, actions }) {
-  const confirmed = new Map();
-  const entries = (registry.fulfilments ?? []).map((receipt) => {
-    const { request } = receipt;
-    const draft = drafts.get(request.draft_request_id);
-    const licence = actions.get(request.licence_action_id);
-    if (!draft || !licence)
-      throw new Error("Missing Academy handover approval.");
-    confirmed.set(request.draft_request_id, receipt);
-    return {
-      draft: projectDraft(draft),
-      licence: projectLicence(licence),
-      receipt,
-      wire: JSON.stringify(request),
-    };
-  });
-  if (decideRegistry("confirmed", { entries }) !== true)
-    throw new Error("Invalid Academy handover history.");
-  return confirmed;
-}
-
 export function planFulfilment(draft, request, licence, artifacts) {
   const plan = decideRegistry("fulfilment", {
     draft: projectDraft(draft),

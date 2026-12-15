@@ -88,25 +88,17 @@ export function planLicenceAction(receipt, input, previous) {
   );
 }
 
-/** Verify append-only history, including receipts written by earlier operators. */
-export function indexLicenceActions(registry, candidate) {
-  const drafts = new Map(
-    registry.drafts.map((receipt) => [receipt.draft.request_id, receipt]),
-  );
-  const latest = new Map();
-  const actions = new Map();
-  const termsByAction = new Map();
-  const rows = registry.licences ?? [];
-  const result = decideRegistry("history", {
-    candidate,
+function historyInput(registry) {
+  return {
     drafts: registry.drafts.map(projectDraft),
-    licences: rows.map(
+    licences: (registry.licences ?? []).map(
       ({
         request,
         installation_id,
         approval_sha256,
         tier,
         licence_sha256,
+        recorded_at,
         envelope,
       }) => ({
         request: JSON.stringify(request),
@@ -114,39 +106,102 @@ export function indexLicenceActions(registry, candidate) {
         approval_sha256,
         tier,
         licence_sha256,
+        recorded_at,
         envelope,
       }),
     ),
+  };
+}
+
+// The native operator validates the complete chain and projects only the
+// reviewed action and its original predecessor. Keep signing keys local.
+export function reviewLicence(registry, request) {
+  const result = decideRegistry("licence-review", {
+    ...historyInput(registry),
+    wire: JSON.stringify(request),
   });
-  const plans = candidate ? result?.plans : result;
-  if (candidate && result?.conflict)
-    throw new Error(
-      "This licence action already has different approved terms.",
-    );
-  if (
-    candidate &&
-    (result?.conflict !== false ||
-      ![result.existing_index, result.previous_index].every(
-        (i) => i === null || (Number.isInteger(i) && rows[i]),
-      ))
-  )
+  if (result?.missing_draft)
+    throw new Error("This licence request needs an approved academy draft.");
+  if (result?.conflict)
+    throw new Error("This licence action already has different approved terms.");
+  const rows = registry.licences ?? [];
+  if (result?.conflict !== false)
     throw new Error("Invalid Academy registry conflict decision.");
-  if (!Array.isArray(plans) || plans.length !== rows.length)
-    throw new Error("Incomplete Academy licence history.");
-  for (const [index, receipt] of rows.entries()) {
-    const plan = readPlan(plans[index]);
-    actions.set(receipt.request.action_id, receipt);
-    termsByAction.set(receipt.request.action_id, plan.terms);
-    latest.set(receipt.request.draft_request_id, receipt);
-  }
+  const existing = selected(rows, result.existing_index);
+  const previous = selected(rows, result.previous_index);
+  const plan = readPlan(result.plan);
+  if (
+    result.summary?.action_id !== request.action_id ||
+    result.summary.draft_request_id !== request.draft_request_id ||
+    result.summary.approval !== "ISSUE " + plan.approval_sha256 ||
+    (existing && existing.request.action_id !== request.action_id) ||
+    (previous && previous.licence_sha256 !== request.preceding_licence_sha256)
+  )
+    throw new Error("Invalid Academy licence summary.");
   return {
-    drafts,
-    latest,
-    actions,
-    termsByAction,
-    ...(candidate && {
-      existing: rows[result.existing_index],
-      previous: rows[result.previous_index],
-    }),
+    ...plan,
+    request,
+    existing,
+    previous,
+    previousTerms: previous && readPlan(result.previous_plan).terms,
+    summary: result.summary,
+  };
+}
+
+export function licenceHistoryForDraft(registry, draftId) {
+  const history = decideRegistry("licence-history", {
+    ...historyInput(registry),
+    draft_id: draftId,
+  });
+  if (history === null)
+    throw new Error("The approved academy draft could not be found.");
+  if (!Array.isArray(history) || history.some((row) => row.draft_request_id !== draftId))
+    throw new Error("Invalid Academy licence summary.");
+  return history;
+}
+
+// A registry index is only valid for the snapshot used by this call.
+function selected(rows, index) {
+  if (index === null) return undefined;
+  if (!Number.isInteger(index) || !rows?.[index])
+    throw new Error("Invalid Academy registry index.");
+  return rows[index];
+}
+
+export function licenceForExport(registry, actionId) {
+  const result = decideRegistry("licence-export", {
+    ...historyInput(registry),
+    action_id: actionId,
+  });
+  const receipt = selected(registry.licences, result?.index);
+  if (!receipt || receipt.request.action_id !== actionId)
+    throw new Error("The approved licence action could not be found.");
+  return receipt;
+}
+
+export function readFulfilmentState(registry, draftId) {
+  const result = decideRegistry("handover-state", {
+    ...historyInput(registry),
+    draft_id: draftId,
+    fulfilments: (registry.fulfilments ?? []).map((receipt) => ({
+      receipt,
+      wire: JSON.stringify(receipt.request),
+    })),
+  });
+  const draft = registry.drafts.find((row) => row.draft.request_id === draftId);
+  if (!draft || result === null)
+    throw new Error("The approved customer draft could not be found.");
+  const licence = selected(registry.licences, result.licence_index);
+  const confirmed = selected(registry.fulfilments, result.confirmed_index);
+  if (
+    (licence && licence.request.draft_request_id !== draftId) ||
+    (confirmed && confirmed.request.draft_request_id !== draftId)
+  )
+    throw new Error("Invalid Academy handover history.");
+  return {
+    draft,
+    licence,
+    terms: licence && readPlan(result.plan).terms,
+    confirmed,
   };
 }

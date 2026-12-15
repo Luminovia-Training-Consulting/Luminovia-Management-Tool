@@ -188,14 +188,26 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
         return Ok(vec![]);
     };
     let end = Timestamp::from_microsecond(dates.last).map_err(|_| ReadError::Invalid)?;
-    let confirmed = bounded(
-        sqlx::query_scalar::<_, String>(
-            "select lecturer_id::text from private.np_confirmed limit 50001",
-        )
-        .fetch_all(&mut *db)
-        .await?,
-    )?;
     let now = jiff::Timestamp::now();
+    let selection = super::audience::Audience::at(
+        text(&job, "audience_state")?,
+        text(&job, "audience")?,
+        text(&job, "selection_ends_at")?,
+        now,
+    )?;
+    // Existing assignees may still receive a restricted announcement.
+    // Only an open course announcement ignores both selection and capacity.
+    let confirmed = if course && matches!(selection, super::audience::Audience::Open) {
+        Vec::new()
+    } else {
+        bounded(
+            sqlx::query_scalar::<_, String>(
+                "select lecturer_id::text from private.np_confirmed limit 50001",
+            )
+            .fetch_all(&mut *db)
+            .await?,
+        )?
+    };
     let open = |instant: Timestamp| -> Result<bool> {
         Ok(dates.first > instant.as_microsecond()
             && super::vacancies::before_deadline(text(&job, "claim_deadline")?, instant)?)
@@ -207,12 +219,6 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
     }
     let confirmed: BTreeSet<_> = confirmed.into_iter().collect();
     let company = run && (flag(&job, "company_internal")? || flag(&job, "own_lecturers_only")?);
-    let selection = super::audience::Audience::at(
-        text(&job, "audience_state")?,
-        text(&job, "audience")?,
-        text(&job, "selection_ends_at")?,
-        now,
-    )?;
     // A course offer announcement is intentionally broader than an invitation
     // to claim a free slot. It does not depend on pay, dates or availability.
     let offer = if course {

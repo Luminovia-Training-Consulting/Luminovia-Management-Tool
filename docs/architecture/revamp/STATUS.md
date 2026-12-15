@@ -8,6 +8,17 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+The Rust registry verifies licence history and selects the original
+predecessor, the requested export and the licence referenced by a handover.
+Review and summary use a single decision. Deploy the customer CLI with
+the matching luminovia-academy binary.
+
+Roster decisions and financial corrections resolve assignment starts in
+Rust. Refresh reader and writer before API activation for
+`correction_terms_v2` and `correction_active_assignment_sessions`.
+Retire `correction_assignment_terms` with `--retire-aggregates` after
+updating dependent views.
+
 Publication review, candidate selection and invitation scheduling use one
 bounded Rust schedule loader. Targeted invitations reuse the ordered
 sessions throughout the locked command. Publishing an already staffed

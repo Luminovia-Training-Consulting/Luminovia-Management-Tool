@@ -26,6 +26,7 @@ fn cash(r: &PgRow, key: &str) -> Result<Value> {
 struct Snapshot {
     job: PgRow,
     claims: Vec<PgRow>,
+    first_start: Option<Timestamp>,
     sessions: Vec<PgRow>,
     topics: Vec<String>,
 }
@@ -39,11 +40,23 @@ impl Snapshot {
  amount::text,total_amount::text,currency,rate_unit,gross,finance,management,price_own,commissioned,gross_amount::text,gross_total_amount::text,platform_percent_override::text,platform_share_per_teaching_day::text,structured,sibling,history
  from private.correction_source").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
         let claims = amendments::selected_terms(db, amendments::TermsFor::Correction).await?;
+        let first_start = if let [claim] = claims.as_slice() {
+            let id = text(claim, "id")?;
+            super::super::period::claim_starts(
+                db,
+                sqlx::query(amendments::CORRECTION_STARTS).bind(id),
+            )
+            .await?
+            .remove(id)
+        } else {
+            None
+        };
         let sessions=bounded(sqlx::query("select id::text,starts_at::text,ends_at::text,course_session_id::text from private.correction_sessions s order by s.starts_at,s.id limit 50001").fetch_all(&mut *db).await?)?;
         let topics=bounded(sqlx::query_scalar("select topic_id::text from private.correction_topics order by topic_id limit 50001").fetch_all(db).await?)?;
         Ok(Self {
             job,
             claims,
+            first_start,
             sessions,
             topics,
         })
@@ -61,10 +74,7 @@ impl Snapshot {
             && j.try_get::<i32, _>("capacity")? == 1
             && !flag(j, "company_internal")?
             && !flag(j, "sibling")?
-            && c.try_get::<Option<&str>, _>("first_start")?
-                .map(stamp)
-                .transpose()?
-                .is_some_and(|t| t > Timestamp::now())
+            && self.first_start.is_some_and(|t| t > Timestamp::now())
             && !flag(c, "invoiced")?
             && !flag(c, "under_review")?
             && !flag(c, "billed")?

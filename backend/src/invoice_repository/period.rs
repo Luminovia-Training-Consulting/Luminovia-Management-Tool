@@ -5,7 +5,26 @@ use jiff::{
     civil::Date,
     tz::{TimeZone, TimeZoneDatabase},
 };
+use sqlx::{Postgres, Row, postgres::PgArguments, query::Query};
 use std::{collections::HashSet, sync::LazyLock};
+
+/// Read the earliest session start from a caller-scoped, indexed projection
+/// and require it to remain in the future.
+pub(super) async fn future_session_start(
+    db: &mut sqlx::PgConnection,
+    query: Query<'_, Postgres, PgArguments>,
+) -> Result<Timestamp, ReadError> {
+    let start: String = query
+        .fetch_optional(db)
+        .await?
+        .ok_or(ReadError::BadRequest)?
+        .try_get(0)?;
+    let start = stamp(&start)?;
+    if start <= Timestamp::now() {
+        return Err(ReadError::BadRequest);
+    }
+    Ok(start)
+}
 
 /// Keep IANA link names (e.g. US/Eastern) and UTC exactly as supplied.
 /// Jiff's lookup ignores case and also accepts the special Etc/Unknown.
@@ -87,7 +106,6 @@ pub(super) fn priority_page(
     limit: usize,
     rank: impl Fn(&sqlx::postgres::PgRow) -> Result<(bool, Timestamp), ReadError>,
 ) -> Result<Vec<sqlx::postgres::PgRow>, ReadError> {
-    use sqlx::Row;
     use std::cmp::Reverse;
     let mut ranked = Vec::with_capacity(rows.len());
     for row in rows {
@@ -200,11 +218,34 @@ pub(super) async fn final_end(
     db: &mut sqlx::PgConnection,
     query: sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
 ) -> Result<Option<Timestamp>, ReadError> {
-    use sqlx::Row;
     let mut rows = query.fetch(db);
     let mut latest = None;
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
         latest = latest.max(Some(stamp(row?.try_get(0)?)?));
     }
     Ok(latest)
+}
+
+/// Keep a single start per claim, independent of the order and timezone
+/// in which PostgreSQL returns scoped session facts.
+pub(super) async fn claim_starts(
+    db: &mut sqlx::PgConnection,
+    query: Query<'_, Postgres, PgArguments>,
+) -> Result<std::collections::HashMap<String, Timestamp>, ReadError> {
+    let mut starts = std::collections::HashMap::<String, Timestamp>::new();
+    let mut rows = query.fetch(db);
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let row = row?;
+        let Some(raw) = row.try_get::<Option<&str>, _>("starts_at")? else {
+            continue;
+        };
+        let start = stamp(raw)?;
+        let claim: &str = row.try_get("claim_id")?;
+        if let Some(first) = starts.get_mut(claim) {
+            *first = (*first).min(start);
+        } else {
+            starts.insert(claim.to_owned(), start);
+        }
+    }
+    Ok(starts)
 }

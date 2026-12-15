@@ -114,17 +114,10 @@ impl Decision {
         Ok(())
     }
     async fn future(&self, db: &mut PgConnection) -> Result<Timestamp> {
-        let at: String = sqlx::query_scalar(
-            "select starts_at::text from private.decision_sessions s order by s.starts_at limit 1",
-        )
-        .fetch_optional(db)
-        .await?
-        .ok_or(BAD)?;
-        let first = stamp(&at)?;
-        if first <= Timestamp::now() {
-            return Err(BAD);
-        }
-        Ok(first)
+        crate::invoice_repository::period::future_session_start(
+            db,
+            sqlx::query("select starts_at::text from private.decision_sessions s order by s.starts_at limit 1"),
+        ).await
     }
     async fn cancel(&self, db: &mut PgConnection, first: Timestamp, why: &str) -> Result<bool> {
         if self.emergency {

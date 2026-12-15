@@ -116,8 +116,9 @@ pub(super) const CONFIRMATION: &str = "select c.status,c.created_at::text,c.amen
 const CORRECTION_VERSIONS: &str = "select id::text,version from private.correction_versions
  where id in (select c.id from private.correction_claim_index c order by c.id limit 2) limit 50001";
 const CHANGE_VERSIONS: &str = "select id::text,version from private.change_versions where id=any($1::text[]::uuid[]) limit 50001";
-const CORRECTION:&str="select id::text,lecturer_id::text,own,amount::text,total_amount::text,terms,rate_unit,currency,contract_id::text,ledger,gross_amount::text,gross_total_amount::text,organisation_id::text,ledger_currency,accepted::text,version,first_start::text,invoiced,under_review,billed,reserved
- from private.correction_assignment_terms c
+pub(super) const CORRECTION_STARTS: &str = "select claim_id::text,starts_at::text from private.correction_active_assignment_sessions where claim_id=$1::text::uuid";
+const CORRECTION:&str="select id::text,lecturer_id::text,own,amount::text,total_amount::text,terms,rate_unit,currency,contract_id::text,ledger,gross_amount::text,gross_total_amount::text,organisation_id::text,ledger_currency,accepted::text,version,invoiced,under_review,billed,reserved
+ from private.correction_terms_v2 c
  join unnest($1::text[]::uuid[],$2::integer[]) picked(claim_key,revision_number)
  on c.id=picked.claim_key and c.version is not distinct from picked.revision_number
  order by c.id limit 2";
@@ -254,7 +255,8 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
         "series_versions" => &[SERIES_VERSIONS, SUBMISSION_VERSIONS],
         "series_terms" => &[SERIES, SUBMISSION],
         "correction_versions" => &[CORRECTION_VERSIONS],
-        "correction_assignment_terms" => &[CORRECTION],
+        "correction_active_assignment_sessions" => &[CORRECTION_STARTS],
+        "correction_terms_v2" => &[CORRECTION],
         "change_versions" => &[CHANGE_VERSIONS],
         "change_source_v4" => &[CHANGE],
         "discovery_owned_amounts" => &[AMOUNTS],

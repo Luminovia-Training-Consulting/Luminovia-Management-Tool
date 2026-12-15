@@ -325,10 +325,19 @@ async fn decisions(db: &mut PgConnection, id: &str, rejected: bool) -> Result<Va
                 .collect(),
         ));
     }
-    let rows=bounded(sqlx::query("select c.id::text,c.lecturer_id::text,c.display_name,c.created_at::text,c.decision,
-        (select starts_at::text from private.roster_sessions a where a.claim_id=c.id order by a.starts_at limit 1) as first
+    let rows=bounded(sqlx::query("select c.id::text,c.lecturer_id::text,c.display_name,c.created_at::text,c.decision
         from private.roster_claims c where c.job_id=$1::text::uuid and c.status='confirmed' order by c.created_at,c.id limit $2")
-        .bind(id).bind(LIMIT).fetch_all(db).await?)?;
+        .bind(id).bind(LIMIT).fetch_all(&mut *db).await?)?;
+    let claim_ids = rows
+        .iter()
+        .map(|r| r.try_get::<&str, _>("id"))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    if claim_ids.is_empty() {
+        return Ok(Value::Array(Vec::new()));
+    }
+    let first=crate::invoice_repository::period::claim_starts(db,sqlx::query(
+        "select claim_id::text,starts_at::text from private.roster_sessions where claim_id=any($1::text[]::uuid[])"
+    ).bind(claim_ids)).await?;
     let now = Timestamp::now();
     let mut list = Vec::with_capacity(rows.len());
     for r in rows {
@@ -342,11 +351,8 @@ async fn decisions(db: &mut PgConnection, id: &str, rejected: bool) -> Result<Va
             } else {
                 "pending"
             });
-        let can_reject = r
-            .try_get::<Option<&str>, _>("first")?
-            .map(stamp)
-            .transpose()?
-            .map(|t| t > now);
+        let claim_id: &str = r.try_get("id")?;
+        let can_reject = first.get(claim_id).map(|t| *t > now);
         list.push(json!({"claim_id":r.try_get::<&str,_>("id")?,"lecturer_id":r.try_get::<&str,_>("lecturer_id")?,
             "lecturer_name":r.try_get::<&str,_>("display_name")?,"status":state,"deadline":utc(deadline),"can_reject":can_reject}));
     }

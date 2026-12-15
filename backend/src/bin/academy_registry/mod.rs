@@ -14,6 +14,7 @@ mod client_templates;
 pub(super) mod clients;
 mod drafts;
 mod fulfilment;
+mod history;
 mod licence_summary;
 mod ordered;
 mod readiness;
@@ -28,7 +29,6 @@ mod transition;
 use luminovia_backend::upload_policy::canonical_sha256;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
 use std::io::{self, Read};
 
 fn installation(id: &str) -> bool {
@@ -79,63 +79,6 @@ fn licence(
     Some(plan)
 }
 
-fn history(input: &Value) -> Option<Value> {
-    let mut drafts = HashMap::new();
-    for draft in input["drafts"].as_array()? {
-        if drafts
-            .insert(draft["draft"]["request_id"].as_str()?, draft)
-            .is_some()
-        {
-            return None;
-        }
-    }
-    let mut latest = HashMap::new();
-    let mut actions = HashSet::new();
-    let mut plans = Vec::new();
-    let candidate = input.get("candidate");
-    let mut previous = None;
-    let mut existing = None;
-    let mut conflict = false;
-    for row in input["licences"].as_array()? {
-        let wire = row["request"].as_str()?;
-        let request: Value = serde_json::from_str(wire).ok()?;
-        let key = request["draft_request_id"].as_str()?;
-        let draft = *drafts.get(key)?;
-        let plan = licence(draft, wire, &request, latest.get(key), true)?;
-        if !actions.insert(request["action_id"].as_str()?.to_owned())
-            || draft["installation_id"] != row["installation_id"]
-            || row["tier"] != plan["tier"]
-            || row["approval_sha256"] != plan["approval_sha256"]
-            || row["licence_sha256"]
-                != format!("{:x}", Sha256::digest(row["envelope"].as_str()?.as_bytes()))
-            || (!request["existing_licence_sha256"].is_null()
-                && request["existing_licence_sha256"] != row["licence_sha256"])
-        {
-            return None;
-        }
-        if let Some(next) = candidate {
-            if next["action_id"] == request["action_id"] {
-                conflict = next != &request;
-                existing = Some(plans.len());
-            } else if existing.is_none() && next["draft_request_id"] == request["draft_request_id"]
-            {
-                previous = Some(plans.len());
-            }
-        }
-        latest.insert(
-            key.to_owned(),
-            json!({"request":request,"tier":row["tier"],"licence_sha256":row["licence_sha256"]}),
-        );
-        plans.push(plan);
-    }
-    if candidate.is_some() {
-        return Some(
-            json!({"plans": plans, "conflict":conflict, "existing_index":existing, "previous_index":previous}),
-        );
-    }
-    Some(Value::Array(plans))
-}
-
 fn evaluate(input: Value) -> Option<Value> {
     let mode = input["action"].as_str()?;
     match mode {
@@ -144,28 +87,11 @@ fn evaluate(input: Value) -> Option<Value> {
         "runtime" => return runtime::verify(&input),
         "runtime-target" => return runtime::prepare(input),
         "drafts" | "draft-plan" | "verify-drafts" => return drafts::plan(&input),
-        "history" => return history(&input),
-        "licence-summary" => return licence_summary::plan(&input),
+        "licence-review" | "licence-history" | "licence-export" | "handover-state" => {
+            return history::evaluate(&input);
+        }
         "readiness" => return readiness::plan(&input),
         _ => {}
-    }
-    if mode == "confirmed" {
-        let mut unique = HashSet::new();
-        for row in input["entries"].as_array()? {
-            let receipt = &row["receipt"];
-            let request = &receipt["request"];
-            if !unique.insert(request["draft_request_id"].as_str()?)
-                || !fulfilment::valid(&row["draft"], receipt, &row["licence"])
-                || handoff(&row["draft"], row["wire"].as_str()?, receipt)?
-                    != receipt["approval_sha256"]
-                || serde_json::from_str::<Value>(row["wire"].as_str()?)
-                    .ok()?
-                    .ne(request)
-            {
-                return None;
-            }
-        }
-        return Some(Value::Bool(true));
     }
     let draft = input.get("draft")?;
     let wire = input["wire"].as_str()?;

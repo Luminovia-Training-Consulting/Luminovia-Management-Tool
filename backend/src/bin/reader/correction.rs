@@ -36,12 +36,11 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  left join private.assignment_amendments m on m.claim_id=c.id"#,
     ),
     Projection::new(
-        "correction_assignment_terms",
+        "correction_terms_v2",
         r#"select c.id,c.lecturer_id,c.lecturer_id=auth.uid() as own,
  c.amount,c.total_amount,c.terms,c.rate_unit,c.currency,c.contract_id,
  l.claim_id is not null ledger,l.gross_amount,l.gross_total_amount,l.organisation_id,l.currency as ledger_currency,
  m.accepted,m.version,
- (select s.starts_at from public.assignment_sessions s where s.claim_id=c.id and s.released_at is null order by s.starts_at limit 1) first_start,
  exists(select from public.invoice_items i where i.claim_id=c.id) invoiced,
  exists(select from private.invoice_review_requests r where r.claim_id=c.id) under_review,
  exists(select from private.accounting_customer_items i where i.claim_id=c.id) billed,
@@ -49,6 +48,11 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  from private.correction_claim_index scope join public.job_claims c on c.id=scope.id
  left join private.claim_revenue_ledger l on l.claim_id=c.id
  left join private.assignment_amendments m on m.claim_id=c.id"#,
+    ),
+    Projection::new(
+        "correction_active_assignment_sessions",
+        r#"select c.id claim_id,s.starts_at from private.correction_claim_index c
+ join public.assignment_sessions s on s.claim_id=c.id and s.released_at is null"#,
     ),
     Projection::new(
         "correction_sessions",

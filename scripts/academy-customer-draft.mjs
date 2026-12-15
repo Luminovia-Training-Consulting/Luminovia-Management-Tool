@@ -35,16 +35,17 @@ import {
 } from "./academy-licence.mjs";
 import {
   digestSchema,
-  indexLicenceActions,
+  licenceForExport,
+  readFulfilmentState,
   licenceReceiptSchema,
   parseLicenceRequest,
-  planLicenceAction,
+  licenceHistoryForDraft,
+  reviewLicence,
   sha256,
 } from "./academy-customer-licensing.mjs";
 import {
   fulfilmentReceiptSchema,
   handoffTarget,
-  indexFulfilments,
   parseFulfilmentRequest,
   planFulfilment,
 } from "./academy-customer-fulfilment.mjs";
@@ -348,54 +349,9 @@ async function loadLicenceRequest(root, source) {
   return parseLicenceRequest(await readPrivateJson(source, 16 * 1024));
 }
 
-function prepareLicenceAction(registry, request) {
-  const { drafts, existing, previous, termsByAction } = indexLicenceActions(
-    registry,
-    request,
-  );
-  const draft = drafts.get(request.draft_request_id);
-  if (!draft)
-    throw new Error("This licence request needs an approved academy draft.");
-  return {
-    ...planLicenceAction(draft, request, previous),
-    request,
-    existing,
-    previous,
-    previousTerms: previous && termsByAction.get(previous.request.action_id),
-  };
-}
-
-function licenceSummaries(receipts) {
-  const summaries = decideRegistry("licence-summary", {
-    entries: receipts.map(
-      ({
-        request,
-        installation_id,
-        approval_sha256,
-        tier,
-        recorded_at,
-        licence_sha256,
-      }) => ({
-        request,
-        installation_id,
-        approval_sha256,
-        tier,
-        recorded_at,
-        licence_sha256,
-      }),
-    ),
-  });
-  if (!Array.isArray(summaries) || summaries.length !== receipts.length)
-    throw new Error("Invalid Academy licence summary.");
-  return summaries;
-}
-
 async function previewLicence(root, source) {
   const request = await loadLicenceRequest(root, source);
-  const plan = prepareLicenceAction(await readRegistry(root), request);
-  return licenceSummaries([
-    plan.existing ?? { ...plan, installation_id: plan.terms.installation_id },
-  ])[0];
+  return reviewLicence(await readRegistry(root), request).summary;
 }
 
 async function issueLicence(root, source, approval, keyPath, existingPath) {
@@ -406,7 +362,7 @@ async function issueLicence(root, source, approval, keyPath, existingPath) {
     );
   return withRegistryLock(root, async () => {
     const registry = await readRegistry(root);
-    const plan = prepareLicenceAction(registry, request);
+    const plan = reviewLicence(registry, request);
     if (approval !== "ISSUE " + plan.approval_sha256)
       throw new Error(
         "Approval does not match this licence request. Preview it again.",
@@ -445,7 +401,7 @@ async function issueLicence(root, source, approval, keyPath, existingPath) {
         throw new Error(
           "Use the original trusted issuer for this already recorded licence.",
         );
-      return { ...licenceSummaries([plan.existing])[0], created: false };
+      return { ...plan.summary, created: false };
     }
     const receipt = {
       request,
@@ -460,30 +416,20 @@ async function issueLicence(root, source, approval, keyPath, existingPath) {
       ...registry,
       licences: [...(registry.licences ?? []), receipt],
     });
-    return { ...licenceSummaries([receipt])[0], created: true };
+    return { ...plan.summary, recorded_at: receipt.recorded_at, licence_sha256, created: true };
   });
 }
 
 async function licenceHistory(root, draftId) {
   await requireRegistryRoot(root);
-  const registry = await readRegistry(root);
-  const { drafts, actions } = indexLicenceActions(registry);
-  if (!drafts.has(draftId))
-    throw new Error("The approved academy draft could not be found.");
-  const history = Array.from(actions.values()).filter(
-    (receipt) => receipt.request.draft_request_id === draftId,
-  );
-  return licenceSummaries(history);
+  return licenceHistoryForDraft(await readRegistry(root), draftId);
 }
 
 async function exportLicence(root, actionId) {
   await requireRegistryRoot(root);
   return withRegistryLock(root, async () => {
     const registry = await readRegistry(root);
-    const { actions } = indexLicenceActions(registry);
-    const receipt = actions.get(actionId);
-    if (!receipt)
-      throw new Error("The approved licence action could not be found.");
+    const receipt = licenceForExport(registry, actionId);
     const filename = licenceFilename(receipt);
     const output = join(root, filename);
     const bytes = Buffer.from(receipt.envelope + "\n");
@@ -542,20 +488,6 @@ async function readOptionalExport(root, filename) {
     if (error?.code === "ENOENT") return undefined;
     throw error;
   }
-}
-
-function readFulfilmentState(registry, draftId) {
-  const index = indexLicenceActions(registry);
-  const draft = index.drafts.get(draftId);
-  if (!draft)
-    throw new Error("The approved customer draft could not be found.");
-  const licence = index.latest.get(draftId);
-  return {
-    draft,
-    licence,
-    terms: licence && index.termsByAction.get(licence.request.action_id),
-    confirmed: indexFulfilments(registry, index).get(draftId),
-  };
 }
 
 async function verifyFulfilmentArtifacts(
@@ -711,7 +643,9 @@ async function fulfilmentAction(
       ...registry,
       fulfilments: [...(registry.fulfilments ?? []), receipt],
     };
-    indexFulfilments(updated, indexLicenceActions(registry));
+    const verified = readFulfilmentState(updated, request.draft_request_id);
+    if (verified.confirmed !== receipt)
+      throw new Error("Invalid Academy handover history.");
     await writeRegistry(root, updated);
     return { ...fulfilmentSummary(draft, receipt), created: true };
   };
