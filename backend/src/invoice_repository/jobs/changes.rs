@@ -8,7 +8,7 @@ use std::collections::{BTreeSet, HashMap};
 mod detail;
 pub(in crate::invoice_repository) use detail::desk;
 mod schedule;
-pub(in crate::invoice_repository) use schedule::restricted;
+pub(in crate::invoice_repository) use schedule::{restricted, staffing_allows_change};
 mod source;
 pub(super) use detail::{Detail, Link, candidates, details, linked};
 mod amounts;
@@ -26,6 +26,14 @@ fn flag(r: &PgRow, k: &str) -> Result<bool> {
 fn optional<'a>(r: &'a PgRow, k: &str) -> Result<Option<&'a str>> {
     Ok(r.try_get(k)?)
 }
+// An unlinked request, an unknown kind or an absent/mismatched run ID
+// must block a correction. A job without a client request is unaffected.
+pub(in crate::invoice_repository) fn external_request(row: &PgRow) -> Result<bool> {
+    Ok(flag(row, "requested")?
+        && (row.try_get::<Option<bool>, _>("request_kind_matches")? != Some(true)
+            || row.try_get::<Option<bool>, _>("request_run_matches")? != Some(true)))
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Page {

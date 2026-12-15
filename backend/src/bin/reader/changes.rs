@@ -20,6 +20,18 @@ macro_rules! schedule_facts {
 }
 pub(super) use schedule_facts;
 
+// A non-null client_course_requests.job_id is unique. The reader exposes
+// comparisons only, never creation options, foreign run IDs or prices.
+// Keep SQL NULL for incomplete metadata so the Rust rule can fail closed.
+macro_rules! request_facts {
+    () => {
+        r#" request.job_id is not null requested,
+ request.creation_options->>'kind' = 'course_run_job' request_kind_matches,
+ request.creation_options->>'course_run_id' = j.course_run_id::text request_run_matches"#
+    };
+}
+pub(super) use request_facts;
+
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "change_actor",
@@ -77,17 +89,20 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         ),
     ),
     Projection::new(
-        "change_offers",
-        r#"select r.id run_id,j.id,j.status,j.capacity,j.lifecycle_version,j.terms_version,
- exists(select from private.client_course_requests q where q.job_id=j.id) requested,
+        "change_offer_facts",
+        concat!(
+            r#"select r.id run_id,j.id,j.status,j.capacity,j.lifecycle_version,j.terms_version,
  exists(select from private.course_run_job_requests q where q.job_id=j.id) issued,
- exists(select from private.client_course_requests q where q.job_id=j.id
- and (q.creation_options->>'kind' is distinct from 'course_run_job' or q.creation_options->>'course_run_id' is distinct from r.id::text)) external_request
- from private.change_courses r join public.jobs j on j.course_run_id=r.id"#,
+"#,
+            request_facts!(),
+            r#"
+ from private.change_courses r join public.jobs j on j.course_run_id=r.id
+ left join private.client_course_requests request on request.job_id=j.id"#
+        ),
     ),
     Projection::new(
         "change_staffing",
-        r#"select j.id as job_id,c.id from private.change_offers j join public.job_claims c on c.job_id=j.id where c.status='confirmed'"#,
+        r#"select j.id as job_id,c.id from private.change_offer_facts j join public.job_claims c on c.job_id=j.id where c.status='confirmed'"#,
     ),
     Projection::new(
         "change_slots",
@@ -103,11 +118,12 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "change_offer_slots",
         r#"select s.job_id,s.id,s.course_session_id,s.starts_at,s.ends_at
- from public.job_sessions s join private.change_offers j on j.id=s.job_id"#,
+ from public.job_sessions s join private.change_offer_facts j on j.id=s.job_id"#,
     ),
     Projection::new(
-        "change_source_v2",
-        r#"select c.id,c.job_id,c.lecturer_id,c.course_run_id,c.staff,c.customer_id,c.commissioned,c.created_at,
+        "change_source_v3",
+        concat!(
+            r#"select c.id,c.job_id,c.lecturer_id,c.course_run_id,c.staff,c.commissioned,
  c.status claim_status,j.title,j.time_zone,j.delivery_type,j.location,j.description,j.lifecycle_version,j.status job_status,j.capacity,j.company_internal,
  b.amount,b.total_amount,b.currency,b.rate_unit,b.terms,p.display_name,
  m.version,m.accepted,m.accepted->>'amount' effective_rate,m.accepted->>'total_amount' effective_total,
@@ -123,17 +139,19 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  exists(select from private.accounting_customer_items i where i.claim_id=c.id) billed,
  exists(select from private.invoice_review_requests i where i.claim_id=c.id) under_review,
  exists(select from private.invoice_series_approvals i where i.claim_id=c.id and i.revoked_at is null) reserved,
- exists(select from private.client_course_requests q where q.job_id=j.id
- and (j.course_run_id is null or q.creation_options->>'kind' is distinct from 'course_run_job'
- or q.creation_options->>'course_run_id' is distinct from j.course_run_id::text)) external_request,
+ "#,
+            request_facts!(),
+            r#",
  exists(select from public.assignment_sessions x where x.claim_id=c.id and
  (exists(select from private.delivery_records t where t.session_id=x.id)
  or exists(select from private.teaching_timesheets t where t.session_id=x.id))) evidence,cr.organisation_id run_company
  from private.change_claims c join public.jobs j on j.id=c.job_id join public.job_claims b on b.id=c.id
  join public.profiles p on p.id=c.lecturer_id left join public.course_runs cr on cr.id=j.course_run_id
+ left join private.client_course_requests request on request.job_id=j.id
  left join private.course_readiness_settings d on d.course_run_id=j.course_run_id
  left join private.claim_revenue_ledger l on l.claim_id=c.id
- left join lateral(select version,accepted from private.assignment_amendments where claim_id=c.id order by version desc limit 1)m on true"#,
+ left join lateral(select version,accepted from private.assignment_amendments where claim_id=c.id order by version desc limit 1)m on true"#
+        ),
     ),
     Projection::new(
         "change_allocations",

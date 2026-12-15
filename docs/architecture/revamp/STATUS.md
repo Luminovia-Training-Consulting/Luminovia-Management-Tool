@@ -8,6 +8,19 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Company scheduling, group changes and assignment corrections now share
+one Rust rule for client requests. A job without a client request passes
+this check. A linked request must match both the course-job kind and the
+current run. Missing values fail closed. Only scoped comparison flags
+are transferred. The company list and change desk also share the same
+staffing and publication status check for grouped offers.
+
+Install the matching reader before switching the API. It provides
+`change_offer_facts`, `change_source_v3` and `organisation_offer_facts`.
+After all old API instances stop, the optional `--retire-aggregates`
+operation can drop `change_offers`, `change_source_v2` and
+`organisation_schedule_jobs` with RESTRICT.
+
 The company assignment list and change desk share the Rust restriction
 for changes to a group schedule. Completed enrolments, active enrolments
 without premium access, quiz attempts, exam documents and required exams

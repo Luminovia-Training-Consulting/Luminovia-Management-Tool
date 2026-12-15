@@ -121,21 +121,20 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         ),
     ),
     Projection::new(
-        "organisation_schedule_jobs",
-        r#"select j.id,j.status,j.capacity,
- null::bigint staffed,
- exists(select from private.client_course_requests q where q.job_id=j.id and
-   (q.creation_options->>'kind' is distinct from 'course_run_job'
-    or q.creation_options->>'course_run_id' is distinct from r.id::text)) external_request,
- null::bigint offer_slots,null::bigint course_slots,null::boolean mismatched_slots,
- null::text[] confirmations
- from private.organisation_company_course r join public.jobs j on j.course_run_id=r.id"#,
+        "organisation_offer_facts",
+        concat!(
+            "select j.id,j.status,j.capacity,",
+            super::changes::request_facts!(),
+            r#"
+ from private.organisation_company_course r join public.jobs j on j.course_run_id=r.id
+ left join private.client_course_requests request on request.job_id=j.id"#
+        ),
     ),
     // The same capped occupancy facts as the old confirmations arrays.
     // Only the scoped job token leaves the view, never the claim or lecturer.
     Projection::new(
         "organisation_confirmed_slots",
-        r#"select j.id job_id from private.organisation_schedule_jobs j
+        r#"select j.id job_id from private.organisation_offer_facts j
  cross join lateral(select from public.job_claims c
   where c.job_id=j.id and c.status='confirmed' limit 21) occupied"#,
     ),

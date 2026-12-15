@@ -1,7 +1,7 @@
 //! List the company's own linked positions with the same change prerequisites
 //! as the request desk. Confirmed staff identities and prices stay private.
 use super::{DENIED, Result, context, uuid};
-use crate::invoice_repository::period::stamp;
+use crate::invoice_repository::{jobs::changes, period::stamp};
 use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -37,10 +37,10 @@ async fn editable(db: &mut PgConnection, observed: Timestamp) -> Result<Option<S
     let mut jobs = Vec::new();
     {
         let mut stream = sqlx::query(
-            "select j.id::text,j.status::text,j.capacity::integer,j.external_request,
+            "select j.id::text,j.status::text,j.capacity::integer,j.requested,j.request_kind_matches,j.request_run_matches,
              c.job_id::text confirmation
-             from (select id,status,capacity,external_request
-                   from private.organisation_schedule_jobs limit 21) j
+             from (select id,status,capacity,requested,request_kind_matches,request_run_matches
+                   from private.organisation_offer_facts limit 21) j
              left join private.organisation_confirmed_slots c on c.job_id=j.id",
         )
         .fetch(&mut *db);
@@ -90,20 +90,20 @@ async fn editable(db: &mut PgConnection, observed: Timestamp) -> Result<Option<S
         || flag(&source, "foreign_offer")?
         || flag(&source, "certificates")?
         || flag(&source, "ready")?
-        || crate::invoice_repository::jobs::changes::restricted(&source)?
+        || changes::restricted(&source)?
     {
         return Ok(None);
     }
     let started = stamp(source.try_get("first_start")?)? <= observed;
     for job in &jobs {
         let staffed = confirmations(&counts, job)?;
-        let capacity =
-            usize::try_from(job.try_get::<i32, _>("capacity")?).map_err(|_| super::INVALID)?;
-        let status = job.try_get::<&str, _>("status")?;
-        if staffed > capacity
-            || (staffed == capacity && status != "filled")
-            || (staffed < capacity && (status != "published" || started))
-            || flag(job, "external_request")?
+        if changes::external_request(job)?
+            || !changes::staffing_allows_change(
+                job.try_get("capacity")?,
+                staffed,
+                job.try_get("status")?,
+                started,
+            )
         {
             return Ok(None);
         }
@@ -145,8 +145,6 @@ async fn editable(db: &mut PgConnection, observed: Timestamp) -> Result<Option<S
 pub(super) async fn read(db: &mut PgConnection, input: Course) -> Result<Value> {
     let key = uuid(input.p_course_run_id.as_deref().ok_or(DENIED)?)?;
     context(db, "luminovia.organisation_target", &key).await?;
-    // Refresh the reader after rolling out the API. Detect the installed
-    // projection in the existing membership read, without an extra round trip.
     let archived: bool =
         sqlx::query_scalar("select archived from private.organisation_company_course")
             .fetch_optional(&mut *db)

@@ -78,21 +78,26 @@ impl Course {
         (2..=20).contains(&capacity)
             && self.offers.values().any(|s| s.staff > 0)
             && self.offers.values().all(|s| {
-                let Ok(max) = usize::try_from(s.capacity) else {
-                    return false;
-                };
                 !s.external
                     && !s.invalid
                     && s.times == self.slots
-                    && s.staff <= max
-                    && if s.staff == max {
-                        s.status == "filled"
-                    } else {
-                        s.status == "published" && !self.started
-                    }
+                    && staffing_allows_change(s.capacity, s.staff, &s.status, self.started)
             })
     }
 }
+pub(in crate::invoice_repository) fn staffing_allows_change(
+    capacity: i32,
+    staffed: usize,
+    status: &str,
+    started: bool,
+) -> bool {
+    let Ok(capacity) = usize::try_from(capacity) else {
+        return false;
+    };
+    (staffed == capacity && status == "filled")
+        || (staffed < capacity && !started && status == "published")
+}
+
 fn times(r: &PgRow) -> Result<Times> {
     Ok((stamp(text(r, "starts_at")?)?, stamp(text(r, "ends_at")?)?))
 }
@@ -145,16 +150,38 @@ pub(super) async fn load(
  c.slots.insert(text(&r,"id")?.to_owned(),t);
  }
     let mut owners = HashMap::new();
-    for r in bounded(sqlx::query("select run_id::text,id::text,status::text,capacity::integer,lifecycle_version,terms_version,issued,requested,external_request from private.change_offers where run_id=any($1::text[]::uuid[]) limit 50001").bind(&ids).fetch_all(&mut *db).await?)?{
- let course=text(&r,"run_id")?;
- let key=text(&r,"id")?;
- let status=text(&r,"status")?;
- let capacity=r.try_get::<i32,_>("capacity")?;
- let rev=json!([key,capacity,status,r.try_get::<i32,_>("lifecycle_version")?,r.try_get::<i32,_>("terms_version")?]);
- let offer=Offer{status:status.into(),capacity,revision:rev,issued:flag(&r,"issued")?||flag(&r,"requested")?,external:flag(&r,"external_request")?,..Offer::default()};
- owners.insert(key.to_owned(),course.to_owned());
- result.get_mut(course).ok_or(STALE)?.offers.insert(key.into(),offer);
- }
+    let rows = sqlx::query(
+        "select run_id::text,id::text,status::text,capacity::integer,lifecycle_version,terms_version,
+         issued,requested,request_kind_matches,request_run_matches
+         from private.change_offer_facts where run_id=any($1::text[]::uuid[]) limit 50001",
+    ).bind(&ids).fetch_all(&mut *db).await?;
+    for row in bounded(rows)? {
+        let course = text(&row, "run_id")?;
+        let key = text(&row, "id")?;
+        let status = text(&row, "status")?;
+        let capacity = row.try_get::<i32, _>("capacity")?;
+        let revision = json!([
+            key,
+            capacity,
+            status,
+            row.try_get::<i32, _>("lifecycle_version")?,
+            row.try_get::<i32, _>("terms_version")?
+        ]);
+        let offer = Offer {
+            status: status.into(),
+            capacity,
+            revision,
+            issued: flag(&row, "issued")? || flag(&row, "requested")?,
+            external: external_request(&row)?,
+            ..Offer::default()
+        };
+        owners.insert(key.to_owned(), course.to_owned());
+        result
+            .get_mut(course)
+            .ok_or(STALE)?
+            .offers
+            .insert(key.into(), offer);
+    }
     let jobs = owners.keys().cloned().collect::<Vec<_>>();
     if jobs.is_empty() {
         return Ok(result);

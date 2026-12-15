@@ -173,7 +173,7 @@ impl Source {
             && self.snapshot["claim_status"] == "confirmed"
             && text(&self.row, "job_status")? == "filled"
             && !flag(&self.row, "company_internal")?
-            && !flag(&self.row, "external_request")?
+            && !super::external_request(&self.row)?
             && self.row.try_get::<i32, _>("capacity")? == 1)
     }
     pub fn retirements(&self, a: &Actor, c: Option<&schedule::Course>) -> Result<Vec<Value>> {
@@ -237,8 +237,8 @@ pub(super) async fn load(
     for r in bounded(sqlx::query("select id::text,job_id::text,lecturer_id::text,course_run_id::text,staff,commissioned,
  claim_status::text,title,time_zone,delivery_type,location,description,lifecycle_version,job_status::text,capacity::integer,company_internal,
  amount::text,total_amount::text,currency,rate_unit,terms,display_name,version,accepted::text,effective_rate,effective_total,requires_contract,teacher,replacement,released,submitted,readiness_version,meeting_url,
- gross_amount::text,gross_total_amount::text,gross_currency,ledger_company::text,run_company::text,disclosed,sibling,invoiced,billed,under_review,reserved,external_request,evidence
- from private.change_source_v2 where id=any($1::text[]::uuid[]) limit 50001").bind(claims).fetch_all(&mut *db).await?)?{
+ gross_amount::text,gross_total_amount::text,gross_currency,ledger_company::text,run_company::text,disclosed,sibling,invoiced,billed,under_review,reserved,requested,request_kind_matches,request_run_matches,evidence
+ from private.change_source_v3 where id=any($1::text[]::uuid[]) limit 50001").bind(claims).fetch_all(&mut *db).await?)?{
  jobs.insert(text(&r,"job_id")?.to_owned());
  sources.insert(text(&r,"id")?.to_owned(),Source::from_row(r)?);
  }
