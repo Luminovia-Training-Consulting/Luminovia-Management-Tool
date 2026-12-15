@@ -11,10 +11,6 @@ import { z } from "zod";
 import { academyHealthInventory } from "./academy-installation.mjs";
 import { inventoryBytes } from "./academy-installation-facts.mjs";
 import { verifyAcademyLicence } from "./academy-licence.mjs";
-import {
-  academyMigrationInventory,
-  loadAcademyMigrations,
-} from "./academy-migrations.mjs";
 import { readRuntimeHandoffFile } from "./academy-runtime-handoff.mjs";
 import { readAcademyOperatorInput } from "./academy-staging-plan.mjs";
 
@@ -399,27 +395,36 @@ export async function monitorAcademy(
         ledger.count > 0 &&
         typeof ledger.last_version === "string" &&
         /^[0-9]{14}$/.test(ledger.last_version);
-      const expectedLedger = academyMigrationInventory(
-        await loadAcademyMigrations(),
-      );
-      const ledgerState = !complete
-        ? "missing_ledger"
-        : ledger.count === expectedLedger.count &&
-            ledger.last_version === expectedLedger.last_version &&
-            ledger.sha256 === expectedLedger.sha256
-          ? "verified"
-          : "ledger_mismatch";
-      quotas = {
-        ...quotas,
-        seats: quotaCapacity(
-          current.quota_usage?.occupied_seats,
-          limits.seat_count,
-        ),
-        storage: quotaCapacity(
-          current.quota_usage?.used_storage_bytes,
-          limits.storage_bytes,
-        ),
-      };
+      const usage = current.quota_usage;
+      const native = current.native_inventory;
+      let ledgerState;
+      if (native) {
+        ledgerState = native.ledger;
+        quotas.seats = {
+          state: native.seats,
+          used: usage.occupied_seats,
+          limit: limits.seat_count,
+        };
+        quotas.storage = {
+          state: native.storage,
+          used: usage.used_storage_bytes,
+          limit: limits.storage_bytes,
+        };
+      } else {
+        // Replay-capable installations may have a release-specific SQL tail.
+        const { academyMigrationInventory, loadAcademyMigrations } =
+          await import("./academy-migrations.mjs");
+        const expectedLedger = academyMigrationInventory(await loadAcademyMigrations());
+        ledgerState = !complete
+          ? "missing_ledger"
+          : ledger.count === expectedLedger.count &&
+              ledger.last_version === expectedLedger.last_version &&
+              ledger.sha256 === expectedLedger.sha256
+            ? "verified"
+            : "ledger_mismatch";
+        quotas.seats = quotaCapacity(usage?.occupied_seats, limits.seat_count);
+        quotas.storage = quotaCapacity(usage?.used_storage_bytes, limits.storage_bytes);
+      }
       const access = ["active", "grace"].includes(current.course_access_status)
         ? current.course_access_status
         : null;

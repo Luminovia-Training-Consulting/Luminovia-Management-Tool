@@ -21,9 +21,9 @@ const MAX_TOTAL: u64 = 512 * 1024 * 1024;
 const MAX_PATH: usize = 250;
 const REPOSITORY: &str = "Luminovia-Training-Consulting/Luminovia-Management-Tool";
 const BRANCH: &str = "main";
-const PREFIX_COUNT: u64 = 784;
-const PREFIX_THROUGH: &str = "20261213161000";
-const PREFIX_HASH: &str = "c2024add8f4ad4d00782487dba8aa62aadd6a9ec53df74dedc50f05004b71110";
+#[path = "common/storage_pin.rs"]
+mod storage_pin;
+use storage_pin::{PREFIX_COUNT, PREFIX_HASH, PREFIX_THROUGH};
 // The CLI owns its input budget (the Python API receives an already-parsed value).
 // serde_json also requires valid Unicode and integer JSON numbers; Python's `str`/equality
 // coercions can accept some non-string fields and values such as 1.0 where this cannot.

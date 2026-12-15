@@ -152,6 +152,14 @@ renewal, course access, status and health then require the verified Rust
 executable. The legacy migration runner is disabled. The same restriction
 applies if the private Compose runtime already specifies this mode.
 
+In storage-only mode the Rust inventory checks the installed ledger against
+this release's pinned 784 entries through `20261213161000`. It hashes each
+source once and compares versions and digests in order. Health reporting
+needs no local SQL archive. A missing or different ledger degrades health
+without modifying the database. Capacity states come from the signed seat
+and storage limits and observed usage. Older installations with a distinct
+migration history retain the release-specific comparison in replay mode.
+
 Use the release-matched operator and installation script together. The Rust
 operator verifies the current and previous licence envelopes directly using
 the independently supplied Ed25519 public key in SPKI PEM format. Verification

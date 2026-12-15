@@ -22,10 +22,6 @@ import {
   preparedReceipt,
 } from "./academy-installation-facts.mjs";
 import { verifyAcademyLicence } from "./academy-licence.mjs";
-import {
-  academyMigrationsScript,
-  loadAcademyMigrations,
-} from "./academy-migrations.mjs";
 import { readAcademyOperatorInput } from "./academy-staging-plan.mjs";
 
 import {
@@ -440,7 +436,7 @@ export async function academyHealthInventory(root, expected) {
     if (!/^[0-9a-f]{64}$/.test(databaseId))
       throw new Error("academy_status_target_mismatch");
     const transport = useNativeOperator(target)
-      ? nativeTransport(15000, ["exec", databaseId])
+      ? nativeTransport(15000, ["exec", databaseId], target.required)
       : legacySql;
     return readAcademyInstallationStatus(
       {
@@ -546,16 +542,16 @@ function matchComposeSocket(command, host, port, database, timeout) {
     throw new Error("academy_native_socket_mismatch");
 }
 
-function nativeTransport(timeout, compose) {
+function nativeTransport(timeout, compose, strictInventory = false) {
   const transport = Object.freeze({});
   nativeOperators.set(
     transport,
-    localOperator(process.env.PORTAL_ACADEMY_OPERATOR_BIN, timeout, compose),
+    localOperator(process.env.PORTAL_ACADEMY_OPERATOR_BIN, timeout, compose, strictInventory),
   );
   return transport;
 }
 
-function localOperator(binary, timeout, compose) {
+function localOperator(binary, timeout, compose, strictInventory) {
   return (terms, envelope, publicKey, command) => {
     const reject = () => {
       throw new Error("academy_installation_database_rejected");
@@ -644,6 +640,26 @@ function localOperator(binary, timeout, compose) {
           )
         )
           reject();
+        // Only the matched storage-only operator may attest the installed
+        // baseline. Never interpret arbitrary fields from a legacy executor.
+        if (strictInventory && command.action === "inventory") {
+          const { storage_baseline, quota_states } = row;
+          const states = ["available", "at_capacity", "over_capacity"];
+          const ledger = clean.migration_ledger;
+          if (
+            !["verified", "ledger_mismatch", "missing_ledger"].includes(storage_baseline) ||
+            !states.includes(quota_states?.seats) ||
+            !states.includes(quota_states?.storage) ||
+            (storage_baseline === "verified" &&
+              (!ledger?.count || !ledger.last_version || !ledger.sha256))
+          )
+            reject();
+          clean.native_inventory = {
+            ledger: storage_baseline,
+            seats: quota_states.seats,
+            storage: quota_states.storage,
+          };
+        }
         return { ...clean, licence_expires_at, licence_grace_until };
       }
       case "prepare": {
@@ -778,6 +794,8 @@ async function migrateAcademyInstallation(input) {
     process.env.PORTAL_ACADEMY_RUNTIME_ROOT,
     true,
   );
+  const { academyMigrationsScript, loadAcademyMigrations } =
+    await import("./academy-migrations.mjs");
   const migrations = await loadAcademyMigrations();
   requireStoppedAcademyIngress(
     process.env.PORTAL_ACADEMY_RUNTIME_ROOT,
