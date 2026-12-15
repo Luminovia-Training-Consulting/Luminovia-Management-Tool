@@ -110,17 +110,16 @@ pub(super) fn task_record(row: &PgRow) -> Result<Value> {
 }
 
 pub(super) async fn details(
-    db: &mut PgConnection,
+    batch: &mut Batch<'_>,
     key: &str,
     a: &Actor,
     view: &mut Value,
 ) -> Result<()> {
     let mut tasks = Vec::new();
-    for row in rows(
-        db,
+    for row in batch.rows(
         "select id::text,title,required,responsible_user_id::text,responsible_name,
-        due_at::text,completed_at::text,version from private.start_tasks
-        where course_run_id=$1::text::uuid order by due_at nulls last,created_at,id limit 50001",
+        due_at::text,completed_at::text,version,course_run_id::text as batch_id from private.start_tasks
+        where course_run_id=any($1::text[]::uuid[]) order by due_at nulls last,created_at,id limit $2",
         key,
     )
     .await?
@@ -131,27 +130,23 @@ pub(super) async fn details(
         tasks.push(item);
     }
     view["tasks"] = Value::Array(tasks);
-    let jobs: Vec<(String, String)> = bounded(
-        sqlx::query_as(
-            "select id::text,title from private.start_jobs
-        where course_run_id=$1::text::uuid order by created_at,id limit 50001",
+    let mut jobs = Vec::new();
+    for row in batch
+        .rows(
+            "select id::text,title,course_run_id::text as batch_id from private.start_jobs
+        where course_run_id=any($1::text[]::uuid[]) order by created_at,id limit $2",
+            key,
         )
-        .bind(key)
-        .fetch_all(&mut *db)
-        .await?,
-    )?;
-    view["jobs"] = Value::Array(
-        jobs.into_iter()
-            .map(|(id, title)| json!({"id":id,"title":title}))
-            .collect(),
-    );
-    let documents:Vec<(String,String,String)>=bounded(sqlx::query_as("select id::text,name,job_id::text from private.start_job_files
-        where course_run_id=$1::text::uuid and clean_version order by created_at desc,id limit 50001").bind(key).fetch_all(db).await?)?;
-    view["documents"] = Value::Array(
-        documents
-            .into_iter()
-            .map(|(id, name, job_id)| json!({"id":id,"name":name,"job_id":job_id}))
-            .collect(),
-    );
+        .await?
+    {
+        jobs.push(json!({"id":row.try_get::<&str,_>(0)?,"title":row.try_get::<&str,_>(1)?}));
+    }
+    view["jobs"] = Value::Array(jobs);
+    let mut documents = Vec::new();
+    for row in batch.rows("select id::text,name,job_id::text,course_run_id::text as batch_id from private.start_job_files
+        where course_run_id=any($1::text[]::uuid[]) and clean_version order by created_at desc,id limit $2",key).await?{
+        documents.push(json!({"id":row.try_get::<&str,_>(0)?,"name":row.try_get::<&str,_>(1)?,"job_id":row.try_get::<&str,_>(2)?}));
+    }
+    view["documents"] = Value::Array(documents);
     Ok(())
 }

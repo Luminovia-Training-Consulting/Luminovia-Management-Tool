@@ -3,17 +3,16 @@ use super::*;
 type Schedule = BTreeMap<String, String>;
 pub(super) type Days = BTreeMap<String, Schedule>;
 pub(super) async fn days(db: &mut PgConnection, run: &str) -> Result<Days> {
-    days_with(db, run, Facts::Account).await
+    days_with(&mut Batch::single(db), run, Facts::Account).await
 }
-pub(super) async fn days_with(db: &mut PgConnection, run: &str, scope: Facts) -> Result<Days> {
+pub(super) async fn days_with(batch: &mut Batch<'_>, run: &str, scope: Facts) -> Result<Days> {
     let mut slots = BTreeMap::<(String, String), BTreeMap<String, String>>::new();
     let mut count = 0;
-    for r in rows(
-        db,
+    for r in batch.rows(
         facts_query!(
             scope,
-            "select lecturer_id::text,id::text,starts_at::text,ends_at::text,time_zone from ",
-            "start_allocations where run_id=$1::text::uuid order by id limit 50001"
+            "select lecturer_id::text,id::text,starts_at::text,ends_at::text,time_zone,run_id::text as batch_id from ",
+            "start_allocations where run_id=any($1::text[]::uuid[]) order by id limit $2"
         ),
         run,
     )
@@ -63,11 +62,10 @@ pub(super) fn access_key(delivery: &Value, days: &Schedule) -> Option<String> {
     Some(fingerprint(&format!("{}:{days}", canonical(delivery))))
 }
 pub(super) async fn delivery(db: &mut PgConnection, run: &str) -> Result<Value> {
-    delivery_with(db, run, Facts::Account).await
+    delivery_with(&mut Batch::single(db), run, Facts::Account).await
 }
-pub(super) async fn delivery_with(db: &mut PgConnection, run: &str, scope: Facts) -> Result<Value> {
-    let r=sqlx::query(facts_query!(scope, "select time_zone,delivery_type,venue,meeting_url,url,company_platform,defaults::text,overrides_enabled from ", "start_delivery where run_id=$1::text::uuid"))
- .bind(run).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+pub(super) async fn delivery_with(batch: &mut Batch<'_>, run: &str, scope: Facts) -> Result<Value> {
+    let r=batch.one(facts_query!(scope, "select time_zone,delivery_type,venue,meeting_url,url,company_platform,defaults::text,overrides_enabled,run_id::text as batch_id from ", "start_delivery where run_id=any($1::text[]::uuid[]) limit $2"),run).await?.ok_or(DENIED)?;
     let zone: &str = r.try_get(0)?;
     let mode: &str = r.try_get(1)?;
     let venue: Option<&str> = r.try_get(2)?;
@@ -79,16 +77,16 @@ pub(super) async fn delivery_with(db: &mut PgConnection, run: &str, scope: Facts
         let defaults = decode(raw)?;
         let enabled: bool = r.try_get(7)?;
         let mut complete = true;
-        for row in rows(
-            db,
-            facts_query!(
-                scope,
-                "select id::text,config::text from ",
-                "start_delivery_slots where run_id=$1::text::uuid order by id limit 50001"
-            ),
-            run,
-        )
-        .await?
+        for row in batch
+            .rows(
+                facts_query!(
+                    scope,
+                    "select id::text,config::text,run_id::text as batch_id from ",
+                    "start_delivery_slots where run_id=any($1::text[]::uuid[]) order by id limit $2"
+                ),
+                run,
+            )
+            .await?
         {
             let mut config = defaults.clone();
             let fields = config.as_object_mut().ok_or(INVALID)?;
@@ -122,17 +120,17 @@ pub(super) async fn delivery_with(db: &mut PgConnection, run: &str, scope: Facts
     )
 }
 pub(super) async fn staffing(
-    db: &mut PgConnection,
+    batch: &mut Batch<'_>,
     run: &str,
     settings: &Value,
     scope: Facts,
 ) -> Result<(bool, bool)> {
     let mut times = Vec::new();
     let mut assignments = BTreeMap::<String, BTreeSet<String>>::new();
-    for row in rows(db,facts_query!(scope, "select s.id::text,s.starts_at::text,s.ends_at::text,a.lecturer_id::text from ", "training_slots s
+    for row in batch.rows(facts_query!(scope, "select s.id::text,s.starts_at::text,s.ends_at::text,a.lecturer_id::text,s.run_id::text as batch_id from ", "training_slots s
  left join ", "training_staff_slots l on l.run_id=s.run_id and (l.course_session_id is null or l.course_session_id=s.id) and (l.starts_at,l.ends_at)=(s.starts_at,s.ends_at)
  left join ", "training_allocations a on a.job_id=l.job_id and (a.starts_at,a.ends_at)=(s.starts_at,s.ends_at)
- where s.run_id=$1::text::uuid order by s.id limit 50001"),run).await?{
+ where s.run_id=any($1::text[]::uuid[]) order by s.id limit $2"),run).await?{
  let key:&str=row.try_get(0)?;
  if !assignments.contains_key(key){times.push(format!("{key}:{}:{}",row.try_get::<&str,_>(1)?,row.try_get::<&str,_>(2)?))}
  let people=assignments.entry(key.to_string()).or_default();
@@ -226,14 +224,13 @@ pub(super) async fn contacts(
         .collect())
 }
 
-pub(super) async fn contact_with(db: &mut PgConnection, run: &str, scope: Facts) -> Result<Value> {
+pub(super) async fn contact_with(batch: &mut Batch<'_>, run: &str, scope: Facts) -> Result<Value> {
     let mut choice = ContactChoice::default();
-    for r in rows(
-        db,
+    for r in batch.rows(
         facts_query!(
             scope,
-            "select id::text,name,email,phone,own_id::text,configured::text,default_id::text from ",
-            "start_contacts where run_id=$1::text::uuid limit 50001"
+            "select id::text,name,email,phone,own_id::text,configured::text,default_id::text,run_id::text as batch_id from ",
+            "start_contacts where run_id=any($1::text[]::uuid[]) limit $2"
         ),
         run,
     )

@@ -39,14 +39,11 @@ fn progress(view: &mut Value, checks: Vec<Value>, overdue: bool, finished: bool)
 fn defaults(internal: bool) -> Value {
     json!({"version":0,"materials_required":internal,"customer_required":internal,"contact_required":true,"agreement_required":internal,"instructions_required":false,"instructions":"","instruction_version":1,"meeting_url":"","preparation_deadline":null,"sessions_confirmed":false})
 }
-async fn exam(db: &mut PgConnection, key: &str) -> Result<ExamDecision> {
-    let row = sqlx::query(
-        "select written,required,timed,paper,without_exam_version,version
-        from private.training_settings where run_id=$1::text::uuid",
-    )
-    .bind(key)
-    .fetch_one(db)
-    .await?;
+async fn exam(batch: &mut Batch<'_>, key: &str) -> Result<ExamDecision> {
+    let row = batch.one(
+        "select written,required,timed,paper,without_exam_version,version,run_id::text as batch_id
+        from private.training_settings where run_id=any($1::text[]::uuid[]) limit $2",
+key).await?.ok_or(INVALID)?;
     ExamDecision::read(&row)
 }
 
@@ -64,14 +61,14 @@ struct Team {
     outlines: Vec<Value>,
 }
 async fn team(
-    db: &mut PgConnection,
+    batch: &mut Batch<'_>,
     key: &str,
     a: &Actor,
     delivery: &Value,
     open: bool,
     scope: Facts,
 ) -> Result<Team> {
-    let days = schedule::days_with(db, key, scope).await?;
+    let days = schedule::days_with(batch, key, scope).await?;
     let assigned = !days.is_empty();
     let mut team = Team {
         assigned,
@@ -82,12 +79,11 @@ async fn team(
         ..Team::default()
     };
     let mut receipts = HashMap::<(String, String), String>::new();
-    for row in rows(
-        db,
+    for row in batch.rows(
         facts_query!(
             scope,
-            "select lecturer_id::text,teaching_day::text,schedule_key from ",
-            "training_prepared where run_id=$1::text::uuid limit 50001"
+            "select lecturer_id::text,teaching_day::text,schedule_key,run_id::text as batch_id from ",
+            "training_prepared where run_id=any($1::text[]::uuid[]) limit $2"
         ),
         key,
     )
@@ -95,7 +91,7 @@ async fn team(
     {
         receipts.insert((row.try_get(0)?, row.try_get(1)?), row.try_get(2)?);
     }
-    let people=rows(db,facts_query!(scope, "select p.id::text,p.display_name,p.acknowledged,p.has_file,p.revision,p.file_id::text,p.file_name,c.access_key from ", "start_people p left join ", "training_access_checks c on c.run_id=p.run_id and c.lecturer_id=p.id where p.run_id=$1::text::uuid order by p.display_name,p.id limit 50001"),key).await?;
+    let people=batch.rows(facts_query!(scope, "select p.id::text,p.display_name,p.acknowledged,p.has_file,p.revision,p.file_id::text,p.file_name,c.access_key,p.run_id::text as batch_id from ", "start_people p left join ", "training_access_checks c on c.run_id=p.run_id and c.lecturer_id=p.id where p.run_id=any($1::text[]::uuid[]) order by p.display_name,p.id limit $2"),key).await?;
     if people.len() != days.len() {
         return Err(INVALID);
     }
@@ -139,15 +135,15 @@ async fn team(
     Ok(team)
 }
 pub(super) async fn snapshot(
-    db: &mut PgConnection,
+    batch: &mut Batch<'_>,
     a: &Actor,
     course: &Value,
     summary: bool,
 ) -> Result<Value> {
-    snapshot_with(db, a, course, summary, None).await
+    snapshot_with(batch, a, course, summary, None).await
 }
 pub(super) async fn snapshot_with(
-    db: &mut PgConnection,
+    batch: &mut Batch<'_>,
     a: &Actor,
     course: &Value,
     summary: bool,
@@ -173,9 +169,9 @@ pub(super) async fn snapshot_with(
     let overdue = deadline.is_some_and(|d| d <= a.now);
     let finished = finish.is_some_and(|d| d <= a.now);
     let open = finish.is_some_and(|d| d > a.now);
-    let delivery = schedule::delivery_with(db, key, scope).await?;
+    let delivery = schedule::delivery_with(batch, key, scope).await?;
     let delivered = delivery["ready"] == true;
-    let contact = schedule::contact_ready(&schedule::contact_with(db, key, scope).await?);
+    let contact = schedule::contact_ready(&schedule::contact_with(batch, key, scope).await?);
     let mut view = json!({"id":key,"title":course["title"],"organisation_name":course["organisation_name"],"time_zone":course["time_zone"],"delivery_type":course["delivery_type"],"venue":"","meeting_url":"","starts_at":course["starts_at"],"ends_at":course["ends_at"],"as_of":utc(a.now),"effective_deadline":deadline.map(utc),"can_manage":a.manager,"can_acknowledge":false,"tasks":[],"lecturers":[],"responsible_people":[],"documents":[],"jobs":[]});
     if course["company_only"] == true {
         view["company_preparation"] = json!(true);
@@ -209,23 +205,20 @@ pub(super) async fn snapshot_with(
     let (mut settings, decision) = if let Some(inputs) = alert {
         inputs
     } else {
-        let settings = sqlx::query(
+        let settings = batch.one(
             "select version,materials_required,customer_required,contact_required,
             agreement_required,instructions_required,instructions,instruction_version,
-            meeting_url,preparation_deadline::text,confirmed_schedule,confirmed_staffing
-            from private.start_settings where course_run_id=$1::text::uuid",
-        )
-        .bind(key)
-        .fetch_optional(&mut *db)
-        .await?
+            meeting_url,preparation_deadline::text,confirmed_schedule,confirmed_staffing,course_run_id::text as batch_id
+            from private.start_settings where course_run_id=any($1::text[]::uuid[]) limit $2",
+key).await?
         .as_ref()
         .map(|row| facts::settings(row, scope))
         .transpose()?
         .unwrap_or_else(|| defaults(true));
-        (settings, exam(db, key).await?)
+        (settings, exam(batch, key).await?)
     };
-    let (staffed, confirmed) = schedule::staffing(db, key, &settings, scope).await?;
-    let team = team(db, key, a, &delivery, open, scope).await?;
+    let (staffed, confirmed) = schedule::staffing(batch, key, &settings, scope).await?;
+    let team = team(batch, key, a, &delivery, open, scope).await?;
     let company = !course["organisation_id"].is_null();
     progress(
         &mut view,
@@ -332,6 +325,6 @@ pub(super) async fn snapshot_with(
         view["responsible_people"] = Value::Array(people);
     }
     view["lecturers"] = Value::Array(team.members);
-    facts::details(db, key, a, &mut view).await?;
+    facts::details(batch, key, a, &mut view).await?;
     Ok(view)
 }

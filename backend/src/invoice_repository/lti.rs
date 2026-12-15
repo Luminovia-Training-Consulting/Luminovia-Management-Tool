@@ -189,18 +189,27 @@ async fn grades(db: &mut PgConnection, input: Grades) -> Result<Value> {
     let mut counts = std::collections::BTreeMap::<String, usize>::new();
     if !ids.is_empty() {
         let mut grades=sqlx::query_scalar::<_,String>("select line_item_id::text from private.placement_scores where line_item_id=any($1::text[]::uuid[]) and score_ratio is not null")
-        .bind(ids).fetch(&mut *db);
+        .bind(&ids).fetch(&mut *db);
         while let Some(id) = std::future::poll_fn(|cx| grades.as_mut().poll_next(cx)).await {
             *counts.entry(id?).or_default() += 1;
         }
     }
-    let mut items = Vec::new();
-    for r in columns {
-        let item = text(&r, "item")?;
-        let graded = counts.get(item).copied().unwrap_or_default();
-        let facts=sqlx::query("select subject_id::text,name,score_ratio::text,score_maximum::text,grading_progress,comment from private.placement_scores s where line_item_id=$1::text::uuid order by name,s.subject_id limit 100").bind(item).fetch_all(&mut *db).await?;
-        let mut results = Vec::new();
-        for row in facts {
+    // Keep the full count in Rust, but only load the first 100 results
+    // per column. Preserve the database collation and subject tie-breaker.
+    let mut results_by_item = std::collections::BTreeMap::<String, Vec<Value>>::new();
+    if !ids.is_empty() {
+        let mut rows=sqlx::query("select c.item::text, s.subject_id::text,s.name,s.score_ratio::text,
+            s.score_maximum::text,s.grading_progress,s.comment
+            from unnest($1::text[]::uuid[]) c(item)
+            cross join lateral (select subject_id,name,score_ratio,score_maximum,grading_progress,comment
+                from private.placement_scores where line_item_id=c.item
+                order by name,subject_id limit 100) s
+            order by c.item,s.name,s.subject_id").bind(ids).fetch(&mut *db);
+        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+            let row = row?;
+            let results = results_by_item
+                .entry(text(&row, "item")?.to_owned())
+                .or_default();
             let score = row
                 .try_get::<Option<&str>, _>("score_ratio")?
                 .map(|ratio| score_value(ratio, text(&row, "score_maximum")?))
@@ -208,6 +217,12 @@ async fn grades(db: &mut PgConnection, input: Grades) -> Result<Value> {
             results.push(json!({"subject_id":text(&row,"subject_id")?,"name":row.try_get::<Option<&str>,_>("name")?,"score":score,
                 "grading_progress":row.try_get::<Option<&str>,_>("grading_progress")?,"comment":row.try_get::<Option<&str>,_>("comment")?}));
         }
+    }
+    let mut items = Vec::new();
+    for r in columns {
+        let item = text(&r, "item")?;
+        let graded = counts.get(item).copied().unwrap_or_default();
+        let results = results_by_item.remove(item).unwrap_or_default();
         items.push(json!({"id":item,"label":text(&r,"label")?,"maximum":parse(text(&r,"maximum")?)?,"graded":graded,"results":results}))
     }
     Ok(Value::Array(items))

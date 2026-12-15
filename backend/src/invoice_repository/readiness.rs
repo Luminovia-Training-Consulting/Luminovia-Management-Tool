@@ -28,6 +28,8 @@ macro_rules! facts_query {
         }
     };
 }
+mod batch;
+use batch::Batch;
 mod checklist;
 mod confirmations;
 mod facts;
@@ -172,8 +174,14 @@ pub async fn course_start_ready(db: &mut PgConnection, key: &str, now: Timestamp
         now,
         zone: String::new(),
     };
-    let view =
-        checklist::snapshot_with(db, &background, &course, true, Some((settings, exam))).await?;
+    let view = checklist::snapshot_with(
+        &mut Batch::single(db),
+        &background,
+        &course,
+        true,
+        Some((settings, exam)),
+    )
+    .await?;
     Ok(matches!(
         view["status"].as_str(),
         Some("ready" | "completed")
@@ -201,9 +209,6 @@ async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -
         .execute(db)
         .await?;
     Ok(())
-}
-async fn rows(db: &mut PgConnection, sql: &'static str, run: &str) -> Result<Vec<PgRow>> {
-    bounded(sqlx::query(sql).bind(run).fetch_all(db).await?)
 }
 pub(super) async fn save_task_in_transaction(db: &mut PgConnection, args: Value) -> Result<Value> {
     work_edit::save(db, serde_json::from_value(args).map_err(|_| BAD)?).await

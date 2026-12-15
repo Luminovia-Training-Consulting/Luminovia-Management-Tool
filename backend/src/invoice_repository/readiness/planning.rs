@@ -107,9 +107,13 @@ pub(super) async fn read(db: &mut PgConnection, p: Course) -> Result<Value> {
     let a = actor(db).await?;
     let key = p.p_course_run_id.as_deref().map(id).transpose()?;
     let mut result = Vec::new();
-    for raw in courses(db, key.as_deref(), false, a.now).await? {
-        let course = facts::run(&raw)?;
-        result.push(checklist::snapshot(db, &a, &course, false).await?);
+    let selected = courses(db, key.as_deref(), false, a.now).await?;
+    for page in selected.chunks(batch::PAGE) {
+        let mut batch = Batch::page(db, page)?;
+        for raw in page {
+            let course = facts::run(raw)?;
+            result.push(checklist::snapshot(&mut batch, &a, &course, false).await?);
+        }
     }
     Ok(Value::Array(result))
 }
@@ -134,46 +138,50 @@ pub(super) async fn planning(db: &mut PgConnection, p: Course) -> Result<Value> 
             .collect()
     }
     let mut items = Vec::new();
-    for raw in courses(db, key.as_deref(), true, a.now).await? {
-        let course = facts::run(&raw)?;
-        let view = checklist::snapshot(db, &a, &course, true).await?;
-        let ready = matches!(view["status"].as_str(), Some("ready" | "completed"));
-        if key.is_none() && ready {
-            continue;
-        }
-        let id = course["id"].as_str().ok_or(INVALID)?;
-        let policy = facts::policy(&raw)?;
-        let names = view["prepared_days"]
-            .as_array()
-            .ok_or(INVALID)?
-            .iter()
-            .filter_map(|v| v["display_name"].as_str())
-            .collect::<BTreeSet<_>>();
-        let responsible = if policy["responsible"].is_null() && !names.is_empty() {
-            json!(names.into_iter().collect::<Vec<_>>().join(", "))
-        } else {
-            policy["responsible"].clone()
-        };
-        let deadline = time(&view["effective_deadline"])?;
-        let status = if course["starts_at"].is_null() {
-            "unscheduled"
-        } else if ready {
-            "ready"
-        } else if deadline.is_some_and(|d| d <= a.now) {
-            "overdue"
-        } else {
-            "pending"
-        };
-        let missing = view["checks"]
-            .as_array()
-            .ok_or(INVALID)?
-            .iter()
-            .filter(|v| v["applicable"] == true && v["complete"] == false)
-            .map(|v| &v["code"])
-            .collect::<Vec<_>>();
-        items.push(json!({"id":id,"title":course["title"],"starts_at":course["starts_at"],"time_zone":course["time_zone"],"deadline":view["effective_deadline"],"status":status,"missing":missing,"responsible":responsible,"backup":policy["backup"],"version":policy["version"].as_i64().unwrap_or_default(),"responsible_id":policy["responsible_id"],"backup_id":policy["backup_id"]}));
-        if items.len() == 100 {
-            break;
+    let selected = courses(db, key.as_deref(), true, a.now).await?;
+    'pages: for page in selected.chunks(batch::PAGE) {
+        let mut batch = Batch::page(db, page)?;
+        for raw in page {
+            let course = facts::run(raw)?;
+            let view = checklist::snapshot(&mut batch, &a, &course, true).await?;
+            let ready = matches!(view["status"].as_str(), Some("ready" | "completed"));
+            if key.is_none() && ready {
+                continue;
+            }
+            let id = course["id"].as_str().ok_or(INVALID)?;
+            let policy = facts::policy(raw)?;
+            let names = view["prepared_days"]
+                .as_array()
+                .ok_or(INVALID)?
+                .iter()
+                .filter_map(|v| v["display_name"].as_str())
+                .collect::<BTreeSet<_>>();
+            let responsible = if policy["responsible"].is_null() && !names.is_empty() {
+                json!(names.into_iter().collect::<Vec<_>>().join(", "))
+            } else {
+                policy["responsible"].clone()
+            };
+            let deadline = time(&view["effective_deadline"])?;
+            let status = if course["starts_at"].is_null() {
+                "unscheduled"
+            } else if ready {
+                "ready"
+            } else if deadline.is_some_and(|d| d <= a.now) {
+                "overdue"
+            } else {
+                "pending"
+            };
+            let missing = view["checks"]
+                .as_array()
+                .ok_or(INVALID)?
+                .iter()
+                .filter(|v| v["applicable"] == true && v["complete"] == false)
+                .map(|v| &v["code"])
+                .collect::<Vec<_>>();
+            items.push(json!({"id":id,"title":course["title"],"starts_at":course["starts_at"],"time_zone":course["time_zone"],"deadline":view["effective_deadline"],"status":status,"missing":missing,"responsible":responsible,"backup":policy["backup"],"version":policy["version"].as_i64().unwrap_or_default(),"responsible_id":policy["responsible_id"],"backup_id":policy["backup_id"]}));
+            if items.len() == 100 {
+                break 'pages;
+            }
         }
     }
     Ok(json!({"items":items,"can_manage":a.manager,"staff":staff}))

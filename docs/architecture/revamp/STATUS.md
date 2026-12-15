@@ -8,6 +8,18 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Course readiness and start planning read authorized runs in groups of 32.
+Rust groups the rows by run ID and calculates each checklist in the
+original course order. Each query retains at most 4,096 rows per group.
+If a query exceeds that threshold, its partial results are discarded and
+the worker reads that dataset separately per run under the existing
+50,000-row limit. Single-course writes and maintenance alerts keep their
+own scopes. These changes use the existing views.
+
+The LTI grade reader loads the first 100 results per selected line item
+in one request, preserving name and subject ordering. Rust still counts
+all graded entries, including those outside the displayed results.
+
 Native portal planning requests pass their validated JSON value directly
 to the account-token service. The compatibility worker still decodes its
 wire envelope at the boundary. Both use the same permission checks and
