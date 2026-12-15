@@ -905,57 +905,25 @@ export function createRelease(options) {
     const commit = options.commit;
     const rust = process.env.PORTAL_RUST_PACKAGE === "1";
     const storageOnly = storageOnlyMode();
-    const ltiIngress = process.env.PORTAL_RUST_LTI_INGRESS ?? "0";
-    const ltiFullIngress = process.env.PORTAL_RUST_LTI_FULL_INGRESS ?? "0";
-    if (!["0", "1"].includes(ltiIngress) || !["0", "1"].includes(ltiFullIngress))
-        throw new Error("PORTAL_RUST_LTI_INGRESS and PORTAL_RUST_LTI_FULL_INGRESS must be 0 or 1.");
-    if (ltiFullIngress === "1" && (ltiIngress !== "1" || !storageOnly))
-        throw new Error("Native LTI full ingress requires LTI ingress and storage-only mode.");
-    const documentsIngress = process.env.PORTAL_RUST_DOCUMENTS_INGRESS ?? "0";
-    if (!['0', '1'].includes(documentsIngress))
-        throw new Error("PORTAL_RUST_DOCUMENTS_INGRESS must be 0 or 1.");
-    if (documentsIngress === "1" && !storageOnly)
-        throw new Error("Native documents ingress requires storage-only mode.");
-    const brandingIngress = process.env.PORTAL_RUST_BRANDING_INGRESS ?? "0";
-    if (!["0", "1"].includes(brandingIngress)) throw new Error("PORTAL_RUST_BRANDING_INGRESS must be 0 or 1.");
-    if (brandingIngress === "1" && (documentsIngress !== "1" || (process.env.PORTAL_RUST_UPLOADS_INGRESS ?? "0") !== "1" || !storageOnly))
-        throw new Error("Native branding ingress requires documents, uploads, and storage-only mode.");
-    const accountInvitesIngress = process.env.PORTAL_RUST_ACCOUNT_INVITES_INGRESS ?? "0";
-    const inviteIngress = process.env.PORTAL_RUST_INVITE_INGRESS ?? "0";
-    if (!["0", "1"].includes(accountInvitesIngress))
-        throw new Error("PORTAL_RUST_ACCOUNT_INVITES_INGRESS must be 0 or 1.");
-    if (accountInvitesIngress === "1" && (inviteIngress !== "1" || !storageOnly))
-        throw new Error("Native account invitation ingress requires invite ingress and storage-only mode.");
-    const accountCreateIngress = process.env.PORTAL_RUST_ACCOUNT_CREATE_INGRESS ?? "0";
-    if (!["0", "1"].includes(accountCreateIngress))
-        throw new Error("PORTAL_RUST_ACCOUNT_CREATE_INGRESS must be 0 or 1.");
-    if (accountCreateIngress === "1" && (accountInvitesIngress !== "1" || inviteIngress !== "1" ||
-        process.env.PORTAL_RUST_ENTRY_WORKER !== "1" || !storageOnly))
-        throw new Error("Native account creation ingress requires account invitation ingress, invite ingress, the entry worker and storage-only mode.");
-    const deletionsIngress = process.env.PORTAL_RUST_DELETIONS_INGRESS ?? "0";
-    if (!["0", "1"].includes(deletionsIngress))
-        throw new Error("PORTAL_RUST_DELETIONS_INGRESS must be 0 or 1.");
-    if (deletionsIngress === "1" && (!storageOnly || process.env.PORTAL_RUST_REMOVAL_WORKER !== "1" ||
-        process.env.PORTAL_RUST_REMOVAL_ACCOUNT !== "1"))
-        throw new Error("Native deletions ingress requires storage-only mode, the removal worker and removal account support.");
-    const deliverySetting = process.env.PORTAL_RUST_DELIVERY_ONLY ?? "0";
-    if (deliverySetting !== "0" && deliverySetting !== "1")
-        throw new Error("PORTAL_RUST_DELIVERY_ONLY must be 0 or 1.");
-    const deliveryOnly = deliverySetting === "1";
-    const edgeSetting = process.env.PORTAL_RUST_NO_EDGE ?? "0";
-    if (!["0", "1"].includes(edgeSetting))
-        throw new Error("PORTAL_RUST_NO_EDGE must be 0 or 1.");
-    const noEdge = edgeSetting === "1";
-    const composeMode = process.env.PORTAL_RUST_NATIVE_COMPOSE ?? "0";
-    if (!["0", "1"].includes(composeMode))
-        throw new Error("PORTAL_RUST_NATIVE_COMPOSE must be 0 or 1.");
-    const nativeCompose = composeMode === "1";
-    if (nativeCompose && !noEdge)
-        throw new Error("Native Compose requires the Edge-free release profile.");
-    if (noEdge && !deliveryOnly)
-        throw new Error("An Edge-free release requires native delivery.");
-    if (deliveryOnly && !storageOnly)
-        throw new Error("Native delivery-only packaging requires storage-only mode.");
+    // Forward only reviewed flags to the isolated Rust release planner.
+    // Node-only releases cannot satisfy storage-dependent routes.
+    const switches = {STORAGE_ONLY: storageOnly};
+    for (const suffix of [
+        "LTI_INGRESS", "LTI_FULL_INGRESS", "DOCUMENTS_INGRESS", "UPLOADS_INGRESS",
+        "BRANDING_INGRESS", "INVITE_INGRESS", "ACCOUNT_INVITES_INGRESS",
+        "ACCOUNT_CREATE_INGRESS", "ENTRY_WORKER", "DELETIONS_INGRESS",
+        "REMOVAL_WORKER", "REMOVAL_ACCOUNT", "DELIVERY_ONLY", "NO_EDGE", "NATIVE_COMPOSE",
+    ]) {
+        const name = "PORTAL_RUST_" + suffix;
+        const value = process.env[name] ?? "0";
+        if (value !== "0" && value !== "1") throw new Error(name + " must be 0 or 1.");
+        switches[suffix] = value === "1";
+    }
+    const {DELIVERY_ONLY: deliveryOnly, NO_EDGE: noEdge, NATIVE_COMPOSE: nativeCompose} = switches;
+    if (!rust && (deliveryOnly || noEdge || nativeCompose || switches.LTI_FULL_INGRESS ||
+        switches.DOCUMENTS_INGRESS || switches.BRANDING_INGRESS || switches.ACCOUNT_INVITES_INGRESS ||
+        switches.ACCOUNT_CREATE_INGRESS || switches.DELETIONS_INGRESS))
+        throw new Error("Native delivery and storage-only routes require a Rust package.");
     if (storageOnly && (!rust || options.installedBaseline !== "d9d0bed6"))
         throw new Error("Storage-only packaging requires native binaries and the verified KVM baseline.");
     if (rust && (options.verifyGit === false || sourceRoot !== realpathSync(".")))
@@ -1180,7 +1148,7 @@ export function createRelease(options) {
         }
         const generated = deliveryOnly ? new Map() : workerArtifacts(sourceRoot, tracked);
         let nativeRuntime;
-        const runtimeInputs = {fragments: [], installed: history.installed};
+        const runtimeInputs = {fragments: [], installed: history.installed, switches};
         if (rust) {
             // Bind the Rust decision to the exact web and proof bytes staged below.
             const reviewedBytes = (name) => {

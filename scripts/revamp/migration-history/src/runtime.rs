@@ -6,6 +6,7 @@ mod inventory;
 mod owners;
 mod proof;
 mod retirement;
+mod switches;
 use serde_json::{Value, json};
 use std::{
     ffi::OsStr,
@@ -24,6 +25,11 @@ pub(super) fn run(profile: &OsStr) -> io::Result<()> {
     }
     let mut input: serde_json::Map<String, Value> = serde_json::from_slice(&bytes)?;
     let missing = || io::Error::other("invalid native release inputs");
+    switches::validate(
+        profile,
+        input.remove("switches").ok_or_else(missing)?,
+        input.get("deliveryOnly"),
+    )?;
     if profile == "mixed" {
         // This profile still ships forward migrations. Never let a prefix
         // proof substitute for an installed baseline in storage-only mode.

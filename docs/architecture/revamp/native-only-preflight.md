@@ -245,6 +245,15 @@ unregistered path is forwarded to PostgreSQL to compensate for a mismatch.
 
 ### Native package evidence
 
+The packager supplies a required `switches` object to the isolated Rust
+`release-runtime` command for every native package. It contains only the
+allowlisted boolean settings, with the `PORTAL_RUST_` prefix removed.
+Rust checks the selected profile against storage, delivery, Edge and Compose
+settings. It validates prerequisites for full LTI, documents, branding,
+invites, account creation and deletions before producing the runtime plan.
+A mismatch stops packaging. This check does not change host configuration
+or establish which routes are running.
+
 For Edge-free release schemas 4 and 5, the isolated Rust build tool runs
 `release-runtime` against the reviewed Compose fragments, web service and
 PostgreSQL image evidence. It derives the service inventory from the rendered
