@@ -13,8 +13,8 @@ pub(super) async fn pin(db: &mut PgConnection, t: &Terms) -> Result<()> {
     .fetch_optional(&mut *db)
     .await?;
     require(populated.is_none())?;
-    require(sqlx::query("update private.installation_identity set installation_id=$1::text::uuid,edition=$2,pinned_at=statement_timestamp() where singleton and edition='internal'")
- .bind(&t.installation_id).bind(&t.edition).execute(db).await?.rows_affected()==1)
+    require(sqlx::query("update private.installation_identity set installation_id=$1::text::uuid,edition=$2,pinned_at=$3::text::timestamptz where singleton and edition='internal'")
+ .bind(&t.installation_id).bind(&t.edition).bind(jiff::Timestamp::now().to_string()).execute(db).await?.rows_affected()==1)
 }
 
 pub(super) fn instant(value: &str) -> Result<OffsetDateTime> {
@@ -24,14 +24,58 @@ pub(super) fn instant(value: &str) -> Result<OffsetDateTime> {
         &Rfc3339,
     )?)
 }
-pub(super) async fn active(db: &mut PgConnection, t: &Terms) -> Result<()> {
-    let raw: String = sqlx::query_scalar("select clock_timestamp()::text")
-        .fetch_one(db)
-        .await?;
-    let now = instant(&raw)?;
+// Sample the operator clock after lock acquisition. Do not cache the time
+// across awaits: admission must still be valid after a contended write.
+pub(super) fn now() -> Result<OffsetDateTime> {
+    Ok(OffsetDateTime::from_unix_timestamp_nanos(
+        jiff::Timestamp::now().as_nanosecond(),
+    )?)
+}
+
+fn state(
+    starts: OffsetDateTime,
+    expires: OffsetDateTime,
+    until: OffsetDateTime,
+    observed: OffsetDateTime,
+) -> Result<&'static str> {
+    require(starts < expires && expires <= until)?;
+    Ok(if observed < starts {
+        "scheduled"
+    } else if observed < expires {
+        "active"
+    } else if observed < until {
+        "grace"
+    } else {
+        "expired"
+    })
+}
+
+pub(super) fn active(t: &Terms) -> Result<()> {
     require(
-        OffsetDateTime::parse(&t.starts_at, &Rfc3339)? <= now
-            && now < OffsetDateTime::parse(&t.expires_at, &Rfc3339)?,
+        state(
+            OffsetDateTime::parse(&t.starts_at, &Rfc3339)?,
+            OffsetDateTime::parse(&t.expires_at, &Rfc3339)?,
+            OffsetDateTime::parse(&t.grace_until, &Rfc3339)?,
+            now()?,
+        )? == "active",
+    )
+}
+
+// Only the exact operator receipt can attest to the stored terms. A
+// different signed envelope can name the same release after renewal.
+// Check the persisted timestamps against the stored envelope's terms.
+pub(super) fn stored_state(row: &sqlx::postgres::PgRow, stored: &Value) -> Result<&'static str> {
+    let read = |key: &str| -> Result<OffsetDateTime> {
+        let saved = instant(row.try_get(key)?)?;
+        let expected = OffsetDateTime::parse(stored[key].as_str().ok_or("licence")?, &Rfc3339)?;
+        require(saved == expected)?;
+        Ok(saved)
+    };
+    state(
+        read("starts_at")?,
+        read("expires_at")?,
+        read("grace_until")?,
+        now()?,
     )
 }
 
@@ -39,19 +83,15 @@ pub(super) async fn active(db: &mut PgConnection, t: &Terms) -> Result<()> {
 // release. This also covers a retained successor with the same commit.
 pub(super) async fn stored_active(db: &mut PgConnection, t: &Terms) -> Result<()> {
     let r = sqlx::query(
-        "select terms::text,starts_at::text,expires_at::text,clock_timestamp()::text observed
+        "select terms::text,starts_at::text,expires_at::text,grace_until::text
  from private.installation_verified_licence where installation_id=$1::text::uuid for share",
     )
     .bind(&t.installation_id)
     .fetch_one(db)
     .await?;
-    let now = instant(r.try_get("observed")?)?;
+
     let stored: Value = serde_json::from_str(r.try_get("terms")?)?;
-    require(
-        stored["release_commit"] == t.release_commit
-            && instant(r.try_get("starts_at")?)? <= now
-            && now < instant(r.try_get("expires_at")?)?,
-    )
+    require(stored["release_commit"] == t.release_commit && stored_state(&r, &stored)? == "active")
 }
 
 pub(super) async fn apply(
@@ -89,7 +129,7 @@ pub(super) async fn apply(
         None
     };
     require(!receipt_only)?;
-    active(db, t).await?;
+    active(t)?;
     // Only the local, signed installation operator with existing owner
     // privileges takes over this effect. Lesser roles retain the database hook.
     let mut downgrade = None;

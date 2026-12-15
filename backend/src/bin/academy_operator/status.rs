@@ -17,7 +17,7 @@ pub(super) async fn read(
 ) -> Result<Value> {
     require(!inventory || exact.is_some())?;
     let r=sqlx::query(
-        "select statement_timestamp()::text as observed,l.starts_at::text,l.expires_at::text,
+        "select l.starts_at::text,l.expires_at::text,
             l.grace_until::text,l.terms::text,a.release_commit access_release
         from private.installation_identity i join private.installation_verified_licence l using(installation_id)
         left join private.academy_course_access a using(installation_id)
@@ -30,20 +30,7 @@ pub(super) async fn read(
         require(stored == serde_json::from_str::<Value>(raw)?)?;
     }
 
-    let now = licence::instant(r.try_get("observed")?)?;
-    let starts = licence::instant(r.try_get("starts_at")?)?;
-    let expires = licence::instant(r.try_get("expires_at")?)?;
-    let until = licence::instant(r.try_get("grace_until")?)?;
-    require(starts < expires && expires <= until)?;
-    let state = if now < starts {
-        "scheduled"
-    } else if now < expires {
-        "active"
-    } else if now < until {
-        "grace"
-    } else {
-        "expired"
-    };
+    let state = licence::stored_state(&r, &stored)?;
     let access = (r.try_get::<Option<&str>, _>("access_release")?
         == Some(t.release_commit.as_str()))
     .then_some(state);

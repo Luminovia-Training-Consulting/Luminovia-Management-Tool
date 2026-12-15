@@ -137,7 +137,7 @@ pub(super) async fn run() -> Result<Value> {
     }
     let out = match cmd.action.as_str() {
         "prepare" => {
-            licence::active(db, &terms).await?;
+            licence::active(&terms)?;
             licence::apply(db, &terms, &raw, None, false).await?;
             if let Some(brand) = cmd.brand.as_ref() {
                 access::pin_brand(db, &terms, brand).await?;
@@ -169,6 +169,10 @@ pub(super) async fn run() -> Result<Value> {
         }
         _ => return Err("operation".into()),
     };
+    // Leave deactivation and idempotent renewal receipts available after expiry.
+    if cmd.action == "prepare" || (cmd.action == "access" && cmd.enabled == Some(true)) {
+        licence::active(&terms)?;
+    }
     tx.commit().await?;
     Ok(out)
 }

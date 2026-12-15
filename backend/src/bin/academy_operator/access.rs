@@ -58,12 +58,15 @@ pub(super) async fn configure(
     brand: Option<&Brand>,
 ) -> Result<Value> {
     if enabled {
-        licence::active(db, t).await?;
+        licence::active(t)?;
         if let Some(b) = brand {
             pin_brand(db, t, b).await?;
         }
         fences(db).await?;
         licence::stored_active(db, t).await?;
+        // Recheck the signed time window after taking the database locks and
+        // immediately before making the release available.
+        licence::active(t)?;
         sqlx::query("insert into private.academy_course_access(installation_id,release_commit) values($1::text::uuid,$2)
  on conflict (installation_id) do update set release_commit=excluded.release_commit")
  .bind(&t.installation_id).bind(&t.release_commit).execute(&mut *db).await?;

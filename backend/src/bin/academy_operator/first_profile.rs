@@ -37,20 +37,22 @@ pub(super) async fn provision(
     )?;
     let created = OffsetDateTime::parse(&handover.created_at, &Rfc3339)?;
     // Only GoTrue-owned columns. Never read passwords, factors or user metadata.
-    let row = sqlx::query("select u.email,u.created_at::text,u.email_confirmed_at::text,
+    let row = sqlx::query(
+        "select u.email,u.created_at::text,u.email_confirmed_at::text,
         u.last_sign_in_at::text,u.banned_until::text,u.deleted_at::text,
-        u.is_anonymous,u.is_sso_user,u.aud,u.role,i.pinned_at::text,clock_timestamp()::text as observed
+        u.is_anonymous,u.is_sso_user,u.aud,u.role,i.pinned_at::text
         from auth.users u cross join private.installation_identity i
         where u.id=$1::text::uuid and i.singleton and i.installation_id=$2::text::uuid
-        and i.edition=$3 for update of u")
-        .bind(id)
-        .bind(&terms.installation_id)
-        .bind(&terms.edition)
-        .fetch_one(&mut *db)
-        .await?;
+        and i.edition=$3 for update of u",
+    )
+    .bind(id)
+    .bind(&terms.installation_id)
+    .bind(&terms.edition)
+    .fetch_one(&mut *db)
+    .await?;
     let pinned = licence::instant(row.try_get("pinned_at")?)?;
     let confirmed = licence::instant(row.try_get("email_confirmed_at")?)?;
-    let now = licence::instant(row.try_get("observed")?)?;
+    let now = licence::now()?;
     require(
         row.try_get::<&str, _>("email")?
             .eq_ignore_ascii_case(&handover.email)

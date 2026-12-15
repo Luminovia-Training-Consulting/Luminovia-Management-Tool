@@ -35,6 +35,10 @@ the handoff.
 
 The [Academy operator](../../../deploy/academy/README.md#rust-only-installation-commands)
 validates Ed25519 licence envelopes and reports seat and storage capacity.
+The operator uses its own UTC clock for installation pinning, initial profile
+admission, status and licence windows. It compares the stored validity dates
+with the persisted terms and checks activation again before committing a
+prepare or enable command. Expired licences can still disable access.
 Storage-only health checks compare the installed ledger with the release pin
 without unpacking a local SQL archive. The API and identity worker count
 each pending reservation once in Rust using statement-local tokens.
