@@ -10,6 +10,13 @@ const PORTAL: &str = include_str!("../../../../../backend/src/contracts/portal.j
 
 pub(super) fn verify(raw: &str) -> io::Result<()> {
     let groups = storage_gateway::parse(raw).map_err(io::Error::other)?;
+    let routes = storage_gateway::function_routes(&groups).map_err(io::Error::other)?;
+    let names = super::retirement::function_names();
+    if !routes.keys().eq(names.iter()) {
+        return Err(io::Error::other(
+            "native function routes differ from the Edge retirement inventory",
+        ));
+    }
     let posts = storage_gateway::posts(&groups);
     let contract: Value = serde_json::from_str(PORTAL)?;
     for table in [

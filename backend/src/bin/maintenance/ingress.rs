@@ -269,8 +269,20 @@ fn reference_text() -> Result<String, &'static str> {
         routes::all().len()
     ));
     document.push_str("See the [API reference](../../API_REFERENCE.md) for request formats and the [host guide](native-only-preflight.md) for activation.\n\n");
+    let groups = expected()?;
+    let functions = storage_gateway::function_routes(&groups)?;
+    document.push_str("## Function routes in storage-only mode\n\nThe table groups gateway matchers by the former Edge entry point. The recovery endpoint returns HTTP 410. Use Supabase Auth for password recovery.\n\n| Function | Gateway matchers |\n| --- | --- |\n");
+    for (name, matchers) in functions {
+        let list = matchers
+            .into_iter()
+            .map(|m| format!("`{m}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        document.push_str(&format!("| `{name}` | {list} |\n"));
+    }
+    document.push_str("\n## RPC and calendar routes\n\n");
     let mut table = BTreeMap::new();
-    for (group, paths) in expected()? {
+    for (group, paths) in groups {
         let rules = prefix(group)?;
         let methods = rules
             .iter()

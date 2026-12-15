@@ -6,6 +6,27 @@ The registry contains 790 distinct RPC paths. The calendar feed uses its own URL
 
 See the [API reference](../../API_REFERENCE.md) for request formats and the [host guide](native-only-preflight.md) for activation.
 
+## Function routes in storage-only mode
+
+The table groups gateway matchers by the former Edge entry point. The recovery endpoint returns HTTP 410. Use Supabase Auth for password recovery.
+
+| Function | Gateway matchers |
+| --- | --- |
+| `accounts` | `nativeAccountCreate`, `nativeAccountCreatePreflight`, `nativeAccountInvites`, `nativeAccountOpenApi`, `nativeAccountUser`, `nativeDeletions` |
+| `calendar-feed` | `rustCalendar` |
+| `company-integration` | `nativeIntegration` |
+| `course-documents` | `nativeDocuments` |
+| `files` | `nativeAcademyRead`, `nativeBranding`, `nativeDocumentsDownload`, `nativeFilesPreflight`, `nativeUploads` |
+| `human-login` | `nativeLogin` |
+| `human-recovery` | `storageRecovery` |
+| `invite-lecturer` | `nativeInvite` |
+| `learning-lti` | `nativeLti`, `nativeLtiFull` |
+| `mail-admin` | `nativeMailAdmin` |
+| `portal-api` | `nativePortal` |
+| `website-enquiries` | `nativeWebsite` |
+
+## RPC and calendar routes
+
 Each switch uses the `PORTAL_RUST_` prefix. All switches in a row must be enabled together.
 
 | Path | Methods | Matcher | Switches | Required routing header |

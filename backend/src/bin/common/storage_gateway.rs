@@ -819,6 +819,59 @@ respond 404
 }
 }"#;
 
+/// The release and the operator reference use the same fixed matcher
+/// definitions. A rejection matcher alone is not a native replacement.
+/// Inspect the pinned template only, never arbitrary host configuration.
+pub(super) fn function_routes(
+    groups: &BTreeMap<&str, BTreeSet<&str>>,
+) -> Result<BTreeMap<&'static str, BTreeSet<&'static str>>, &'static str> {
+    let mut routes = BTreeMap::<_, BTreeSet<_>>::new();
+    if !groups
+        .get("rustCalendar")
+        .is_some_and(|paths| paths.len() == 1 && paths.contains("/functions/v1/calendar-feed"))
+        || !STORAGE_ENTRY
+            .contains("respond @storageRecovery `{\"error\":\"email_recovery_required\"}` 410")
+    {
+        return Err(BAD);
+    }
+    routes.insert("calendar-feed", BTreeSet::from(["rustCalendar"]));
+    routes.insert("human-recovery", BTreeSet::from(["storageRecovery"]));
+    for proxy in STORAGE_ENTRY
+        .lines()
+        .filter(|line| line.starts_with("reverse_proxy @native"))
+    {
+        let (matcher, socket) = proxy
+            .strip_prefix("reverse_proxy @")
+            .and_then(|v| v.split_once(" unix//srv/."))
+            .ok_or(BAD)?;
+        if !socket.ends_with(".sock {") {
+            return Err(BAD);
+        }
+        let marker = format!("@{matcher} {{\n");
+        let (before, block) = STORAGE_ENTRY.split_once(&marker).ok_or(BAD)?;
+        let (block, tail) = block.split_once("\n}\n").ok_or(BAD)?;
+        if before.contains(proxy) || !tail.lines().any(|line| line == proxy) {
+            return Err(BAD);
+        }
+        let paths = block
+            .lines()
+            .find_map(|line| line.strip_prefix("path "))
+            .ok_or(BAD)?;
+        let mut names = paths.split_whitespace().map(|path| {
+            path.strip_prefix("/functions/v1/")
+                .and_then(|path| path.split('/').next())
+                .filter(|name| !name.is_empty())
+        });
+        let name = names.next().flatten().ok_or(BAD)?;
+        if names.any(|other| other != Some(name))
+            || !routes.entry(name).or_default().insert(matcher)
+        {
+            return Err(BAD);
+        }
+    }
+    Ok(routes)
+}
+
 pub(super) fn parse(raw: &str) -> Result<BTreeMap<&str, BTreeSet<&str>>, &'static str> {
     if raw.len() > 512 * 1024 {
         return Err(BAD);

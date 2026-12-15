@@ -17,6 +17,32 @@ checks visibility and recipient preferences before queueing a new retry.
 Refresh the reader before switching the API to supply the occurrence
 flag on `oversight_failures`.
 
+### Native route coverage and remaining host checks
+
+The [generated gateway reference](native-api.md) lists 790 distinct RPC
+paths. The application source review resolved 642 distinct RPC names
+through direct calls, literal unions and the callers of `nativeRead` and
+`callRpc`. All 642 appear in the registry. This comparison checks routing
+coverage, not response parity or the active host configuration.
+
+The storage-only packager compares the gateway's function names with
+the entry points in both retirement inventories. Eleven function families
+have native handlers. The retired twelfth endpoint, `human-recovery`,
+returns HTTP 410 and the browser uses Supabase Auth for recovery.
+The removal coordinator handles deletion preview, confirmation and
+execution internally. The compatibility pre-request hook
+`require_portal_access` is not a browser RPC. Rust checks access on the
+native request path. The Auth password setup guard remains synchronous
+with Auth writes.
+
+Schema 5 excludes the Edge runtime and legacy scheduler. Transitional
+packages still need compatibility sources. An installation requires its
+own [preflight](native-only-preflight.md), route and trigger inventory
+before retiring installed objects. A main branch commit is not evidence
+of the profile running on KVM 1.
+
+### Native application changes
+
 Rust selects the original client brief by numeric revision ID, the latest
 editing draft, the matching PDF and the current written review. Course
 repeats and lecturer room succession share the same timestamp and ID

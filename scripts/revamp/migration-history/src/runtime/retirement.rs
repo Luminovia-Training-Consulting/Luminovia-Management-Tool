@@ -40,6 +40,20 @@ fn verify_controller(source: &str, retired: &BTreeSet<&str>) -> io::Result<()> {
     Ok(())
 }
 
+/// Include adapters already retired from mixed packages, such as the
+/// calendar feed and the retired recovery endpoint, exactly once.
+pub(super) fn function_names() -> BTreeSet<&'static str> {
+    edge_inputs::GROUPS
+        .iter()
+        .flat_map(|(_, paths)| paths.iter())
+        .chain(retired_inputs::HISTORICAL)
+        .filter_map(|path| {
+            path.strip_prefix("supabase/functions/")?
+                .strip_suffix("/index.ts")
+        })
+        .collect()
+}
+
 pub(super) fn plan(input: &Value) -> io::Result<Value> {
     let retired: BTreeSet<_> = retired_inputs::HISTORICAL.iter().copied().collect();
     verify_controller(input["controller"].as_str().ok_or_else(invalid)?, &retired)?;
