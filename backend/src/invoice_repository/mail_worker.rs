@@ -188,8 +188,9 @@ pub async fn get_mail_delivery_transport(
 }
 
 async fn failed(db: &mut PgConnection, error_code: &'static str) -> Result<TestClaim> {
-    sqlx::query("update private.relay_test set status='failed',error_code=$1,finished_at=now()")
+    sqlx::query("update private.relay_test set status='failed',error_code=$1,finished_at=$2::text::timestamptz")
         .bind(error_code)
+        .bind(jiff::Timestamp::now().to_string())
         .execute(db)
         .await?;
     Ok(TestClaim::Failed { error_code })
@@ -318,9 +319,10 @@ pub async fn complete_mail_connection_test(
     } else {
         "failed"
     };
-    sqlx::query("update private.relay_test set status=$1,error_code=$2,finished_at=now()")
+    sqlx::query("update private.relay_test set status=$1,error_code=$2,finished_at=$3::text::timestamptz")
         .bind(status)
         .bind(error)
+        .bind(jiff::Timestamp::now().to_string())
         .execute(&mut **tx)
         .await?;
     sqlx::query(crate::worker_transitions::CONNECTION)

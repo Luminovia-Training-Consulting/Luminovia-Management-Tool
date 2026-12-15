@@ -311,5 +311,9 @@ pub async fn authorize_academy_notification_email(
     {
         return Ok(false);
     }
-    Ok(sqlx::query("update private.relay_email set academy_authorized_at=now() where academy_authorized_at is null").execute(&mut **tx).await?.rows_affected()==1)
+    Ok(sqlx::query("update private.relay_email set academy_authorized_at=$1::text::timestamptz where academy_authorized_at is null")
+        .bind(now.to_string())
+        .execute(&mut **tx)
+        .await?
+        .rows_affected() == 1)
 }

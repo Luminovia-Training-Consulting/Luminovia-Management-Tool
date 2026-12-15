@@ -21,7 +21,18 @@ fn authorize(a: &Authority, role: &str, org: Option<&str>, existing: &[String]) 
     Ok(())
 }
 async fn identity(db: &mut PgConnection, user: &str, email: &str) -> Result<(Vec<String>, bool)> {
-    sqlx::query("select id from private.identity_users where id=$1::text::uuid and lower(email)=$2 for update").bind(user).bind(email).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    // Lock the addressed Auth row before comparing the reserved normalized email.
+    let address = sqlx::query_scalar::<_, Option<String>>(
+        "select email::text from private.identity_users where id=$1::text::uuid for update",
+    )
+    .bind(user)
+    .fetch_optional(&mut *db)
+    .await?
+    .flatten()
+    .ok_or(BAD)?;
+    if address.to_lowercase() != email {
+        return Err(BAD);
+    }
     let has_profile =
         sqlx::query("select id from private.identity_profile where id=$1::text::uuid for update")
             .bind(user)
@@ -42,9 +53,12 @@ pub async fn complete_account_creation(
     let r=sqlx::query("select actor_id::text,email,display_name,requested_role,organisation_id::text,participant_organisation_id::text,participant_class_id::text
  from private.identity_creation where status='reserved' for update").fetch_optional(&mut *db).await?.ok_or(BAD)?;
     if !success {
-        sqlx::query(crate::worker_transitions::CREATE_FAILED)
+        let failed = sqlx::query(crate::worker_transitions::CREATE_FAILED)
             .execute(db)
             .await?;
+        if failed.rows_affected() != 1 {
+            return Err(CONFLICT);
+        }
         return Ok(());
     }
     let user = uuid(user.ok_or(DENIED)?)?;

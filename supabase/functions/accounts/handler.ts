@@ -679,11 +679,11 @@ export function createAccountHandler(deps: AccountDependencies) {
                     if (!uuid(createdId)) throw new Error("creation_failed");
                     await deps.completeAccount(result.creation_id, createdId, true);
                 } catch {
-                    // Only the freshly created identity can be rolled back. Existing email
-                    // addresses are rejected by Auth and are never reused or reset.
+                    // A lost completion reply may hide a committed account. Only a
+                    // successful transition from reserved to failed permits deletion.
+                    await deps.completeAccount(result.creation_id, null, false);
                     if (createdId && uuid(createdId))
                         await deps.removeCreatedAccount(createdId);
-                    await deps.completeAccount(result.creation_id, null, false);
                     return response(502, {error: "creation_failed"});
                 }
                 return response(201, {
