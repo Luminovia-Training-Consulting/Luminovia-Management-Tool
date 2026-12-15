@@ -9,10 +9,15 @@ import {
 } from "./tool-jwt.ts";
 import {
   type AgsBackend,
-  agsClaims,
   agsScopes,
   createAgsRoute,
 } from "./ags.ts";
+
+import { storageOnly } from "../_shared/native.ts";
+
+const legacyGrant = storageOnly
+  ? undefined
+  : (await import("./ags-legacy.ts")).legacyGrant;
 
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 const membershipsPath = new RegExp(
@@ -267,8 +272,12 @@ export function createLtiAdvantage(base: string, backend: AdvantageBackend) {
         };
       },
     ) {
-      const projection = launch.service_claims;
-      const ags = projection?.ags;
+      const projection = launch.service_claims ??
+        legacyGrant?.(launch, agsScopes, nrpsScope);
+      if (!projection || typeof projection.roster !== "boolean") {
+        throw new Error("invalid_lti_projection");
+      }
+      const ags = projection.ags;
       const collection = `/ags/${launch.id}/lineitems`;
       if (
         ags && (!launch.ags_enabled || ags.lineitems !== collection ||
@@ -283,7 +292,7 @@ export function createLtiAdvantage(base: string, backend: AdvantageBackend) {
       ) {
         throw new Error("invalid_lti_projection");
       }
-      const roster = (projection?.roster ?? true) && launch.nrps_enabled &&
+      const roster = projection.roster && launch.nrps_enabled &&
           (!launch.registration_scopes ||
             launch.registration_scopes.includes(nrpsScope))
         ? {
@@ -306,8 +315,6 @@ export function createLtiAdvantage(base: string, backend: AdvantageBackend) {
                 : {}),
             },
           }
-          : backend.ags && !projection
-          ? agsClaims(endpoint.href, launch)
           : {}),
       };
     },

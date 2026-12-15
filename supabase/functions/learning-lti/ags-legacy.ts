@@ -54,3 +54,33 @@ export function legacyPage(
   const next = records.length > limit ? page.at(-1)?.[key] : null;
   return { page, next };
 }
+
+/** Supply the native relative-path shape on mixed installations only. */
+export function legacyGrant(
+  launch: {
+    id: string;
+    ags_enabled?: boolean;
+    ags_lineitem?: string;
+    nrps_enabled?: boolean;
+    registration_scopes?: string[];
+  },
+  offered: string[],
+  rosterScope: string,
+) {
+  const allows = (scope: string) => !launch.registration_scopes ||
+    launch.registration_scopes.includes(scope);
+  const scope = offered.filter(allows);
+  const lineitems = `/ags/${launch.id}/lineitems`;
+  return {
+    roster: launch.nrps_enabled === true && allows(rosterScope),
+    ags: launch.ags_enabled && scope.length
+      ? {
+        scope,
+        lineitems,
+        lineitem: launch.ags_lineitem
+          ? `${lineitems}/${launch.ags_lineitem}`
+          : undefined,
+      }
+      : undefined,
+  };
+}
