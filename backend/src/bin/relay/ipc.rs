@@ -1,4 +1,6 @@
 use super::{Failure, Outcome};
+#[path = "../common/mail_delivery.rs"]
+mod mail_delivery;
 use hmac::{Hmac, Mac};
 use serde_json::Value;
 use sha2::Sha256;
@@ -13,12 +15,13 @@ use tokio::{
     net::UnixStream,
     time::{Duration, timeout},
 };
+use zeroize::Zeroizing;
 
 const PATH: &str = "/run/luminovia-mail/mail.sock";
 const LIMIT: usize = 16_384;
 type H = Hmac<Sha256>;
 
-fn key() -> Outcome<Vec<u8>> {
+fn key() -> Outcome<Zeroizing<Vec<u8>>> {
     let path = std::env::var_os("LUMINOVIA_MAIL_WORKER_KEY_FILE").ok_or(Failure::Config)?;
     let path = Path::new(&path);
     if !path.is_absolute() {
@@ -45,7 +48,7 @@ fn key() -> Outcome<Vec<u8>> {
     {
         return Err(Failure::Config);
     }
-    let mut b = Vec::new();
+    let mut b = Zeroizing::new(Vec::new());
     f.take(66)
         .read_to_end(&mut b)
         .map_err(|_| Failure::Config)?;
@@ -71,7 +74,20 @@ fn key() -> Outcome<Vec<u8>> {
     }
     Ok(b)
 }
+// Managed host relays predating the UID pin still authenticate both
+// directions by HMAC. Academy mounts require the separate peer identity.
+fn expected_peer() -> Outcome<Option<u32>> {
+    if std::env::var_os("LUMINOVIA_MAIL_WORKER_UID").is_some()
+        || std::env::var("PORTAL_MAIL_RELAY_ACADEMY_NOTIFICATIONS").as_deref() == Ok("true")
+    {
+        return mail_delivery::worker_uid()
+            .map(Some)
+            .map_err(|_| Failure::Config);
+    }
+    Ok(None)
+}
 pub(super) fn validate() -> Outcome<()> {
+    expected_peer()?;
     if std::env::var("PORTAL_RUST_MAIL_WORKER").as_deref() != Ok("1")
         || !std::env::var("PORTAL_MAIL_RELAY_SERVICE_KEY")
             .unwrap_or_default()
@@ -111,6 +127,12 @@ pub(super) async fn call(name: &str, args: Value) -> Outcome<Value> {
         let mut s = UnixStream::connect(PATH)
             .await
             .map_err(|_| Failure::Connect)?;
+        if let Some(expected) = expected_peer()? {
+            let peer = s.peer_cred().map_err(|_| Failure::Connect)?;
+            if peer.uid() != expected {
+                return Err(Failure::Config);
+            }
+        }
         let mut challenge = [0u8; 32];
         s.read_exact(&mut challenge)
             .await

@@ -58,3 +58,7 @@ strict owner-only access. The mail worker key must match the configured mail
 worker key; the VAPID private key must correspond to the reviewed public key.
 Validate with `luminovia-push --check` under the service identity before any
 approval marker or timer is installed. This change performs no activation.
+
+## Standalone worker selection
+
+Managed units can leave rollout flags unset. Standalone environments that set `PORTAL_RUST_STORAGE_ONLY=1` must also set `PORTAL_RUST_MAIL_WORKER=1`. Explicitly disabling the worker prevents delivery. Use the canonical decimal non-root peer UID in `LUMINOVIA_MAIL_WORKER_UID`.

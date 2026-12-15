@@ -99,3 +99,7 @@ that mode performs no network calls. Then confirm the legacy relay is stopped,
 install the approval marker only under the separate operational approval, and
 observe a single manual batch before scheduling. This change performs none of
 those activation steps.
+
+## Standalone worker selection
+
+Managed units can leave rollout flags unset. Standalone environments that set `PORTAL_RUST_STORAGE_ONLY=1` must also set `PORTAL_RUST_MAIL_WORKER=1`. Explicitly disabling the worker prevents delivery. Use the canonical decimal non-root peer UID in `LUMINOVIA_MAIL_WORKER_UID`. Supply credentials through private files. Remove inline `PORTAL_NOTIFICATION_SERVICE_KEY` and `PORTAL_NOTIFICATION_SMTP_PASSWORD`.

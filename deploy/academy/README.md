@@ -144,6 +144,18 @@ This worker uses only the local gateway and authenticated private SMTP relay. It
 
 Set the option back to `false` and stop `notification-mail` to deactivate the worker. Include this profile when stopping the entire project for recovery.
 
+### Native mail on a dedicated Academy host
+
+Use Compose 2.24.4 or newer for the optional `!override` maps and lists. First provision a dedicated Rust mail worker for this Academy database. Give it a unique IPC key and a private runtime directory. Never share the CMS worker, keys or socket with a tenant. Keep the existing setup until these prerequisites are in place.
+
+Set the following in the private `runtime.env` for the native profile.
+
+- `ACADEMY_MAIL_BINARY_DIR` is the absolute path to the trusted directory containing the verified Linux executables `luminovia-worker` and `luminovia-notices`.
+- `ACADEMY_MAIL_WORKER_UID` and `ACADEMY_MAIL_WORKER_GID` are the numeric non-root UID and socket group of the dedicated host worker. Set `ACADEMY_MAIL_SOCKET_DIR` to its absolute runtime directory (0750) containing `mail.sock` (0660). Ensure both containers can traverse the directory through that group.
+- `ACADEMY_MAIL_CREDENTIAL_DIR` is an absolute private directory outside the checkout, web root and data volumes. Provide regular single-link files owned by container UID 10001, mode 0600. Set `ipc.key` to the worker's 64 hexadecimal characters and `smtp-password` to the exact relay password from `MAIL_RELAY_PASSWORD`. Recreate both services when rotating files.
+
+Append `-f deploy/academy/compose.native-mail.yml` after the Academy override and before `"$@"` in the helper above for **every** operation on this installation. Review with `academy_compose --profile notification-mail config --quiet`. Drain and stop the old consumers first. Recreate both mail services together, retaining the notification opt-in and profile controls. Allow 270 seconds for shutdown when overriding the stop timeout. Never run two delivery stacks against one queue. The override replaces both Python mounts and both environment maps. Neither container receives a service-role key. The notification consumer uses authenticated worker IPC and the private SMTP relay.
+
 ### Offline planning prerequisites
 
 Use the release-matched `luminovia-maintenance` binary for customer drafts,
@@ -437,6 +449,8 @@ The replacement compares the currently installed revision, verifies the signed c
 From the new checkout, run `--migrate` and prepare the new licence using the same commands as above. Use the same existing database. Enable the new course profile, recreate the ingress containers to use the new private bind mounts, and verify the licensed rate limit, retained accounts and courses, real protected file bytes and the exact release before reopening customer traffic. After accepting new writes, recover forward or perform a separately authorised recovery. A previous browser copy alone cannot rewind the database or the verified licence.
 
 ## Signed course webhooks
+
+For a provisioned Rust webhook worker, follow the [native relay guide](../hostinger/finance/webhook-delivery.md). Use `luminovia-webhook --check-destination '<organisation-id>/course-sync'` with only the destination map for a TLS preflight and `--check` with the worker settings for offline configuration validation. The Node instructions below apply to legacy installations only. Use one delivery worker per queue.
 
 Open **Academy administration → Signed course webhooks** as a local administrator and select the organisation. Register a receiver alias such as `course-sync`. Copy the one-time signing key to the receiver's secret store. Subscriptions expire after 180 days. To rotate the key, revoke the subscription, then register it again and update the receiver. The delivery list shows attempts and outcomes without printing secrets. The organisation always comes from the current course and subscription.
 

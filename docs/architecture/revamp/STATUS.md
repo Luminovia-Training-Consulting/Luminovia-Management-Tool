@@ -218,6 +218,10 @@ a deliberate handover before the corresponding process can be retired.
 
 The optional website route uses `PORTAL_RUST_WEBSITE_INGRESS=1` in the storage-only profile. Keep the Edge sender disabled during native operation.
 
+### Academy mail and webhook preflight
+
+The [dedicated Academy override](../../../deploy/academy/compose.native-mail.yml) selects Rust for both SMTP relay and scheduled mail. It requires a separately provisioned per-installation mail worker, UID pin, private credentials and socket. It leaves the CMS rollout and unprovisioned installations unchanged. The native webhook executable can validate its local configuration offline and probe a mapped receiver through TLS without leasing or delivering events. These capabilities do not establish which binaries are live.
+
 ### Rust-only notification delivery packages
 
 The default archive supports older installations. Set the build variable

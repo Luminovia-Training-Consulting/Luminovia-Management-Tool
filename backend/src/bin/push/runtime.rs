@@ -3,6 +3,8 @@
 #[path = "../common/credential.rs"]
 mod credential;
 mod crypto;
+#[path = "../common/mail_delivery.rs"]
+mod mail_delivery;
 mod network;
 mod vapid;
 
@@ -117,11 +119,7 @@ async fn execute(check: bool) -> Result<i32, ()> {
     {
         return Err(());
     }
-    let worker = env::var("LUMINOVIA_MAIL_WORKER_UID").map_err(|_| ())?;
-    let worker_uid = worker.parse::<u32>().map_err(|_| ())?;
-    if worker_uid == u32::MAX || worker_uid.to_string() != worker {
-        return Err(());
-    }
+    let worker_uid = mail_delivery::worker_uid().map_err(|_| ())?;
     let key = credential::secret("LUMINOVIA_MAIL_WORKER_KEY_FILE", 64, uid).map_err(|_| ())?;
     let private =
         credential::secret("LUMINOVIA_PUSH_VAPID_PRIVATE_KEY_FILE", 43, uid).map_err(|_| ())?;

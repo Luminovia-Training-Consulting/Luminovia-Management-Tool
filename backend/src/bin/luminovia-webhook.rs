@@ -9,6 +9,17 @@ mod network;
 #[cfg(all(target_os = "linux", feature = "finance-db"))]
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::process::ExitCode {
+    if let [mode, alias] = std::env::args_os().skip(1).collect::<Vec<_>>().as_slice()
+        && mode == "--check-destination"
+    {
+        let status = linux::probe(alias.to_str().unwrap_or_default()).await;
+        println!("{}", serde_json::json!({"status":status}));
+        return if status == "tls_verified" {
+            std::process::ExitCode::SUCCESS
+        } else {
+            std::process::ExitCode::FAILURE
+        };
+    }
     match linux::run().await {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(()) => {
@@ -66,31 +77,54 @@ mod linux {
         }
         Ok(value)
     }
+    // Never let a repeated tenant alias silently replace the reviewed URL.
     fn destinations() -> io::Result<BTreeMap<String, String>> {
+        use serde::de::{Deserializer, Error, MapAccess, Visitor};
+        struct Targets;
+        impl<'de> Visitor<'de> for Targets {
+            type Value = BTreeMap<String, String>;
+            fn expecting(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                out.write_str("a map of unique webhook destinations")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut values = BTreeMap::new();
+                while let Some((alias, url)) = map.next_entry::<String, String>()? {
+                    if values.len() == 100 || values.insert(alias, url).is_some() {
+                        return Err(A::Error::custom("invalid destination map"));
+                    }
+                }
+                Ok(values)
+            }
+        }
         let raw = env::var("PORTAL_WEBHOOK_DESTINATIONS").map_err(|_| denied())?;
         if raw.len() > MAX_JSON {
             return Err(denied());
         }
-        let values: BTreeMap<String, String> = serde_json::from_str(&raw).map_err(|_| denied())?;
-        if values.is_empty()
-            || values.len() > 100
-            || !values
-                .keys()
-                .all(|k| luminovia_backend::company_webhook_queue::valid_alias(k))
-        {
-            return Err(denied());
-        }
+        let mut decoder = serde_json::Deserializer::from_str(&raw);
+        let values = (&mut decoder)
+            .deserialize_map(Targets)
+            .map_err(|_| denied())?;
+        decoder.end().map_err(|_| denied())?;
         Ok(values)
     }
-    fn args() -> io::Result<bool> {
-        match env::args().skip(1).collect::<Vec<_>>().as_slice() {
-            [mode] if mode == "--run" => Ok(false),
-            [mode] if mode == "--watch" => Ok(true),
-            _ => Err(denied()),
+    pub async fn probe(alias: &str) -> &'static str {
+        if env::var_os("PORTAL_WEBHOOK_DESTINATIONS").is_none() {
+            return "unknown_destination";
         }
+        let Some(mut resolver) = destinations()
+            .ok()
+            .and_then(|values| network::Resolver::new(values).ok())
+        else {
+            return "invalid_configuration";
+        };
+        resolver.check(alias).await
     }
     fn poll_seconds() -> io::Result<u64> {
-        let raw = env::var("PORTAL_WEBHOOK_POLL_SECONDS").unwrap_or_else(|_| "60".into());
+        let raw = match env::var("PORTAL_WEBHOOK_POLL_SECONDS") {
+            Ok(value) => value,
+            Err(env::VarError::NotPresent) => return Ok(60),
+            Err(_) => return Err(denied()),
+        };
         let value = raw.parse::<u64>().map_err(|_| denied())?;
         if !(15..=3600).contains(&value) {
             return Err(denied());
@@ -98,7 +132,15 @@ mod linux {
         Ok(value)
     }
     pub async fn run() -> Result<(), ()> {
-        let watch = args().map_err(|_| ())?;
+        let args = env::args_os().skip(1).collect::<Vec<_>>();
+        let [mode] = args.as_slice() else {
+            return Err(());
+        };
+        let watch = mode == "--watch";
+        let check = mode == "--check";
+        if !(watch || check || mode == "--run") {
+            return Err(());
+        }
         if env::var("PORTAL_RUST_WEBHOOK_WORKER").as_deref() != Ok("1") {
             return Err(());
         }
@@ -117,15 +159,25 @@ mod linux {
         let key =
             credential::secret("LUMINOVIA_WEBHOOK_WORKER_KEY_FILE", 64, owner).map_err(|_| ())?;
         let targets = destinations().map_err(|_| ())?;
+        if targets.is_empty() {
+            return Err(());
+        }
         let aliases: Vec<String> = targets.keys().cloned().collect();
         let mut resolver = network::Resolver::new(targets)?;
         let mut sender = network::Sender;
         let mut queue = CompanyWebhookQueue::new(&key, Path::new(SOCKET), uid).map_err(|_| ())?;
-        let interval = if watch {
+        let interval = if watch || check {
             poll_seconds().map_err(|_| ())?
         } else {
             60
         };
+        if check {
+            println!(
+                "{}",
+                serde_json::json!({"status":"configuration_valid","network_calls":0,"destinations":aliases.len()})
+            );
+            return Ok(());
+        }
         let stop = Arc::new(AtomicBool::new(false));
         let signal_stop = stop.clone();
         let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())

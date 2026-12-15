@@ -5,7 +5,7 @@ use luminovia_backend::company_webhook_round::{
 };
 
 pub struct Resolver {
-    destinations: BTreeMap<String, String>,
+    destinations: BTreeMap<String, reqwest::Url>,
 }
 
 impl Resolver {
@@ -13,15 +13,16 @@ impl Resolver {
         if destinations.len() > 100 {
             return Err(());
         }
-        for (alias, value) in &destinations {
-            if alias.len() > 80
+        let mut parsed = BTreeMap::new();
+        for (alias, value) in destinations {
+            if !luminovia_backend::company_webhook_queue::valid_alias(&alias)
                 || value.len() > 2048
-                || value.chars().any(char::is_whitespace)
+                || value.chars().any(|c| c.is_whitespace() || c.is_control())
                 || value.contains('\\')
             {
                 return Err(());
             }
-            let url = reqwest::Url::parse(value).map_err(|_| ())?;
+            let url = reqwest::Url::parse(&value).map_err(|_| ())?;
             if url.scheme() != "https"
                 || url.host_str().is_none_or(|h| !h.contains('.'))
                 || url.port().is_some()
@@ -33,8 +34,38 @@ impl Resolver {
             {
                 return Err(());
             }
+            parsed.insert(alias, url);
         }
-        Ok(Self { destinations })
+        Ok(Self {
+            destinations: parsed,
+        })
+    }
+
+    /// Probe the same configured endpoint the sender would use. No HTTP
+    /// request, authentication, queue access or second DNS lookup.
+    pub async fn check(&mut self, alias: &str) -> &'static str {
+        if !self.destinations.contains_key(alias) {
+            return "unknown_destination";
+        }
+        let checked = match self.resolve(alias).await {
+            Ok(Resolution::Resolved(target)) => target,
+            Ok(Resolution::AddressDenied) => return "address_denied",
+            Ok(Resolution::DnsUnavailable) | Err(_) => return "dns_unavailable",
+        };
+        let handshake = async {
+            let host = checked.url.domain()?;
+            let tls = native_tls::TlsConnector::new().ok()?;
+            let stream = tokio::net::TcpStream::connect(checked.address).await.ok()?;
+            tokio_native_tls::TlsConnector::from(tls)
+                .connect(host, stream)
+                .await
+                .ok()?;
+            Some(())
+        };
+        match tokio::time::timeout(Duration::from_secs(10), handshake).await {
+            Ok(Some(())) => "tls_verified",
+            _ => "tls_failed",
+        }
     }
 }
 
@@ -53,10 +84,9 @@ impl DestinationResolver for Resolver {
     type Destination = CheckedDestination;
     type Error = ();
     async fn resolve(&mut self, alias: &str) -> Result<Resolution<Self::Destination>, Self::Error> {
-        let Some(value) = self.destinations.get(alias) else {
+        let Some(url) = self.destinations.get(alias) else {
             return Ok(Resolution::AddressDenied);
         };
-        let url = reqwest::Url::parse(value).map_err(|_| ())?;
         let host = url.host_str().ok_or(())?.to_owned();
         let lookup = tokio::time::timeout(
             Duration::from_secs(5),
@@ -74,7 +104,7 @@ impl DestinationResolver for Resolver {
             return Ok(Resolution::AddressDenied);
         }
         Ok(Resolution::Resolved(CheckedDestination {
-            url,
+            url: url.clone(),
             address: addresses[0],
         }))
     }
@@ -94,6 +124,7 @@ impl EventSender<CheckedDestination> for Sender {
             .no_proxy()
             .https_only(true)
             .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
             .timeout(Duration::from_secs(10))
             .resolve(host, destination.address)
             .build()

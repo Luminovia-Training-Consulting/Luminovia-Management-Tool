@@ -7,6 +7,12 @@ root-managed `/etc/luminovia/webhook/delivery.approved` gate and an explicit
 `PORTAL_RUST_WEBHOOK_WORKER=1` in its environment file; the unit default is
 `0`. The approval file is an operator procedure gate, not an application input.
 
+## Preflight
+
+With the service configuration loaded, `luminovia-webhook --check` validates the worker settings, key file and destination map offline. It cannot establish that the queue is reachable. Duplicate destination keys are invalid.
+
+For a separate TLS probe supply only `PORTAL_WEBHOOK_DESTINATIONS` and invoke `luminovia-webhook --check-destination '<organisation-uuid>/course-sync'`. The argument selects an existing map entry. The probe checks the resolved addresses, pins the connection to a reviewed address and verifies the certificate against the original hostname. It sends no HTTP request and claims no queue entry. Only `tls_verified` succeeds. Check the alias and map for `unknown_destination` or `invalid_configuration`, DNS for `dns_unavailable`, the complete address set for `address_denied` and the receiver's TLS setup for `tls_failed`.
+
 ## Runtime contract
 
 Install the verified executable at

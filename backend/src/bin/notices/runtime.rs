@@ -2,6 +2,8 @@ use jiff::{Timestamp, tz::TimeZone};
 use std::{env, io, path::Path, time::Duration};
 #[path = "../common/credential.rs"]
 mod credential;
+#[path = "../common/mail_delivery.rs"]
+mod mail_delivery;
 use luminovia_backend::{
     mail_notice_assembly::{Edition, PortalOrigin},
     mail_notice_delivery::{MailDeliveryConfig, MailNoticeDelivery},
@@ -86,12 +88,14 @@ async fn execute(run: bool, check: bool, watch: bool) -> io::Result<i32> {
     if watch && (!run || edition != Edition::Academy) {
         return Err(invalid());
     }
+    if env::var_os("PORTAL_NOTIFICATION_SERVICE_KEY").is_some()
+        || env::var_os("PORTAL_NOTIFICATION_SMTP_PASSWORD").is_some()
+    {
+        return Err(invalid());
+    }
+    let expected_uid = mail_delivery::worker_uid()?;
     let key = credential::secret("LUMINOVIA_MAIL_WORKER_KEY_FILE", 64, uid)?;
     let password = credential::secret("LUMINOVIA_NOTIFICATION_SMTP_PASSWORD_FILE", 1024, uid)?;
-    let expected_uid = env::var("LUMINOVIA_MAIL_WORKER_UID")
-        .map_err(|_| invalid())?
-        .parse::<u32>()
-        .map_err(|_| invalid())?;
     let mut queue = MailNoticeQueue::new(
         &key,
         Path::new("/run/luminovia-mail/mail.sock"),

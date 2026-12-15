@@ -1,0 +1,72 @@
+# Apply after compose.override.yml on a dedicated, provisioned Academy host.
+# Replace BOTH Python mounts and both environment maps, including the service
+# key. Never point a tenant at another installation's authenticated IPC.
+x-mail-image: &mail-image gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
+x-mail-socket: &mail-socket
+  type: bind
+  source: ${ACADEMY_MAIL_SOCKET_DIR:?Set the dedicated mail worker directory}
+  target: /run/luminovia-mail
+  read_only: true
+  bind: {create_host_path: false}
+x-mail-key: &mail-key
+  type: bind
+  source: ${ACADEMY_MAIL_CREDENTIAL_DIR:?Set the private mail credentials directory}/ipc.key
+  target: /run/luminovia-mail-key/ipc.key
+  read_only: true
+  bind: {create_host_path: false}
+services:
+  mail-relay:
+    image: *mail-image
+    entrypoint: ["/app/luminovia-worker"]
+    command: ["--mail-relay"]
+    group_add: ["${ACADEMY_MAIL_WORKER_GID:?Set the dedicated mail worker group}"]
+    environment: !override
+      PORTAL_RUST_MAIL_WORKER: "1"
+      PORTAL_MAIL_RELAY_ACADEMY_NOTIFICATIONS: "true"
+      LUMINOVIA_MAIL_WORKER_KEY_FILE: /run/luminovia-mail-key/ipc.key
+      LUMINOVIA_MAIL_WORKER_UID: ${ACADEMY_MAIL_WORKER_UID:?Set the dedicated mail worker UID}
+      PORTAL_MAIL_RELAY_USERNAME: ${MAIL_RELAY_USERNAME:?Set MAIL_RELAY_USERNAME}
+      PORTAL_MAIL_RELAY_PASSWORD: ${MAIL_RELAY_PASSWORD:?Set MAIL_RELAY_PASSWORD}
+      PORTAL_MAIL_RELAY_CONTROL_TOKEN: ${PORTAL_MAIL_RELAY_CONTROL_TOKEN:?Set PORTAL_MAIL_RELAY_CONTROL_TOKEN}
+      PORTAL_MAIL_RELAY_CAPTURE_PENDING: ${PORTAL_MAIL_RELAY_CAPTURE_PENDING:-false}
+    volumes: !override
+      - *mail-socket
+      - *mail-key
+      - type: bind
+        source: ${ACADEMY_MAIL_BINARY_DIR:?Set the verified executable directory}/luminovia-worker
+        target: /app/luminovia-worker
+        read_only: true
+        bind: {create_host_path: false}
+    healthcheck:
+      test: ["CMD", "/app/luminovia-worker", "--mail-relay-health"]
+  notification-mail:
+    image: *mail-image
+    entrypoint: ["/app/luminovia-notices"]
+    command: ["--run", "--watch-academy"]
+    group_add: ["${ACADEMY_MAIL_WORKER_GID:?Set the dedicated mail worker group}"]
+    depends_on: !override
+      mail-relay:
+        condition: service_healthy
+    stop_grace_period: 270s
+    environment: !override
+      PORTAL_RUST_MAIL_WORKER: "1"
+      PORTAL_NOTIFICATION_MAIL_ENABLED: ${ACADEMY_NOTIFICATION_MAIL_ENABLED:-false}
+      PORTAL_NOTIFICATION_EDITION: academy
+      PORTAL_NOTIFICATION_APP_ORIGIN: ${PORTAL_APP_ORIGIN:?Set PORTAL_APP_ORIGIN}
+      PORTAL_NOTIFICATION_SMTP_USERNAME: ${MAIL_RELAY_USERNAME:?Set MAIL_RELAY_USERNAME}
+      LUMINOVIA_MAIL_WORKER_UID: ${ACADEMY_MAIL_WORKER_UID:?Set the dedicated mail worker UID}
+      LUMINOVIA_MAIL_WORKER_KEY_FILE: /run/luminovia-mail-key/ipc.key
+      LUMINOVIA_NOTIFICATION_SMTP_PASSWORD_FILE: /run/luminovia-mail-key/smtp-password
+    volumes: !override
+      - *mail-socket
+      - *mail-key
+      - type: bind
+        source: ${ACADEMY_MAIL_CREDENTIAL_DIR:?Set the private mail credentials directory}/smtp-password
+        target: /run/luminovia-mail-key/smtp-password
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${ACADEMY_MAIL_BINARY_DIR:?Set the verified executable directory}/luminovia-notices
+        target: /app/luminovia-notices
+        read_only: true
+        bind: {create_host_path: false}
