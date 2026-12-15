@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Postgres, Row, Transaction, postgres::PgRow};
 mod ags;
+mod assertion;
 mod protocol;
 pub use protocol::project_protocol;
 mod roster;
@@ -111,28 +112,45 @@ async fn tool(db: &mut PgConnection) -> Result<PgRow> {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Registration {
-    p_client_id: String,
-    p_deployment: Option<String>,
+#[serde(untagged)]
+enum Registration {
+    Verify {
+        p_assertion: String,
+        p_audience: String,
+    },
+    Lookup {
+        p_client_id: String,
+        p_deployment: Option<String>,
+    },
 }
 pub async fn lti_service_registration(
     tx: &mut Transaction<'_, Postgres>,
     installation: &str,
     body: &[u8],
 ) -> Result<Value> {
-    let s: Registration = arguments(body).ok_or(BAD)?;
-    scope(
-        tx,
-        installation,
-        "lookup",
-        s.p_deployment.as_deref(),
-        None,
-        Some(&s.p_client_id),
-    )
-    .await?;
+    let request: Registration = arguments(body).ok_or(BAD)?;
+    match request {
+        Registration::Verify {
+            p_assertion,
+            p_audience,
+        } => assertion::verify(tx, installation, &p_assertion, &p_audience).await,
+        Registration::Lookup {
+            p_client_id,
+            p_deployment,
+        } => lookup(tx, installation, &p_client_id, p_deployment.as_deref()).await,
+    }
+}
+
+async fn lookup(
+    db: &mut PgConnection,
+    installation: &str,
+    client: &str,
+    deployment: Option<&str>,
+) -> Result<Value> {
+    scope(db, installation, "lookup", deployment, None, Some(client)).await?;
     let rows =
         sqlx::query("select id::text,version,tool_public_key::text from private.lw_tool limit 2")
-            .fetch_all(&mut **tx)
+            .fetch_all(db)
             .await?;
     let [r] = rows.as_slice() else {
         return Ok(Value::Null);

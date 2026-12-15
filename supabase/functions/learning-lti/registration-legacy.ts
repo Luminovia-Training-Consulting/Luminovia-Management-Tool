@@ -1,3 +1,4 @@
+import { agsScopes } from "./ags.ts";
 import { bounded } from "./tool-jwt.ts";
 import type {
   RegistrationGrant,
@@ -126,6 +127,37 @@ export function registrationResponse(
           }],
         }
         : {}),
+    },
+  };
+}
+
+const platformConfiguration =
+  "https://purl.imsglobal.org/spec/lti-platform-configuration";
+const rosterScope =
+  "https://purl.imsglobal.org/spec/lti-nrps/scope/contextmembership.readonly";
+
+export function discovery(issuer: string, base: URL, identity: URL) {
+  return {
+    issuer,
+    authorization_endpoint: new URL("/lti/authorize", identity).href,
+    token_endpoint: base.href + "/token",
+    jwks_uri: base.href + "/jwks",
+    registration_endpoint: base.href + "/registration",
+    token_endpoint_auth_methods_supported: ["private_key_jwt"],
+    token_endpoint_auth_signing_alg_values_supported: ["RS256"],
+    scopes_supported: ["openid", rosterScope, ...agsScopes],
+    response_types_supported: ["id_token"],
+    grant_types_supported: ["implicit", "client_credentials"],
+    id_token_signing_alg_values_supported: ["RS256"],
+    claims_supported: ["sub", "iss"],
+    subject_types_supported: ["pairwise"],
+    [platformConfiguration]: {
+      product_family_code: "luminovia-portal",
+      version: "1.0",
+      messages_supported: [
+        { type: "LtiResourceLinkRequest" },
+        { type: "LtiDeepLinkingRequest" },
+      ],
     },
   };
 }

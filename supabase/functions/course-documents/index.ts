@@ -21,19 +21,20 @@ const workerRpc = (name:string, args:Record<string,unknown>)=>
   nativeService("files",name,args,()=>service.rpc(name,args));
 const nativeFinanceRendering = storageOnly || Deno.env.get("PORTAL_RUST_FINANCE") === "1";
 const nativeDocumentRendering = nativeEnabled("PORTAL_RUST_EDGE_USERS");
+const nativeDocumentWorker = storageOnly || nativeEnabled("PORTAL_RUST_FILES_WORKER");
 const legacyPaths = storageOnly ? undefined : (await import("./legacy.ts")).legacyPaths(
     service, workerRpc, nativeEnabled("PORTAL_RUST_FILES_WORKER"),
 );
 Deno.serve(withRequestLogging("course-documents",
     createCourseDocumentHandler({
-        documentInput: storageOnly ? async (input) => {
+        documentInput: nativeDocumentWorker ? async (input) => {
             const result = await workerRequest<DocumentCommand>(
                 "files", "document_input", JSON.stringify(input),
             );
             if (result.error) throw new Error("document_unavailable");
             return result.data;
         } : undefined,
-        documentDownload: storageOnly ? async (request, facts) => {
+        documentDownload: nativeDocumentWorker ? async (request, facts) => {
             const {version_id, sha256, size_bytes, object_path, name, mime_type} = facts;
             const result = await workerRequest<DownloadPlan>("files", "document_download",
                 JSON.stringify({request, facts: {version_id, sha256, size_bytes, object_path, name, mime_type}}),

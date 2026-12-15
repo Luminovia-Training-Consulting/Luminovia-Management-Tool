@@ -5,15 +5,10 @@ import {
 } from "./protocol.ts";
 /** Token-gated OIDC Dynamic Registration for reviewed, inactive course deployments. */
 import { boundedJson, RequestBodyTooLarge } from "../_shared/bounded-body.ts";
-import { agsScopes } from "./ags.ts";
 import { bounded, uuid } from "./tool-jwt.ts";
 
 const toolConfiguration =
   "https://purl.imsglobal.org/spec/lti-tool-configuration";
-const platformConfiguration =
-  "https://purl.imsglobal.org/spec/lti-platform-configuration";
-const rosterScope =
-  "https://purl.imsglobal.org/spec/lti-nrps/scope/contextmembership.readonly";
 type Json = Record<string, unknown>;
 const object = (value: unknown): value is Json =>
   !!value && typeof value === "object" && !Array.isArray(value);
@@ -65,8 +60,10 @@ export function createDynamicRegistration(
     !portalOrigins.includes(base.origin)
   ) return undefined;
 
-  const registrationEndpoint = base.href + "/registration";
   const discoveryEndpoint = base.href + "/registration/configuration";
+  // The protocol projection is immutable for this configured issuer and cached
+  // across requests; the mixed runtime retains the reviewed TypeScript document.
+  let nativeDiscovery: Promise<Json> | undefined;
   const headers = {
     "Cache-Control": "no-store",
     "Referrer-Policy": "no-referrer",
@@ -143,29 +140,20 @@ export function createDynamicRegistration(
         path === "/learning-lti/registration/configuration" &&
         request.method === "GET"
       ) {
-        return json({
-          issuer,
-          authorization_endpoint: new URL("/lti/authorize", identity).href,
-          token_endpoint: base.href + "/token",
-          jwks_uri: base.href + "/jwks",
-          registration_endpoint: registrationEndpoint,
-          token_endpoint_auth_methods_supported: ["private_key_jwt"],
-          token_endpoint_auth_signing_alg_values_supported: ["RS256"],
-          scopes_supported: ["openid", rosterScope, ...agsScopes],
-          response_types_supported: ["id_token"],
-          grant_types_supported: ["implicit", "client_credentials"],
-          id_token_signing_alg_values_supported: ["RS256"],
-          claims_supported: ["sub", "iss"],
-          subject_types_supported: ["pairwise"],
-          [platformConfiguration]: {
-            product_family_code: "luminovia-portal",
-            version: "1.0",
-            messages_supported: [
-              { type: "LtiResourceLinkRequest" },
-              { type: "LtiDeepLinkingRequest" },
-            ],
-          },
-        });
+        if (nativeProtocol) {
+          try {
+            nativeDiscovery ??= projectProtocol<Json>("discovery", {
+              issuer,
+              base: base.href,
+            });
+            return json(await nativeDiscovery);
+          } catch {
+            nativeDiscovery = undefined;
+            return json({ error: "temporarily_unavailable" }, 503);
+          }
+        }
+        const legacy = await import("./registration-legacy.ts");
+        return json(legacy.discovery(issuer, base, identity));
       }
       if (path !== "/learning-lti/registration" || request.method !== "POST") {
         return null;

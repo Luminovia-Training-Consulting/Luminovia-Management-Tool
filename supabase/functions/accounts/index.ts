@@ -143,7 +143,7 @@ Deno.serve(withRequestLogging("accounts",
             }
             : undefined,
         normalizeInvitation: nativeInvitations ? normalizeInvitation : undefined,
-        academyInput: storageOnly ? (kind, input) => normalizeInvitation<AcademyPlan>(kind, input) : undefined,
+        academyInput: nativeInvitations ? (kind, input) => normalizeInvitation<AcademyPlan>(kind, input) : undefined,
         accountCreationInput: nativeInvitations ? accountCreationInput<AccountCreation> : undefined,
         invitationRejected: nativeInvitationRejection,
         authenticateAcademy: async (token) => {

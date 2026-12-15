@@ -90,6 +90,7 @@ RETIRED_EDGE_MODULES = frozenset([
     "supabase/functions/invite-lecturer/invitation-legacy.ts",
     "supabase/functions/learning-lti/advantage-legacy.ts",
     "supabase/functions/learning-lti/ags-legacy.ts",
+    "supabase/functions/learning-lti/tool-jwt-legacy.ts",
     "supabase/functions/learning-lti/authorization-legacy.ts",
     "supabase/functions/learning-lti/deep-link-legacy.ts",
     "supabase/functions/learning-lti/message-legacy.ts",

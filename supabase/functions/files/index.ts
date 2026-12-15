@@ -283,7 +283,11 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
     const multipart =
       request.headers.get("content-type")?.split(";", 1)[0].trim()
         .toLowerCase() === "multipart/form-data";
-    const planResult = await fileRequest(requestUrl, multipart);
+    // Read non-multipart commands once and include them in the existing worker
+    // projection, so Rust validates their exact action shapes without another
+    // private IPC round trip.
+    const payload = multipart ? null : await boundedJson(request, 4096);
+    const planResult = await fileRequest(requestUrl, multipart, payload);
     if (planResult === "unavailable") return json(503, { error: "upload_failed" });
     if (planResult === null) return json(400, { error: "invalid_request" });
     const {scopedIntake, learningReadAction, archiveFormat, maxBytes} = planResult;
@@ -728,7 +732,6 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         return await finishClean();
       });
     }
-    const payload = await boundedJson(request, 4096);
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
       return json(400, { error: "invalid_request" });
     }

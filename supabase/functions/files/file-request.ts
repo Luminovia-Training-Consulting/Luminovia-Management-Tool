@@ -32,6 +32,7 @@ function valid(value: unknown): value is FileRequest | null {
 export async function fileRequest(
   url: URL,
   multipart: boolean,
+  download?: unknown,
 ): Promise<FileRequest | null | "unavailable"> {
   if (!storageOnly) {
     const legacy = await import("./upload-modes.ts");
@@ -42,7 +43,7 @@ export async function fileRequest(
   const result = await workerRequest<FileRequest | null>(
     "files",
     "file_request",
-    JSON.stringify({ query: url.search, multipart }),
+    JSON.stringify({ query: url.search, multipart, ...(multipart ? {} : { download }) }),
   );
   if (result.error || !valid(result.data)) return "unavailable";
   return result.data;

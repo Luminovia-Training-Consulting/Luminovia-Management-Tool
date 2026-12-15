@@ -1,6 +1,55 @@
 use serde_json::{Value, json};
 
 const TOOL: &str = "https://purl.imsglobal.org/spec/lti-tool-configuration";
+const PLATFORM: &str = "https://purl.imsglobal.org/spec/lti-platform-configuration";
+
+/// Build the immutable public OIDC discovery document from canonical endpoints.
+pub(super) fn discovery(input: &Value) -> Option<Value> {
+    let fields = input.as_object()?;
+    if fields.len() != 2 || !fields.contains_key("issuer") || !fields.contains_key("base") {
+        return None;
+    }
+    let issuer = input.get("issuer")?.as_str()?;
+    let base = input.get("base")?.as_str()?;
+    let identity = super::https(input.get("issuer")?)?;
+    let service = super::https(input.get("base")?)?;
+    if identity.query().is_some()
+        || service.origin() != identity.origin()
+        || !service
+            .path()
+            .starts_with(&format!("{}/", identity.path().trim_end_matches('/')))
+    {
+        return None;
+    }
+    let authorization = identity.join("/lti/authorize").ok()?.to_string();
+    let scopes: Vec<&str> = std::iter::once("openid")
+        .chain(std::iter::once(super::super::ROSTER))
+        .chain(crate::lti_ags::AGS_SCOPES.iter().copied())
+        .collect();
+    Some(json!({
+        "issuer": issuer,
+        "authorization_endpoint": authorization,
+        "token_endpoint": format!("{base}/token"),
+        "jwks_uri": format!("{base}/jwks"),
+        "registration_endpoint": format!("{base}/registration"),
+        "token_endpoint_auth_methods_supported": ["private_key_jwt"],
+        "token_endpoint_auth_signing_alg_values_supported": ["RS256"],
+        "scopes_supported": scopes,
+        "response_types_supported": ["id_token"],
+        "grant_types_supported": ["implicit", "client_credentials"],
+        "id_token_signing_alg_values_supported": ["RS256"],
+        "claims_supported": ["sub", "iss"],
+        "subject_types_supported": ["pairwise"],
+        (PLATFORM): {
+            "product_family_code": "luminovia-portal",
+            "version": "1.0",
+            "messages_supported": [
+                {"type": "LtiResourceLinkRequest"},
+                {"type": "LtiDeepLinkingRequest"}
+            ]
+        }
+    }))
+}
 
 fn js_whitespace(c: char) -> bool {
     matches!(c,

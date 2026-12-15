@@ -72,6 +72,7 @@ pub fn project_protocol(body: &[u8]) -> Value {
         Some("deep_link_response") => selection::response(input),
         Some("selection") => selection::project(input),
         Some("registration") => registration::project(input),
+        Some("discovery") => registration::discovery(input),
         Some("authorization") => authorization::project(input),
         Some("grant") => grant::project(input),
         _ => None,
