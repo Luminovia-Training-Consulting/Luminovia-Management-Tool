@@ -150,7 +150,7 @@ impl ExamDecision {
 pub async fn course_start_ready(db: &mut PgConnection, key: &str, now: Timestamp) -> Result<bool> {
     // All three projections are scoped to the same locked target. Missing
     // fingerprints cannot match a schedule, so skip the expensive team reads.
-    let row=sqlx::query("select t.organisation_id::text,t.starts_at::text,t.ends_at::text,t.preparation_deadline::text,
+    let row=sqlx::query("select t.organisation_id::text,t.starts_at::text,t.preparation_deadline::text,
         s.confirmed_schedule,s.confirmed_staffing,e.written,e.required,e.timed,e.paper,e.without_exam_version,e.version
         from portal_alerts.target t join portal_alerts.training_settings e on e.run_id=t.id
         left join portal_alerts.start_settings s on s.course_run_id=t.id where t.id=$1::text::uuid")
@@ -163,9 +163,18 @@ pub async fn course_start_ready(db: &mut PgConnection, key: &str, now: Timestamp
     {
         return Ok(false);
     }
+    let end = super::period::final_end(
+        db,
+        sqlx::query(
+            "select ends_at::text from portal_alerts.training_slots where run_id=$1::text::uuid",
+        )
+        .bind(key),
+    )
+    .await?
+    .ok_or(INVALID)?;
     let course = json!({"id":key,"organisation_id":row.try_get::<Option<&str>,_>(0)?,
-        "starts_at":stamp(row.try_get(1)?)?.to_string(),"ends_at":stamp(row.try_get(2)?)?.to_string(),
-        "preparation_deadline":row.try_get::<Option<&str>,_>(3)?.map(stamp).transpose()?.map(|t|t.to_string())});
+        "starts_at":stamp(row.try_get(1)?)?.to_string(),"ends_at":end.to_string(),
+        "preparation_deadline":row.try_get::<Option<&str>,_>(2)?.map(stamp).transpose()?.map(|t|t.to_string())});
     let background = Actor {
         key: String::new(),
         name: String::new(),

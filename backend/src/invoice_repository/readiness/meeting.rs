@@ -69,21 +69,31 @@ async fn edit(
     company: bool,
 ) -> Result<Value> {
     target(db, &key).await?;
-    let (internal,last):(bool,Option<String>)=sqlx::query_as(
-        "select internal,final_end::text from private.start_meeting_candidate where id=$1::text::uuid",
-    )
-    .bind(&key)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
-    // The final microsecond is still editable. A run without sessions has
-    // no deadline. The exact value is rechecked on each guarded write.
-    let end = last.as_deref().unwrap_or("unscheduled");
-    if end == "-infinity"
-        || (!matches!(end, "unscheduled" | "infinity") && stamp(end)? < Timestamp::now())
-    {
-        return Err(DENIED);
+    let mut rows=sqlx::query_as::<_,(bool,Option<String>)>(
+        "select t.internal,s.ends_at::text from private.start_meeting_target t left join private.start_meeting_times s on s.course_run_id=t.id where t.id=$1::text::uuid",
+    ).bind(&key).fetch(&mut *db);
+    let mut access = None;
+    let mut last = None;
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let (internal, raw) = row?;
+        access = Some(internal);
+        let Some(raw) = raw else { continue };
+        let rank = match raw.as_str() {
+            "-infinity" => (0, None),
+            "infinity" => (2, None),
+            _ => (1, Some(stamp(&raw)?)),
+        };
+        last = last.max(Some((rank, raw)));
     }
+    drop(rows);
+    let internal = access.ok_or(DENIED)?;
+    // Preserve the original precision and offset for the write guard.
+    let end = match &last {
+        None => "unscheduled",
+        Some(((0, _), _)) => return Err(DENIED),
+        Some(((_, Some(at)), _)) if *at < Timestamp::now() => return Err(DENIED),
+        Some((_, raw)) => raw.as_str(),
+    };
     sqlx::query("select set_config('luminovia.meeting_last_end',$1,true)")
         .bind(end)
         .execute(&mut *db)

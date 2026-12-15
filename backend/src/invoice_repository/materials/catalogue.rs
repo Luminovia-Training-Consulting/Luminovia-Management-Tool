@@ -83,17 +83,22 @@ async fn pick(
     if refs.len() > validate::MATERIALS {
         return Err(INVALID);
     }
-    let matches: Vec<(String, String)> = sqlx::query_as(
-        "select distinct on(s.id) s.id::text,d.id::text from private.materials_resources s
+    let rows = super::super::ordered_rows::first(
+        db,
+        sqlx::query(
+            "select s.id::text,d.id::text from private.materials_resources s
  join private.materials_resources d on d.version_id=s.version_id and d.run_id=$1::text::uuid
  where s.run_id=$2::text::uuid and s.id=any($3::text[]::uuid[]) order by s.id,d.id",
+        )
+        .bind(run)
+        .bind(source)
+        .bind(&refs),
     )
-    .bind(run)
-    .bind(source)
-    .bind(&refs)
-    .fetch_all(db)
     .await?;
-    let map: BTreeMap<_, _> = matches.into_iter().collect();
+    let mut map = BTreeMap::<String, String>::new();
+    for row in rows {
+        map.insert(row.try_get(0)?, row.try_get(1)?);
+    }
     let mut seen = BTreeSet::new();
     let target: Vec<_> = refs
         .iter()

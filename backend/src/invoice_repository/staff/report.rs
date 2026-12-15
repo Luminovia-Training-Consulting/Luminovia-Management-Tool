@@ -146,6 +146,7 @@ impl Period {
     }
 }
 struct Overlap {
+    last: Timestamp,
     first: Timestamp,
     micros: i64,
     count: usize,
@@ -158,6 +159,12 @@ pub(super) struct Schedule {
     more: bool,
 }
 impl Schedule {
+    pub(super) fn extend_end(&mut self, claim: &str, stop: Timestamp) -> Result<(), ReadError> {
+        let span = self.overlaps.get_mut(claim).ok_or(ReadError::Invalid)?;
+        span.last = span.last.max(stop);
+        Ok(())
+    }
+
     pub fn ids(&self) -> Vec<String> {
         self.overlaps.keys().cloned().collect()
     }
@@ -181,10 +188,12 @@ impl Schedule {
             let at = start.max(begin);
             let entry = overlaps.entry(claim).or_insert(Overlap {
                 first: at,
+                last: stop,
                 micros: 0,
                 count: 0,
             });
             entry.first = entry.first.min(at);
+            entry.last = entry.last.max(stop);
             entry.count += 1;
             entry.micros += elapsed(at, stop.min(end));
         }
@@ -289,7 +298,7 @@ pub(super) fn render(mut s: Snapshot) -> Result<Vec<u8>, ReadError> {
             continue;
         }
         let o = s.schedule.overlaps.get(id).ok_or(ReadError::Invalid)?;
-        let end = stamp(row.try_get("ends_at")?)?;
+        let end = o.last;
         let state = if end <= s.now {
             0
         } else if start > s.now {

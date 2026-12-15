@@ -44,12 +44,12 @@ pub(crate) const LEARNING: &[Projection] = &[
  and exists(select from private.course_assignment_reviews review where review.attempt_id=t.id and review.state<>'draft')"#,
     ),
     Projection::new(
-        "notice_grades",
+        "notice_grade_releases",
         r#"select r.id,
  exists(select from private.course_weighted_releases w where w.run_id=r.id and w.user_id=auth.uid()) as weighted,
- (select g.exam_revision from private.course_text_exam_reviews g where g.run_id=r.id and g.learner_id=auth.uid()
- and g.released_at is not null order by g.released_at desc,g.exam_revision desc,g.revision desc limit 1) as revision
- from private.notice_runs r where r.learner"#,
+ g.exam_revision as revision,g.released_at,g.revision as review_revision
+ from private.notice_runs r left join private.course_text_exam_reviews g on g.run_id=r.id
+ and g.learner_id=auth.uid() and g.released_at is not null where r.learner"#,
     ),
     Projection::new(
         "notice_course_files",

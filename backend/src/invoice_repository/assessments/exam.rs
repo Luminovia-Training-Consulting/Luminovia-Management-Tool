@@ -235,14 +235,17 @@ pub(super) async fn read(db: &mut PgConnection, p: Read) -> Result<Value> {
         None
     };
     if let Some(user) = learner {
-        let entry=sqlx::query("select t.revision,t.answers::text,t.submitted_at::text,r.revision as grade,r.points::text,r.feedback,r.released_at::text,r.mine
- from private.assessment_text_attempts t left join private.assessment_text_review r using(exam_revision,learner_id)
+        let entry=sqlx::query("select t.revision,t.answers::text,t.submitted_at::text from private.assessment_text_attempts t
  where t.exam_revision=$1 and t.learner_id=$2::text::uuid")
- .bind(e.revision).bind(user).fetch_optional(db).await?;
+ .bind(e.revision).bind(&user).fetch_optional(&mut *db).await?;
         if let Some(r) = entry {
             result["attempt"] = json!({"revision":r.try_get::<i32,_>("revision")?,"answers":decode(r.try_get("answers")?)?,
  "submitted_at":r.try_get::<Option<&str>,_>("submitted_at")?.map(instant).transpose()?});
-            if let Some(revision) = r.try_get::<Option<i32>, _>("grade")? {
+            if let Some(r) = reviews(db, e.revision, std::slice::from_ref(&user))
+                .await?
+                .remove(&user)
+            {
+                let revision: i32 = r.try_get("revision")?;
                 let points = decode(r.try_get("points")?)?;
                 let score: i64 = points
                     .as_array()
@@ -271,20 +274,68 @@ pub(super) async fn read(db: &mut PgConnection, p: Read) -> Result<Value> {
     }
     Ok(result)
 }
+// Page attempts first. Only the current permitted review can supply feedback.
+async fn reviews(
+    db: &mut PgConnection,
+    exam: i32,
+    users: &[String],
+) -> Result<std::collections::HashMap<String, sqlx::postgres::PgRow>> {
+    let mut result = std::collections::HashMap::new();
+    if users.is_empty() {
+        return Ok(result);
+    }
+    let versions=super::super::ordered_rows::first(db,sqlx::query(
+        "select learner_id::text,revision from private.assessment_review_versions where exam_revision=$1 and learner_id=any($2::text[]::uuid[]) order by learner_id,revision desc"
+    ).bind(exam).bind(users)).await?;
+    if versions.is_empty() {
+        return Ok(result);
+    }
+    let mut ids = Vec::<String>::new();
+    let mut heads = Vec::<i32>::new();
+    for row in versions {
+        ids.push(row.try_get(0)?);
+        heads.push(row.try_get(1)?);
+    }
+    let rows=sqlx::query("select r.learner_id::text,r.revision,r.points::text,r.feedback,r.released_at::text,r.mine
+ from private.assessment_review_current r join unnest($2::text[]::uuid[],$3::int[]) as chosen(learner_id,revision)
+ using(learner_id,revision) where r.exam_revision=$1").bind(exam).bind(&ids).bind(heads).fetch_all(db).await?;
+    for row in rows {
+        if result.insert(row.try_get("learner_id")?, row).is_some() {
+            return Err(INVALID);
+        }
+    }
+    if result.len() != ids.len() {
+        return Err(CONFLICT);
+    }
+    Ok(result)
+}
 async fn submissions(
     db: &mut PgConnection,
     e: &Paper,
     offset: i32,
     import: bool,
 ) -> Result<(Value, bool)> {
-    let rows=sqlx::query("select t.learner_id::text,t.display_name,t.submitted_at::text,t.eligible,r.revision,r.points::text,r.released_at is not null as released
- from private.assessment_text_attempts t left join private.assessment_text_review r using(exam_revision,learner_id)
+    let rows=sqlx::query("select t.learner_id::text,t.display_name,t.submitted_at::text,t.eligible
+ from private.assessment_text_attempts t
  where t.exam_revision=$1 and t.learner_id<>auth.uid() and t.submitted_at is not null order by t.learner_id offset $2 limit 26")
- .bind(e.revision).bind(offset).fetch_all(db).await?;
+ .bind(e.revision).bind(offset).fetch_all(&mut *db).await?;
+    let ids = rows
+        .iter()
+        .take(25)
+        .map(|row| row.try_get::<String, _>("learner_id"))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let current = reviews(db, e.revision, &ids).await?;
     let mut list = Vec::new();
-    for row in rows.iter().take(25) {
-        let revision = row.try_get::<Option<i32>, _>("revision")?;
-        let released: bool = row.try_get("released")?;
+    for (row, id) in rows.iter().zip(&ids) {
+        let review = current.get(id);
+        let revision = review
+            .map(|r| r.try_get::<i32, _>("revision"))
+            .transpose()?;
+        let released = review
+            .map(|r| r.try_get::<Option<&str>, _>("released_at"))
+            .transpose()?
+            .flatten()
+            .is_some();
         let state = if released {
             "released"
         } else if revision.is_some() {
@@ -293,7 +344,7 @@ async fn submissions(
             "ungraded"
         };
         let draft = if import && !released && row.try_get::<bool, _>("eligible")? {
-            json!({"revision":revision.unwrap_or_default(),"points":row.try_get::<Option<&str>,_>("points")?.map(decode).transpose()?})
+            json!({"revision":revision.unwrap_or_default(),"points":review.map(|r| r.try_get::<Option<&str>,_>("points")).transpose()?.flatten().map(decode).transpose()?})
         } else {
             Value::Null
         };

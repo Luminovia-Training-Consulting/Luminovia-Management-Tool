@@ -21,12 +21,14 @@ async fn requirements(db: &mut PgConnection, rules: &Value, facts: &PgRow) -> Re
         return Ok(Value::Null);
     }
     let version = i32::try_from(rules["version"].as_i64().ok_or(INVALID)?).map_err(|_| INVALID)?;
-    let rows = sqlx::query(
-        "select distinct on(requirement) requirement,accepted,revision
+    let rows = super::super::ordered_rows::first(
+        db,
+        sqlx::query(
+            "select requirement,accepted,revision
  from private.progress_decisions where policy_version=$1 order by requirement,revision desc",
+        )
+        .bind(version),
     )
-    .bind(version)
-    .fetch_all(&mut *db)
     .await?;
     let mut entries = BTreeMap::<String, Value>::new();
     for r in rows {

@@ -193,3 +193,18 @@ pub(super) fn shift(at: Timestamp, seconds: i64) -> Result<Timestamp, ReadError>
 pub(super) fn deadline(at: Timestamp, seconds: i64) -> Result<String, ReadError> {
     shift(at, seconds).map(utc)
 }
+
+/// Consume only authorized session boundaries. Callers decide whether
+/// equality closes the course and what an empty schedule means.
+pub(super) async fn final_end(
+    db: &mut sqlx::PgConnection,
+    query: sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
+) -> Result<Option<Timestamp>, ReadError> {
+    use sqlx::Row;
+    let mut rows = query.fetch(db);
+    let mut latest = None;
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        latest = latest.max(Some(stamp(row?.try_get(0)?)?));
+    }
+    Ok(latest)
+}

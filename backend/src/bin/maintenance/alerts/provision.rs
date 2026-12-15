@@ -85,7 +85,6 @@ insert into portal_alerts.schedule default values;"#
         w,
         "target",
         r#"select r.id,r.organisation_id,r.time_zone,r.venue,r.delivery_type,w.starts_at,
-        (select ends_at from public.course_sessions s where s.course_run_id=r.id order by ends_at desc limit 1) ends_at,
         w.preparation_deadline from public.course_runs r join portal_alerts.windowed w on w.id=r.id
         join portal_alerts.policies p on p.course_run_id=r.id and p.checked_at=transaction_timestamp()
         where r.id=nullif(current_setting('luminovia.alert_target',true),'')::uuid"#,

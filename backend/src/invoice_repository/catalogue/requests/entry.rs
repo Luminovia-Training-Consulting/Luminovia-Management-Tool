@@ -312,13 +312,12 @@ pub(in crate::invoice_repository::catalogue) async fn repeat(
 ) -> Result<Value> {
     let source = Request::select(db, &a.p_request_id, false).await?;
     let company=sqlx::query_scalar("select organisation_id::text from private.request_selection where member and job_id is not null").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let last: String = sqlx::query_scalar(
-        "select ends_at::text from private.request_write_slots order by ends_at desc limit 1",
+    let last = crate::invoice_repository::period::final_end(
+        db,
+        sqlx::query("select ends_at::text from private.request_write_slots"),
     )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
-    if stamp(&last)? > Timestamp::now() {
+    .await?;
+    if last.ok_or(DENIED)? > Timestamp::now() {
         return Err(DENIED);
     }
     let mut payload = source.payload;

@@ -32,8 +32,8 @@ pub(super) async fn sources(db: &mut PgConnection) -> Result<Vec<Value>> {
 }
 pub(super) async fn exemptions(db: &mut PgConnection, version: i32) -> Result<Value> {
     let mut out = json!({});
-    let rows=sqlx::query("select distinct on(item_key) item_key,revision::int,excused,reason from private.grading_exemptions where policy_version=$1 order by item_key,revision desc")
- .bind(version).fetch_all(db).await?;
+    let rows=super::super::ordered_rows::first(db,sqlx::query("select item_key,revision::int,excused,reason from private.grading_exemptions where policy_version=$1 order by item_key,revision desc")
+ .bind(version)).await?;
     for r in rows {
         out[text(&r, "item_key")?] = json!({"revision":int(&r,"revision")?,"excused":flag(&r,"excused")?,"reason":text(&r,"reason")?});
     }

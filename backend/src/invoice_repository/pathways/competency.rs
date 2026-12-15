@@ -86,9 +86,9 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
     let mut exam = Value::Null;
     if user.is_some() {
         if !pinned.is_null() {
-            let versions:Vec<(String,i32)>=sqlx::query_as("select distinct on(competency_id) competency_id::text,revision::int from private.paths_decisions d where pin_revision=$1 order by d.competency_id,d.revision desc").bind(revision).fetch_all(&mut *db).await?;
-            for (key, n) in versions {
-                current[key] = json!(n)
+            let rows=super::super::ordered_rows::first(db,sqlx::query("select competency_id::text,revision::int from private.paths_decisions d where pin_revision=$1 order by d.competency_id,d.revision desc").bind(revision)).await?;
+            for row in rows {
+                current[row.try_get::<String, _>(0)?] = json!(row.try_get::<i32, _>(1)?)
             }
             if staff && writable {
                 assignments = assessments::assignments(db, None).await?;

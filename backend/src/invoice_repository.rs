@@ -169,6 +169,7 @@ pub use commission::CommissionRequest;
 pub use staff::StaffRequest;
 mod earnings;
 pub use earnings::EarningsRequest;
+mod ordered_rows;
 mod records;
 pub use records::{PaymentRequest, RecordRequest};
 

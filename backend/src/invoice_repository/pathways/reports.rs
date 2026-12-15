@@ -150,9 +150,11 @@ pub(super) async fn cohort(db: &mut PgConnection, q: Page) -> Result<Value> {
     Ok(json!({"more":more,"rows":rows}))
 }
 async fn grades(db: &mut PgConnection, users: &[String]) -> Result<HashMap<String, Value>> {
-    let rows=sqlx::query("select distinct on(g.user_id,s.position) g.user_id::text,s.position::int,s.title,g.run_id::text,g.revision::int,g.released_at::text,g.policy_version::int,g.percent,g.passed
+    // Keep the access-filtered grade facts and choose the current release here.
+    // The ordering puts the latest revision first for each learner/step pair.
+    let mut rows=sqlx::query("select g.user_id::text,s.position::int,s.title,g.run_id::text,g.revision::int,g.released_at::text,g.policy_version::int,g.percent,g.passed
  from private.paths_grades g join private.paths_steps s on s.run=g.run_id where g.user_id=any($1::text[]::uuid[]) order by g.user_id,s.position,g.revision desc")
- .bind(users).fetch_all(db).await?;
+ .bind(users).fetch(db);
     #[derive(Default)]
     struct Grades {
         items: Vec<Value>,
@@ -160,17 +162,28 @@ async fn grades(db: &mut PgConnection, users: &[String]) -> Result<HashMap<Strin
         count: u64,
     }
     let mut grouped: HashMap<String, Grades> = HashMap::new();
-    for row in rows {
+    let mut previous = None;
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let row = row?;
+        let user = text(&row, "user_id")?;
+        let position: i32 = row.try_get("position")?;
+        if previous
+            .as_ref()
+            .is_some_and(|(id, pos)| id == &user && *pos == position)
+        {
+            continue;
+        }
+        previous = Some((user.clone(), position));
         let percent_text = optional(&row, "percent")?;
         let percent = percent_text.as_deref().map(parse).transpose()?;
         let passed = optional(&row, "passed")?.map(|s| parse(&s)).transpose()?;
-        let grades = grouped.entry(text(&row, "user_id")?).or_default();
+        let grades = grouped.entry(user).or_default();
         if let Some(value) = percent_text {
             grades.sum += super::super::records::cents(&value)? as u64;
             grades.count += 1;
         }
         grades.items.push(json!({
- "position":row.try_get::<i32,_>("position")?,"title":text(&row,"title")?,"course_id":text(&row,"run_id")?,
+ "position":position,"title":text(&row,"title")?,"course_id":text(&row,"run_id")?,
  "revision":row.try_get::<i32,_>("revision")?,"released_at":instant(&text(&row,"released_at")?)?,
  "policy_version":row.try_get::<i32,_>("policy_version")?,"percent":percent,"passed":passed
  }));

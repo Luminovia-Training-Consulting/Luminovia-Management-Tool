@@ -113,18 +113,8 @@ impl Context {
             verified,actor::text,customer from private.evaluation_courses where id=$1::text::uuid")
             .bind(&run).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
         let now = Timestamp::now();
-        let last = sqlx::query_scalar::<_, String>(
-            "select ends_at::text from private.evaluation_slots s
-            where course_run_id=$1::text::uuid order by s.ends_at desc limit 1",
-        )
-        .bind(&run)
-        .fetch_optional(&mut *db)
-        .await?;
-        let complete = last
-            .as_deref()
-            .map(stamp)
-            .transpose()?
-            .is_some_and(|t| t < now);
+        let last=crate::invoice_repository::period::final_end(db,sqlx::query("select ends_at::text from private.evaluation_slots where course_run_id=$1::text::uuid").bind(&run)).await?;
+        let complete = last.is_some_and(|t| t < now);
         let mut ctx = Self {
             run,
             actor: row.try_get("actor")?,

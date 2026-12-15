@@ -80,13 +80,11 @@ pub(super) const PLATFORM_VERSIONS: &str =
  where claim_id=any($1::text[]::uuid[]) and lecturer_id=$2::text::uuid limit 50001";
 pub(super) const CLAIMS: &str = "select c.claim_id::text,c.job_id::text,c.company_internal,c.currency,c.total_amount::text,
  m.revised_total,c.starts_at::text,c.gross_total_amount::text,c.internal_amount::text,c.title,c.visible,
- c.ledger_currency,c.platform_total_amount::text,p.platform_total_amount::text as revised_platform,last_slot.ends_at::text
+ c.ledger_currency,c.platform_total_amount::text,p.platform_total_amount::text as revised_platform
  from private.staff_finance_base c
  join unnest($1::text[]::uuid[],$4::integer[],$5::integer[]) picked(id,rev,price) on picked.id=c.claim_id
  left join private.forecast_terms m on m.claim_id=c.claim_id and m.version=picked.rev
  left join private.staff_platform_terms p on p.claim_id=c.claim_id and p.version=picked.price and p.lecturer_id=c.lecturer_id
- cross join lateral (select s.ends_at from private.staff_finance_sessions s
- where s.claim_id=c.claim_id order by s.ends_at desc limit 1) last_slot
  where (picked.rev is null or m.version is not null) and (picked.price is null or p.version is not null)
  and c.lecturer_id=$2::text::uuid limit $3";
 const INVOICES: &str =
@@ -209,12 +207,29 @@ impl InvoiceRepository {
                 .await?,
         )?;
         let after = cursor.clone();
-        let schedule = tokio::task::spawn_blocking(move || {
+        let mut schedule = tokio::task::spawn_blocking(move || {
             report::Schedule::select(sessions, begin, end, assignments, after)
         })
         .await
         .map_err(|_| ReadError::Unavailable)??;
         let ids = schedule.ids();
+        // A course may have later sessions outside the report period.
+        // They affect lifecycle status, never billed time or period totals.
+        if assignments && !ids.is_empty() {
+            let mut rows = sqlx::query_as::<_, (String, String)>(
+                "select claim_id::text,ends_at::text from private.staff_finance_sessions
+                 where lecturer_id=$1::text::uuid and claim_id=any($2::text[]::uuid[])
+                 and starts_at>=$3::text::timestamptz",
+            )
+            .bind(&lecturer)
+            .bind(&ids)
+            .bind(end.to_string())
+            .fetch(&mut *tx);
+            while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+                let (id, stop) = row?;
+                schedule.extend_end(&id, stamp(&stop)?)?;
+            }
+        }
         let expected = ids.len();
         let claims = if ids.is_empty() {
             vec![]

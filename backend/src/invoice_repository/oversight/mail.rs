@@ -7,10 +7,11 @@ pub(super) async fn configuration(db: &mut PgConnection, _: Empty) -> Result<Val
  smtp_configured,imap_enabled,imap_host,imap_port::int,imap_security,imap_configured from private.oversight_transport")
  .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     let mut tests = HashMap::new();
-    for r in sqlx::query("select distinct on(t.protocol) protocol::text,status::text,error_code,created_at::text,finished_at::text from private.oversight_tests t order by t.protocol,t.created_at desc").fetch_all(db).await?{
- tests.insert(text(&r,"protocol")?,json!({"status":text(&r,"status")?,"error_code":optional(&r,"error_code")?,
+    let rows=super::super::ordered_rows::first(db,sqlx::query("select protocol::text,status::text,error_code,created_at::text,finished_at::text from private.oversight_tests t order by t.protocol,t.created_at desc")).await?;
+    for r in rows {
+        tests.insert(text(&r,"protocol")?,json!({"status":text(&r,"status")?,"error_code":optional(&r,"error_code")?,
  "created_at":at(&r,"created_at")?,"finished_at":optional(&r,"finished_at")?.as_deref().map(instant).transpose()?}));
- }
+    }
     let mut out = json!({"version":settings.try_get::<i32,_>("version")?});
     for protocol in ["smtp", "imap"] {
         let key = |field: &str| format!("{protocol}_{field}");

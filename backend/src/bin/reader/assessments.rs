@@ -118,12 +118,20 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  (a.manager or exists(select from private.assessment_text_roster u where u.user_id=t.learner_id and u.eligible)))"#,
     ),
     Projection::new(
-        "assessment_text_review",
-        r#"select distinct on(r.exam_revision,r.learner_id) r.exam_revision,r.learner_id,r.revision,r.points,r.feedback,r.released_at,
- r.assessed_by=auth.uid() as mine from private.course_text_exam_reviews r join private.assessment_course a on a.id=r.run_id
+        "assessment_review_versions",
+        r#"select r.run_id,r.exam_revision,r.learner_id,r.revision
+ from private.course_text_exam_reviews r join private.assessment_course a on a.id=r.run_id
  join private.assessment_text_attempts t on t.learner_id=r.learner_id and t.exam_revision=r.exam_revision and t.submitted_at is not null
  where (a.staff and r.learner_id<>auth.uid()) or (r.learner_id=auth.uid() and r.released_at is not null)
- order by r.exam_revision,r.learner_id,r.revision desc"#,
+"#,
+    ),
+    Projection::new(
+        "assessment_review_current",
+        r#"select r.exam_revision,r.learner_id,r.revision,r.points,r.feedback,r.released_at,r.assessed_by=auth.uid() as mine
+ from private.course_text_exam_reviews r join private.assessment_review_versions v using(run_id,exam_revision,learner_id,revision)
+ where not exists(select from private.course_text_exam_reviews n where n.run_id=r.run_id
+ and n.exam_revision=r.exam_revision and n.learner_id=r.learner_id and n.revision>r.revision
+ and (n.learner_id<>auth.uid() or n.released_at is not null))"#,
     ),
 ];
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {

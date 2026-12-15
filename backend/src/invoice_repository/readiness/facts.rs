@@ -8,7 +8,16 @@ fn timestamp(row: &PgRow, name: &str) -> Result<Option<String>> {
         .transpose()
 }
 
-pub(super) fn run(row: &PgRow) -> Result<Value> {
+pub(super) async fn run(batch: &mut Batch<'_>, row: &PgRow) -> Result<Value> {
+    let key: &str = row.try_get("id")?;
+    let mut first: Option<Timestamp> = None;
+    let mut last: Option<Timestamp> = None;
+    for slot in batch.rows("select course_run_id::text as batch_id,starts_at::text,ends_at::text from private.start_run_times where course_run_id=any($1::text[]::uuid[]) limit $2",key).await? {
+        let start=stamp(slot.try_get("starts_at")?)?;
+        let end=stamp(slot.try_get("ends_at")?)?;
+        first=Some(first.map_or(start,|at|at.min(start)));
+        last=last.max(Some(end));
+    }
     Ok(json!({
         "id":row.try_get::<&str,_>("id")?,
         "title":row.try_get::<&str,_>("title")?,
@@ -18,8 +27,8 @@ pub(super) fn run(row: &PgRow) -> Result<Value> {
         "customer":row.try_get::<bool,_>("customer")?,
         "company_only":row.try_get::<bool,_>("company_only")?,
         "delivery_type":row.try_get::<&str,_>("delivery_type")?,
-        "starts_at":timestamp(row,"starts_at")?,
-        "ends_at":timestamp(row,"ends_at")?,
+        "starts_at":first.map(utc),
+        "ends_at":last.map(utc),
         "preparation_deadline":timestamp(row,"preparation_deadline")?,
     }))
 }

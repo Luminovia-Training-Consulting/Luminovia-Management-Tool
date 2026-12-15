@@ -96,15 +96,15 @@ pub(super) async fn submit(db: &mut PgConnection, s: Submit) -> Result<Value> {
     let comment = s.p_comment.trim_matches(' ');
     let next = s.p_version.checked_add(1).ok_or(BAD)?;
     let now = Timestamp::now();
-    let last: String = sqlx::query_scalar(
-        "select ends_at::text from private.review_dates where course_run_id=$1::text::uuid
-        order by private.review_dates.ends_at desc limit 1",
+    let last = crate::invoice_repository::period::final_end(
+        db,
+        sqlx::query(
+            "select ends_at::text from private.review_dates where course_run_id=$1::text::uuid",
+        )
+        .bind(&run),
     )
-    .bind(&run)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
-    if stamp(&last)? > now {
+    .await?;
+    if last.ok_or(DENIED)? > now {
         return Err(DENIED);
     }
     sqlx::query("select id from private.review_teachers where run_id=$1::text::uuid and id=$2::text::uuid and staff")

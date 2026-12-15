@@ -1,8 +1,5 @@
 use super::*;
-use crate::invoice_repository::{
-    framework::evaluation::dispatch_rating,
-    period::{bounded, stamp},
-};
+use crate::invoice_repository::{framework::evaluation::dispatch_rating, period::bounded};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Query {
@@ -31,13 +28,13 @@ async fn load(db: &mut PgConnection, class: &str, job: &str) -> Result<Assignmen
     Ok(Assignment { claim, course, org })
 }
 async fn complete(db: &mut PgConnection, claim: &str) -> Result<bool> {
-    let last:Option<String>=sqlx::query_scalar("select s.ends_at::text from private.class_slots s where s.claim_id=$1::text::uuid order by s.ends_at desc limit 1")
- .bind(claim).fetch_optional(db).await?;
-    Ok(last
-        .as_deref()
-        .map(stamp)
-        .transpose()?
-        .is_some_and(|t| t < Timestamp::now()))
+    let last = crate::invoice_repository::period::final_end(
+        db,
+        sqlx::query("select ends_at::text from private.class_slots where claim_id=$1::text::uuid")
+            .bind(claim),
+    )
+    .await?;
+    Ok(last.is_some_and(|t| t < Timestamp::now()))
 }
 pub(super) async fn read(db: &mut PgConnection, p: Query) -> Result<Value> {
     let class = id(&p.p_class_id)?;

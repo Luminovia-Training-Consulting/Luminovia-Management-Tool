@@ -61,11 +61,22 @@ pub(super) async fn set(db: &mut PgConnection, p: Pin) -> Result<Value> {
         return Ok(Value::Null);
     }
     let rank = if p.p_pinned {
-        let highest: Option<i64> =
-            sqlx::query_scalar("select pinned_rank::bigint from private.messaging_pin_ranks where pinned_rank is not null order by pinned_rank desc limit 1")
-                .fetch_optional(&mut *db)
-                .await?;
-        Some(highest.unwrap_or(0).checked_add(1).ok_or(INVALID)?)
+        let ranks: Vec<i64> = bounded(
+            sqlx::query_scalar(
+                "select pinned_rank::bigint from private.messaging_pin_ranks where pinned_rank is not null limit $1",
+            )
+            .bind(LIMIT)
+            .fetch_all(&mut *db)
+            .await?,
+        )?;
+        Some(
+            ranks
+                .into_iter()
+                .max()
+                .unwrap_or(0)
+                .checked_add(1)
+                .ok_or(INVALID)?,
+        )
     } else {
         None
     };

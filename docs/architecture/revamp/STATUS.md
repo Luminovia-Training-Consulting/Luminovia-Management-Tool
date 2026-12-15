@@ -8,6 +8,21 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Rust resolves course boundaries for readiness, meeting edits, reminders,
+ratings, repeat requests, enrolment and evaluations. Readiness paging uses
+an indexed start and existence filters. Meeting writes verify the observed
+boundary again. Lecturer assignment reports fold later sessions into the
+course end without adding hours outside the selected reporting period.
+
+Current grades, extensions, competency decisions, requirement status, mail
+checks and material references use ordered rows with selection in Rust.
+Written assessment lists page attempts before selecting authorized reviews.
+Learners can only read released feedback. Refresh reader projections before
+the API for `assessment_review_versions`, `assessment_review_current`,
+`notice_grade_releases`, `start_run_index`, `start_run_times`,
+`start_meeting_target` and `start_meeting_times`. Existing alert installations
+already expose the scoped training slots used by the maintenance process.
+
 Course file search, copy and editing resolve the current metadata revision
 in Rust. Only the selected, still-current payload is readable through the
 ordinary file endpoint. The library resolves the pinned competency framework

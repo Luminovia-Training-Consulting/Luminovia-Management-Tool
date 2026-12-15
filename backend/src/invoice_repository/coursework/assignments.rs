@@ -107,8 +107,7 @@ pub(super) async fn eligibility(
     Ok(state)
 }
 async fn extensions(db: &mut PgConnection) -> Result<Value> {
-    let rows=bounded(sqlx::query("select distinct on(e.user_id) e.user_id::text,e.version,e.due_at::text from private.coursework_extensions e order by e.user_id,e.version desc limit $1")
-        .bind(LIMIT).fetch_all(db).await?)?;
+    let rows=super::super::ordered_rows::first(db,sqlx::query("select e.user_id::text,e.version,e.due_at::text from private.coursework_extensions e order by e.user_id,e.version desc")).await?;
     let mut items = Vec::new();
     for r in rows {
         items.push(json!({"user_id":text(&r,"user_id")?,"version":n(&r,"version")?,"due_at":instant(text(&r,"due_at")?)?}));

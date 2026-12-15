@@ -57,14 +57,13 @@ pub(super) async fn assign(db: &mut PgConnection, p: Assign) -> Result<Value> {
 // ownership never causes a separate database request per item.
 macro_rules! runs {
     ($($tail:literal),+) => {concat!("select r.id::text,r.organisation_id::text,r.time_zone,r.delivery_type,
-        r.title,r.organisation_name,r.customer,r.company_only,r.preparation_deadline::text,
-        r.starts_at::text,r.ends_at::text ",$($tail),+)}
+        r.title,r.organisation_name,r.customer,r.company_only,r.preparation_deadline::text ",$($tail),+)}
 }
 macro_rules! planned {
     ($tail:literal) => {
         runs!(
             ",p.responsible,p.backup,p.version,p.responsible_id::text,p.backup_id::text
-        from private.start_runs r left join private.start_policies p on p.course_run_id=r.id ",
+        from private.start_run_index r left join private.start_policies p on p.course_run_id=r.id ",
             $tail
         )
     };
@@ -85,7 +84,7 @@ async fn courses(
                 .ok_or(DENIED)?;
             planned!("where r.id=$1::text::uuid")
         } else {
-            runs!("from private.start_runs r where r.id=$1::text::uuid")
+            runs!("from private.start_run_index r where r.id=$1::text::uuid")
         };
         let selected = sqlx::query(sql).bind(key).fetch_all(db).await?;
         if !planning && selected.is_empty() {
@@ -95,11 +94,11 @@ async fn courses(
     }
     if planning {
         bounded(sqlx::query(planned!("where not r.company_only and r.offered and r.starts_at between $1::text::timestamptz
-            and $2::text::timestamptz and r.ends_at>$1::text::timestamptz order by r.starts_at,r.id limit 50001"))
+            and $2::text::timestamptz and exists(select from private.start_run_times s where s.course_run_id=r.id and s.ends_at>$1::text::timestamptz) order by r.starts_at,r.id limit 50001"))
             .bind(clock::deadline(at,-86400)?).bind(clock::deadline(at,7*86400)?).fetch_all(db).await?)
     } else {
-        Ok(sqlx::query(runs!("from private.start_runs r where not r.company_only and
-            (r.ends_at is null or r.ends_at>=$1::text::timestamptz) order by r.starts_at nulls first,r.id limit 250"))
+        Ok(sqlx::query(runs!("from private.start_run_index r where not r.company_only and
+            (r.starts_at is null or exists(select from private.start_run_times s where s.course_run_id=r.id and s.ends_at>=$1::text::timestamptz)) order by r.starts_at nulls first,r.id limit 250"))
             .bind(clock::deadline(at,-30*86400)?).fetch_all(db).await?)
     }
 }
@@ -111,7 +110,7 @@ pub(super) async fn read(db: &mut PgConnection, p: Course) -> Result<Value> {
     for page in selected.chunks(batch::PAGE) {
         let mut batch = Batch::page(db, page)?;
         for raw in page {
-            let course = facts::run(raw)?;
+            let course = facts::run(&mut batch, raw).await?;
             result.push(checklist::snapshot(&mut batch, &a, &course, false).await?);
         }
     }
@@ -142,7 +141,7 @@ pub(super) async fn planning(db: &mut PgConnection, p: Course) -> Result<Value> 
     'pages: for page in selected.chunks(batch::PAGE) {
         let mut batch = Batch::page(db, page)?;
         for raw in page {
-            let course = facts::run(raw)?;
+            let course = facts::run(&mut batch, raw).await?;
             let view = checklist::snapshot(&mut batch, &a, &course, true).await?;
             let ready = matches!(view["status"].as_str(), Some("ready" | "completed"));
             if key.is_none() && ready {
