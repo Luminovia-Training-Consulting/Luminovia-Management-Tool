@@ -47,6 +47,23 @@ EDGE_RUNTIME = frozenset("deploy/hostinger/selfhost/runtime/" + name for name in
     "supabase/functions/_shared/deno.lock",
     "supabase/functions/course-documents/deno.lock",
 })
+# SHA-256 of sorted ASCII paths, LF-separated without a trailing newline.
+# Bind sandbox output to the controller's reviewed handoffs before use.
+EDGE_GROUP_DIGESTS = {
+    "all_edge_handlers_native": "62b6f72b36af4d7fc1173c8c56d1dc1a05b239df5470c041a198893ef1706b9a",
+    "branding": "abfde9427edf364db0e5b14ae44d3cd855ff4ea5717fe57e8be198bc12348e57",
+    "direct_accounts": "d56398fa3d7c43cc989c56609ce56eb938d34a0707a1fe34538a95790425fb3b",
+    "documents": "ac1a23301b20aecdc2c71aee8e9b23d2c8ada6190cfb607b52e1f75334a06554",
+    "integration": "6c0c11c6b7db0ade3e287a4520a9e26da1101b7deab001d4abff95c0a9cdb4bd",
+    "invite": "1a3b74e6cb6270aaa10d9fefb2d6d0bccf7689ac09c528fa4a6684663c7f38a7",
+    "login": "7d0d2ac1e4b529a0a49ae479bc05365796e9438d42aae4a5f3896a1f8b7d6c8d",
+    "lti": "2fd6aac6f417d94a12b79a255e014bd1a88593aea3876dbed09c344f458d6cf7",
+    "lti_full": "bba9fe5334bb671e3cffb9fb64b6737bdb825f154ced758f7ccf85ee27052bf8",
+    "mail_admin": "f5db10fe9457ea057170b719c9a45b01b0355989683d492802a0c1392b53015d",
+    "no_edge": "ca5f423335ffc4e1a5ea0c3d34e476edea2a898bd1646b5ac90ac7fa8b59cc5f",
+    "portal": "3f9e4a9f22b585d6b474b4ad1e43ed204e84841927a758be81d7789f59732ae2",
+    "website": "d30eefafb50c3dcc80c98887d20be46b75eb05589493cca76447fbc09a26f950",
+}
 WRITERS = ["auth", "rest", "realtime", "storage", "api-gw", "functions"]
 MAX_ARCHIVE = 64 * 1024 * 1024
 MAX_UNPACKED = 512 * 1024 * 1024
@@ -3242,62 +3259,72 @@ class Updater:
         self.changed_image_services = services
         return changed, database
 
-    def direct_edge_modules(self):
-        # The same release may also serve mixed installations. Omit an adapter
-        # only when both the worker and the gateway have handed over its route.
+    def direct_edge_modules(self, stage, native):
+        if not (self.native_only and self.native_only.storage_only):
+            return frozenset()
+        if not native:
+            raise UpdateError("invalid_storage_verifier")
+        flags = [name for name in EDGE_GROUP_DIGESTS if getattr(self.native_only, name)]
+        if not flags:
+            return frozenset()
+        result = native.verify_storage_facts(stage, json.dumps(flags), "--edge-retirement")
+        if len(result) > 32768:
+            raise UpdateError("invalid_native_edge_plan")
+        try:
+            groups = json.loads(result)
+        except (ValueError, RecursionError) as error:
+            raise UpdateError("invalid_native_edge_plan") from error
+        # Canonical wire form also rejects duplicate JSON keys. A candidate
+        # cannot introduce an extra path, enable a group or name a host file.
+        if (not isinstance(groups, dict) or set(groups) != set(flags)
+                or json.dumps(groups, sort_keys=True, separators=(",", ":")).encode() != result):
+            raise UpdateError("invalid_native_edge_plan")
         modules = set()
+        for name, paths in groups.items():
+            if (not isinstance(paths, list)
+                    or any(not isinstance(path, str) or not path.isascii()
+                           or "\n" in path or not allowed_path(path) for path in paths)
+                    or paths != sorted(set(paths))
+                    or hashlib.sha256("\n".join(paths).encode()).hexdigest() != EDGE_GROUP_DIGESTS[name]):
+                raise UpdateError("invalid_native_edge_group")
+            modules.update(paths)
+        return frozenset(modules)
+
+    def retirement_target(self, name):
+        target = self.source / name
+        if target.is_symlink() or any(parent.is_symlink() for parent in target.parents):
+            raise UpdateError("unsafe_existing_source_path")
+        try:
+            info = target.lstat()
+        except FileNotFoundError:
+            return target, None
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_FILE:
+            raise UpdateError("unsafe_existing_source_path")
+        return target, info
+
+    def deferred_edge_files(self, omitted, incoming):
+        # A local edit is never permission to delete. Recheck only previously
+        # recorded hashes still covered by this installation's handoff.
+        previous = self.state.get("deferredEdgeHashes", {})
+        if not isinstance(previous, dict) or len(previous) > 4096:
+            raise UpdateError("invalid_installed_edge_inventory")
+        deferred, restored = {}, []
         if self.native_only and self.native_only.storage_only:
-            if self.native_only.no_edge:
-                modules.update(EDGE_RUNTIME)
-            if self.native_only.all_edge_handlers_native:
-                modules.update("supabase/functions/_shared/" + name for name in (
-                    "auth-admin.ts", "auth-user.ts", "bounded-body.ts", "file-bytes.ts",
-                    "file-evidence.ts", "gateway.ts", "invitation-availability.ts",
-                    "invitation-delivery-rejection.ts", "invitation-input.ts", "native.ts",
-                    "request-logging.ts", "service-rpc.ts", "storage.ts"))
-            if self.native_only.direct_accounts:
-                modules.update("supabase/functions/accounts/" + name for name in (
-                    "index.ts", "handler.ts", "openapi.ts", "deletion-result.ts"))
-            if self.native_only.portal:
-                modules.update("supabase/functions/portal-api/" + name
-                               for name in ("index.ts", "handler.ts", "native-route.ts", "legacy-route.ts"))
-            if self.native_only.mail_admin:
-                modules.update("supabase/functions/mail-admin/" + name for name in ("index.ts", "handler.ts"))
-            if self.native_only.login:
-                modules.update("supabase/functions/human-login/" + name
-                               for name in ("index.ts", "handler.ts", "legacy.ts"))
-            if self.native_only.lti:
-                modules.update("supabase/functions/learning-lti/" + name
-                               for name in ("advantage-edge.ts", "advantage.ts", "ags.ts"))
-            if self.native_only.branding:
-                modules.update("supabase/functions/files/" + name for name in (
-                    "academy-logo.ts", "academy-pwa-icon.ts", "avatar-download.ts",
-                    "avatar-validation.ts", "clamav.ts", "deletion-lease.ts",
-                    "download-release.ts", "file-request.ts", "file-validation-receipt.ts",
-                    "index.ts", "job-source.ts", "native-evidence.ts",
-                    "organisation-contract-download.ts", "standard-download.ts",
-                    "upload-input.ts", "validation.ts"))
-            if self.native_only.documents:
-                modules.update("supabase/functions/course-documents/" + name for name in (
-                    "brand.ts", "handler.ts", "index.ts", "native-pdf.ts", "rust-facts.ts"))
-            if self.native_only.lti_full:
-                modules.update("supabase/functions/learning-lti/" + name for name in (
-                    "deep-link.ts", "dynamic-registration.ts", "handler.ts", "index.ts",
-                    "protocol.ts", "service-claims.ts", "tool-jwt.ts"))
-            if self.native_only.invite:
-                modules.update("supabase/functions/invite-lecturer/" + name
-                               for name in ("index.ts", "handler.ts"))
-            if self.native_only.integration:
-                modules.add("supabase/functions/company-integration/index.ts")
-            if self.native_only.website:
-                modules.update("supabase/functions/website-enquiries/" + name
-                               for name in ("index.ts", "handler.ts", "runtime.ts"))
-        return modules
+            for name in sorted((RETIRED_EDGE_MODULES | omitted).intersection(previous) - incoming):
+                expected = previous[name]
+                if not isinstance(expected, str) or not HASH.fullmatch(expected):
+                    raise UpdateError("invalid_installed_edge_inventory")
+                target, info = self.retirement_target(name)
+                if info is None:
+                    continue
+                deferred[name] = expected
+                if digest(target) == expected:
+                    restored.append(name)
+        return deferred, restored
 
     # Distinguish runtime changes from site/controller changes using actual bytes and the prior inventory.
-    def release_facts(self, manifest):
+    def release_facts(self, manifest, omitted):
         files = {}
-        omitted = self.direct_edge_modules()
         for item in manifest["files"]:
             name = item["path"]
             if name in omitted or name.startswith("site/"):
@@ -3311,7 +3338,8 @@ class Updater:
         previous_files = self.state.get("installedRuntimeFiles", [])
         if not isinstance(previous_files, list) or any(not isinstance(name, str) or not allowed_path(name) or name.startswith("site/") or name == CONTROLLER for name in previous_files):
             raise UpdateError("invalid_installed_runtime_inventory")
-        return files, previous_files
+        deferred, restored = self.deferred_edge_files(omitted, files.keys())
+        return (files, sorted(set(previous_files).union(restored))), deferred
 
     def activation_plan(self, stage, native, facts, recovering, pending, runtime_changed, old_target):
         files, previous = facts
@@ -3470,9 +3498,8 @@ class Updater:
             raise UpdateError("collation_rebuild_not_confirmed")
 
     # Capture the complete rollback map before atomically replacing any runtime source.
-    def copy_runtime(self, tree, manifest, rollback, original, *, delivery_only=False):
+    def copy_runtime(self, tree, manifest, rollback, original, *, omitted, deferred, delivery_only=False):
         retirements = []
-        omitted = self.direct_edge_modules()
         if self.native_only and self.native_only.storage_only:
             previous = self.state.get("installedEdgeHashes", {})
             if not isinstance(previous, dict):
@@ -3480,6 +3507,9 @@ class Updater:
             incoming = {item["path"] for item in manifest["files"]} - omitted
             installed = set(self.state.get("installedRuntimeFiles", []))
             candidates = {name: previous[name] for name in (RETIRED_EDGE_MODULES | omitted).intersection(installed, previous)}
+            for name, expected in deferred.items():
+                candidates.setdefault(name, expected)
+            deferred.clear()
             legacy_overlay = "deploy/hostinger/finance/native-compose.yml"
             if self.native_compose_tree(tree) and legacy_overlay in installed:
                 # The old controller did not record overlay hashes. Retire only
@@ -3494,16 +3524,16 @@ class Updater:
                         raise UpdateError("invalid_installed_delivery_inventory")
                     candidates[name] = old_delivery[name]
             for name in sorted(candidates.keys() - incoming):
-                target = self.source / name
-                if target.is_symlink() or any(parent.is_symlink() for parent in target.parents):
-                    raise UpdateError("unsafe_existing_source_path")
-                if not target.exists():
+                target, info = self.retirement_target(name)
+                if info is None:
                     continue
-                info = target.lstat()
-                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_FILE:
-                    raise UpdateError("unsafe_existing_source_path")
                 # Never remove a locally edited module or infer ownership from a filename.
                 if digest(target) != candidates[name]:
+                    if name in RETIRED_EDGE_MODULES or name in omitted:
+                        expected = candidates[name]
+                        if not isinstance(expected, str) or not HASH.fullmatch(expected):
+                            raise UpdateError("invalid_installed_edge_inventory")
+                        deferred[name] = expected
                     continue
                 saved = rollback / name
                 saved.parent.mkdir(parents=True, exist_ok=True)
@@ -3726,7 +3756,8 @@ class Updater:
                 pending = self.plan_migrations(stage, manifest)
             if recovering and pending:
                 raise UpdateError("forward_recovery_requires_applied_migrations")
-            facts = self.release_facts(manifest)
+            omitted = self.direct_edge_modules(stage, native)
+            facts, deferred = self.release_facts(manifest, omitted)
             if self.native_only and self.native_only.storage_only:
                 runtime_changed, database_changed = self.verify_runtime(stage, manifest, native=native)
             else:
@@ -3778,7 +3809,7 @@ class Updater:
                 if self.native_only:
                     self.native_only.unchanged()
                 runtime_mutated = True
-                self.copy_runtime(stage, manifest, rollback, original,
+                self.copy_runtime(stage, manifest, rollback, original, omitted=omitted, deferred=deferred,
                                   delivery_only=bool(native and native.delivery_only))
                 # Reconcile both services that remained running while writers
                 # stopped; normal up preserves unchanged containers.
@@ -3815,7 +3846,7 @@ class Updater:
                 item["path"]: item["sha256"] for item in manifest["files"]
                 if item["path"] in LEGACY_DELIVERY_FILES or item["path"] in LEGACY_RELAY_INPUTS
             }
-            omitted = self.direct_edge_modules()
+            self.state["deferredEdgeHashes"] = deferred
             if self.native_only and self.native_only.storage_only:
                 self.state["lastChangedImageServices"] = self.changed_image_services
             else:

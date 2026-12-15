@@ -4,6 +4,7 @@ pub(crate) mod alerts;
 pub(crate) mod auth_events;
 pub(crate) mod baseline;
 mod chat;
+pub(crate) mod edge_groups;
 pub(crate) mod ingress;
 #[cfg(target_os = "linux")]
 pub(crate) mod monitor;

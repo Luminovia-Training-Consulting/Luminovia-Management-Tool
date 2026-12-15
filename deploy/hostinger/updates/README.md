@@ -21,3 +21,24 @@ for a site-only update. No service is selected for execution from this list.
 Ship the controller together with a maintenance binary supporting the command.
 
 Mixed installations keep the existing host-side runtime image planning path.
+
+## Edge adapter retirement
+
+For storage-only releases, the candidate Rust maintenance binary's
+`--edge-retirement` action returns sorted module groups for approved native
+handoffs. The standalone update controller pins each group's reviewed digest
+and verifies the digest before it uses that group's exclusions. An unapproved
+or mismatched group cannot authorize omission, so partial adapter sets remain
+available for mixed or incomplete handoffs.
+
+Removing an already installed module also requires its exact path and digest
+in the updater's prior installed-file inventory, with the on-disk bytes still
+matching that hash. The controller retains untracked and locally changed
+files. For edited modules it saves the previous installation digest in
+`deferredEdgeHashes`. A later update rechecks the approved paths and local
+bytes before scheduling cleanup. Modules missing from the original inventory
+cannot be identified retrospectively.
+
+When changing a group in `backend/src/bin/maintenance/edge_groups.rs`, review
+the corresponding controller pin. Hash the sorted ASCII paths joined by LF
+without a final newline using SHA-256. Deploy controller and planner together.

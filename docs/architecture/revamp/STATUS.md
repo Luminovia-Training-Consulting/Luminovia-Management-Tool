@@ -1195,6 +1195,15 @@ listed module only when its path and digest match the previous installation.
 Untracked or locally edited files and files from a pre-inventory installation
 remain in place. The compatibility profile still ships the legacy adapters.
 
+For approved storage-only handoffs, the native `--edge-retirement` planner
+returns sorted groups of Edge modules eligible for omission. The standalone
+update controller pins the reviewed digest for each group and verifies that
+digest before using a group's exclusions. The controller records the original
+hash of each locally edited adapter in `deferredEdgeHashes`. A later update
+can retire it only while the corresponding handoff is still approved and
+the local bytes match that original hash. Partial handoffs keep shared
+adapters until all dependent routes have moved.
+
 Rust uses one upload mode definition for request admission, archive type
 and reservation fields. Unknown queries cannot reserve general documents.
 The files worker now selects the authorization operation and parameters for
