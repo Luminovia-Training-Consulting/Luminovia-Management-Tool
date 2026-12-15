@@ -10,33 +10,106 @@ use zip::{CompressionMethod, ZipArchive};
 
 const LIMIT: usize = 65 * 1024 * 1024;
 
-pub(crate) fn run(write: bool) -> Option<()> {
-    let mut raw = Vec::new();
-    io::stdin()
-        .lock()
-        .take((LIMIT + 1) as u64)
-        .read_to_end(&mut raw)
-        .ok()?;
-    if raw.len() > LIMIT {
-        return None;
-    }
-    let result = if write { pack(&raw)? } else { ranges(&raw)? };
-    io::stdout().lock().write_all(&result).ok()
+const INVALID: &str = "Unexpected entry in customer browser archive.";
+type Files<'a> = std::collections::BTreeMap<&'a str, &'a [u8]>;
+#[derive(serde::Deserialize)]
+struct Request {
+    brand: serde_json::Value,
+    #[serde(default)]
+    version: String,
+    #[serde(default)]
+    files: Vec<Entry>,
 }
 
-// One JSON inventory line followed by the declared, sorted payloads.
-fn pack(raw: &[u8]) -> Option<Vec<u8>> {
-    let n = raw.iter().position(|&b| b == b'\n')?;
-    if n > 1024 * 1024 {
-        return None;
+fn validate(files: &Files<'_>, request: &Request, sbom_only: bool) -> Result<(), &'static str> {
+    let brand = &request.brand;
+    if !sbom_only {
+        if request.version.is_empty() {
+            return Err(INVALID);
+        }
+        if browser_inventory::FIXED
+            .iter()
+            .any(|&p| !p.starts_with("api/") && !files.contains_key(p))
+            || !files.contains_key("api/openapi.json")
+        {
+            return Err("Required customer browser files are missing.");
+        }
+        if !files.keys().any(|p| p.starts_with("workbox-"))
+            || !files
+                .keys()
+                .any(|p| p.starts_with("assets/") && p.ends_with(".js"))
+        {
+            return Err("Required PWA/runtime chunks are missing.");
+        }
+        super::browser_shell::validate(files, brand, &request.version)?;
+        for (path, bytes) in files {
+            if path.rsplit_once('.').is_some_and(|(_, ext)| {
+                matches!(ext, "js" | "css" | "html" | "json" | "webmanifest" | "txt")
+            }) && super::browser_secrets::contains(
+                std::str::from_utf8(bytes).map_err(|_| INVALID)?,
+            ) {
+                return Err("Unapproved private material in customer browser output.");
+            }
+        }
     }
-    let rows: Vec<Entry> = serde_json::from_slice(&raw[..n]).ok()?;
-    if !browser_inventory::valid(&rows) {
-        return None;
+    super::browser_sbom::validate(
+        files,
+        brand["sourceRevision"].as_str().ok_or(INVALID)?,
+        brand["edition"].as_str().ok_or(INVALID)?,
+    )
+}
+
+// A bounded JSON header precedes either the original ZIP or the sorted
+// file bytes. Validate in the same process, without a second payload copy.
+pub(crate) fn run(mode: &str) -> Result<(), &'static str> {
+    let mut raw = Vec::new();
+    let max = LIMIT + 1024 * 1024;
+    io::stdin()
+        .lock()
+        .take((max + 1) as u64)
+        .read_to_end(&mut raw)
+        .map_err(|_| INVALID)?;
+    let n = raw.iter().position(|&b| b == b'\n').ok_or(INVALID)?;
+    if n > 1024 * 1024 || raw.len() - n - 1 > LIMIT {
+        return Err(INVALID);
     }
-    let mut rest = &raw[n + 1..];
+    let request: Request = serde_json::from_slice(&raw[..n]).map_err(|_| INVALID)?;
+    let payload = &raw[n + 1..];
+    let result = if mode == "--browser-index" {
+        let index = ranges(payload).ok_or(INVALID)?;
+        let files = index
+            .iter()
+            .map(|(path, start, size)| (path.as_str(), &payload[*start..*start + *size]))
+            .collect();
+        validate(&files, &request, false)?;
+        serde_json::to_vec(&index).map_err(|_| INVALID)?
+    } else {
+        let only = mode == "--browser-sbom";
+        let allowed = if only {
+            browser_inventory::bounded(&request.files)
+        } else {
+            browser_inventory::valid(&request.files)
+        };
+        if !allowed {
+            return Err(INVALID);
+        }
+        let files = split(&request.files, payload).ok_or(INVALID)?;
+        validate(&files.iter().copied().collect(), &request, only)?;
+        if only {
+            b"ok".to_vec()
+        } else {
+            archive_writer::write(&files)
+                .filter(|bytes| bytes.len() <= LIMIT)
+                .ok_or(INVALID)?
+        }
+    };
+    io::stdout().lock().write_all(&result).map_err(|_| INVALID)
+}
+
+fn split<'a>(rows: &'a [Entry], raw: &'a [u8]) -> Option<Vec<(&'a str, &'a [u8])>> {
+    let mut rest = raw;
     let mut files = Vec::with_capacity(rows.len());
-    for row in &rows {
+    for row in rows {
         let (body, next) = rest.split_at_checked(row.bytes as usize)?;
         if format!("{:x}", Sha256::digest(body)) != row.sha256 {
             return None;
@@ -47,14 +120,14 @@ fn pack(raw: &[u8]) -> Option<Vec<u8>> {
     if !rest.is_empty() {
         return None;
     }
-    archive_writer::write(&files).filter(|bytes| bytes.len() <= LIMIT)
+    Some(files)
 }
 
 fn word(bytes: &[u8], at: usize) -> Option<usize> {
     Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?) as usize)
 }
 
-fn ranges(raw: &[u8]) -> Option<Vec<u8>> {
+fn ranges(raw: &[u8]) -> Option<Vec<(String, usize, usize)>> {
     // Check the classic single-disk directory count before allocating the index.
     let tail = raw.get(raw.len().checked_sub(22)?..)?;
     let count = word(tail, 10)?;
@@ -134,5 +207,5 @@ fn ranges(raw: &[u8]) -> Option<Vec<u8>> {
             return None;
         }
     }
-    serde_json::to_vec(&index.into_values().collect::<Vec<_>>()).ok()
+    Some(index.into_values().collect())
 }

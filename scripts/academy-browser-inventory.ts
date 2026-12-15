@@ -13,34 +13,11 @@ export const academySbomPath = "api/browser-sbom.cdx.json";
 export const academyNoticesPath = "api/dependency-licenses.txt";
 
 type Trace = Record<string, string[]>;
-type Chunk = {
-  type: string;
-  fileName: string;
-  modules?: Record<string, { renderedLength: number }>;
-};
-
 const readText = (path: string) => readFileSync(path, "utf8");
 const sha256 = (bytes: string | Buffer) =>
   createHash("sha256").update(bytes).digest("hex");
 
-/** Record rendered modules privately. The trace itself never enters the ZIP. */
-export function recordAcademyBrowserModules(
-  output: Record<string, Chunk>,
-  tracePath: string,
-) {
-  const trace: Trace = {};
-  for (const chunk of Object.values(output)) {
-    if (chunk.type !== "chunk" || !chunk.modules) continue;
-    trace[chunk.fileName] = Object.entries(chunk.modules)
-      .filter(
-        ([id, module]) =>
-          id.includes("/node_modules/") && module.renderedLength > 0,
-      )
-      .map(([id]) => id);
-  }
-  writeFileSync(tracePath, JSON.stringify(trace), { mode: 0o600 });
-}
-
+export { recordAcademyBrowserModules } from "./academy-browser-trace.ts";
 /** Resolve package roots relative to the npm tree, including nested installs. */
 function packageDirectory(source: string) {
   const parts = source.split("/");
@@ -232,82 +209,4 @@ ${reviewedNotice}`);
   writeFileSync(join(dist, academyNoticesPath), notice, { flag: "wx" });
 }
 
-/** Legacy signed packages may omit the pair. If present, both exact files
- * must describe this revision, edition, and files in the same inventory. */
-export function validateAcademyBrowserInventory(
-  files: Map<string, Uint8Array>,
-  revision: string,
-  edition: string,
-) {
-  const sbom = files.get(academySbomPath);
-  const notices = files.get(academyNoticesPath);
-  if (!sbom && !notices) return;
-  if (!sbom || !notices)
-    throw new Error("Incomplete Academy browser dependency inventory.");
-  const decode = new TextDecoder("utf-8", { fatal: true });
-  const document = JSON.parse(decode.decode(sbom));
-  const props = document?.metadata?.properties;
-  if (
-    document?.bomFormat !== "CycloneDX" ||
-    document?.specVersion !== "1.6" ||
-    document?.version !== 1 ||
-    document?.metadata?.component?.version !== revision ||
-    !Array.isArray(props) ||
-    props.filter((property) => property?.name === "academy:edition").length !==
-      1 ||
-    !props.some(
-      (property) =>
-        property?.name === "academy:edition" && property.value === edition,
-    ) ||
-    props.filter(
-      (property) => property?.name === "academy:dependency-notices-sha256",
-    ).length !== 1 ||
-    !props.some(
-      (property) =>
-        property?.name === "academy:dependency-notices-sha256" &&
-        property.value === sha256(Buffer.from(notices)),
-    ) ||
-    !Array.isArray(document?.components) ||
-    !document.components.length
-  )
-    throw new Error(
-      "Academy browser dependency inventory differs from the signed delivery.",
-    );
-  const refs = new Set<string>();
-  let hasWorker = false;
-  for (const component of document.components) {
-    const ref = component?.["bom-ref"];
-    const componentFiles = component?.properties;
-    if (
-      typeof ref !== "string" ||
-      !ref ||
-      refs.has(ref) ||
-      !["file", "library"].includes(component?.type) ||
-      typeof component?.name !== "string" ||
-      !component.name ||
-      typeof component?.version !== "string" ||
-      !component.version ||
-      !Array.isArray(component?.licenses) ||
-      !component.licenses.length ||
-      !Array.isArray(componentFiles) ||
-      !componentFiles.length ||
-      !componentFiles.every(
-        (property) =>
-          property?.name === "academy:shipped-in" &&
-          typeof property.value === "string" &&
-          files.has(property.value) &&
-          property.value !== academySbomPath &&
-          property.value !== academyNoticesPath,
-      )
-    )
-      throw new Error(
-        "Academy browser dependency does not resolve to a delivered file.",
-      );
-    refs.add(ref);
-    hasWorker ||= componentFiles.some(({ value }) => /^workbox-/.test(value));
-  }
-  if (!hasWorker)
-    throw new Error(
-      "Academy browser inventory omits the delivered worker dependencies.",
-    );
-}
+export { validateAcademyBrowserInventory } from "./academy-browser-operator.mjs";

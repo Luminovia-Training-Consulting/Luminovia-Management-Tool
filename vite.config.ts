@@ -22,7 +22,7 @@ import {
 import { internalExplorerPath } from "./src/features/developer-api/catalogue-url.ts";
 import { academyWorkflowIndex } from "./scripts/academy-workflows.ts";
 import { academyClientAssets } from "./scripts/academy-client-assets.mjs";
-import { recordAcademyBrowserModules } from "./scripts/academy-browser-inventory.ts";
+import { recordAcademyBrowserModules } from "./scripts/academy-browser-trace.ts";
 import { loadAcademyBrand } from "./scripts/academy-brand-config.ts";
 import editionModules from "./scripts/edition-modules.json" with { type: "json" };
 

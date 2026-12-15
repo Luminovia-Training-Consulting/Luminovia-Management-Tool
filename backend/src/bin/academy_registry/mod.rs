@@ -3,6 +3,9 @@
 pub(super) mod archive;
 mod archive_writer;
 mod browser_inventory;
+mod browser_sbom;
+mod browser_secrets;
+mod browser_shell;
 mod drafts;
 mod fulfilment;
 mod licence_summary;

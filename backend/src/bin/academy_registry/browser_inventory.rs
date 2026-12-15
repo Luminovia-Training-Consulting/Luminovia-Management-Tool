@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-const FIXED: &[&str] = &[
+pub(super) const FIXED: &[&str] = &[
     "api/openapi.json",
     "api/browser-sbom.cdx.json",
     "api/dependency-licenses.txt",
@@ -89,6 +89,12 @@ pub(super) fn plan(input: &Value) -> Option<Value> {
 }
 
 pub(super) fn valid(rows: &[Entry]) -> bool {
+    bounded(rows) && rows.iter().all(|row| approved(&row.path))
+}
+
+// Before packaging, the standalone SBOM check can refer to intermediate
+// names. It has no archive output and never resolves a path on the host.
+pub(super) fn bounded(rows: &[Entry]) -> bool {
     if rows.is_empty() || rows.len() > 1024 {
         return false;
     }
@@ -99,7 +105,8 @@ pub(super) fn valid(rows: &[Entry]) -> bool {
         let path = row.path.as_str();
         if !(1..=16 * 1024 * 1024).contains(&row.bytes)
             || !canonical_sha256(&row.sha256)
-            || !approved(path)
+            || path.is_empty()
+            || path.len() > 1024
             || previous.is_some_and(|p| p >= path)
             || !folded.insert(path.to_ascii_lowercase())
         {

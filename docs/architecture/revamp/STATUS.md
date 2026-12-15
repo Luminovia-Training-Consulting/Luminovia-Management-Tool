@@ -107,8 +107,12 @@ original manifest bytes, the licence digest, signature and public key for
 release verification. Rust builds deterministic stored ZIPs from the sorted
 inventory and validates archive entries, bounds, modes, CRCs and names.
 The index contains only ranges into the same archive that Node hashed.
-Node retains file I/O, pre-open path checks, browser content checks and
-private signing. A reserialized manifest is never substituted for signed
+The same Rust process checks the HTML entry point, PWA manifest, worker
+cache rules, installation identity, known private credential markers and
+the dependency inventory against the delivered files. Both SBOM and
+notices may be absent from older releases. A partial pair is rejected.
+Node retains file I/O, pre-open path checks, the generated API and client
+comparison, asset approvals, build-time module tracing and private signing. A reserialized manifest is never substituted for signed
 bytes. Existing packages keep their original ZIP bytes and signatures.
 Regenerated packages require a fresh signature because the ZIP headers
 can differ from older builds.

@@ -3,7 +3,7 @@
  * inventory and optionally sign the exact bytes for offline distribution.
  */
 import { deepStrictEqual } from "node:assert";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
   createHash,
   createPrivateKey,
@@ -30,6 +30,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
+import { browserArchive, inventory } from "./academy-browser-operator.mjs";
 import { decideRegistry } from "./academy-registry-operator.mjs";
 import {
   academyOpenApi,
@@ -40,7 +41,6 @@ import { extractGitArchive } from "./extract-git-archive.mjs";
 import {
   academySbomPath,
   academyNoticesPath,
-  validateAcademyBrowserInventory,
   writeAcademyBrowserInventory,
 } from "./academy-browser-inventory.ts";
 import { loadAcademyBrand } from "./academy-brand-config.ts";
@@ -48,10 +48,7 @@ import {
   academyClientAssets,
   academyClientPaths,
 } from "./academy-client-assets.mjs";
-import {
-  offlineAcademyOperator,
-  verifyAcademyLicence,
-} from "./academy-licence.mjs";
+import { verifyAcademyLicence } from "./academy-licence.mjs";
 import { validatePublicConfig } from "./public-config.ts";
 
 const packageName = "academy-browser.zip";
@@ -187,32 +184,6 @@ function backendUrl(url) {
   return url.replace(/\/+$/, "");
 }
 
-const htmlText = (value) =>
-  value.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
-
-function hasPrivateMaterial(source) {
-  if (
-    /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|sb_secret_[A-Za-z0-9_-]{16,}/.test(
-      source,
-    )
-  )
-    return true;
-  for (const match of source.matchAll(
-    /\beyJ[A-Za-z0-9_-]+\.([A-Za-z0-9_-]{8,})\.[A-Za-z0-9_-]{8,}\b/g,
-  )) {
-    try {
-      const payload = JSON.parse(
-        Buffer.from(match[1], "base64url").toString("utf8"),
-      );
-      if (payload.role === "service_role" || payload.role === "supabase_admin")
-        return true;
-    } catch {
-      // Other bundled base64 strings do not become a credential by matching the JWT shape.
-    }
-  }
-  return false;
-}
-
 // Reviewed full-document fingerprints from prior tracked releases. Some
 // revisions shipped distinct operations under the same version.
 const reviewedHistoricCatalogueDigests = new Set([
@@ -335,100 +306,19 @@ function historicWorkflowMatches(workflows, api, digest) {
 }
 
 /** Associate every render surface and its dormant public contract with the same customer build. */
-function validateBrowserOutput(
+function catalogue(brand) {
+  const apiBackend = backendUrl(brand.backend);
+  return { apiBackend, expectedApi: academyOpenApi(apiBackend, brand) };
+}
+
+function validateCatalogue(
   files,
   brand,
-  approvedBrandAssets,
-  apiHistory = "none",
+  { apiBackend, expectedApi },
+  apiHistory,
   requireClients = false,
 ) {
-  for (const name of fixedFiles)
-    if (!files.has(name))
-      throw new Error("Required customer browser files are missing.");
-  if (
-    ![...files.keys()].some((path) => workerPattern.test(path)) ||
-    ![...files.keys()].some(
-      (path) => assetPattern.test(path) && path.endsWith(".js"),
-    )
-  )
-    throw new Error("Required PWA/runtime chunks are missing.");
-  const index = text(files.get("index.html"));
-  const pageAssets = Array.from(
-    index.matchAll(/(?:src|href)="\/(assets\/[^"]+)"/g),
-    (match) => match[1],
-  );
-  if (
-    !pageAssets.some((path) => path.endsWith(".js")) ||
-    pageAssets.some((path) => !files.has(path))
-  )
-    throw new Error(
-      "The browser entry point references missing runtime assets.",
-    );
   const api = JSON.parse(text(files.get("api/openapi.json")));
-  const pwa = JSON.parse(text(files.get("manifest.webmanifest")));
-  const worker = text(files.get("sw.js"));
-  if (
-    !index.includes(`<title>${htmlText(brand.name)}</title>`) ||
-    !index.includes(`lang="${brand.defaultLanguage}"`) ||
-    !index.includes(`content="${brand.themeColor}"`) ||
-    !index.includes('href="/icons/icon-192.png"') ||
-    !index.includes('href="/icons/apple-touch-icon.png"')
-  )
-    throw new Error(
-      "Browser title, locale, theme or icons do not match the specified academy.",
-    );
-  const expectedIcons = [
-    { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
-    { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
-    {
-      src: "/icons/maskable-512.png",
-      sizes: "512x512",
-      type: "image/png",
-      purpose: "maskable",
-    },
-  ];
-  deepStrictEqual(
-    [
-      pwa.name,
-      pwa.short_name,
-      pwa.lang,
-      pwa.theme_color,
-      pwa.start_url,
-      pwa.scope,
-      pwa.icons,
-    ],
-    [
-      brand.name,
-      brand.shortName,
-      brand.defaultLanguage,
-      brand.themeColor,
-      "/",
-      "/",
-      expectedIcons,
-    ],
-    "The PWA manifest does not match the specified academy.",
-  );
-  deepStrictEqual(
-    api["x-portal-installation"],
-    {
-      installation_id: brand.installationId,
-      edition: brand.edition,
-      customer_ready: false,
-    },
-    "The API installation identity is missing or mismatched.",
-  );
-  const apiBackend = backendUrl(brand.backend);
-  const expectedApi = academyOpenApi(apiBackend, brand);
-  if (
-    api.info?.version === expectedApi.info.version &&
-    /["']\/?(?:manifest\.webmanifest|icons\/apple-touch-icon\.png)["']/.test(
-      worker,
-    )
-  ) {
-    throw new Error(
-      "The PWA cache cannot contain runtime-managed branding assets.",
-    );
-  }
   const matchesCurrentCatalogue = isDeepStrictEqual(api, expectedApi);
   const historicalCatalogue =
     !matchesCurrentCatalogue && apiHistory === "verified-release"
@@ -496,56 +386,6 @@ function validateBrowserOutput(
         );
     }
   }
-  if (
-    !worker.includes("brand/academy-logo.png") ||
-    !worker.includes("icons/icon-512.png") ||
-    !worker.includes("push-sw.js") ||
-    /luminovia-logo/.test(worker)
-  )
-    throw new Error("The PWA cache does not pass edition preflight.");
-  for (const [path, bytes] of files) {
-    if (!/\.(?:js|css|html|json|webmanifest|txt)$/.test(path)) continue;
-    const source = text(bytes);
-    if (hasPrivateMaterial(source))
-      throw new Error(
-        "Unapproved private material in customer browser output.",
-      );
-  }
-  for (const [path, bytes] of approvedBrandAssets ?? []) {
-    if (!files.get(path)?.equals(bytes))
-      throw new Error(
-        "Build output does not match the reviewed customer asset bytes.",
-      );
-  }
-  validateAcademyBrowserInventory(files, brand.sourceRevision, brand.edition);
-}
-
-function inventory(files) {
-  return [...files.keys()].sort().map((path) => {
-    const bytes = files.get(path);
-    return { path, sha256: sha256(bytes), bytes: bytes.length };
-  });
-}
-
-// The operator only sees bounded public bytes on its private input pipe.
-// Archive reads return byte ranges, avoiding a second full archive transfer.
-function browserArchive(mode, input) {
-  const writing = mode === "--browser-pack";
-  if (input.length > maxArchiveBytes)
-    throw new Error("Customer browser archive exceeds its byte budget.");
-  const result = spawnSync(offlineAcademyOperator(), [mode], {
-    input,
-    env: {},
-    timeout: 60000,
-    maxBuffer: writing ? maxArchiveBytes : 1024 * 1024,
-  });
-  if (result.error || result.status !== 0 || !result.stdout?.length)
-    throw new Error(
-      writing
-        ? "Cannot create customer browser archive."
-        : "Unexpected entry in customer browser archive.",
-    );
-  return result.stdout;
 }
 
 /** Fixed entry order, stored data and normalized ZIP timestamps make stable inputs reproducible. */
@@ -564,15 +404,22 @@ export async function writeAcademyBrowserPackage({
       "An owned browser build and a new absolute output directory are required.",
     );
   const files = readBrowserOutput(dist);
-  validateBrowserOutput(files, metadata, approvedBrandAssets, "none", true);
+  const contract = catalogue(metadata);
   const records = inventory(files);
   const archive = browserArchive(
     "--browser-pack",
-    Buffer.concat([
-      Buffer.from(JSON.stringify(records) + "\n"),
-      ...records.map(({ path }) => files.get(path)),
-    ]),
+    metadata,
+    contract.expectedApi.info.version,
+    records,
+    files,
   );
+  validateCatalogue(files, metadata, contract, "none", true);
+  for (const [path, bytes] of approvedBrandAssets ?? []) {
+    if (!files.get(path)?.equals(bytes))
+      throw new Error(
+        "Build output does not match the reviewed customer asset bytes.",
+      );
+  }
   const manifest = parseManifest({
     version: 1,
     kind: "customer-academy-browser",
@@ -618,7 +465,18 @@ async function verifyAcademyArchive(
   const archive = readRegular(join(directory, packageName), maxArchiveBytes);
   if (sha256(archive) !== manifest.archive.sha256)
     throw new Error("Customer browser archive checksum does not match.");
-  const index = JSON.parse(text(browserArchive("--browser-index", archive)));
+  const contract = catalogue(manifest);
+  const index = JSON.parse(
+    text(
+      browserArchive(
+        "--browser-index",
+        manifest,
+        contract.expectedApi.info.version,
+        undefined,
+        archive,
+      ),
+    ),
+  );
   if (!Array.isArray(index) || index.length !== manifest.files.length)
     throw new Error("Customer browser inventory does not match.");
   const files = new Map();
@@ -639,7 +497,7 @@ async function verifyAcademyArchive(
     manifest.files,
     "Customer browser inventory does not match.",
   );
-  validateBrowserOutput(files, manifest, undefined, apiHistory);
+  validateCatalogue(files, manifest, contract, apiHistory);
   return files;
 }
 
