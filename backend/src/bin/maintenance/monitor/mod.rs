@@ -1,15 +1,18 @@
-//! Fixed-host CMS observation. The installed controller remains the sole
-//! authority for release eligibility. Never install a release from this path.
+//! Fixed-host read-only release evidence. No downloads or update mutations.
+mod candidate;
 mod commands;
 mod decision;
 mod files;
+mod github;
 mod health;
+mod installed;
 mod notify;
 mod recovery;
 
 use jiff::Timestamp;
 use serde_json::{Value, json};
 use std::{ffi::OsString, path::Path};
+const PREFIX: &str = "cms-dev-";
 const ROOT: &str = "/opt/luminovia-portal";
 type Result<T> = std::result::Result<T, &'static str>;
 
@@ -39,23 +42,34 @@ async fn execute(args: &[OsString]) -> Result<Value> {
         return Ok(json!({"status":"monitor_busy"}));
     };
     let previous = files::read(&path, true)?;
-    let journal = files::read(&root.join("private/updates/state.json"), true)?;
-    let fenced = recovery::fenced(root, &journal);
-    let installed = commands::updater(root, "--installed").await?;
+    let snapshot = installed::snapshot(root);
+    let absent = json!({});
+    let (journal, local) = match &snapshot {
+        Ok((journal, local)) => (journal, local.clone()),
+        Err("installation_update_running") => return Ok(json!({"status":"maintenance"})),
+        Err(code) => (&absent, Err(*code)),
+    };
+    let fenced = recovery::fenced(root, journal);
+    let installed = local.unwrap_or_else(|code| json!({"status":"unavailable","failureCode":code}));
     let (candidate, checks) = if fenced {
         (json!({}), Value::Null)
     } else {
-        let sha =
-            commit(installed["commit"].as_str()).filter(|_| installed["status"] == "installed");
-        let (candidate, checks) = tokio::join!(
-            commands::updater(root, "--check"),
-            health::health(root, sha)
-        );
-        (candidate?, checks)
+        let sha = commit(installed["commit"].as_str());
+        let (candidate, checks) =
+            tokio::join!(candidate::candidate(journal), health::health(root, sha));
+        // A deployment may have started while the external probes were in
+        // flight. Preserve the previous incident rather than acting on mixed evidence.
+        if recovery::fenced(root, journal) || installed::snapshot(root) != snapshot {
+            return Ok(json!({"status":"maintenance"}));
+        }
+        (
+            candidate.unwrap_or_else(|code| json!({"status":"unavailable","failureCode":code})),
+            checks,
+        )
     };
     let now = Timestamp::now();
     let mut state = decision::observe(
-        &previous, &journal, &installed, &candidate, checks, fenced, now,
+        &previous, journal, &installed, &candidate, checks, fenced, now,
     )?;
     if recover
         && state["incident"]["kind"] == "auth_unreachable"
@@ -79,7 +93,35 @@ async fn execute(args: &[OsString]) -> Result<Value> {
 }
 
 pub(crate) async fn run(args: &[OsString]) -> Result<()> {
-    match execute(args).await {
+    print_result(execute(args).await)
+}
+
+pub(crate) async fn release_status(args: &[OsString]) -> Result<()> {
+    let root = Path::new(ROOT);
+    let result = match args {
+        [mode] if mode == "--installed" => {
+            installed::snapshot(root).and_then(|(_, release)| release)
+        }
+        [mode] if mode == "--check" => {
+            let before = installed::snapshot(root);
+            let result = match &before {
+                Ok((journal, _)) => candidate::candidate(journal).await,
+                Err("installation_not_initialized") => candidate::candidate(&json!({})).await,
+                Err(code) => Err(*code),
+            };
+            if installed::snapshot(root) != before {
+                Err("installation_update_running")
+            } else {
+                result
+            }
+        }
+        _ => Err("invalid_release_status_arguments"),
+    };
+    print_result(result)
+}
+
+fn print_result(result: Result<Value>) -> Result<()> {
+    match result {
         Ok(value) => {
             println!("{value}");
             Ok(())

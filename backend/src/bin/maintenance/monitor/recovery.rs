@@ -63,11 +63,12 @@ pub(super) async fn recover(
     let Some(_lock) = super::files::lock(Path::new(LOCK), false)? else {
         return Ok(());
     };
-    let journal = super::files::read(&root.join("private/updates/state.json"), false)?;
+    let Ok((journal, Ok(current))) = super::installed::snapshot(root) else {
+        return Ok(());
+    };
     if fenced(root, &journal) {
         return Ok(());
     }
-    let current = super::commands::updater(root, "--installed").await?;
     if current.get("status").and_then(Value::as_str) != Some("installed")
         || current.get("commit") != state.get("installedCommit")
     {
@@ -83,10 +84,10 @@ pub(super) async fn recover(
     };
 
     // A reboot fence can appear while the updater or HTTPS checks run.
-    if fenced(
-        root,
-        &super::files::read(&root.join("private/updates/state.json"), false)?,
-    ) {
+    let Ok((latest, Ok(release))) = super::installed::snapshot(root) else {
+        return Ok(());
+    };
+    if fenced(root, &latest) || release != current || latest != journal {
         return Ok(());
     }
     state["lastRecovery"]["api-gw"] = json!({

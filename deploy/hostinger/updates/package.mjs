@@ -1077,23 +1077,18 @@ export function createRelease(options) {
         "deploy/hostinger/supabase/upstream/volumes/api/envoy",
         collected,
     );
+    // Edge-free profiles include the verified Rust maintenance binary.
+    // The launcher keeps existing systemd installations working at cutover.
+    const monitorSources = new Map([
+        ["deploy/hostinger/maintenance/deployment_monitor.py", "deploy/hostinger/maintenance/native-monitor-launcher.py"],
+        ["deploy/hostinger/maintenance/luminovia-deployment-monitor.service", "deploy/hostinger/maintenance/luminovia-deployment-monitor-native.service"],
+    ]);
     for (const file of noEdge ? REQUIRED_FILES : [...REQUIRED_FILES, ...LEGACY_RUNTIME_INPUTS]) {
-        plainFile(join(sourceRoot, file), sourceRoot);
+        const source = noEdge ? (monitorSources.get(file) ?? file) : file;
+        const path = join(sourceRoot, source);
+        plainFile(path, sourceRoot);
         safePath(file);
-        collected.set(file, join(sourceRoot, file));
-    }
-    if (nativeCompose) {
-        // Keep the installed timer and its old ExecStart path working during
-        // cutover. Only the Rust maintenance binary owns monitor decisions.
-        const directory = "deploy/hostinger/maintenance/";
-        for (const [target, source] of [
-            ["deployment_monitor.py", "native-monitor-launcher.py"],
-            ["luminovia-deployment-monitor.service", "luminovia-deployment-monitor-native.service"],
-        ]) {
-            const path = join(sourceRoot, directory + source);
-            plainFile(path, sourceRoot);
-            collected.set(directory + target, path);
-        }
+        collected.set(file, path);
     }
     for (const file of rust ? [...OPTIONAL_FILES, ...RUST_OPTIONAL_FILES] : OPTIONAL_FILES) {
         if (!existsSync(join(sourceRoot, file))) continue;

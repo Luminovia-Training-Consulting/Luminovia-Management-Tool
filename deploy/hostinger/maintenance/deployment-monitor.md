@@ -24,9 +24,13 @@ A REST-only failure receives its own incident and does not trigger a restart. Th
 
 ## Native monitor on KVM 1
 
-Schema 5 releases built with `PORTAL_RUST_NATIVE_COMPOSE=1` ship the monitor
-inside the verified `luminovia-maintenance` binary. The existing updater
-controller still supplies the read-only `--installed` and `--check` responses.
+Schema 4 and 5 releases built with `PORTAL_RUST_NO_EDGE=1` ship the monitor
+inside the verified `luminovia-maintenance` binary. Rust reads the private
+updater state under a nonblocking shared lock and compares it with the
+exact frontend link and release directory. It releases the lock before
+contacting GitHub and rechecks the local snapshot after the probes. An
+overlapping update preserves the previous incident and suppresses recovery.
+The Python updater remains responsible for installing releases.
 The monitor can observe a release but cannot install it. Frontend, Auth and
 REST probes run concurrently against the fixed HTTPS origin. Redirects and
 HTTP proxies are disabled. The release check and all probe bodies are bounded.
@@ -38,7 +42,7 @@ Both paths use the same lock, status file, incident identity and restart
 cooldown. Keep one timer. Stop the timer and let any running observation
 finish before replacing the unit. Do not remove the private status file.
 
-For a verified schema 5 installation, use these commands for local status
+For a verified schema 4 or 5 installation, use these commands for local status
 and one diagnostic observation. Only `--status` is offline and it requires a
 previous observation. A qualifying incident can trigger the configured
 notification during `--once`. The diagnostic cannot restart a container.
@@ -47,6 +51,18 @@ notification during `--once`. The diagnostic cannot restart a container.
 monitor=/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance
 sudo "$monitor" --deployment-monitor --once
 sudo "$monitor" --deployment-monitor --status
+```
+
+For direct release evidence, the following commands do not update the
+monitor journal or trigger delivery or recovery. The first is local only.
+The second compares the official main branch with the local journal.
+It reports a new candidate only after checking the immutable release,
+the exact commit behind the `cms-dev-` tag, and both uploaded asset URLs.
+The installation step separately verifies downloaded content.
+
+```sh
+sudo "$monitor" --release-status --installed
+sudo "$monitor" --release-status --check
 ```
 
 Earlier release profiles retain the standalone Python monitor. For those

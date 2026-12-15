@@ -47,10 +47,9 @@ readiness command. Rust timers own retention on installations that completed
 the handoff.
 
 The [deployment monitor](../../../deploy/hostinger/maintenance/deployment-monitor.md)
-in schema 5 runs from the Rust maintenance binary. The previously installed
-systemd unit can reach it through a compatibility launcher. The updater
-controller remains a Python process and supplies release evidence through
-its read-only CLI. Installing a new unit or enabling the timer is separate
+in schemas 4 and 5 reads installation and GitHub release evidence directly
+in Rust. The previously installed systemd unit can reach it through a
+compatibility launcher. The Python controller still handles installation. Installing a new unit or enabling the timer is separate
 from building a release.
 
 The [Academy operator](../../../deploy/academy/README.md#rust-only-installation-commands)
