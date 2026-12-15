@@ -145,6 +145,49 @@ pub(in crate::invoice_repository) fn lecturer(input: &Value) -> Option<Value> {
     Some(json!({"email":address,"display_name":trim_js(display),"idempotency_key":idem}))
 }
 
+/// Academy placement is distinct from internal client membership. A retry
+/// takes only the address and request key, with the role loaded from storage.
+fn academy(kind: &str, input: &Value) -> Option<Value> {
+    let mut fields = object(input)?.clone();
+    let (mode, role, organisation, course) = match kind {
+        "academy_retry" => {
+            if !allowed_keys(&fields, &["email", "idempotency_key"]) {
+                return None;
+            }
+            (json!("invite"), json!("lecturer"), Value::Null, Value::Null)
+        }
+        "academy_company" => {
+            let course = fields.remove("course_id")?;
+            if !uuid(course.as_str()?) {
+                return None;
+            }
+            (json!("invite"), json!("participant"), Value::Null, course)
+        }
+        "academy" => {
+            let mode = fields.remove("mode")?;
+            let role = fields.remove("role")?;
+            let organisation = fields.remove("organisation_id")?;
+            if !matches!(mode.as_str()?, "invite" | "password") {
+                return None;
+            }
+            match role.as_str()? {
+                "participant" | "client" if uuid(organisation.as_str()?) => {}
+                "lecturer" | "management" if organisation.is_null() => {}
+                _ => return None,
+            }
+            (mode, role, organisation, Value::Null)
+        }
+        _ => return None,
+    };
+    let mut invitation = lecturer(&Value::Object(fields))?;
+    if kind != "academy_retry" && invitation["display_name"].as_str()?.is_empty() {
+        return None;
+    }
+    invitation["role"] = role;
+    invitation["organisation_id"] = organisation;
+    Some(json!({"mode":mode, "invitation":invitation, "course":course}))
+}
+
 /// Parse and normalize one of the invitation request bodies without side effects.
 pub fn normalize_invitation(body: &[u8]) -> Value {
     let Ok(value) = serde_json::from_slice::<Value>(body) else {
@@ -161,6 +204,7 @@ pub fn normalize_invitation(body: &[u8]) -> Value {
         return Value::Null;
     };
     match kind {
+        "academy" | "academy_company" | "academy_retry" => academy(kind, input),
         "account" => account(input),
         "participant" => participant(input),
         "lecturer" => lecturer(input),

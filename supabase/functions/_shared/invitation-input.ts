@@ -12,10 +12,15 @@ function safeMetadata(input: unknown) {
 }
 
 export async function normalizeInvitation<T>(
-    kind: "lecturer" | "account" | "participant",
+    kind: "lecturer" | "account" | "participant" | "academy" | "academy_company" | "academy_retry",
     input: unknown,
 ): Promise<T | null> {
-    if (!safeMetadata(input)) return null;
+    if (kind.startsWith("academy")) {
+        if (!input || typeof input !== "object" || Array.isArray(input) ||
+            !Object.entries(input).every(([key, value]) =>
+                (fields.has(key) || key === "course_id" || key === "mode") &&
+                (value === null || typeof value === "string"))) return null;
+    } else if (!safeMetadata(input)) return null;
     const result = await workerRequest<T>("identity", "normalize_invitation", JSON.stringify({kind, input}));
     if (result.error) throw new Error("invitation_unavailable");
     return result.data;

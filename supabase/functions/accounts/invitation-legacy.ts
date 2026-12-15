@@ -1,4 +1,4 @@
-import {type AccountCreation, roles, type AccountRole, type Invitation} from "./handler.ts";
+import {type AcademyKind, type AcademyPlan, type AccountCreation, roles, type AccountRole, type Invitation} from "./handler.ts";
 
 // Validate an input UUID's format; a valid identifier grants no access.
 const uuid = (value: unknown): value is string =>
@@ -103,4 +103,27 @@ export function parseAccountCreation(input: Record<string, unknown>): AccountCre
     });
     if (!creation?.display_name || (creation.role === "client" && !creation.organisation_id)) return null;
     return {creation, participantCompany: company, class_id: class_id ?? null};
+}
+
+/** Compatibility for installations without a storage-only identity worker. */
+export function parseAcademy(kind: AcademyKind, input: Record<string, unknown>): AcademyPlan | null {
+    if (kind === "academy_retry") {
+        if (Object.keys(input).some(key => key !== "email" && key !== "idempotency_key")) return null;
+        const invitation = parseInvitation(input);
+        return invitation ? {mode: "invite", course: null, invitation} : null;
+    }
+    if (kind === "academy_company") {
+        const {course_id, email, display_name, idempotency_key, ...extra} = input;
+        if (!uuid(course_id) || Object.keys(extra).length) return null;
+        const base = parseInvitation({email, display_name, idempotency_key});
+        return base?.display_name
+            ? {mode: "invite", course: course_id, invitation: {...base, role: "participant"}}
+            : null;
+    }
+    const {mode, role, organisation_id, ...metadata} = input;
+    const base = parseInvitation(metadata);
+    if (!base?.display_name || (mode !== "password" && mode !== "invite") ||
+        (role !== "participant" && role !== "client" && role !== "lecturer" && role !== "management") ||
+        (role === "participant" || role === "client" ? !uuid(organisation_id) : organisation_id !== null)) return null;
+    return {mode, course: null, invitation: {...base, role, organisation_id: organisation_id as string | null}};
 }

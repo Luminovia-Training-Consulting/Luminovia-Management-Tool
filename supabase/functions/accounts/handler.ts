@@ -36,6 +36,13 @@ export interface AccountCreation {
     class_id: string | null;
 }
 
+export type AcademyKind = "academy" | "academy_company" | "academy_retry";
+export type AcademyPlan = {
+    mode: "invite" | "password";
+    invitation: Invitation;
+    course: string | null;
+};
+
 interface RpcResult {
     data: unknown;
     error?: { code?: string; details?: string | null } | null;
@@ -48,6 +55,7 @@ export interface AccountDependencies {
     invitationsEnabled: boolean;
     invitationRejected?: (error: unknown) => Promise<boolean>;
     normalizeInvitation?: <T>(kind: "account" | "participant", input: unknown) => Promise<T | null>;
+    academyInput?: (kind: AcademyKind, input: Record<string, unknown>) => Promise<AcademyPlan | null>;
     accountCreationInput?: (input: unknown) => Promise<AccountCreation | null>;
     roleCommand?: (target: string, input: Record<string, unknown>) => Promise<{name: string; args: Record<string, unknown>} | null>;
     authenticate: (token: string) => Promise<boolean>;
@@ -292,35 +300,23 @@ export function createAccountHandler(deps: AccountDependencies) {
                     return response(401, {error: "authentication_required"});
                 const input = await body(request);
                 if (!object(input)) return response(400, {error: "invalid_request"});
-                let course: unknown;
-                let account = input;
-                if (academyRetry) {
-                    if (!uuid(academyRetry[1]) || Object.keys(input).some((key) => key !== "email" && key !== "idempotency_key")) {
-                        return response(400, {error: "invalid_request"});
-                    }
-                    // Only the database can supply invitation metadata for a retry.
-                    account = {...input, mode: "invite", role: "lecturer", organisation_id: null};
-                }
-                if (companyInvitation) {
-                    const {course_id, email, display_name, idempotency_key, ...extra} = input;
-                    if (!uuid(course_id) || Object.keys(extra).length > 0)
-                        return response(400, {error: "invalid_request"});
-                    course = course_id;
-                    account = {email, display_name, idempotency_key, mode: "invite", role: "participant", organisation_id: course_id};
-                }
-                const {mode, password, role, organisation_id, ...metadata} = account;
-                const base = await normalizedInvitation<Invitation>(deps, "account", metadata);
-                if (!base || (!academyRetry && !base.display_name) ||
-                    (role !== "lecturer" && role !== "participant" && role !== "management" && role !== "client") ||
-                    (role === "participant" || role === "client" ? !uuid(organisation_id) : organisation_id !== null) ||
-                    (mode !== "password" && mode !== "invite") ||
-                    (mode === "password" ? !validAccountPassword(password) : password !== undefined))
+                if (academyRetry && !uuid(academyRetry[1])) return response(400, {error: "invalid_request"});
+                const kind = academyRetry ? "academy_retry" : companyInvitation ? "academy_company" : "academy";
+                // Passwords remain exclusively in this Auth adapter.
+                const {password, ...metadata} = input;
+                const plan = deps.academyInput
+                    ? await deps.academyInput(kind, metadata)
+                    : (await import("./invitation-legacy.ts")).parseAcademy(kind, metadata);
+                if (!plan || (plan.mode === "password" ? !validAccountPassword(password) : password !== undefined))
                     return response(400, {error: "invalid_request"});
+                const {mode, course} = plan;
+                let invitation = plan.invitation;
+                if ((companyInvitation && (!uuid(course) || invitation.role !== "participant" || invitation.organisation_id !== null)) ||
+                    (!companyInvitation && course !== null) || ((companyInvitation || academyRetry) && mode !== "invite"))
+                    return response(503, {error: "creation_unavailable"});
                 if (!deps.privilegedRpc || !deps.removeCreatedAccount ||
                     (mode === "password" ? !deps.createAccount : !deps.invitationsEnabled))
                     return response(503, {error: mode === "invite" ? "invitations_disabled" : "creation_disabled"});
-                let invitation: Invitation<ProvisionedRole> = {...base, role,
-                    organisation_id: !companyInvitation && typeof organisation_id === "string" ? organisation_id : null};
                 const requestFields = {
                     p_request_id: invitation.idempotency_key,
                     p_email: invitation.email,
@@ -356,16 +352,17 @@ export function createAccountHandler(deps: AccountDependencies) {
                 const record = reservation.data;
                 const creationId = record.creation_id;
                 if (academyRetry) {
-                    const recovered = await normalizedInvitation<Invitation>(deps, "account", {
-                        email: record.email, display_name: record.display_name, idempotency_key: invitation.idempotency_key,
-                    });
-                    const storedRole = record.role;
-                    if (!recovered?.display_name ||
-                        (storedRole !== "lecturer" && storedRole !== "participant" && storedRole !== "management" && storedRole !== "client") ||
-                        (storedRole === "participant" || storedRole === "client" ? !uuid(record.organisation_id) : record.organisation_id !== null)) {
-                        return response(503, {error: "creation_unavailable"});
-                    }
-                    invitation = {...recovered, role: storedRole, organisation_id: record.organisation_id as string | null};
+                    // Recover the role and placement exclusively from the reserved record.
+                    const stored = {
+                        email: record.email, display_name: record.display_name,
+                        idempotency_key: invitation.idempotency_key, mode: "invite",
+                        role: record.role, organisation_id: record.organisation_id,
+                    };
+                    const recovered = deps.academyInput
+                        ? await deps.academyInput("academy", stored)
+                        : (await import("./invitation-legacy.ts")).parseAcademy("academy", stored);
+                    if (!recovered) return response(503, {error: "creation_unavailable"});
+                    invitation = recovered.invitation;
                 }
                 const receipt = (status: number, userId: string, mail = {}) =>
                     companyInvitation ? requested() : response(status, {status: "created", user_id: userId, ...mail});
