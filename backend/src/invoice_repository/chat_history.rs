@@ -153,15 +153,23 @@ async fn list(db: &mut PgConnection, previews: bool) -> Result<Value> {
     }
     if !data.is_empty() {
         // Allocate one counter per room, never one String per unread message.
-        let mut positions = std::collections::HashMap::with_capacity(data.len());
-        for (index, room) in data.iter().enumerate() {
-            if positions.insert(text(&room["id"])?, index).is_some() {
+        let room_ids = data
+            .iter()
+            .map(|room| text(&room["id"]).map(str::to_owned))
+            .collect::<Result<Vec<_>>>()?;
+        let mut positions = std::collections::HashMap::with_capacity(room_ids.len());
+        for (index, room_id) in room_ids.iter().enumerate() {
+            if positions.insert(room_id.as_str(), index).is_some() {
                 return Err(INVALID);
             }
         }
         let mut totals = vec![0i64; data.len()];
-        let mut stream =
-            sqlx::query("select room_id::text from private.history_unread_facts").fetch(db);
+        let mut stream = sqlx::query(
+            "select room_id::text from private.history_unread_facts
+             where room_id=any($1::text[]::uuid[])",
+        )
+        .bind(&room_ids)
+        .fetch(db);
         while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
             let row = row?;
             if let Some(&index) = positions.get(row.try_get::<&str, _>(0)?) {

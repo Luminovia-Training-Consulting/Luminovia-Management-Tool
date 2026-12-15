@@ -194,16 +194,30 @@ async fn roster(db: &mut PgConnection, sessions: &[Value], legacy: bool) -> Resu
     let mut marks = HashMap::new();
     if legacy {
         for a in projection::REGISTER.rows(db).await? {
-            marks.insert((a["user_id"].clone(), a["session_id"].clone()), a);
+            let user = a["user_id"].as_str().ok_or(INVALID)?.to_owned();
+            let session = a["session_id"].as_str().ok_or(INVALID)?.to_owned();
+            marks
+                .entry(user)
+                .or_insert_with(HashMap::new)
+                .insert(session, a);
         }
     }
     for p in &mut people {
         p["sessions"] = if legacy {
-            Value::Array(sessions.iter().map(|s|{
-let key=(p["user_id"].clone(),s["id"].clone());
-let a=marks.get(&key).unwrap_or(&Value::Null);
-json!({"session_id":s["id"],"state":a["state"],"minutes":a["minutes"],"version":number(&a["version"])})
-}).collect())
+            let user = p["user_id"].as_str().ok_or(INVALID)?;
+            let user_marks = marks.get(user);
+            Value::Array(
+                sessions
+                    .iter()
+                    .map(|s| {
+                        let session = s["id"].as_str().ok_or(INVALID)?;
+                        let a = user_marks
+                            .and_then(|by_session| by_session.get(session))
+                            .unwrap_or(&Value::Null);
+                        Ok(json!({"session_id":s["id"],"state":a["state"],"minutes":a["minutes"],"version":number(&a["version"])}))
+                    })
+                    .collect::<Result<Vec<_>>>()?,
+            )
         } else {
             json!([])
         };

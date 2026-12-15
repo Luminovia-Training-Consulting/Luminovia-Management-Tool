@@ -1,5 +1,5 @@
 use super::*;
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -156,8 +156,8 @@ pub(super) async fn summary(db: &mut PgConnection, input: Page) -> Result<Value>
     .await?;
     let more = page.len() > 50;
     page.truncate(50);
-    let keys = page.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>();
-    let mut totals = BTreeMap::<String, Counts>::new();
+    let keys = page.iter().map(|(key, _)| key.as_str()).collect::<Vec<_>>();
+    let mut totals = HashMap::<String, Counts>::with_capacity(page.len());
     let observed = jiff::Timestamp::now();
     let marks = sqlx::query(
         "select user_id::text,state,register_status,minutes::bigint,starts_at::text,ends_at::text,

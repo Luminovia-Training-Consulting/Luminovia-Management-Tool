@@ -244,7 +244,7 @@ impl InvoiceRepository {
                     .fetch_all(&mut *tx)
                     .await?,
             )?;
-            let ids: Vec<_> = facts.jobs.iter().map(|(id, ..)| id.clone()).collect();
+            let ids: Vec<_> = facts.jobs.iter().map(|(id, ..)| id.as_str()).collect();
             if !ids.is_empty() {
                 facts.occupied=bounded(sqlx::query_scalar("select job_id::text from private.analytics_taken where job_id=any($1::text[]::uuid[]) limit $2").bind(ids).bind(limit).fetch_all(&mut *tx).await?)?;
             }

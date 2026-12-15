@@ -147,7 +147,7 @@ impl Calendar {
 }
 pub(super) fn render(ctx: Context, f: Facts) -> Result<Vec<u8>, ReadError> {
     let mut cal = Calendar::new(&ctx)?;
-    let mut first = HashMap::<String, Timestamp>::new();
+    let mut first = HashMap::<String, Timestamp>::with_capacity(f.sessions.len());
     for (id, start, end) in f.sessions {
         let start = stamp(&start)?;
         first
@@ -195,7 +195,7 @@ pub(super) fn render(ctx: Context, f: Facts) -> Result<Vec<u8>, ReadError> {
             }
         }
     }
-    let mut taken = HashMap::<String, i64>::new();
+    let mut taken = HashMap::<String, i64>::with_capacity(f.occupied.len());
     for job in f.occupied {
         *taken.entry(job).or_default() += 1;
     }
