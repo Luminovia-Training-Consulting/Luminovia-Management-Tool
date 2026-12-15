@@ -1,4 +1,4 @@
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 // Named fields reject duplicates, missing keys and unexpected capability flags.
 #[derive(Deserialize)]
@@ -11,11 +11,20 @@ struct Capabilities {
     lms_available: bool,
     marketplace_available: bool,
     company_premium_switch_available: bool,
+    #[serde(default, deserialize_with = "standard_flag")]
+    academy_standard_only: Option<bool>,
+}
+
+// A prepared installation has no marker until course access is bound to
+// this release. An explicit null or false is never a valid marker.
+fn standard_flag<'de, D: Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
+    bool::deserialize(d).map(Some)
 }
 pub(super) async fn check(
     response: reqwest::Response,
     id: &str,
     edition: &str,
+    standard: bool,
 ) -> Result<(), &'static str> {
     if response.status() != 200
         || !["private", "no-store"]
@@ -36,6 +45,8 @@ pub(super) async fn check(
         || c.lms_available
         || c.marketplace_available
         || c.company_premium_switch_available
+        || c.academy_standard_only
+            .is_some_and(|flag| !standard || !flag)
     {
         return Err("capabilities_identity");
     }

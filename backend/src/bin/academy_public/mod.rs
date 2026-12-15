@@ -18,6 +18,7 @@ struct Plan {
     probes: Vec<paths::Probe>,
     installation_id: String,
     edition: String,
+    standard: bool,
     tls: String,
     key: String,
 }
@@ -113,7 +114,7 @@ impl Plan {
         .send()
         .await
         .map_err(|_| "transport")?;
-        capabilities::check(r, &self.installation_id, &self.edition).await?;
+        capabilities::check(r, &self.installation_id, &self.edition, self.standard).await?;
         for path in ["/backend/auth/v1/admin/users", "/backend/storage/v1/bucket"] {
             let r = get(format!("{origin}{path}"))
                 .send()

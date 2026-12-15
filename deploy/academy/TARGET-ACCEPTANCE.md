@@ -37,6 +37,8 @@ node scripts/academy-check-public.mjs \
 
 The check verifies the signed target and the exact current signed archive locally before contacting its approved origin. It connects directly to every resolved public IPv4 and IPv6 address using the approved TLS name. The receipt binds the signed release and handoff fingerprints to matching public shell, callback and password route bytes, entry assets, PWA manifest, service worker and OpenAPI download. It also verifies the anonymous licensed installation identity, the cache controls on the shell files and capability response, and HTTP 404 on raw Storage and Auth administration routes. A certificate error, unexpected status, redirect, stale file or mismatched address fails the receipt.
 
+The public capability response can include `academy_standard_only: true` only for a signed Standard licence. Before course access is bound to the licensed release, the service omits that field. The public check accepts either stage for Standard and rejects the marker for Premium. Course access still requires a separate authenticated check.
+
 For `acme`, the command requires the Caddy HTTP redirect to the same HTTPS origin and preserves the path and query. For `operator-terminated`, record the approved terminal proxy and independently confirm the agreed HTTP policy. The receipt reports that check as required. Verify DNS ownership, intended names and records in the operator's DNS console, including any CDN or regional records beyond what the test vantage point sees. Retain the public receipt, DNS record review reference and any terminal proxy evidence.
 
 ## Browser dependency handoff

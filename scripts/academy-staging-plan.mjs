@@ -335,7 +335,9 @@ export async function planAcademyStaging({
       "independent encrypted backup, restore and retained-data upgrade",
     ],
   };
-  return includeFiles ? { plan, files } : plan;
+  return includeFiles
+    ? { plan, files, standard: terms.modules[0] === "lms-standard" }
+    : plan;
 }
 
 if (

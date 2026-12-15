@@ -157,6 +157,7 @@ export async function checkAcademyPublic(
   let handoffDigest;
   let plan;
   let files;
+  let standard = false;
   try {
     ({ target, sha256: handoffDigest } = verifyAcademyRuntimeHandoff(
       handoff,
@@ -176,7 +177,11 @@ export async function checkAcademyPublic(
         ),
       "target",
     );
-    ({ plan, files } = await planAcademyStaging({
+    ({
+      plan,
+      files,
+      standard = false,
+    } = await planAcademyStaging({
       ...inputs,
       includeFiles: true,
     }));
@@ -277,6 +282,9 @@ export async function checkAcademyPublic(
       lms_available: false,
       marketplace_available: false,
       company_premium_switch_available: false,
+      ...(standard && body?.academy_standard_only === true
+        ? { academy_standard_only: true }
+        : {}),
     };
     requireEvidence(
       body &&
@@ -299,6 +307,7 @@ export async function checkAcademyPublic(
         installation_id: target.installation_id,
         edition: target.edition,
         tls: plan.infrastructure.tls,
+        standard,
         key: inputs.publicConfig.VITE_SUPABASE_PUBLISHABLE_KEY,
       });
     } else {
