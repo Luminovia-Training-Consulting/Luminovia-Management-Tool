@@ -152,7 +152,7 @@ pub async fn execute(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     installation: &str,
     path: &str,
-    body: &[u8],
+    body: crate::invoice_repository::file_worker::FileInput<'_>,
 ) -> Result<serde_json::Value, ReadError> {
     if !BILLING_WORKER_ROUTES.contains(&path) {
         return Err(DENIED);
@@ -166,7 +166,7 @@ pub async fn execute(
         p_sha256: String,
         p_scanner_version: String,
     }
-    let p: Payload = super::arguments(body).ok_or(BAD)?;
+    let p: Payload = body.object().ok_or(BAD)?;
     let actor = super::super::learning_scan::worker::verified_uploader(
         tx,
         installation,

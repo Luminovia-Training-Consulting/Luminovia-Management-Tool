@@ -1,6 +1,8 @@
 //! Only authenticated private IPC supplies the facts of an existing document
 //! grant. Never accept a path, actor or worker operation from the public input.
 use super::*;
+use serde::Serialize;
+use std::io::{self, Write};
 
 pub struct DownloadPlan {
     metadata: Value,
@@ -13,8 +15,33 @@ impl DownloadPlan {
             return Err(BAD);
         }
         let envelope: Value = input(body)?;
-        let facts = &envelope["facts"];
-        let request = &envelope["request"];
+        Self::prepare_parts(&envelope["request"], &envelope["facts"])
+    }
+
+    pub fn prepare_values(request: &Value, facts: &Value) -> Result<Self> {
+        #[derive(Serialize)]
+        struct Envelope<'a> {
+            request: &'a Value,
+            facts: &'a Value,
+        }
+        struct Bound(usize);
+        impl Write for Bound {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.0 = self.0.saturating_add(bytes.len());
+                if self.0 > 32 * 1024 {
+                    return Err(io::Error::other("size limit"));
+                }
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        serde_json::to_writer(&mut Bound(0), &Envelope { request, facts }).map_err(|_| BAD)?;
+        Self::prepare_parts(request, facts)
+    }
+
+    fn prepare_parts(request: &Value, facts: &Value) -> Result<Self> {
         let command = document_input::document_input_value(request).ok_or(DENIED)?;
         if command["delivery"] != "storage" {
             return Err(DENIED);
@@ -95,8 +122,7 @@ impl DownloadPlan {
         tenant: &str,
     ) -> Result<Value> {
         let (name, args) = self.lookup.ok_or(DENIED)?;
-        let bytes = serde_json::to_vec(&args).map_err(|_| BAD)?;
-        let result = super::execute(tx, tenant, name, &bytes).await?;
+        let result = super::execute(tx, tenant, name, FileInput::Native(&args)).await?;
         self.metadata["path"] = path(if name == "file_evidence_metadata" {
             &result["object_path"]
         } else {

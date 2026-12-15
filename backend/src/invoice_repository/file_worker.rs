@@ -148,11 +148,34 @@ use WorkerError::{
 
 const DELETION_LOCK: &str = "permanent-deletion";
 
+/// Native requests borrow server-constructed fields. The private socket must
+/// deserialize straight into the target type so duplicate keys are rejected.
+pub enum FileInput<'a> {
+    Wire(&'a [u8]),
+    Native(&'a Value),
+}
+impl FileInput<'_> {
+    pub(super) fn object<T: DeserializeOwned>(self) -> Option<T> {
+        match self {
+            Self::Wire(bytes) => super::arguments(bytes),
+            Self::Native(value) if value.is_object() => T::deserialize(value).ok(),
+            _ => None,
+        }
+    }
+
+    fn parse<T: DeserializeOwned>(self) -> Result<T> {
+        match self {
+            Self::Wire(bytes) => input(bytes),
+            Self::Native(value) => T::deserialize(value).map_err(|_| BAD),
+        }
+    }
+}
+
 pub async fn execute(
     tx: &mut Transaction<'_, Postgres>,
     installation: &str,
     path: &str,
-    body: &[u8],
+    body: FileInput<'_>,
 ) -> Result<Value> {
     let route = path.strip_prefix("/rest/v1/rpc/").unwrap_or(path);
     let db = &mut **tx;
@@ -179,13 +202,13 @@ pub async fn execute(
         readable,
     } = licence::load(db).await?;
     match route {
-        "deletion_upload_begin" => lifecycle::begin(db, input(body)?).await,
-        "deletion_upload_end" => lifecycle::end(db, input(body)?).await,
+        "deletion_upload_begin" => lifecycle::begin(db, body.parse()?).await,
+        "deletion_upload_end" => lifecycle::end(db, body.parse()?).await,
         "start_document_upload_scan" => {
-            lifecycle::scan(db, input(body)?, lifecycle::Scan::Start, &edition, active).await
+            lifecycle::scan(db, body.parse()?, lifecycle::Scan::Start, &edition, active).await
         }
         "complete_document_upload" => {
-            let p: Completion = input(body)?;
+            let p: Completion = body.parse()?;
             lifecycle::scan(
                 db,
                 p.target,
@@ -196,7 +219,7 @@ pub async fn execute(
             .await
         }
         "record_document_upload_scan_failure" => {
-            let p: Failure = input(body)?;
+            let p: Failure = body.parse()?;
             let scan = match (
                 p.p_outcome.as_str(),
                 p.p_sha256.as_deref(),
@@ -211,18 +234,18 @@ pub async fn execute(
         "file_evidence_metadata" | "record_evidence_download" => {
             evidence::execute(
                 db,
-                input(body)?,
+                body.parse()?,
                 route == "record_evidence_download",
                 readable,
             )
             .await
         }
-        "record_document_download" => paths::document_download(db, input(body)?).await,
-        "record_job_source_download" => paths::source_download(db, input(body)?).await,
-        "record_admin_file_download" => paths::audit(db, input(body)?).await,
-        "learning_file_storage_path" => paths::learning(db, input(body)?, readable).await,
-        "course_submission_storage_path" => paths::submission(db, input(body)?, readable).await,
-        "wiki_attachment_storage_path" => paths::wiki(db, input(body)?).await,
+        "record_document_download" => paths::document_download(db, body.parse()?).await,
+        "record_job_source_download" => paths::source_download(db, body.parse()?).await,
+        "record_admin_file_download" => paths::audit(db, body.parse()?).await,
+        "learning_file_storage_path" => paths::learning(db, body.parse()?, readable).await,
+        "course_submission_storage_path" => paths::submission(db, body.parse()?, readable).await,
+        "wiki_attachment_storage_path" => paths::wiki(db, body.parse()?).await,
         _ => Err(DENIED),
     }
 }

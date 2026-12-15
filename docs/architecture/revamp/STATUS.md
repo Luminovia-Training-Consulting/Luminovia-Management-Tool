@@ -316,6 +316,15 @@ connection. Native uploads check the multipart mode and byte limit before
 reading the stream. Document requests reuse parsed metadata for both
 authorization and storage grant validation.
 
+Native file commands borrow the fields assembled by the HTTP service.
+Upload leases, scan results, invoice uploads, LMS materials and download
+receipts use the same Rust handlers as authenticated socket requests.
+The socket parses bytes directly into each command type. Download grants
+retain the 32 KiB envelope limit. A complete grant can be returned
+without opening a database connection. Learning scans lock the same rows
+in the same order using four groups of statements. The lock queries
+return a constant instead of loading the contents of those rows.
+
 Deploy the Rust API and workers from the same commit as the Edge adapters.
 A native worker failure ends the request. Replaying a write through the
 legacy RPC path could duplicate an enrolment or consume a second login attempt.

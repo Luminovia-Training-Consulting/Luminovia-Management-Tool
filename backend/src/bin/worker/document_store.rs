@@ -209,10 +209,7 @@ impl super::document_http::Service {
     pub(super) async fn record_download(&self, actor: &str, resource: &str) -> Result<(), ()> {
         let request = json!({"p_actor_id":actor,"p_resource_id":resource});
         self.worker
-            .call(
-                "record_admin_file_download",
-                &serde_json::to_vec(&request).map_err(|_| ())?,
-            )
+            .file_command("record_admin_file_download", &request)
             .await
             .map(|_| ())
             .map_err(|_| ())
@@ -236,9 +233,7 @@ impl super::document_http::Service {
                 grant[key] = value.clone();
             }
         }
-        let bytes =
-            serde_json::to_vec(&json!({"request":request,"facts":grant})).map_err(|_| ())?;
-        match self.worker.call("document_download", &bytes).await {
+        match self.worker.download_plan(request, &grant).await {
             Ok(data) => Ok((!data.is_null()).then_some(data)),
             Err("42501" | "22023") => Ok(None),
             Err(_) => Err(()),

@@ -54,42 +54,38 @@ pub async fn learning_upload_scan(
 }
 async fn lock(db: &mut PgConnection, scope: Scope) -> Result<()> {
     // Match the respective reservation's actor/course lock order.
-    const PERSON: &[&str] = &[
-        "select * from private.learning_worker_identity for share",
-        "select * from private.learning_worker_profile for share",
-        "select * from private.learning_worker_roles order by role for share",
-    ];
-    const COURSE: &[&str] = &[
-        "select * from private.learning_worker_course for no key update",
-        "select * from private.learning_worker_company for share",
-        "select * from private.learning_worker_premium for share",
-    ];
-    const INSTALLATION: &[&str] = &[
-        "select * from private.learning_worker_installation for share",
-        "select * from private.learning_worker_platform for share",
-    ];
-    const TARGET: &[&str] = &[
-        "select * from private.learning_worker_client for share",
-        "select * from private.learning_worker_participant for share",
-        "select * from private.learning_worker_enrolment for share",
-        "select * from private.learning_worker_room for share",
-        "select * from private.learning_worker_member for share",
-        "select * from private.learning_worker_session for share",
-        "select * from private.learning_worker_portfolio for share",
-        "select * from private.learning_worker_h5p for share",
-        "select * from private.learning_worker_scorm for share",
-        "select * from private.learning_worker_submission for share",
-        "select * from private.learning_worker_academy for share",
-    ];
+    // Sequential statements retain lock ordering and independent snapshots.
+    // Returning only a constant avoids transferring private row contents.
+    const PERSON: &str = "
+        select 1 from private.learning_worker_identity for share;
+        select 1 from private.learning_worker_profile for share;
+        select 1 from private.learning_worker_roles order by role for share;";
+    const COURSE: &str = "
+        select 1 from private.learning_worker_course for no key update;
+        select 1 from private.learning_worker_company for share;
+        select 1 from private.learning_worker_premium for share;";
+    const INSTALLATION: &str = "
+        select 1 from private.learning_worker_installation for share;
+        select 1 from private.learning_worker_platform for share;";
+    const TARGET: &str = "
+        select 1 from private.learning_worker_client for share;
+        select 1 from private.learning_worker_participant for share;
+        select 1 from private.learning_worker_enrolment for share;
+        select 1 from private.learning_worker_room for share;
+        select 1 from private.learning_worker_member for share;
+        select 1 from private.learning_worker_session for share;
+        select 1 from private.learning_worker_portfolio for share;
+        select 1 from private.learning_worker_h5p for share;
+        select 1 from private.learning_worker_scorm for share;
+        select 1 from private.learning_worker_submission for share;
+        select 1 from private.learning_worker_academy for share;";
     let (first, second) = if scope == Scope::Academy {
         (PERSON, COURSE)
     } else {
         (COURSE, PERSON)
     };
     for group in [INSTALLATION, first, second, TARGET] {
-        for &sql in group {
-            sqlx::query(sql).execute(&mut *db).await?;
-        }
+        sqlx::Executor::execute(&mut *db, group).await?;
     }
     Ok(())
 }
@@ -276,7 +272,7 @@ pub async fn execute(
     tx: &mut Transaction<'_, Postgres>,
     installation: &str,
     path: &str,
-    body: &[u8],
+    body: crate::invoice_repository::file_worker::FileInput<'_>,
 ) -> Result<serde_json::Value> {
     use serde::Deserialize;
     #[derive(Deserialize)]
@@ -299,7 +295,7 @@ pub async fn execute(
         "/rest/v1/rpc/learning_upload_scan" => Scope::Learning,
         _ => return Err(DENIED),
     };
-    let p: Payload = super::arguments(body).ok_or(BAD)?;
+    let p: Payload = body.object().ok_or(BAD)?;
     let action = match (
         p.p_action.as_str(),
         p.p_lease_id.as_deref(),

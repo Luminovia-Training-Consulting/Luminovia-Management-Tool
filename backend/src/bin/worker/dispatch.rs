@@ -1,10 +1,10 @@
 //! Each process serves one explicit set of service operations and one
 //! installation. No request parameter can change the selected login.
-use luminovia_backend::invoice_repository::mail_worker;
 use luminovia_backend::invoice_repository::{
     InvoiceRepository, ReadError, billing_worker, entry_worker, file_worker, identity_worker,
     integration_worker, launch_worker, learning_worker,
 };
+use luminovia_backend::invoice_repository::{file_worker::FileInput, mail_worker};
 use serde_json::Value;
 use sqlx::{
     PgPool,
@@ -268,6 +268,67 @@ impl Worker {
         Self::finish(tx, reply).await
     }
 
+    pub(super) async fn download_plan(&self, request: &Value, facts: &Value) -> Reply {
+        if self.family != "files" {
+            return Err(ACCESS);
+        }
+        let plan =
+            file_worker::DownloadPlan::prepare_values(request, facts).map_err(|e| e.code())?;
+        self.resolve_download(plan).await
+    }
+
+    async fn resolve_download(&self, plan: file_worker::DownloadPlan) -> Reply {
+        let pending = match plan.direct() {
+            Ok(ready) => return Ok(ready),
+            Err(pending) => pending,
+        };
+        let mut tx = self.queue("files").await?;
+        let result = pending
+            .resolve(&mut tx, &self.installation)
+            .await
+            .map_err(|e| e.code());
+        Self::finish(tx, result).await
+    }
+
+    pub(super) async fn file_command(&self, name: &str, body: &Value) -> Reply {
+        self.files(name, FileInput::Native(body)).await
+    }
+
+    async fn files(&self, name: &str, body: FileInput<'_>) -> Reply {
+        let route = format!("/rest/v1/rpc/{name}");
+        let path = route.as_str();
+        let tenant = &self.installation;
+        // Only allow compiled file commands. Neither adapter can select a
+        // different database role, installation or worker family.
+        enum Service {
+            Documents,
+            Learning,
+            Billing,
+        }
+        let service = if file_worker::FILE_WORKER_ROUTES.contains(&path) {
+            Service::Documents
+        } else if learning_worker::LEARNING_WORKER_ROUTES.contains(&path) {
+            Service::Learning
+        } else if billing_worker::BILLING_WORKER_ROUTES.contains(&path) {
+            Service::Billing
+        } else {
+            return Err(ACCESS);
+        };
+        let mut tx = self.queue("files").await?;
+        let reply = match service {
+            Service::Documents => file_worker::execute(&mut tx, tenant, path, body)
+                .await
+                .map_err(|e| e.code()),
+            Service::Learning => learning_worker::execute(&mut tx, tenant, path, body)
+                .await
+                .map_err(code),
+            Service::Billing => billing_worker::execute(&mut tx, tenant, path, body)
+                .await
+                .map_err(code),
+        };
+        Self::finish(tx, reply).await
+    }
+
     async fn dispatch(&self, name: &str, body: &[u8]) -> Reply {
         let tenant = &self.installation;
         // Pure request projections never acquire a database connection.
@@ -313,17 +374,13 @@ impl Worker {
             }
             _ => {}
         }
-        let download = if self.family == "files" && name == "document_download" {
-            match file_worker::DownloadPlan::prepare(body)
-                .map_err(|e| e.code())?
-                .direct()
-            {
-                Ok(ready) => return Ok(ready),
-                Err(pending) => Some(pending),
+        if self.family == "files" {
+            if name == "document_download" {
+                let plan = file_worker::DownloadPlan::prepare(body).map_err(|e| e.code())?;
+                return self.resolve_download(plan).await;
             }
-        } else {
-            None
-        };
+            return self.files(name, FileInput::Wire(body)).await;
+        }
         let pool = match &self.store {
             Store::Removal(worker) => return worker.call(tenant, name, body).await,
             Store::Portal(repository) => {
@@ -370,26 +427,6 @@ impl Worker {
             }
             "launch" => {
                 invoke!(launch_worker:lti_ags_service,lti_complete_dynamic_registration,lti_issue_service_token,lti_resource_memberships,lti_service_registration,receive_lti_deep_link,lti_course_memberships)
-            }
-            "files" if name == "document_download" => download
-                .ok_or(ACCESS)?
-                .resolve(&mut tx, tenant)
-                .await
-                .map_err(|e| e.code()),
-            "files" if file_worker::FILE_WORKER_ROUTES.contains(&path) => {
-                file_worker::execute(&mut tx, tenant, path, body)
-                    .await
-                    .map_err(|e| e.code())
-            }
-            "files" if learning_worker::LEARNING_WORKER_ROUTES.contains(&path) => {
-                learning_worker::execute(&mut tx, tenant, path, body)
-                    .await
-                    .map_err(code)
-            }
-            "files" if billing_worker::BILLING_WORKER_ROUTES.contains(&path) => {
-                billing_worker::execute(&mut tx, tenant, path, body)
-                    .await
-                    .map_err(code)
             }
             "identity" if identity_worker::IDENTITY_WORKER_ROUTES.contains(&path) => {
                 identity_worker::execute(&mut tx, tenant, path, body)

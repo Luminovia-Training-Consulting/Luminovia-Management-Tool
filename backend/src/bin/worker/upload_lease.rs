@@ -7,10 +7,9 @@ impl super::document_http::Service {
         version_id: &str,
     ) -> Result<String, (u16, &'static str)> {
         let request = json!({"p_document_id":document_id,"p_version_id":version_id});
-        let bytes = serde_json::to_vec(&request).map_err(|_| (503, "deletion_unavailable"))?;
         let value = self
             .worker
-            .call("deletion_upload_begin", &bytes)
+            .file_command("deletion_upload_begin", &request)
             .await
             .map_err(|e| worker_error(e))?;
         value
@@ -24,10 +23,9 @@ impl super::document_http::Service {
         &self,
         lease_id: &str,
     ) -> Result<(), (u16, &'static str)> {
-        let bytes = serde_json::to_vec(&json!({"p_lease_id":lease_id}))
-            .map_err(|_| (503, "deletion_unavailable"))?;
+        let request = json!({"p_lease_id":lease_id});
         self.worker
-            .call("deletion_upload_end", &bytes)
+            .file_command("deletion_upload_end", &request)
             .await
             .map(|_| ())
             .map_err(|e| worker_error(e))
@@ -56,10 +54,9 @@ impl super::document_http::Service {
             "p_document_id":document_id,"p_version_id":version_id,"p_action":action,
             "p_lease_id":lease_id,"p_sha256":sha256,"p_scanner_version":scanner_version
         });
-        let bytes = serde_json::to_vec(&request).map_err(|_| (503, "deletion_unavailable"))?;
         let value = self
             .worker
-            .call(operation, &bytes)
+            .file_command(operation, &request)
             .await
             .map_err(|e| worker_error(e))?;
         value
@@ -74,9 +71,8 @@ impl super::document_http::Service {
         operation: &str,
         request: &Value,
     ) -> Result<Value, (u16, &'static str)> {
-        let bytes = serde_json::to_vec(request).map_err(|_| (503, "upload_failed"))?;
         self.worker
-            .call(operation, &bytes)
+            .file_command(operation, request)
             .await
             .map_err(worker_error)
     }

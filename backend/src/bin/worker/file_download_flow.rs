@@ -29,9 +29,8 @@ impl Service {
         {
             return Err(403);
         }
-        let bytes = serde_json::to_vec(args).map_err(|_| 400u16)?;
         self.worker
-            .call(name, &bytes)
+            .file_command(name, args)
             .await
             .map_err(|code| match code {
                 "42501" => 403,
