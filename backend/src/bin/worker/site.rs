@@ -30,3 +30,58 @@ pub(super) fn connect(origin: &str) -> Result<(Url, Client), &'static str> {
         .map_err(|_| "worker site unavailable")?;
     Ok((url, client))
 }
+
+use reqwest::header::HeaderValue;
+use serde_json::Value;
+use zeroize::Zeroizing;
+const MAX_HTTP_RESPONSE: usize = 1024 * 1024;
+pub(super) async fn post_user(
+    client: &Client,
+    url: &Url,
+    bearer: &str,
+    body: &Value,
+) -> Result<Value, u16> {
+    if bearer.is_empty()
+        || bearer.len() > 16 * 1024
+        || bearer
+            .bytes()
+            .any(|byte| byte.is_ascii_whitespace() || byte.is_ascii_control())
+        || bearer.starts_with("sb_secret_")
+    {
+        return Err(401);
+    }
+    let mut authorization =
+        HeaderValue::from_str(&format!("Bearer {bearer}")).map_err(|_| 401u16)?;
+    authorization.set_sensitive(true);
+    let response = client
+        .post(url.clone())
+        .header("authorization", authorization)
+        .json(body)
+        .send()
+        .await
+        .map_err(|_| 503u16)?;
+    if !response.status().is_success() {
+        return Err(
+            if matches!(response.status().as_u16(), 401 | 403 | 400 | 409 | 429) {
+                response.status().as_u16()
+            } else {
+                503
+            },
+        );
+    }
+    if response
+        .content_length()
+        .is_some_and(|size| size > MAX_HTTP_RESPONSE as u64)
+    {
+        return Err(503);
+    }
+    let mut response = response;
+    let mut bytes = Zeroizing::new(Vec::new());
+    while let Some(chunk) = response.chunk().await.map_err(|_| 503u16)? {
+        if bytes.len().saturating_add(chunk.len()) > MAX_HTTP_RESPONSE {
+            return Err(503);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&bytes).map_err(|_| 503)
+}

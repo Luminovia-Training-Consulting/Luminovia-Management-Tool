@@ -17,6 +17,7 @@ pub(super) fn project(input: &Value) -> Option<Value> {
         return None;
     }
     crate::invoice_repository::lti::setup::jwk(key).ok()?;
+    super::super::assertion::public_key(key, key["kid"].as_str()?).ok()?;
     Some(json!({
         "course": course,
         "initiation": initiation_value.as_str()?,

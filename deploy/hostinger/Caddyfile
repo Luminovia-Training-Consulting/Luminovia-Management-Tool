@@ -425,6 +425,39 @@
 						response_header_timeout 12s
 					}
 				}
+				@nativeLtiFullInvalid {
+					expression `("{$PORTAL_RUST_LTI_FULL_INGRESS:0}" != "0" && "{$PORTAL_RUST_LTI_FULL_INGRESS:0}" != "1") || ("{$PORTAL_RUST_LTI_FULL_INGRESS:0}" == "1" && ("{$PORTAL_RUST_LTI_INGRESS:0}" != "1" || "{$PORTAL_RUST_STORAGE_ONLY:0}" != "1"))`
+					path /functions/v1/learning-lti /functions/v1/learning-lti/ /functions/v1/learning-lti/jwks /functions/v1/learning-lti/jwks/* /functions/v1/learning-lti/registration /functions/v1/learning-lti/registration/* /functions/v1/learning-lti/deep-link-return /functions/v1/learning-lti/deep-link-return/*
+				}
+				respond @nativeLtiFullInvalid 503
+				@nativeLtiFullMalformed {
+					expression `"{$PORTAL_RUST_LTI_FULL_INGRESS:0}" == "1" && "{$PORTAL_RUST_LTI_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && !{http.request.orig_uri}.matches("^/backend/functions/v1/learning-lti(/jwks|/registration(/configuration)?|/deep-link-return)?([?].*)?$")`
+					path /functions/v1/learning-lti /functions/v1/learning-lti/ /functions/v1/learning-lti/jwks /functions/v1/learning-lti/jwks/* /functions/v1/learning-lti/registration /functions/v1/learning-lti/registration/* /functions/v1/learning-lti/deep-link-return /functions/v1/learning-lti/deep-link-return/*
+				}
+				respond @nativeLtiFullMalformed 404
+				@nativeLtiFull {
+					expression `"{$PORTAL_RUST_LTI_FULL_INGRESS:0}" == "1" && "{$PORTAL_RUST_LTI_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && {http.request.orig_uri}.matches("^/backend/functions/v1/learning-lti(/jwks|/registration(/configuration)?|/deep-link-return)?([?].*)?$")`
+					path /functions/v1/learning-lti /functions/v1/learning-lti/ /functions/v1/learning-lti/jwks /functions/v1/learning-lti/jwks/* /functions/v1/learning-lti/registration /functions/v1/learning-lti/registration/* /functions/v1/learning-lti/deep-link-return /functions/v1/learning-lti/deep-link-return/*
+				}
+				reverse_proxy @nativeLtiFull unix//srv/.learning-lti.sock {
+					header_up -Cookie
+					header_up -Referer
+					header_up -apikey
+					header_up -sb-api-key
+					header_up -Forwarded
+					header_up -X-Forwarded-For
+					header_up -X-Forwarded-Host
+					header_up -X-Forwarded-Proto
+					header_up -X-Real-IP
+					header_up -Proxy-Authorization
+					header_up -X-API-Key
+					header_up -X-Supabase-Api-Key
+					header_up -X-Auth-Token
+					transport http {
+						dial_timeout 2s
+						response_header_timeout 24s
+					}
+				}
 				@nativeMailAdminInvalid {
 					expression `("{$PORTAL_RUST_MAIL_ADMIN_INGRESS:0}" != "0" && "{$PORTAL_RUST_MAIL_ADMIN_INGRESS:0}" != "1") || ("{$PORTAL_RUST_MAIL_ADMIN_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" != "1")`
 					path /functions/v1/mail-admin

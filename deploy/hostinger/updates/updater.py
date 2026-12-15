@@ -737,13 +737,17 @@ class NativeOnly:
     PORTAL = "PORTAL_RUST_PORTAL_INGRESS"
     INTEGRATION = "PORTAL_RUST_INTEGRATION_INGRESS"
     LTI = "PORTAL_RUST_LTI_INGRESS"
+    LTI_FULL = "PORTAL_RUST_LTI_FULL_INGRESS"
     LOGIN = "PORTAL_RUST_LOGIN_INGRESS"
     INVITE = "PORTAL_RUST_INVITE_INGRESS"
     MAIL_ADMIN = "PORTAL_RUST_MAIL_ADMIN_INGRESS"
-    INGRESS = (WEBSITE, PORTAL, LOGIN, INVITE, INTEGRATION, LTI, MAIL_ADMIN)
+    INGRESS = (WEBSITE, PORTAL, LOGIN, INVITE, INTEGRATION, LTI, LTI_FULL, MAIL_ADMIN)
     HTTP = "LUMINOVIA_INTEGRATION_HTTP"
     LTI_HTTP = "LUMINOVIA_LTI_HTTP"
     LTI_SERVICE_URL = "LUMINOVIA_LTI_SERVICE_URL"
+    LTI_FULL_HTTP = "LUMINOVIA_LTI_FULL_HTTP"
+    LTI_ISSUER = "LUMINOVIA_LTI_ISSUER"
+    LTI_SIGNING_KEY_FILE = "LUMINOVIA_LTI_SIGNING_KEY_FILE"
     STORAGE = "PORTAL_RUST_STORAGE_ONLY"
     WEB = ("NATIVE_ONLY", "FINANCE", "PRICING", "CHAT", "XAPI", "MAIL", "DELETION", "PLANS", "CALENDAR")
     REMOTE = ("LUMINOVIA_CALENDAR_SERVICE_ROLE_KEY", "LUMINOVIA_CALENDAR_SUPABASE_URL",
@@ -838,6 +842,8 @@ class NativeOnly:
                 allowed = {"AF_UNIX", "AF_INET", "AF_INET6"} if service == self.REMOVAL_UNIT else {"AF_UNIX"}
                 if self.login and service == "luminovia-worker@entry.service":
                     allowed = {"AF_UNIX", "AF_INET"}
+                if self.lti_full and service == "luminovia-worker@launch.service":
+                    allowed = {"AF_UNIX", "AF_INET"}
                 self.require(set(families) == allowed)
 
     @classmethod
@@ -845,7 +851,7 @@ class NativeOnly:
         path = host.private / "web.env"
         # Leave older Compose-only syntax alone when the switch is absent.
         web = {}
-        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS|PORTAL_INGRESS|LOGIN_INGRESS|INVITE_INGRESS|MAIL_ADMIN_INGRESS|INTEGRATION_INGRESS|LTI_INGRESS)\b", path.read_text(encoding="utf-8")):
+        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS|PORTAL_INGRESS|LOGIN_INGRESS|INVITE_INGRESS|MAIL_ADMIN_INGRESS|INTEGRATION_INGRESS|LTI_INGRESS|LTI_FULL_INGRESS)\b", path.read_text(encoding="utf-8")):
             web = read_environment(path, unique=("PORTAL_RUST_NATIVE_ONLY", cls.STORAGE, *cls.INGRESS))
         switch = web.get("PORTAL_RUST_NATIVE_ONLY", "0")
         cls.require(switch in ("0", "1") and os.environ.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch
@@ -934,6 +940,11 @@ class NativeOnly:
         if self.lti:
             routes[self.LTI] = "1"
             self.approval(self.ETC / "lti/ingress.approved")
+        self.lti_full = env.get(self.LTI_FULL, "0") == "1"
+        self.require(not self.lti_full or (self.lti and self.storage_only))
+        if self.lti_full:
+            routes[self.LTI_FULL] = "1"
+            self.approval(self.ETC / "lti/full.approved")
         self.login = env.get(self.LOGIN, "0") == "1"
         if self.login:
             routes[self.LOGIN] = "1"
@@ -962,6 +973,8 @@ class NativeOnly:
             edge[self.INTEGRATION] = "1"
         if self.lti:
             edge[self.LTI] = "1"
+        if self.lti_full:
+            edge[self.LTI_FULL] = "1"
         if self.login:
             edge[self.LOGIN] = "1"
         if self.invite:
@@ -995,13 +1008,24 @@ class NativeOnly:
             issuer = env.get("LTI_PLATFORM_ISSUER", "")
             signing_key = env.get("LTI_PLATFORM_RSA_PRIVATE_JWK", "")
             self.require(env.get("LTI_PLATFORM_SERVICE_URL") == lti_url
-                         and issuer and signing_key
+                         and issuer and (not signing_key if self.lti_full else bool(signing_key))
                          and "LTI_PLATFORM_ISSUER" not in web
                          and "LTI_PLATFORM_RSA_PRIVATE_JWK" not in web)
             self.expected["functions"].update(
                 LTI_PLATFORM_SERVICE_URL=lti_url,
                 LTI_PLATFORM_ISSUER=issuer,
             )
+            if self.lti_full:
+                signing_directory = self.ETC / "lti"
+                key_path = signing_directory / "signing.key"
+                directory_info = signing_directory.lstat()
+                key_info = key_path.lstat()
+                self.require(stat.S_ISDIR(directory_info.st_mode) and directory_info.st_uid == 0
+                             and not directory_info.st_mode & 0o077
+                             and stat.S_ISREG(key_info.st_mode) and key_info.st_uid == 0
+                             and key_info.st_nlink == 1 and not key_info.st_mode & 0o077
+                             and 1 <= key_info.st_size <= 16384)
+                self.files[key_path] = digest(key_path)
         if self.website:
             self.expected["functions"][self.WEBSITE] = "1"
             self.expected["functions"]["PORTAL_WEBSITE_ENQUIRIES_ENABLED"] = "false"
@@ -1123,17 +1147,27 @@ class NativeOnly:
                 self.require(values.get(self.LTI_HTTP) == "1"
                              and values.get(self.LTI_SERVICE_URL) == lti_url)
                 expected.update({self.LTI_HTTP: "1", self.LTI_SERVICE_URL: lti_url})
+                if self.lti_full:
+                    issuer = env.get("LTI_PLATFORM_ISSUER", "")
+                    self.require(values.get(self.LTI_FULL_HTTP) == "1"
+                                 and values.get(self.LTI_ISSUER) == issuer)
+                    expected.update({self.LTI_FULL_HTTP: "1", self.LTI_ISSUER: issuer})
+                else:
+                    self.require(self.LTI_FULL_HTTP not in values and self.LTI_ISSUER not in values)
             else:
                 self.require(self.LTI_HTTP not in values and self.LTI_SERVICE_URL not in values)
+                self.require(self.LTI_FULL_HTTP not in values and self.LTI_ISSUER not in values)
             self.require("LTI_PLATFORM_ISSUER" not in values
                          and "LTI_PLATFORM_RSA_PRIVATE_JWK" not in values)
             if family == "entry" and self.login:
                 expected.update(LUMINOVIA_LOGIN_HTTP="1", LUMINOVIA_LOGIN_ORIGIN=origin,
                                 LUMINOVIA_LOGIN_PUBLISHABLE_KEY=key)
             self.require(all(not k.startswith("LUMINOVIA_LOGIN_") or k in expected for k in values))
-            self.service(unit, values, expected, roles,
-                         {"LUMINOVIA_WORKER": family,
-                          "LUMINOVIA_WORKER_KEY_FILE": "/run/credentials/" + unit + "/ipc.key"})
+            defaults = {"LUMINOVIA_WORKER": family,
+                        "LUMINOVIA_WORKER_KEY_FILE": "/run/credentials/" + unit + "/ipc.key"}
+            if family == "launch" and self.lti_full:
+                defaults[self.LTI_SIGNING_KEY_FILE] = "/run/credentials/" + unit + "/lti-signing.key"
+            self.service(unit, values, expected, roles, defaults)
 
         self.installation = installation
         if self.storage_only:
@@ -1305,13 +1339,15 @@ class NativeOnly:
             services = configuration.get("services", {})
             functions = services.get("functions", {}).get("environment", {})
             self.require(bool(functions.get("LTI_PLATFORM_ISSUER"))
-                         and bool(functions.get("LTI_PLATFORM_RSA_PRIVATE_JWK"))
+                         and ((functions.get("LTI_PLATFORM_RSA_PRIVATE_JWK") == "")
+                              if self.lti_full else bool(functions.get("LTI_PLATFORM_RSA_PRIVATE_JWK")))
                          and functions.get("LTI_PLATFORM_SERVICE_URL") ==
                          self.expected["functions"]["LTI_PLATFORM_SERVICE_URL"])
             for name, spec in services.items():
                 if name != "functions":
                     values = spec.get("environment", {})
                     self.require("LTI_PLATFORM_ISSUER" not in values
+                                 and "LTI_PLATFORM_SERVICE_URL" not in values
                                  and "LTI_PLATFORM_RSA_PRIVATE_JWK" not in values)
         for service, expected in self.expected.items():
             if (kind == "web") != (service == "web"):
@@ -1412,12 +1448,21 @@ class NativeOnly:
             container = self.host.compose(kind, ["ps", "--quiet", service]).decode().strip()
             self.require(re.fullmatch(r"[a-f0-9]{64}", container))
             if self.lti:
-                template = ('{{range .Config.Env}}{{if or (eq (index (split . "=") 0) "LTI_PLATFORM_ISSUER") '
-                            '(eq (index (split . "=") 0) "LTI_PLATFORM_RSA_PRIVATE_JWK")}}'
-                            '{{println (index (split . "=") 0)}}{{end}}{{end}}')
+                template = ('{{range .Config.Env}}'
+                            '{{if eq (index (split . "=") 0) "LTI_PLATFORM_ISSUER"}}'
+                            '{{println "LTI_PLATFORM_ISSUER"}}{{end}}'
+                            '{{if eq (index (split . "=") 0) "LTI_PLATFORM_SERVICE_URL"}}'
+                            '{{println "LTI_PLATFORM_SERVICE_URL"}}{{end}}'
+                            '{{if eq (index (split . "=") 0) "LTI_PLATFORM_RSA_PRIVATE_JWK"}}'
+                            '{{if eq . "LTI_PLATFORM_RSA_PRIVATE_JWK="}}'
+                            '{{println "LTI_PLATFORM_RSA_PRIVATE_JWK_EMPTY"}}'
+                            '{{else}}{{println "LTI_PLATFORM_RSA_PRIVATE_JWK_PRESENT"}}{{end}}{{end}}'
+                            '{{end}}')
                 present = self.host.command(["docker", "inspect", "--type=container", "--format", template, container])
                 names = present.decode().strip().splitlines()
-                wanted = ["LTI_PLATFORM_ISSUER", "LTI_PLATFORM_RSA_PRIVATE_JWK"] if service == "functions" else []
+                jwk = ("LTI_PLATFORM_RSA_PRIVATE_JWK_EMPTY" if self.lti_full
+                       else "LTI_PLATFORM_RSA_PRIVATE_JWK_PRESENT")
+                wanted = ["LTI_PLATFORM_ISSUER", "LTI_PLATFORM_SERVICE_URL", jwk] if service == "functions" else []
                 self.require(sorted(names) == sorted(wanted))
             if service == "auth" and self.mail_admin:
                 ports = self.host.command(["docker", "inspect", "--type=container", "--format",
@@ -1461,6 +1506,7 @@ class NativeRelease:
     INTEGRATION_SERVICE = "luminovia-integration-proxy.service"
     LTI_SOCKET = "luminovia-lti-proxy.socket"
     LTI_SERVICE = "luminovia-lti-proxy.service"
+    LTI_DROPIN = "luminovia-worker@launch.service.d/lti.conf"
     MAIL_ADMIN_DROPIN = "luminovia-finance.service.d/mail-admin.conf"
     LOGIN_DROPIN = "luminovia-worker@entry.service.d/login.conf"
     LOGIN_SOCKET = "luminovia-login-proxy.socket"
@@ -1546,6 +1592,11 @@ class NativeRelease:
             if not release.strict or not release.strict.storage_only or "launch" not in release.workers:
                 raise UpdateError("native_lti_requires_storage_launch_worker")
             release.proxy_units(stage, manifest, (cls.LTI_SERVICE, cls.LTI_SOCKET))
+        if release.lti_full_ingress:
+            if not release.lti_ingress or not release.strict or not release.strict.storage_only \
+                    or "launch" not in release.workers:
+                raise UpdateError("native_lti_full_requires_lti_ingress")
+            release.proxy_units(stage, manifest, (cls.LTI_DROPIN,))
         if release.login_ingress:
             if not release.strict or not release.strict.storage_only or "entry" not in release.workers:
                 raise UpdateError("native_login_requires_storage_worker")
@@ -1628,6 +1679,9 @@ class NativeRelease:
         self.delivery_only = False
         self.integration_ingress = enabled("integration_ingress")
         self.lti_ingress = enabled("lti_ingress")
+        self.lti_full_ingress = enabled("lti_full_ingress")
+        if self.lti_full_ingress and not self.lti_ingress:
+            raise UpdateError("native_lti_full_requires_lti_ingress")
         self.login_ingress = enabled("login_ingress")
         self.invite_ingress = enabled("invite_ingress")
         self.website_ingress = enabled("website_ingress")
@@ -1894,8 +1948,13 @@ class NativeRelease:
                         or digest(path) != paths.get(name)):
                     raise UpdateError("native_proxy_unit_mismatch")
             self.strict.files[installed] = paths[name]
-            if unit in (self.LOGIN_DROPIN, self.MAIL_ADMIN_DROPIN):
-                unit = self.API if unit == self.MAIL_ADMIN_DROPIN else "luminovia-worker@entry.service"
+            if unit in (self.LOGIN_DROPIN, self.MAIL_ADMIN_DROPIN, self.LTI_DROPIN):
+                if unit == self.MAIL_ADMIN_DROPIN:
+                    unit = self.API
+                elif unit == self.LTI_DROPIN:
+                    unit = "luminovia-worker@launch.service"
+                else:
+                    unit = "luminovia-worker@entry.service"
                 properties = (("DropInPaths", str(installed)), ("NeedDaemonReload", "no"))
             else:
                 properties = (("FragmentPath", str(installed)), ("DropInPaths", ""), ("NeedDaemonReload", "no"))
@@ -2727,6 +2786,10 @@ class Updater:
             if self.native_only.lti:
                 modules.update("supabase/functions/learning-lti/" + name
                                for name in ("advantage-edge.ts", "advantage.ts", "ags.ts"))
+            if self.native_only.lti_full:
+                modules.update("supabase/functions/learning-lti/" + name for name in (
+                    "deep-link.ts", "dynamic-registration.ts", "handler.ts", "index.ts",
+                    "protocol.ts", "service-claims.ts", "tool-jwt.ts"))
             if self.native_only.invite:
                 modules.update("supabase/functions/invite-lecturer/" + name
                                for name in ("index.ts", "handler.ts"))

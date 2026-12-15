@@ -1,10 +1,10 @@
 //! Narrow invite HTTP bridge. User-authorized reservations go through the
 //! existing same-origin REST routes; completion uses signed identity IPC.
-use reqwest::{Client, Url, header::HeaderValue};
+use reqwest::{Client, Url};
 use serde_json::Value;
 use std::path::Path;
 use zeroize::Zeroizing;
-const MAX_HTTP_RESPONSE: usize = 1024 * 1024;
+
 pub(super) struct InviteStore {
     origin: String,
     permissions: Url,
@@ -43,9 +43,13 @@ impl InviteStore {
     }
 
     pub(super) async fn permissions(&self, bearer: &str) -> Result<Vec<String>, u16> {
-        let value = self
-            .post_user(&self.permissions, bearer, &serde_json::json!({}))
-            .await?;
+        let value = super::site::post_user(
+            &self.client,
+            &self.permissions,
+            bearer,
+            &serde_json::json!({}),
+        )
+        .await?;
         let rows = value.as_array().ok_or(503u16)?;
         if rows.len() > 256 {
             return Err(503);
@@ -59,7 +63,8 @@ impl InviteStore {
         if !input.is_object() {
             return Err(400);
         }
-        self.post_user(
+        super::site::post_user(
+            &self.client,
             &self.reservation,
             bearer,
             &serde_json::json!({"p_invitation": input}),
@@ -78,51 +83,5 @@ impl InviteStore {
         .map_err(|_| 503u16);
         #[cfg(not(target_os = "linux"))]
         Err(503)
-    }
-    async fn post_user(&self, url: &Url, bearer: &str, body: &Value) -> Result<Value, u16> {
-        if bearer.is_empty()
-            || bearer.len() > 16 * 1024
-            || bearer
-                .bytes()
-                .any(|byte| byte.is_ascii_whitespace() || byte.is_ascii_control())
-            || bearer.starts_with("sb_secret_")
-        {
-            return Err(401);
-        }
-        let mut authorization =
-            HeaderValue::from_str(&format!("Bearer {bearer}")).map_err(|_| 401u16)?;
-        authorization.set_sensitive(true);
-        let response = self
-            .client
-            .post(url.clone())
-            .header("authorization", authorization)
-            .json(body)
-            .send()
-            .await
-            .map_err(|_| 503u16)?;
-        if !response.status().is_success() {
-            return Err(
-                if matches!(response.status().as_u16(), 401 | 403 | 400 | 409 | 429) {
-                    response.status().as_u16()
-                } else {
-                    503
-                },
-            );
-        }
-        if response
-            .content_length()
-            .is_some_and(|size| size > MAX_HTTP_RESPONSE as u64)
-        {
-            return Err(503);
-        }
-        let mut response = response;
-        let mut bytes = Zeroizing::new(Vec::new());
-        while let Some(chunk) = response.chunk().await.map_err(|_| 503u16)? {
-            if bytes.len().saturating_add(chunk.len()) > MAX_HTTP_RESPONSE {
-                return Err(503);
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        serde_json::from_slice(&bytes).map_err(|_| 503)
     }
 }

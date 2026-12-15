@@ -1,6 +1,6 @@
-//! HTTP ingress for LTI Advantage. Browser launches and platform signing
-//! stay on their own boundary. Only tool-service routes enter this listener.
+//! The optional browser boundary loads a signing key only on the dedicated launch worker.
 use super::{dispatch::Worker, lti_ags, lti_memberships, lti_token};
+use super::{lti_browser::Browser, lti_deep, lti_registration};
 use axum::{
     Json,
     response::{IntoResponse, Response},
@@ -19,23 +19,30 @@ use tokio::net::UnixStream;
 
 const ROOT: &str = "/functions/v1/learning-lti/";
 
-pub(super) fn base() -> Result<Arc<str>, &'static str> {
-    const CONFIG: &str = "invalid LTI service URL";
-    let base = std::env::var("LUMINOVIA_LTI_SERVICE_URL").map_err(|_| CONFIG)?;
-    let url = reqwest::Url::parse(&base).map_err(|_| CONFIG)?;
-    if url.scheme() != "https"
-        || base
-            != format!(
-                "{}/backend/functions/v1/learning-lti",
-                url.origin().ascii_serialization()
-            )
-    {
-        return Err(CONFIG);
+pub(super) struct Service {
+    base: String,
+    browser: Option<Browser>,
+}
+impl Service {
+    pub(super) fn load(full: bool) -> Result<Self, &'static str> {
+        const CONFIG: &str = "invalid LTI service URL";
+        let base = std::env::var("LUMINOVIA_LTI_SERVICE_URL").map_err(|_| CONFIG)?;
+        let url = reqwest::Url::parse(&base).map_err(|_| CONFIG)?;
+        if url.scheme() != "https"
+            || base
+                != format!(
+                    "{}/backend/functions/v1/learning-lti",
+                    url.origin().ascii_serialization()
+                )
+        {
+            return Err(CONFIG);
+        }
+        let browser = full.then(|| Browser::load(&url)).transpose()?;
+        Ok(Self { base, browser })
     }
-    Ok(base.into())
 }
 
-pub(super) async fn serve(stream: UnixStream, worker: Arc<Worker>, base: Arc<str>) {
+pub(super) async fn serve(stream: UnixStream, worker: Arc<Worker>, base: Arc<Service>) {
     let service = service_fn(move |request| {
         let worker = worker.clone();
         let base = base.clone();
@@ -62,13 +69,15 @@ pub(super) async fn serve(stream: UnixStream, worker: Arc<Worker>, base: Arc<str
         .await;
 }
 
-async fn route(worker: &Worker, base: &str, request: Request<Incoming>) -> Response {
+async fn route(worker: &Worker, service: &Service, request: Request<Incoming>) -> Response {
+    let base = service.base.as_str();
     let uri = request.uri();
     if uri.scheme().is_some()
         || uri.authority().is_some()
         || uri.path().len() > 256
         || uri.query().is_some_and(|q| q.len() > 8192)
         || [
+            header::ORIGIN,
             header::AUTHORIZATION,
             header::CONTENT_TYPE,
             header::CONTENT_ENCODING,
@@ -78,6 +87,37 @@ async fn route(worker: &Worker, base: &str, request: Request<Incoming>) -> Respo
         || request.headers().contains_key(header::CONTENT_ENCODING)
     {
         return json(400, json!({"error":"invalid_request"}));
+    }
+    if let Some(browser) = &service.browser {
+        match uri.path() {
+            "/functions/v1/learning-lti" | "/functions/v1/learning-lti/jwks" => {
+                return browser.handle(base, request).await;
+            }
+            "/functions/v1/learning-lti/deep-link-return"
+                if request.method() == hyper::Method::POST =>
+            {
+                return lti_deep::handle(
+                    worker,
+                    base,
+                    browser.signing.issuer(),
+                    &browser.origin,
+                    request,
+                )
+                .await;
+            }
+            "/functions/v1/learning-lti/registration"
+            | "/functions/v1/learning-lti/registration/configuration" => {
+                return lti_registration::handle(
+                    worker,
+                    base,
+                    browser.signing.issuer(),
+                    &browser.origin,
+                    request,
+                )
+                .await;
+            }
+            _ => {}
+        }
     }
     let Some(path) = uri.path().strip_prefix(ROOT) else {
         return json(404, json!({"error":"not_found"}));

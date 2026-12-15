@@ -355,6 +355,7 @@ const RUST_OPTIONAL_FILES = [
     "deploy/hostinger/finance/luminovia-integration-proxy.socket",
     "deploy/hostinger/finance/luminovia-lti-proxy.service",
     "deploy/hostinger/finance/luminovia-lti-proxy.socket",
+    "deploy/hostinger/finance/luminovia-worker@launch.service.d/lti.conf",
     "deploy/hostinger/finance/luminovia-login-proxy.service",
     "deploy/hostinger/finance/luminovia-login-proxy.socket",
     "deploy/hostinger/finance/luminovia-invite-http.service",
@@ -816,6 +817,12 @@ export function createRelease(options) {
     const commit = options.commit;
     const rust = process.env.PORTAL_RUST_PACKAGE === "1";
     const storageOnly = storageOnlyMode();
+    const ltiIngress = process.env.PORTAL_RUST_LTI_INGRESS ?? "0";
+    const ltiFullIngress = process.env.PORTAL_RUST_LTI_FULL_INGRESS ?? "0";
+    if (!["0", "1"].includes(ltiIngress) || !["0", "1"].includes(ltiFullIngress))
+        throw new Error("PORTAL_RUST_LTI_INGRESS and PORTAL_RUST_LTI_FULL_INGRESS must be 0 or 1.");
+    if (ltiFullIngress === "1" && (ltiIngress !== "1" || !storageOnly))
+        throw new Error("Native LTI full ingress requires LTI ingress and storage-only mode.");
     const deliverySetting = process.env.PORTAL_RUST_DELIVERY_ONLY ?? "0";
     if (deliverySetting !== "0" && deliverySetting !== "1")
         throw new Error("PORTAL_RUST_DELIVERY_ONLY must be 0 or 1.");

@@ -54,7 +54,7 @@ fn lifetime(claims: &Value) -> Result<i64> {
     Ok(expiry)
 }
 
-fn public_key(key: &Value, kid: &str) -> Result<RsaPublicKey> {
+pub(super) fn public_key(key: &Value, kid: &str) -> Result<RsaPublicKey> {
     if key["kty"] != "RSA"
         || key["kid"] != kid
         || key.get("alg").is_some_and(|a| a != "RS256")

@@ -6,8 +6,13 @@ mod invite_store;
 mod login_auth;
 mod login_http;
 mod lti_ags;
+mod lti_browser;
+mod lti_claims;
+mod lti_deep;
 mod lti_http;
 mod lti_memberships;
+mod lti_registration;
+mod lti_sign;
 mod lti_token;
 mod removal;
 mod site;
@@ -35,7 +40,14 @@ pub async fn run() -> Result<(), &'static str> {
     let integration = switch(worker.family(), "integration", "LUMINOVIA_INTEGRATION_HTTP")?;
     let login = switch(worker.family(), "entry", "LUMINOVIA_LOGIN_HTTP")?;
     let lti = switch(worker.family(), "launch", "LUMINOVIA_LTI_HTTP")?;
-    let lti_base = lti.then(lti_http::base).transpose()?;
+    let full = switch(worker.family(), "launch", "LUMINOVIA_LTI_FULL_HTTP")?;
+    if full && !lti {
+        return Err("missing LTI service listener");
+    }
+    let lti_base = lti
+        .then(|| lti_http::Service::load(full))
+        .transpose()?
+        .map(Arc::new);
     let runtime = env::var_os("RUNTIME_DIRECTORY");
     let dir = runtime
         .as_deref()
@@ -104,7 +116,7 @@ pub async fn run() -> Result<(), &'static str> {
                 let base=lti_base.clone();
                 tasks.spawn(async move {
                     let _permits=(slot,permit);
-                    let _=timeout(Duration::from_secs(12), async move {
+                    let _=timeout(Duration::from_secs(if base.is_some(){22}else{12}), async move {
                         match (auth,base) {
                             (Some(auth),_)=>login_http::serve(stream,shared,auth).await,
                             (None,Some(base))=>lti_http::serve(stream,shared,base).await,
