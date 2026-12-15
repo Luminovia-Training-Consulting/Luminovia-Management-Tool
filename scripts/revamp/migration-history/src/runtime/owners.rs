@@ -32,16 +32,25 @@ pub(super) fn verified(
         Some(standalone),
     )
     .map_err(io::Error::other)?;
-    let mut owners = json!({
-        "schemaVersion":if standalone {5} else {4},
-        "functionOwner":"native-functions-v1",
-        "relayOwner":"native-relay-v1",
-        "deliveryOwner":"native-delivery-v1"
-    });
-    if standalone {
-        owners["composeOwner"] = json!("native-compose-v1");
+    declarations(if standalone { 5 } else { 4 })
+}
+
+pub(crate) fn declarations(schema: u64) -> io::Result<Value> {
+    if !matches!(schema, 1 | 2 | 4 | 5) {
+        return Err(io::Error::other("unknown release schema"));
     }
-    Ok(owners)
+    let mut expected = json!({"schemaVersion":schema});
+    if schema >= 2 {
+        expected["deliveryOwner"] = json!("native-delivery-v1");
+    }
+    if schema >= 4 {
+        expected["functionOwner"] = json!("native-functions-v1");
+        expected["relayOwner"] = json!("native-relay-v1");
+    }
+    if schema == 5 {
+        expected["composeOwner"] = json!("native-compose-v1");
+    }
+    Ok(expected)
 }
 
 pub(super) fn database(input: &serde_json::Map<String, Value>) -> io::Result<()> {

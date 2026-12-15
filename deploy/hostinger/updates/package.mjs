@@ -306,26 +306,6 @@ function workerArtifacts(sourceRoot, tracked) {
 // build directory, Cargo options, or artifacts from another Actions run.
 const RUST_TOOLCHAIN = "1.100.1";
 const RUST_TARGET = "x86_64-unknown-linux-gnu";
-const RUST_FEATURES = ["calendar-api", "finance-db"];
-// Keep the five systemd binaries and their mount unchanged. Removal-auth keeps
-// its separate fixed destination outside that shared directory.
-// These are staged with checksums, never activated by the build.
-const FINANCE_TOOLS = new Map([
-    ["luminovia-removal-auth", "removalAuth"],
-    ["luminovia-website-enquiry", "websiteEnquiry"],
-    ["luminovia-notices", "notices"],
-    ["luminovia-push", "pushDelivery"],
-    ["luminovia-webhook", "webhook"],
-]);
-const RELEASE_CHECK = "luminovia-release-check";
-const RELEASE_CHECK_PATH = "deploy/hostinger/updates/luminovia-release-check";
-const RUST_BINS = [
-    "luminovia-academy",
-    "luminovia-api",
-    "luminovia-maintenance",
-    "luminovia-reader",
-    "luminovia-worker",
-];
 const RUST_OPTIONAL_FILES = [
     "deploy/hostinger/finance/managed-runtime.conf",
     "deploy/hostinger/finance/luminovia-maintenance.service",
@@ -389,21 +369,6 @@ const RUST_OPTIONAL_FILES = [
     "deploy/hostinger/finance/luminovia-finance.service.d/mail-admin.conf",
 ];
 
-function isLinuxX64Pie(data) {
-    return Buffer.isBuffer(data) && data.length >= 64 &&
-        data.readUInt32BE(0) === 0x7f454c46 && data[4] === 2 && data[5] === 1 &&
-        data.readUInt16LE(16) === 3 && data.readUInt16LE(18) === 62;
-}
-
-function readRustArtifact(workspace, name) {
-    const input = join(workspace, "target", RUST_TARGET, "release", name);
-    plainFile(input, workspace);
-    const data = readWorkerInput(input);
-    if (!isLinuxX64Pie(data))
-        throw new Error("Expected an x86-64 Linux PIE executable.");
-    return data;
-}
-
 // Use only regular files in this commit's backend tree. Even ignored Cargo
 // configuration, generated sources and previous target outputs stay outside.
 function rustSources(sourceRoot, commit, workspace, crate = "backend") {
@@ -464,7 +429,7 @@ function renderRuntime(workspace, cargo, build, inputs, nativeCompose) {
     const {compose, runtime, owners} = plan;
     if (runtime?.postgresMajor !== 17 || runtime.reviewed !== true || !Array.isArray(runtime.images))
         throw new Error("Missing native runtime inventory.");
-    if (profile === "mixed") return {runtime};
+    if (profile === "mixed") return {runtime, owners};
     if (profile === "storage-edge") {
         if (!Array.isArray(plan.omit) || owners?.schemaVersion !== (inputs.deliveryOnly ? 2 : 1))
             throw new Error("Missing Edge retirement plan.");
@@ -516,11 +481,11 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, 
             throw new Error("Incompatible KVM1 Rust compiler.");
         const artifacts = new Map();
         let runtime;
-        let owners = {schemaVersion: 1};
+        let owners;
         let omit = [];
         rustSources(sourceRoot, commit, workspace, COMPOSE_TOOL);
         if (inputs.migrations !== undefined) {
-            ({runtime} = renderRuntime(workspace, cargo, build, inputs, nativeCompose));
+            ({runtime, owners} = renderRuntime(workspace, cargo, build, inputs, nativeCompose));
         } else if (inputs.controller !== undefined) {
             ({omit, runtime, owners} = renderRuntime(workspace, cargo, build, inputs, nativeCompose));
         } else if (noEdge) {
@@ -557,50 +522,52 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, 
             owners = plan.owners;
         }
         execFileSync(cargo, ["fetch", "--locked", "--target", RUST_TARGET], build);
-        const targets = [...RUST_BINS, ...FINANCE_TOOLS.keys()];
-        execFileSync(cargo, [
-            "build", "--release", "--frozen", "--target", RUST_TARGET,
-            "--features", RUST_FEATURES.join(","),
-            ...targets.flatMap((name) => ["--bin", name]),
-        ], build);
-
-        // Build this offline review utility separately so it does not inherit
-        // the five service binaries' calendar/finance feature set.
-        execFileSync(cargo, [
-            "build", "--release", "--frozen", "--target", RUST_TARGET,
-            "--features", "revamp-tools", "--bin", RELEASE_CHECK,
-        ], build);
-
-        const binaries = [];
-        const financeTools = {};
-        const reviewTool = readRustArtifact(workspace, RELEASE_CHECK);
-        artifacts.set(RELEASE_CHECK_PATH, reviewTool);
-        for (const name of targets) {
-            const data = readRustArtifact(workspace, name);
-            const path = (FINANCE_TOOLS.has(name) ? "deploy/hostinger/finance/" : "deploy/hostinger/rust/") + name;
-            const record = {path, sha256: hash(data), size: data.length};
-            if (FINANCE_TOOLS.has(name)) financeTools[FINANCE_TOOLS.get(name)] = record;
-            else binaries.push(record);
+        // Only the isolated build tool runs here. Candidate services and
+        // the release checker are inputs, never executed by the packager.
+        const planner = join(workspace, "target", RUST_TARGET, "debug", "migration-history");
+        plainFile(planner, workspace);
+        const plannerDigest = hash(readWorkerInput(planner));
+        const plan = (command, input) => {
+            plainFile(planner, workspace);
+            if (hash(readWorkerInput(planner)) !== plannerDigest)
+                throw new Error("Release planner changed during compilation.");
+            return JSON.parse(execFileSync(planner, [command], {
+                ...build, cwd: workspace, stdio: ["pipe", "pipe", "pipe"],
+                timeout: 60000, input: JSON.stringify(input ?? {}),
+            }).toString("utf8"));
+        };
+        const targets = new Set();
+        for (const {features, names} of plan("release-targets")) {
+            for (const name of names) {
+                if (!/^luminovia-[a-z-]+$/.test(name) || targets.has(name))
+                    throw new Error("Invalid native build target.");
+                targets.add(name);
+            }
+            execFileSync(cargo, [
+                "build", "--release", "--frozen", "--target", RUST_TARGET,
+                "--features", features.join(","),
+                ...names.flatMap(name => ["--bin", name]),
+            ], build);
+        }
+        const {metadata, files} = plan("release-artifacts", {
+            owners, deliveryOnly, commit, sourceTree, cargoLockSha256,
+            toolchain: RUST_TOOLCHAIN, target: RUST_TARGET,
+        });
+        for (const {path, size, sha256} of files) {
+            safePath(path);
+            const name = path.split("/").at(-1);
+            if (!targets.delete(name) || artifacts.has(path))
+                throw new Error("Unexpected native artifact.");
+            const input = join(workspace, "target", RUST_TARGET, "release", name);
+            plainFile(input, workspace);
+            const data = readWorkerInput(input);
+            if (data.length !== size || hash(data) !== sha256)
+                throw new Error("Native artifact changed after verification.");
             artifacts.set(path, data);
         }
-        // Read the exact inventory embedded in this commit's reader. Never
-        // run the candidate executable or accept selectors from the caller.
-        const projections = JSON.parse(readWorkerInput(
-            join(workspace, "backend/src/bin/reader/projection-inventory.json"),
-        ).toString("utf8"));
-        const metadata = Buffer.from(JSON.stringify({
-            ...owners, ...(deliveryOnly ? {retirementPlan: "native-delivery-v1"} : {}), commit, toolchain: RUST_TOOLCHAIN, target: RUST_TARGET, projections,
-            projectionPlan: "native-projections-v1",
-            authEvents: "auth-audit-v1",
-            scheduleOwner: "native-schedules-v2",
-            ingress: "native-ingress-v1",
-            storageBaseline: "storage-d9d0bed6-v1",
-            profileHandoff: "reserved-identity-v1",
-            xapiIdentity: "operator-xapi-key-v1",
-            profile: "release", features: RUST_FEATURES, cargoLockSha256, sourceTree, binaries, ...financeTools,
-        }) + "\n");
-        if (metadata.length > 16384) throw new Error("Oversized Rust build metadata.");
-        artifacts.set("deploy/hostinger/rust/build.json", metadata);
+        if (targets.size || !metadata || Buffer.byteLength(metadata) > 16384)
+            throw new Error("Incomplete native build inventory.");
+        artifacts.set("deploy/hostinger/rust/build.json", Buffer.from(metadata));
         return {artifacts, runtime, omit};
     } finally {
         rmSync(workspace, {recursive: true, force: true});

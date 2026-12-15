@@ -85,10 +85,6 @@ pub(super) fn plan(input: &Value) -> io::Result<Value> {
         }
     }
     super::owners::storage_paths(paths.into_iter())?;
-    let owners = if delivery {
-        json!({"schemaVersion":2,"deliveryOwner":"native-delivery-v1"})
-    } else {
-        json!({"schemaVersion":1})
-    };
+    let owners = super::owners::declarations(if delivery { 2 } else { 1 })?;
     Ok(json!({"omit":omit,"owners":owners}))
 }

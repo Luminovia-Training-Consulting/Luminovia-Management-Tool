@@ -245,6 +245,13 @@ unregistered path is forwarded to PostgreSQL to compensate for a mismatch.
 
 ### Native package evidence
 
+The isolated Rust build tool selects Cargo feature groups with `release-targets`.
+It builds the release checker separately from the services. After compilation,
+`release-artifacts` validates the executable headers and writes the file inventory
+and `build.json` metadata using the same ownership declarations as `release-runtime`.
+The packager checks the planner digest before reuse and matches every staged file
+against its size and SHA-256 digest. It never starts a candidate service.
+
 The packager supplies a required `switches` object to the isolated Rust
 `release-runtime` command for every native package. It contains only the
 allowlisted boolean settings, with the `PORTAL_RUST_` prefix removed.

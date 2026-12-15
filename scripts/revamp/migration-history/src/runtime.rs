@@ -3,7 +3,7 @@
 mod gateway;
 mod images;
 mod inventory;
-mod owners;
+pub(crate) mod owners;
 mod proof;
 mod retirement;
 mod switches;
@@ -51,7 +51,10 @@ pub(super) fn run(profile: &OsStr) -> io::Result<()> {
             return Err(missing());
         }
         let runtime = metadata(&input, backend, false, staged)?;
-        serde_json::to_writer(io::stdout().lock(), &json!({"runtime": runtime}))?;
+        serde_json::to_writer(
+            io::stdout().lock(),
+            &json!({"runtime": runtime, "owners":owners::declarations(1)?}),
+        )?;
         return Ok(());
     }
     if !input.get("installed").is_some_and(inventory::baseline) {
