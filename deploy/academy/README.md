@@ -174,6 +174,15 @@ verified socket configuration in either mode. A configured operator cannot
 fall back to SQL on a missing socket or an invalid executable. Only the
 storage-only flag also disables historical schema replay.
 
+With the operator configured, the offline licence verifier also uses
+`luminovia-academy --verify-licence`. Install the matching binary before
+updating the scripts. This command reads the signed envelope, installation
+binding and observation time in milliseconds over stdin. Its only environment
+input is the independent public key in `PORTAL_ACADEMY_VERIFY_KEY`. It
+returns the verified terms and their state without opening a database
+connection. A rejection ends verification. Each write independently checks
+the licence using the operator clock. Offline vendor signing still uses Node.
+
 For Compose, create `$runtime_root/data/operator-socket` before starting the
 database. Keep the runtime private. Grant the container's PostgreSQL user
 write access to that directory and the operator permission to traverse it and

@@ -7,6 +7,16 @@ mod academy_operator;
 async fn main() {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
     if let [mode] = args.as_slice() {
+        if mode == "--verify-licence" {
+            match academy_operator::offline() {
+                Ok(receipt) => println!("{receipt}"),
+                Err(_) => {
+                    eprintln!("academy_licence_rejected");
+                    std::process::exit(1)
+                }
+            }
+            return;
+        }
         if academy_export::dispatch(mode).is_err() {
             eprintln!("academy_export_rejected");
             std::process::exit(1)

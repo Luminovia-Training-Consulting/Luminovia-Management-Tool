@@ -10,6 +10,9 @@ import {
   sign,
   verify,
 } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { lstatSync, realpathSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 
@@ -119,6 +122,61 @@ export function signAcademyLicence(terms, privateKey) {
   );
 }
 
+export function requireAcademyOperator(binary) {
+  if (!isAbsolute(binary ?? "") || realpathSync(binary) !== binary)
+    throw new Error("academy_native_operator_required");
+  const file = lstatSync(binary);
+  if (
+    !file.isFile() ||
+    (file.mode & 0o6022) !== 0 ||
+    ![0, process.getuid()].includes(file.uid)
+  )
+    throw new Error("academy_native_operator_required");
+}
+
+// Never send database settings or a private signing key to the offline process.
+function verifyOffline(binary, envelope, publicKey, expected, now) {
+  requireAcademyOperator(binary);
+  const { installation_id, edition, release_commit } = expected;
+  if (
+    !Number.isSafeInteger(now) ||
+    typeof installation_id !== "string" ||
+    !uuid.test(installation_id) ||
+    !editions.has(edition) ||
+    typeof release_commit !== "string" ||
+    !commit.test(release_commit)
+  )
+    throw new Error("academy_licence_binding");
+  const result = spawnSync(binary, ["--verify-licence"], {
+    encoding: "utf8",
+    timeout: 15000,
+    maxBuffer: 16384,
+    input: JSON.stringify({
+      installation_id,
+      edition,
+      release_commit,
+      envelope,
+      observed_ms: now,
+    }),
+    env: {
+      PORTAL_ACADEMY_VERIFY_KEY: trustedKey(publicKey, "public")
+        .export({ type: "spki", format: "pem" })
+        .toString(),
+    },
+  });
+  if (result.error || result.status !== 0)
+    throw new Error("academy_licence_rejected");
+  const { state, terms } = JSON.parse(result.stdout);
+  if (
+    !["not-yet-valid", "active", "grace", "expired"].includes(state) ||
+    terms?.installation_id !== installation_id ||
+    terms.edition !== edition ||
+    terms.release_commit !== release_commit
+  )
+    throw new Error("academy_licence_binding");
+  return { state, terms };
+}
+
 /** Check canonical encoding, detached signature, signed terms and out-of-band installation binding. */
 export function verifyAcademyLicence(
   envelope,
@@ -132,6 +190,9 @@ export function verifyAcademyLicence(
     !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{86}$/.test(envelope)
   )
     throw new Error("academy_licence_encoding");
+  const binary = process.env.PORTAL_ACADEMY_OPERATOR_BIN;
+  if (binary !== undefined)
+    return verifyOffline(binary, envelope, publicKey, expected, now);
   const [message, encodedSignature] = envelope.split(".");
   const bytes = Buffer.from(message, "base64url");
   const signature = Buffer.from(encodedSignature, "base64url");

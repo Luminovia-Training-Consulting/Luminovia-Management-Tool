@@ -50,15 +50,17 @@ fn state(
     })
 }
 
-pub(super) fn active(t: &Terms) -> Result<()> {
-    require(
-        state(
-            OffsetDateTime::parse(&t.starts_at, &Rfc3339)?,
-            OffsetDateTime::parse(&t.expires_at, &Rfc3339)?,
-            OffsetDateTime::parse(&t.grace_until, &Rfc3339)?,
-            now()?,
-        )? == "active",
+pub(super) fn signed_state(t: &Terms, observed: OffsetDateTime) -> Result<&'static str> {
+    state(
+        OffsetDateTime::parse(&t.starts_at, &Rfc3339)?,
+        OffsetDateTime::parse(&t.expires_at, &Rfc3339)?,
+        OffsetDateTime::parse(&t.grace_until, &Rfc3339)?,
+        observed,
     )
+}
+
+pub(super) fn active(t: &Terms) -> Result<()> {
+    require(signed_state(t, now()?)? == "active")
 }
 
 // Only the exact operator receipt can attest to the stored terms. A

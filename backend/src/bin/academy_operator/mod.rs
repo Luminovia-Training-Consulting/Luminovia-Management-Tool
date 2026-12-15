@@ -60,11 +60,51 @@ struct Limits {
     api_requests_per_minute: i64,
 }
 
-pub(super) async fn run() -> Result<Value> {
-    require(std::env::args_os().len() == 1)?;
+fn input() -> Result<Vec<u8>> {
     let mut buf = Vec::new();
     std::io::stdin().take(65537).read_to_end(&mut buf)?;
     require(buf.len() <= 65536 && buf.iter().find(|c| !c.is_ascii_whitespace()) == Some(&b'{'))?;
+    Ok(buf)
+}
+
+// Offline verification has no database connection or mutation path. The
+// supplied observation time is never used for admission to a write.
+pub(super) fn offline() -> Result<Value> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Request {
+        installation_id: String,
+        edition: String,
+        release_commit: String,
+        envelope: String,
+        observed_ms: i64,
+    }
+    let req: Request = serde_json::from_slice(&input()?)?;
+    let observed =
+        OffsetDateTime::from_unix_timestamp_nanos(i128::from(req.observed_ms) * 1_000_000)?;
+    let (t, raw, _) = verify::signed(&Command {
+        action: "status".into(),
+        installation_id: req.installation_id,
+        edition: req.edition,
+        release_commit: req.release_commit,
+        envelope: req.envelope,
+        previous_envelope: None,
+        first_administrator: None,
+        first_profile: None,
+        brand: None,
+        enabled: None,
+    })?;
+    let state = match licence::signed_state(&t, observed)? {
+        "scheduled" => "not-yet-valid",
+        other => other,
+    };
+    let terms: Value = serde_json::from_str(&raw)?;
+    Ok(json!({"state":state,"terms":terms}))
+}
+
+pub(super) async fn run() -> Result<Value> {
+    require(std::env::args_os().len() == 1)?;
+    let buf = input()?;
     let shape: Value = serde_json::from_slice(&buf)?;
     require(shape.get("brand").is_none_or(Value::is_object))?;
     let cmd: Command = serde_json::from_slice(&buf)?;

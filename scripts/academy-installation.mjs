@@ -21,7 +21,7 @@ import {
   licenceTables,
   preparedReceipt,
 } from "./academy-installation-facts.mjs";
-import { verifyAcademyLicence } from "./academy-licence.mjs";
+import { requireAcademyOperator, verifyAcademyLicence } from "./academy-licence.mjs";
 import { readAcademyOperatorInput } from "./academy-staging-plan.mjs";
 
 import {
@@ -565,18 +565,10 @@ function localOperator(binary, timeout, compose, strictInventory) {
       !PGDATABASE ||
       ["PGHOSTADDR", "PGOPTIONS", "PGSERVICE"].some((key) =>
         Object.hasOwn(process.env, key),
-      ) ||
-      !isAbsolute(binary) ||
-      realpathSync(binary) !== binary
+      )
     )
       reject();
-    const file = lstatSync(binary);
-    if (
-      !file.isFile() ||
-      (file.mode & 0o6022) !== 0 ||
-      ![0, process.getuid()].includes(file.uid)
-    )
-      reject();
+    requireAcademyOperator(binary);
     if (compose && command.first_profile !== undefined)
       throw new Error("academy_profile_requires_native_handover");
     if (compose)
