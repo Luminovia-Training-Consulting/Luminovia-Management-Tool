@@ -332,10 +332,13 @@ async fn grant_chat(
     action_at: &str,
 ) -> Result<()> {
     let member = chat_member(db, room).await?;
-    let updated = sqlx::query(
-        "update private.academy_staff_chat_origins set assignment=true,manual=manual and $2,unknown=unknown and $2
-         where room_id=$1::text::uuid",
-    ).bind(room).bind(member == Some(true)).execute(&mut *db).await?;
+    // Preserve independent origins only while the previous membership is live.
+    let update = if member == Some(true) {
+        "update private.academy_staff_chat_origins set assignment=true where room_id=$1::text::uuid"
+    } else {
+        "update private.academy_staff_chat_origins set assignment=true,manual=false,unknown=false where room_id=$1::text::uuid"
+    };
+    let updated = sqlx::query(update).bind(room).execute(&mut *db).await?;
     if updated.rows_affected() == 0 {
         sqlx::query(
             "insert into private.academy_staff_chat_origins(room_id,user_id,assignment,unknown)
@@ -374,11 +377,13 @@ async fn release_chat(
     let origin = sqlx::query(
         "select manual,assignment,unknown from private.academy_staff_chat_origins where room_id=$1::text::uuid for update",
     ).bind(room).fetch_optional(&mut *db).await?;
-    let facts =
-        sqlx::query("select other_assignment,enrolment from private.academy_staff_chat_references")
-            .fetch_one(&mut *db)
-            .await?;
-    if facts.try_get::<bool, _>("other_assignment")? || facts.try_get::<bool, _>("enrolment")? {
+    let [assignment, enrolment] = super::related_rows(
+        db,
+        "select kind from private.academy_staff_chat_facts",
+        ["assignment", "enrolment"],
+    )
+    .await?;
+    if assignment || enrolment {
         return Ok(());
     }
     let origin = origin.ok_or(CONFLICT)?;

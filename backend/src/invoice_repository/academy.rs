@@ -22,6 +22,32 @@ const INVALID: ReadError = ReadError::Invalid;
 const DENIED: ReadError = ReadError::Denied;
 const CONFLICT: ReadError = ReadError::Conflict;
 
+/// Both projections return a target marker even when neither related row
+/// exists. Losing permission mid-command must never look like an empty course.
+async fn related_rows(
+    db: &mut PgConnection,
+    query: &'static str,
+    names: [&str; 2],
+) -> Result<[bool; 2]> {
+    let mut rows = sqlx::query(query).fetch(db);
+    let mut seen = [false; 3];
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let row = row?;
+        let name: &str = row.try_get("kind")?;
+        let index = ["target", names[0], names[1]]
+            .iter()
+            .position(|&s| s == name)
+            .ok_or(INVALID)?;
+        if std::mem::replace(&mut seen[index], true) {
+            return Err(INVALID);
+        }
+    }
+    if !seen[0] {
+        return Err(DENIED);
+    }
+    Ok([seen[1], seen[2]])
+}
+
 /// Stream a constant per authorized session. Diagnostics never need session IDs.
 pub(super) async fn session_count(db: &mut PgConnection, query: &'static str) -> Result<u64> {
     let mut rows = sqlx::query(query).fetch(db);

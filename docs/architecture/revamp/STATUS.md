@@ -67,6 +67,12 @@ the run, then a shared class, then a shared room or venue. The response
 keeps the caller's run and session order. Catalogue imports resolve up to
 50 topic labels in a single locked lookup and reject ambiguous labels.
 
+Academy publication and chat release use at most three anonymous rows per
+decision. A separate target marker distinguishes a course with no links from
+a course that the writer can no longer access. Rust requires a session and
+an eligible confirmed instructor for publication. Another confirmed assignment
+or an active or completed enrolment preserves chat membership on release.
+
 Academy instructor assignment checks conflicts in Rust under the existing
 teacher and course locks. The reader returns ordered opening and closing
 markers for the course and busy periods within its date span. An exact query
@@ -77,7 +83,8 @@ The database exclusion constraint still protects concurrent reservations.
 Stop the old API and refresh the reader before activating the new API. The
 refresh revokes grants on the old conflict view. After all older
 API processes have stopped, the optional `--retire-aggregates` script can
-retire the former `academy_staff_conflicts` view with dependency checks.
+retire the former conflict, publication and chat reference views with
+dependency checks.
 
 Academy course chat creation reads the authorized membership set from one
 cursor snapshot in batches of 256. Rust assigns manual membership to the

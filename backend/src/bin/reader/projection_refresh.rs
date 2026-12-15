@@ -16,7 +16,7 @@ pub(super) fn close_previous_shapes(out: &mut impl Write) -> io::Result<()> {
  from pg_catalog.pg_class c
  where c.relnamespace='private'::regnamespace and c.relkind='v'
  and c.relname in ('change_source','series_claims','correction_assignments','target_catalogue_labels',
-                   'academy_staff_conflicts')
+                   'academy_staff_conflicts','academy_publish_facts','academy_staff_chat_references')
  order by c.relname \gexec"
     )
 }

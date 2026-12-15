@@ -80,12 +80,13 @@ pub(super) async fn publish(db: &mut PgConnection, input: Publish) -> Result<Val
         }
         return Err(CONFLICT);
     }
-    let facts =
-        sqlx::query("select has_schedule,has_instructor from private.academy_publish_facts")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
-    if !(facts.try_get::<bool, _>("has_schedule")? && facts.try_get::<bool, _>("has_instructor")?) {
+    let [has_session, has_instructor] = super::related_rows(
+        db,
+        "select kind from private.academy_publication_rows",
+        ["session", "instructor"],
+    )
+    .await?;
+    if !(has_session && has_instructor) {
         return Err(CONFLICT);
     }
     set_capacity(db, desired).await?;

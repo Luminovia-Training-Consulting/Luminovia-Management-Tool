@@ -197,19 +197,22 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and current_setting('request.path',true) in ('/rpc/academy_draft_schedule','/rpc/academy_save_draft_schedule')"#,
     ),
     Projection::new(
-        "academy_publish_facts",
-        r#"select
- exists(select from public.course_sessions s where s.course_run_id=r.id) has_schedule,
- exists(select from private.academy_course_instructors i
+        "academy_publication_rows",
+        r#"with target as materialized (
+ select id,organisation_id from private.academy_target_course
+ where current_setting('request.path',true)='/rpc/academy_publish_course'
+ )
+ select 'target'::text kind from target
+ union all (select 'session' from target r join public.course_sessions s on s.course_run_id=r.id limit 1)
+ union all (select 'instructor' from target r
+   join private.academy_course_instructors i on i.course_id=r.id and i.released_at is null
    join public.job_claims c on c.id=i.claim_id and c.lecturer_id=i.instructor_id and c.status='confirmed'
    join public.jobs j on j.id=c.job_id and j.course_run_id=r.id
    join public.profiles p on p.id=i.instructor_id and p.active
-   where i.course_id=r.id and i.released_at is null
-   and exists(select from public.user_roles u where u.user_id=p.id and u.role in ('lecturer','senior_lecturer'))
-   and not exists(select from private.company_lecturer_blocks b
-     where b.organisation_id=r.organisation_id and b.lecturer_id=p.id and b.blocked)) has_instructor
- from private.academy_target_course r
- where current_setting('request.path',true)='/rpc/academy_publish_course'"#,
+   join public.user_roles u on u.user_id=p.id and u.role in ('lecturer','senior_lecturer')
+   where not exists(select from private.company_lecturer_blocks b
+     where b.organisation_id=r.organisation_id and b.lecturer_id=p.id and b.blocked)
+   limit 1)"#,
     ),
     Projection::new(
         "academy_capacity_rows",
@@ -306,12 +309,16 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where current_setting('request.path',true)='/rpc/academy_assign_course_instructor'"#,
     ),
     Projection::new(
-        "academy_staff_chat_references",
-        r#"select exists(select from public.jobs j join public.job_claims c on c.job_id=j.id
-   where j.course_run_id=t.id and c.lecturer_id=t.instructor_id and c.status='confirmed') other_assignment,
- exists(select from public.course_enrolments e where e.course_run_id=t.id and e.user_id=t.instructor_id
-   and e.status in ('enrolled','completed')) enrolment
- from private.academy_staff_target t where current_setting('request.path',true)='/rpc/academy_release_course_instructor'"#,
+        "academy_staff_chat_facts",
+        r#"with target as materialized (
+ select id,instructor_id from private.academy_staff_target
+ where current_setting('request.path',true)='/rpc/academy_release_course_instructor'
+ )
+ select 'target'::text kind from target
+ union all (select 'assignment' from target t join public.jobs j on j.course_run_id=t.id
+   join public.job_claims c on c.job_id=j.id and c.lecturer_id=t.instructor_id and c.status='confirmed' limit 1)
+ union all (select 'enrolment' from target t join public.course_enrolments e
+   on e.course_run_id=t.id and e.user_id=t.instructor_id and e.status in ('enrolled','completed') limit 1)"#,
     ),
     Projection::new(
         "academy_reporting_course",
