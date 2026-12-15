@@ -15,7 +15,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         r#"select n.*,o.created_at,o.emergency urgent,o.version,o.mode,o.reason,c.lecturer_id=auth.uid() as own,
  j.id job_id,j.time_zone,j.terms,j.terms_version,j.rate_unit,j.delivery_type,j.amount,j.total_amount,j.currency,
  f.pricing_mode,f.gross_amount,f.gross_total_amount,f.platform_percent_override,f.platform_share_fixed_total,
- f.platform_share_per_teaching_day,f.regular_percent,f.senior_percent,f.training_components
+ f.platform_share_per_teaching_day,f.regular_percent,f.senior_percent,f.training_components,j.capacity
  from private.notice_replacements n join private.replacement_offers o on o.id=n.id
  join public.job_claims c on c.id=o.original_claim_id join public.jobs j on j.id=c.job_id
  left join private.job_commission_offers f on f.job_id=j.id

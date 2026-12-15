@@ -20,7 +20,9 @@ impl Source {
             .unwrap_or("uncommissioned");
         let role = model == "role_split";
         let version = candidates::terms(r, &person.row)?;
-        let Some((net, detail)) = Offer::new(r, &self.slots)?.resolved(&person.row)? else {
+        let Some((net, detail)) =
+            Offer::from_times(r, &self.slots.rows, &self.slots.times)?.resolved(&person.row)?
+        else {
             return Ok(None);
         };
         let total = cash(r, "gross_total_amount")?;
@@ -45,7 +47,7 @@ impl Source {
  "gross_amount":value(cash(r,"gross_amount")?)?,"gross_total_amount":value(total)?,"platform_percent":percent,
  "platform_total_amount":value(platform)?});
         let mut sessions = Vec::new();
-        for slot in &self.slots {
+        for slot in &self.slots.rows {
             sessions.push(json!({"starts_at":instant(text(slot,"starts_at")?)?,"ends_at":instant(text(slot,"ends_at")?)?}));
         }
         let mut terms = json!({"sessions":sessions,"amount":context["amount"],"total_amount":context["total_amount"],"terms_version":version,"requires_contract":flag(r,"requires_contract")?});

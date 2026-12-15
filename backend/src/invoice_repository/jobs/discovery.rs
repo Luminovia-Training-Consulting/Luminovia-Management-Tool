@@ -136,7 +136,7 @@ impl Entry {
                 total: cents(self.text("total_amount")?)?,
             })
         } else if actor.claim {
-            Offer::new(&self.job, &self.slots)?.for_teacher(&actor.row)?
+            Offer::from_times(&self.job, &self.slots, &self.times)?.for_teacher(&actor.row)?
         } else {
             None
         };
@@ -228,11 +228,17 @@ async fn load(
         return Ok(entries);
     }
     let keys: Vec<_> = entries.keys().cloned().collect();
-    for row in bounded(sqlx::query("select id::text,job_id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode,course_session_id::text from private.discovery_times s where job_id=any($1::text[]::uuid[]) order by s.starts_at,s.id limit $2").bind(&keys).bind(LIMIT).fetch_all(&mut *db).await?)?{
+    for row in bounded(sqlx::query("select id::text,job_id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode,course_session_id::text from private.discovery_times s where job_id=any($1::text[]::uuid[]) limit $2").bind(&keys).bind(LIMIT).fetch_all(&mut *db).await?)?{
  let entry=entries.get_mut(row.try_get::<&str,_>("job_id")?).ok_or(INVALID)?;
- entry.times.push((stamp(row.try_get("starts_at")?)?,stamp(row.try_get("ends_at")?)?));
  entry.slots.push(row);
  }
+    for entry in entries.values_mut() {
+        let ordered = crate::invoice_repository::scheduled::OrderedSlots::new(std::mem::take(
+            &mut entry.slots,
+        ))?;
+        entry.slots = ordered.rows;
+        entry.times = ordered.times;
+    }
     for row in bounded(sqlx::query("select job_id::text,topic_id::text,label_de,label_en,aliases::text[] from private.discovery_subjects where job_id=any($1::text[]::uuid[]) order by topic_id limit $2").bind(&keys).bind(LIMIT).fetch_all(&mut *db).await?)?{
  entries.get_mut(row.try_get::<&str,_>(0)?).ok_or(INVALID)?.subjects.push(Subject{id:row.try_get(1)?,de:row.try_get(2)?,en:row.try_get(3)?,aliases:row.try_get::<Option<Vec<String>>,_>(4)?.unwrap_or_default()});
  }

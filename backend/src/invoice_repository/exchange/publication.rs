@@ -104,21 +104,17 @@ pub(in crate::invoice_repository) struct Dates {
     pub(in crate::invoice_repository) last: i64,
 }
 impl Dates {
-    pub(in crate::invoice_repository) fn new(rows: &[PgRow]) -> Result<Option<Self>> {
+    pub(in crate::invoice_repository) fn new(times: &[(Timestamp, Timestamp)]) -> Option<Self> {
         let mut ranges = Vec::<(i64, i64)>::new();
-        for r in rows {
-            let start = stamp(r.try_get("starts_at")?)?.as_microsecond();
-            let end = stamp(r.try_get("ends_at")?)?.as_microsecond();
-            if end <= start {
-                return Err(ReadError::Invalid);
-            }
+        for &(start, end) in times {
+            let (start, end) = (start.as_microsecond(), end.as_microsecond());
             if let Some((_, last)) = ranges.last_mut().filter(|(_, end)| *end >= start) {
                 *last = (*last).max(end)
             } else {
                 ranges.push((start, end))
             }
         }
-        Ok(ranges
+        ranges
             .first()
             .zip(ranges.last())
             .map(|(a, b)| (a.0, b.1))
@@ -126,7 +122,7 @@ impl Dates {
                 first,
                 last,
                 ranges,
-            }))
+            })
     }
     pub(in crate::invoice_repository) fn overlaps(&self, start: i64, end: i64) -> bool {
         let n = self.ranges.partition_point(|(_, b)| *b <= start);
@@ -248,10 +244,19 @@ pub(in crate::invoice_repository) async fn preview(
             .transpose()?
             .is_none_or(|t| t > now)
     {
-        let slots=bounded(sqlx::query("select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode
-            from private.publication_slots where job_id=$1::text::uuid order by starts_at,id limit $2")
-            .bind(&id).bind(LIMIT).fetch_all(&mut *db).await?)?;
-        if let Some(dates) = Dates::new(&slots)?.filter(|s| s.first > now.as_microsecond()) {
+        let slots = bounded(
+            sqlx::query(
+                "select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode
+            from private.publication_slots where job_id=$1::text::uuid limit $2",
+            )
+            .bind(&id)
+            .bind(LIMIT)
+            .fetch_all(&mut *db)
+            .await?,
+        )?;
+        let crate::invoice_repository::scheduled::OrderedSlots { rows: slots, times } =
+            crate::invoice_repository::scheduled::OrderedSlots::new(slots)?;
+        if let Some(dates) = Dates::new(&times).filter(|s| s.first > now.as_microsecond()) {
             let people=bounded(sqlx::query("select p.id::text,senior,mode::text,percent::text,daily_rate::text,currency,cv,exempt,
                 r.lecturer_id is not null as member from private.publication_people p left join private.publication_roster r
                 on r.lecturer_id=p.id and r.organisation_id=$1::text::uuid limit $2")
@@ -262,7 +267,7 @@ pub(in crate::invoice_repository) async fn preview(
                         && people.iter().any(|p| p.try_get("member").unwrap_or(false))));
             if !full {
                 staff.restrictions(db, &id).await?;
-                let offer = Offer::new(&job, &slots)?;
+                let offer = Offer::from_times(&job, &slots, &times)?;
                 eligible = dates.eligible(db, &people, &staff, company, &offer).await?;
             }
         }

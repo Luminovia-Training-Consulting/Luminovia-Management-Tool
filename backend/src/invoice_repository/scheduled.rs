@@ -15,6 +15,37 @@ pub fn curriculum(text: &str) -> Result<(), ReadError> {
     validate::curriculum(&serde_json::from_str(text).map_err(|_| ReadError::Invalid)?)
 }
 
+/// Keep each delivery override paired with its session, including tied starts.
+/// Database reads must reject overfull pages before accepting a partial plan.
+pub struct OrderedSlots {
+    pub(super) rows: Vec<PgRow>,
+    pub(super) times: Vec<(Timestamp, Timestamp)>,
+}
+impl OrderedSlots {
+    pub fn new(rows: Vec<PgRow>) -> Result<Self, ReadError> {
+        let mut keyed = Vec::with_capacity(rows.len());
+        for row in super::period::bounded(rows)? {
+            let start = super::period::stamp(row.try_get("starts_at")?)?;
+            let end = super::period::stamp(row.try_get("ends_at")?)?;
+            if end <= start {
+                return Err(ReadError::Invalid);
+            }
+            let id = super::parse_uuid_bytes(row.try_get("id")?).map_err(|_| ReadError::Invalid)?;
+            keyed.push((start, id, end, row));
+        }
+        keyed.sort_unstable_by_key(|(start, id, _, _)| (*start, *id));
+        let (rows, times) = keyed
+            .into_iter()
+            .map(|(start, _, end, row)| (row, (start, end)))
+            .unzip();
+        Ok(Self { rows, times })
+    }
+
+    pub fn period(&self) -> Option<(Timestamp, Timestamp)> {
+        Some((self.times.first()?.0, self.times.iter().map(|t| t.1).max()?))
+    }
+}
+
 pub struct Audience<'a> {
     offer: Offer<'a>,
     topics: subject::Areas,
@@ -26,10 +57,10 @@ pub struct Audience<'a> {
 impl<'a> Audience<'a> {
     pub fn new(
         job: &'a PgRow,
-        slots: &[PgRow],
-        end: Timestamp,
+        slots: &OrderedSlots,
         topics: Vec<(String, Option<String>, bool, bool)>,
     ) -> Result<Self, ReadError> {
+        let (start, end) = slots.period().ok_or(ReadError::Invalid)?;
         let mut tree = BTreeMap::new();
         let mut active = BTreeSet::new();
         let mut required = Vec::new();
@@ -45,16 +76,11 @@ impl<'a> Audience<'a> {
         let topics = subject::Areas::new(&tree);
         let areas = required.iter().map(|id| topics.get(id)).collect();
         Ok(Self {
-            offer: Offer::new(job, slots)?,
+            offer: Offer::from_times(job, &slots.rows, &slots.times)?,
             topics,
             active,
             areas,
-            start: super::period::stamp(
-                slots
-                    .first()
-                    .ok_or(ReadError::Invalid)?
-                    .try_get("starts_at")?,
-            )?,
+            start,
             end,
         })
     }

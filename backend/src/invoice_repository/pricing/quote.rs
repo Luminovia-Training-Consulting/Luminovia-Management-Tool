@@ -1,8 +1,5 @@
 //! Resolve an offer from stored terms, schedule and one candidate's policy.
-use super::{
-    super::{commission::window, period::stamp},
-    *,
-};
+use super::{super::commission::window, *};
 use crate::platform_split::{Budget, RateUnit, Schedule};
 use jiff::tz::TimeZone;
 
@@ -16,21 +13,60 @@ pub(in crate::invoice_repository) struct Offer<'a> {
 fn cash(row: &PgRow, key: &str) -> Result<Option<i64>> {
     row.try_get::<Option<&str>, _>(key)?.map(cents).transpose()
 }
+fn schedule_terms(
+    row: &PgRow,
+    times: &[(jiff::Timestamp, jiff::Timestamp)],
+) -> Result<(RateUnit, Schedule)> {
+    let zone = TimeZone::get(text(row, "time_zone")?).map_err(|_| INVALID)?;
+    let sessions = times
+        .iter()
+        .map(|&(start, end)| window(&zone, start, end))
+        .collect::<Result<Vec<_>>>()?;
+    let schedule = Schedule::from_sessions(&sessions).map_err(|_| INVALID)?;
+    let unit = RateUnit::from_code(text(row, "rate_unit")?).ok_or(INVALID)?;
+    Ok((unit, schedule))
+}
+
+// A basis-point approximation of a fixed share can shift the payout by
+// several cents. Use the same exact amounts as the acceptance path.
+pub(super) fn preview_net(
+    row: &PgRow,
+    times: &[(jiff::Timestamp, jiff::Timestamp)],
+    gross: i64,
+) -> Result<Option<i64>> {
+    let budget = Budget {
+        rate: cents(text(row, "gross_amount")?)?,
+        total: gross,
+    };
+    if let Some(total) = cash(row, "platform_share_fixed_total")? {
+        return Ok(budget.fixed(total).ok().map(|s| s.lecturer.total));
+    }
+    if let Some(rate) = cash(row, "platform_share_per_teaching_day")? {
+        if times.is_empty() {
+            return Ok(None);
+        }
+        let (unit, schedule) = schedule_terms(row, times)?;
+        return Ok(budget
+            .daily(rate, unit, schedule)
+            .ok()
+            .map(|s| s.lecturer.total));
+    }
+    let percent = cash(row, "regular_percent")?.unwrap_or(5000);
+    crate::platform_split::lecturer_share(gross, percent)
+        .map(Some)
+        .map_err(|_| INVALID)
+}
+
 impl<'a> Offer<'a> {
-    pub(in crate::invoice_repository) fn new(row: &'a PgRow, rows: &[PgRow]) -> Result<Self> {
-        let zone = TimeZone::get(text(row, "time_zone")?).map_err(|_| INVALID)?;
-        let sessions = rows
-            .iter()
-            .map(|r| {
-                window(
-                    &zone,
-                    stamp(text(r, "starts_at")?)?,
-                    stamp(text(r, "ends_at")?)?,
-                )
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let schedule = Schedule::from_sessions(&sessions).map_err(|_| INVALID)?;
-        let unit = RateUnit::from_code(text(row, "rate_unit")?).ok_or(INVALID)?;
+    pub(in crate::invoice_repository) fn from_times(
+        row: &'a PgRow,
+        rows: &[PgRow],
+        times: &[(jiff::Timestamp, jiff::Timestamp)],
+    ) -> Result<Self> {
+        if rows.len() != times.len() {
+            return Err(INVALID);
+        }
+        let (unit, schedule) = schedule_terms(row, times)?;
         let plan = row
             .try_get::<Option<&str>, _>("training_components")?
             .map(parse)

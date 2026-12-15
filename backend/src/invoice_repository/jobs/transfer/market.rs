@@ -25,8 +25,8 @@ pub(in crate::invoice_repository::jobs) async fn assignments(
     Ok(Value::Array(list))
 }
 
-fn quote(r: &PgRow, slots: &[PgRow], actor: &PgRow) -> Result<Value> {
-    let Some(fee) = Offer::new(r, slots)?.for_teacher(actor)? else {
+fn quote(r: &PgRow, slots: &OrderedSlots, actor: &PgRow) -> Result<Value> {
+    let Some(fee) = Offer::from_times(r, &slots.rows, &slots.times)?.for_teacher(actor)? else {
         return Ok(Value::Null);
     };
     Ok(
@@ -49,7 +49,7 @@ pub(in crate::invoice_repository::jobs) async fn board(
     while list.len() < 200 {
         let rows=sqlx::query("select id::text,title,status,assignment,job_status,lifecycle_version,job_version,involved,manager,teacher,unblocked,invited,invoiced,assigned,emergency,rejected,
  created_at::text,urgent,version,mode,reason,own,job_id::text,time_zone,terms,terms_version,rate_unit,delivery_type,amount::text,total_amount::text,currency,
- pricing_mode,gross_amount::text,gross_total_amount::text,platform_percent_override::text,platform_share_fixed_total::text,platform_share_per_teaching_day::text,regular_percent::text,senior_percent::text,training_components::text
+ pricing_mode,gross_amount::text,gross_total_amount::text,platform_percent_override::text,platform_share_fixed_total::text,platform_share_per_teaching_day::text,regular_percent::text,senior_percent::text,training_components::text,capacity::int
  from private.swap_board b where $1::text is null or b.created_at<$1::text::timestamptz or (b.created_at=$1::text::timestamptz and b.id>$2::text::uuid)
  order by b.created_at desc,b.id limit 200").bind(&before).bind(&after).fetch_all(&mut *db).await?;
         let Some(last) = rows.last() else { break };
@@ -69,7 +69,7 @@ pub(in crate::invoice_repository::jobs) async fn board(
         visible.extend(ready.iter().cloned());
         let mut times = BTreeMap::<String, Vec<PgRow>>::new();
         if !visible.is_empty() {
-            for s in bounded(sqlx::query("select offer_id::text,id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode from private.swap_times s where offer_id=any($1::text[]::uuid[]) order by s.starts_at,s.id limit 50001")
+            for s in bounded(sqlx::query("select offer_id::text,id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode from private.swap_times s where offer_id=any($1::text[]::uuid[]) limit 50001")
  .bind(visible.iter().collect::<Vec<_>>()).fetch_all(&mut *db).await?)?{
  times.entry(s.try_get("offer_id")?).or_default().push(s);
  }
@@ -79,14 +79,14 @@ pub(in crate::invoice_repository::jobs) async fn board(
             if !visible.contains(key) {
                 continue;
             }
-            let slots = times.remove(key).unwrap_or_default();
+            let slots = OrderedSlots::new(times.remove(key).unwrap_or_default())?;
             let offer = if ready.contains(key) {
                 quote(r, &slots, &actor)?
             } else {
                 Value::Null
             };
             let mut sessions = vec![];
-            for s in slots {
+            for s in slots.rows {
                 sessions.push(json!({"starts_at":instant(text(&s,"starts_at")?)?,"ends_at":instant(text(&s,"ends_at")?)?}));
             }
             let own = flag(r, "own")?;

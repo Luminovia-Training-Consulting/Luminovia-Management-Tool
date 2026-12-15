@@ -173,12 +173,14 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
     let slots = bounded(
         sqlx::query(
             "select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode
-        from private.np_slots order by starts_at,id limit 50001",
+        from private.np_slots limit 50001",
         )
         .fetch_all(&mut *db)
         .await?,
     )?;
-    let Some(dates) = Dates::new(&slots)? else {
+    let crate::invoice_repository::scheduled::OrderedSlots { rows: slots, times } =
+        crate::invoice_repository::scheduled::OrderedSlots::new(slots)?;
+    let Some(dates) = Dates::new(&times) else {
         return Ok(vec![]);
     };
     let end = Timestamp::from_microsecond(dates.last).map_err(|_| ReadError::Invalid)?;
@@ -212,7 +214,7 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
     let offer = if course {
         None
     } else {
-        Some(Offer::new(&job, &slots)?)
+        Some(Offer::from_times(&job, &slots, &times)?)
     };
     let mut candidates = Vec::new();
     for row in bounded(sqlx::query("select id::text,job_updates,member,direct,invited,blocked,

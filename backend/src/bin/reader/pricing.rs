@@ -76,7 +76,8 @@ where c.lecturer_id=(select auth.uid()) and (select operational from private.rea
         "pricing_jobs",
         r#"select j.id,j.capacity,j.currency,j.time_zone,j.status,j.rate_unit,j.terms_version,j.delivery_type,
 o.organisation_id,o.gross_amount,o.gross_total_amount,o.regular_percent,o.training_components,
-exists(select from public.job_claims c where c.job_id=j.id) as claimed
+exists(select from public.job_claims c where c.job_id=j.id) as claimed,
+o.platform_share_fixed_total,o.platform_share_per_teaching_day
 from public.jobs j join private.job_commission_offers o on j.id=o.job_id
 where o.pricing_mode='role_split' and (select allowed from private.pricing_admin)"#,
     ),

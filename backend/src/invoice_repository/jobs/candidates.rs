@@ -5,7 +5,7 @@ use super::{
     super::{
         MAX_PAYMENTS,
         exchange::publication::{Dates, Staffing},
-        period::{bounded, stamp},
+        period::bounded,
         pricing::{money, quote::Offer},
     },
     *,
@@ -242,23 +242,16 @@ async fn search(
     let slots = bounded(
         sqlx::query(
             "select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode
- from private.publication_slots where job_id=$1::text::uuid order by starts_at,id limit $2",
+ from private.publication_slots where job_id=$1::text::uuid limit $2",
         )
         .bind(&key)
         .bind(LIMIT)
         .fetch_all(&mut *db)
         .await?,
     )?;
-    let dates = Dates::new(&slots)?;
-    let times = slots
-        .iter()
-        .map(|r| {
-            Ok((
-                stamp(r.try_get("starts_at")?)?,
-                stamp(r.try_get("ends_at")?)?,
-            ))
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let crate::invoice_repository::scheduled::OrderedSlots { rows: slots, times } =
+        crate::invoice_repository::scheduled::OrderedSlots::new(slots)?;
+    let dates = Dates::new(&times);
     let mut staff = Staffing::load(db, &key).await?;
     let internal = job.try_get::<bool, _>("company_internal")?;
     let company = internal || job.try_get::<Option<bool>, _>("own_lecturers_only")? == Some(true);
@@ -282,7 +275,7 @@ async fn search(
     }
     let offer = dates
         .as_ref()
-        .map(|_| Offer::new(&job, &slots))
+        .map(|_| Offer::from_times(&job, &slots, &times))
         .transpose()?;
     let selection = if draft && !reopen {
         Default::default()

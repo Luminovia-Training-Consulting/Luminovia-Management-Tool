@@ -1,6 +1,4 @@
-use super::super::{
-    InvoiceRepository, preferences::inbox, pricing::quote::Offer, records::instant,
-};
+use super::super::{InvoiceRepository, period::utc, preferences::inbox, pricing::quote::Offer};
 use super::*;
 use serde_json::Value;
 use sqlx::AssertSqlSafe;
@@ -197,31 +195,24 @@ async fn offer(db: &mut PgConnection, key: &str) -> Result<Option<Value>> {
  t.senior_percent::text,t.platform_percent_override::text,t.platform_share_fixed_total::text,t.platform_share_per_teaching_day::text,t.training_components::text
  from private.discovery_jobs j join private.discovery_terms t using(id)
  where j.visible and j.id=$1::text::uuid and j.status='published'").bind(key).fetch_optional(&mut *db).await? else{return Ok(None)};
-    let slots=sqlx::query("select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode from private.discovery_times s where job_id=$1::text::uuid order by s.starts_at,s.id").bind(key).fetch_all(&mut *db).await?;
-    let Some(first) = slots.first() else {
+    let slots=sqlx::query("select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode from private.discovery_times s where job_id=$1::text::uuid limit 50001").bind(key).fetch_all(&mut *db).await?;
+    let slots = crate::invoice_repository::scheduled::OrderedSlots::new(slots)?;
+    let Some((start, end)) = slots.period() else {
         return Ok(None);
     };
-    let mut end = first.try_get::<&str, _>("ends_at")?;
-    let mut latest = crate::invoice_repository::period::stamp(end)?;
-    for slot in slots.iter().skip(1) {
-        let value = slot.try_get::<&str, _>("ends_at")?;
-        let at = crate::invoice_repository::period::stamp(value)?;
-        if at > latest {
-            latest = at;
-            end = value;
-        }
-    }
     let internal: bool = job.try_get("company_internal")?;
     let mut quote = Value::Null;
     if !internal {
         let teacher=sqlx::query("select senior,mode,percent::text,daily_rate::text,currency from private.discovery_identity where teacher").fetch_optional(db).await?.ok_or(DENIED)?;
-        if let Some(budget) = Offer::new(&job, &slots)?.for_teacher(&teacher)? {
+        if let Some(budget) =
+            Offer::from_times(&job, &slots.rows, &slots.times)?.for_teacher(&teacher)?
+        {
             quote = json!({"total_amount":format!("{}.{:02}",budget.total/100,budget.total%100),"currency":job.try_get::<&str,_>("currency")?});
         }
     }
     Ok(Some(
         json!({"id":key,"title":job.try_get::<&str,_>("title")?,"description":job.try_get::<&str,_>("description")?,
- "period":{"starts_at":instant(first.try_get("starts_at")?)?,"ends_at":instant(end)?,"time_zone":job.try_get::<&str,_>("time_zone")?},
+ "period":{"starts_at":utc(start),"ends_at":utc(end),"time_zone":job.try_get::<&str,_>("time_zone")?},
  "internal":internal,"quote":quote}),
     ))
 }

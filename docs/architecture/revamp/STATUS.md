@@ -14,6 +14,18 @@ validated chain and derive their first and last session from raw times.
 Chat retention retries only fenced subgroups in chronological order, with
 a cap of 16 failed bulk attempts per page before individual retries.
 
+Offer schedules now use one Rust ordering by start time and session UUID.
+The marketplace, replacement board, assignments, publication, email and
+pricing paths keep delivery overrides attached to those sessions. Scheduled
+matching includes the session identifier required by component pricing.
+For editable offers the component preview uses exact fixed and daily
+platform shares. Accepted compensation stays on the stored snapshot.
+
+Refresh the reader before switching API processes. The scoped
+`private.pricing_jobs` projection adds the fixed and daily share fields
+and `private.swap_board` includes the capacity needed for component quotes.
+The change adds no tables or stored routines.
+
 All builds with `PORTAL_RUST_PACKAGE=1` use the isolated Rust runtime
 planner to validate image pins and PostgreSQL evidence. The `mixed` profile
 accepts a complete ordered history with a byte-matching proven prefix

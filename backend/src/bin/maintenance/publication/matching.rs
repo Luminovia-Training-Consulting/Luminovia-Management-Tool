@@ -1,5 +1,5 @@
 use super::*;
-use luminovia_backend::invoice_repository::scheduled::Audience;
+use luminovia_backend::invoice_repository::scheduled::{Audience, OrderedSlots};
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -35,22 +35,15 @@ pub(super) async fn recipients(db: &mut PgConnection, id: &str, opening: bool) -
         return Ok(false);
     };
     let slots = sqlx::query(
-        "select starts_at::text,ends_at::text,mode,overrides_enabled,override_mode
-        from portal_publication.slots s order by s.starts_at,s.id limit 50001",
+        "select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode
+        from portal_publication.slots limit 50001",
     )
     .fetch_all(&mut *db)
     .await?;
-    let Some(first) = slots.first() else {
+    let slots = OrderedSlots::new(slots).map_err(|_| refused())?;
+    let Some((start, _)) = slots.period() else {
         return Ok(false);
     };
-    if slots.len() > 50000 {
-        return Err(refused());
-    }
-    let start = timestamp(first.try_get(0)?)?;
-    let mut end = start;
-    for row in &slots {
-        end = end.max(timestamp(row.try_get(1)?)?)
-    }
     let now = timestamp(offer.try_get("observed")?)?;
     if start <= now {
         return Ok(false);
@@ -73,7 +66,7 @@ pub(super) async fn recipients(db: &mut PgConnection, id: &str, opening: bool) -
     if topics.len() > 50000 {
         return Err(refused());
     }
-    let audience = Audience::new(&offer, &slots, end, topics).map_err(|_| refused())?;
+    let audience = Audience::new(&offer, &slots, topics).map_err(|_| refused())?;
     let mut cursor: Option<String> = None;
     loop {
         let people=sqlx::query("select id::text,senior,mode,percent::text,daily_rate::text,currency,exempt,cv,

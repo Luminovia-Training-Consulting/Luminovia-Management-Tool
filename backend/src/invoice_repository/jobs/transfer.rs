@@ -7,6 +7,7 @@ use super::{
         period::{bounded, stamp, utc},
         pricing::{money, quote::Offer},
         records::cents,
+        scheduled::OrderedSlots,
     },
     *,
 };
@@ -88,7 +89,7 @@ async fn locks(
 struct Source {
     row: PgRow,
     dates: Dates,
-    slots: Vec<PgRow>,
+    slots: OrderedSlots,
 }
 struct Person {
     row: PgRow,
@@ -111,7 +112,7 @@ impl Source {
         {
             return Ok(None);
         }
-        let slots=sqlx::query("select id::text,starts_at::text,ends_at::text,released_at is not null released,mode,overrides_enabled,override_mode from private.handoff_dates d order by d.starts_at,d.id limit 501").fetch_all(db).await?;
+        let slots=sqlx::query("select id::text,starts_at::text,ends_at::text,released_at is not null released,mode,overrides_enabled,override_mode from private.handoff_dates d limit 501").fetch_all(db).await?;
         if slots.len() > 500
             || slots
                 .iter()
@@ -119,7 +120,8 @@ impl Source {
         {
             return Ok(None);
         }
-        let Some(dates) = Dates::new(&slots)? else {
+        let slots = OrderedSlots::new(slots)?;
+        let Some(dates) = Dates::new(&slots.times) else {
             return Ok(None);
         };
         if dates.first <= Timestamp::now().as_microsecond()

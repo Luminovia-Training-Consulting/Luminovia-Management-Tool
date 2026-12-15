@@ -209,8 +209,10 @@ impl Command {
         if existing.contains(&true) {
             return Ok(status("already_assigned"));
         }
-        let slots=bounded(sqlx::query("select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode from private.allocation_slots order by starts_at,id limit 50001").fetch_all(&mut *db).await?)?;
-        let Some(dates) = Dates::new(&slots)?.filter(|d| d.first > now.as_microsecond()) else {
+        let slots=bounded(sqlx::query("select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode from private.allocation_slots limit 50001").fetch_all(&mut *db).await?)?;
+        let crate::invoice_repository::scheduled::OrderedSlots { rows: slots, times } =
+            crate::invoice_repository::scheduled::OrderedSlots::new(slots)?;
+        let Some(dates) = Dates::new(&times).filter(|d| d.first > now.as_microsecond()) else {
             return Ok(status("unavailable"));
         };
         let contract = if admin {
@@ -230,7 +232,7 @@ impl Command {
         if conflict(db, &dates).await? {
             return Ok(status("conflict"));
         }
-        let offer = Offer::new(&job, &slots)?;
+        let offer = Offer::from_times(&job, &slots, &times)?;
         let Some((net, components)) = offer.resolved(&person)? else {
             return Ok(status("quote_unavailable"));
         };

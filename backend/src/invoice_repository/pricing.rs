@@ -201,9 +201,12 @@ async fn audit(db: &mut PgConnection, event: &str, id: &str, details: Value) -> 
     Ok(())
 }
 pub(super) async fn schedule(db: &mut PgConnection, id: &str, onsite: bool) -> Result<Vec<Value>> {
-    let slots=bounded(sqlx::query("select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode from private.pricing_slots where job_id=$1::text::uuid order by starts_at,id limit $2")
-        .bind(id).bind(LIMIT).fetch_all(db).await?)?;
-    format_slots(&slots, onsite)
+    format_slots(&schedule_rows(db, id).await?.rows, onsite)
+}
+async fn schedule_rows(db: &mut PgConnection, id: &str) -> Result<super::scheduled::OrderedSlots> {
+    let slots=sqlx::query("select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode from private.pricing_slots where job_id=$1::text::uuid limit $2")
+        .bind(id).bind(LIMIT).fetch_all(db).await?;
+    super::scheduled::OrderedSlots::new(slots)
 }
 fn format_slots(slots: &[PgRow], onsite: bool) -> Result<Vec<Value>> {
     slots.iter().map(|s|{
@@ -265,7 +268,7 @@ async fn save(db: &mut PgConnection, id: &str, version: i32, plan: &Value) -> Re
     Ok(next)
 }
 pub(super) async fn offer(db: &mut PgConnection, o: Offer) -> Result<Value> {
-    let Some(row)=sqlx::query("select id::text,capacity,currency,time_zone,status,rate_unit,terms_version,delivery_type,organisation_id::text,gross_amount::text,gross_total_amount::text,regular_percent::text,training_components::text,claimed from private.pricing_jobs where id=$1::text::uuid")
+    let Some(row)=sqlx::query("select id::text,capacity,currency,time_zone,status,rate_unit,terms_version,delivery_type,organisation_id::text,gross_amount::text,gross_total_amount::text,regular_percent::text,training_components::text,claimed,platform_share_fixed_total::text,platform_share_per_teaching_day::text from private.pricing_jobs where id=$1::text::uuid")
         .bind(o.p_job_id).fetch_optional(&mut *db).await? else{return Ok(Value::Null)};
     let id = text(&row, "id")?;
     let mut version: i32 = row.try_get("terms_version")?;
@@ -275,20 +278,27 @@ pub(super) async fn offer(db: &mut PgConnection, o: Offer) -> Result<Value> {
     if !reading && (!editable || o.p_expected_version != Some(version)) {
         return Err(ReadError::Conflict);
     }
-    let sessions = schedule(db, id, text(&row, "delivery_type")? == "onsite").await?;
+    let slots = schedule_rows(db, id).await?;
+    let sessions = format_slots(&slots.rows, text(&row, "delivery_type")? == "onsite")?;
     let mut plan = row
         .try_get::<Option<&str>, _>("training_components")?
         .map(parse)
         .transpose()?
         .unwrap_or(Value::Null);
     let mut preview = None;
-    if editable && (!reading || !plan.is_null()) {
+    'preview: {
+        if !editable || (reading && plan.is_null()) {
+            break 'preview;
+        }
         let gross = cents(text(&row, "gross_total_amount")?)?;
-        let percent = cents(
-            row.try_get::<Option<&str>, _>("regular_percent")?
-                .unwrap_or("50"),
-        )?;
-        let net = crate::platform_split::lecturer_share(gross, percent).map_err(|_| INVALID)?;
+        let Some(net) = quote::preview_net(&row, &slots.times, gross)? else {
+            // A stale schedule may no longer cover the daily share. Preserve
+            // read access to the saved plan, but never save a fabricated quote.
+            if !reading {
+                return Err(BAD);
+            }
+            break 'preview;
+        };
         let terms = components::Terms {
             gross: i128::from(gross),
             net: i128::from(net),
