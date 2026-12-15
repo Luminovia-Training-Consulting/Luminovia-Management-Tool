@@ -8,6 +8,51 @@ use super::{
 };
 
 const LOGIN: &str = "luminovia_alerts";
+const LOOKBACK: i64 = 24;
+const HORIZON: i64 = 168;
+const START_LEAD: i64 = 48;
+const PREPARATION_LEAD: i64 = 24;
+
+// Use one clock for discovery, locked revalidation and escalation. The
+// database views independently restrict this login's write authority.
+struct Window {
+    now: Timestamp,
+    earliest: Timestamp,
+    latest: Timestamp,
+    start_by: Timestamp,
+    prepare_by: Timestamp,
+}
+
+impl Window {
+    fn new(now: Timestamp) -> Result<Self> {
+        let at = |hours| {
+            now.checked_add(SignedDuration::from_hours(hours))
+                .map_err(|_| refused())
+        };
+        Ok(Self {
+            now,
+            earliest: at(-LOOKBACK)?,
+            latest: at(HORIZON)?,
+            start_by: at(START_LEAD)?,
+            prepare_by: at(PREPARATION_LEAD)?,
+        })
+    }
+
+    fn deadline(&self, start: &str, preparation: Option<&str>) -> Result<Option<Timestamp>> {
+        let start = timestamp(start)?;
+        if !(self.earliest..=self.latest).contains(&start) {
+            return Ok(None);
+        }
+        let preparation = preparation.map(timestamp).transpose()?;
+        if start > self.start_by && preparation.is_none_or(|t| t > self.prepare_by) {
+            return Ok(None);
+        }
+        let latest = start
+            .checked_sub(SignedDuration::from_hours(PREPARATION_LEAD))
+            .map_err(|_| refused())?;
+        Ok(Some(preparation.map_or(latest, |t| t.min(latest))))
+    }
+}
 
 pub(crate) async fn tick() -> std::result::Result<(), &'static str> {
     if env::var("LUMINOVIA_ALERTS").as_deref() != Ok("starts-v1") {
@@ -74,7 +119,7 @@ async fn cycle(options: &PgConnectOptions, installation: &str) -> Result<Option<
     )
     .fetch_one(&mut *db)
     .await?;
-    let now = timestamp(&clock)?;
+    let window = Window::new(timestamp(&clock)?)?;
     let last = sqlx::query_scalar::<_, i64>(
         "select last_slot from portal_alerts.cursor for update skip locked",
     )
@@ -87,9 +132,13 @@ async fn cycle(options: &PgConnectOptions, installation: &str) -> Result<Option<
     sqlx::query(
         "insert into portal_alerts.policies(course_run_id)
         select r.id from portal_alerts.runs r join portal_alerts.windowed w on w.id=r.id
-        where not exists(select from portal_alerts.policies p where p.course_run_id=r.id)
+        where w.starts_at between $1::text::timestamptz and $2::text::timestamptz
+        and (w.starts_at <= $3::text::timestamptz or w.preparation_deadline <= $4::text::timestamptz)
+        and not exists(select from portal_alerts.policies p where p.course_run_id=r.id)
         order by w.starts_at,r.id limit 50 for share of r skip locked on conflict do nothing",
     )
+    .bind(window.earliest.to_string()).bind(window.latest.to_string())
+    .bind(window.start_by.to_string()).bind(window.prepare_by.to_string())
     .execute(&mut *db)
     .await?;
     // Keep the 50 oldest checks, breaking ties by deadline and run ID.
@@ -110,7 +159,9 @@ async fn cycle(options: &PgConnectOptions, installation: &str) -> Result<Option<
                 return Err(refused());
             }
             let (run, start, preparation, checked, version) = row?;
-            let deadline = alert_deadline(&start, preparation.as_deref())?;
+            let Some(deadline) = window.deadline(&start, preparation.as_deref())? else {
+                continue;
+            };
             let checked = checked.as_deref().map(timestamp).transpose()?;
             candidates.push((checked, deadline, run, version));
             if candidates.len() > BATCH {
@@ -120,7 +171,7 @@ async fn cycle(options: &PgConnectOptions, installation: &str) -> Result<Option<
     }
     let mut sent = 0;
     for (_, deadline, run, version) in candidates.into_sorted_vec() {
-        if send(db, &run, version, deadline, now).await? {
+        if send(db, &run, version, deadline, &window).await? {
             sent += 1;
         }
     }
@@ -137,23 +188,14 @@ async fn cycle(options: &PgConnectOptions, installation: &str) -> Result<Option<
     Ok(Some(sent))
 }
 
-fn alert_deadline(start: &str, preparation: Option<&str>) -> Result<Timestamp> {
-    let latest = timestamp(start)?
-        .checked_sub(SignedDuration::from_hours(24))
-        .map_err(|_| refused())?;
-    Ok(preparation
-        .map(timestamp)
-        .transpose()?
-        .map_or(latest, |t| t.min(latest)))
-}
-
 async fn send(
     db: &mut PgConnection,
     run: &str,
     version: i32,
     deadline: Timestamp,
-    now: Timestamp,
+    window: &Window,
 ) -> Result<bool> {
+    let now = window.now;
     if sqlx::query(
         "select id from portal_alerts.runs where id=$1::text::uuid for share skip locked",
     )
@@ -189,13 +231,13 @@ async fn send(
     else {
         return Ok(false);
     };
-    if alert_deadline(&start, preparation.as_deref())? != deadline {
+    if window.deadline(&start, preparation.as_deref())? != Some(deadline) {
         return Ok(false);
     }
     if sqlx::query(
-        "update portal_alerts.policies set checked_at=now() where course_run_id=$1::text::uuid",
+        "update portal_alerts.policies set checked_at=$2::text::timestamptz where course_run_id=$1::text::uuid",
     )
-    .bind(run)
+    .bind(run).bind(now.to_string())
     .execute(&mut *db)
     .await?
     .rows_affected()
@@ -220,12 +262,25 @@ async fn send(
     } else {
         owner.as_deref()
     };
-    let (first,chosen,alternate):(Option<String>,Option<String>,Option<String>)=sqlx::query_as(
-        "select (select id::text from portal_alerts.staff order by id limit 1),
-         (select id::text from portal_alerts.staff where id=$1::text::uuid),
-         (select id::text from portal_alerts.staff where id is distinct from $2::text::uuid order by id limit 1)")
-        .bind(preferred).bind(owner.as_deref()).fetch_one(&mut *db).await?;
-    let Some(recipient) = chosen.or(alternate).or(first) else {
+    // Two ordered candidates suffice to find a substitute distinct from
+    // the owner. Include a preferred recipient outside that pair as well.
+    let staff = sqlx::query_scalar::<_, String>(
+        "select id::text from ((select id from portal_alerts.staff order by id limit 2)
+           union select id from portal_alerts.staff where id=$1::text::uuid) s order by s.id",
+    )
+    .bind(preferred)
+    .fetch_all(&mut *db)
+    .await?;
+    let Some(recipient) = preferred
+        .filter(|id| staff.iter().any(|v| v == id))
+        .or_else(|| {
+            staff
+                .iter()
+                .map(String::as_str)
+                .find(|id| Some(*id) != owner.as_deref())
+        })
+        .or_else(|| staff.first().map(String::as_str))
+    else {
         return Ok(false);
     };
     let alert = sqlx::query_scalar::<_, String>(

@@ -1,6 +1,6 @@
 //! Print-only, single-use provisioning. Writable projections are restricted
 //! to due work in the selected database and never confer base-table access.
-use super::LOGIN;
+use super::{HORIZON, LOGIN, LOOKBACK, PREPARATION_LEAD, START_LEAD};
 use std::io::{self, Write};
 
 pub(crate) fn emit(w: &mut impl Write) -> io::Result<()> {
@@ -55,13 +55,15 @@ insert into portal_alerts.schedule default values;"#
     view(
         w,
         "windowed",
-        r#"select r.id,s.starts_at,c.preparation_deadline from public.course_runs r
+        &format!(
+            r#"select r.id,s.starts_at,c.preparation_deadline from public.course_runs r
         cross join lateral (select starts_at from public.course_sessions where course_run_id=r.id order by starts_at limit 1) s
         left join private.course_readiness_settings c on c.course_run_id=r.id
         where exists(select from portal_alerts.cursor) and r.archived_at is null
         and (r.published or exists(select from public.jobs j where j.course_run_id=r.id and j.status in('published','filled')))
-        and s.starts_at between now()-interval '24 hours' and now()+interval '168 hours'
-        and (s.starts_at<=now()+interval '48 hours' or c.preparation_deadline<=now()+interval '24 hours')"#,
+        and s.starts_at between now()-interval '{LOOKBACK} hours' and now()+interval '{HORIZON} hours'
+        and (s.starts_at<=now()+interval '{START_LEAD} hours' or c.preparation_deadline<=now()+interval '{PREPARATION_LEAD} hours')"#
+        ),
         "select",
     )?;
     view(
@@ -100,11 +102,13 @@ insert into portal_alerts.schedule default values;"#
     view(
         w,
         "alerts",
-        r#"select id,course_run_id,deadline,stage,xmin=pg_current_xact_id_if_assigned()::xid created_here from private.course_start_alerts a
+        &format!(
+            r#"select id,course_run_id,deadline,stage,xmin=pg_current_xact_id_if_assigned()::xid created_here from private.course_start_alerts a
         where exists(select from portal_alerts.target t where t.id=a.course_run_id
-        and a.deadline=least(t.preparation_deadline,t.starts_at-interval '24 hours')
+        and a.deadline=least(t.preparation_deadline,t.starts_at-interval '{PREPARATION_LEAD} hours')
         and ((a.deadline<=now() and a.stage='course_start_escalated') or (a.deadline>now() and a.stage='course_start_due')))
-        with local check option"#,
+        with local check option"#
+        ),
         "select,insert(course_run_id,deadline,stage)",
     )?;
     view(
