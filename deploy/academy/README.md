@@ -331,6 +331,16 @@ For a portable handover, the [Academy data export](OFFBOARDING.md) provides cour
 
 ## Monitor a dedicated installation
 
+When `PORTAL_ACADEMY_OPERATOR_BIN` is set, install the matching
+`luminovia-academy` executable before updating the monitor. The operator
+uses `--health-topology` to validate Docker ownership, networks, mounts
+and ingress before inventory access. It then uses `--health-report` to
+evaluate licence state, quota receipts, the migration ledger and service
+health. Both commands receive bounded JSON over stdin with an empty
+environment. The database transport keeps its separate socket checks.
+A rejected native command never triggers replay. Only installations with
+replay enabled and no configured operator load the JavaScript policy.
+
 Save the JSON output from the successful `recovery.py backup` command to a root-owned file with permissions `0600`. Run the monitor from the source checkout of the deployed signed release, with the same expected installation and release as the deployment. The licence file and receipt must belong to the account running the monitor. A root operator can use a root-owned private copy of each. The key file contains the issuer's public verification key.
 
 ```sh

@@ -432,10 +432,14 @@ export async function academyDatabaseComposeArguments(root, expected, options) {
 // socket shared with that particular database can replace docker exec.
 export async function academyHealthInventory(root, expected) {
   const target = await composeTarget(root, expected, { allowRoot: true });
+  const native = useNativeOperator(target);
+  const binary = process.env.PORTAL_ACADEMY_OPERATOR_BIN;
   return (input, databaseId, legacySql) => {
+    if (process.env.PORTAL_ACADEMY_OPERATOR_BIN !== binary)
+      throw new Error("academy_native_operator_required");
     if (!/^[0-9a-f]{64}$/.test(databaseId))
       throw new Error("academy_status_target_mismatch");
-    const transport = useNativeOperator(target)
+    const transport = native
       ? nativeTransport(15000, ["exec", databaseId], target.required)
       : legacySql;
     return readAcademyInstallationStatus(

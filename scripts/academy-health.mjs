@@ -3,29 +3,19 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
-import { isIPv4 } from "node:net";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs, parseEnv } from "node:util";
 import { z } from "zod";
 import { academyHealthInventory } from "./academy-installation.mjs";
 import { inventoryBytes } from "./academy-installation-facts.mjs";
-import { verifyAcademyLicence } from "./academy-licence.mjs";
+import {
+  requireAcademyOperator,
+  verifyAcademyLicence,
+} from "./academy-licence.mjs";
 import { readRuntimeHandoffFile } from "./academy-runtime-handoff.mjs";
 import { readAcademyOperatorInput } from "./academy-staging-plan.mjs";
 
-const privateServices = [
-  "db",
-  "auth",
-  "rest",
-  "realtime",
-  "storage",
-  "functions",
-  "api-gw",
-  "mail-relay",
-];
-const ingressServices = ["api-ingress", "web"];
-const optionalServices = ["mailpit", "notification-mail"];
 const hour = 3_600_000;
 const ageHeader = Buffer.from("age-encryption.org/v1\n");
 const digest = /^[a-f0-9]{64}$/;
@@ -44,10 +34,7 @@ const inspectFormat = `{"id":{{json .Id}},
   "image":{{json .Config.Image}},"status":{{json .State.Status}},
   "health":{{with index .State "Health"}}{{json .Status}}{{else}}null{{end}},
   "networks":{{json .NetworkSettings.Networks}},"ports":{{json .NetworkSettings.Ports}},
-  "mounts":{{json .Mounts}}}`.replaceAll(
-  "\n",
-  " ",
-);
+  "mounts":{{json .Mounts}}}`.replaceAll("\n", " ");
 
 function runDocker(args, input) {
   const result = spawnSync(
@@ -64,66 +51,6 @@ function runDocker(args, input) {
   );
   if (result.status !== 0) throw new Error("academy_health_docker");
   return result.stdout.trim();
-}
-
-function mountsExpectedPath(record, destination, source, writable) {
-  const matching = record.mounts.filter(
-    (mount) => mount.Destination === destination,
-  );
-  return (
-    matching.length === 1 &&
-    matching[0].Type === "bind" &&
-    matching[0].Source === source &&
-    matching[0].RW === writable
-  );
-}
-
-function serviceState(records, service, context) {
-  const entries = records.filter((record) => record.service === service);
-  if (!entries.length) return "missing";
-  if (entries.length !== 1) return "ownership_mismatch";
-  const [record] = entries;
-  if (
-    record.project !== context.project ||
-    !digest.test(record.id) ||
-    !/@sha256:[a-f0-9]{64}$/.test(record.image)
-  )
-    return "ownership_mismatch";
-  if (record.status !== "running") return "stopped";
-
-  if (
-    Object.keys(record.networks ?? {}).join() !== `${context.project}-backend`
-  )
-    return "ownership_mismatch";
-  const published = Object.entries(record.ports ?? {}).filter(
-    ([, bindings]) => bindings?.length,
-  );
-  if (service === "web") {
-    if (
-      !isIPv4(context.bindAddress) ||
-      published.length !== 2 ||
-      ["80", "443"].some(
-        (port) =>
-          !published.some(
-            ([key, bindings]) =>
-              key === `${port}/tcp` &&
-              bindings.length === 1 &&
-              bindings[0].HostIp === context.bindAddress &&
-              bindings[0].HostPort === port,
-          ),
-      )
-    )
-      return "ownership_mismatch";
-  } else if (published.length) return "ownership_mismatch";
-  const mount = context.boundMounts[service];
-  if (mount && !mountsExpectedPath(record, ...mount))
-    return "ownership_mismatch";
-
-  // The ingress pair has no Docker HEALTHCHECK. Its running state is only
-  // a process witness; backend services must report healthy.
-  if (ingressServices.includes(service) || service === "notification-mail")
-    return "running";
-  return record.health === "healthy" ? "healthy" : "unhealthy";
 }
 
 async function backupState(
@@ -211,16 +138,41 @@ async function backupState(
   }
 }
 
-function quotaCapacity(used, limit) {
-  if (!Number.isSafeInteger(used) || used < 0)
-    return { state: "unavailable", used: null, limit };
-  const state =
-    used < limit
-      ? "available"
-      : used === limit
-        ? "at_capacity"
-        : "over_capacity";
-  return { state, used, limit };
+// Keep Docker and credential access in the existing transport. Both health
+// commands are offline, with a closed input pipe and no inherited environment.
+function nativeHealth(binary, mode, facts) {
+  requireAcademyOperator(binary);
+  const input = JSON.stringify(facts);
+  if (Buffer.byteLength(input) > 2 * 1024 * 1024)
+    throw new Error("academy_health_input");
+  const result = spawnSync(binary, [mode], {
+    input,
+    encoding: "utf8",
+    env: {},
+    timeout: 15000,
+    maxBuffer: 16384,
+  });
+  if (result.error || result.status !== 0)
+    throw new Error("academy_health_operator");
+  const row = JSON.parse(result.stdout);
+  if (mode === "--health-topology") {
+    if (
+      !["recognised", "ownership_mismatch"].includes(row?.topology) ||
+      typeof row.services?.db !== "string"
+    )
+      throw new Error("academy_health_operator");
+    return { services: row.services, topology: row.topology };
+  }
+  if (
+    !["healthy", "degraded"].includes(row?.status) ||
+    !["format-only", "unverified"].includes(row.file_validation) ||
+    !row.database?.state ||
+    !row.quotas?.seats ||
+    !row.quotas?.storage
+  )
+    throw new Error("academy_health_operator");
+  const { status, file_validation, database, quotas } = row;
+  return { status, file_validation, database, quotas };
 }
 
 export async function monitorAcademy(
@@ -244,6 +196,7 @@ export async function monitorAcademy(
     !Number.isFinite(now)
   )
     throw new Error("academy_health_input");
+  const binary = process.env.PORTAL_ACADEMY_OPERATOR_BIN;
   const licence = verifyAcademyLicence(envelope, publicKey, expected, now);
   // Reuse the staged identity and private runtime verification. Execute only
   // against the owned container ID from the explicitly local Docker socket.
@@ -299,176 +252,98 @@ export async function monitorAcademy(
         .split("\n")
         .map((line) => JSON.parse(line))
     : [];
+  const remaining = new Set(ids);
   if (
+    remaining.size !== ids.length ||
     records.length !== ids.length ||
-    ids.some((id) => records.filter((row) => row.id === id).length !== 1)
+    !records.every((record) => remaining.delete(record.id))
   )
     throw new Error("academy_health_docker");
 
-  const availableOptionalServices = optionalServices.filter((service) =>
-    records.some((row) => row.service === service),
-  );
-  const ingressExpected =
-    expectIngress ||
-    records.some(
-      (row) =>
-        ingressServices.includes(row.service) && row.status === "running",
-    );
-  const watched = [
-    ...privateServices,
-    ...availableOptionalServices,
-    ...(ingressExpected ? ingressServices : []),
-  ];
-  const services = Object.fromEntries(
-    watched.map((service) => [
-      service,
-      serviceState(records, service, context),
-    ]),
-  );
-  const expectedServices = [
-    ...privateServices,
-    ...ingressServices,
-    ...optionalServices,
-  ];
-  // Optional profiles may be stopped, but an observed ownership or network
-  // violation must degrade the whole installation even in those profiles.
-  const topology =
-    records.every(
-      (record) =>
-        expectedServices.includes(record.service) &&
-        record.project === context.project,
-    ) && !Object.values(services).includes("ownership_mismatch")
-      ? "recognised"
-      : "ownership_mismatch";
-  const limits = licence.terms.limits;
-  let quotas = {
-    seats: quotaCapacity(null, limits.seat_count),
-    storage: quotaCapacity(null, limits.storage_bytes),
-    api_requests_per_minute: limits.api_requests_per_minute,
-  };
-  let database = {
-    state: "unavailable",
-    migration_ledger: null,
-    course_access: null,
-  };
+  if (binary !== process.env.PORTAL_ACADEMY_OPERATOR_BIN)
+    throw new Error("academy_health_operator");
+  const replay =
+    binary === undefined ? await import("./academy-health-replay.mjs") : null;
+  const { services, topology } =
+    binary !== undefined
+      ? nativeHealth(binary, "--health-topology", {
+          records,
+          context,
+          expectIngress,
+        })
+      : replay.replayTopology(records, context, expectIngress);
+  let current = null;
+  let target_mismatch = false;
   if (services.db === "healthy") {
     try {
       const db = records.find((record) => record.service === "db").id;
-      const current = await readInventory(
-        { envelope, publicKey, now },
-        db,
-        (sql) =>
-          docker(
-            [
-              "exec",
-              "-i",
-              db,
-              "psql",
-              "-U",
-              "postgres",
-              "-d",
-              "postgres",
-              "-X",
-              "-qAt",
-              "-v",
-              "ON_ERROR_STOP=1",
-              "-f",
-              "-",
-            ],
-            sql,
-          ),
+      current = await readInventory({ envelope, publicKey, now }, db, (sql) =>
+        docker(
+          [
+            "exec",
+            "-i",
+            db,
+            "psql",
+            "-U",
+            "postgres",
+            "-d",
+            "postgres",
+            "-X",
+            "-qAt",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-f",
+            "-",
+          ],
+          sql,
+        ),
       );
-      const databaseLicenceState =
-        current.licence_status === "scheduled"
-          ? "not-yet-valid"
-          : current.licence_status;
-      if (
-        current.installation_id !== expected.installation_id ||
-        current.edition !== expected.edition ||
-        current.release_commit !== expected.release_commit ||
-        databaseLicenceState !== licence.state
-      )
-        throw new Error("academy_status_target_mismatch");
-      const ledger = current.migration_ledger;
-      const complete =
-        Number.isSafeInteger(ledger?.count) &&
-        ledger.count > 0 &&
-        typeof ledger.last_version === "string" &&
-        /^[0-9]{14}$/.test(ledger.last_version);
-      const usage = current.quota_usage;
-      const native = current.native_inventory;
-      let ledgerState = native?.ledger;
-      if (ledgerState == null) {
-        // Replay-capable installations may have a release-specific SQL tail.
-        const { academyMigrationInventory, loadAcademyMigrations } =
-          await import("./academy-migrations.mjs");
-        const expectedLedger = academyMigrationInventory(await loadAcademyMigrations());
-        ledgerState = !complete
-          ? "missing_ledger"
-          : ledger.count === expectedLedger.count &&
-              ledger.last_version === expectedLedger.last_version &&
-              ledger.sha256 === expectedLedger.sha256
-            ? "verified"
-            : "ledger_mismatch";
-      }
-      if (native) {
-        quotas.seats = {
-          state: native.seats,
-          used: usage.occupied_seats,
-          limit: limits.seat_count,
-        };
-        quotas.storage = {
-          state: native.storage,
-          used: usage.used_storage_bytes,
-          limit: limits.storage_bytes,
-        };
-      } else {
-        quotas.seats = quotaCapacity(usage?.occupied_seats, limits.seat_count);
-        quotas.storage = quotaCapacity(usage?.used_storage_bytes, limits.storage_bytes);
-      }
-      const access = ["active", "grace"].includes(current.course_access_status)
-        ? current.course_access_status
-        : null;
-      database = {
-        state: ledgerState,
-        migration_ledger: complete
-          ? { count: ledger.count, last_version: ledger.last_version }
-          : null,
-        course_access: access,
-      };
     } catch (error) {
-      if (error.message === "academy_status_target_mismatch")
-        database.state = "target_mismatch";
+      target_mismatch = error.message === "academy_status_target_mismatch";
     }
   }
-  const fileValidation = services.functions === "healthy"
-    ? "format-only"
-    : "unverified";
+  let expected_ledger = null;
+  if (current && current.native_inventory?.ledger == null) {
+    // An operator may run on a host with a release-specific replay tail.
+    try {
+      const { academyMigrationInventory, loadAcademyMigrations } =
+        await import("./academy-migrations.mjs");
+      expected_ledger = academyMigrationInventory(
+        await loadAcademyMigrations(),
+      );
+    } catch {
+      current = null;
+    }
+  }
   const backup = await backupState(
     root,
     expected,
     { backupReceipt, maxBackupAgeHours, verifyBackup },
     now,
   );
-  const healthy =
-    stagedLicence !== "target_mismatch" &&
-    licence.state === "active" &&
-    database.state === "verified" &&
-    database.course_access === "active" &&
-    quotas.seats.state === "available" &&
-    quotas.storage.state === "available" &&
-    fileValidation === "format-only" &&
-    backup.state === "fresh" &&
-    topology === "recognised" &&
-    watched
-      .filter((service) => !optionalServices.includes(service))
-      .every(
-        (service) =>
-          services[service] === "running" || services[service] === "healthy",
-      );
+  const facts = {
+    services,
+    topology,
+    current,
+    expected_ledger,
+    target_mismatch,
+    backup,
+    expected: {
+      installation_id: expected.installation_id,
+      edition: expected.edition,
+      release_commit: expected.release_commit,
+    },
+    limits: licence.terms.limits,
+    licence_status: licence.state,
+    staged_licence: stagedLicence,
+  };
+  const report =
+    binary !== undefined
+      ? nativeHealth(binary, "--health-report", facts)
+      : replay.replayReport(facts);
   return {
     version: 1,
-    status: healthy ? "healthy" : "degraded",
+    ...report,
     checked_at: new Date(now).toISOString(),
     installation_id: expected.installation_id,
     edition: expected.edition,
@@ -477,9 +352,6 @@ export async function monitorAcademy(
     staged_licence: stagedLicence,
     topology,
     services,
-    database,
-    quotas,
-    file_validation: fileValidation,
     backup,
   };
 }

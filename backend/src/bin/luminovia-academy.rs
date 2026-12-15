@@ -1,12 +1,21 @@
 //! Offline operator only. No listener, HTTP parameters, DSN or credential
 //! arguments. A single signed command and its receipt travel over private pipes.
 mod academy_export;
+mod academy_health;
 mod academy_operator;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
     if let [mode] = args.as_slice() {
+        if mode == "--health-topology" || mode == "--health-report" {
+            let Some(report) = academy_health::run(mode == "--health-topology") else {
+                eprintln!("academy_health_rejected");
+                std::process::exit(1)
+            };
+            println!("{report}");
+            return;
+        }
         if mode == "--verify-licence" || mode == "--verify-renewal" {
             match academy_operator::offline(mode == "--verify-renewal") {
                 Ok(receipt) => println!("{receipt}"),
