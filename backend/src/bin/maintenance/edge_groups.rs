@@ -1,5 +1,8 @@
 //! Only remove adapters whose ingress and worker handoff is already approved.
 //! The installed controller independently pins each sorted path group.
+#[path = "../common/delivery_inputs.rs"]
+mod delivery_inputs;
+use delivery_inputs::DELIVERY;
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::{self, Read},
@@ -24,12 +27,18 @@ pub(crate) fn run() -> Result<(), &'static str> {
         || has("lti_full") && !has("lti")
         || has("branding") && !has("documents")
         || has("direct_accounts") && !(has("portal") && has("invite"))
+        || has("relay") && !(has("delivery") && has("no_edge"))
         || has("no_edge") && !has("all_edge_handlers_native")
         || has("all_edge_handlers_native") && !GROUPS.iter().all(|(k, _)| *k == "no_edge" || has(k))
     {
         return Err(INVALID);
     }
-    let groups: BTreeMap<_, _> = GROUPS.iter().copied().filter(|(k, _)| has(k)).collect();
+    let groups: BTreeMap<_, _> = GROUPS
+        .iter()
+        .chain(DELIVERY)
+        .copied()
+        .filter(|(k, _)| has(k))
+        .collect();
     if groups.len() != enabled.len() {
         return Err(INVALID);
     }

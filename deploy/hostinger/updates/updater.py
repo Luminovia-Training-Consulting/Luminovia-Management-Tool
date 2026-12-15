@@ -1983,6 +1983,7 @@ class NativeRelease:
         self.native_relay = False
         self.function_only = False
         self.delivery_only = False
+        self.delivery_plan = False
         self.integration_ingress = enabled("integration_ingress")
         self.lti_ingress = enabled("lti_ingress")
         self.lti_full_ingress = enabled("lti_full_ingress")
@@ -2150,6 +2151,10 @@ class NativeRelease:
             raise UpdateError("native_function_handoff_required")
         self.function_only = no_edge
         self.delivery_only = no_edge or build["schemaVersion"] == 2
+        if "retirementPlan" in build:
+            if not self.delivery_only or build["retirementPlan"] != "native-delivery-v1":
+                raise UpdateError("invalid_native_retirement_profile")
+            self.delivery_plan = True
         incoming = {item["path"] for item in manifest["files"]}
         if self.native_compose:
             if (build.get("composeOwner") != "native-compose-v1"
@@ -2159,7 +2164,7 @@ class NativeRelease:
         elif "composeOwner" in build:
             raise UpdateError("invalid_native_compose_profile")
         if self.native_relay:
-            if build.get("relayOwner") != "native-relay-v1" or "scripts/mail-relay.py" in incoming:
+            if build.get("relayOwner") != "native-relay-v1" or incoming.intersection(LEGACY_RELAY_INPUTS):
                 raise UpdateError("native_relay_handoff_required")
             # Accept the previous all-static layout for signed forward retries.
             # New packages require both notices and no top-level Supabase tree.
@@ -3287,8 +3292,21 @@ class Updater:
         if not native:
             raise UpdateError("invalid_storage_verifier")
         flags = [name for name in EDGE_GROUP_DIGESTS if getattr(self.native_only, name)]
+        # Delivery groups are requested only after inventory() and delivery_units()
+        # have verified the handoff. Older signed candidates understand Edge only.
+        delivery = {}
+        modules = set()
+        if native.delivery_only:
+            delivery["delivery"] = LEGACY_DELIVERY_FILES
+            if native.native_relay:
+                delivery["relay"] = LEGACY_RELAY_INPUTS
+            if native.delivery_plan:
+                flags.extend(delivery)
+            else:
+                for paths in delivery.values():
+                    modules.update(paths)
         if not flags:
-            return frozenset()
+            return frozenset(modules)
         result = native.verify_storage_facts(stage, json.dumps(flags), "--edge-retirement")
         if len(result) > 32768:
             raise UpdateError("invalid_native_edge_plan")
@@ -3301,13 +3319,13 @@ class Updater:
         if (not isinstance(groups, dict) or set(groups) != set(flags)
                 or json.dumps(groups, sort_keys=True, separators=(",", ":")).encode() != result):
             raise UpdateError("invalid_native_edge_plan")
-        modules = set()
         for name, paths in groups.items():
             if (not isinstance(paths, list)
                     or any(not isinstance(path, str) or not path.isascii()
                            or "\n" in path or not allowed_path(path) for path in paths)
                     or paths != sorted(set(paths))
-                    or hashlib.sha256("\n".join(paths).encode()).hexdigest() != EDGE_GROUP_DIGESTS[name]):
+                    or (paths != sorted(delivery[name]) if name in delivery else
+                        hashlib.sha256("\n".join(paths).encode()).hexdigest() != EDGE_GROUP_DIGESTS[name])):
                 raise UpdateError("invalid_native_edge_group")
             modules.update(paths)
         return frozenset(modules)
@@ -3546,7 +3564,10 @@ class Updater:
                 raise UpdateError("invalid_installed_edge_inventory")
             incoming = {item["path"] for item in manifest["files"]} - omitted
             installed = set(self.state.get("installedRuntimeFiles", []))
-            candidates = {name: previous[name] for name in (RETIRED_EDGE_MODULES | omitted).intersection(installed, previous)}
+            # Keep ownership domains separate even when a deferred worker
+            # shares the same retry protocol as a retired Edge adapter.
+            edge = (RETIRED_EDGE_MODULES | omitted) - LEGACY_DELIVERY_FILES - LEGACY_RELAY_INPUTS
+            candidates = {name: previous[name] for name in edge.intersection(installed, previous)}
             candidates.update(self.legacy_pdf_assets(installed, incoming))
             for name, expected in deferred.items():
                 candidates.setdefault(name, expected)
@@ -3560,8 +3581,9 @@ class Updater:
                 old_delivery = self.state.get("installedDeliveryHashes", {})
                 if not isinstance(old_delivery, dict):
                     raise UpdateError("invalid_installed_delivery_inventory")
-                for name in (LEGACY_DELIVERY_FILES | LEGACY_RELAY_INPUTS).intersection(installed, old_delivery):
-                    if not HASH.fullmatch(str(old_delivery[name])):
+                eligible = (LEGACY_DELIVERY_FILES | LEGACY_RELAY_INPUTS).intersection(omitted)
+                for name in eligible.intersection(installed, old_delivery):
+                    if not isinstance(old_delivery[name], str) or not HASH.fullmatch(old_delivery[name]):
                         raise UpdateError("invalid_installed_delivery_inventory")
                     candidates[name] = old_delivery[name]
             for name in sorted(candidates.keys() - incoming):

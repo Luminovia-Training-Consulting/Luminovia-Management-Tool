@@ -353,8 +353,15 @@ Supabase authentication remain available.
    package profile. Check external webhook schedulers separately.
 4. Only then enable the delivery-only build variable. The updater removes
    previously managed source files only when their recorded hashes match.
-   Locally modified files, untracked files, private settings and installed
-   systemd units are outside this cleanup.
+   The Rust retirement planner lists mail, push and webhook worker files
+   separately from relay files. The updater verifies each group against its
+   own allowed paths. Relay cleanup requires the native relay handoff.
+   Locally modified workers remain in place. The updater keeps their
+   original hashes and checks again on later eligible releases. Restoring
+   the exact managed bytes schedules cleanup on the next such update.
+   Untracked files, private settings and installed systemd units stay outside
+   this cleanup. Older updates that already discarded a hash cannot supply
+   ownership evidence retroactively.
 
 ## Historical baseline
 

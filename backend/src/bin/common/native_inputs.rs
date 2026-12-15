@@ -1,5 +1,7 @@
 //! Runtime paths shared by the package builder, activation planner and
 //! installed-profile inspector. Browser assets have a separate inventory.
+#[path = "delivery_inputs.rs"]
+mod delivery_inputs;
 use std::collections::BTreeSet;
 
 // These are the seven upstream Supabase initialization mounts in Compose.
@@ -54,7 +56,9 @@ pub(super) fn validate<'a>(
             || path.contains(['\\', '\0'])
             || path.starts_with("deploy/hostinger/selfhost/runtime/")
             || path.starts_with("deploy/hostinger/supabase/upstream/volumes/functions/")
-            || path == "deploy/hostinger/notification-mail/worker.py"
+            || delivery_inputs::DELIVERY
+                .iter()
+                .any(|(_, names)| names.contains(&path))
             || match path.strip_prefix(DB) {
                 Some(file) => !BOOTSTRAP.iter().any(|(name, _)| *name == file),
                 None => {
