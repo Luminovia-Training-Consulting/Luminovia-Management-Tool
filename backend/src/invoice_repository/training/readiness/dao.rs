@@ -1,15 +1,7 @@
 use super::super::{LIMIT, PgConnection, PgRow, ReadError, bounded};
 
-async fn selected(
-    db: &mut PgConnection,
-    q: &'static str,
-    ids: &[String],
-) -> Result<Vec<PgRow>, ReadError> {
-    if ids.is_empty() {
-        return Ok(vec![]);
-    }
-    bounded(sqlx::query(q).bind(ids).bind(LIMIT).fetch_all(db).await?)
-}
+use crate::invoice_repository::builder::{statement, text, uuid_set};
+use sea_query::Query;
 
 pub(super) enum Input {
     Settings,
@@ -27,25 +19,99 @@ impl Input {
         db: &mut PgConnection,
         ids: &[String],
     ) -> Result<Vec<PgRow>, ReadError> {
-        let statement = match self {
-            Self::Settings => READ_SETTINGS,
-            Self::Contacts => READ_CONTACTS,
-            Self::Overrides => READ_OVERRIDES,
-            Self::Prepared => READ_PREPARED,
-            Self::AccessChecks => READ_ACCESS_CHECKS,
-            Self::Outlines => READ_OUTLINES,
-            Self::StaffSlots => READ_STAFF_SLOTS,
-            Self::Exams => crate::invoice_repository::exam_papers::TRAINING,
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (table, columns): (_, &[(&str, bool)]) = match self {
+            Self::Settings => (
+                "training_exam_settings",
+                &[
+                    ("run_id", true),
+                    ("time_zone", false),
+                    ("venue", false),
+                    ("delivery_type", false),
+                    ("preparation_deadline", true),
+                    ("meeting_url", false),
+                    ("confirmed_schedule", false),
+                    ("confirmed_staffing", false),
+                    ("company_platform", false),
+                    ("url", false),
+                    ("defaults", true),
+                    ("overrides_enabled", false),
+                    ("required", false),
+                    ("without_exam_version", false),
+                    ("version", false),
+                    ("written", false),
+                    ("timed", false),
+                ],
+            ),
+            Self::Contacts => (
+                "training_contacts",
+                &[
+                    ("run_id", true),
+                    ("id", true),
+                    ("name", false),
+                    ("email", false),
+                    ("phone", false),
+                    ("own_id", true),
+                    ("configured", true),
+                    ("default_id", true),
+                ],
+            ),
+            Self::Overrides => (
+                "training_overrides",
+                &[("run_id", true), ("id", true), ("config", true)],
+            ),
+            Self::Prepared => (
+                "training_prepared",
+                &[
+                    ("run_id", true),
+                    ("lecturer_id", true),
+                    ("teaching_day", true),
+                    ("schedule_key", false),
+                ],
+            ),
+            Self::AccessChecks => (
+                "training_access_checks",
+                &[
+                    ("run_id", true),
+                    ("lecturer_id", true),
+                    ("access_key", false),
+                ],
+            ),
+            Self::Outlines => (
+                "training_outlines",
+                &[("run_id", true), ("lecturer_id", true)],
+            ),
+            Self::StaffSlots => (
+                "training_staff_slots",
+                &[
+                    ("run_id", true),
+                    ("job_id", true),
+                    ("starts_at", true),
+                    ("ends_at", true),
+                    ("course_session_id", true),
+                ],
+            ),
+            Self::Exams => {
+                use crate::invoice_repository::exam_papers::{Scope, dao};
+                return bounded(dao::rows(db, Scope::Training, ids, LIMIT as u64).await?);
+            }
         };
-        selected(db, statement, ids).await
+        let mut query = Query::select();
+        for &(column, cast) in columns {
+            if cast {
+                query.expr_as(text(column), column);
+            } else {
+                query.column(column);
+            }
+        }
+        let (sql, args) = statement(
+            query
+                .from(("private", table))
+                .and_where(uuid_set("run_id", ids))
+                .limit(LIMIT as u64),
+        );
+        bounded(sqlx::query_with(sql, args).fetch_all(db).await?)
     }
 }
-const READ_SETTINGS:&str="select run_id::text,time_zone,venue,delivery_type,preparation_deadline::text,meeting_url,confirmed_schedule,confirmed_staffing,
- company_platform,url,defaults::text,overrides_enabled,required,without_exam_version,version,written,timed
- from private.training_exam_settings where run_id=any($1::text[]::uuid[]) limit $2";
-const READ_CONTACTS: &str = "select run_id::text,id::text,name,email,phone,own_id::text,configured::text,default_id::text from private.training_contacts where run_id=any($1::text[]::uuid[]) limit $2";
-const READ_OVERRIDES: &str = "select run_id::text,id::text,config::text from private.training_overrides where run_id=any($1::text[]::uuid[]) limit $2";
-const READ_PREPARED: &str = "select run_id::text,lecturer_id::text,teaching_day::text,schedule_key from private.training_prepared where run_id=any($1::text[]::uuid[]) limit $2";
-const READ_ACCESS_CHECKS: &str = "select run_id::text,lecturer_id::text,access_key from private.training_access_checks where run_id=any($1::text[]::uuid[]) limit $2";
-const READ_OUTLINES: &str = "select run_id::text,lecturer_id::text from private.training_outlines where run_id=any($1::text[]::uuid[]) limit $2";
-const READ_STAFF_SLOTS: &str = "select run_id::text,job_id::text,starts_at::text,ends_at::text,course_session_id::text from private.training_staff_slots where run_id=any($1::text[]::uuid[]) limit $2";

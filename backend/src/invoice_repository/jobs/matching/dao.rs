@@ -1,6 +1,6 @@
 use super::{PgConnection, Preferences, Result, Value};
-use crate::invoice_repository::builder::{statement, text};
-use sea_query::Query;
+use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
+use sea_query::{Expr, ExprTrait, Func, Query};
 
 pub(super) type PreferenceRow = (
     i32,
@@ -37,9 +37,13 @@ pub(super) async fn preferences(db: &mut PgConnection) -> Result<Option<Preferen
 }
 
 pub(super) async fn lock_preferences(db: &mut PgConnection) -> Result<Option<i32>> {
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended(auth.uid()::text,0))")
-        .execute(&mut *db)
-        .await?;
+    let uid: Expr = Func::cust("auth.uid").into();
+    let hash = Func::cust("hashtextextended")
+        .arg(uid.cast_as("text"))
+        .arg(Expr::val(0_i64));
+    let (sql, args) =
+        statement(Query::select().expr(Func::cust("pg_advisory_xact_lock").arg(hash)));
+    sqlx::query_with(sql, args).execute(&mut *db).await?;
     let (sql, args) = statement(
         Query::select()
             .column("version")
@@ -57,21 +61,41 @@ pub(super) async fn write_preferences(
     next: i32,
     p: Preferences,
 ) -> Result<bool> {
-    let statement = if exists {
-        "update private.market_write_preferences set version=$1,delivery_formats=$2,teaching_languages=$3,teaching_days=$4,
-         teaching_start=$5::text::time,teaching_end=$6::text::time,urgent_cover=$7 where user_id=auth.uid()"
+    let table = ("private", "market_write_preferences");
+    let fields = [
+        ("version", Expr::val(next)),
+        ("delivery_formats", Expr::val(p.delivery_formats)),
+        ("teaching_languages", Expr::val(p.teaching_languages)),
+        ("teaching_days", Expr::val(p.teaching_days)),
+        (
+            "teaching_start",
+            Expr::val(p.teaching_start).cast_as("text").cast_as("time"),
+        ),
+        (
+            "teaching_end",
+            Expr::val(p.teaching_end).cast_as("text").cast_as("time"),
+        ),
+        ("urgent_cover", Expr::val(p.urgent_cover)),
+    ];
+    let (sql, args) = if exists {
+        statement(
+            Query::update()
+                .table(table)
+                .values(fields)
+                .and_where(Expr::col("user_id").eq(Func::cust("auth.uid"))),
+        )
     } else {
-        "insert into private.market_write_preferences(user_id,version,delivery_formats,teaching_languages,teaching_days,teaching_start,teaching_end,urgent_cover)
-         values(auth.uid(),$1,$2,$3,$4,$5::text::time,$6::text::time,$7)"
+        let mut q = Query::insert();
+        q.into_table(table)
+            .columns(std::iter::once("user_id").chain(fields.iter().map(|(name, _)| *name)))
+            .values(
+                std::iter::once(Expr::from(Func::cust("auth.uid")))
+                    .chain(fields.into_iter().map(|(_, value)| value)),
+            )
+            .map_err(|_| super::INVALID)?;
+        statement(&q)
     };
-    Ok(sqlx::query(statement)
-        .bind(next)
-        .bind(p.delivery_formats)
-        .bind(p.teaching_languages)
-        .bind(p.teaching_days)
-        .bind(p.teaching_start)
-        .bind(p.teaching_end)
-        .bind(p.urgent_cover)
+    Ok(sqlx::query_with(sql, args)
         .execute(db)
         .await?
         .rows_affected()
@@ -82,23 +106,44 @@ pub(super) async fn requirements(
     db: &mut PgConnection,
     key: &str,
 ) -> Result<Option<RequirementRow>> {
-    Ok(sqlx::query_as("select status::text,lifecycle_version,qualification_topics::text[],
-         teaching_languages,document_evidence_required from private.market_requirements where id=$1::text::uuid")
-        .bind(key).fetch_optional(db).await?)
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(Expr::col("status").cast_as("text"), "status")
+            .column("lifecycle_version")
+            .expr_as(
+                Expr::col("qualification_topics").cast_as("text[]"),
+                "qualification_topics",
+            )
+            .column("teaching_languages")
+            .column("document_evidence_required")
+            .from(("private", "market_requirements"))
+            .and_where(Expr::col("id").eq(uuid(key))),
+    );
+    Ok(sqlx::query_as_with(sql, args).fetch_optional(db).await?)
 }
 
 pub(super) async fn lock_job(db: &mut PgConnection, key: &str) -> Result<Option<i32>> {
-    Ok(sqlx::query_scalar("select lifecycle_version from private.market_write_jobs where id=$1::text::uuid for update")
-        .bind(key).fetch_optional(db).await?)
+    let (sql, args) = statement(
+        Query::select()
+            .column("lifecycle_version")
+            .from(("private", "market_write_jobs"))
+            .and_where(Expr::col("id").eq(uuid(key)))
+            .lock_exclusive(),
+    );
+    Ok(sqlx::query_scalar_with(sql, args)
+        .fetch_optional(db)
+        .await?)
 }
 
-pub(super) async fn count_topics(db: &mut PgConnection, topics: &[String]) -> Result<i64> {
-    Ok(sqlx::query_scalar(
-        "select count(*) from private.market_topics where id=any($1::text[]::uuid[])",
-    )
-    .bind(topics)
-    .fetch_one(db)
-    .await?)
+pub(super) async fn count_topics(db: &mut PgConnection, topics: &[String]) -> Result<usize> {
+    let (sql, args) = statement(
+        Query::select()
+            .expr(text("id"))
+            .from(("private", "market_topics"))
+            .and_where(uuid_set("id", topics))
+            .limit(21),
+    );
+    Ok(sqlx::query_with(sql, args).fetch_all(db).await?.len())
 }
 
 pub(super) async fn write_requirements(
@@ -108,20 +153,43 @@ pub(super) async fn write_requirements(
     languages: &[String],
     evidence: bool,
 ) -> Result<()> {
-    let changed = sqlx::query(
-        "update private.market_write_requirements set qualification_topics=$2::text[]::uuid[],
-        teaching_languages=$3,document_evidence_required=$4 where job_id=$1::text::uuid",
-    )
-    .bind(key)
-    .bind(topics)
-    .bind(languages)
-    .bind(evidence)
-    .execute(&mut *db)
-    .await?;
-    if changed.rows_affected() == 0 {
-        sqlx::query("insert into private.market_write_requirements(job_id,qualification_topics,teaching_languages,document_evidence_required)
-           values ($1::text::uuid,$2::text[]::uuid[],$3,$4)")
-            .bind(key).bind(topics).bind(languages).bind(evidence).execute(db).await?;
+    let table = ("private", "market_write_requirements");
+    let ids = || {
+        Expr::val(topics.to_vec())
+            .cast_as("text[]")
+            .cast_as("uuid[]")
+    };
+    let (sql, args) = statement(
+        Query::update()
+            .table(table)
+            .value("qualification_topics", ids())
+            .value("teaching_languages", Expr::val(languages.to_vec()))
+            .value("document_evidence_required", evidence)
+            .and_where(Expr::col("job_id").eq(uuid(key))),
+    );
+    if sqlx::query_with(sql, args)
+        .execute(&mut *db)
+        .await?
+        .rows_affected()
+        == 0
+    {
+        let mut q = Query::insert();
+        q.into_table(table)
+            .columns([
+                "job_id",
+                "qualification_topics",
+                "teaching_languages",
+                "document_evidence_required",
+            ])
+            .values([
+                uuid(key),
+                ids(),
+                Expr::val(languages.to_vec()),
+                Expr::val(evidence),
+            ])
+            .map_err(|_| super::INVALID)?;
+        let (sql, args) = statement(&q);
+        sqlx::query_with(sql, args).execute(db).await?;
     }
     Ok(())
 }

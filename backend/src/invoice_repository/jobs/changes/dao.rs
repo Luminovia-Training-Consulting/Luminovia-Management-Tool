@@ -1,5 +1,7 @@
 //! Typed SQL access for visible assignment change pages.
 use super::super::*;
+use crate::invoice_repository::builder::{statement, text, uuid};
+use sea_query::{Expr, ExprTrait, Order, Query};
 use sqlx::postgres::PgRow;
 
 pub(super) async fn visible_page(
@@ -11,7 +13,85 @@ pub(super) async fn visible_page(
     after_at: Option<String>,
     after_id: Option<String>,
 ) -> Result<Vec<PgRow>> {
-    Ok(sqlx::query("select v.id::text,claim_id::text,status::text,created_at::text,reason,requires_coordination,group_id::text,review,job_id,title,time_zone,run_id,cancel,staff,lecturer_name from private.change_visible v where ($1::boolean is null or (status in ('applied','rejected','withdrawn'))=$1) and ($2::text is null or (job_id=$2 and current_job=$2::text::uuid)) and ($3::text is null or claim_id=$3::text::uuid) and (not $4 or review) and ($5::text is null or v.created_at<$5::text::timestamptz or (v.created_at=$5::text::timestamptz and v.id>$6::text::uuid)) order by v.created_at desc,v.id limit 41")
-        .bind(history).bind(job_id).bind(claim_id).bind(company_only).bind(after_at).bind(after_id)
-        .fetch_all(&mut *db).await?)
+    let mut q = Query::select();
+    for field in ["id", "claim_id", "status", "created_at"] {
+        q.expr_as(text(field), field);
+    }
+    q.columns(["reason", "requires_coordination"])
+        .expr_as(text("group_id"), "group_id")
+        .columns([
+            "review",
+            "job_id",
+            "title",
+            "time_zone",
+            "run_id",
+            "cancel",
+            "staff",
+            "lecturer_name",
+        ])
+        .from(("private", "change_visible"));
+    if let Some(history) = history {
+        let closed = Expr::col("status").is_in(["applied", "rejected", "withdrawn"]);
+        q.and_where(if history { closed } else { closed.not() });
+    }
+    if let Some(job) = job_id {
+        q.and_where(Expr::col("current_job").eq(uuid(&job)))
+            .and_where(Expr::col("job_id").eq(job));
+    }
+    if let Some(claim) = claim_id {
+        q.and_where(Expr::col("claim_id").eq(uuid(&claim)));
+    }
+    if company_only {
+        q.and_where(Expr::col("review"));
+    }
+    match (after_at, after_id) {
+        (Some(at), Some(id)) => {
+            let time = Expr::val(at).cast_as("text").cast_as("timestamptz");
+            q.and_where(
+                Expr::col("created_at")
+                    .lt(time.clone())
+                    .or(Expr::col("created_at")
+                        .eq(time)
+                        .and(Expr::col("id").gt(uuid(&id)))),
+            );
+        }
+        (None, None) => {}
+        _ => return Err(BAD),
+    }
+    let (sql, args) = statement(
+        q.order_by(("change_visible", "created_at"), Order::Desc)
+            .order_by(("change_visible", "id"), Order::Asc)
+            .limit(41),
+    );
+    Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
+}
+
+pub(super) type GroupRow = (
+    String,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    bool,
+    Option<bool>,
+);
+pub(super) async fn groups(db: &mut PgConnection, ids: &[&String]) -> Result<Vec<GroupRow>> {
+    let (sql, args) = statement(
+        Query::select()
+            .expr(text("group_id"))
+            .expr(text("id"))
+            .expr(text("status"))
+            .columns([
+                "run_id",
+                "shared_schedule_offer_hash",
+                "repriced",
+                "commissioned",
+            ])
+            .from(("private", "change_group"))
+            .and_where(crate::invoice_repository::builder::uuid_set(
+                "group_id", ids,
+            ))
+            .limit(50001),
+    );
+    Ok(sqlx::query_as_with(sql, args).fetch_all(db).await?)
 }

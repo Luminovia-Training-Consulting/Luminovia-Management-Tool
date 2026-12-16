@@ -1,14 +1,17 @@
+use crate::invoice_repository::builder::{statement, text, uuid};
+use sea_query::{Expr, ExprTrait, NullOrdering, Order, Query, extension::postgres::PgExpr};
 use sqlx::PgConnection;
 
 use super::Result;
 
 pub(super) async fn company_exists(db: &mut PgConnection, id: &str) -> Result<()> {
-    let exists: bool = sqlx::query_scalar(
-        "select exists(select from private.work_clients where id=$1::text::uuid)",
-    )
-    .bind(id)
-    .fetch_one(db)
-    .await?;
+    let client = Query::select()
+        .column("id")
+        .from(("private", "work_clients"))
+        .and_where(Expr::col("id").eq(uuid(id)))
+        .to_owned();
+    let (sql, args) = statement(Query::select().expr(Expr::exists(client)));
+    let exists: bool = sqlx::query_scalar_with(sql, args).fetch_one(db).await?;
     if !exists {
         return Err(crate::invoice_repository::ReadError::Denied);
     }
@@ -23,15 +26,26 @@ pub(super) async fn locations(
     organisation_id: &str,
     limit: i64,
 ) -> Result<Vec<LocationRow>> {
-    Ok(sqlx::query_as(
-        "select id::text,revision,details::text,is_default,archived_at::text \
-         from private.work_venues where organisation_id=$1::text::uuid \
-         order by archived_at nulls first,details->>'name',details->>'room',id limit $2",
-    )
-    .bind(organisation_id)
-    .bind(limit)
-    .fetch_all(db)
-    .await?)
+    let (sql, args) = statement(
+        Query::select()
+            .expr(text("id"))
+            .column("revision")
+            .expr(text("details"))
+            .column("is_default")
+            .expr(text("archived_at"))
+            .from(("private", "work_venues"))
+            .and_where(Expr::col("organisation_id").eq(uuid(organisation_id)))
+            .order_by_with_nulls(
+                ("work_venues", "archived_at"),
+                Order::Asc,
+                NullOrdering::First,
+            )
+            .order_by_expr(Expr::col("details").cast_json_field("name"), Order::Asc)
+            .order_by_expr(Expr::col("details").cast_json_field("room"), Order::Asc)
+            .order_by(("work_venues", "id"), Order::Asc)
+            .limit(limit as u64),
+    );
+    Ok(sqlx::query_as_with(sql, args).fetch_all(db).await?)
 }
 
 pub(super) async fn lock_save_targets(
@@ -41,17 +55,26 @@ pub(super) async fn lock_save_targets(
     default: bool,
     limit: i64,
 ) -> Result<Vec<SaveTarget>> {
-    Ok(sqlx::query_as(
-        "select id::text,revision,archived_at::text from private.write_delivery_location \
-         where organisation_id=$1::text::uuid and (id=$2::text::uuid or ($3 and is_default)) \
-         order by id limit $4 for update",
-    )
-    .bind(organisation_id)
-    .bind(venue_id)
-    .bind(default)
-    .bind(limit)
-    .fetch_all(db)
-    .await?)
+    let selected = Expr::val(venue_id.map(str::to_owned))
+        .cast_as("text")
+        .cast_as("uuid");
+    let (sql, args) = statement(
+        Query::select()
+            .expr(text("id"))
+            .column("revision")
+            .expr(text("archived_at"))
+            .from(("private", "write_delivery_location"))
+            .and_where(Expr::col("organisation_id").eq(uuid(organisation_id)))
+            .and_where(
+                Expr::col("id")
+                    .eq(selected)
+                    .or(Expr::val(default).and(Expr::col("is_default"))),
+            )
+            .order_by(("write_delivery_location", "id"), Order::Asc)
+            .limit(limit as u64)
+            .lock_exclusive(),
+    );
+    Ok(sqlx::query_as_with(sql, args).fetch_all(db).await?)
 }
 
 pub(super) async fn unset_default(
@@ -60,15 +83,20 @@ pub(super) async fn unset_default(
     revision: i32,
     updated_at: &str,
 ) -> Result<()> {
-    sqlx::query(
-        "update private.write_delivery_location set is_default=false,revision=$1,
-         updated_at=$2::text::timestamptz where id=$3::text::uuid",
-    )
-    .bind(revision)
-    .bind(updated_at)
-    .bind(id)
-    .execute(db)
-    .await?;
+    let (sql, args) = statement(
+        Query::update()
+            .table(("private", "write_delivery_location"))
+            .value("is_default", false)
+            .value("revision", revision)
+            .value(
+                "updated_at",
+                Expr::val(updated_at.to_owned())
+                    .cast_as("text")
+                    .cast_as("timestamptz"),
+            )
+            .and_where(Expr::col("id").eq(uuid(id))),
+    );
+    sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
 }
 
@@ -86,21 +114,36 @@ pub(super) async fn update(
     db: &mut PgConnection,
     venue: VenueUpdate<'_>,
 ) -> Result<Option<String>> {
-    Ok(sqlx::query_scalar(
-        "update private.write_delivery_location
-         set details=$1::text::jsonb,is_default=$2,archived_at=$3::text::timestamptz,
-             revision=$4,updated_at=$5::text::timestamptz
-         where id=$6::text::uuid and revision=$7 returning id::text",
-    )
-    .bind(venue.details)
-    .bind(venue.is_default)
-    .bind(venue.archived_at)
-    .bind(venue.revision)
-    .bind(venue.updated_at)
-    .bind(venue.id)
-    .bind(venue.expected)
-    .fetch_optional(db)
-    .await?)
+    let (sql, args) = statement(
+        Query::update()
+            .table(("private", "write_delivery_location"))
+            .value(
+                "details",
+                Expr::val(venue.details.to_owned())
+                    .cast_as("text")
+                    .cast_as("jsonb"),
+            )
+            .value("is_default", venue.is_default)
+            .value(
+                "archived_at",
+                Expr::val(venue.archived_at.map(str::to_owned))
+                    .cast_as("text")
+                    .cast_as("timestamptz"),
+            )
+            .value("revision", venue.revision)
+            .value(
+                "updated_at",
+                Expr::val(venue.updated_at.to_owned())
+                    .cast_as("text")
+                    .cast_as("timestamptz"),
+            )
+            .and_where(Expr::col("id").eq(uuid(venue.id)))
+            .and_where(Expr::col("revision").eq(venue.expected))
+            .returning(Query::returning().expr(text("id"))),
+    );
+    Ok(sqlx::query_scalar_with(sql, args)
+        .fetch_optional(db)
+        .await?)
 }
 
 pub(super) async fn insert(
@@ -109,13 +152,18 @@ pub(super) async fn insert(
     details: &str,
     is_default: bool,
 ) -> Result<String> {
-    Ok(sqlx::query_scalar(
-        "insert into private.write_delivery_location(organisation_id,details,is_default)
-         values($1::text::uuid,$2::text::jsonb,$3) returning id::text",
-    )
-    .bind(organisation_id)
-    .bind(details)
-    .bind(is_default)
-    .fetch_one(db)
-    .await?)
+    let (sql, args) = statement(
+        Query::insert()
+            .into_table(("private", "write_delivery_location"))
+            .columns(["organisation_id", "details", "is_default"])
+            .values_panic([
+                uuid(organisation_id),
+                Expr::val(details.to_owned())
+                    .cast_as("text")
+                    .cast_as("jsonb"),
+                Expr::val(is_default),
+            ])
+            .returning(Query::returning().expr(text("id"))),
+    );
+    Ok(sqlx::query_scalar_with(sql, args).fetch_one(db).await?)
 }

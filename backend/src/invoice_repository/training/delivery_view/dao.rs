@@ -1,4 +1,6 @@
 //! Database queries used by the delivery read view.
+use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
+use sea_query::{Expr, ExprTrait, JoinType, Order, Query, extension::postgres::PgFunc};
 use sqlx::{PgConnection, postgres::PgRow};
 
 pub(super) type OfferRow = (String, Option<String>);
@@ -9,8 +11,22 @@ pub(super) async fn offer_sessions(
     ids: &[String],
     limit: i64,
 ) -> Result<Vec<OfferRow>, sqlx::Error> {
-    sqlx::query_as("select o.id::text,a.sessions::text from private.delivery_offers o left join private.delivery_agreements a on a.id=o.id where o.id=any($1::text[]::uuid[]) limit $2")
-        .bind(ids).bind(limit).fetch_all(&mut *db).await
+    let keys = Expr::val(ids.to_vec()).cast_as("text[]").cast_as("uuid[]");
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(Expr::col(("o", "id")).cast_as("text"), "id")
+            .expr_as(Expr::col(("a", "sessions")).cast_as("text"), "sessions")
+            .from_as(("private", "delivery_offers"), "o")
+            .join_as(
+                JoinType::LeftJoin,
+                ("private", "delivery_agreements"),
+                "a",
+                Expr::col(("a", "id")).equals(("o", "id")),
+            )
+            .and_where(Expr::col(("o", "id")).eq(PgFunc::any(keys)))
+            .limit(limit as u64),
+    );
+    sqlx::query_as_with(sql, args).fetch_all(db).await
 }
 
 pub(super) async fn fallback_places(
@@ -18,13 +34,50 @@ pub(super) async fn fallback_places(
     ids: &[String],
     limit: i64,
 ) -> Result<Vec<PgRow>, sqlx::Error> {
-    sqlx::query("select mode,city,country,overrides_enabled,slot_mode,has_venue,slot_city,slot_country,id::text from private.delivery_places where id=any($1::text[]::uuid[]) and not exists(select from private.delivery_agreements a where a.id=delivery_places.id) limit $2")
-        .bind(ids).bind(limit).fetch_all(&mut *db).await
+    let agreement = Query::select()
+        .column(("a", "id"))
+        .from_as(("private", "delivery_agreements"), "a")
+        .and_where(Expr::col(("a", "id")).equals(("delivery_places", "id")))
+        .to_owned();
+    let (sql, args) = statement(
+        Query::select()
+            .columns([
+                "mode",
+                "city",
+                "country",
+                "overrides_enabled",
+                "slot_mode",
+                "has_venue",
+                "slot_city",
+                "slot_country",
+            ])
+            .expr_as(text("id"), "id")
+            .from(("private", "delivery_places"))
+            .and_where(uuid_set("id", ids))
+            .and_where(Expr::not_exists(agreement))
+            .limit(limit as u64),
+    );
+    sqlx::query_with(sql, args).fetch_all(db).await
 }
 
 pub(super) async fn run(db: &mut PgConnection, id: &str) -> Result<Option<PgRow>, sqlx::Error> {
-    sqlx::query("select organisation_id::text,delivery_type,manager,learner,revision,defaults::text,overrides_enabled,company_platform,offered,enrolled,published from private.delivery_runs where id=$1::text::uuid")
-        .bind(id).fetch_optional(&mut *db).await
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(text("organisation_id"), "organisation_id")
+            .column("delivery_type")
+            .column("manager")
+            .column("learner")
+            .column("revision")
+            .expr_as(text("defaults"), "defaults")
+            .column("overrides_enabled")
+            .column("company_platform")
+            .column("offered")
+            .column("enrolled")
+            .column("published")
+            .from(("private", "delivery_runs"))
+            .and_where(Expr::col("id").eq(uuid(id))),
+    );
+    sqlx::query_with(sql, args).fetch_optional(db).await
 }
 
 pub(super) async fn slots(
@@ -32,6 +85,18 @@ pub(super) async fn slots(
     id: &str,
     limit: i64,
 ) -> Result<Vec<SlotRow>, sqlx::Error> {
-    sqlx::query_as("select id::text,starts_at::text,ends_at::text,instructor,config::text from private.delivery_slots s where run_id=$1::text::uuid order by s.starts_at,s.id limit $2")
-        .bind(id).bind(limit).fetch_all(&mut *db).await
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(text("id"), "id")
+            .expr_as(text("starts_at"), "starts_at")
+            .expr_as(text("ends_at"), "ends_at")
+            .column("instructor")
+            .expr_as(text("config"), "config")
+            .from(("private", "delivery_slots"))
+            .and_where(Expr::col("run_id").eq(uuid(id)))
+            .order_by(("delivery_slots", "starts_at"), Order::Asc)
+            .order_by(("delivery_slots", "id"), Order::Asc)
+            .limit(limit as u64),
+    );
+    sqlx::query_as_with(sql, args).fetch_all(db).await
 }

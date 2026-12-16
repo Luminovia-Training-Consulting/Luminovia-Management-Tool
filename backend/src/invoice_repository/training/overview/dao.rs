@@ -1,6 +1,8 @@
 //! Bounded card and metadata reads. Visit schedule rows as they arrive.
 use super::{PgConnection, ReadError, Timestamp, utc};
+use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
 use crate::invoice_repository::period::stamp;
+use sea_query::{Expr, ExprTrait, JoinType, Order, Query};
 use sqlx::Row;
 
 pub(super) struct Run {
@@ -23,7 +25,17 @@ impl From<Card> for Run {
     }
 }
 pub(super) async fn cards(db: &mut PgConnection, ids: &[String]) -> Result<Vec<Run>, ReadError> {
-    let rows=sqlx::query_as::<_,Card>("select id::text,title,organisation_id::text from private.readiness_runs where id=any($1::text[]::uuid[])").bind(ids).fetch_all(db).await?;
+    let (sql, values) = statement(
+        Query::select()
+            .expr(text("id"))
+            .expr(Expr::col("title"))
+            .expr(text("organisation_id"))
+            .from(("private", "readiness_runs"))
+            .and_where(uuid_set("id", ids)),
+    );
+    let rows = sqlx::query_as_with::<_, Card, _>(sql, values)
+        .fetch_all(db)
+        .await?;
     Ok(rows.into_iter().map(Run::from).collect())
 }
 pub(super) async fn next(
@@ -32,11 +44,30 @@ pub(super) async fn next(
     now: Timestamp,
     cutoff: Timestamp,
 ) -> Result<Vec<Run>, ReadError> {
-    let row=sqlx::query_as::<_,Card>("select id::text,title,organisation_id::text from private.readiness_runs r
- where exists(select from private.readiness_next_jobs j where j.run_id=r.id and j.job_id=$1::text::uuid and j.ends_at>$2::text::timestamptz)
- and (not exists(select from private.training_slots s where s.run_id=r.id)
- or exists(select from private.training_slots s where s.run_id=r.id and s.ends_at>=$3::text::timestamptz)) limit 1")
- .bind(job).bind(now.to_string()).bind(cutoff.to_string()).fetch_optional(db).await?;
+    let matching_job = Query::select()
+        .column(("j", "run_id"))
+        .from_as(("private", "readiness_next_jobs"), "j")
+        .and_where(Expr::col(("j", "run_id")).equals(("r", "id")))
+        .and_where(Expr::col(("j", "job_id")).eq(uuid(job)))
+        .and_where(
+            Expr::col(("j", "ends_at")).gt(Expr::val(now.to_string())
+                .cast_as("text")
+                .cast_as("timestamptz")),
+        )
+        .to_owned();
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(text("id"), "id")
+            .column("title")
+            .expr_as(text("organisation_id"), "organisation_id")
+            .from_as(("private", "readiness_runs"), "r")
+            .and_where(Expr::exists(matching_job))
+            .and_where(visible_slots(cutoff.to_string()))
+            .limit(1),
+    );
+    let row = sqlx::query_as_with::<_, Card, _>(sql, args)
+        .fetch_optional(db)
+        .await?;
     Ok(row.into_iter().map(Run::from).collect())
 }
 pub(super) async fn starts(
@@ -44,11 +75,21 @@ pub(super) async fn starts(
     cutoff: Timestamp,
     mut visit: impl FnMut(&str, Option<Timestamp>),
 ) -> Result<(), ReadError> {
-    let mut rows=sqlx::query("select r.id::text,s.starts_at::text
-        from private.readiness_runs r left join private.training_slots s on s.run_id=r.id
-        where not exists(select from private.training_slots x where x.run_id=r.id)
-        or exists(select from private.training_slots x where x.run_id=r.id and x.ends_at>=$1::text::timestamptz)
-        order by r.id").bind(utc(cutoff)).fetch(db);
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(Expr::col(("r", "id")).cast_as("text"), "id")
+            .expr_as(Expr::col(("s", "starts_at")).cast_as("text"), "starts_at")
+            .from_as(("private", "readiness_runs"), "r")
+            .join_as(
+                JoinType::LeftJoin,
+                ("private", "training_slots"),
+                "s",
+                Expr::col(("s", "run_id")).equals(("r", "id")),
+            )
+            .and_where(visible_slots(utc(cutoff)))
+            .order_by(("r", "id"), Order::Asc),
+    );
+    let mut rows = sqlx::query_with(sql, args).fetch(db);
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
         let row = row?;
         visit(
@@ -60,23 +101,49 @@ pub(super) async fn starts(
     }
     Ok(())
 }
+fn visible_slots(cutoff: String) -> Expr {
+    let mut slots = Query::select();
+    slots
+        .column(("x", "run_id"))
+        .from_as(("private", "training_slots"), "x")
+        .and_where(Expr::col(("x", "run_id")).equals(("r", "id")));
+    let empty = Expr::not_exists(slots.clone());
+    slots.and_where(
+        Expr::col(("x", "ends_at")).gte(Expr::val(cutoff).cast_as("text").cast_as("timestamptz")),
+    );
+    empty.or(Expr::exists(slots))
+}
+
 pub(super) async fn details(db: &mut PgConnection, ids: &[String]) -> Result<Vec<Run>, ReadError> {
-    let rows = sqlx::query_as::<_, (String, String, Option<String>, Option<String>, String)>(
-        "select r.id::text,r.title,r.organisation_id::text,r.organisation_name,r.time_zone
-        from unnest($1::text[]::uuid[]) with ordinality picked(id,pos)
-        join private.readiness_runs r on r.id=picked.id order by picked.pos",
-    )
-    .bind(ids)
-    .fetch_all(db)
-    .await?;
-    Ok(rows
-        .into_iter()
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    let (sql, args) = statement(
+        Query::select()
+            .expr(text("id"))
+            .column("title")
+            .expr(text("organisation_id"))
+            .columns(["organisation_name", "time_zone"])
+            .from(("private", "readiness_runs"))
+            .and_where(uuid_set("id", ids)),
+    );
+    type Detail = (String, String, Option<String>, Option<String>, String);
+    let rows = sqlx::query_as_with::<_, Detail, _>(sql, args)
+        .fetch_all(db)
+        .await?;
+    // Reconstruct the requested order in Rust, preserving repeated IDs and
+    // skipping entries that are no longer visible in this snapshot.
+    let index: std::collections::HashMap<_, _> =
+        rows.iter().map(|row| (row.0.as_str(), row)).collect();
+    Ok(ids
+        .iter()
+        .filter_map(|key| index.get(key.as_str()))
         .map(|(id, title, company, name, zone)| Run {
-            id,
-            title,
-            company,
-            name,
-            zone: Some(zone),
+            id: id.clone(),
+            title: title.clone(),
+            company: company.clone(),
+            name: name.clone(),
+            zone: Some(zone.clone()),
         })
         .collect())
 }

@@ -48,9 +48,7 @@ async fn exam(batch: &mut Batch<'_>, key: &str) -> Result<ExamDecision> {
         )
         .await?
         .ok_or(INVALID)?;
-    let rows = batch
-        .rows(crate::invoice_repository::exam_papers::TRAINING, key)
-        .await?;
+    let rows = batch.papers(key).await?;
     let paper = crate::invoice_repository::exam_papers::available(rows, key)?;
     ExamDecision::read(&row, paper)
 }

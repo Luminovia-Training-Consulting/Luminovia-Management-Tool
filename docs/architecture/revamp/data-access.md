@@ -38,7 +38,7 @@ custom functions, identifiers and expressions before expanding its use.
 | Messaging | `messaging/changes/dao.rs` | Validate reactions and update history generation |
 | Deletion | `deletion_review/roots_dao.rs` and `deletion_review/removal/dao.rs` | Keep review visibility separate from physical existence and fail closed on missing grants |
 
-The training module now sends its queries through nine DAO files. Its
+All nine training DAOs now build statements with SeaQuery. Shared paper lookups use the exam paper DAO. Its
 readiness inputs and some delivery projections still return database rows.
 The inventory test checks for direct SQLx execution calls in the training
 module and the eight jobs areas listed above. It caps dynamic SQL assertions by file. It runs in the standard
@@ -62,6 +62,7 @@ From the repository root run
 
 ```sh
 cargo run --locked --manifest-path backend/Cargo.toml --example data_access_inventory > /tmp/luminovia-access.tsv
+cargo run --locked --manifest-path backend/Cargo.toml --example data_access_inventory -- --repository > /tmp/luminovia-repository.tsv
 cargo test --locked --manifest-path backend/Cargo.toml --example data_access_inventory
 cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api
 ```
@@ -73,20 +74,50 @@ comments and tests, miss aliases and generated code, and do not count
 queries executed in production. Review the reader's view definitions
 separately. A count of zero raw batch calls does not mean zero embedded SQL.
 
-After the marketplace pass there are 4,579 explicit SQLx query
-prefixes in 570 source files. Of these, 121 occur in 26 files named
-`dao.rs` or ending in `_dao.rs`. The last column tracks the SQLx
-`query*_with` family. These markers alone cannot prove use of a builder.
-The eight jobs DAOs account for 68 calls. Forty use SeaQuery. All statements in
-`views`, `dispatch/history`, `picker` and `handoffs` use the builder.
-Shared waitlist detail loading and actor-scoped removal replace two
-pairs of nearly identical statements. The 28 remaining calls comprise
-16 in discovery, nine in matching, two in personal history and one in
-briefing. The briefing mutation writes a linked activity record and is
-fingerprinted by the installer. Preserve both properties when replacing
-it. Some adapters still return SQLx rows to existing shared decoders.
-The inventory test caps this remainder and rejects direct custom
-expressions in these adapters. It is a regression check, not a SQL parser.
+The current inventory has 4,578 explicit SQLx query prefixes in 569
+source files. Of these, 124 occur in 27 files named `dao.rs` or ending in
+`_dao.rs`. The last column tracks the SQLx `query*_with` family. These
+markers alone cannot prove use of a builder. There are 99 builder call
+sites in the reviewed DAOs. The remaining 4,479 SQLx markers form the
+upper bound checked by the regression test.
+
+| Group | Builder calls | Other SQLx calls |
+| --- | ---: | ---: |
+| Nine jobs DAOs including change listing | 67 | 3 |
+| Nine training DAOs | 29 | 0 |
+| Shared exam paper DAO | 3 | 0 |
+
+The remaining three jobs calls write matching and briefing changes
+and audit events. The installer fingerprints the activity statements.
+Keep linked activity writes atomic and preserve the reader's exact
+statement checks. Consent and company changes outside the listing DAO,
+the legacy readiness batch input and other direct calls still need work.
+
+### Reader upgrade requirement
+
+The installer and runtime now share the projection builders for lecturer
+fees, confirmations and exam papers. A revision number, including a
+missing revision, is always a bound value. Paper batches bind a single
+array independent of page size. Exact query text is part of the reader
+grant. Apply the matching reader definitions together with the Rust
+release. An older reader allowlist can deny the new queries. Never disable
+the allowlist to work around an installation mismatch.
+
+### Outside the application query inventory
+
+The optional `--repository` scan enumerates tracked code and configuration
+files through Git and checks source text for likely DDL and data operations.
+The first scan flagged 1,263 files for review. Comments, documentation
+strings, translated labels and fixtures can produce false positives.
+Dynamic fragments, generated assets and compressed history are outside
+its coverage. A hit is not proof of an executable statement.
+
+Sixteen tracked SQL files remain. Nine belong to the vendored Supabase
+initialization and development tree, one to the host database summary,
+three to catalogue inspection and three to testing fixtures. They are
+not covered by the SQLx marker count. The repository also contains
+inline statements in installer, maintenance and test tools. Check the
+deployment profile and consumers separately before retiring them.
 
 There are zero explicit SQLx raw batch calls and 20 SQL safety assertions.
 One handles SeaQuery output, 18 concern deletion scope, identifiers and

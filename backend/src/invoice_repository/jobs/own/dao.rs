@@ -9,12 +9,8 @@ pub(super) async fn detail(
     claim: &str,
     version: Option<i32>,
 ) -> Result<PgRow> {
-    Ok(sqlx::query(amendments::OWN_DETAIL)
-        .bind(actor)
-        .bind(claim)
-        .bind(version)
-        .fetch_one(db)
-        .await?)
+    let (sql, args) = statement(&amendments::dao::own(actor, claim, version));
+    Ok(sqlx::query_with(sql, args).fetch_one(db).await?)
 }
 pub(super) async fn slots(
     db: &mut PgConnection,
@@ -58,15 +54,32 @@ pub(super) async fn upcoming(
     actor: &str,
     now: jiff::Timestamp,
 ) -> Result<Vec<(String, String, String)>> {
-    Ok(sqlx::query_as(
-        "select c.job_id::text,c.title,c.time_zone from private.discovery_assignment c
-            join private.reader_customer_jobs j on j.id=c.job_id
-            where exists(select from private.planner_slots s where s.lecturer_id=$1::text::uuid
-             and s.claim_id=c.id and s.starts_at>$2::text::timestamptz)
-            order by c.created_at desc,c.id desc limit 100",
-    )
-    .bind(actor)
-    .bind(now.to_string())
-    .fetch_all(db)
-    .await?)
+    let future = Query::select()
+        .column(("s", "claim_id"))
+        .from_as(("private", "planner_slots"), "s")
+        .and_where(Expr::col(("s", "lecturer_id")).eq(uuid(actor)))
+        .and_where(Expr::col(("s", "claim_id")).equals(("c", "id")))
+        .and_where(
+            Expr::col(("s", "starts_at")).gt(Expr::val(now.to_string())
+                .cast_as("text")
+                .cast_as("timestamptz")),
+        )
+        .to_owned();
+    let (sql, args) = statement(
+        Query::select()
+            .expr(Expr::col(("c", "job_id")).cast_as("text"))
+            .columns([("c", "title"), ("c", "time_zone")])
+            .from_as(("private", "discovery_assignment"), "c")
+            .join_as(
+                sea_query::JoinType::InnerJoin,
+                ("private", "reader_customer_jobs"),
+                "j",
+                Expr::col(("j", "id")).equals(("c", "job_id")),
+            )
+            .and_where(Expr::exists(future))
+            .order_by(("c", "created_at"), Order::Desc)
+            .order_by(("c", "id"), Order::Desc)
+            .limit(100),
+    );
+    Ok(sqlx::query_as_with(sql, args).fetch_all(db).await?)
 }

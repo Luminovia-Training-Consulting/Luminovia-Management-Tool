@@ -84,7 +84,15 @@ pub(super) async fn bounded_rows(
     query: sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
     mut visit: impl FnMut(sqlx::postgres::PgRow) -> Result<(), ReadError>,
 ) -> Result<(), ReadError> {
-    let mut rows = query.bind(MAX_PAYMENTS as i64 + 1).fetch(db);
+    visit_limited(db, query.bind(MAX_PAYMENTS as i64 + 1), &mut visit).await
+}
+
+pub(super) async fn visit_limited<A: sqlx::IntoArguments<sqlx::Postgres>>(
+    db: &mut sqlx::PgConnection,
+    query: sqlx::query::Query<'_, sqlx::Postgres, A>,
+    mut visit: impl FnMut(sqlx::postgres::PgRow) -> Result<(), ReadError>,
+) -> Result<(), ReadError> {
+    let mut rows = query.fetch(db);
     let mut count = 0;
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
         let row = row?;

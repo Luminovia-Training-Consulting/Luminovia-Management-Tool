@@ -95,19 +95,32 @@ impl Context {
             ..Self::default()
         };
         if !groups.is_empty() {
-            for r in bounded(sqlx::query("select group_id::text,id::text,status::text,run_id,shared_schedule_offer_hash,repriced,commissioned from private.change_group where group_id=any($1::text[]::uuid[]) limit 50001").bind(groups.into_iter().collect::<Vec<_>>()).fetch_all(db).await?)?{
- let key=text(&r,"group_id")?;
- let group=ctx.groups.entry(key.to_owned()).or_default();
- group.required+=1;
- if flag(&r,"repriced")?{if flag(&r,"commissioned")?{group.needs_gross=true;}else{group.needs_finance=true;}}
- let status=text(&r,"status")?;
- group.accepted+=usize::from(matches!(status,"applied"|"accepted"));
- group.applied+=usize::from(status=="applied");
- group.blocked|=matches!(status,"rejected"|"withdrawn");
- if key==text(&r,"id")?&&let Some(hash)=optional(&r,"shared_schedule_offer_hash")?{
- group.blocked|=optional(&r,"run_id")?.and_then(|s|ctx.courses.get(s)).and_then(schedule::Course::token).as_deref()!=Some(hash);
- }
- }
+            let ids: Vec<_> = groups.iter().collect();
+            for (key, id, status, run, hash, repriced, commissioned) in
+                bounded(dao::groups(db, &ids).await?)?
+            {
+                let root = key == id;
+                let group = ctx.groups.entry(key).or_default();
+                group.required += 1;
+                if repriced {
+                    if commissioned.ok_or(INVALID)? {
+                        group.needs_gross = true;
+                    } else {
+                        group.needs_finance = true;
+                    }
+                }
+                group.accepted += usize::from(matches!(status.as_str(), "applied" | "accepted"));
+                group.applied += usize::from(status == "applied");
+                group.blocked |= matches!(status.as_str(), "rejected" | "withdrawn");
+                if root && let Some(hash) = hash {
+                    group.blocked |= run
+                        .as_ref()
+                        .and_then(|s| ctx.courses.get(s))
+                        .and_then(schedule::Course::token)
+                        .as_deref()
+                        != Some(hash.as_str());
+                }
+            }
         }
         Ok(ctx)
     }

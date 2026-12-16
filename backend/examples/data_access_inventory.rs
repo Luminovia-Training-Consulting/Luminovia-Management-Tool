@@ -52,7 +52,118 @@ fn visit(
     Ok(())
 }
 
+/// Look beyond the SQLx crate, including shell installers, tests and frontend
+/// sources. Emit paths and counts only. Avoid traversing local build caches.
+fn repository(out: &mut impl Write) -> io::Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let files = std::process::Command::new("git")
+        .current_dir(root)
+        .args(["ls-files", "-z", "--cached", "--deduplicate"])
+        .output()?;
+    if !files.status.success() {
+        return Err(io::Error::other("cannot enumerate tracked sources"));
+    }
+    writeln!(out, "file\tstatement_candidates\tsql_file")?;
+    for raw in files.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()) {
+        let name = std::str::from_utf8(raw).map_err(io::Error::other)?;
+        let file = root.join(name);
+        let extension = file
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or_default();
+        if !matches!(
+            extension,
+            "sql"
+                | "rs"
+                | "ts"
+                | "tsx"
+                | "js"
+                | "mjs"
+                | "cjs"
+                | "jsx"
+                | "py"
+                | "sh"
+                | "bash"
+                | "yml"
+                | "yaml"
+                | "ps1"
+                | "sqlx"
+                | "psql"
+        ) || file.is_symlink()
+            || !file.is_file()
+        {
+            continue;
+        }
+        let count = statement_candidates(&fs::read_to_string(&file)?);
+        if count > 0 || extension == "sql" {
+            writeln!(
+                out,
+                "{}\t{count}\t{}",
+                name.escape_default(),
+                u8::from(extension == "sql")
+            )?;
+        }
+    }
+    out.flush()
+}
+
+// A conservative review aid. A complete parser would have to expand macros,
+// embedded scripts and generated DDL in every supported source language.
+fn statement_candidates(source: &str) -> usize {
+    let mut count = 0;
+    let mut previous = "";
+    let mut lower = source.to_ascii_lowercase();
+    if lower.contains(['\n', '\r', '\t']) {
+        lower = lower.replace(['\n', '\r', '\t'], " ");
+    }
+    for token in lower
+        .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+        .filter(|word| !word.is_empty())
+    {
+        if matches!(
+            (previous, token),
+            ("insert", "into")
+                | ("delete", "from")
+                | ("merge", "into")
+                | ("select", "distinct" | "exists")
+                | (
+                    "create" | "alter" | "drop",
+                    "table"
+                        | "view"
+                        | "function"
+                        | "trigger"
+                        | "policy"
+                        | "index"
+                        | "schema"
+                        | "procedure"
+                        | "role"
+                )
+                | ("replace", "view" | "function" | "procedure")
+                | ("truncate", "table")
+        ) {
+            count += 1;
+        }
+        previous = token;
+    }
+    for statement in lower.split(';') {
+        for (start, end) in [("select ", "from "), ("update ", "set ")] {
+            if let Some((_, tail)) = statement.split_once(start)
+                && tail.contains(end)
+            {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
 fn main() -> io::Result<()> {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|s| s == "--repository")
+    {
+        return repository(&mut io::BufWriter::new(io::stdout().lock()));
+    }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut out = io::BufWriter::new(io::stdout().lock());
     writeln!(
@@ -80,6 +191,16 @@ fn main() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn finds_multiline_operations_without_treating_builder_methods_as_sql() {
+        assert!(statement_candidates("CREATE OR REPLACE\nVIEW test") > 0);
+        assert!(statement_candidates("DELETE\n FROM test") > 0);
+        assert_eq!(
+            statement_candidates("Query::select().column(name).from(table)"),
+            0
+        );
+    }
+
     #[test]
     fn distinguishes_parameterized_calls_from_dynamic_and_batch_markers() {
         let input = "sqlx::query_as(A); sqlx::query_scalar(B); sqlx::query(AssertSqlSafe(c)); sqlx::raw_sql(D); sqlx::query_as_with::<_, Row, _>(sql,args)";
@@ -130,7 +251,12 @@ mod tests {
             &fs::read_to_string(root.join("training.rs"))?,
         )?;
         visit(&root.join("training"), &root, &mut inspect)?;
+        inspect(
+            Path::new("exam_papers.rs"),
+            &fs::read_to_string(root.join("exam_papers.rs"))?,
+        )?;
         for name in [
+            "changes",
             "discovery",
             "own",
             "matching",
@@ -143,7 +269,10 @@ mod tests {
             let path = Path::new("jobs").join(name);
             let file = path.with_extension("rs");
             inspect(&file, &fs::read_to_string(root.join(&file))?)?;
-            visit(&root.join(path), &root, &mut inspect)?;
+            // Change listing is migrated. Consent and company mutation modules still have their own statements.
+            if name != "changes" {
+                visit(&root.join(path), &root, &mut inspect)?;
+            }
         }
         assert!(files > 9);
         Ok(())
@@ -151,19 +280,30 @@ mod tests {
 
     #[test]
     fn builder_daos_reject_inline_fragments_and_track_legacy_calls() -> io::Result<()> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/invoice_repository/jobs");
-        let mut remaining = 0;
-        for name in [
-            "discovery",
-            "own",
-            "matching",
-            "briefing",
-            "dispatch/history",
-            "picker",
-            "handoffs",
-            "views",
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/invoice_repository");
+        for (file, remaining) in [
+            ("jobs/changes/dao.rs", 0),
+            ("jobs/discovery/dao.rs", 0),
+            ("jobs/own/dao.rs", 0),
+            ("jobs/matching/dao.rs", 2),
+            ("jobs/briefing/dao.rs", 1),
+            ("jobs/dispatch/history/dao.rs", 0),
+            ("jobs/picker/dao.rs", 0),
+            ("jobs/handoffs/dao.rs", 0),
+            ("jobs/views/dao.rs", 0),
+            ("training/dao.rs", 0),
+            ("training/capacity/dao.rs", 0),
+            ("training/overview/dao.rs", 0),
+            ("training/delivery_plan/dao.rs", 0),
+            ("training/delivery_view/dao.rs", 0),
+            ("training/venues_dao.rs", 0),
+            ("training/readiness/dao.rs", 0),
+            ("training/operations/dao.rs", 0),
+            ("training/receipts/dao.rs", 0),
+            ("exam_papers/dao.rs", 0),
+            ("amendments/dao.rs", 0),
         ] {
-            let path = root.join(name).join("dao.rs");
+            let path = root.join(file);
             let source = fs::read_to_string(&path)?;
             for token in [
                 "Expr::cust",
@@ -185,6 +325,7 @@ mod tests {
                     matches!(
                         function,
                         r#""auth.uid""#
+                            | r#""unnest""#
                             | r#""concat""#
                             | r#""hashtextextended""#
                             | r#""pg_advisory_xact_lock""#
@@ -195,15 +336,24 @@ mod tests {
             }
             let counts = markers(&source);
             let legacy = counts.queries - counts.bound_statements;
-            if matches!(name, "views" | "dispatch/history" | "picker" | "handoffs") {
-                assert_eq!(legacy, 0);
-            }
-            remaining += legacy;
+            assert!(
+                legacy <= remaining,
+                "unexpected legacy calls in {file}: {legacy}"
+            );
         }
-        assert!(
-            remaining <= 28,
-            "new legacy calls in jobs DAOs: {remaining}"
-        );
+        Ok(())
+    }
+
+    #[test]
+    fn backend_legacy_query_count_must_not_grow() -> io::Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut legacy = 0;
+        visit(&root, &root, &mut |_, source| {
+            let counts = markers(source);
+            legacy += counts.queries - counts.bound_statements;
+            Ok(())
+        })?;
+        assert!(legacy <= 4479, "legacy SQLx markers increased to {legacy}");
         Ok(())
     }
 

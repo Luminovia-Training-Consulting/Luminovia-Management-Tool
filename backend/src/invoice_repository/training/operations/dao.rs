@@ -1,5 +1,7 @@
 //! Typed persistence for course scheduling facts.
 use super::super::{LIMIT, ReadError, bounded};
+use crate::invoice_repository::builder::{statement, text, uuid_set};
+use sea_query::{Expr, ExprTrait, Query};
 use sqlx::PgConnection;
 
 pub(super) type SlotRow = (String, String, String, String);
@@ -21,16 +23,17 @@ pub(super) async fn slots(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    bounded(
-        sqlx::query_as(
-            "select run_id::text,id::text,starts_at::text,ends_at::text from private.training_slots
-         where run_id=any($1::text[]::uuid[]) limit $2",
-        )
-        .bind(ids)
-        .bind(LIMIT)
-        .fetch_all(db)
-        .await?,
-    )
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(text("run_id"), "run_id")
+            .expr_as(text("id"), "id")
+            .expr_as(text("starts_at"), "starts_at")
+            .expr_as(text("ends_at"), "ends_at")
+            .from(("private", "training_slots"))
+            .and_where(uuid_set("run_id", ids))
+            .limit(LIMIT as u64),
+    );
+    bounded(sqlx::query_as_with(sql, args).fetch_all(db).await?)
 }
 
 pub(super) async fn allocations(
@@ -40,15 +43,38 @@ pub(super) async fn allocations(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let rows = bounded(sqlx::query_as::<_, (String,String,String,String,String,String,bool,Option<String>)>(
-        "select run_id::text,id::text,lecturer_id::text,job_id::text,starts_at::text,ends_at::text,teacher,
-                claim_id::text
-         from private.training_allocations where run_id=any($1::text[]::uuid[]) limit $2",
-    )
-    .bind(ids)
-    .bind(LIMIT)
-    .fetch_all(db)
-    .await?)?;
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(text("run_id"), "run_id")
+            .expr_as(text("id"), "id")
+            .expr_as(text("lecturer_id"), "lecturer_id")
+            .expr_as(text("job_id"), "job_id")
+            .expr_as(text("starts_at"), "starts_at")
+            .expr_as(text("ends_at"), "ends_at")
+            .column("teacher")
+            .expr_as(text("claim_id"), "claim_id")
+            .from(("private", "training_allocations"))
+            .and_where(uuid_set("run_id", ids))
+            .limit(LIMIT as u64),
+    );
+    let rows = bounded(
+        sqlx::query_as_with::<
+            _,
+            (
+                String,
+                String,
+                String,
+                String,
+                String,
+                String,
+                bool,
+                Option<String>,
+            ),
+            _,
+        >(sql, args)
+        .fetch_all(db)
+        .await?,
+    )?;
     Ok(rows
         .into_iter()
         .map(
@@ -72,14 +98,32 @@ pub(super) async fn runs(
     db: &mut PgConnection,
     ctx: &super::Context,
 ) -> Result<Vec<Run>, ReadError> {
-    bounded(
-        sqlx::query_as(READ_RUNS)
-            .bind(ctx.begin.to_string())
-            .bind(ctx.end.to_string())
-            .bind(LIMIT)
-            .fetch_all(db)
-            .await?,
-    )
+    let overlaps = Query::select()
+        .column(("s", "run_id"))
+        .from_as(("private", "training_slots"), "s")
+        .and_where(Expr::col(("s", "run_id")).equals(("r", "id")))
+        .and_where(
+            Expr::col(("s", "starts_at")).lt(Expr::val(ctx.end.to_string())
+                .cast_as("text")
+                .cast_as("timestamptz")),
+        )
+        .and_where(
+            Expr::col(("s", "ends_at")).gt(Expr::val(ctx.begin.to_string())
+                .cast_as("text")
+                .cast_as("timestamptz")),
+        )
+        .to_owned();
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(text("id"), "id")
+            .column("title")
+            .expr_as(text("organisation_id"), "organisation_id")
+            .column("name")
+            .from_as(("private", "training_runs"), "r")
+            .and_where(Expr::exists(overlaps))
+            .limit(LIMIT as u64),
+    );
+    bounded(sqlx::query_as_with(sql, args).fetch_all(db).await?)
 }
 pub(super) async fn topics(
     db: &mut PgConnection,
@@ -88,13 +132,17 @@ pub(super) async fn topics(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    bounded(
-        sqlx::query_as(READ_TOPICS)
-            .bind(ids)
-            .bind(LIMIT)
-            .fetch_all(db)
-            .await?,
-    )
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(text("run_id"), "run_id")
+            .expr_as(text("id"), "id")
+            .column("label_de")
+            .column("label_en")
+            .from(("private", "training_topics"))
+            .and_where(uuid_set("run_id", ids))
+            .limit(LIMIT as u64),
+    );
+    bounded(sqlx::query_as_with(sql, args).fetch_all(db).await?)
 }
 pub(super) async fn positions(
     db: &mut PgConnection,
@@ -103,16 +151,18 @@ pub(super) async fn positions(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    bounded(
-        sqlx::query_as(READ_POSITIONS)
-            .bind(ids)
-            .bind(LIMIT)
-            .fetch_all(db)
-            .await?,
-    )
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(text("run_id"), "run_id")
+            .expr_as(text("id"), "id")
+            .expr_as(text("course_session_id"), "course_session_id")
+            .expr_as(text("starts_at"), "starts_at")
+            .expr_as(text("ends_at"), "ends_at")
+            .expr_as(Expr::col("capacity").cast_as("bigint"), "capacity")
+            .column("cover")
+            .from(("private", "training_positions"))
+            .and_where(uuid_set("run_id", ids))
+            .limit(LIMIT as u64),
+    );
+    bounded(sqlx::query_as_with(sql, args).fetch_all(db).await?)
 }
-const READ_RUNS:&str="select r.id::text,r.title,r.organisation_id::text,r.name from private.training_runs r where exists(
- select from private.training_slots s where s.run_id=r.id and s.starts_at<$2::text::timestamptz and s.ends_at>$1::text::timestamptz) limit $3";
-const READ_TOPICS: &str = "select run_id::text,id::text,label_de,label_en from private.training_topics where run_id=any($1::text[]::uuid[]) limit $2";
-const READ_POSITIONS:&str="select run_id::text,id::text,course_session_id::text,starts_at::text,ends_at::text,capacity::bigint,cover
- from private.training_positions where run_id=any($1::text[]::uuid[]) limit $2";

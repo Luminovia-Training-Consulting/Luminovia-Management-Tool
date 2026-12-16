@@ -95,21 +95,7 @@ pub(super) const AMOUNTS: &str = "select a.id::text,a.job_id::text,a.title,a.com
          join private.discovery_owned_amounts a on a.id=picked.id and a.version is not distinct from picked.version
          order by a.job_id,a.id limit 251";
 
-pub(super) const OWN_DETAIL: &str = "select f.amount::text,f.total_amount::text,f.currency,f.terms,f.rate_unit,
-        f.revised_amount,f.revised_total,f.revised_unit,f.revised_terms,f.revised_currency,c.terms_version,c.created_at::text
-        from private.discovery_owned_index o join private.discovery_assignment c on c.id=o.id
-        join private.discovery_revision_fee f on f.id=o.id
-        where auth.uid()=$1::text::uuid and o.id=$2::text::uuid and f.version is not distinct from $3::integer";
-
-pub(super) const CONFIRMATION: &str = "select c.status,c.created_at::text,c.amended::text,c.display_name,c.title,c.description,c.time_zone,c.delivery_type,
- c.accepted_title,c.accepted_scope,c.accepted_zone,c.accepted_mode,c.terms_version,c.contract_version,
- p.customer_name,p.revised,p.location,f.id is not null as fee_visible,
- f.amount::text,f.total_amount::text,f.currency,f.terms,f.rate_unit,f.revised_amount,f.revised_total,f.revised_unit,f.revised_terms,
- f.revised_currency,f.training_snapshot::text
- from private.discovery_revision_terms c
- left join private.discovery_revision_place p on p.id=c.id and p.version is not distinct from $2::integer
- left join private.discovery_revision_fee f on f.id=c.id and f.version is not distinct from $2::integer
- where c.id=$1::text::uuid and c.version is not distinct from $2::integer";
+pub(super) mod dao;
 
 // Pick the first two confirmed assignments before expanding their
 // revisions. Two amendments of one claim must never mimic two lecturers.
@@ -222,13 +208,13 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
     use super::{earnings, preferences::statement};
     use super::{forecast, staff, summary};
     match view {
+        "training_paper_versions"
+        | "timed_student_versions"
+        | "assessment_paper_versions"
+        | "timed_paper_versions" => super::exam_papers::dao::allowed(view),
         "evidence_invoice_items" => &[super::accounting::evidence::INVOICES],
         "block_offer_slots" => &[super::planner_blocks::assignment::OFFER],
         "block_prior_windows" => &[super::planner_blocks::assignment::PRIOR],
-        "assessment_paper_versions" => &[super::exam_papers::SUBMISSION],
-        "timed_student_versions" => &[super::exam_papers::STATE],
-        "training_paper_versions" => &[super::exam_papers::TRAINING],
-        "timed_paper_versions" => &[super::exam_papers::TIMED],
         "notice_removal_details" => &[super::preferences::inbox::REMOVALS],
         "learning_file_pin_versions" => &[metadata::PINS],
         "learning_file_pinned_framework" => &[metadata::FRAMEWORK],
@@ -293,8 +279,8 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
         "change_versions" => &[CHANGE_VERSIONS],
         "change_source_v4" => &[CHANGE],
         "discovery_owned_amounts" => &[AMOUNTS],
-        "discovery_revision_terms" | "discovery_revision_place" => &[CONFIRMATION],
-        "discovery_revision_fee" => &[OWN_DETAIL, CONFIRMATION],
+        "discovery_revision_terms" | "discovery_revision_place" => dao::allowed(false),
+        "discovery_revision_fee" => dao::allowed(true),
         _ => &[],
     }
 }

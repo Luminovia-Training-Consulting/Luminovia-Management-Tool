@@ -5,12 +5,37 @@ use super::*;
 
 pub(super) const PAGE: usize = 32;
 const CACHE_ROWS: usize = 4096;
+#[derive(Clone, Copy, Hash, Eq, PartialEq)]
+enum Source {
+    Legacy(&'static str),
+    Papers,
+}
+impl Source {
+    async fn fetch(
+        self,
+        db: &mut PgConnection,
+        ids: &[String],
+        limit: usize,
+    ) -> Result<Vec<PgRow>> {
+        match self {
+            Self::Legacy(sql) => Ok(sqlx::query(sql)
+                .bind(ids)
+                .bind(limit as i64)
+                .fetch_all(db)
+                .await?),
+            Self::Papers => {
+                use crate::invoice_repository::exam_papers::{Scope, dao};
+                dao::rows(db, Scope::Training, ids, limit as u64).await
+            }
+        }
+    }
+}
 type Groups = HashMap<String, Vec<PgRow>>;
 
 pub(super) struct Batch<'a> {
     db: &'a mut PgConnection,
     ids: Vec<String>,
-    cached: HashMap<&'static str, Option<Groups>>,
+    cached: HashMap<Source, Option<Groups>>,
 }
 
 impl<'a> Batch<'a> {
@@ -47,16 +72,21 @@ impl<'a> Batch<'a> {
         key: &str,
         limit: usize,
     ) -> Result<Vec<PgRow>> {
+        self.load(Source::Legacy(sql), key, limit).await
+    }
+
+    pub(super) async fn papers(&mut self, key: &str) -> Result<Vec<PgRow>> {
+        self.load(Source::Papers, key, super::super::MAX_PAYMENTS)
+            .await
+    }
+
+    async fn load(&mut self, source: Source, key: &str, limit: usize) -> Result<Vec<PgRow>> {
         if !self.ids.is_empty() {
             if !self.ids.iter().any(|id| id == key) {
                 return Err(INVALID);
             }
-            if !self.cached.contains_key(sql) {
-                let rows = sqlx::query(sql)
-                    .bind(&self.ids)
-                    .bind((CACHE_ROWS + 1) as i64)
-                    .fetch_all(&mut *self.db)
-                    .await?;
+            if !self.cached.contains_key(&source) {
+                let rows = source.fetch(self.db, &self.ids, CACHE_ROWS + 1).await?;
                 // Never serve a partial group. For unusually large result sets
                 // keep the original limit per run, even on multi-course pages.
                 let groups = if rows.len() > CACHE_ROWS {
@@ -71,9 +101,9 @@ impl<'a> Batch<'a> {
                     }
                     Some(groups)
                 };
-                self.cached.insert(sql, groups);
+                self.cached.insert(source, groups);
             }
-            if let Some(Some(groups)) = self.cached.get_mut(sql) {
+            if let Some(Some(groups)) = self.cached.get_mut(&source) {
                 let rows = groups.remove(key).unwrap_or_default();
                 if rows.len() > limit {
                     return Err(ReadError::TooLarge);
@@ -81,11 +111,7 @@ impl<'a> Batch<'a> {
                 return Ok(rows);
             }
         }
-        let rows = sqlx::query(sql)
-            .bind(&[key][..])
-            .bind(limit as i64 + 1)
-            .fetch_all(&mut *self.db)
-            .await?;
+        let rows = source.fetch(self.db, &[key.to_owned()], limit + 1).await?;
         if rows.len() > limit {
             return Err(ReadError::TooLarge);
         }

@@ -35,3 +35,11 @@ mod tests {
 pub(super) fn uuid(value: &str) -> Expr {
     Expr::val(value.to_owned()).cast_as("text").cast_as("uuid")
 }
+
+/// Bind one array even for large batches. Keep the indexed UUID column uncast.
+pub(super) fn uuid_set(column: &'static str, keys: &[impl AsRef<str>]) -> Expr {
+    let ids: Vec<String> = keys.iter().map(|s| s.as_ref().to_owned()).collect();
+    Expr::col(column).eq(sea_query::extension::postgres::PgFunc::any(
+        Expr::val(ids).cast_as("text[]").cast_as("uuid[]"),
+    ))
+}

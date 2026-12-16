@@ -149,7 +149,7 @@ pub(in crate::invoice_repository) async fn edit(db: &mut PgConnection, p: Edit) 
             .collect::<Result<Vec<_>>>()?,
     );
     let languages = languages(r.teaching_languages)?;
-    if !topics.is_empty() && dao::count_topics(db, &topics).await? != topics.len() as i64 {
+    if !topics.is_empty() && dao::count_topics(db, &topics).await? != topics.len() {
         return Err(BAD);
     }
     dao::write_requirements(db, &key, &topics, &languages, r.document_evidence_required).await?;

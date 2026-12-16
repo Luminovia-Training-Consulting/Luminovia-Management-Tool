@@ -1,5 +1,7 @@
 //! Bounded, parameterized reads for training receipt history.
 use super::super::{LIMIT, ReadError, bounded};
+use crate::invoice_repository::builder::{statement, text, uuid_set};
+use sea_query::{Order, Query};
 use sqlx::PgConnection;
 
 pub(super) type Receipt = (String, String, String);
@@ -20,16 +22,16 @@ pub(super) async fn receipts(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    bounded(
-        sqlx::query_as(
-            "select run_id::text,issue,fingerprint from private.training_receipts
-         where run_id=any($1::text[]::uuid[]) limit $2",
-        )
-        .bind(ids)
-        .bind(LIMIT)
-        .fetch_all(db)
-        .await?,
-    )
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(text("run_id"), "run_id")
+            .column("issue")
+            .column("fingerprint")
+            .from(("private", "training_receipts"))
+            .and_where(uuid_set("run_id", ids))
+            .limit(LIMIT as u64),
+    );
+    bounded(sqlx::query_as_with(sql, args).fetch_all(db).await?)
 }
 
 pub(super) async fn escalations(
@@ -39,8 +41,23 @@ pub(super) async fn escalations(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(text("run_id"), "run_id")
+            .column("issue")
+            .column("fingerprint")
+            .expr_as(text("id"), "id")
+            .expr_as(text("state"), "state")
+            .expr_as(text("due_at"), "due_at")
+            .column("display_name")
+            .from(("private", "training_escalations"))
+            .and_where(uuid_set("run_id", ids))
+            .order_by(("training_escalations", "created_at"), Order::Desc)
+            .order_by(("training_escalations", "id"), Order::Asc)
+            .limit(LIMIT as u64),
+    );
     let rows = bounded(
-        sqlx::query_as::<
+        sqlx::query_as_with::<
             _,
             (
                 String,
@@ -51,13 +68,8 @@ pub(super) async fn escalations(
                 Option<String>,
                 String,
             ),
-        >(
-            "select run_id::text,issue,fingerprint,id::text,state::text,due_at::text,display_name
-         from private.training_escalations e where run_id=any($1::text[]::uuid[])
-         order by e.created_at desc,e.id limit $2",
-        )
-        .bind(ids)
-        .bind(LIMIT)
+            _,
+        >(sql, args)
         .fetch_all(db)
         .await?,
     )?;
