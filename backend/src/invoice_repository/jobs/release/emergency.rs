@@ -169,10 +169,7 @@ impl Price {
     }
     async fn publish(&self, db: &mut PgConnection, day: &Day) -> Result<(String, i64)> {
         let key = crate::invoice_repository::request_keys::fresh()?;
-        sqlx::query("select set_config('luminovia.sick_job',$1,true)")
-            .bind(&key)
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "sick_job" => &key).await?;
         crate::invoice_repository::pricing::resolved_split(db).await?;
         let written = sqlx::query(crate::invoice_repository::business_activity::CREATED_SICK_NEW)
             .bind(&key)
@@ -289,15 +286,11 @@ async fn issue(
     let retired: bool = sqlx::query_scalar("select allowed from private.release_retired")
         .fetch_one(&mut *db)
         .await?;
-    sqlx::query("select set_config('luminovia.sick_day',$1,true)")
-        .bind(if retired { source.claim.as_str() } else { "" })
-        .execute(&mut *db)
+    local_context!(&mut *db, "sick_day" => if retired { source.claim.as_str() } else { "" })
         .await?;
     sqlx::query("insert into private.sick_days(job_id,source_claim_id,teaching_date,released_count,released_gross) values($1::text::uuid,$2::text::uuid,$3::text::date,$4,$5::text::numeric)")
  .bind(&key).bind(&source.claim).bind(day.date.to_string()).bind(count).bind(money(gross)?).execute(&mut *db).await?;
-    sqlx::query("select set_config('luminovia.sick_day','',true)")
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "sick_day" => "").await?;
     sqlx::query("insert into private.release_write_events(claim_id,actor_id,event_type) values($1::text::uuid,auth.uid(),'emergency_day_released')").bind(&source.claim).execute(&mut *db).await?;
     audit(
         db,

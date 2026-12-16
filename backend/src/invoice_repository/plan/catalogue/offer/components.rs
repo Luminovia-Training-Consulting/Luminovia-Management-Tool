@@ -126,13 +126,15 @@ pub(super) async fn save(db: &mut PgConnection, job: &str, plan: &Value) -> Resu
         return Err(BAD);
     }
     let args = json!({"p_job_id":job,"p_action":"save","p_expected_version":version,"p_payload":{"configuration":cfg,"unpaid_breaks":unpaid}});
-    sqlx::query("select set_config('request.path','/rpc/training_offer_compensation',true)")
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db,
+        "request.path" => @fixed: "/rpc/training_offer_compensation",
+    )
+    .await?;
     let result = pricing::offer(db, serde_json::from_value(args).map_err(|_| BAD)?).await?;
-    sqlx::query("select set_config('request.path','/rpc/platform_json_plan',true)")
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db,
+        "request.path" => @fixed: "/rpc/platform_json_plan",
+    )
+    .await?;
     if result.is_null() {
         return Err(DENIED);
     }

@@ -23,8 +23,12 @@ pub(in crate::invoice_repository) async fn bind(
             latest = latest.max(Some(row?));
         }
     }
-    sqlx::query("select set_config('luminovia.exam_revision',$1,true),set_config('luminovia.exam_window_key','',true),set_config('luminovia.exam_window_end','',true)")
-        .bind(latest.map(|rev|rev.to_string()).unwrap_or_default()).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "exam_revision" => latest.map(|rev|rev.to_string()).unwrap_or_default(),
+        "exam_window_key" => "",
+        "exam_window_end" => "",
+    )
+    .await?;
     if latest.is_none() {
         return Ok(());
     }
@@ -44,8 +48,11 @@ pub(in crate::invoice_repository) async fn bind(
             return Err(DENIED);
         }
         let until = extend(stamp(&base)?, minutes)?;
-        sqlx::query("select set_config('luminovia.exam_window_key',$1,true),set_config('luminovia.exam_window_end',$2,true)")
-          .bind(snapshot).bind(utc(until)).execute(db).await?;
+        local_context!(db,
+            "exam_window_key" => snapshot,
+            "exam_window_end" => utc(until),
+        )
+        .await?;
     }
     Ok(())
 }

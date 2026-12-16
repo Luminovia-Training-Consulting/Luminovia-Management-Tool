@@ -56,26 +56,16 @@ async fn complete(
     // A single statement verifies the worker role and sets every local
     // scope value before the protected views are read. No scope is
     // installed if either role check fails.
-    sqlx::query(
-        "select set_config('luminovia.billing_installation',$1,true),
-                set_config('luminovia.billing_actor',$2,true),
-                set_config('luminovia.billing_lease',$3,true),
-                set_config('luminovia.billing_kind',$4,true),
-                set_config('luminovia.billing_sha256',$5,true),
-                set_config('luminovia.billing_scanner',$6,true),
-                set_config('luminovia.billing_document',$7,true),
-                set_config('luminovia.billing_version',$8,true)
-         where current_user='service_role' and current_setting('role',true)='service_role'",
+    worker_context!(&mut *db,
+        "billing_installation" => id(input.installation)?,
+        "billing_actor" => &actor,
+        "billing_lease" => &lease,
+        "billing_kind" => kind,
+        "billing_sha256" => input.sha256,
+        "billing_scanner" => scanner,
+        "billing_document" => &document,
+        "billing_version" => &version,
     )
-    .bind(id(input.installation)?)
-    .bind(&actor)
-    .bind(&lease)
-    .bind(kind)
-    .bind(input.sha256)
-    .bind(scanner)
-    .bind(&document)
-    .bind(&version)
-    .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
     let owner: String =

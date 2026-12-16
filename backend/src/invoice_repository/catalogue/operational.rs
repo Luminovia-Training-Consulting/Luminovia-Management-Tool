@@ -85,10 +85,7 @@ async fn validate(db: &mut PgConnection, org: &str, config: &Value) -> Result<Op
     Ok(contact)
 }
 async fn company(db: &mut PgConnection, org: &str, edit: bool) -> Result<()> {
-    sqlx::query("select set_config('luminovia.preset_org',$1,true)")
-        .bind(org)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "preset_org" => org).await?;
     let sql = if edit {
         "select id from private.operational_company for no key update"
     } else {

@@ -16,8 +16,8 @@ pub(super) async fn outline(db: &mut PgConnection, p: Outline) -> Result<Value> 
     let version = id(&p.p_version_id)?;
     target(db, &run, Some(&version), None).await?;
     actor(db).await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended(auth.uid()::text,0))")
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::actor("", "")
+        .acquire(&mut *db)
         .await?;
     require(db, "select id from private.filing_outline_run for share").await?;
     file(db).await?;

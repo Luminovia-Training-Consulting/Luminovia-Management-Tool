@@ -198,11 +198,12 @@ impl InvoiceRepository {
         sqlx::query("set local datestyle = 'ISO, YMD'")
             .execute(&mut *tx)
             .await?;
-        sqlx::query(super::REQUEST)
-            .bind(r#"{"role":"anon"}"#)
-            .bind(CAPABILITIES)
-            .execute(&mut *tx)
-            .await?;
+        crate::invoice_repository::session_dao::request(
+            &mut *tx,
+            r#"{"role":"anon"}"#,
+            CAPABILITIES,
+        )
+        .await?;
         sqlx::query("select 1 where auth.uid() is null and current_user='authenticated'")
             .fetch_optional(&mut *tx)
             .await?

@@ -110,11 +110,11 @@ async fn reserve(
     }
     // Match the allocator's lock order. A replay may only return this exact
     // course, purpose, assignment revision and immutable file.
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('documents-global-quota',0))")
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key("documents-global-quota")
+        .acquire(&mut *db)
         .await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('documents:'||auth.uid()::text,0))")
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::actor("documents:", "")
+        .acquire(&mut *db)
         .await?;
     // Waiting on allocator locks can carry the request past its deadline.
     if window

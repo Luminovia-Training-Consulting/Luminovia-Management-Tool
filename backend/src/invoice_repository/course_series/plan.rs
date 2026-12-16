@@ -101,7 +101,12 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
         Sha256::digest(canonical(&json!([org, template, p.p_time_zone, p.p_runs])).as_bytes())
             .to_vec();
     if let Some(request) = &key {
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended('course-series-request:'||auth.uid()::text||':'||$1::text,0))").bind(request).execute(&mut *db).await?;
+        crate::invoice_repository::context_dao::Lock::actor(
+            "course-series-request:",
+            format!(":{}", request),
+        )
+        .acquire(&mut *db)
+        .await?;
         let previous:Option<(Vec<u8>,Vec<String>,Vec<String>)>=sqlx::query_as(
             "select request_digest,run_ids::text[],array(select r.id::text from private.calendar_runs r
               where r.id=any(q.run_ids) and r.organisation_id=$2::text::uuid)

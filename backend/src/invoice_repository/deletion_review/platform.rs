@@ -76,17 +76,20 @@ pub(in crate::invoice_repository) async fn execute(
         )
         .await?;
     if !p.apply {
-        sqlx::query("select set_config('request.path','/rpc/platform_json_plan',true)")
-            .execute(&mut *tx)
-            .await?;
+        local_context!(&mut *tx,
+            "request.path" => @fixed: "/rpc/platform_json_plan",
+        )
+        .await?;
     }
     let actor = session.actor.to_string();
     let subrequest = request_id(&actor, p.request, p.key);
     if p.apply {
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-            .bind(format!("platform-json-plan:{actor}:{}", p.request))
-            .execute(&mut *tx)
-            .await?;
+        crate::invoice_repository::context_dao::Lock::key(format!(
+            "platform-json-plan:{actor}:{}",
+            p.request
+        ))
+        .acquire(&mut *tx)
+        .await?;
         confirm::lock_actor(&mut tx).await?;
     }
     sqlx::query("select p.id from public.profiles p where p.active and p.id=auth.uid() and p.id=$1::text::uuid
@@ -94,7 +97,11 @@ pub(in crate::invoice_repository) async fn execute(
  and exists(select from public.user_roles where user_id=p.id and role in ('owner','admin','management'))").bind(&actor)
  .fetch_optional(&mut *tx).await?.ok_or(DENIED)?;
     let prior = if p.apply {
-        sqlx::query("select set_config('luminovia.delete_plan_request',$1,true),set_config('luminovia.delete_plan_operation',$2,true)").bind(p.request).bind(&subrequest).execute(&mut *tx).await?;
+        local_context!(&mut *tx,
+            "delete_plan_request" => p.request,
+            "delete_plan_operation" => &subrequest,
+        )
+        .await?;
         sqlx::query_as::<_,(Vec<u8>,String)>("select request_digest,operation_receipts::text from private.deletion_plan_receipts where actor_id=auth.uid() and request_id=$1::text::uuid").bind(p.request).fetch_optional(&mut *tx).await?
     } else {
         None

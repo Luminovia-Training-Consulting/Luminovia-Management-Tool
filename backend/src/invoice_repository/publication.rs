@@ -20,9 +20,7 @@ pub(super) async fn collect<T>(work: impl Future<Output = Result<T>>) -> Result<
 }
 
 pub(super) async fn arm(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select set_config('luminovia.publication_source','signed-job-v1',true)")
-        .execute(db)
-        .await?;
+    local_context!(db, "publication_source" => "signed-job-v1").await?;
     Ok(())
 }
 
@@ -32,9 +30,7 @@ pub(super) async fn finish(
     published: bool,
     initial: bool,
 ) -> Result<()> {
-    sqlx::query("select set_config('luminovia.publication_source','',true)")
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "publication_source" => "").await?;
     if !published {
         return Ok(());
     }
@@ -58,10 +54,7 @@ pub(super) async fn flush(db: &mut PgConnection, pending: Pending) -> Result<()>
 }
 
 async fn emit(db: &mut PgConnection, job: &str, initial: bool) -> Result<()> {
-    sqlx::query("select set_config('luminovia.published_job',$1::text::uuid::text,true)")
-        .bind(job)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "published_job" => @identifier: job).await?;
     let (state, reopened): (String, bool) = sqlx::query_as(
         "select status,cancelled
          from private.notification_published_jobs where job_id=$1::text::uuid",
@@ -92,8 +85,6 @@ async fn emit(db: &mut PgConnection, job: &str, initial: bool) -> Result<()> {
             offer_mail::publish(db, job).await?;
         }
     }
-    sqlx::query("select set_config('luminovia.published_job','',true)")
-        .execute(db)
-        .await?;
+    local_context!(db, "published_job" => "").await?;
     Ok(())
 }

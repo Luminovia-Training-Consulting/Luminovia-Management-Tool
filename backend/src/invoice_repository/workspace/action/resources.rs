@@ -26,10 +26,7 @@ async fn share(db: &mut PgConnection, c: &Change<'_>) -> Result<(String, String,
     }
     require(category == "material" || c.has("premium"))?;
     let version = key(&c.data["version_id"])?;
-    sqlx::query("select set_config('luminovia.ws_version',$1,true)")
-        .bind(&version)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "ws_version" => &version).await?;
     lock(db, "select id from private.ws_lock_document for update").await?;
     lock(db, "select id from private.ws_lock_version for share").await?;
     lock(db, "select id from private.ws_share_source").await?;
@@ -94,10 +91,7 @@ async fn share(db: &mut PgConnection, c: &Change<'_>) -> Result<(String, String,
 }
 async fn remove(db: &mut PgConnection, c: &Change<'_>) -> Result<(String, String, String)> {
     let target = key(&c.data["id"])?;
-    sqlx::query("select set_config('luminovia.ws_resource',$1,true)")
-        .bind(&target)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "ws_resource" => &target).await?;
     let (owner,version):(String,String)=sqlx::query_as("select ownership_kind::text,version_id::text from private.ws_lock_resource where removed_at is null for update").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     sqlx::query("select organisation_id from private.ws_lock_membership for share")
         .fetch_all(&mut *db)

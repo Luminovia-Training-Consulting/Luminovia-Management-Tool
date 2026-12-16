@@ -38,26 +38,20 @@ async fn target(
         Some((lease, verdict)) => (id(lease)?, verdict),
         None => (String::new(), ""),
     };
-    sqlx::query(
-        "select set_config('luminovia.file_worker_document',$1,true),
-                set_config('luminovia.file_worker_version',$2,true),
-                set_config('luminovia.file_worker_lease',$3,true),
-                set_config('luminovia.file_worker_verdict',$4,true)",
+    local_context!(db,
+        "file_worker_document" => id(document)?,
+        "file_worker_version" => id(version)?,
+        "file_worker_lease" => lease,
+        "file_worker_verdict" => verdict,
     )
-    .bind(id(document)?)
-    .bind(id(version)?)
-    .bind(lease)
-    .bind(verdict)
-    .execute(db)
     .await?;
     Ok(())
 }
 
 pub(super) async fn begin(db: &mut PgConnection, input: Target) -> Result<Value> {
     target(db, &input.p_document_id, &input.p_version_id, None).await?;
-    sqlx::query("select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1,0))")
-        .bind(DELETION_LOCK)
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key(DELETION_LOCK)
+        .acquire(&mut *db)
         .await?;
     let document: Option<String> =
         sqlx::query_scalar("select id::text from private.file_worker_begin_document for share")
@@ -272,12 +266,9 @@ pub(super) async fn scan(
 }
 
 async fn contract(db: &mut PgConnection, hash: &str, edition: &str) -> Result<()> {
-    sqlx::query(
-        "select pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended($1,0))",
-    )
-    .bind(DELETION_LOCK)
-    .execute(&mut *db)
-    .await?;
+    crate::invoice_repository::context_dao::Lock::key(DELETION_LOCK)
+        .shared(db)
+        .await?;
     let binding = sqlx::query(
         "select expected_sha256,retained_at::text,shared_with_company
         from private.file_worker_contract",

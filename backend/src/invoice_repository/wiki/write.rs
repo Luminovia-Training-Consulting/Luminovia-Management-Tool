@@ -23,11 +23,9 @@ pub(super) struct Attach {
 }
 
 async fn check_rate(db: &mut PgConnection) -> Result<()> {
-    sqlx::query(
-        "select pg_advisory_xact_lock(hashtextextended('knowledge-author:'||auth.uid()::text,0))",
-    )
-    .execute(&mut *db)
-    .await?;
+    crate::invoice_repository::context_dao::Lock::actor("knowledge-author:", "")
+        .acquire(&mut *db)
+        .await?;
     if Rate::WikiRevision.reached(db, None).await? {
         return Err(ReadError::TooLarge);
     }
@@ -98,9 +96,12 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     let source = crate::invoice_repository::canonical::jsonb(&p.p_content, 200_000).ok_or(BAD)?;
     check_rate(db).await?;
     let (key, next, previous) = head(db, optional(p.p_id)?, p.p_expected_version).await?;
-    sqlx::query("select set_config('luminovia.wiki_revision_effect','rust-v1',true),
-     set_config('luminovia.wiki_effect_version',$1,true),set_config('luminovia.wiki_effect_previous',$2,true)")
-        .bind(next.to_string()).bind((next - 1).to_string()).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "wiki_revision_effect" => "rust-v1",
+        "wiki_effect_version" => next.to_string(),
+        "wiki_effect_previous" => (next - 1).to_string(),
+    )
+    .await?;
     sqlx::query(
         crate::invoice_repository::business_activity::REVIEWED_CREATED_WIKI_AUTHOR_REVISION,
     )

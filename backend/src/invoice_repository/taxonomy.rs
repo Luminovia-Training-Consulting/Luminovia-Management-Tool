@@ -10,10 +10,7 @@ pub(super) mod sql;
 type Result<T> = std::result::Result<T, ReadError>;
 
 pub(super) async fn arm(db: &mut PgConnection, statement: &'static str) -> Result<&'static str> {
-    sqlx::query("select set_config('luminovia.taxonomy_statement',$1,true)")
-        .bind(format!("{:x}", Sha256::digest(statement.as_bytes())))
-        .execute(db)
-        .await?;
+    local_context!(db,"taxonomy_statement" => format!("{:x}", Sha256::digest(statement.as_bytes()))).await?;
     Ok(statement)
 }
 
@@ -36,10 +33,7 @@ pub(super) async fn topics(
     if active.len() != ids.len() || active.contains(&false) {
         return Err(ReadError::BadRequest);
     }
-    sqlx::query("select set_config('luminovia.selected_topics',$1,true)")
-        .bind(ids.join(","))
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "selected_topics" => ids.join(",")).await?;
     arm(db, statement).await
 }
 
@@ -61,9 +55,7 @@ pub(super) async fn owners(db: &mut PgConnection, runs: &[&str]) -> Result<()> {
             return Err(ReadError::BadRequest);
         }
     }
-    sqlx::query("select set_config('luminovia.taxonomy_statement','',true)")
-        .execute(db)
-        .await?;
+    local_context!(db, "taxonomy_statement" => "").await?;
     Ok(())
 }
 

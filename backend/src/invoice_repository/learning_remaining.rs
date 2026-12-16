@@ -36,10 +36,7 @@ pub(super) async fn completion_pdf_brand(db: &mut PgConnection) -> Result<Option
 }
 
 pub(super) async fn readiness_task_notice(db: &mut PgConnection, key: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.readiness_notice_task',$1,true)")
-        .bind(key)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "readiness_notice_task" => key).await?;
     sqlx::query("insert into private.learning_readiness_notice(user_id,kind,resource_id)
       select user_id,'readiness_task',id from private.learning_readiness_recipient
       on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=$1::text::timestamptz")

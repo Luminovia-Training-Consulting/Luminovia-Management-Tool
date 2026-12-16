@@ -57,36 +57,26 @@ pub(super) async fn sharing(
     run: &str,
     version: &str,
 ) -> Result<(), ReadError> {
-    sqlx::query(
-        "select set_config('luminovia.course_share_checked','',true),
-         set_config('luminovia.course_share_run',$1,true),
-         set_config('luminovia.course_share_version',$2,true)",
+    local_context!(&mut *db,
+        "course_share_checked" => "",
+        "course_share_run" => run,
+        "course_share_version" => version,
     )
-    .bind(run)
-    .bind(version)
-    .execute(&mut *db)
     .await?;
-    sqlx::query(
-        "select set_config('luminovia.course_share_checked','rust-v1',true)
-         from private.course_share_source where version_id=$1::text::uuid and run_id=$2::text::uuid",
-    )
-    .bind(version)
-    .bind(run)
-    .fetch_optional(db)
-    .await?
-    .ok_or(ReadError::Denied)?;
+    if !super::context_dao::course_share(db, version, run).await? {
+        return Err(ReadError::Denied);
+    }
     Ok(())
 }
 
 /// Clear the permit before subsequent effects and before the next batch item.
 /// A failed command aborts the transaction and discards its local settings.
 pub(super) async fn shared(db: &mut PgConnection) -> Result<(), ReadError> {
-    sqlx::query(
-        "select set_config('luminovia.course_share_checked','',true),
-         set_config('luminovia.course_share_run','',true),
-         set_config('luminovia.course_share_version','',true)",
+    local_context!(db,
+        "course_share_checked" => "",
+        "course_share_run" => "",
+        "course_share_version" => "",
     )
-    .execute(db)
     .await?;
     Ok(())
 }

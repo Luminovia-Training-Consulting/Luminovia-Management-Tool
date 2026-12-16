@@ -38,7 +38,11 @@ pub(super) async fn apply(db: &mut PgConnection, op: Operation<'_>) -> Result<Va
     if update {
         id(op.request)?;
     }
-    sqlx::query("select set_config('luminovia.plan_tool_run',$1,true),set_config('luminovia.materials_run',$1,true)").bind(&run).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "plan_tool_run" => &run,
+        "materials_run" => &run,
+    )
+    .await?;
     sqlx::query("select id from private.plan_tool_scope")
         .fetch_optional(&mut *db)
         .await?
@@ -75,8 +79,8 @@ async fn lock(db: &mut PgConnection, run: &str, kind: &str) -> Result<()> {
             .await?
             .ok_or(DENIED)?;
         if kind == OUTLINE {
-            sqlx::query("select pg_advisory_xact_lock(hashtextextended(auth.uid()::text,0))")
-                .execute(&mut *db)
+            crate::invoice_repository::context_dao::Lock::actor("", "")
+                .acquire(&mut *db)
                 .await?;
         }
         sqlx::query("select id from private.plan_tool_lock_run for share")
@@ -84,12 +88,9 @@ async fn lock(db: &mut PgConnection, run: &str, kind: &str) -> Result<()> {
             .await?
             .ok_or(DENIED)?;
         if kind == READINESS {
-            sqlx::query(
-                "select pg_advisory_xact_lock(hashtextextended('course-readiness:'||$1::text,0))",
-            )
-            .bind(run)
-            .execute(db)
-            .await?;
+            crate::invoice_repository::context_dao::Lock::key(format!("course-readiness:{}", run))
+                .acquire(db)
+                .await?;
         }
     } else if matches!(kind, QUIZ | CURRICULUM | EXAM) {
         sqlx::query("select id from private.plan_tool_lock_run for no key update")

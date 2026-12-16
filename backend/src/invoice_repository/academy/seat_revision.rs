@@ -3,6 +3,8 @@
 //! row/version when writing it. A missing scoped row is never initialized.
 use super::{CONFLICT, DENIED, PgConnection, Result};
 
+mod dao;
+
 pub(crate) enum SeatWriter {
     Activation,
     Invitation,
@@ -11,21 +13,12 @@ pub(crate) enum SeatWriter {
 
 impl SeatWriter {
     pub(crate) async fn advance(self, db: &mut PgConnection) -> Result<()> {
-        let (lock, save) = match self {
-            Self::Activation => (
-                "select revision from private.academy_activation_seat for update",
-                "update private.academy_activation_seat set revision=$2 where revision=$1 returning revision",
-            ),
-            Self::Invitation => (
-                "select revision from private.invite_academy_seat for update",
-                "update private.invite_academy_seat set revision=$2 where revision=$1 returning revision",
-            ),
-            Self::Identity => (
-                "select revision from private.identity_semaphore for update",
-                "update private.identity_semaphore set revision=$2 where revision=$1 returning revision",
-            ),
+        let target = match self {
+            Self::Activation => dao::Target::Activation,
+            Self::Invitation => dao::Target::Invitation,
+            Self::Identity => dao::Target::Identity,
         };
-        advance(db, lock, save).await
+        advance(db, target).await
     }
 }
 
@@ -34,24 +27,13 @@ impl SeatWriter {
 pub async fn advance_installation_seat_revision(
     db: &mut PgConnection,
 ) -> std::result::Result<(), super::ReadError> {
-    advance(
-        db,
-        "select revision from private.academy_seat_revision where singleton for update",
-        "update private.academy_seat_revision set revision=$2 where singleton and revision=$1 returning revision",
-    ).await
+    advance(db, dao::Target::Installation).await
 }
 
-async fn advance(db: &mut PgConnection, lock: &'static str, save: &'static str) -> Result<()> {
-    let previous = sqlx::query_scalar::<_, i64>(lock)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+async fn advance(db: &mut PgConnection, target: dao::Target) -> Result<()> {
+    let previous = target.lock(db).await?.ok_or(DENIED)?;
     let next = previous.checked_add(1).ok_or(CONFLICT)?;
-    let stored = sqlx::query_scalar::<_, i64>(save)
-        .bind(previous)
-        .bind(next)
-        .fetch_optional(db)
-        .await?;
+    let stored = target.save(db, previous, next).await?;
     if stored != Some(next) {
         return Err(CONFLICT);
     }

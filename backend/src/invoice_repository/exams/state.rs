@@ -29,11 +29,7 @@ pub(super) async fn results(db: &mut PgConnection, input: Results) -> Result<Val
         .p_run_id
         .map(|v| id(v.as_str().ok_or(BAD)?))
         .transpose()?;
-    let scope = match user {
-        Some(user) => sqlx::query("select set_config('luminovia.timed_user',$1,true)").bind(user),
-        None => sqlx::query("select set_config('luminovia.timed_user',auth.uid()::text,true)"),
-    };
-    scope.execute(&mut *db).await?;
+    local_context!(&mut *db,"timed_user" => @actor: user.as_deref()).await?;
     let rows=sqlx::query("select run_id::text,course,title,score,pass_percent,published_at::text from private.timed_results r
  where ($1::text is null or organisation_id=$1::text::uuid) and ($2::text is null or r.run_id=$2::text::uuid)
  order by r.published_at desc,r.run_id").bind(org).bind(run).fetch_all(db).await?;

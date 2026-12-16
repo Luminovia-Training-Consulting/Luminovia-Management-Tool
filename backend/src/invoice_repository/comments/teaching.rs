@@ -48,19 +48,13 @@ async fn authorize_day(db: &mut PgConnection) -> Result<()> {
             if first > last {
                 continue;
             }
-            sqlx::query(
-                "select set_config('luminovia.comment_slot_id',$1,true),
-           set_config('luminovia.comment_teacher',$2,true),
-           set_config('luminovia.comment_start',$3,true),
-           set_config('luminovia.comment_end',$4,true),
-           set_config('luminovia.comment_zone',$5,true)",
+            local_context!(&mut *db,
+                "comment_slot_id" => row.try_get::<&str, _>("slot_id")?,
+                "comment_teacher" => row.try_get::<&str, _>("lecturer_id")?,
+                "comment_start" => start,
+                "comment_end" => end,
+                "comment_zone" => zone,
             )
-            .bind(row.try_get::<&str, _>("slot_id")?)
-            .bind(row.try_get::<&str, _>("lecturer_id")?)
-            .bind(start)
-            .bind(end)
-            .bind(zone)
-            .execute(&mut *db)
             .await?;
             return Ok(());
         }
@@ -94,11 +88,9 @@ pub(super) async fn prepare_exam(db: &mut PgConnection, input: Exam) -> Result<V
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query(
-        "select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(auth.uid()::text,0))",
-    )
-    .execute(&mut *db)
-    .await?;
+    crate::invoice_repository::context_dao::Lock::actor("", "")
+        .acquire(&mut *db)
+        .await?;
     authorize_day(db).await?;
     sqlx::query("select id from private.comment_teaching_staff where lecturer_id=auth.uid()")
         .fetch_optional(&mut *db)

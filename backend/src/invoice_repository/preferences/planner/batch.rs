@@ -364,9 +364,8 @@ pub(in super::super) async fn apply(db: &mut PgConnection, p: Request) -> Result
     // A replay waits for account administration and the original command.
     calendar_effects::profile(db).await?;
     let actor = scope.authorize(db).await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(format!("calendar-json:{actor}:{request}"))
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key(format!("calendar-json:{actor}:{request}"))
+        .acquire(&mut *db)
         .await?;
     let hash = Sha256::digest(bytes.as_bytes()).to_vec();
     if let Some((saved, result)) = sqlx::query_as::<_, (Vec<u8>, String)>(

@@ -73,19 +73,13 @@ pub(super) async fn execute(
     {
         return Err(BAD);
     }
-    sqlx::query(
-        "select set_config('luminovia.file_worker_version',$1,true),
-        set_config('luminovia.file_worker_attachment',$2,true),
-        set_config('luminovia.file_worker_kind',$3,true),
-        set_config('luminovia.file_worker_hash',$4,true),
-        set_config('luminovia.file_worker_actor',$5,true)",
+    local_context!(&mut *db,
+        "file_worker_version" => &version,
+        "file_worker_attachment" => target.as_deref().unwrap_or_default(),
+        "file_worker_kind" => p.p_kind.key(),
+        "file_worker_hash" => p.p_sha256.as_deref().unwrap_or_default(),
+        "file_worker_actor" => actor.as_deref().unwrap_or_default(),
     )
-    .bind(&version)
-    .bind(target.as_deref().unwrap_or_default())
-    .bind(p.p_kind.key())
-    .bind(p.p_sha256.as_deref().unwrap_or_default())
-    .bind(actor.as_deref().unwrap_or_default())
-    .execute(&mut *db)
     .await?;
     if let Some(actor) = actor {
         let details = if matches!(p.p_kind, Kind::Expense) {

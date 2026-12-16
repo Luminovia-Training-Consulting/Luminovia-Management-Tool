@@ -84,10 +84,7 @@ pub(super) async fn execute(db: &mut PgConnection, c: &Change<'_>) -> Result<Val
         .as_u64()
         .filter(|n| *n < 1_000_000_000)
         .ok_or(BAD)?;
-    sqlx::query("select set_config('luminovia.ws_user',$1,true)")
-        .bind(&user)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "ws_user" => &user).await?;
     lock(db, "select user_id from private.ws_lock_enrolled for share").await?;
     let publish = c.kind == "gradebook_publish";
     let best = if publish {

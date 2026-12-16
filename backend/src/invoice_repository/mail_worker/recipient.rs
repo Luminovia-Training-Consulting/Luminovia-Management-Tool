@@ -244,10 +244,11 @@ pub(super) async fn as_recipient(
     sqlx::query("set local statement_timeout='3s'")
         .execute(&mut *tx)
         .await?;
-    sqlx::query(super::super::REQUEST)
-        .bind(json!({"sub":user,"role":"authenticated","aal":"aal1"}).to_string())
-        .bind("/rpc/notification_inbox")
-        .execute(&mut *tx)
-        .await?;
+    crate::invoice_repository::session_dao::request(
+        &mut *tx,
+        json!({"sub":user,"role":"authenticated","aal":"aal1"}).to_string(),
+        "/rpc/notification_inbox",
+    )
+    .await?;
     Ok(tx)
 }

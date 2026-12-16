@@ -57,10 +57,7 @@ pub(super) async fn group(
     intake: Option<&str>,
     submit: bool,
 ) -> Result<Group> {
-    sqlx::query("select set_config('luminovia.bill_selected',$1,true)")
-        .bind(format!("{{{}}}", bill.ids.join(",")))
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "bill_selected" => format!("{{{}}}", bill.ids.join(","))).await?;
     sqlx::query("select id from private.receivable_jobs order by id for update")
         .fetch_all(&mut *db)
         .await?;

@@ -78,8 +78,11 @@ fn uuid(s: &str) -> Result<String> {
     Ok(s.to_ascii_lowercase())
 }
 async fn scope(db: &mut PgConnection, org: &str, user: Option<&str>) -> Result<()> {
-    sqlx::query("select set_config('luminovia.participant_org',$1,true),set_config('luminovia.participant_user',$2,true)")
-        .bind(uuid(org)?).bind(user.map(uuid).transpose()?.unwrap_or_default()).execute(db).await?;
+    local_context!(db,
+        "participant_org" => uuid(org)?,
+        "participant_user" => user.map(uuid).transpose()?.unwrap_or_default(),
+    )
+    .await?;
     Ok(())
 }
 async fn target(db: &mut PgConnection, org: &str, user: &str) -> Result<()> {

@@ -200,13 +200,10 @@ pub(super) async fn save(db: &mut PgConnection, mut r: Request) -> Result<Value>
     // The locked commission_job and pricing_editable projections both
     // exclude imported training blocks. Bind this one checked quote only.
     if text(&row, "edition")? == "internal" {
-        sqlx::query(
-            "select set_config('luminovia.commission_job',$1::text::uuid::text,true),
-             set_config('luminovia.commission_org',$2,true)",
+        local_context!(&mut *db,
+            "commission_job" => @identifier: &r.id,
+            "commission_org" => text(&row, "organisation_id")?,
         )
-        .bind(&r.id)
-        .bind(text(&row, "organisation_id")?)
-        .execute(&mut *db)
         .await?;
     }
     let result = sqlx::query(if exists { UPDATE } else { INSERT })
@@ -228,8 +225,11 @@ pub(super) async fn save(db: &mut PgConnection, mut r: Request) -> Result<Value>
         .bind(jiff::Timestamp::now().to_string())
         .execute(&mut *db)
         .await?;
-    sqlx::query("select set_config('luminovia.commission_job','',true),set_config('luminovia.commission_org','',true)")
-        .execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "commission_job" => "",
+        "commission_org" => "",
+    )
+    .await?;
     if result.rows_affected() != 1 {
         return Err(ReadError::Conflict);
     }

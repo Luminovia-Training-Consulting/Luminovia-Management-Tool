@@ -63,7 +63,12 @@ pub(super) async fn draft(db: &mut PgConnection, p: Draft) -> Result<Value> {
         string(&slot["ends_at"])?;
     }
     let fingerprint = digest(json!([org, template, title, payload]));
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('academy-course-draft:'||auth.uid()::text||':'||$1::text,0))").bind(&key).execute(&mut *db).await?;
+    crate::invoice_repository::context_dao::Lock::actor(
+        "academy-course-draft:",
+        format!(":{}", &key),
+    )
+    .acquire(&mut *db)
+    .await?;
     let prior:Option<(Vec<u8>,String)>=sqlx::query_as("select request_digest,run_id::text from private.package_academy_drafts where request_id=$1::text::uuid").bind(&key).fetch_optional(&mut *db).await?;
     if let Some((hash, course)) = prior {
         if hash != fingerprint {
@@ -113,7 +118,11 @@ pub(super) async fn action(db: &mut PgConnection, p: ActionInput) -> Result<Valu
     exact(&payload, fields(kind)?)?;
     ensure(p.p_expected_version >= 0 && !payload.to_string().contains("\\u0000"))?;
     actor(db).await?;
-    sqlx::query("select set_config('luminovia.workspace_run',$1,true),set_config('luminovia.ws_action',$2,true)").bind(&run).bind(kind).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "workspace_run" => &run,
+        "ws_action" => kind,
+    )
+    .await?;
     sqlx::query("select id from private.ws_lock_run for no key update")
         .fetch_optional(&mut *db)
         .await?
@@ -155,7 +164,12 @@ pub(super) async fn action(db: &mut PgConnection, p: ActionInput) -> Result<Valu
         let key = id(string(&payload["request_id"])?)?;
         payload.as_object_mut().ok_or(BAD)?.remove("request_id");
         let fingerprint = digest(payload.clone());
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended('academy-preparation:'||auth.uid()::text||':'||$1::text,0))").bind(&key).execute(&mut *db).await?;
+        crate::invoice_repository::context_dao::Lock::actor(
+            "academy-preparation:",
+            format!(":{}", &key),
+        )
+        .acquire(&mut *db)
+        .await?;
         let prior:Option<(String,Vec<u8>,String)>=sqlx::query_as("select course_id::text,digest,item_id::text from private.package_academy_preparation where request_id=$1::text::uuid").bind(&key).fetch_optional(&mut *db).await?;
         if let Some((course, hash, item)) = prior {
             if course != run || fingerprint != hash {

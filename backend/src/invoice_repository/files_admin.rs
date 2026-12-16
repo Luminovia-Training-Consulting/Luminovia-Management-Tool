@@ -37,8 +37,12 @@ async fn target(
     version: Option<&str>,
     session: Option<&str>,
 ) -> Result<()> {
-    sqlx::query("select set_config('luminovia.filing_target',$1,true),set_config('luminovia.filing_version',$2,true),set_config('luminovia.filing_session',$3,true)")
- .bind(key).bind(version.unwrap_or("")).bind(session.unwrap_or("")).execute(db).await?;
+    local_context!(db,
+        "filing_target" => key,
+        "filing_version" => version.unwrap_or(""),
+        "filing_session" => session.unwrap_or(""),
+    )
+    .await?;
     Ok(())
 }
 async fn actor(db: &mut PgConnection) -> Result<()> {

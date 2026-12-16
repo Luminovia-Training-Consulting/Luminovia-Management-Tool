@@ -118,12 +118,14 @@ impl InvoiceRepository {
         sqlx::query("set local statement_timeout = '3000ms'")
             .execute(&mut *tx)
             .await?;
-        sqlx::query(super::REQUEST)
-            .bind(r#"{"role":"anon"}"#)
-            .bind(route)
-            .execute(&mut *tx)
+        crate::invoice_repository::session_dao::request(&mut *tx, r#"{"role":"anon"}"#, route)
             .await?;
-        sqlx::query("select set_config('request.method','GET',true) where auth.uid() is null and current_user='authenticated'").fetch_optional(&mut *tx).await?.ok_or(DENIED)?;
+        {
+            use crate::invoice_repository::context_dao::{Marker, anonymous};
+            if !anonymous(&mut tx, Marker::text("request.method", "GET")).await? {
+                return Err(DENIED);
+            }
+        }
         let output = read(&mut tx, route).await?;
         tx.commit().await?;
         serde_json::to_vec(&output).map_err(|_| INVALID)

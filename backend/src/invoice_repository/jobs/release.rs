@@ -140,18 +140,14 @@ impl Locked {
         Self::acquire(db, claim, false).await
     }
     async fn acquire(db: &mut PgConnection, claim: String, day: bool) -> Result<Self> {
-        sqlx::query("select set_config('luminovia.release_id',$1,true)")
-            .bind(&claim)
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "release_id" => &claim).await?;
         let (job, teacher): (String, String) =
             sqlx::query_as("select job_id::text,lecturer_id::text from private.release_target")
                 .fetch_optional(&mut *db)
                 .await?
                 .ok_or(DENIED)?;
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-            .bind(&teacher)
-            .execute(&mut *db)
+        crate::invoice_repository::context_dao::Lock::key(&teacher)
+            .acquire(&mut *db)
             .await?;
         let (state,capacity,version)=sqlx::query_as::<_,(String,i32,i32)>("select status,capacity::int,lifecycle_version from private.release_write_jobs for update").fetch_one(&mut *db).await?;
         let current: String =
@@ -186,12 +182,9 @@ impl Locked {
     }
 }
 async fn request_lock(db: &mut PgConnection, request: &str) -> Result<()> {
-    sqlx::query(
-        "select pg_advisory_xact_lock(hashtextextended('job-request:'||auth.uid()::text||$1,0))",
-    )
-    .bind(request)
-    .execute(db)
-    .await?;
+    crate::invoice_repository::context_dao::Lock::actor("job-request:", request)
+        .acquire(db)
+        .await?;
     Ok(())
 }
 async fn audit(db: &mut PgConnection, action: &str, resource: &str, details: Value) -> Result<()> {
@@ -273,10 +266,11 @@ async fn close_assignment(db: &mut PgConnection, claim: &str) -> Result<()> {
     retire_pending(db, true).await?;
     let now = Timestamp::now().to_string();
     let retired:Option<String>=sqlx::query_scalar("select id::text from private.release_target where (select allowed from private.release_retired)").fetch_optional(&mut *db).await?;
-    sqlx::query("select set_config('luminovia.handoff','rust-v1',true),set_config('luminovia.retired_claim',$1,true)")
-        .bind(retired.unwrap_or_default())
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db,
+        "handoff" => "rust-v1",
+        "retired_claim" => retired.unwrap_or_default(),
+    )
+    .await?;
     let milestone = crate::invoice_repository::course_hooks::Milestone::Released
         .arm(db, true)
         .await?;
@@ -291,9 +285,11 @@ async fn close_assignment(db: &mut PgConnection, claim: &str) -> Result<()> {
         return Err(STALE);
     }
     milestone.finish(db, claim).await?;
-    sqlx::query("select set_config('luminovia.retired_claim','',true),set_config('luminovia.handoff','',true)")
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db,
+        "retired_claim" => "",
+        "handoff" => "",
+    )
+    .await?;
     sqlx::query("update private.release_write_slots set released_at=$1::text::timestamptz where released_at is null").bind(&now).execute(db).await?;
     Ok(())
 }

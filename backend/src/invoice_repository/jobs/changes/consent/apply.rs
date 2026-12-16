@@ -58,9 +58,7 @@ async fn record(
         .and_then(|n| i32::try_from(n).ok())
         .and_then(|i| i.checked_add(1))
         .ok_or(INVALID)?;
-    sqlx::query("select set_config('luminovia.financial_amendment','rust-v1',true)")
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "financial_amendment" => "rust-v1").await?;
     let key = sqlx::query_scalar::<_, String>(
         crate::invoice_repository::business_activity::CREATED_REPLAN_AMENDMENTS,
     )
@@ -78,9 +76,7 @@ async fn record(
     })
     .fetch_one(&mut *db)
     .await?;
-    sqlx::query("select set_config('luminovia.financial_amendment','',true)")
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "financial_amendment" => "").await?;
     if s.commissioned && amounts::changed(&c.original, &c.proposed)? {
         let gross = cents(text(&s.row, "gross_amount")?)?;
         let budget = cents(text(&s.row, "gross_total_amount")?)?;
@@ -102,9 +98,7 @@ async fn record(
 async fn update(db: &mut PgConnection, c: &Case, shared: bool, commissioned: bool) -> Result<()> {
     let p = &c.proposed;
     let field = |k: &str| p[k].as_str().ok_or(BAD);
-    sqlx::query("select set_config('luminovia.offer_revision','rust-v1',true)")
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "offer_revision" => "rust-v1").await?;
     let rows = sqlx::query(
         "select id::text,lifecycle_version,terms_version from private.replan_jobs order by id",
     )
@@ -172,9 +166,7 @@ async fn update(db: &mut PgConnection, c: &Case, shared: bool, commissioned: boo
             return Err(STALE);
         }
     }
-    sqlx::query("select set_config('luminovia.offer_revision','',true)")
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "offer_revision" => "").await?;
     if shared {
         return Ok(());
     }

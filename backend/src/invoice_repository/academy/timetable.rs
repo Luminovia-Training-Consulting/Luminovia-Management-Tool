@@ -4,6 +4,7 @@ use jiff::{Timestamp, civil::Date};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
+mod dao;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -61,67 +62,62 @@ pub(super) async fn read(db: &mut PgConnection, input: Window) -> Result<Value> 
     let mut id = cursor_id;
     let mut page_next = None;
     loop {
-        let mut rows = sqlx::query(
-            "select s.session_id::text,s.course_run_id::text,s.course_title,
-         s.starts_at::text starts_at,s.ends_at::text ends_at,s.time_zone,s.venue,s.delivery_type
-         from private.academy_timetable_slots s
-         where s.ends_at>$1::text::timestamptz and s.starts_at<$2::text::timestamptz
-         and ($3::text is null or (s.starts_at,s.session_id)>($3::text::timestamptz,$4::text::uuid))
-         order by s.starts_at,s.session_id limit 128",
+        let scanned = dao::visit_page(
+            db,
+            &low,
+            &high,
+            last.as_deref()
+                .zip(id.as_deref())
+                .map(|(at, id)| (at.to_owned(), id.to_owned())),
+            |row| {
+                // Drain the bounded result batch after finding the lookahead row,
+                // so the connection is ready for its next use.
+                if page_next.is_some() {
+                    return Ok(());
+                }
+                let session_id = row.try_get::<&str, _>("session_id")?;
+                let starts_at =
+                    crate::invoice_repository::records::instant(row.try_get("starts_at")?)?;
+                let ends_at = crate::invoice_repository::records::instant(row.try_get("ends_at")?)?;
+                let start = starts_at.parse::<Timestamp>().map_err(|_| super::INVALID)?;
+                let end = ends_at.parse::<Timestamp>().map_err(|_| super::INVALID)?;
+                last = Some(utc(start));
+                id = Some(session_id.to_owned());
+                let name = row.try_get::<&str, _>("time_zone")?;
+                if !zones.contains_key(name) {
+                    let Ok(zone) = TimeZone::get(name) else {
+                        return Ok(());
+                    };
+                    zones.insert(
+                        name.to_owned(),
+                        (midnight(from, &zone)?, midnight(after, &zone)?, zone),
+                    );
+                }
+                let (a, b, zone) = &zones[name];
+                if end <= *a || start >= *b || start >= end {
+                    return Ok(());
+                }
+                if items.len() == 100 {
+                    let prev: &Value = &items[99];
+                    page_next = Some(json!({"start":prev["starts_at"],"id":prev["session_id"]}));
+                    return Ok(());
+                }
+                let day = zone.to_datetime(start).date().max(from);
+                items.push(json!({
+                    "session_id":session_id,
+                    "course_run_id":row.try_get::<&str,_>("course_run_id")?,
+                    "course_title":row.try_get::<&str,_>("course_title")?,
+                    "starts_at":starts_at,
+                    "ends_at":ends_at,
+                    "time_zone":name,
+                    "venue":row.try_get::<Option<&str>,_>("venue")?,
+                    "delivery_type":row.try_get::<&str,_>("delivery_type")?,
+                    "local_day":day.to_string(),
+                }));
+                Ok(())
+            },
         )
-        .bind(&low)
-        .bind(&high)
-        .bind(&last)
-        .bind(&id)
-        .fetch(&mut *db);
-        let mut scanned = 0;
-        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-            let row = row?;
-            scanned += 1;
-            // Drain the bounded result batch after finding the lookahead row,
-            // so the connection is ready for its next use.
-            if page_next.is_some() {
-                continue;
-            }
-            let session_id = row.try_get::<&str, _>("session_id")?;
-            let starts_at = crate::invoice_repository::records::instant(row.try_get("starts_at")?)?;
-            let ends_at = crate::invoice_repository::records::instant(row.try_get("ends_at")?)?;
-            let start = starts_at.parse::<Timestamp>().map_err(|_| super::INVALID)?;
-            let end = ends_at.parse::<Timestamp>().map_err(|_| super::INVALID)?;
-            last = Some(utc(start));
-            id = Some(session_id.to_owned());
-            let name = row.try_get::<&str, _>("time_zone")?;
-            if !zones.contains_key(name) {
-                let Ok(zone) = TimeZone::get(name) else {
-                    continue;
-                };
-                zones.insert(
-                    name.to_owned(),
-                    (midnight(from, &zone)?, midnight(after, &zone)?, zone),
-                );
-            }
-            let (a, b, zone) = &zones[name];
-            if end <= *a || start >= *b || start >= end {
-                continue;
-            }
-            if items.len() == 100 {
-                let prev: &Value = &items[99];
-                page_next = Some(json!({"start":prev["starts_at"],"id":prev["session_id"]}));
-                continue;
-            }
-            let day = zone.to_datetime(start).date().max(from);
-            items.push(json!({
-                "session_id":session_id,
-                "course_run_id":row.try_get::<&str,_>("course_run_id")?,
-                "course_title":row.try_get::<&str,_>("course_title")?,
-                "starts_at":starts_at,
-                "ends_at":ends_at,
-                "time_zone":name,
-                "venue":row.try_get::<Option<&str>,_>("venue")?,
-                "delivery_type":row.try_get::<&str,_>("delivery_type")?,
-                "local_day":day.to_string(),
-            }));
-        }
+        .await?;
         if let Some(next) = page_next {
             return Ok(json!({"rows":items,"next":next}));
         }

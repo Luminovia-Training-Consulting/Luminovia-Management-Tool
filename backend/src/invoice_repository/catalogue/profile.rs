@@ -269,7 +269,11 @@ async fn deselect(
         ),
     };
     if native {
-        sqlx::query("select set_config('luminovia.deselect_user',$1::text::uuid::text,true),set_config('luminovia.deselect_topic',$2::text::uuid::text,true)").bind(key).bind(topic).execute(&mut *db).await?;
+        local_context!(&mut *db,
+            "deselect_user" => @identifier: key,
+            "deselect_topic" => @identifier: topic,
+        )
+        .await?;
     }
     let change = sqlx::query(statement)
         .bind(key)
@@ -280,7 +284,11 @@ async fn deselect(
         if change.rows_affected() == 1 {
             withdraw(db, key, topic).await?;
         }
-        sqlx::query("select set_config('luminovia.deselect_user','',true),set_config('luminovia.deselect_topic','',true)").execute(db).await?;
+        local_context!(db,
+            "deselect_user" => "",
+            "deselect_topic" => "",
+        )
+        .await?;
     }
     Ok(change)
 }

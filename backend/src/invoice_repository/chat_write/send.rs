@@ -169,9 +169,12 @@ async fn selection(
     request: &str,
     document: Option<&str>,
 ) -> Result<()> {
-    sqlx::query("select set_config('luminovia.chat_write_room',$1,true),
-        set_config('luminovia.chat_write_request',$2,true),set_config('luminovia.chat_write_document',$3,true)")
-        .bind(room).bind(request).bind(document.unwrap_or("")).execute(db).await?;
+    local_context!(db,
+        "chat_write_room" => room,
+        "chat_write_request" => request,
+        "chat_write_document" => document.unwrap_or(""),
+    )
+    .await?;
     Ok(())
 }
 

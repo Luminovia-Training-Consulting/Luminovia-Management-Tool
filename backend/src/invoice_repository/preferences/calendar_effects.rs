@@ -30,8 +30,8 @@ pub(super) async fn profile(db: &mut PgConnection) -> Result<()> {
 }
 
 pub(super) async fn actor_mutex(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended(auth.uid()::text,0))")
-        .execute(db)
+    crate::invoice_repository::context_dao::Lock::actor("", "")
+        .acquire(db)
         .await?;
     Ok(())
 }

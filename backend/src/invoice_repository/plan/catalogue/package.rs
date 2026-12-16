@@ -209,17 +209,9 @@ pub(in crate::invoice_repository) async fn exchange_item(
     } else {
         None
     };
-    sqlx::query(
-        "select pg_advisory_xact_lock(hashtextextended('course-json:'||actor::text||':'||$1,0)),
-        set_config('luminovia.plan_key',$1,true),set_config('luminovia.plan_company',$2,true),
-        set_config('luminovia.plan_run','',true),set_config('luminovia.plan_job','',true)
-        from private.plan_cat_actor where management and courses",
-    )
-    .bind(key)
-    .bind(dest.unwrap_or_default())
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    if !crate::invoice_repository::context_dao::plan(db, key, dest.unwrap_or_default()).await? {
+        return Err(DENIED.into());
+    }
     if let Some(receipt) = replay(db, &digest).await? {
         return Ok(receipt);
     }
@@ -247,10 +239,7 @@ pub(in crate::invoice_repository) async fn exchange_item(
             run["template_id"] = json!(t);
             run["organisation_id"] = json!(dest);
             let r = editor::create_record(db, false, run.take()).await?;
-            sqlx::query("select set_config('luminovia.plan_run',$1,true)")
-                .bind(&r)
-                .execute(&mut *db)
-                .await?;
+            local_context!(&mut *db, "plan_run" => &r).await?;
             delivery::save(db, dest, &r, &p["run"]).await?;
             Some(r)
         };

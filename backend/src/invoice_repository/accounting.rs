@@ -88,10 +88,7 @@ impl Source {
         if self == Self::LecturerAll && !finance {
             return Err(DENIED);
         }
-        sqlx::query("select set_config('luminovia.register_source',$1,true)")
-            .bind(self.name())
-            .execute(db)
-            .await?;
+        local_context!(db, "register_source" => self.name()).await?;
         Ok(self == Self::Customer && gross)
     }
 }

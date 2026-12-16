@@ -5,8 +5,9 @@ use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sqlx::{PgConnection, Row, postgres::PgRow};
+use sqlx::PgConnection;
 use std::collections::HashSet;
+mod dao;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -28,17 +29,9 @@ fn valid_capacity(value: Option<i32>) -> Result<i32> {
 }
 
 pub(super) async fn lock_actor(db: &mut PgConnection) -> Result<Actor> {
-    sqlx::query("select installation_id from private.academy_course_lock_installation for share")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
-    sqlx::query("select id from private.academy_course_lock_actor for share")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
-    sqlx::query("select role from private.academy_course_lock_roles order by role for share")
-        .fetch_all(&mut *db)
-        .await?;
+    dao::lock_installation(db).await?.ok_or(DENIED)?;
+    dao::lock_actor(db).await?.ok_or(DENIED)?;
+    dao::lock_roles(db).await?;
     Actor::read(db)
         .await?
         .require(|a| a.active_licence && a.courses)
@@ -47,33 +40,20 @@ pub(super) async fn lock_actor(db: &mut PgConnection) -> Result<Actor> {
 async fn lock_course(db: &mut PgConnection, id: Option<&str>) -> Result<(String, bool)> {
     let id = uuid(id.ok_or(DENIED)?)?;
     target(db, "luminovia.academy_course", &id).await?;
-    let published =
-        sqlx::query_scalar("select published from private.academy_course_lock_run for update")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
-    sqlx::query("select id from private.academy_course_lock_company for share")
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+    let published = dao::lock_run(db).await?.ok_or(DENIED)?;
+    dao::lock_company(db).await?.ok_or(DENIED)?;
     Ok((id, published))
 }
 
-async fn draft(db: &mut PgConnection) -> Result<PgRow> {
-    sqlx::query(
-        "select learner_capacity,schedule_revision,last_schedule_digest
-        from private.academy_course_lock_draft for update",
-    )
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)
+async fn draft(db: &mut PgConnection) -> Result<dao::Draft> {
+    dao::draft(db).await?.ok_or(DENIED)
 }
 
 pub(super) async fn publish(db: &mut PgConnection, input: Publish) -> Result<Value> {
     let actor = lock_actor(db).await?;
     let desired = valid_capacity(input.p_capacity)?;
     let (course, published) = lock_course(db, input.p_course_id.as_deref()).await?;
-    let current: Option<i32> = draft(db).await?.try_get("learner_capacity")?;
+    let current: Option<i32> = draft(db).await?.capacity;
     if published {
         if current == Some(desired) {
             return Ok(publication(desired));
@@ -87,22 +67,9 @@ pub(super) async fn publish(db: &mut PgConnection, input: Publish) -> Result<Val
     }
     set_capacity(db, desired).await?;
     webhooks::arm(db, webhooks::Write::Run).await?;
-    let saved = sqlx::query(
-        crate::invoice_repository::taxonomy::arm(
-            db,
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_PUBLISH_RUN,
-        )
-        .await?,
-    )
-    .execute(&mut *db)
-    .await?;
+    let saved = dao::publish(db).await?;
     crate::invoice_repository::taxonomy::owners(db, &[&course]).await?;
-    webhooks::finish_one(
-        db,
-        &course,
-        (saved.rows_affected() == 1).then_some(webhooks::Notice::Publish),
-    )
-    .await?;
+    webhooks::finish_one(db, &course, saved.then_some(webhooks::Notice::Publish)).await?;
     audit(
         db,
         &actor.id,
@@ -122,22 +89,14 @@ pub(super) async fn capacity(db: &mut PgConnection, input: Capacity) -> Result<V
     if !published {
         return Err(DENIED);
     }
-    let current = draft(db)
-        .await?
-        .try_get::<Option<i32>, _>("learner_capacity")?
-        .ok_or(DENIED)?;
+    let current = draft(db).await?.capacity.ok_or(DENIED)?;
     if current == desired {
         return Ok(publication(desired));
     }
     if current != expected {
         return Err(CONFLICT);
     }
-    let exceeds =
-        sqlx::query("select occupied from private.academy_capacity_rows limit 1 offset $1")
-            .bind(i64::from(desired))
-            .fetch_optional(&mut *db)
-            .await?
-            .is_some();
+    let exceeds = dao::capacity_rows(db, i64::from(desired)).await?;
     if exceeds {
         return Err(CONFLICT);
     }
@@ -158,11 +117,8 @@ fn publication(capacity: i32) -> Value {
 }
 
 async fn set_capacity(db: &mut PgConnection, capacity: i32) -> Result<()> {
-    let updated = sqlx::query("update private.academy_capacity_draft set learner_capacity=$1")
-        .bind(capacity)
-        .execute(db)
-        .await?;
-    if updated.rows_affected() != 1 {
+    let updated = dao::set_capacity(db, capacity).await?;
+    if updated != 1 {
         return Err(CONFLICT);
     }
     Ok(())
@@ -175,14 +131,7 @@ async fn audit(
     action: &str,
     details: Value,
 ) -> Result<()> {
-    sqlx::query(crate::admin_activity::ACADEMY_COURSE_LOCK_AUDIT)
-        .bind(actor)
-        .bind(action)
-        .bind(course)
-        .bind(details.to_string())
-        .execute(db)
-        .await?;
-    Ok(())
+    dao::audit(db, actor, course, action, details).await
 }
 
 #[derive(Deserialize)]
@@ -260,17 +209,8 @@ fn instant(value: &str) -> Result<Timestamp> {
 pub(super) async fn schedule(db: &mut PgConnection, input: Schedule) -> Result<Value> {
     let actor = lock_actor(db).await?;
     let (course, published) = lock_course(db, input.p_course_id.as_deref()).await?;
-    let facts = sqlx::query(
-        "select has_jobs,has_enrolments,has_attendance from private.academy_target_draft",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(CONFLICT)?;
-    if published
-        || facts.try_get::<bool, _>("has_jobs")?
-        || facts.try_get::<bool, _>("has_enrolments")?
-        || facts.try_get::<bool, _>("has_attendance")?
-    {
+    let (jobs, enrolments, attendance) = dao::target_facts(db).await?.ok_or(CONFLICT)?;
+    if published || jobs || enrolments || attendance {
         return Err(CONFLICT);
     }
     let expected = input.p_expected_revision.filter(|v| *v >= 1).ok_or(BAD)?;
@@ -293,9 +233,9 @@ pub(super) async fn schedule(db: &mut PgConnection, input: Schedule) -> Result<V
         .collect::<Result<Vec<_>>>()?;
     let digest = Sha256::digest(canonical.as_bytes()).to_vec();
     let record = draft(db).await?;
-    let current: i32 = record.try_get("schedule_revision")?;
+    let current: i32 = record.revision;
     if current != expected {
-        let previous: Option<Vec<u8>> = record.try_get("last_schedule_digest")?;
+        let previous: Option<Vec<u8>> = record.digest;
         if expected.checked_add(1) == Some(current) && previous.as_ref() == Some(&digest) {
             return courses::schedule_response(db).await;
         }
@@ -312,12 +252,7 @@ pub(super) async fn schedule(db: &mut PgConnection, input: Schedule) -> Result<V
         if missing.len() != requested.len() {
             return Err(BAD);
         }
-        let existing = sqlx::query_scalar::<_, String>(
-            "select id::text from private.academy_schedule_slots where id=any($1::text[]::uuid[])",
-        )
-        .bind(&requested)
-        .fetch_all(&mut *db)
-        .await?;
+        let existing = dao::existing_slots(db, &requested).await?;
         for slot in existing {
             missing.remove(slot.as_str());
         }
@@ -331,25 +266,10 @@ pub(super) async fn schedule(db: &mut PgConnection, input: Schedule) -> Result<V
     }
     crate::invoice_repository::period::arm_stored_zone(db, &plan.time_zone).await?;
     write_slots(db, &course, appointments).await?;
-    sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_SCHEDULE_RUN,
-    )
-    .bind(plan.time_zone)
-    .bind(plan.delivery_type)
-    .bind(plan.venue)
-    .execute(&mut *db)
-    .await?;
+    dao::update_schedule(db, plan.time_zone, plan.delivery_type, plan.venue).await?;
     let revision = current.checked_add(1).ok_or(INVALID)?;
-    let updated = sqlx::query(
-        "update private.academy_schedule_draft set schedule_revision=$1,last_schedule_digest=$2
-         where schedule_revision=$3",
-    )
-    .bind(revision)
-    .bind(digest)
-    .bind(current)
-    .execute(&mut *db)
-    .await?;
-    if updated.rows_affected() != 1 {
+    let updated = dao::update_revision(db, revision, digest, current).await?;
+    if updated != 1 {
         return Err(CONFLICT);
     }
     audit(
@@ -385,23 +305,8 @@ async fn write_slots(
             new_ends.push(end);
         }
     }
-    sqlx::query(crate::invoice_repository::business_activity::DELETED_ACADEMY_SCHEDULE_SLOTS)
-        .bind(&retained)
-        .execute(&mut *db)
-        .await?;
-    sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_SCHEDULE_SLOTS,
-    )
-    .bind(retained)
-    .bind(starts)
-    .bind(ends)
-    .execute(&mut *db)
-    .await?;
-    sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_SCHEDULE_SLOTS)
-        .bind(course)
-        .bind(new_starts)
-        .bind(new_ends)
-        .execute(db)
-        .await?;
+    dao::delete_slots(db, &retained).await?;
+    dao::update_slots(db, retained, starts, ends).await?;
+    dao::insert_slots(db, course, new_starts, new_ends).await?;
     Ok(())
 }

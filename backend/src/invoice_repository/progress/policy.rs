@@ -251,10 +251,7 @@ pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value
         if user == text(&ctx, "actor")? {
             return Err(DENIED);
         }
-        sqlx::query("select set_config('luminovia.progress_user',$1,true)")
-            .bind(&user)
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "progress_user" => &user).await?;
         sqlx::query("select user_id from private.progress_set_member for share")
             .fetch_optional(&mut *db)
             .await?

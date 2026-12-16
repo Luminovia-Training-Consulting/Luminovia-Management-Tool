@@ -1,8 +1,11 @@
 use super::*;
 pub(super) async fn lock_actor(db: &mut PgConnection) -> Result<()> {
+    for key in ["permanent-deletion", "portal-user-activation"] {
+        crate::invoice_repository::context_dao::Lock::key(key)
+            .acquire(db)
+            .await?;
+    }
     for sql in [
-        "select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('permanent-deletion',0))",
-        "select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('portal-user-activation',0))",
         "select id from public.profiles where id=auth.uid() and active for share",
         "select role from public.user_roles where user_id=auth.uid() order by role for share",
         "select organisation_id from public.client_organisation_memberships where user_id=auth.uid() order by organisation_id for share",

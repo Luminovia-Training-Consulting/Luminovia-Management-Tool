@@ -122,15 +122,17 @@ fn validate(payload: &Value, correcting: bool) -> Result<Value> {
     )
 }
 async fn acquire(db: &mut PgConnection, key: &str, request: &str, action: &str) -> Result<PgRow> {
-    sqlx::query("select set_config('luminovia.evidence_id',$1,true)")
-        .bind(key)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "evidence_id" => key).await?;
     sqlx::query("select id from private.evidence_write_actor for share")
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('delivery-request:'||auth.uid()::text||':'||$1,0))").bind(request).execute(&mut *db).await?;
+    crate::invoice_repository::context_dao::Lock::actor(
+        "delivery-request:",
+        format!(":{}", request),
+    )
+    .acquire(&mut *db)
+    .await?;
     for query in [
         "select id from private.evidence_write_claim for update",
         "select id from private.evidence_write_slot for update",

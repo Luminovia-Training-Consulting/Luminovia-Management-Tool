@@ -1,20 +1,21 @@
 //! Recorded assignments are part of a multi-step plan. Re-read the final
 //! state after all steps, before commit, just like the deferred constraint.
 //! Savepoint rollback and aborted plans discard their pending IDs.
+mod dao;
 use super::{PgConnection, ReadError, Result, confirmed};
 
 pub(in crate::invoice_repository) async fn defer(db: &mut PgConnection, id: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.order_receipts','',true),
-        set_config('luminovia.order_pending',concat_ws(',',nullif(current_setting('luminovia.order_pending',true),''),$1::text),true)")
-        .bind(id).execute(db).await?;
+    let mut queue = dao::pending(db).await?.unwrap_or_default();
+    if !queue.is_empty() {
+        queue.push(',');
+    }
+    queue.push_str(id);
+    local_context!(db,"order_receipts"=>"","order_pending"=>queue).await?;
     Ok(())
 }
 
 pub(in crate::invoice_repository) async fn flush(db: &mut PgConnection) -> Result<()> {
-    let queue: Option<String> =
-        sqlx::query_scalar("select current_setting('luminovia.order_pending',true)")
-            .fetch_one(&mut *db)
-            .await?;
+    let queue = dao::pending(db).await?;
     let Some(queue) = queue.filter(|s| !s.is_empty()) else {
         return Ok(());
     };
@@ -25,6 +26,11 @@ pub(in crate::invoice_repository) async fn flush(db: &mut PgConnection) -> Resul
         }
         confirmed(db, key).await?;
     }
-    sqlx::query("select set_config('luminovia.order_pending','',true),set_config('luminovia.order_event','',true),set_config('luminovia.order_company','',true)").execute(db).await?;
+    local_context!(db,
+        "order_pending" => "",
+        "order_event" => "",
+        "order_company" => "",
+    )
+    .await?;
     Ok(())
 }

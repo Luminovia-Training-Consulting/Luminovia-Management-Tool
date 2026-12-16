@@ -115,10 +115,16 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: Scope) -> R
     let version = id(s.version_id)?;
     let lease = lease.map(id).transpose()?;
     select(db, &doc, &version).await?;
-    sqlx::query("select set_config('luminovia.scan_installation',$1,true),set_config('luminovia.scan_actor',$2,true),
- set_config('luminovia.scan_scope',$3,true),set_config('luminovia.scan_lease',$4,true),set_config('luminovia.scan_state',$5,true),
- set_config('luminovia.scan_hash',$6,true),set_config('luminovia.scan_scanner',$7,true)")
- .bind(id(s.installation)?).bind(&actor).bind(scope.name()).bind(lease.as_deref().unwrap_or("")).bind(state).bind(hash.unwrap_or("")).bind(scanner.unwrap_or("")).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "scan_installation" => id(s.installation)?,
+        "scan_actor" => &actor,
+        "scan_scope" => scope.name(),
+        "scan_lease" => lease.as_deref().unwrap_or(""),
+        "scan_state" => state,
+        "scan_hash" => hash.unwrap_or(""),
+        "scan_scanner" => scanner.unwrap_or(""),
+    )
+    .await?;
     if state == "end" {
         return sqlx::query_scalar("delete from private.learning_worker_lease returning id::text")
             .fetch_optional(db)
@@ -126,8 +132,8 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: Scope) -> R
             .ok_or(DENIED);
     }
     if lease.is_none() {
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended('permanent-deletion',0))")
-            .execute(&mut *db)
+        crate::invoice_repository::context_dao::Lock::key("permanent-deletion")
+            .acquire(&mut *db)
             .await?;
     }
     lock(db, scope).await?;
@@ -177,10 +183,7 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: Scope) -> R
             return Err(ReadError::Conflict);
         }
         let token:String=sqlx::query_scalar("insert into private.learning_worker_lease(document_id,version_id) values($1::text::uuid,$2::text::uuid) returning id::text").bind(&doc).bind(&version).fetch_one(&mut *db).await?;
-        sqlx::query("select set_config('luminovia.scan_lease',$1,true)")
-            .bind(&token)
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "scan_lease" => &token).await?;
         token
     };
     let current: String =
@@ -341,10 +344,7 @@ pub(crate) async fn verified_uploader(
 ) -> Result<String> {
     let db = &mut **tx;
     select(db, document, version).await?;
-    sqlx::query("select set_config('luminovia.scan_installation',$1,true)")
-        .bind(id(installation)?)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "scan_installation" => id(installation)?).await?;
     sqlx::query_scalar("select actor::text from private.scan_worker_uploader")
         .fetch_optional(db)
         .await?

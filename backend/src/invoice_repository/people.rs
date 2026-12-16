@@ -55,11 +55,7 @@ struct Company {
 
 async fn target(db: &mut PgConnection, key: &str, id: &str) -> Result<()> {
     parse_uuid_bytes(id).map_err(|_| BAD)?;
-    sqlx::query("select set_config($1,$2,true)")
-        .bind(key)
-        .bind(id)
-        .execute(db)
-        .await?;
+    super::context_dao::named(db, key, id).await?;
     Ok(())
 }
 

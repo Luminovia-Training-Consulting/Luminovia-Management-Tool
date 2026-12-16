@@ -198,9 +198,8 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         return Err(BAD);
     }
     lock(db, &key, true).await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('course-class:'||$1,0))")
-        .bind(&key)
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key(format!("course-class:{}", &key))
+        .acquire(&mut *db)
         .await?;
     if let Some(class) = p.p_class_id {
         sqlx::query(

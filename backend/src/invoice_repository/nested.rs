@@ -20,14 +20,7 @@ pub(super) fn decode<T: serde::de::DeserializeOwned>(args: Value) -> Option<T> {
 pub(super) async fn call(db: &mut PgConnection, name: &'static str, args: Value) -> Result<Value> {
     let path = format!("/rpc/{name}");
     let route = format!("/rest/v1{path}");
-    let (actor, parent, _): (String, String, String) = sqlx::query_as(
-        "with caller as materialized (
-           select auth.uid()::text as actor,current_setting('request.path') as path
-         ) select actor,path,set_config('request.path',$1,true) from caller",
-    )
-    .bind(&path)
-    .fetch_one(&mut *db)
-    .await?;
+    let (actor, parent) = super::context_dao::enter(db, &path).await?;
     let result = async {
         access::authorize(db, &actor, &path, false).await?;
         Box::pin(dispatch(db, name, &route, args)).await
@@ -35,10 +28,10 @@ pub(super) async fn call(db: &mut PgConnection, name: &'static str, args: Value)
     .await;
     // Restore the outer scope even after a Rust validation error. If SQL
     // aborted the transaction, preserve the original error for the caller.
-    let restored = sqlx::query("select set_config('request.path',$1,true)")
-        .bind(parent)
-        .execute(db)
-        .await;
+    let restored = local_context!(db,
+        "request.path" => @fixed: parent,
+    )
+    .await;
     let value = result?;
     restored?;
     Ok(value)

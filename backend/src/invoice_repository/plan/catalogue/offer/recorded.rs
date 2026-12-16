@@ -1,10 +1,7 @@
 use super::*;
 use crate::invoice_repository::{contracts, period::stamp};
 pub(super) async fn staff(db: &mut PgConnection, run: &str, person: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.plan_lecturer',$1,true)")
-        .bind(person)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "plan_lecturer" => person).await?;
     sqlx::query("insert into private.plan_cat_staffing(transaction_id,course_run_id,lecturer_id) values(pg_current_xact_id(),$1::text::uuid,$2::text::uuid)").bind(run).bind(person).execute(db).await?;
     Ok(())
 }
@@ -88,7 +85,12 @@ pub(super) async fn save(db: &mut PgConnection, input: Offer<'_>) -> Result<Stri
     let r=sqlx::query("select r.delivery_type,r.time_zone,r.venue,r.published,t.title,t.description,c.name from private.plan_cat_runs r join private.plan_cat_templates t on t.id=r.template_id cross join private.plan_cat_company c where r.id=$1::text::uuid for update of r for share of t,c").bind(run).fetch_optional(&mut *db).await?.ok_or(BAD)?;
     let person = finish::assignee(db, v, true).await?.ok_or(BAD)?;
     let direct = v["assignee"].get("account_id").is_some();
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0)),set_config('luminovia.plan_lecturer',$1,true)").bind(&person).execute(&mut *db).await?;
+    {
+        use crate::invoice_repository::context_dao::{Lock, Marker};
+        Lock::key(&person)
+            .with(db, [Marker::text("luminovia.plan_lecturer", &person)])
+            .await?;
+    }
     if direct {
         staff(db, run, &person).await?
     }
@@ -114,10 +116,7 @@ pub(super) async fn save(db: &mut PgConnection, input: Offer<'_>) -> Result<Stri
             .bind(terms)
             .fetch_one(&mut *db)
             .await?;
-    sqlx::query("select set_config('luminovia.plan_job',$1,true)")
-        .bind(&job)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "plan_job" => &job).await?;
     sqlx::query(crate::invoice_repository::business_activity::REVIEWED_CREATED_PLAN_CAT_SLOTS)
         .bind(&job)
         .execute(&mut *db)

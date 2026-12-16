@@ -79,10 +79,7 @@ struct Access {
 }
 async fn access(db: &mut PgConnection, run: &str) -> Result<Access> {
     let run = id(run)?;
-    sqlx::query("select set_config('luminovia.materials_run',$1,true)")
-        .bind(&run)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "materials_run" => &run).await?;
     let r=sqlx::query("select auth.uid()::text as actor,edition,staff,manager,learner,premium,writable from private.materials_course")
  .fetch_optional(db).await?.ok_or(DENIED)?;
     Ok(Access {

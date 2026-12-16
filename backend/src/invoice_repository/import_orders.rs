@@ -102,7 +102,11 @@ impl Input {
         let company = id(&self.p_organisation_id)?;
         let key = id(&self.p_request_id)?;
         let mut payload = self.p_payload;
-        sqlx::query("select set_config('luminovia.order_import_org',$1,true),set_config('luminovia.order_import_key',$2,true)").bind(&company).bind(&key).execute(&mut *db).await?;
+        local_context!(&mut *db,
+            "order_import_org" => &company,
+            "order_import_key" => &key,
+        )
+        .await?;
         sqlx::query("select actor from private.order_import_scope")
             .fetch_optional(&mut *db)
             .await?
@@ -114,11 +118,9 @@ impl Input {
         } else {
             None
         };
-        sqlx::query(
-            "select pg_advisory_xact_lock(hashtextextended('client-request:'||auth.uid()::text,0))",
-        )
-        .execute(&mut *db)
-        .await?;
+        crate::invoice_repository::context_dao::Lock::actor("client-request:", "")
+            .acquire(&mut *db)
+            .await?;
         for query in [
             "select id from private.order_import_account for share",
             "select user_id from private.order_import_role for share",
@@ -130,7 +132,9 @@ impl Input {
                 .await?
                 .ok_or(DENIED)?;
         }
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended('course-json:'||auth.uid()::text||':'||$1::text,0))").bind(&key).execute(&mut *db).await?;
+        crate::invoice_repository::context_dao::Lock::actor("course-json:", format!(":{}", &key))
+            .acquire(&mut *db)
+            .await?;
         if let Some(prior) = Saved::replay(db, &digest).await? {
             return Ok(prior.output());
         }

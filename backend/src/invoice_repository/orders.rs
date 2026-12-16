@@ -12,13 +12,15 @@ pub(super) mod recorded;
 type Result<T> = std::result::Result<T, ReadError>;
 
 pub(super) async fn begin(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select set_config('luminovia.order_receipts','rust-v1',true)")
-        .execute(db)
-        .await?;
+    local_context!(db, "order_receipts" => "rust-v1").await?;
     Ok(())
 }
 async fn event(db: &mut PgConnection, key: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.order_event',$1,true),set_config('luminovia.order_receipts','',true)").bind(key).execute(db).await?;
+    local_context!(db,
+        "order_event" => key,
+        "order_receipts" => "",
+    )
+    .await?;
     Ok(())
 }
 pub(super) async fn revision(
@@ -134,10 +136,7 @@ async fn send(
     key: &str,
     submitted: bool,
 ) -> Result<()> {
-    sqlx::query("select set_config('luminovia.order_company',$1,true)")
-        .bind(org)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "order_company" => org).await?;
     let Some(user) = recipient(db, requester).await? else {
         return Ok(());
     };

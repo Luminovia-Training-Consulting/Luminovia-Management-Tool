@@ -65,12 +65,9 @@ pub(in crate::invoice_repository::jobs) async fn capacity(
     let req = id(&p.p_request_id)?;
     let org = p.p_organisation_id.as_deref().map(id).transpose()?;
     let receipt = json!({"action":"create_capacity_job","payload":p.p_payload,"capacity":1,"organisation_id":org,"platform_percent":p.p_platform_percent});
-    sqlx::query(
-        "select pg_advisory_xact_lock(hashtextextended('job-request:'||auth.uid()::text||$1,0))",
-    )
-    .bind(&req)
-    .execute(&mut *db)
-    .await?;
+    crate::invoice_repository::context_dao::Lock::actor("job-request:", &req)
+        .acquire(&mut *db)
+        .await?;
     if let Some((previous,job))=sqlx::query_as::<_,(String,String)>("select payload::text,result::text from private.market_write_actions where request_id=$1::text::uuid")
  .bind(&req).fetch_optional(&mut *db).await?{
  if serde_json::from_str::<Value>(&previous).map_err(|_|INVALID)?!=receipt{return Err(STALE)}

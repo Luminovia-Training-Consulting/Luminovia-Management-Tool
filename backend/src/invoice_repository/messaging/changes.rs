@@ -18,9 +18,18 @@ pub(super) async fn direct(db: &mut PgConnection, p: Direct) -> Result<Value> {
     } else {
         format!("{peer}:{actor}")
     };
-    sqlx::query("select set_config('luminovia.chat_pair',$1,true),set_config('luminovia.chat_peer',$2,true),
-        pg_advisory_xact_lock(hashtextextended('dm:'||$1,0))")
-        .bind(&pair).bind(&peer).execute(&mut *db).await?;
+    {
+        use crate::invoice_repository::context_dao::{Lock, Marker};
+        Lock::key(format!("dm:{pair}"))
+            .with(
+                db,
+                [
+                    Marker::text("luminovia.chat_pair", &pair),
+                    Marker::text("luminovia.chat_peer", &peer),
+                ],
+            )
+            .await?;
+    }
     let existing: Option<String> =
         sqlx::query_scalar("select id::text from private.messaging_write_dm where dm_key=$1")
             .bind(&pair)
@@ -53,8 +62,8 @@ pub(super) async fn general(db: &mut PgConnection, _: Empty) -> Result<Value> {
     if !allowed {
         return Err(DENIED);
     }
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('chat-general',0))")
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key("chat-general")
+        .acquire(&mut *db)
         .await?;
     let existing: Option<String> =
         sqlx::query_scalar("select id::text from private.messaging_write_general")
@@ -172,8 +181,8 @@ pub(super) async fn retention(db: &mut PgConnection, p: Retention) -> Result<Val
         return Err(BAD);
     }
     let next = version.checked_add(1).ok_or(BAD)?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('chat-retention',0))")
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key("chat-retention")
+        .acquire(&mut *db)
         .await?;
     let result = if let Some(key) = &room {
         sqlx::query(

@@ -83,10 +83,7 @@ struct Scope {
 impl Scope {
     async fn load(db: &mut PgConnection, id: &str) -> Result<Self> {
         let id = uuid(id)?;
-        sqlx::query("select set_config('luminovia.archive_room',$1,true)")
-            .bind(&id)
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "archive_room" => &id).await?;
         let r=sqlx::query("select actor::text,installation_id::text,kind::text,title,peer_title,job_title,hours::int from private.archives_room").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
         let observed = super::period::calendar_precision(jiff::Timestamp::now())?;
         // Reinstall after acquiring the archive lock. A concurrent change in
@@ -94,8 +91,11 @@ impl Scope {
         // a page mix two policies, including attachments and reply parents.
         let policy =
             crate::chat_retention::Retention::at(observed, r.try_get("hours")?).ok_or(INVALID)?;
-        sqlx::query("select set_config('luminovia.archive_hours',$1,true),set_config('luminovia.archive_since',$2,true)")
-        .bind(policy.hours().to_string()).bind(policy.boundary()).execute(db).await?;
+        local_context!(db,
+            "archive_hours" => policy.hours().to_string(),
+            "archive_since" => policy.boundary(),
+        )
+        .await?;
         Ok(Self {
             id,
             actor: text(&r, "actor")?,
@@ -134,9 +134,8 @@ impl Scope {
         } else {
             "chat-archive:"
         };
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-            .bind(format!("{scope}{}", self.actor))
-            .execute(&mut *db)
+        crate::invoice_repository::context_dao::Lock::key(format!("{scope}{}", self.actor))
+            .acquire(&mut *db)
             .await?;
         let current = Self::load(db, &self.id).await?;
         if self.kind != current.kind || self.actor != current.actor {

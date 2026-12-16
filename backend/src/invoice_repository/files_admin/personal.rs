@@ -242,7 +242,9 @@ pub(super) async fn organise(db: &mut PgConnection, p: Organise) -> Result<Value
     target(db, &key, None, None).await?;
     actor(db).await?;
     require(db, "select id from private.filing_label_lock for share").await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('document-organisation:'||auth.uid()::text||$1,0))").bind(&key).execute(&mut *db).await?;
+    crate::invoice_repository::context_dao::Lock::actor("document-organisation:", &key)
+        .acquire(&mut *db)
+        .await?;
     let previous: Option<i32> =
         sqlx::query_scalar("select version from private.filing_labels for update")
             .fetch_optional(&mut *db)

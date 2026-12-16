@@ -53,8 +53,11 @@ pub(super) fn valid_receipt(mime: &str, size: i64, sha: &str) -> bool {
         )
 }
 async fn select(db: &mut PgConnection, document: &str, version: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.billing_document',$1,true),set_config('luminovia.billing_version',$2,true)")
- .bind(id(document)?).bind(id(version)?).execute(db).await?;
+    local_context!(db,
+        "billing_document" => id(document)?,
+        "billing_version" => id(version)?,
+    )
+    .await?;
     Ok(())
 }
 async fn permission(db: &mut PgConnection, v: Version) -> Result<Value> {

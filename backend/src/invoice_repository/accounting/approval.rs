@@ -21,10 +21,7 @@ pub(super) async fn validate(db: &mut PgConnection, key: &str) -> Result<usize> 
     if locked.is_empty() {
         return Err(STALE);
     }
-    sqlx::query("select set_config('luminovia.review_invoice',$1,true)")
-        .bind(key)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "review_invoice" => key).await?;
     let rows = bounded(
         sqlx::query(
             "select claim_id::text,active,interim,claim_status,total_amount::text,

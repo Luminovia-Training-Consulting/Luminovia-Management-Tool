@@ -181,11 +181,9 @@ async fn submit(db: &mut PgConnection, args: Input, brief: Option<Brief>) -> Res
     let company = id(&args.p_organisation_id)?;
     let client = id(&args.p_client_id)?;
     let body: Payload = serde_json::from_value(args.p_payload).map_err(|_| BAD)?;
-    sqlx::query(
-        "select pg_advisory_xact_lock(hashtextextended('client-request:'||auth.uid()::text,0))",
-    )
-    .execute(&mut *db)
-    .await?;
+    crate::invoice_repository::context_dao::Lock::actor("client-request:", "")
+        .acquire(&mut *db)
+        .await?;
     sqlx::query("select id from private.request_write_companies where id=$1::text::uuid for share")
         .bind(&company)
         .fetch_optional(&mut *db)

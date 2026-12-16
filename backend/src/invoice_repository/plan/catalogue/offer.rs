@@ -25,7 +25,18 @@ pub(super) async fn linked(
     {
         return Err(BAD);
     }
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('client-request:'||auth.uid()::text,0)),set_config('luminovia.plan_company',$1,true),set_config('luminovia.plan_run',$2,true)").bind(dest).bind(&run).execute(&mut *db).await?;
+    {
+        use crate::invoice_repository::context_dao::{Lock, Marker};
+        Lock::actor("client-request:", "")
+            .with(
+                db,
+                [
+                    Marker::text("luminovia.plan_company", dest),
+                    Marker::text("luminovia.plan_run", &run),
+                ],
+            )
+            .await?;
+    }
     let t: String =
         sqlx::query_scalar("select template_id::text from private.plan_cat_runs for update")
             .fetch_optional(&mut *db)
@@ -200,15 +211,11 @@ impl Offer<'_> {
         let result = if let Some(run) = run {
             let net = v["pricing"]["basis"] == "net";
             if net {
-                sqlx::query("select set_config('luminovia.plan_net','yes',true)")
-                    .execute(&mut *db)
-                    .await?;
+                local_context!(&mut *db, "plan_net" => "yes").await?;
             }
             let job=call(db,"create_course_run_job",json!({"p_course_run_id":run,"p_payload":p,"p_client_id":key,"p_platform_percent":percent})).await?;
             if net {
-                sqlx::query("select set_config('luminovia.plan_net','',true)")
-                    .execute(&mut *db)
-                    .await?;
+                local_context!(&mut *db, "plan_net" => "").await?;
             }
             job
         } else {

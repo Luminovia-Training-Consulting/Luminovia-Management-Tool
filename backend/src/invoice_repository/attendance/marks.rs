@@ -127,12 +127,11 @@ impl Session {
                 .await?
                 .ok_or(DENIED)?;
         }
-        let (start, end): (String, String) = sqlx::query_as(
-            "select starts_at::text,ends_at::text from private.att_session",
-        )
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+        let (start, end): (String, String) =
+            sqlx::query_as("select starts_at::text,ends_at::text from private.att_session")
+                .fetch_optional(db)
+                .await?
+                .ok_or(DENIED)?;
         let start = stamp(&start)?;
         if start > jiff::Timestamp::now() {
             return Err(DENIED);
@@ -147,10 +146,7 @@ impl Session {
     }
 
     async fn subject(&self, db: &mut PgConnection, user: &str) -> Result<()> {
-        sqlx::query("select set_config('luminovia.att_user',$1,true)")
-            .bind(user)
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "att_user" => user).await?;
         if !self.manager {
             sqlx::query("select id from private.att_write_profile for share")
                 .fetch_optional(&mut *db)
@@ -328,7 +324,8 @@ impl Mark {
             .bind(departure)
             .bind(note)
             .bind(previous.checked_add(1).ok_or(STALE)?)
-            .bind(previous).bind(jiff::Timestamp::now().to_string())
+            .bind(previous)
+            .bind(jiff::Timestamp::now().to_string())
             .fetch_optional(&mut *db)
             .await?
             .ok_or(STALE)?

@@ -168,7 +168,9 @@ async fn import(db: &mut PgConnection, p: Input, group: bool) -> Result<Value> {
         .collect::<Result<Vec<_>>>()?;
     assessments::lock(db, &run, true).await?;
     let (org,manager):(String,bool)=sqlx::query_as("select organisation_id::text,manager from private.assessment_course where staff and writable").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('h5p-bank-import:'||$1::text||':'||$2::text,0))").bind(&org).bind(hash).execute(&mut *db).await?;
+    crate::invoice_repository::context_dao::Lock::key(format!("h5p-bank-import:{}:{}", &org, hash))
+        .acquire(&mut *db)
+        .await?;
     let existing=sqlx::query("select package_position::int,question_id::text,attribution::text,content::text from private.package_imports where package_sha256=$1 order by package_position limit 21").bind(hash).fetch_all(&mut *db).await?;
     if !existing.is_empty() && existing.len() != items.len() {
         return Err(CONFLICT);

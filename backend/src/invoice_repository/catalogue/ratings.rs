@@ -130,8 +130,8 @@ pub(super) async fn rate(db: &mut PgConnection, p: Save) -> Result<Value> {
         .await?
         .ok_or(DENIED)?;
     sqlx::query("select id from private.class_vote_slots where claim_id=$1::text::uuid order by id for share").bind(&a.claim).fetch_all(&mut *db).await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended(auth.uid()::text,0))")
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::actor("", "")
+        .acquire(&mut *db)
         .await?;
     if load(db, &class, &job).await?.claim != a.claim || !complete(db, &a.claim).await? {
         return Err(DENIED);

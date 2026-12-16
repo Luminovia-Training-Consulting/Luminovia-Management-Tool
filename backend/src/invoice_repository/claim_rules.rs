@@ -94,17 +94,19 @@ pub(super) async fn check(
     request: &str,
     allocation: bool,
 ) -> Result<()> {
-    sqlx::query(
-        "select pg_advisory_xact_lock(hashtextextended($2::text::uuid::text,0)),
-        set_config('luminovia.claim_job',$1::text::uuid::text,true),
-        set_config('luminovia.claim_person',$2::text::uuid::text,true),
-        set_config('luminovia.claim_request',$3::text::uuid::text,true)",
-    )
-    .bind(job)
-    .bind(person)
-    .bind(request)
-    .execute(&mut *db)
-    .await?;
+    {
+        use crate::invoice_repository::context_dao::{Lock, Marker};
+        Lock::identifier("", person)
+            .with(
+                db,
+                [
+                    Marker::identifier("luminovia.claim_job", job),
+                    Marker::identifier("luminovia.claim_person", person),
+                    Marker::identifier("luminovia.claim_request", request),
+                ],
+            )
+            .await?;
+    }
     // Take the job mutex before the membership read, including for recorded
     // courses. A released or cancelled claim does not occupy a position.
     sqlx::query("select id from private.claim_rule_locked_job for update")
@@ -142,20 +144,24 @@ pub(super) async fn check(
     )?
     .map(utc)
     .unwrap_or_default();
-    sqlx::query(
-        "select set_config('luminovia.claim_checked','rust-v2',true),
-        set_config('luminovia.claim_until',$1,true),set_config('luminovia.claim_ledger',$2,true)",
+    local_context!(db,
+        "claim_checked" => "rust-v2",
+        "claim_until" => deadline,
+        "claim_ledger" => if allocation { "rust-v1" } else { "internal" },
     )
-    .bind(deadline)
-    .bind(if allocation { "rust-v1" } else { "internal" })
-    .execute(db)
     .await?;
     Ok(())
 }
 
 pub(super) async fn clear(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select set_config('luminovia.claim_checked','',true),set_config('luminovia.claim_until','',true),
-        set_config('luminovia.claim_ledger','',true),set_config('luminovia.claim_job','',true),
-        set_config('luminovia.claim_person','',true),set_config('luminovia.claim_request','',true)").execute(db).await?;
+    local_context!(db,
+        "claim_checked" => "",
+        "claim_until" => "",
+        "claim_ledger" => "",
+        "claim_job" => "",
+        "claim_person" => "",
+        "claim_request" => "",
+    )
+    .await?;
     Ok(())
 }

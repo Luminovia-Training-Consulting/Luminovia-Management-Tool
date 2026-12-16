@@ -122,10 +122,7 @@ fn receipt((operation, status, kind, target): Receipt) -> Result<Value> {
 // the exact key under current permissions, without exposing other history.
 async fn status(db: &mut PgConnection, p: Status) -> Result<Value> {
     parse_uuid_bytes(&p.p_operation_id).map_err(|_| BAD)?;
-    sqlx::query("select set_config('luminovia.deletion_status_id',$1,true)")
-        .bind(&p.p_operation_id)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "deletion_status_id" => &p.p_operation_id).await?;
     let row=sqlx::query_as::<_,Receipt>(
         "select id::text,status::text,kind,target_id::text from private.deletion_index_operations where id=$1::text::uuid")
         .bind(p.p_operation_id).fetch_optional(db).await?.ok_or(DENIED)?;
@@ -163,10 +160,7 @@ async fn resources(db: &mut PgConnection, p: Search) -> Result<Value> {
     if let Some(cursor) = &p.p_cursor {
         parse_uuid_bytes(cursor).map_err(|_| BAD)?;
     }
-    sqlx::query("select set_config('luminovia.deletion_kind',$1,true)")
-        .bind(&p.p_kind)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "deletion_kind" => &p.p_kind).await?;
     let query = crate::invoice_repository::text_case::Case::term(db, &p.p_query).await?;
     // Apply search and pagination only to authorized rows. IDs are UUID keys,
     // so a cursor cannot be interpreted as a label or executable predicate.

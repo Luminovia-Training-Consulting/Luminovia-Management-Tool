@@ -29,7 +29,11 @@ pub(super) async fn statements(db: &mut PgConnection, p: Window) -> Result<Value
     if !(1..=366 * 86_400_000_000i64).contains(&(end.as_microsecond() - start.as_microsecond())) {
         return Err(BAD);
     }
-    sqlx::query("select set_config('luminovia.xapi_start',$1,true),set_config('luminovia.xapi_end',$2,true)").bind(start.to_string()).bind(end.to_string()).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "xapi_start" => start.to_string(),
+        "xapi_end" => end.to_string(),
+    )
+    .await?;
     let facts=sqlx::query("select happened::text,kind,version::text,data::text,source_id::text,user_id::text,organisation_id::text,part,score,passed,option_count,correct::text,maximums::text,threshold from private.placement_statement_facts limit 2001").fetch_all(db).await?;
     if facts.len() > 2000 {
         return Err(ReadError::TooLarge);

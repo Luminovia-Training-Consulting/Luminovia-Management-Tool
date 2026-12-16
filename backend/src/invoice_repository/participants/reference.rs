@@ -23,9 +23,8 @@ pub(super) async fn save(db: &mut PgConnection, p: Input) -> Result<Value> {
     {
         return Err(BAD);
     }
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('participant-membership:'||$1,0))")
-        .bind(&user)
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key(format!("participant-membership:{}", &user))
+        .acquire(&mut *db)
         .await?;
     for lock in [
         "select enabled from private.participant_edit_platform for share",

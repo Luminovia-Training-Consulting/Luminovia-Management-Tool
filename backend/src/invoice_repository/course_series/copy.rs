@@ -184,17 +184,13 @@ async fn previous(
     linked: bool,
 ) -> Result<Option<Value>> {
     if linked {
-        sqlx::query(
-            "select pg_advisory_xact_lock(hashtextextended('client-request:'||auth.uid()::text,0))",
-        )
-        .execute(&mut *db)
-        .await?;
+        crate::invoice_repository::context_dao::Lock::actor("client-request:", "")
+            .acquire(&mut *db)
+            .await?;
     }
-    sqlx::query(
-        "select pg_advisory_xact_lock(hashtextextended('training-copy:'||auth.uid()::text,0))",
-    )
-    .execute(&mut *db)
-    .await?;
+    crate::invoice_repository::context_dao::Lock::actor("training-copy:", "")
+        .acquire(&mut *db)
+        .await?;
     let prior:Option<(String,String)>=sqlx::query_as("select command::text,target_run_id::text from private.copy_write_requests where request_id=$1::text::uuid").bind(request).fetch_optional(&mut *db).await?;
     if let Some((raw, target)) = prior {
         if decode(raw)? != *command {
@@ -207,9 +203,8 @@ async fn previous(
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('training-delivery:'||$1::text,0))")
-        .bind(source)
-        .execute(db)
+    crate::invoice_repository::context_dao::Lock::key(format!("training-delivery:{}", source))
+        .acquire(db)
         .await?;
     Ok(None)
 }
@@ -219,10 +214,7 @@ pub(super) async fn copy(db: &mut PgConnection, p: Input) -> Result<Value> {
         return Err(DENIED);
     }
     let source = id(&p.p_source_run_id)?;
-    sqlx::query("select set_config('luminovia.copy_source',$1,true)")
-        .bind(&source)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "copy_source" => &source).await?;
     let save = match p.p_action.as_str() {
         "options" => return offer::options(db).await,
         "preview" => false,

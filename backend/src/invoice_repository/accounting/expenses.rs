@@ -34,10 +34,7 @@ async fn authorize(db: &mut PgConnection, staff: bool) -> Result<(String, bool)>
     if (staff && !finance) || (!staff && !personal) {
         return Err(DENIED);
     }
-    sqlx::query("select set_config('luminovia.expense_mode',$1,true)")
-        .bind(if staff { "review" } else { "own" })
-        .execute(db)
-        .await?;
+    local_context!(db, "expense_mode" => if staff { "review" } else { "own" }).await?;
     let zone = TimeZone::get(&name).map_err(|_| INVALID)?;
     Ok((
         zone.to_datetime(Timestamp::now()).date().to_string(),

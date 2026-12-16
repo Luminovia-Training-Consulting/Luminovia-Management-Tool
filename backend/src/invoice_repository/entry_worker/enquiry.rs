@@ -94,9 +94,8 @@ async fn persist_enquiry(
         Some(sender),
     )
     .await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('website-enquiry:'||$1,0))")
-        .bind(sender)
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key(format!("website-enquiry:{}", sender))
+        .acquire(&mut *db)
         .await?;
     // Retries remain valid even after the sender reaches a rate limit.
     if let Some((id, data)) = sqlx::query_as::<_, (String, String)>(

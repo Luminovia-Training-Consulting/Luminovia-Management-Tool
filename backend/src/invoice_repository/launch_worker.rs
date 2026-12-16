@@ -100,11 +100,17 @@ async fn scope(
     if token.is_some_and(|s| !proof(s)) {
         return Err(DENIED);
     }
-    sqlx::query("select set_config('luminovia.lti_installation',$1,true),set_config('luminovia.lti_operation',$2,true),
-        set_config('luminovia.lti_deployment',$3,true),set_config('luminovia.lti_proof',$4,true),
-        set_config('luminovia.lti_client',$5,true),set_config('luminovia.lti_item','',true),set_config('luminovia.lti_subject','',true),set_config('TimeZone','UTC',true)")
-        .bind(id(installation)?).bind(operation).bind(deployment.map(id).transpose()?.unwrap_or_default())
-        .bind(token.map(hash).unwrap_or_default()).bind(client.unwrap_or_default()).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "lti_installation" => id(installation)?,
+        "lti_operation" => operation,
+        "lti_deployment" => deployment.map(id).transpose()?.unwrap_or_default(),
+        "lti_proof" => token.map(hash).unwrap_or_default(),
+        "lti_client" => client.unwrap_or_default(),
+        "lti_item" => "",
+        "lti_subject" => "",
+        "TimeZone" => @fixed: "UTC",
+    )
+    .await?;
     sqlx::query("select 1 from private.lw_identity for share")
         .fetch_optional(db)
         .await?

@@ -65,10 +65,7 @@ pub(super) async fn arm_stored_zone(
     name: &str,
 ) -> Result<(), ReadError> {
     if name != "Europe/Berlin" && known_zone(name) {
-        sqlx::query("select set_config('luminovia.validated_zone',$1,true)")
-            .bind(name)
-            .execute(db)
-            .await?;
+        local_context!(db, "validated_zone" => name).await?;
     }
     Ok(())
 }

@@ -82,15 +82,18 @@ impl Target {
             return Err(ReadError::Conflict);
         }
         let (first, last) = (spans[0].0, spans[spans.len() - 1].1);
-        sqlx::query("select set_config('luminovia.slot_claim',$1,true),set_config('luminovia.slot_teacher',$2,true),set_config('luminovia.slot_source',$3,true)")
-        .bind(claim).bind(teacher).bind(self.views().0).execute(&mut *db).await?;
+        local_context!(&mut *db,
+            "slot_claim" => claim,
+            "slot_teacher" => teacher,
+            "slot_source" => self.views().0,
+        )
+        .await?;
         sqlx::query(LOCK)
             .fetch_optional(&mut *db)
             .await?
             .ok_or(ReadError::Denied)?;
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text::uuid::text,0))")
-            .bind(teacher)
-            .execute(&mut *db)
+        crate::invoice_repository::context_dao::Lock::identifier("", teacher)
+            .acquire(&mut *db)
             .await?;
         let windows = sqlx::query_as::<_, (String, String)>(BUSY)
             .bind(utc(first))
@@ -127,7 +130,12 @@ impl Target {
         if done.rows_affected() != slots.len() as u64 {
             return Err(ReadError::Conflict);
         }
-        sqlx::query("select set_config('luminovia.slot_claim','',true),set_config('luminovia.slot_teacher','',true),set_config('luminovia.slot_source','',true)").execute(db).await?;
+        local_context!(db,
+            "slot_claim" => "",
+            "slot_teacher" => "",
+            "slot_source" => "",
+        )
+        .await?;
         Ok(done.rows_affected())
     }
 }

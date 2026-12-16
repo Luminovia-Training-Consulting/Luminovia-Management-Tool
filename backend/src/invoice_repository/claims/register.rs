@@ -89,10 +89,7 @@ impl Bill {
     }
 }
 pub(super) async fn proof(db: &mut PgConnection, version: &str) -> Result<(String, String)> {
-    sqlx::query("select set_config('luminovia.bill_version',$1,true)")
-        .bind(version)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "bill_version" => version).await?;
     require(db, "select id from private.receivable_documents for update").await?;
     require(db, "select id from private.receivable_versions for update").await?;
     sqlx::query_as("select id::text,sha256 from private.receivable_proof")
@@ -137,7 +134,7 @@ pub(super) async fn register(
     }
     classify(db).await?;
     let event = commerce::Event::begin(db, &commerce::source::INVOICE, false).await?;
-    let entry: String = sqlx::query_scalar(event.query())
+    let entry: String = sqlx::query_scalar(event.command_text())
         .bind(group.org)
         .bind(bill.number)
         .bind(bill.issued)

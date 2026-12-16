@@ -63,11 +63,7 @@ impl InvoiceRepository {
         let mut tx = pool.begin().await?;
         sqlx::Executor::execute(&mut *tx, setup).await?;
         let claims = json!({"sub":session.actor.to_string(),"role":"authenticated","aal":session.assurance,"session_id":session.session_id});
-        sqlx::query(crate::invoice_repository::REQUEST)
-            .bind(claims.to_string())
-            .bind(path)
-            .execute(&mut *tx)
-            .await?;
+        crate::invoice_repository::session_dao::request(&mut *tx, claims.to_string(), path).await?;
         Ok(tx)
     }
 }

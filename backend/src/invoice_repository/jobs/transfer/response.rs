@@ -128,8 +128,12 @@ pub(in crate::invoice_repository::jobs) async fn respond(
             |s| json!({"status":s,"claim_id":accepted}),
         ));
     }
-    sqlx::query("select set_config('luminovia.substitution_id',$1,true),set_config('luminovia.teacher_id',$2,true),set_config('luminovia.offer_id',$3,true)")
- .bind(&key).bind(target).bind(job).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "substitution_id" => &key,
+        "teacher_id" => target,
+        "offer_id" => job,
+    )
+    .await?;
     scope(db, claim).await?;
     let Some(source) = Source::load(db, false).await? else {
         return Ok(status("unavailable"));
@@ -212,9 +216,7 @@ pub(in crate::invoice_repository::jobs) async fn respond(
     if n.rows_affected() != 1 {
         return Err(STALE);
     }
-    sqlx::query("select set_config('luminovia.reconciled_claim','',true)")
-        .execute(&mut *tx)
-        .await?;
+    local_context!(&mut *tx, "reconciled_claim" => "").await?;
     close(
         &mut tx,
         &key,

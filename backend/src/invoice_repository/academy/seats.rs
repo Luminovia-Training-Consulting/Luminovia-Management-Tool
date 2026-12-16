@@ -4,6 +4,7 @@
 use super::{DENIED, INVALID, Result};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::HashMap;
+mod dao;
 
 pub(crate) struct Usage {
     pub(crate) limit: i64,
@@ -17,25 +18,11 @@ impl Usage {
 }
 
 pub(crate) async fn signed(db: &mut PgConnection) -> Result<Usage> {
-    usage(
-        db,
-        "select kind,seat_limit,token::text as request_key,
-        bound,holder_id,holder_email,holder_new,member_id,member_email,member_new
-        from private.academy_seat_facts",
-        None,
-    )
-    .await
+    usage(db, dao::Source::Signed).await
 }
 
 pub(crate) async fn worker(db: &mut PgConnection) -> Result<Usage> {
-    usage(
-        db,
-        "select kind,seat_limit,token::text as request_key,
-        bound,holder_id,holder_email,holder_new,member_id,member_email,member_new
-        from private.identity_seat_facts",
-        None,
-    )
-    .await
+    usage(db, dao::Source::Worker).await
 }
 
 #[derive(Default)]
@@ -93,22 +80,9 @@ impl Seats {
     }
 }
 
-async fn usage(
-    db: &mut PgConnection,
-    query: &'static str,
-    installation: Option<&str>,
-) -> Result<Usage> {
+async fn usage(db: &mut PgConnection, source: dao::Source<'_>) -> Result<Usage> {
     let mut seats = Seats::default();
-    let mut statement = sqlx::query(query);
-    if let Some(id) = installation {
-        statement = statement.bind(id);
-    }
-    // A single stream avoids DECLARE/CLOSE, per-page round trips and
-    // session-local cursor name collisions on pooled connections.
-    let mut rows = statement.fetch(db);
-    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        seats.add(row?)?;
-    }
+    dao::visit(db, source, |row| seats.add(row)).await?;
     let pending = seats
         .requests
         .into_values()
@@ -129,23 +103,6 @@ pub async fn installation_occupancy(
     db: &mut PgConnection,
     installation: &str,
 ) -> std::result::Result<i64, super::ReadError> {
-    let seats = usage(db, " with scope as materialized (
-   select i.installation_id,(l.terms #>> '{limits,seat_count}')::bigint seat_limit
-   from private.installation_identity i join private.installation_verified_licence l using(installation_id)
-   where i.singleton and i.edition<>'internal' and i.installation_id=$1::text::uuid
- ), holders as materialized (
-   select u.id,lower(u.email) email,u.created_at from auth.users u join public.profiles p on p.id=u.id and p.active
-   where exists(select from scope) and exists(select from public.user_roles r where r.user_id=u.id)
- ), requests as materialized (
-   select q.id token,q.user_id,q.email,q.created_at
-   from private.academy_account_requests q join scope s using(installation_id) where q.status in ('reserved','cleanup')
- )
- select 'licence'::text kind,seat_limit,null::text request_key,null::boolean bound,
-  null::boolean holder_id,null::boolean member_id,null::text holder_created,null::text requested from scope
- union all select 'holder',null,null,null,null,null,null,null from holders
- union all select 'operator_request',null,q.token::text,q.user_id is not null,
-   by_id.id is not null,null,by_mail.created_at::text,q.created_at::text
- from requests q left join holders by_id on by_id.id=q.user_id left join holders by_mail on q.user_id is null and by_mail.email=q.email
-", Some(installation)).await?;
+    let seats = usage(db, dao::Source::Installation(installation)).await?;
     Ok(seats.occupied)
 }

@@ -182,8 +182,8 @@ async fn editor(db: &mut PgConnection) -> Result<()> {
 async fn lock(db: &mut PgConnection) -> Result<()> {
     actor(db, None, true, false).await?;
     editor(db).await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('portal-taxonomy',0))")
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key("portal-taxonomy")
+        .acquire(&mut *db)
         .await?;
     // Interoperate with direct writers that take the same relation lock.
     sqlx::query("lock table private.taxonomy_change_lock in share row exclusive mode")
@@ -370,7 +370,12 @@ pub(super) async fn qualify(db: &mut PgConnection, p: Qualify) -> Result<Value> 
     if !flag(&a, "verify")? || !flag(&a, "courses")? || !flag(&a, "jobs")? {
         return Err(DENIED);
     }
-    sqlx::query("select set_config('luminovia.module_job',$1,true),pg_advisory_xact_lock(hashtextextended($2,0))").bind(&job).bind(&teacher).execute(&mut *db).await?;
+    {
+        use crate::invoice_repository::context_dao::{Lock, Marker};
+        Lock::key(&teacher)
+            .with(db, [Marker::text("luminovia.module_job", &job)])
+            .await?;
+    }
     let module = sqlx::query(
         "select organisation_id::text,module_key,teacher from private.knowledge_module",
     )

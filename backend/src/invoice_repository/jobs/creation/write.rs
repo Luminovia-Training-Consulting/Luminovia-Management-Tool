@@ -117,9 +117,7 @@ impl Plan {
         .bind(&key)
         .fetch_one(&mut *db)
         .await?;
-        sqlx::query("select set_config('luminovia.offer_revision','rust-v1',true)")
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "offer_revision" => "rust-v1").await?;
         crate::invoice_repository::authoring::offer(db, &key, &self.status).await?;
         let saved = sqlx::query(
             crate::invoice_repository::business_activity::REVIEWED_UPDATED_CREATE_JOB_JOBS,

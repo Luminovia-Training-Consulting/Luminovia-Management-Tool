@@ -75,8 +75,13 @@ fn valid_sha(s: &str) -> bool {
             .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
 }
 async fn context(db: &mut PgConnection, run: &str, version: &str, client: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.materials_run',$1,true),set_config('luminovia.work_run',$1,true),set_config('luminovia.upload_version',$2,true),set_config('luminovia.upload_client',$3,true)")
- .bind(run).bind(version).bind(client).execute(db).await?;
+    local_context!(db,
+        "materials_run" => run,
+        "work_run" => run,
+        "upload_version" => version,
+        "upload_client" => client,
+    )
+    .await?;
     Ok(())
 }
 async fn require(db: &mut PgConnection, query: &'static str) -> Result<()> {

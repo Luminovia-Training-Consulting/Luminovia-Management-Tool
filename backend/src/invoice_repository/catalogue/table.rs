@@ -26,9 +26,8 @@ pub(super) async fn import(db: &mut PgConnection, p: RowInput) -> Result<Value> 
         return Err(DENIED);
     }
     let hash = Sha256::digest(canonical(&json!([p.p_kind, scope, p.p_payload]))).to_vec();
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(format!("table-import:{actor}:{key}"))
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key(format!("table-import:{actor}:{key}"))
+        .acquire(&mut *db)
         .await?;
     if let Some(recorded) = sqlx::query_scalar::<_, Vec<u8>>(
         "select fingerprint from private.table_input_receipts where row_key=$1::text::uuid",
@@ -52,10 +51,10 @@ pub(super) async fn import(db: &mut PgConnection, p: RowInput) -> Result<Value> 
         "enrolment" => "/rpc/manage_course_enrolment",
         _ => return Err(BAD),
     };
-    sqlx::query("select set_config('request.path',$1,true)")
-        .bind(path)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db,
+        "request.path" => @fixed: path,
+    )
+    .await?;
     access::authorize(db, &actor, path, false).await?;
     let input = json!({"p_payload":p.p_payload,"p_id":null});
     match p.p_kind.as_str() {
@@ -86,9 +85,10 @@ pub(super) async fn import(db: &mut PgConnection, p: RowInput) -> Result<Value> 
         }
         _ => return Err(BAD),
     }
-    sqlx::query("select set_config('request.path','/rpc/import_table_row',true)")
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db,
+        "request.path" => @fixed: "/rpc/import_table_row",
+    )
+    .await?;
     sqlx::query(crate::activity_facts_sql::IMPORT)
         .bind(key)
         .bind(hash)

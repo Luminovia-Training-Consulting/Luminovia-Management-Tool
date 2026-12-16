@@ -132,7 +132,11 @@ async fn conflict(db: &mut PgConnection, dates: &Dates) -> Result<bool> {
 }
 impl Command {
     async fn execute(&self, db: &mut PgConnection) -> Result<Value> {
-        sqlx::query("select set_config('luminovia.offer_id',$1,true),set_config('luminovia.teacher_id',$2,true)").bind(&self.key).bind(&self.person).execute(&mut *db).await?;
+        local_context!(&mut *db,
+            "offer_id" => &self.key,
+            "teacher_id" => &self.person,
+        )
+        .await?;
         if sqlx::query("select id from private.allocate_profile for share")
             .fetch_optional(&mut *db)
             .await?
@@ -140,9 +144,8 @@ impl Command {
         {
             return Ok(status("not_eligible"));
         }
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-            .bind(&self.person)
-            .execute(&mut *db)
+        crate::invoice_repository::context_dao::Lock::key(&self.person)
+            .acquire(&mut *db)
             .await?;
         let person=sqlx::query("select senior,teacher,admin,mode,percent::text,daily_rate::text,currency,compensation_version,exempt,cv from private.allocation_person")
  .fetch_optional(&mut *db).await?.ok_or(DENIED)?;

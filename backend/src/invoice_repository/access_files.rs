@@ -84,12 +84,15 @@ struct Keys<'a> {
     revision: Option<i32>,
 }
 async fn bind(db: &mut PgConnection, key: &str, p: Keys<'_>) -> Result<()> {
-    sqlx::query("select set_config('luminovia.access_id',$1,true),set_config('luminovia.access_kind',$2,true),
- set_config('luminovia.access_version',$3,true),set_config('luminovia.access_org',$4,true),
- set_config('luminovia.access_run',$5,true),set_config('luminovia.access_revision',$6,true)")
- .bind(id(key)?).bind(p.kind).bind(p.version.map(id).transpose()?.unwrap_or_default())
- .bind(p.org.map(id).transpose()?.unwrap_or_default()).bind(p.run.map(id).transpose()?.unwrap_or_default())
- .bind(p.revision.map(|v|v.to_string()).unwrap_or_default()).execute(db).await?;
+    local_context!(db,
+        "access_id" => id(key)?,
+        "access_kind" => p.kind,
+        "access_version" => p.version.map(id).transpose()?.unwrap_or_default(),
+        "access_org" => p.org.map(id).transpose()?.unwrap_or_default(),
+        "access_run" => p.run.map(id).transpose()?.unwrap_or_default(),
+        "access_revision" => p.revision.map(|v|v.to_string()).unwrap_or_default(),
+    )
+    .await?;
     Ok(())
 }
 fn text<'a>(r: &'a PgRow, k: &str) -> Result<&'a str> {

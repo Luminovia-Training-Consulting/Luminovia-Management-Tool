@@ -128,7 +128,9 @@ pub(super) async fn manage(db: &mut PgConnection, p: Input) -> Result<Value> {
     }
     let signature =
         json!({"id":target,"action":action,"version":version,"payload":p.p_payload}).to_string();
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('announcement-request:'||auth.uid()::text||$1,0))").bind(&token).execute(&mut *db).await?;
+    crate::invoice_repository::context_dao::Lock::actor("announcement-request:", &token)
+        .acquire(&mut *db)
+        .await?;
     let prior:Option<(bool,String)>=sqlx::query_as("select payload=$2::text::jsonb,result::text from private.assist_edit_requests where request_id=$1::text::uuid").bind(&token).bind(&signature).fetch_optional(&mut *db).await?;
     if let Some((matches, raw)) = prior {
         return if matches { decode(&raw) } else { Err(BAD) };

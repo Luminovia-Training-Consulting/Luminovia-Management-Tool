@@ -53,10 +53,7 @@ pub async fn academy_reject_invitation_delivery(
     begin(db, installation, "reject", creation).await?;
     let email:Option<String>=sqlx::query_scalar("select email from private.identity_academy where mode='invite' and status='reserved' and user_id is null for update").fetch_optional(&mut *db).await?;
     let Some(email) = email else { return Ok(false) };
-    sqlx::query("select set_config('luminovia.identity_mail',$1,true)")
-        .bind(&email)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "identity_mail" => &email).await?;
     if sqlx::query("select 1 from private.identity_users where lower(email)=$1")
         .bind(&email)
         .fetch_optional(&mut *db)

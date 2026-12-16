@@ -67,9 +67,6 @@ pub(in crate::invoice_repository::jobs) async fn directed(
             .execute(&mut *db)
             .await?;
     }
-    sqlx::query("select set_config('luminovia.reconciled_claim',$1,true)")
-        .bind(replacement)
-        .execute(db)
-        .await?;
+    local_context!(db, "reconciled_claim" => replacement).await?;
     Ok(())
 }

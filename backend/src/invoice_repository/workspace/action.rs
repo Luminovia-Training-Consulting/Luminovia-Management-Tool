@@ -63,9 +63,8 @@ fn key(v: &Value) -> Result<String> {
     id(string(v)?)
 }
 async fn serial(db: &mut PgConnection, k: String) -> Result<()> {
-    sqlx::query("select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1,0))")
-        .bind(k)
-        .execute(db)
+    crate::invoice_repository::context_dao::Lock::key(k)
+        .acquire(db)
         .await?;
     Ok(())
 }
@@ -97,7 +96,11 @@ pub(super) async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
     if !data.is_object() || kind.contains('\0') || data.to_string().contains("\\u0000") {
         return Err(BAD);
     }
-    sqlx::query("select set_config('luminovia.ws_action',$1,true),set_config('luminovia.workspace_run',$2,true)").bind(kind).bind(&run).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "ws_action" => kind,
+        "workspace_run" => &run,
+    )
+    .await?;
     lock(db, "select id from private.ws_lock_run for no key update").await?;
     lock(
         db,

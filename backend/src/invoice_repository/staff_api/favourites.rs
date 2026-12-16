@@ -67,9 +67,8 @@ pub(super) async fn write(db: &mut PgConnection, p: Change) -> Result<Value> {
             .fetch_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(format!("favourites:{actor}"))
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key(format!("favourites:{actor}"))
+        .acquire(&mut *db)
         .await?;
     if !p.p_enabled {
         sqlx::query("delete from private.favourite_write_remove where kind=$1 and resource_id=$2::text::uuid")

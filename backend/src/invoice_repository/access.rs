@@ -515,10 +515,7 @@ async fn disclose(db: &mut PgConnection, observed: jiff::Timestamp) -> Result<()
             ids.push(id);
         }
     }
-    sqlx::query("select set_config('luminovia.released_claims',$1,true)")
-        .bind(format!("{{{}}}", ids.join(",")))
-        .execute(db)
-        .await?;
+    local_context!(db, "released_claims" => format!("{{{}}}", ids.join(","))).await?;
     Ok(())
 }
 

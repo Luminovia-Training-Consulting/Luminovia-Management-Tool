@@ -5,6 +5,8 @@ use crate::invoice_repository::period as clock;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
+#[path = "member_roles/dao.rs"]
+mod dao;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -65,16 +67,10 @@ pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value
     target(db, "luminovia.academy_role", role.as_str()).await?;
     if let Some(company) = company.as_deref() {
         target(db, "luminovia.academy_organisation", company).await?;
-        sqlx::query("select id from private.academy_role_organisation where (not $1 or archived_at is null) for share")
-            .bind(enabled).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        dao::lock_organisation(db, enabled).await?;
     }
-    sqlx::query("select id from private.academy_role_member for update")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
-    sqlx::query("select role from private.academy_role_role_lock order by role for update")
-        .fetch_all(&mut *db)
-        .await?;
+    dao::lock_member(db).await?;
+    dao::lock_roles(db).await?;
     let previous = administration::role_state(db, true).await?;
     if previous["revision"].as_str() != Some(revision) {
         return Err(CONFLICT);
@@ -104,34 +100,20 @@ pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value
             .any(|item| item["organisation_id"].as_str() != company.as_deref());
         revoke(db, role, &actor.id, company.is_some(), remaining).await?;
     }
-    sqlx::query(crate::admin_activity::ACADEMY_ROLE_AUDIT)
-        .bind(&actor.id)
-        .bind(&member)
-        .bind(json!({"role":role.as_str(),"organisation_id":company,"enabled":enabled}).to_string())
-        .execute(&mut *db)
-        .await?;
+    dao::audit(
+        db,
+        &actor.id,
+        &member,
+        json!({"role":role.as_str(),"organisation_id":company,"enabled":enabled}).to_string(),
+    )
+    .await?;
     administration::role_state(db, true).await
 }
 
 async fn grant(db: &mut PgConnection, role: Role, actor: &str, lecturer: bool) -> Result<()> {
-    sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_ROLE_ASSIGNMENT)
-        .execute(&mut *db)
-        .await?;
+    dao::grant_assignment(db).await?;
     match role {
-        Role::Client => {
-            let existing = sqlx::query(
-                crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_ROLE_CLIENT,
-            )
-            .execute(&mut *db)
-            .await?;
-            if existing.rows_affected() == 0 {
-                sqlx::query(
-                    crate::invoice_repository::business_activity::CREATED_ACADEMY_ROLE_CLIENT,
-                )
-                .execute(db)
-                .await?;
-            }
-        }
+        Role::Client => dao::grant_client(db).await?,
         Role::Participant => grant_participant(db, actor).await?,
         Role::Management if lecturer => delegation(db, actor, true).await?,
         Role::Management | Role::Lecturer => {}
@@ -143,75 +125,52 @@ async fn grant(db: &mut PgConnection, role: Role, actor: &str, lecturer: bool) -
 // A missing grant may be created, but a stale update must never turn into
 // an insert. Revoking an absent or disabled grant is a no-op.
 async fn delegation(db: &mut PgConnection, actor: &str, grant: bool) -> Result<()> {
-    use crate::invoice_repository::business_activity as journal;
-    let version: Option<i32> = sqlx::query_scalar(
-        "select version from private.academy_role_delegation where $1 or enabled for update",
-    )
-    .bind(grant)
-    .fetch_optional(&mut *db)
-    .await?;
+    let version = dao::delegation_version(db, grant).await?;
     let Some(version) = version else {
-        if grant {
-            let added = sqlx::query(journal::CREATED_ACADEMY_ROLE_DELEGATION)
-                .bind(actor)
-                .execute(db)
-                .await?;
-            if added.rows_affected() != 1 {
-                return Err(CONFLICT);
-            }
+        if grant && !dao::create_delegation(db, actor).await? {
+            return Err(CONFLICT);
         }
         return Ok(());
     };
-    let statement = if grant {
-        journal::UPDATED_ACADEMY_ROLE_DELEGATION
-    } else {
-        journal::UPDATED_ACADEMY_ROLE_DELEGATION_2
-    };
-    let saved = sqlx::query(statement)
-        .bind(actor)
-        .bind(version.checked_add(1).ok_or(CONFLICT)?)
-        .bind(version)
-        .bind(jiff::Timestamp::now().to_string())
-        .execute(db)
-        .await?;
-    if saved.rows_affected() != 1 {
+    let next = version.checked_add(1).ok_or(CONFLICT)?;
+    if !dao::update_delegation(
+        db,
+        actor,
+        grant,
+        next,
+        version,
+        jiff::Timestamp::now().to_string(),
+    )
+    .await?
+    {
         return Err(CONFLICT);
     }
     Ok(())
 }
 
 async fn grant_participant(db: &mut PgConnection, actor: &str) -> Result<()> {
-    let link: String = sqlx::query_scalar(
-        "insert into private.academy_role_participant_link
-         (organisation_id,requested_by,request_id,luminovia_user_id,target_user_id,status,expires_at)
-         select organisation_id,$1::text::uuid,$3::text::uuid,luminovia_user_id,id,'accepted',$2::text::timestamptz
-         from private.academy_role_target returning id::text",
+    let link = dao::create_participant_link(
+        db,
+        actor,
+        &clock::deadline(jiff::Timestamp::now(), 7 * 86400)?,
+        &crate::invoice_repository::request_keys::fresh()?,
     )
-    .bind(actor).bind(clock::deadline(jiff::Timestamp::now(),7*86400)?).bind(crate::invoice_repository::request_keys::fresh()?)
-    .fetch_one(&mut *db)
     .await?;
-    let current: Option<i32> =
-        sqlx::query_scalar("select version from private.academy_role_participant for update")
-            .fetch_optional(&mut *db)
-            .await?;
+    let current = dao::participant_version(db).await?;
     let saved = if let Some(version) = current {
-        sqlx::query(crate::invoice_repository::business_activity::UPDATED_ACADEMY_ROLE_PARTICIPANT)
-            .bind(&link)
-            .bind(actor)
-            .bind(version.checked_add(1).ok_or(CONFLICT)?)
-            .bind(version)
-            .bind(jiff::Timestamp::now().to_string())
-            .execute(db)
-            .await?
+        dao::update_participant(
+            db,
+            &link,
+            actor,
+            version.checked_add(1).ok_or(CONFLICT)?,
+            version,
+            jiff::Timestamp::now().to_string(),
+        )
+        .await?
     } else {
-        sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_ROLE_PARTICIPANT)
-            .bind(&link)
-            .bind(actor)
-            .bind(jiff::Timestamp::now().to_string())
-            .execute(db)
-            .await?
+        dao::create_participant(db, &link, actor, jiff::Timestamp::now().to_string()).await?
     };
-    if saved.rows_affected() != 1 {
+    if !saved {
         return Err(CONFLICT);
     }
     Ok(())
@@ -225,36 +184,22 @@ async fn revoke(
     remaining: bool,
 ) -> Result<()> {
     match (role, scoped) {
-        (Role::Client, true) => {
-            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_ROLE_CLIENT_2)
-                .bind(crate::invoice_repository::period::write_time()).execute(&mut *db).await?;
-        }
+        (Role::Client, true) => dao::revoke_client(db, clock::write_time()).await?,
         (Role::Participant, true) => {
-            let version:Option<i32>=sqlx::query_scalar(
-                "select version from private.academy_role_participant where status='active' for update"
-            ).fetch_optional(&mut *db).await?;
-            if let Some(version) = version {
-                let saved=sqlx::query(
-                    crate::invoice_repository::business_activity::UPDATED_ACADEMY_ROLE_PARTICIPANT_2,
-                )
-                .bind(version.checked_add(1).ok_or(CONFLICT)?)
-                .bind(version)
-                .bind(jiff::Timestamp::now().to_string())
-        .execute(&mut *db)
-                .await?;
-                if saved.rows_affected() != 1 {
+            if let Some(version) = dao::active_participant_version(db).await? {
+                let next = version.checked_add(1).ok_or(CONFLICT)?;
+                if !dao::revoke_participant(db, next, version, jiff::Timestamp::now().to_string())
+                    .await?
+                {
                     return Err(CONFLICT);
                 }
             }
-            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_ROLE_ENROLMENTS)
-                .bind(crate::invoice_repository::period::write_time()).execute(&mut *db).await?;
+            dao::revoke_enrolments(db, clock::write_time()).await?;
         }
         _ => {}
     }
     if !remaining {
-        sqlx::query(crate::invoice_repository::business_activity::DELETED_ACADEMY_ROLE_ASSIGNMENT)
-            .execute(&mut *db)
-            .await?;
+        dao::revoke_assignment(db).await?;
         if matches!(role, Role::Lecturer | Role::Management) {
             delegation(db, actor, false).await?;
         }

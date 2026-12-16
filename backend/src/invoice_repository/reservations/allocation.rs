@@ -109,21 +109,25 @@ pub(super) async fn selection(
     input: &Input<'_>,
     actor: &Actor,
 ) -> Result<()> {
-    sqlx::query("select set_config('luminovia.resv_owner',$1,true),set_config('luminovia.resv_scope',$2,true),
-        set_config('luminovia.resv_kind',$3,true),set_config('luminovia.resv_room',$4,true),
-        set_config('luminovia.resv_job',$5,true),set_config('luminovia.resv_client',$6,true),
-        set_config('luminovia.resv_replace',$7,true),set_config('luminovia.resv_message_only',$8,true),
-        set_config('luminovia.resv_document','',true),set_config('luminovia.resv_version','',true)")
-        .bind(input.owner.unwrap_or(&actor.id)).bind(input.scope).bind(input.kind).bind(input.room.unwrap_or(""))
-        .bind(input.job.unwrap_or("")).bind(input.request).bind(input.replace.unwrap_or(""))
-        .bind(if input.message_only {"true"} else {"false"}).execute(db).await?;
+    local_context!(db,
+        "resv_owner" => input.owner.unwrap_or(&actor.id),
+        "resv_scope" => input.scope,
+        "resv_kind" => input.kind,
+        "resv_room" => input.room.unwrap_or(""),
+        "resv_job" => input.job.unwrap_or(""),
+        "resv_client" => input.request,
+        "resv_replace" => input.replace.unwrap_or(""),
+        "resv_message_only" => if input.message_only {"true"} else {"false"},
+        "resv_document" => "",
+        "resv_version" => "",
+    )
+    .await?;
     Ok(())
 }
 
 async fn advisory(db: &mut PgConnection, key: &str) -> Result<()> {
-    sqlx::query("select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1,0))")
-        .bind(key)
-        .execute(db)
+    crate::invoice_repository::context_dao::Lock::key(key)
+        .acquire(db)
         .await?;
     Ok(())
 }
@@ -197,17 +201,12 @@ pub(super) async fn reserve(
         None => crate::invoice_repository::request_keys::fresh()?,
     };
     let version_id = crate::invoice_repository::request_keys::fresh()?;
-    sqlx::query(
-        "select set_config('luminovia.resv_document',$1,true),
-        set_config('luminovia.resv_version',$2,true),
-        set_config('luminovia.resv_checked_mime',$3,true),
-        set_config('luminovia.resv_checked_size',$4,true)",
+    local_context!(&mut *db,
+        "resv_document" => &document,
+        "resv_version" => &version_id,
+        "resv_checked_mime" => input.mime,
+        "resv_checked_size" => input.size.to_string(),
     )
-    .bind(&document)
-    .bind(&version_id)
-    .bind(input.mime)
-    .bind(input.size.to_string())
-    .execute(&mut *db)
     .await?;
     let version = if input.replace.is_some() {
         let row=sqlx::query(

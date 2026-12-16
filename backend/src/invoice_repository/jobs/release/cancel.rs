@@ -71,9 +71,7 @@ impl Locked {
             .await?;
         let state = retained.state(&self.state, state);
         let version = self.version.checked_add(1).ok_or(STALE)?;
-        sqlx::query("select set_config('luminovia.offer_revision','rust-v1',true)")
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "offer_revision" => "rust-v1").await?;
         let n = sqlx::query(
             crate::invoice_repository::business_activity::REVIEWED_UPDATED_RELEASE_WRITE_JOBS,
         )

@@ -35,7 +35,11 @@ fn id(s: &str) -> Result<String> {
     Ok(s.to_ascii_lowercase())
 }
 async fn select(db: &mut PgConnection, d: &str, v: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.scan_doc',$1,true),set_config('luminovia.scan_version',$2,true)").bind(id(d)?).bind(id(v)?).execute(db).await?;
+    local_context!(db,
+        "scan_doc" => id(d)?,
+        "scan_version" => id(v)?,
+    )
+    .await?;
     Ok(())
 }
 async fn portfolio(db: &mut PgConnection, v: Version) -> Result<Value> {
@@ -61,10 +65,7 @@ async fn portfolio(db: &mut PgConnection, v: Version) -> Result<Value> {
 }
 async fn contract(db: &mut PgConnection, c: Contract) -> Result<Value> {
     select(db, &c.p_document_id, &c.p_version_id).await?;
-    sqlx::query("select set_config('luminovia.scan_company',$1,true)")
-        .bind(id(&c.p_organisation_id)?)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "scan_company" => id(&c.p_organisation_id)?).await?;
     sqlx::query("select organisation_id from private.scan_company")
         .fetch_optional(&mut *db)
         .await?

@@ -163,9 +163,8 @@ pub(super) async fn managed(
     org: &str,
     class_id: Option<&str>,
 ) -> Result<()> {
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('participant-membership:'||$1,0))")
-        .bind(user)
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key(format!("participant-membership:{}", user))
+        .acquire(&mut *db)
         .await?;
     platform(db).await?;
     class(db, class_id).await?;

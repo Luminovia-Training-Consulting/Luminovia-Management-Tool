@@ -186,14 +186,10 @@ pub async fn execute(
         return Err(DENIED);
     }
     // Pin the request only for a verified service role, in one round trip.
-    sqlx::query(
-        "select set_config('luminovia.file_worker_installation',$1,true),
-                set_config('luminovia.file_worker_route',$2,true)
-         where current_user='service_role' and current_setting('role',true)='service_role'",
+    worker_context!(&mut *db,
+        "file_worker_installation" => id(installation)?,
+        "file_worker_route" => route,
     )
-    .bind(id(installation)?)
-    .bind(route)
-    .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
     let licence::Licence {
@@ -308,11 +304,7 @@ impl Verdict {
 }
 
 async fn context(db: &mut PgConnection, key: &'static str, value: &str) -> Result<()> {
-    sqlx::query("select set_config($1,$2,true)")
-        .bind(key)
-        .bind(value)
-        .execute(db)
-        .await?;
+    super::context_dao::named(db, key, value).await?;
     Ok(())
 }
 

@@ -116,18 +116,13 @@ pub(super) async fn publish(db: &mut PgConnection, job: &str) -> Result<()> {
             enqueue(db, batch).await?;
         }
     }
-    sqlx::query("select set_config('luminovia.offer_mail_ids','',true)")
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "offer_mail_ids" => "").await?;
     notice_policy::finish(db).await?;
     Ok(())
 }
 
 async fn enqueue(db: &mut PgConnection, batch: &[String]) -> Result<()> {
-    sqlx::query("select set_config('luminovia.offer_mail_ids',$1,true)")
-        .bind(batch.join(","))
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "offer_mail_ids" => batch.join(",")).await?;
     let rows: Vec<(String, Option<bool>, Option<i32>)> = sqlx::query_as(
         "select n.id::text,d.email_enabled,d.version
  from private.offer_mail_fresh n left join private.offer_mail_delivery d on d.user_id=n.user_id",

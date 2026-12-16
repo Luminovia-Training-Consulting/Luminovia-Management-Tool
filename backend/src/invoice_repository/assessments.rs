@@ -64,12 +64,13 @@ pub(super) async fn arm_quiz_draft_cleanup(
     version: i32,
     request: Option<&str>,
 ) -> Result<()> {
-    sqlx::query("select set_config('luminovia.quiz_draft_effect',$1,true),
-     set_config('luminovia.quiz_effect_run',$2,true),set_config('luminovia.quiz_effect_version',$3,true),
-     set_config('luminovia.quiz_effect_request',$4,true)")
-        .bind(if request.is_some() { "accepted-v1" } else { "superseded-v1" })
-        .bind(run).bind(version.to_string()).bind(request.unwrap_or_default())
-        .execute(db).await?;
+    local_context!(db,
+        "quiz_draft_effect" => if request.is_some() { "accepted-v1" } else { "superseded-v1" },
+        "quiz_effect_run" => run,
+        "quiz_effect_version" => version.to_string(),
+        "quiz_effect_request" => request.unwrap_or_default(),
+    )
+    .await?;
     Ok(())
 }
 
@@ -125,10 +126,7 @@ pub(super) struct Access {
 }
 async fn access(db: &mut PgConnection, run: &str) -> Result<Access> {
     let run = id(run)?;
-    sqlx::query("select set_config('luminovia.materials_run',$1,true)")
-        .bind(&run)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "materials_run" => &run).await?;
     let r=sqlx::query("select auth.uid()::text as actor,edition,staff,manager,learner,writable from private.assessment_course")
  .fetch_optional(db).await?.ok_or(DENIED)?;
     Ok(Access {

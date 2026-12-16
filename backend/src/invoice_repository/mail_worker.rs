@@ -55,11 +55,14 @@ async fn scope(
     target: Option<&str>,
     token: Option<&str>,
 ) -> Result<bool> {
-    sqlx::query("select set_config('luminovia.relay_installation',$1,true),set_config('luminovia.relay_operation',$2,true),
- set_config('luminovia.relay_target',$3,true),set_config('luminovia.relay_token',$4,true)
- where current_user='service_role' and current_setting('role',true)='service_role'")
- .bind(id(installation)?).bind(op).bind(target.map(id).transpose()?.unwrap_or_default()).bind(token.map(id).transpose()?.unwrap_or_default())
- .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    worker_context!(&mut *db,
+        "relay_installation" => id(installation)?,
+        "relay_operation" => op,
+        "relay_target" => target.map(id).transpose()?.unwrap_or_default(),
+        "relay_token" => token.map(id).transpose()?.unwrap_or_default(),
+    )
+    .await?
+    .ok_or(DENIED)?;
     let r = sqlx::query(
         "select internal,starts_at::text,expires_at::text,grace_until::text,
  release_matches matching from private.relay_scope",
@@ -76,10 +79,7 @@ async fn scope(
         };
         // Only status, never credentials, crosses the worker boundary. Credential
         // access independently rechecks expiry and release on every statement.
-        sqlx::query("select set_config('luminovia.relay_period',$1,true)")
-            .bind(period)
-            .execute(db)
-            .await?;
+        local_context!(db, "relay_period" => period).await?;
     }
     Ok(internal)
 }

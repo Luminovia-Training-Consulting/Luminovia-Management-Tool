@@ -42,9 +42,13 @@ async fn prepare(
     status: &str,
     mode: &str,
 ) -> Result<()> {
-    sqlx::query("select set_config('luminovia.pin_run',$1,true),set_config('luminovia.pin_learner',$2,true),
-     set_config('luminovia.pin_status',$3,true),set_config('luminovia.pin_operation',$4,true)")
-        .bind(run).bind(learner).bind(status).bind(mode).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "pin_run" => run,
+        "pin_learner" => learner,
+        "pin_status" => status,
+        "pin_operation" => mode,
+    )
+    .await?;
     Writer::Command.check(db, status).await
 }
 

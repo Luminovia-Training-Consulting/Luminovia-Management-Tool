@@ -129,9 +129,8 @@ pub(super) async fn lock(
             .await?
             .ok_or(DENIED)?;
     } else {
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-            .bind(format!("job-request:{actor}{native}"))
-            .execute(&mut *db)
+        crate::invoice_repository::context_dao::Lock::key(format!("job-request:{actor}{native}"))
+            .acquire(&mut *db)
             .await?;
         lock_run(db).await?;
     }

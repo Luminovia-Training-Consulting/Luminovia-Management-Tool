@@ -58,10 +58,7 @@ fn parse(s: &str) -> Result<Value> {
 impl Request {
     async fn select(db: &mut PgConnection, key: &str, lock: bool) -> Result<Self> {
         let key = id(key)?;
-        sqlx::query("select set_config('luminovia.request_id',$1,true)")
-            .bind(&key)
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "request_id" => &key).await?;
         if lock {
             sqlx::query(
                 "select id from private.request_write_requests where id=$1::text::uuid for update",
@@ -92,9 +89,7 @@ impl Request {
     async fn revision(&self, db: &mut PgConnection, event: &str) -> Result<()> {
         let snapshot = json!({"payload":self.payload,"status":self.status,"job_id":self.job,"brief":self.brief,"brief_version":self.version});
         sqlx::query("insert into private.request_write_history(request_id,actor_id,event,snapshot) values($1::text::uuid,auth.uid(),$2,$3::text::jsonb)").bind(&self.key).bind(event).bind(snapshot.to_string()).execute(&mut *db).await?;
-        sqlx::query("select set_config('luminovia.order_receipts','',true)")
-            .execute(db)
-            .await?;
+        local_context!(db, "order_receipts" => "").await?;
         Ok(())
     }
     async fn normalize(&self, db: &mut PgConnection, b: Brief) -> Result<Value> {

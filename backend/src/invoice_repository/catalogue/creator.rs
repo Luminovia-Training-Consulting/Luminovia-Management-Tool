@@ -455,11 +455,9 @@ pub(super) async fn command(db: &mut PgConnection, p: Command) -> Result<Value> 
     {
         return Err(BAD);
     }
-    sqlx::query(
-        "select pg_advisory_xact_lock(hashtextextended('course-creator:'||auth.uid()::text,0))",
-    )
-    .execute(&mut *db)
-    .await?;
+    crate::invoice_repository::context_dao::Lock::actor("course-creator:", "")
+        .acquire(&mut *db)
+        .await?;
     let author = lock_actor(db).await?;
     if action == "start_enquiry" {
         if !flag(&author, "enquiries")? {

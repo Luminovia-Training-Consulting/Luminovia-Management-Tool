@@ -253,12 +253,9 @@ pub(super) async fn manage(db: &mut PgConnection, p: Request) -> Result<Value> {
     let action = &p.p_action;
     let version = p.p_expected_version;
     let payload = json!({"job_id":key,"action":action,"version":version,"values":values});
-    sqlx::query(
-        "select pg_advisory_xact_lock(hashtextextended('job-request:'||auth.uid()::text||$1,0))",
-    )
-    .bind(&req)
-    .execute(&mut *db)
-    .await?;
+    crate::invoice_repository::context_dao::Lock::actor("job-request:", &req)
+        .acquire(&mut *db)
+        .await?;
     if let Some((previous,result))=sqlx::query_as::<_,(String,String)>("select payload::text,result::text from private.market_write_actions where actor_id=auth.uid() and request_id=$1::text::uuid").bind(&req).fetch_optional(&mut *db).await?{
  if serde_json::from_str::<Value>(&previous).map_err(|_|INVALID)?!=payload{return Err(STALE)}
  return Ok(Value::String(result))
@@ -270,9 +267,7 @@ pub(super) async fn manage(db: &mut PgConnection, p: Request) -> Result<Value> {
     }
     let next = version.checked_add(1).ok_or(STALE)?;
     let reason = values["reason"].as_str().unwrap_or_default().trim();
-    sqlx::query("select set_config('luminovia.offer_revision','rust-v1',true)")
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "offer_revision" => "rust-v1").await?;
     let result = match action.as_str() {
         "duplicate" => copy::job(db, &key, &row, values).await?,
         "edit_metadata" => {
@@ -309,9 +304,7 @@ pub(super) async fn manage(db: &mut PgConnection, p: Request) -> Result<Value> {
             key.clone()
         }
     };
-    sqlx::query("select set_config('luminovia.offer_revision','',true)")
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "offer_revision" => "").await?;
     if action != "duplicate" {
         let saved: i32 = sqlx::query_scalar(
             "select lifecycle_version from private.lifecycle_offer where id=$1::text::uuid",
@@ -372,9 +365,7 @@ pub(super) async fn set_status(db: &mut PgConnection, p: Status) -> Result<Value
             return Err(BAD);
         }
     }
-    sqlx::query("select set_config('luminovia.offer_revision','rust-v1',true)")
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "offer_revision" => "rust-v1").await?;
     let publish = desired == "published" && old_status != desired;
     if publish {
         events::arm(db).await?;

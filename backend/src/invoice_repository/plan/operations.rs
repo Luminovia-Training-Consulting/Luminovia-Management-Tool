@@ -355,11 +355,9 @@ async fn save_template(
         if version != 0 {
             return Err(STALE);
         }
-        sqlx::query(
-            "select pg_advisory_xact_lock(hashtextextended('work-template:'||auth.uid()::text,0))",
-        )
-        .execute(&mut *db)
-        .await?;
+        crate::invoice_repository::context_dao::Lock::actor("work-template:", "")
+            .acquire(&mut *db)
+            .await?;
         if Capacity::PlanTemplates.full(db).await? {
             return Err(ReadError::TooLarge);
         }

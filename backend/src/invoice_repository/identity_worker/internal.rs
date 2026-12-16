@@ -217,10 +217,7 @@ pub async fn claim_company_participant_invitation(
     let Some(d)=sqlx::query("select organisation_id::text,invitation_id::text from private.identity_dispatch where status='pending' and invitation_id is not null for update").fetch_optional(&mut *db).await? else{return Ok(json!({"deliver":false}))};
     let invitation = d.try_get::<&str, _>("invitation_id")?;
     let org = d.try_get::<&str, _>("organisation_id")?;
-    sqlx::query("select set_config('luminovia.identity_invite',$1,true)")
-        .bind(invitation)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "identity_invite" => invitation).await?;
     let r=sqlx::query("select email,display_name,idempotency_key::text from private.identity_invitation where status='reserved' and requested_role='participant' and organisation_id=$1::text::uuid for update").bind(org).fetch_optional(&mut *db).await?;
     if sqlx::query(crate::worker_transitions::DISPATCH)
         .bind(if r.is_some() { "sending" } else { "failed" })

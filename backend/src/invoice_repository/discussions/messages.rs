@@ -26,10 +26,7 @@ pub(super) struct Inspect {
     p_before_id: Value,
 }
 pub(super) async fn rooms(db: &mut PgConnection, p: Rooms) -> Result<Value> {
-    sqlx::query("select set_config('luminovia.discussion_run',$1,true)")
-        .bind(id(&p.p_run_id)?)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "discussion_run" => id(&p.p_run_id)?).await?;
     require(db, "select id from private.discussion_course").await?;
     let rooms = sqlx::query_as::<_, (String, String, bool)>(
         "select id::text,title,can_post from private.discussion_rooms r order by r.title,r.id",
@@ -44,10 +41,7 @@ pub(super) async fn rooms(db: &mut PgConnection, p: Rooms) -> Result<Value> {
     ))
 }
 pub(super) async fn messages(db: &mut PgConnection, p: Messages) -> Result<Value> {
-    sqlx::query("select set_config('luminovia.discussion_room',$1,true)")
-        .bind(id(&p.p_room_id)?)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "discussion_room" => id(&p.p_room_id)?).await?;
     require(db, "select id from private.discussion_rooms").await?;
     let cursor = Cursor::new(p.p_before_at, p.p_before_id, p.p_limit, 100)?;
     let mut items = page(db, cursor, false).await?;
@@ -57,7 +51,11 @@ pub(super) async fn messages(db: &mut PgConnection, p: Messages) -> Result<Value
 pub(super) async fn inspect(db: &mut PgConnection, p: Inspect) -> Result<Value> {
     let run = id(&p.p_run_id)?;
     let org = id(&p.p_organisation_id)?;
-    sqlx::query("select set_config('luminovia.discussion_run',$1,true),set_config('luminovia.discussion_org',$2,true)").bind(&run).bind(&org).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "discussion_run" => &run,
+        "discussion_org" => &org,
+    )
+    .await?;
     let premium: bool = sqlx::query_scalar("select premium from private.discussion_inspection")
         .fetch_optional(&mut *db)
         .await?

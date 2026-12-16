@@ -84,9 +84,8 @@ async fn membership(
     if org.is_none() && !first {
         return Ok(());
     }
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('client-membership:'||$1,0))")
-        .bind(user)
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key(format!("client-membership:{}", user))
+        .acquire(&mut *db)
         .await?;
     if let Some(key) = org {
         if !active {

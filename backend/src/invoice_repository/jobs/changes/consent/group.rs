@@ -33,10 +33,7 @@ pub(super) async fn submit(
     {
         return Err(STALE);
     }
-    sqlx::query("select set_config('luminovia.amend_group',$1,true)")
-        .bind(&root.key)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "amend_group" => &root.key).await?;
     let keys = sqlx::query_scalar::<_, String>(
         "select id::text from private.replan_claims where id<>$1::text::uuid order by id limit 21",
     )

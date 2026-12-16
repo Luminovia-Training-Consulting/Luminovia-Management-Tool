@@ -119,8 +119,11 @@ pub(super) async fn apply(db: &mut PgConnection, op: Operation<'_>) -> Result<Va
 }
 
 async fn set_target(db: &mut PgConnection, key: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.plan_learning_target',$1,true),set_config('luminovia.path_program',$1,true)")
- .bind(key).execute(db).await?;
+    local_context!(db,
+        "plan_learning_target" => key,
+        "path_program" => key,
+    )
+    .await?;
     Ok(())
 }
 async fn snapshot(db: &mut PgConnection, kind: &str, key: &str) -> Result<Value> {
@@ -168,9 +171,8 @@ async fn lock(
             .fetch_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-            sqlx::query("select pg_advisory_xact_lock(hashtextextended('course-class:'||$1,0))")
-                .bind(org)
-                .execute(&mut *db)
+            crate::invoice_repository::context_dao::Lock::key(format!("course-class:{}", org))
+                .acquire(&mut *db)
                 .await?;
             if key.is_some() {
                 return sqlx::query_scalar("select meeting_url from private.plan_learning_lock_class where organisation_id=$1::text::uuid for update")
@@ -198,11 +200,11 @@ async fn lock(
                 .await?
                 .ok_or(DENIED)?;
             if let Some(key) = key {
-                sqlx::query(
-                    "select pg_advisory_xact_lock(hashtextextended('learning-program:'||$1,0))",
-                )
-                .bind(key)
-                .execute(&mut *db)
+                crate::invoice_repository::context_dao::Lock::key(format!(
+                    "learning-program:{}",
+                    key
+                ))
+                .acquire(&mut *db)
                 .await?;
                 sqlx::query("select id from private.path_write_program where organisation_id=$1::text::uuid for update")
  .bind(org).fetch_optional(db).await?.ok_or(DENIED)?;

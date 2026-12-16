@@ -56,19 +56,15 @@ struct Decision {
 impl Decision {
     async fn lock(db: &mut PgConnection, key: &str) -> Result<Self> {
         let claim = id(key)?;
-        sqlx::query("select set_config('luminovia.release_id',$1,true)")
-            .bind(&claim)
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "release_id" => &claim).await?;
         sqlx::query("select id from private.decision_write_profiles for share")
             .fetch_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
         let t=sqlx::query("select job_id::text,lecturer_id::text,own,billed,emergency from private.decision_target").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
         let teacher: String = t.try_get(1)?;
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-            .bind(&teacher)
-            .execute(&mut *db)
+        crate::invoice_repository::context_dao::Lock::key(&teacher)
+            .acquire(&mut *db)
             .await?;
         let job=sqlx::query("select status,capacity::int,lifecycle_version,claim_deadline::text from private.release_write_jobs for update").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
         let status =
@@ -124,9 +120,7 @@ impl Decision {
         let clear = matches!(self.state.as_str(), "filled" | "published")
             && self.deadline.is_some_and(|t| t <= Timestamp::now());
         let version = if clear {
-            sqlx::query("select set_config('luminovia.offer_revision','rust-v1',true)")
-                .execute(&mut *db)
-                .await?;
+            local_context!(&mut *db, "offer_revision" => "rust-v1").await?;
             let next = self.version.checked_add(1).ok_or(STALE)?;
             let changed = sqlx::query(
                 crate::invoice_repository::business_activity::REVIEWED_UPDATED_RELEASE_WRITE_JOBS_2,

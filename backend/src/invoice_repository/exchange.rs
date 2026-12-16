@@ -560,9 +560,8 @@ pub(super) async fn lock_candidates(
     locks.sort_unstable();
     locks.dedup();
     for lock in locks {
-        sqlx::query("select pg_advisory_xact_lock($1)")
-            .bind(lock)
-            .execute(&mut *db)
+        crate::invoice_repository::context_dao::Lock::number(lock)
+            .acquire(&mut *db)
             .await?;
     }
     Ok(review)

@@ -61,8 +61,12 @@ pub(super) async fn consume(db: &mut PgConnection, q: Authorization) -> Result<V
         return Err(BAD);
     }
     let browser = id(&q.p_browser_proof)?;
-    sqlx::query("select set_config('luminovia.launch_hint',$1,true),set_config('luminovia.launch_message',$2,true),set_config('luminovia.launch_browser',$3,true)")
- .bind(digest(&q.p_login_hint)).bind(digest(&q.p_message_hint)).bind(digest(&browser)).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "launch_hint" => digest(&q.p_login_hint),
+        "launch_message" => digest(&q.p_message_hint),
+        "launch_browser" => digest(&browser),
+    )
+    .await?;
     let tool = tool(db).await?;
     if text(&tool, "client_id")? != q.p_client_id
         || text(&tool, "redirect_uri")? != q.p_redirect_uri

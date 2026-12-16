@@ -91,12 +91,10 @@ async fn scope(
     key: Option<&str>,
     write: bool,
 ) -> Result<()> {
-    sqlx::query(
-        "select set_config('luminovia.bill_org',$1,true),set_config('luminovia.bill_key',$2,true)",
+    local_context!(&mut *db,
+        "bill_org" => org.unwrap_or(""),
+        "bill_key" => key.unwrap_or(""),
     )
-    .bind(org.unwrap_or(""))
-    .bind(key.unwrap_or(""))
-    .execute(&mut *db)
     .await?;
     require(
         db,
@@ -117,11 +115,9 @@ async fn audit(db: &mut PgConnection, action: &str, key: &str) -> Result<()> {
     Ok(())
 }
 async fn retry(db: &mut PgConnection, request: &str, command: &Value) -> Result<Option<Value>> {
-    sqlx::query(
-        "select pg_advisory_xact_lock(hashtextextended('accounting-actor:'||auth.uid()::text,0))",
-    )
-    .execute(&mut *db)
-    .await?;
+    crate::invoice_repository::context_dao::Lock::actor("accounting-actor:", "")
+        .acquire(&mut *db)
+        .await?;
     let prior:Option<(String,String)>=sqlx::query_as("select payload::text,result::text from private.receivable_operations where request_id=$1::text::uuid").bind(request).fetch_optional(db).await?;
     let Some((payload, result)) = prior else {
         return Ok(None);

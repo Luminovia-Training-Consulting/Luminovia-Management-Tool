@@ -42,10 +42,7 @@ async fn load(
     if confirm {
         lock(db, &org).await?;
     }
-    sqlx::query("select set_config('luminovia.series_anchor',$1,true)")
-        .bind(key)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "series_anchor" => key).await?;
     let Some(saved) = sqlx::query(
         "select actor_id::text,request_id::text,organisation_id::text,time_zone,patterns::text,
          run_ids::text[],auth.uid()::text as caller from private.calendar_receipt",

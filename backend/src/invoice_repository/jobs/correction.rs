@@ -32,10 +32,7 @@ struct Snapshot {
 }
 impl Snapshot {
     async fn load(db: &mut PgConnection, key: &str) -> Result<Self> {
-        sqlx::query("select set_config('luminovia.edit_job',$1,true)")
-            .bind(key)
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "edit_job" => key).await?;
         let job=sqlx::query("select id::text,course_run_id::text,status,title,description,time_zone,delivery_type,location,lifecycle_version,terms_version,terms,requires_contract,claim_deadline::text,capacity::int,company_internal,owned,
  amount::text,total_amount::text,currency,rate_unit,gross,finance,management,price_own,commissioned,gross_amount::text,gross_total_amount::text,platform_percent_override::text,platform_share_per_teaching_day::text,structured,sibling,history
  from private.correction_source").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
@@ -280,9 +277,8 @@ async fn lock(db: &mut PgConnection, key: &str, version: i32) -> Result<Snapshot
         .await?
         .ok_or(DENIED)?;
         for scope in [who.clone(), format!("invoice:{who}")] {
-            sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-                .bind(scope)
-                .execute(&mut *db)
+            crate::invoice_repository::context_dao::Lock::key(scope)
+                .acquire(&mut *db)
                 .await?;
         }
         sqlx::query("select topic_id from private.correct_topics order by topic_id for share")
@@ -319,9 +315,8 @@ async fn lock(db: &mut PgConnection, key: &str, version: i32) -> Result<Snapshot
                 .await?
     {
         for ns in ["course-readiness", "training-delivery"] {
-            sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-                .bind(format!("{ns}:{run}"))
-                .execute(&mut *db)
+            crate::invoice_repository::context_dao::Lock::key(format!("{ns}:{run}"))
+                .acquire(&mut *db)
                 .await?;
         }
     }
@@ -347,8 +342,12 @@ pub(super) async fn write(db: &mut PgConnection, p: Edit) -> Result<Value> {
         canonical(&json!([job, p.p_expected_version, p.p_payload, reason])).as_bytes(),
     )
     .to_vec();
-    sqlx::query("select set_config('luminovia.edit_job',$1,true),pg_advisory_xact_lock(hashtextextended('staff-job-edit:'||auth.uid()::text||$2,0))")
- .bind(&job).bind(&req).execute(&mut *db).await?;
+    {
+        use crate::invoice_repository::context_dao::{Lock, Marker};
+        Lock::actor("staff-job-edit:", &req)
+            .with(db, [Marker::text("luminovia.edit_job", &job)])
+            .await?;
+    }
     authorize(db, Scope::Manager, true).await?;
     if let Some((old,result,scope))=sqlx::query_as::<_,(Vec<u8>,String,Option<String>)>("select request_digest,result::text,money_scope from private.correct_receipts where request_id=$1::text::uuid").bind(&req).fetch_optional(&mut *db).await?{
  let snapshot=Snapshot::load(db,&job).await?;

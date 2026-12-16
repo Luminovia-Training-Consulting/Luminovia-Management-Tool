@@ -31,10 +31,7 @@ fn item(r: &PgRow, files: &Links) -> Result<Value> {
     )
 }
 async fn inbox(db: &mut PgConnection, course: String, offset: i32) -> Result<Value> {
-    sqlx::query("select set_config('luminovia.path_course',$1,true)")
-        .bind(&course)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "path_course" => &course).await?;
     sqlx::query(
         "select run from private.paths_teachers where run=$1::text::uuid and teacher=auth.uid()",
     )

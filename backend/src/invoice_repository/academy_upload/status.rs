@@ -34,7 +34,11 @@ async fn read(db: &mut PgConnection, target: &str, document: &str, version: &str
     select(db, target).await?;
     let doc = id(document)?;
     let key = id(version)?;
-    sqlx::query("select set_config('luminovia.academy_upload_doc',$1,true),set_config('luminovia.academy_upload_version',$2,true)").bind(&doc).bind(&key).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "academy_upload_doc" => &doc,
+        "academy_upload_version" => &key,
+    )
+    .await?;
     let Some(r)=sqlx::query("select owner_id::text,uploaded_by::text,scope::text,kind::text,room_id::text,job_id::text,original_name,mime_type,size_bytes::bigint,status::text,created_at::text,sha256,internal,purpose,version_status::text,expected_sha256,version_mime from private.academy_upload_status")
  .fetch_optional(db).await? else{return Ok(Value::Null)};
     let purpose: &str = r.try_get("purpose")?;

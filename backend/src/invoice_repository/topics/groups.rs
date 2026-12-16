@@ -65,10 +65,7 @@ async fn insert(
     .bind(restricted)
     .fetch_one(&mut *db)
     .await?;
-    sqlx::query("select set_config('luminovia.topic_room',$1,true)")
-        .bind(&room)
-        .execute(db)
-        .await?;
+    local_context!(db, "topic_room" => &room).await?;
     Ok(room)
 }
 
@@ -127,10 +124,7 @@ pub(super) async fn restricted(db: &mut PgConnection, p: Restricted) -> Result<V
 async fn lock_course(db: &mut PgConnection, job: &str) -> Result<String> {
     let run:String=sqlx::query_scalar("select course_run_id::text from private.topics_courses where id=$1::text::uuid and course_run_id is not null")
  .bind(job).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    sqlx::query("select set_config('luminovia.topic_run',$1,true)")
-        .bind(&run)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "topic_run" => &run).await?;
     sqlx::query("select id from private.topics_write_runs for no key update")
         .fetch_optional(&mut *db)
         .await?
@@ -147,9 +141,8 @@ async fn lock_course(db: &mut PgConnection, job: &str) -> Result<String> {
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('participant-course:'||$1,0))")
-        .bind(&run)
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key(format!("participant-course:{}", &run))
+        .acquire(&mut *db)
         .await?;
     if sqlx::query("select id from private.topics_existing where course_run_id=$1::text::uuid")
         .bind(&run)
@@ -233,9 +226,8 @@ pub(super) async fn manage(db: &mut PgConnection, p: Member) -> Result<Value> {
     }
     people(db, std::slice::from_ref(&user)).await?;
     target(db, &user).await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(&user)
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key(&user)
+        .acquire(&mut *db)
         .await?;
     let (kind, owner, restricted) = lock(db, &room).await?;
     if owner.as_ref() != Some(&me) && (!manager || kind == "topic") {

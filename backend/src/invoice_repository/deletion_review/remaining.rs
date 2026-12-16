@@ -62,8 +62,11 @@ pub(super) fn scope(c: &Catalog, kind: &str, id: &str) -> Result<Scope> {
 }
 
 async fn target(db: &mut PgConnection, kind: &str, id: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.review_kind',$1,true),set_config('luminovia.review_id',$2,true)")
-        .bind(kind).bind(uuid(id)?).execute(db).await?;
+    local_context!(db,
+        "review_kind" => kind,
+        "review_id" => uuid(id)?,
+    )
+    .await?;
     Ok(())
 }
 

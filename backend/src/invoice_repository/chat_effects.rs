@@ -17,24 +17,20 @@ pub(super) fn version(old: i32, changed: bool) -> Result<i32> {
 }
 
 async fn begin(db: &mut PgConnection, action: &str, target: &str) -> Result<()> {
-    sqlx::query(
-        "select set_config('luminovia.chat_effect',$1,true),
-        set_config('luminovia.chat_effect_target',$2::text::uuid::text,true),
-        set_config('luminovia.chat_effect_write','rust-v1',true)",
+    local_context!(db,
+        "chat_effect" => action,
+        "chat_effect_target" => @identifier: target,
+        "chat_effect_write" => "rust-v1",
     )
-    .bind(action)
-    .bind(target)
-    .execute(db)
     .await?;
     Ok(())
 }
 async fn end(db: &mut PgConnection) -> Result<()> {
-    sqlx::query(
-        "select set_config('luminovia.chat_effect','',true),
-        set_config('luminovia.chat_effect_target','',true),
-        set_config('luminovia.chat_effect_write','',true)",
+    local_context!(db,
+        "chat_effect" => "",
+        "chat_effect_target" => "",
+        "chat_effect_write" => "",
     )
-    .execute(db)
     .await?;
     Ok(())
 }
@@ -54,9 +50,7 @@ impl Mutation {
         .await
     }
     pub(super) async fn finish(self, db: &mut PgConnection) -> Result<()> {
-        sqlx::query("select set_config('luminovia.chat_effect_write','',true)")
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "chat_effect_write" => "").await?;
         let (version, course) = sqlx::query_as::<_, (i32, bool)>(
             "select content_version,course from private.chat_effect_message",
         )

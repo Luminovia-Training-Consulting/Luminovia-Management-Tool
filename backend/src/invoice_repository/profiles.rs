@@ -38,10 +38,7 @@ struct Person {
 }
 async fn select_person(db: &mut PgConnection, q: Person) -> Result<()> {
     parse_uuid_bytes(&q.p_user_id).map_err(|_| BAD)?;
-    sqlx::query("select set_config('luminovia.profile_user',$1,true)")
-        .bind(q.p_user_id)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "profile_user" => q.p_user_id).await?;
     sqlx::query("select id from private.profiles_target")
         .fetch_optional(db)
         .await?

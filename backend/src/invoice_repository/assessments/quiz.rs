@@ -45,10 +45,12 @@ async fn attempt(db: &mut PgConnection, run: &str, version: i32) -> Result<Attem
     let observed = jiff::Timestamp::now();
     check(version > 0)?;
     let a = lock(db, run, false).await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(format!("quiz-attempt:{}:{}", a.run, a.actor))
-        .execute(&mut *db)
-        .await?;
+    crate::invoice_repository::context_dao::Lock::key(format!(
+        "quiz-attempt:{}:{}",
+        a.run, a.actor
+    ))
+    .acquire(&mut *db)
+    .await?;
     // No option text or answer key crosses this boundary. A malformed
     // shape or oversized bank cannot create a partial draw.
     let shape = sqlx::query(

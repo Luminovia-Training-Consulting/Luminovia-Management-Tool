@@ -148,7 +148,11 @@ pub(in crate::invoice_repository::jobs) async fn replace(
     if teacher == target {
         return Err(BAD);
     }
-    sqlx::query("select set_config('luminovia.offer_id',$1,true),set_config('luminovia.teacher_id',$2,true)").bind(text(&row,"job_id")?).bind(&target).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "offer_id" => text(&row,"job_id")?,
+        "teacher_id" => &target,
+    )
+    .await?;
     if sqlx::query("select id from private.allocate_profile for share")
         .fetch_optional(&mut *db)
         .await?
@@ -159,9 +163,8 @@ pub(in crate::invoice_repository::jobs) async fn replace(
     let mut locks = [teacher, target.as_str()];
     locks.sort_unstable();
     for id in locks {
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-            .bind(id)
-            .execute(&mut *db)
+        crate::invoice_repository::context_dao::Lock::key(id)
+            .acquire(&mut *db)
             .await?;
     }
     if !replaceable(db, &key, &row).await? {

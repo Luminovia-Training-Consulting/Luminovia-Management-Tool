@@ -34,10 +34,7 @@ async fn scope(db: &mut PgConnection, value: &str) -> Result<()> {
     if !matches!(value, "own" | "management" | "customer" | "detail") {
         return Err(BAD);
     }
-    sqlx::query("select set_config('luminovia.att_lesson_scope',$1,true)")
-        .bind(value)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "att_lesson_scope" => value).await?;
     sqlx::query("select id from private.att_lesson_actor")
         .fetch_optional(db)
         .await?

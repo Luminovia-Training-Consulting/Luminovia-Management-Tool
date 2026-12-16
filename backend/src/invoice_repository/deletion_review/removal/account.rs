@@ -11,10 +11,7 @@ pub(in crate::invoice_repository::deletion_review) async fn precheck() -> Result
 }
 
 pub(super) async fn bind(db: &mut PgConnection, id: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.removal_account',$1,true)")
-        .bind(uuid(id)?)
-        .execute(db)
-        .await?;
+    local_context!(db, "removal_account" => uuid(id)?).await?;
     Ok(())
 }
 

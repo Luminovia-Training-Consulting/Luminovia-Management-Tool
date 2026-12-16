@@ -51,10 +51,7 @@ impl Milestone {
         changed: bool,
     ) -> Result<Pending, ReadError> {
         if changed {
-            sqlx::query("select set_config('luminovia.milestone_write',$1,true)")
-                .bind(self.source())
-                .execute(db)
-                .await?;
+            local_context!(db, "milestone_write" => self.source()).await?;
         }
         Ok(Pending(changed.then_some(self)))
     }
@@ -65,20 +62,20 @@ impl Pending {
         let Some(kind) = self.0 else { return Ok(()) };
         // Clear the write marker before any other commands. The source view
         // independently verifies the row, the source command and the transaction.
-        sqlx::query(
-            "select set_config('luminovia.milestone_write','',true),
-            set_config('luminovia.milestone_kind',$1,true),
-            set_config('luminovia.milestone_key',$2,true),
-            set_config('luminovia.milestone_event',$3,true)",
+        local_context!(&mut *db,
+            "milestone_write" => "",
+            "milestone_kind" => kind.source(),
+            "milestone_key" => key,
+            "milestone_event" => super::request_keys::fresh()?,
         )
-        .bind(kind.source())
-        .bind(key)
-        .bind(super::request_keys::fresh()?)
-        .execute(&mut *db)
         .await?;
         enqueue(db, kind).await?;
-        sqlx::query("select set_config('luminovia.milestone_kind','',true),set_config('luminovia.milestone_key','',true),
-            set_config('luminovia.milestone_event','',true)").execute(db).await?;
+        local_context!(db,
+            "milestone_kind" => "",
+            "milestone_key" => "",
+            "milestone_event" => "",
+        )
+        .await?;
         Ok(())
     }
 }

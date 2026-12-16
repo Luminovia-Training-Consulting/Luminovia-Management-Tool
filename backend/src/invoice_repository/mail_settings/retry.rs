@@ -17,20 +17,11 @@ fn id(s: &str) -> Result<String> {
 // Only the outbox notice selects the recipient. Resolve that exact notice
 // under the recipient's AAL1 claims, with no administrator session ID.
 async fn current(db: &mut PgConnection, user: &str, notice: &str) -> Result<bool> {
-    let (claims,subject):(String,Option<String>)=sqlx::query_as("select current_setting('request.jwt.claims'),current_setting('request.jwt.claim.sub',true)").fetch_one(&mut *db).await?;
+    let (claims, subject) = crate::invoice_repository::context_dao::claims(db).await?;
     let next = json!({"sub":user,"role":"authenticated","aal":"aal1"}).to_string();
-    let switch = "select set_config('request.jwt.claims',$1,true),set_config('request.jwt.claim.sub',$2,true)";
-    sqlx::query(switch)
-        .bind(next)
-        .bind(user)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db,"request.jwt.claims"=>@fixed: next, "request.jwt.claim.sub"=>@fixed: user).await?;
     let allowed = inbox::delivery_target(db, notice).await;
-    sqlx::query(switch)
-        .bind(claims)
-        .bind(subject.unwrap_or_default())
-        .execute(db)
-        .await?;
+    local_context!(db,"request.jwt.claims"=>@fixed: claims, "request.jwt.claim.sub"=>@fixed: subject.unwrap_or_default()).await?;
     match allowed {
         Err(ReadError::Denied) => Ok(false),
         other => other,
@@ -42,10 +33,7 @@ pub(super) async fn retry(db: &mut PgConnection, p: Input) -> Result<Value> {
     let key = id(&p.p_delivery_id)?;
     let request = id(&p.p_request_id)?;
     let failed = calendar_precision(p.p_failed_at.parse().map_err(|_| BAD)?)?;
-    sqlx::query("select set_config('luminovia.mail_delivery',$1,true)")
-        .bind(&key)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "mail_delivery" => &key).await?;
     let row = sqlx::query(
         "select state::text,finished_at::text,attempts::int,error_code
          from private.mail_retry_item for update",
@@ -108,10 +96,7 @@ pub(super) async fn retry(db: &mut PgConnection, p: Input) -> Result<Value> {
         {
             return Err(CONFLICT);
         }
-        sqlx::query("select set_config('luminovia.retry_category',$1,true)")
-            .bind(category)
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "retry_category" => category).await?;
     }
     let recipient = sqlx::query(
         "select opted,implicit,reminders,events,job_updates,chat,release_current,

@@ -214,9 +214,7 @@ impl Amendment {
         .bind(utc(Timestamp::now()))
         .fetch_one(&mut *db)
         .await?;
-        sqlx::query("select set_config('luminovia.financial_amendment','rust-v1',true)")
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "financial_amendment" => "rust-v1").await?;
         let amendment: String = sqlx::query_scalar(
             crate::invoice_repository::business_activity::CREATED_CORRECT_AMENDMENTS,
         )
@@ -228,9 +226,7 @@ impl Amendment {
         .bind(teacher)
         .fetch_one(&mut *db)
         .await?;
-        sqlx::query("select set_config('luminovia.financial_amendment','',true)")
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "financial_amendment" => "").await?;
         if self.scope.is_some() && flag(c, "ledger")? {
             let gross = cents(text(c, "gross_amount")?)?;
             let budget = cents(text(c, "gross_total_amount")?)?;
@@ -261,9 +257,7 @@ impl Amendment {
             .try_get::<i32, _>("terms_version")?
             .checked_add(1)
             .ok_or(STALE)?;
-        sqlx::query("select set_config('luminovia.offer_revision','rust-v1',true)")
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "offer_revision" => "rust-v1").await?;
         let n = sqlx::query(
             crate::invoice_repository::business_activity::REVIEWED_UPDATED_CORRECT_JOBS,
         )
@@ -299,9 +293,7 @@ impl Amendment {
         if n.rows_affected() != 1 {
             return Err(STALE);
         }
-        sqlx::query("select set_config('luminovia.offer_revision','',true)")
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "offer_revision" => "").await?;
         if let Some(run) = target["course_run_id"].as_str() {
             sqlx::query(
                 crate::invoice_repository::business_activity::REVIEWED_UPDATED_CORRECT_RUNS,

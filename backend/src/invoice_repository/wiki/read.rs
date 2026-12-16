@@ -119,10 +119,7 @@ pub(super) async fn attachments(db: &mut PgConnection, p: Links) -> Result<Value
     ))
 }
 pub(super) async fn access(db: &mut PgConnection, p: Key) -> Result<Value> {
-    sqlx::query("select set_config('luminovia.wiki_link',$1,true)")
-        .bind(id(&p.p_id)?)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "wiki_link" => id(&p.p_id)?).await?;
     let row=sqlx::query("select id::text,version_id::text,name,mime_type,sha256 from private.wiki_reader_attachments").fetch_optional(db).await?.ok_or(DENIED)?;
     let mut item = json!({});
     for field in ["id", "version_id", "name", "mime_type", "sha256"] {

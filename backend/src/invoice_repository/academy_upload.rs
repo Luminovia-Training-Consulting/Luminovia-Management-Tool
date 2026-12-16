@@ -87,9 +87,6 @@ async fn icon(db: &mut PgConnection, p: Version) -> Result<Value> {
 }
 
 async fn select(db: &mut PgConnection, target: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.academy_upload_target',$1,true)")
-        .bind(id(target)?)
-        .execute(db)
-        .await?;
+    local_context!(db, "academy_upload_target" => id(target)?).await?;
     Ok(())
 }

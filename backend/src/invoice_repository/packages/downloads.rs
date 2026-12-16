@@ -14,7 +14,11 @@ pub(super) struct Peer {
 }
 async fn context(db: &mut PgConnection, run: &str, version: &str) -> Result<String> {
     let key = id(version)?;
-    sqlx::query("select set_config('luminovia.materials_run',$1,true),set_config('luminovia.package_version',$2,true)").bind(id(run)?).bind(&key).execute(db).await?;
+    local_context!(db,
+        "materials_run" => id(run)?,
+        "package_version" => &key,
+    )
+    .await?;
     Ok(key)
 }
 fn grant(r: sqlx::postgres::PgRow, key: &str, kind: &str) -> Result<Value> {

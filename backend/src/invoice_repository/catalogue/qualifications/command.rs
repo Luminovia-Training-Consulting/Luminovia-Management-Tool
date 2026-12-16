@@ -56,7 +56,9 @@ impl Command {
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended('qualification-request:'||auth.uid()::text,0))").execute(&mut *db).await?;
+        crate::invoice_repository::context_dao::Lock::actor("qualification-request:", "")
+            .acquire(&mut *db)
+            .await?;
         if let Some(key)=&self.request&&let Some(prior)=sqlx::query_scalar::<_,String>("select request_hash from private.skill_write_requests where request_id=$1::text::uuid").bind(key).fetch_optional(&mut *db).await?{
  return if prior==self.hash{Ok(None)}else{Err(BAD)}
  }

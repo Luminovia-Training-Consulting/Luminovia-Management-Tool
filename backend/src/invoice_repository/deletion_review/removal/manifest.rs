@@ -5,10 +5,7 @@ pub(super) async fn operation(
     permit: Option<&String>,
 ) -> Result<Operation> {
     // The operation view also requires the authenticated actor and path.
-    sqlx::query("select set_config('luminovia.removal_operation',$1,true)")
-        .bind(id)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "removal_operation" => id).await?;
     let row=sqlx::query("select o.id::text,o.status::text,o.kind,o.target_id::text,o.plan_id::text,o.objects::text,o.applied,
  o.authority,o.authorization_context::text,o.organisation_id::text,p.snapshot::text,o.scope::text
  from private.removal_operations o left join private.deletion_plans p on p.id=o.plan_id and p.actor_id=o.actor_id and p.kind=o.kind and p.target_id=o.target_id

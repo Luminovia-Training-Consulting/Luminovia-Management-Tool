@@ -258,13 +258,21 @@ mod tests {
         visit(&root.join("readiness"), &root, &mut inspect)?;
         for module in [
             "academy",
-            "academy/administration",
-            "academy/instructors",
+            "notice_policy",
+            "consent_effects",
+            "orders/recorded",
+            "claims/commerce",
+            "submission",
+            "nested",
             "notification_create",
         ] {
             let file = Path::new(module).with_extension("rs");
             inspect(&file, &fs::read_to_string(root.join(&file))?)?;
-            if module != "academy" {
+            if matches!(
+                module,
+                "academy" | "notice_policy" | "consent_effects" | "notification_create"
+            ) && root.join(module).is_dir()
+            {
                 visit(&root.join(module), &root, &mut inspect)?;
             }
         }
@@ -293,6 +301,10 @@ mod tests {
                 visit(&root.join(path), &root, &mut inspect)?;
             }
         }
+        inspect(
+            Path::new("invoice_repository.rs"),
+            &fs::read_to_string(root.with_extension("rs"))?,
+        )?;
         assert!(files > 9);
         Ok(())
     }
@@ -311,6 +323,22 @@ mod tests {
             ("jobs/handoffs/dao.rs", 0),
             ("jobs/views/dao.rs", 0),
             ("jobs/publish/dao.rs", 2),
+            ("session_dao.rs", 1),
+            ("context_dao.rs", 0),
+            ("academy/chat/dao.rs", 4),
+            ("academy/course_write/dao.rs", 6),
+            ("academy/courses/dao.rs", 0),
+            ("academy/member_roles/dao.rs", 12),
+            ("academy/reporting/dao.rs", 0),
+            ("academy/seat_revision/dao.rs", 0),
+            ("academy/seats/dao.rs", 0),
+            ("academy/timetable/dao.rs", 0),
+            ("accounting/payments/dao.rs", 0),
+            ("claims/commerce/dao.rs", 0),
+            ("consent_effects/dao.rs", 0),
+            ("notice_policy/dao.rs", 0),
+            ("orders/recorded/dao.rs", 0),
+            ("submission/dao.rs", 0),
             ("academy/dao.rs", 0),
             ("academy/administration/manage_dao.rs", 5),
             ("academy/administration/setup_dao.rs", 2),
@@ -367,6 +395,15 @@ mod tests {
                             | r#""pg_catalog.pg_advisory_xact_lock""#
                             | r#""current_setting""#
                             | r#""set_config""#
+                            | r#""pg_catalog.obj_description""#
+                            | r#""pg_catalog.pg_advisory_xact_lock_shared""#
+                            | r#""pg_catalog.pg_trigger_depth""#
+                            | r#""pg_catalog.pg_has_role""#
+                            | r#""pg_catalog.pg_try_advisory_xact_lock""#
+                            | r#""pg_catalog.session_user""#
+                            | r#""pg_catalog.starts_with""#
+                            | r#""pg_catalog.to_regclass""#
+                            | r#""strpos""#
                             | r#""unnest""#
                             | r#""concat""#
                             | r#""hashtextextended""#
@@ -387,6 +424,29 @@ mod tests {
     }
 
     #[test]
+    fn repository_session_and_lock_calls_use_builders() -> io::Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/invoice_repository");
+        visit(&root, &root, &mut |path, source| {
+            let folded = source
+                .split_whitespace()
+                .collect::<String>()
+                .to_ascii_lowercase();
+            for function in [
+                "set_config(",
+                "pg_advisory_xact_lock(",
+                "pg_advisory_xact_lock_shared(",
+            ] {
+                assert!(
+                    !folded.contains(function),
+                    "inline {function} in {}",
+                    path.display()
+                );
+            }
+            Ok(())
+        })
+    }
+
+    #[test]
     fn backend_legacy_query_count_must_not_grow() -> io::Result<()> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut legacy = 0;
@@ -395,7 +455,7 @@ mod tests {
             legacy += counts.queries - counts.bound_statements;
             Ok(())
         })?;
-        assert!(legacy <= 4265, "legacy SQLx markers increased to {legacy}");
+        assert!(legacy <= 3740, "legacy SQLx markers increased to {legacy}");
         Ok(())
     }
 

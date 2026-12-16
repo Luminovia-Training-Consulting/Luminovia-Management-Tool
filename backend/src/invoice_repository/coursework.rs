@@ -103,11 +103,7 @@ fn scores(rubric: &Value, scores: &Value) -> Result<()> {
     Ok(())
 }
 async fn setting(db: &mut PgConnection, k: &str, value: &str) -> Result<()> {
-    sqlx::query("select set_config($1,$2,true)")
-        .bind(format!("luminovia.work_{k}"))
-        .bind(value)
-        .execute(db)
-        .await?;
+    super::context_dao::named(db, &format!("luminovia.work_{k}"), value).await?;
     Ok(())
 }
 async fn require(db: &mut PgConnection, q: &'static str) -> Result<()> {

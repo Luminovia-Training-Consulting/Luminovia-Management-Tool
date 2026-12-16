@@ -56,12 +56,9 @@ pub(super) async fn update(
         false
     };
     if expected == 0 {
-        sqlx::query(
-            "select pg_advisory_xact_lock(hashtextextended('competency-framework:'||$1,0))",
-        )
-        .bind(org)
-        .execute(&mut *db)
-        .await?;
+        crate::invoice_repository::context_dao::Lock::key(format!("competency-framework:{}", org))
+            .acquire(&mut *db)
+            .await?;
         let all: Vec<String> = sqlx::query_scalar("select id::text from private.paths_frameworks")
             .fetch_all(&mut *db)
             .await?;

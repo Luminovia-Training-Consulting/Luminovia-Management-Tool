@@ -153,7 +153,9 @@ struct Request {
 impl Request {
     async fn lock(db: &mut PgConnection, raw: &str, payload: Value) -> Result<Self> {
         let key = id(raw)?;
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended('replacement:'||auth.uid()::text||$1,0))").bind(&key).execute(&mut *db).await?;
+        crate::invoice_repository::context_dao::Lock::actor("replacement:", &key)
+            .acquire(&mut *db)
+            .await?;
         let actor = sqlx::query_scalar(
             "select id::text from private.swap_write_people where active for share",
         )
@@ -366,7 +368,12 @@ pub(in crate::invoice_repository::jobs) async fn take(
     if teacher == request.actor {
         return Ok(status("not_eligible"));
     }
-    sqlx::query("select set_config('luminovia.replacement_id',$1,true),set_config('luminovia.offer_id',$2,true),set_config('luminovia.teacher_id',$3,true)").bind(&key).bind(&job).bind(&request.actor).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "replacement_id" => &key,
+        "offer_id" => &job,
+        "teacher_id" => &request.actor,
+    )
+    .await?;
     scope(db, &claim).await?;
     if sqlx::query("select id from private.release_target")
         .fetch_optional(&mut *db)

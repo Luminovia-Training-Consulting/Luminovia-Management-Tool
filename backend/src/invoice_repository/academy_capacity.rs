@@ -43,10 +43,7 @@ impl Writer {
         }
         let run: &str = row.try_get("run_id")?;
         let learner: &str = row.try_get("learner_id")?;
-        sqlx::query("select set_config('luminovia.capacity_checked',$1,true)")
-            .bind(format!("v1/{run}/{learner}/{status}"))
-            .execute(db)
-            .await?;
+        local_context!(db, "capacity_checked" => format!("v1/{run}/{learner}/{status}")).await?;
         Ok(())
     }
 }
@@ -60,8 +57,6 @@ fn published_capacity(published: bool, capacity: Option<i32>) -> Result<i32, Rea
 }
 
 pub(super) async fn finish(db: &mut PgConnection) -> Result<(), sqlx::Error> {
-    sqlx::query("select set_config('luminovia.capacity_checked','',true)")
-        .execute(db)
-        .await?;
+    local_context!(db, "capacity_checked" => "").await?;
     Ok(())
 }

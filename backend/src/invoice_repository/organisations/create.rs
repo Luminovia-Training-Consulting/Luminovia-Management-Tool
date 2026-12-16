@@ -24,12 +24,11 @@ pub(super) async fn company(db: &mut PgConnection, input: Company) -> Result<Val
     }
     let fingerprint = Sha256::digest(name.as_bytes()).to_vec();
     context(db, "luminovia.organisation_create_request", &request).await?;
-    sqlx::query(
-        "select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
-        'account-organisation-create:'||auth.uid()::text||':'||$1,0))",
+    crate::invoice_repository::context_dao::Lock::actor(
+        "account-organisation-create:",
+        format!(":{}", &request),
     )
-    .bind(&request)
-    .execute(&mut *db)
+    .acquire(&mut *db)
     .await?;
     if let Some(prior) = sqlx::query(
         "select name_fingerprint,organisation_id::text from private.organisation_create_receipt",

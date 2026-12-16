@@ -122,10 +122,7 @@ pub(super) async fn submit(
     .as_str()
     .ok_or(INVALID)?
     .to_owned();
-    sqlx::query("select set_config('luminovia.request_id',$1,true)")
-        .bind(&request)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "request_id" => &request).await?;
     sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ORDER_IMPORT_OFFER)
         .bind(extras.to_string())
         .bind(&request)

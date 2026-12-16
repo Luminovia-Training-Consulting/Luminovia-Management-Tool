@@ -54,10 +54,7 @@ fn fields(v: &mut Value, keys: &str) -> Value {
     )
 }
 async fn scope(db: &mut PgConnection, room: &str) -> Result<Scope> {
-    sqlx::query("select set_config('luminovia.history_room',$1,true)")
-        .bind(id(room)?)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "history_room" => id(room)?).await?;
     let (kind, owner, moderator): (String, bool, bool) =
         sqlx::query_as("select kind::text,owned,moderator from private.history_room")
             .fetch_optional(db)

@@ -29,8 +29,11 @@ pub(super) async fn authorize(
     kind: &str,
     id: &str,
 ) -> Result<bool> {
-    sqlx::query("select set_config('luminovia.deletion_review_target',$1,true),set_config('luminovia.deletion_review_kind',$2,true)")
-        .bind(id).bind(kind).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "deletion_review_target" => id,
+        "deletion_review_kind" => kind,
+    )
+    .await?;
     if kind == "account" {
         if !a.has("users.roles.manage") {
             return Ok(false);
@@ -95,10 +98,7 @@ pub(super) async fn deactivate(db: &mut PgConnection, id: &str, plan: &str) -> R
     if actor != 3 && actor <= target {
         return Err(DENIED);
     }
-    sqlx::query("select set_config('luminovia.deletion_review_plan',$1,true)")
-        .bind(plan)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "deletion_review_plan" => plan).await?;
     let changed = sqlx::query(
         "update private.deletion_account_fence set active=false where id=$1::text::uuid",
     )

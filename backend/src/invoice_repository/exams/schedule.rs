@@ -143,10 +143,7 @@ pub(super) async fn extra(db: &mut PgConnection, input: Extra) -> Result<Value> 
     if !(0..=480).contains(&minutes) || input.p_expected_revision < 0 {
         return Err(BAD);
     }
-    sqlx::query("select set_config('luminovia.timed_user',$1,true)")
-        .bind(&participant)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "timed_user" => &participant).await?;
     require(
         db,
         "select user_id from private.timed_extra_enrolment for share",
@@ -195,8 +192,8 @@ pub(super) async fn without(db: &mut PgConnection, input: Without) -> Result<Val
         return Err(DENIED);
     }
     require(db, "select id from private.timed_lock_actor for share").await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended(auth.uid()::text,0))")
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::actor("", "")
+        .acquire(&mut *db)
         .await?;
     require(db, "select id from private.timed_without_run for share").await?;
     if crate::invoice_repository::exam_papers::timed(db, &run).await? {

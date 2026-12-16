@@ -58,10 +58,7 @@ pub(super) async fn resolve(db: &mut PgConnection, input: Resolve) -> Result<Val
         "open"
     };
     let key = id(&input.p_report_id)?;
-    sqlx::query("select set_config('luminovia.forum_report',$1,true)")
-        .bind(&key)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "forum_report" => &key).await?;
     let changes = sqlx::query(
         "update private.forum_moderate_report set status=$1,handled_by=auth.uid()
         where id=$2::text::uuid",

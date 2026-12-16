@@ -99,11 +99,9 @@ pub(super) async fn create(db: &mut PgConnection, p: Create) -> Result<Value> {
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query(
-        "select pg_advisory_xact_lock(hashtextextended('accounting-actor:'||auth.uid()::text,0))",
-    )
-    .execute(&mut *db)
-    .await?;
+    crate::invoice_repository::context_dao::Lock::actor("accounting-actor:", "")
+        .acquire(&mut *db)
+        .await?;
     let operation = json!({"action":"export","source":source.name(),"invoice_ids":keys});
     if let Some((payload,result))=sqlx::query_as::<_,(String,String)>("select payload::text,result::text from private.register_write_operations where request_id=$1::text::uuid").bind(&token).fetch_optional(&mut *db).await?{
   if decode(&payload)?!=operation{return Err(STALE);}

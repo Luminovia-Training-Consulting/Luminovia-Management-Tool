@@ -18,7 +18,9 @@ pub(super) async fn save_if_linked(
 ) -> Result<bool> {
     let req = p.job_request_id.as_deref().map(id).transpose()?;
     if let Some(req) = &req {
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended('job-request:'||auth.uid()::text||$1,0))").bind(req).execute(&mut *db).await?;
+        crate::invoice_repository::context_dao::Lock::actor("job-request:", req)
+            .acquire(&mut *db)
+            .await?;
     }
     context(db, key).await?;
     lock_run(db).await?;

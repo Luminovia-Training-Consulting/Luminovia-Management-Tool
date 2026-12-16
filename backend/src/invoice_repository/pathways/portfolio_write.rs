@@ -245,9 +245,8 @@ pub(super) async fn command(db: &mut PgConnection, q: Command) -> Result<Value> 
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('learning-portfolio:'||$1,0))")
-        .bind(who)
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key(format!("learning-portfolio:{}", who))
+        .acquire(&mut *db)
         .await?;
     let entry = Entry::lock(db, key).await?;
     if entry.revision == 0 && !entry.deleted && action != "save" {

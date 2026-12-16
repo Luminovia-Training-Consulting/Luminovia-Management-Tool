@@ -185,8 +185,9 @@ pub(super) async fn contract(db: &mut PgConnection, form: Contract) -> Result<Va
     let client = id(form.p_client_id.as_deref().ok_or(BAD)?)?;
     let input = Input::personal(name, "application/pdf", size, "contract", &client);
     allocation::selection(db, &input, &actor).await?;
-    sqlx::query("select pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('permanent-deletion',0))")
-        .execute(&mut *db).await?;
+    crate::invoice_repository::context_dao::Lock::key("permanent-deletion")
+        .shared(db)
+        .await?;
     lock(
         db,
         "select id from private.reservation_write_actor for share",

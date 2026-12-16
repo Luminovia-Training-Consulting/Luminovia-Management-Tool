@@ -12,7 +12,11 @@ pub(super) async fn reference(db: &mut PgConnection, p: Reference) -> Result<Val
     let page = id(&p.p_page_id)?;
     let template = id(&p.p_template_id)?;
     let org = p.p_organisation_id.as_deref().map(id).transpose()?;
-    sqlx::query("select set_config('luminovia.wiki_target',$1,true),set_config('luminovia.wiki_template',$2,true)").bind(&page).bind(&template).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "wiki_target" => &page,
+        "wiki_template" => &template,
+    )
+    .await?;
     if let Some(company) = &org {
         sqlx::query("select id from private.package_wiki_profile for share")
             .fetch_optional(&mut *db)

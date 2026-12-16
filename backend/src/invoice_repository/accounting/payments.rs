@@ -1,6 +1,7 @@
 //! Invoice review and payment transitions. Lock the owner before changing a
 //! series and the invoice before summing its non-voided payments.
 use super::*;
+mod dao;
 use crate::invoice_repository::period::stamp;
 use jiff::{SignedDuration, Timestamp};
 const STALE: ReadError = ReadError::Conflict;
@@ -68,7 +69,9 @@ pub(super) async fn labels(db: &mut PgConnection, p: Labels) -> Result<Value> {
     Ok(Value::Null)
 }
 async fn finance(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select set_config('luminovia.billing_event','rust-v1',true) from private.analytics_actor where finance").fetch_optional(db).await?.ok_or(DENIED)?;
+    if !crate::invoice_repository::context_dao::billing_event(db).await? {
+        return Err(DENIED);
+    }
     Ok(())
 }
 async fn audit(db: &mut PgConnection, action: &str, key: &str, details: Value) -> Result<()> {
@@ -89,9 +92,7 @@ struct Invoice {
 }
 impl Invoice {
     async fn lock(db: &mut PgConnection, key: String) -> Result<Self> {
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended('invoice:'||user_id::text,0)) from private.billing_invoices where id=$1::text::uuid")
-   .bind(&key).fetch_optional(&mut *db).await?.ok_or(BAD)?;
-        let r=sqlx::query("select user_id::text,status,total_amount::text,currency,series_approval_id is not null,note,reviewed_by=auth.uid() from private.billing_invoices where id=$1::text::uuid for update").bind(&key).fetch_optional(db).await?.ok_or(BAD)?;
+        let r = dao::invoice(db, &key).await?;
         let amount = cents(r.try_get(2)?)?;
         Ok(Self {
             key,
@@ -213,8 +214,8 @@ pub(super) async fn pay(db: &mut PgConnection, p: Payment) -> Result<Value> {
     {
         return Err(BAD);
     }
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('payment:'||auth.uid()::text,0))")
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::actor("payment:", "")
+        .acquire(&mut *db)
         .await?;
     if let Some(row)=sqlx::query("select id::text,invoice_id::text,amount::text,paid_at::text,reference from private.billing_payments where recorded_by=auth.uid() and client_id=$1::text::uuid")
    .bind(&token).fetch_optional(&mut *db).await?{
@@ -256,14 +257,7 @@ pub(super) async fn void(db: &mut PgConnection, p: Void) -> Result<Value> {
     if reason.is_empty() || reason.contains('\0') || reason.chars().count() > 2000 {
         return Err(BAD);
     }
-    let target: String = sqlx::query_scalar(
-        "select invoice_id::text,set_config('luminovia.void_payment',id::text,true)
-         from private.billing_payments where id=$1::text::uuid",
-    )
-    .bind(&key)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(BAD)?;
+    let target = dao::void_target(db, &key).await?;
     let invoice = Invoice::lock(db, target).await?;
     if sqlx::query("select 1 from private.billing_corrections where credited_payment_ids @> array[$1::text::uuid]
  union all select 1 from private.billing_credits where payment_id=$1::text::uuid limit 1")

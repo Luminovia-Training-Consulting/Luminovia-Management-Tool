@@ -86,12 +86,20 @@ fn uuid(s: &str) -> Result<String> {
 
 async fn begin(db: &mut PgConnection, installation: &str, op: &str, key: &str) -> Result<String> {
     let key = uuid(key)?;
-    sqlx::query("select set_config('TimeZone','UTC',true),set_config('DateStyle','ISO, YMD',true),
- set_config('luminovia.identity_installation',$1,true),set_config('luminovia.identity_op',$2,true),
- set_config('luminovia.identity_request',$3,true),set_config('luminovia.identity_invite',$4,true),
- set_config('luminovia.identity_actor','',true),set_config('luminovia.identity_user','',true),
- set_config('luminovia.identity_mail','',true),set_config('luminovia.identity_org','',true),set_config('luminovia.identity_course','',true)")
- .bind(uuid(installation)?).bind(op).bind(&key).bind(if op=="invitation"{key.as_str()}else{""}).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "TimeZone" => @fixed: "UTC",
+        "DateStyle" => @fixed: "ISO, YMD",
+        "identity_installation" => uuid(installation)?,
+        "identity_op" => op,
+        "identity_request" => &key,
+        "identity_invite" => if op=="invitation"{key.as_str()}else{""},
+        "identity_actor" => "",
+        "identity_user" => "",
+        "identity_mail" => "",
+        "identity_org" => "",
+        "identity_course" => "",
+    )
+    .await?;
     sqlx::query("select installation_id from private.identity_pin for share")
         .fetch_optional(&mut *db)
         .await?
@@ -101,8 +109,8 @@ async fn begin(db: &mut PgConnection, installation: &str, op: &str, key: &str) -
             .advance(db)
             .await?;
     } else if matches!(op, "creation" | "invitation") {
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended('portal-user-activation',0))")
-            .execute(db)
+        crate::invoice_repository::context_dao::Lock::key("portal-user-activation")
+            .acquire(db)
             .await?;
     }
     Ok(key)
@@ -115,9 +123,14 @@ async fn context(
     email: &str,
     course: Option<&str>,
 ) -> Result<()> {
-    sqlx::query("select set_config('luminovia.identity_actor',$1,true),set_config('luminovia.identity_user',$2,true),
- set_config('luminovia.identity_org',$3,true),set_config('luminovia.identity_mail',$4,true),set_config('luminovia.identity_course',$5,true)")
- .bind(uuid(actor)?).bind(user.map(uuid).transpose()?.unwrap_or_default()).bind(org.unwrap_or_default()).bind(email).bind(course.unwrap_or_default()).execute(db).await?;
+    local_context!(db,
+        "identity_actor" => uuid(actor)?,
+        "identity_user" => user.map(uuid).transpose()?.unwrap_or_default(),
+        "identity_org" => org.unwrap_or_default(),
+        "identity_mail" => email,
+        "identity_course" => course.unwrap_or_default(),
+    )
+    .await?;
     Ok(())
 }
 async fn company(db: &mut PgConnection) -> Result<()> {

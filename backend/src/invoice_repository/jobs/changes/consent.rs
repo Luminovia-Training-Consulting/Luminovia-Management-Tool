@@ -170,17 +170,13 @@ async fn notify(
     Ok(())
 }
 async fn advisory(db: &mut PgConnection, name: &str) -> Result<()> {
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(name)
-        .execute(db)
+    crate::invoice_repository::context_dao::Lock::key(name)
+        .acquire(db)
         .await?;
     Ok(())
 }
 async fn target(db: &mut PgConnection, claim: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.amend_claim',$1,true)")
-        .bind(claim)
-        .execute(db)
-        .await?;
+    local_context!(db, "amend_claim" => claim).await?;
     Ok(())
 }
 async fn cases(db: &mut PgConnection) -> Result<Vec<Case>> {
@@ -225,7 +221,11 @@ pub(in crate::invoice_repository::jobs) async fn act(
     let claim = text(&row, "claim_id")?;
     let run = optional(&row, "run_id")?;
     let group = optional(&row, "group_id")?;
-    sqlx::query("select set_config('luminovia.amend_key',$1,true),set_config('luminovia.amend_group',$2,true)").bind(&key).bind(if applying{group.unwrap_or_default()}else{""}).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "amend_key" => &key,
+        "amend_group" => if applying{group.unwrap_or_default()}else{""},
+    )
+    .await?;
     sqlx::query("select id from private.consent_profiles order by id for share")
         .fetch_all(&mut *db)
         .await?;

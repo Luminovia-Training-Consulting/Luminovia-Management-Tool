@@ -76,11 +76,11 @@ pub(super) async fn run(mut state: Verified, p: &Permit<'_>) -> Result<()> {
     }
     // Never change role or trigger state. Only a separately approved fence may
     // recognise this transaction-local, permit-bound operation identity.
-    sqlx::query("select set_config('private.deletion_operation',$1,true),set_config('private.deletion_permit',$2,true)")
-        .bind(&op.result.operation_id)
-        .bind(p.permit())
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db,
+        "private.deletion_operation" => @fixed: &op.result.operation_id,
+        "private.deletion_permit" => @fixed: p.permit(),
+    )
+    .await?;
     let assignment = assignment::capture(db, op).await?;
     let dependents = dependents::capture(db, op).await?;
     // Freeze exact identities once. Parent links can disappear while processing
@@ -214,9 +214,9 @@ async fn bind_keys(db: &mut PgConnection, ids: &[String]) -> Result<()> {
     if encoded.len() > BYTES {
         return Err(ReadError::TooLarge);
     }
-    sqlx::query("select set_config('private.removal_keys',$1,true)")
-        .bind(encoded)
-        .execute(db)
-        .await?;
+    local_context!(db,
+        "private.removal_keys" => @fixed: encoded,
+    )
+    .await?;
     Ok(())
 }

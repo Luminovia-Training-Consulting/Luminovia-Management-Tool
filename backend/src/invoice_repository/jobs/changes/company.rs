@@ -127,7 +127,12 @@ pub(in crate::invoice_repository::jobs) async fn submit(
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select set_config('luminovia.amend_claim',$1,true),pg_advisory_xact_lock(hashtextextended('client-membership:'||auth.uid()::text,0))").bind(&claim).execute(&mut *db).await?;
+    {
+        use crate::invoice_repository::context_dao::{Lock, Marker};
+        Lock::actor("client-membership:", "")
+            .with(db, [Marker::text("luminovia.amend_claim", &claim)])
+            .await?;
+    }
     let company =
         sqlx::query_scalar::<_, String>("select id::text from private.amend_company for share")
             .fetch_optional(&mut *db)
@@ -208,21 +213,18 @@ pub(in crate::invoice_repository::jobs) async fn decide(
     if !actor.reviewer {
         return Err(DENIED);
     }
-    sqlx::query("select set_config('luminovia.proposal_id',$1,true)")
-        .bind(&key)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "proposal_id" => &key).await?;
     let r=sqlx::query("select status,version,company_review_patch::text,claim_id::text,company_review_organisation_id::text,source_hash,reason from private.proposal_review").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     let payload =
         json!({"action":format!("company_{action}"),"id":key,"version":version,"note":note});
     if let Some(result) = draft::retry(db, &req, &payload).await? {
         return Ok(result);
     }
-    sqlx::query(
-        "select pg_advisory_xact_lock(hashtextextended('company-assignment-review:'||$1,0))",
-    )
-    .bind(&key)
-    .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key(format!(
+        "company-assignment-review:{}",
+        &key
+    ))
+    .acquire(&mut *db)
     .await?;
     if r.try_get::<i32, _>("version")? != version || text(&r, "status")? != "submitted" {
         return Err(STALE);

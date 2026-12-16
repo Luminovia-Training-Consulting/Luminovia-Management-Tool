@@ -287,11 +287,9 @@ impl Plan {
     }
 }
 async fn client_lock(db: &mut PgConnection) -> Result<()> {
-    sqlx::query(
-        "select pg_advisory_xact_lock(hashtextextended('client-request:'||auth.uid()::text,0))",
-    )
-    .execute(db)
-    .await?;
+    crate::invoice_repository::context_dao::Lock::actor("client-request:", "")
+        .acquire(db)
+        .await?;
     Ok(())
 }
 async fn audit(db: &mut PgConnection, key: &str, event: &str, facts: Value) -> Result<()> {

@@ -96,9 +96,9 @@ pub(super) async fn refresh(
     let mut pending = PendingReminders::default();
     for user in &users {
         if user != first {
-            sqlx::query("select set_config('request.jwt.claims',$1,true)")
-                .bind(json!({"sub":user,"role":"authenticated","aal":"aal1"}).to_string())
-                .execute(&mut *read)
+            local_context!(&mut *read,
+        "request.jwt.claims" => @fixed: json!({"sub":user,"role":"authenticated","aal":"aal1"}).to_string(),
+    )
                 .await?;
         }
         let rows = window.due(&mut read).await?;

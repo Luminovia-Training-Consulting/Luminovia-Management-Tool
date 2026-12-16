@@ -108,11 +108,12 @@ pub(super) async fn check(db: &mut PgConnection, session: &InvoiceSession) -> Re
     check_policy(db).await?;
     let actor = session.actor.to_string();
     let claims = json!({"sub":actor,"role":"authenticated","aal":session.assurance,"session_id":session.session_id});
-    sqlx::query(super::super::super::REQUEST)
-        .bind(claims.to_string())
-        .bind("/rpc/deletion_execution")
-        .execute(&mut *db)
-        .await?;
+    crate::invoice_repository::session_dao::request(
+        &mut *db,
+        claims.to_string(),
+        "/rpc/deletion_execution",
+    )
+    .await?;
     confirm::lock_actor(db).await?;
     sqlx::query("select p.id from public.profiles p where p.id=auth.uid() and p.id=$1::text::uuid and p.active
  and exists(select from private.installation_identity where edition='internal')

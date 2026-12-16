@@ -17,10 +17,7 @@ fn uuid(v: &Value) -> Result<String> {
 }
 async fn company(db: &mut PgConnection, value: &Value) -> Result<String> {
     let dest = uuid(value)?;
-    sqlx::query("select set_config('luminovia.plan_company',$1,true)")
-        .bind(&dest)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "plan_company" => &dest).await?;
     sqlx::query("select id from private.plan_cat_company for share")
         .fetch_optional(db)
         .await?

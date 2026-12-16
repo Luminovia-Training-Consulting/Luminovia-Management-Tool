@@ -133,15 +133,11 @@ impl Cleanup {
         }
         if !cleanup.jobs.is_empty() || !cleanup.receipts.is_empty() {
             preflight::permit(db, p).await?;
-            sqlx::query(
-                "select set_config('luminovia.cleanup_jobs',$1,true),
-                        set_config('luminovia.cleanup_receipts',$2,true),
-                        set_config('luminovia.removal_cleanup',$3,true)",
+            local_context!(db,
+                "cleanup_jobs" => cleanup.jobs.join(","),
+                "cleanup_receipts" => cleanup.receipts.join(","),
+                "removal_cleanup" => format!("apply:{}:{}", p.operation_id(), p.permit()),
             )
-            .bind(cleanup.jobs.join(","))
-            .bind(cleanup.receipts.join(","))
-            .bind(format!("apply:{}:{}", p.operation_id(), p.permit()))
-            .execute(db)
             .await?;
         }
         Ok(cleanup)
@@ -151,9 +147,12 @@ impl Cleanup {
         if self.jobs.is_empty() && self.receipts.is_empty() {
             return Ok(());
         }
-        sqlx::query("select set_config('luminovia.removal_cleanup','',true),
-            set_config('luminovia.cleanup_jobs','',true),set_config('luminovia.cleanup_receipts','',true)")
-            .execute(&mut *db).await?;
+        local_context!(&mut *db,
+            "removal_cleanup" => "",
+            "cleanup_jobs" => "",
+            "cleanup_receipts" => "",
+        )
+        .await?;
         if sqlx::query(
             "select 1 from public.notifications where id=any($1::text[]::uuid[]) limit 1",
         )
@@ -177,10 +176,12 @@ pub(super) async fn complete(db: &mut PgConnection, op: &Operation, p: &Permit<'
     }
     let plan = uuid(&op.plan)?;
     preflight::permit(db, p).await?;
-    sqlx::query("select set_config('private.deletion_operation',$1,true),
-        set_config('private.deletion_permit',$2,true),set_config('luminovia.removal_cleanup',$3,true)")
-        .bind(p.operation_id()).bind(p.permit()).bind(format!("complete:{}:{}",p.operation_id(),p.permit()))
-        .execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "private.deletion_operation" => @fixed: p.operation_id(),
+        "private.deletion_permit" => @fixed: p.permit(),
+        "removal_cleanup" => format!("complete:{}:{}",p.operation_id(),p.permit()),
+    )
+    .await?;
     let changed = sqlx::query(
         "update private.removal_completion set status='completed',completed_at=$5::text::timestamptz,
           objects='[]'::jsonb,scope='[]'::jsonb
@@ -227,8 +228,11 @@ pub(super) async fn complete(db: &mut PgConnection, op: &Operation, p: &Permit<'
         return Err(CHANGED);
     }
     preflight::permit(db, p).await?;
-    sqlx::query("select set_config('luminovia.removal_cleanup','',true),
-        set_config('private.deletion_operation','',true),set_config('private.deletion_permit','',true)")
-        .execute(db).await?;
+    local_context!(db,
+        "removal_cleanup" => "",
+        "private.deletion_operation" => @fixed: "",
+        "private.deletion_permit" => @fixed: "",
+    )
+    .await?;
     Ok(())
 }

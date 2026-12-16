@@ -143,8 +143,9 @@ pub(super) async fn add(db: &mut PgConnection, input: Add) -> Result<Value> {
     let request = uuid(input.p_request_id.as_deref().ok_or(BAD)?)?;
     let text = body(input.p_body.as_deref())?;
     super::context(db, "luminovia.comment_request", &request).await?;
-    sqlx::query("select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('resource-comment:'||auth.uid()::text,0))")
-        .execute(&mut *db).await?;
+    crate::invoice_repository::context_dao::Lock::actor("resource-comment:", "")
+        .acquire(&mut *db)
+        .await?;
     let old=sqlx::query(
         "select id::text,job_id::text,template_id::text,body,version from private.comment_actor_receipt",
     ).fetch_optional(&mut *db).await?;

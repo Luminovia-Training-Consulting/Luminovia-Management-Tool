@@ -288,10 +288,7 @@ async fn task(
     .bind(crate::invoice_repository::request_keys::fresh()?)
     .fetch_one(&mut *db)
     .await?;
-    sqlx::query("select set_config('luminovia.progress_task',$1,true)")
-        .bind(&key)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "progress_task" => &key).await?;
     let row = sqlx::query(ONE_TASK)
         .bind(&key)
         .fetch_optional(&mut *db)
@@ -377,8 +374,8 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
         {
             return Err(DENIED);
         }
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended('task:'||auth.uid()::text,0))")
-            .execute(&mut *db)
+        crate::invoice_repository::context_dao::Lock::actor("task:", "")
+            .acquire(&mut *db)
             .await?;
         let remaining = 5000_usize
             .checked_sub(requested.len())

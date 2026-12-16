@@ -222,9 +222,7 @@ async fn accepted(db: &mut PgConnection, id: &str) -> Result<Vec<Value>> {
 // Only handlers that supply a fully resolved split, or copy a previously
 // resolved one without modifying its inputs, may select the Rust writer.
 pub(super) async fn resolved_split(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select set_config('luminovia.offer_split','rust-v1',true)")
-        .execute(db)
-        .await?;
+    local_context!(db, "offer_split" => "rust-v1").await?;
     Ok(())
 }
 async fn save(db: &mut PgConnection, id: &str, version: i32, plan: &Value) -> Result<i32> {

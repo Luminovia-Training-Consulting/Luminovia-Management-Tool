@@ -8,6 +8,7 @@ use jiff::{Timestamp, civil::Date};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
+mod dao;
 mod eligibility;
 mod persist;
 type Result<T> = std::result::Result<T, ReadError>;
@@ -32,9 +33,7 @@ struct Receipt {
 // The files service obtains this exact-version authorization before and
 // after reading storage. Object paths and file bytes stay in that service.
 async fn receipt(db: &mut PgConnection, q: Receipt) -> Result<Value> {
-    let row=sqlx::query("select version_id::text,original_name,mime_type,size_bytes::bigint,sha256 from private.submission_receipt
- where id=$1::text::uuid and version_id=$2::text::uuid")
- .bind(id(&q.p_expense_id)?).bind(id(&q.p_version_id)?).fetch_optional(db).await?;
+    let row = dao::receipt(db, &id(&q.p_expense_id)?, &id(&q.p_version_id)?).await?;
     let Some(r) = row else { return Ok(Value::Null) };
     let mime = r.try_get::<&str, _>("mime_type")?;
     let size = r.try_get::<i64, _>("size_bytes")?;
@@ -181,24 +180,13 @@ async fn submit(
         Source::Claims { .. } => "",
         Source::Exception(s) | Source::Series(s) => s.as_str(),
     };
-    sqlx::query("select set_config('luminovia.submission_client',$1,true),set_config('luminovia.submission_version',$2,true),set_config('luminovia.submission_approval',$3,true)")
- .bind(&req.client).bind(&req.version).bind(approval).execute(&mut *db).await?;
-    // Keep the profile row lock and the historical actor-then-invoice
-    // advisory lock order, but acquire all three in one database roundtrip.
-    let _: String = sqlx::query_scalar(
-        "with actor as materialized (
-            select id::text from private.submission_lock_profile for share
-         ), actor_lock as materialized (
-            select pg_advisory_xact_lock(hashtextextended(id,0)) held from actor
-         ), invoice_lock as materialized (
-            select pg_advisory_xact_lock(hashtextextended('invoice:'||id,0)) held
-            from actor cross join actor_lock
-         )
-         select actor.id from actor cross join invoice_lock",
+    local_context!(&mut *db,
+        "submission_client" => &req.client,
+        "submission_version" => &req.version,
+        "submission_approval" => approval,
     )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    .await?;
+    dao::lock_actor(db).await?;
     // An exact retry is confirmed before consulting today's schedule or PDF.
     if let Some(previous) = persist::previous(db, &req).await? {
         return Ok(Value::String(previous));
@@ -208,37 +196,9 @@ async fn submit(
         Source::Exception(approval) => eligibility::approved(db, approval, false).await?,
         Source::Series(approval) => eligibility::approved(db, approval, true).await?,
     };
-    // Match customer registration's document-before-version lock order.
-    // Materialize the single owned PDF before taking its version lock,
-    // independent of the planner's join order and without an extra trip.
-    sqlx::query(
-        "with locked_pdf as materialized (
-             select d.id from private.submission_lock_pdf d
-             join private.submission_lock_version requested on requested.document_id=d.id
-             for share of d
-         )
-         select v.id from locked_pdf d
-         join private.submission_lock_version v on v.document_id=d.id
-         for share of v",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
-    // Only the exact, owned PDF is visible here. Never expose another
-    // organisation's invoice number, amount, intake identifier or reason.
-    let use_state = sqlx::query(
-        "select customer_invoice,customer_credit,intake_status from private.submission_evidence",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
-    if use_state.try_get::<bool, _>("customer_invoice")?
-        || use_state.try_get::<bool, _>("customer_credit")?
-        || matches!(
-            use_state.try_get::<Option<&str>, _>("intake_status")?,
-            Some("pending" | "approving")
-        )
-    {
+    dao::lock_pdf(db).await?;
+    let (invoice_used, credit_used, intake) = dao::evidence(db).await?;
+    if invoice_used || credit_used || matches!(intake.as_deref(), Some("pending" | "approving")) {
         return Err(STALE);
     }
     persist::insert(db, &req, invoice).await

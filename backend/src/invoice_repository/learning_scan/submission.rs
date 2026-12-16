@@ -54,9 +54,13 @@ async fn pin_versions(db: &mut PgConnection) -> Result<()> {
     }
     let number = |v: Option<i32>| v.map(|n| n.to_string()).unwrap_or_default();
     let (_, id, review) = attempt.unwrap_or_default();
-    sqlx::query("select set_config('luminovia.scan_extension',$1,true),set_config('luminovia.scan_attempt',$2,true),
-        set_config('luminovia.scan_review',$3,true),set_config('luminovia.scan_allowance',$4,true)")
-        .bind(number(extension)).bind(id).bind(number(review)).bind(number(allowance)).execute(db).await?;
+    local_context!(db,
+        "scan_extension" => number(extension),
+        "scan_attempt" => id,
+        "scan_review" => number(review),
+        "scan_allowance" => number(allowance),
+    )
+    .await?;
     Ok(())
 }
 pub(super) async fn admit(db: &mut PgConnection) -> Result<()> {
@@ -94,16 +98,12 @@ pub(super) async fn admit(db: &mut PgConnection) -> Result<()> {
     if start.is_some_and(|at| now < at) || end.is_some_and(|at| now >= at) {
         return Err(DENIED);
     }
-    sqlx::query(
-        "select set_config('luminovia.scan_window_key',$1,true),
-        set_config('luminovia.scan_opens',$2,true),set_config('luminovia.scan_closes',$3,true),
-        set_config('luminovia.scan_paper',$4,true)",
+    local_context!(db,
+        "scan_window_key" => row.try_get::<&str, _>("snapshot")?,
+        "scan_opens" => start.map(utc).as_deref().unwrap_or("-infinity"),
+        "scan_closes" => end.map(utc).as_deref().unwrap_or("infinity"),
+        "scan_paper" => paper,
     )
-    .bind(row.try_get::<&str, _>("snapshot")?)
-    .bind(start.map(utc).as_deref().unwrap_or("-infinity"))
-    .bind(end.map(utc).as_deref().unwrap_or("infinity"))
-    .bind(paper)
-    .execute(db)
     .await?;
     Ok(())
 }

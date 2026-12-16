@@ -95,9 +95,8 @@ pub(super) async fn respond(db: &mut PgConnection, p: Response) -> Result<Value>
         "interest" => "interested",
         _ => return Err(BAD),
     };
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(person)
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key(person)
+        .acquire(&mut *db)
         .await?;
     sqlx::query("select id from private.block_respond_job where id=$1::text::uuid for update")
         .bind(&key)
@@ -128,10 +127,13 @@ pub(super) async fn confirm(db: &mut PgConnection, p: Confirm) -> Result<Value> 
         return Err(BAD);
     }
     target(db, &key).await?;
-    sqlx::query("select set_config('luminovia.offer_id',$1,true),set_config('luminovia.teacher_id',$2,true)").bind(&key).bind(&person).execute(&mut *db).await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(&person)
-        .execute(&mut *db)
+    local_context!(&mut *db,
+        "offer_id" => &key,
+        "teacher_id" => &person,
+    )
+    .await?;
+    crate::invoice_repository::context_dao::Lock::key(&person)
+        .acquire(&mut *db)
         .await?;
     let prior:Option<(String,String,String)>=sqlx::query_as("select id::text,job_id::text,status from private.allocation_history where idempotency_key=$1::text::uuid")
  .bind(&token).fetch_optional(&mut *db).await?;

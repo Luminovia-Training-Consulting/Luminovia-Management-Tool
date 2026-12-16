@@ -62,8 +62,8 @@ fn optional(v: &Value) -> Result<Option<String>> {
     }
 }
 async fn serialise(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('support:'||auth.uid()::text,0))")
-        .execute(db)
+    crate::invoice_repository::context_dao::Lock::actor("support:", "")
+        .acquire(db)
         .await?;
     Ok(())
 }
@@ -284,10 +284,7 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
     let signature =
         json!({"ticket":key,"action":action,"payload":v,"version":p.p_expected_version})
             .to_string();
-    sqlx::query("select set_config('luminovia.support_ticket',$1,true)")
-        .bind(&key)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "support_ticket" => &key).await?;
     sqlx::query("select id from private.assist_tickets where id=$1::text::uuid")
         .bind(&key)
         .fetch_optional(&mut *db)

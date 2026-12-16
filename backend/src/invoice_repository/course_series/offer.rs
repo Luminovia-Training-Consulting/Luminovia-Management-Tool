@@ -18,10 +18,10 @@ pub(super) async fn materials(db: &mut PgConnection, source: &str) -> Result<Vec
 // Only fixed internal routes are supplied here. Each nested command uses its
 // own guarded views. On failure the enclosing transaction rolls back.
 async fn route(db: &mut PgConnection, name: &'static str) -> Result<()> {
-    sqlx::query("select set_config('request.path',$1,true)")
-        .bind(name)
-        .execute(db)
-        .await?;
+    local_context!(db,
+        "request.path" => @fixed: name,
+    )
+    .await?;
     Ok(())
 }
 const COPY: &str = "/rpc/copy_training_course";

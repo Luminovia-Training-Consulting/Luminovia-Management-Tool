@@ -173,10 +173,7 @@ async fn deactivate_gone(db: &mut PgConnection) -> Result<()> {
         "select id::text,consent_generation from private.relay_subscriptions where active for update")
         .fetch_optional(&mut *db).await? else { return Ok(()); };
     let next = generation.checked_add(1).ok_or(INVALID)?;
-    sqlx::query("select set_config('luminovia.relay_advance',$1,true)")
-        .bind(next.to_string())
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "relay_advance" => next.to_string()).await?;
     let actual = sqlx::query_scalar::<_, i64>(DISABLE_GONE)
         .bind(id)
         .bind(generation)
@@ -186,9 +183,7 @@ async fn deactivate_gone(db: &mut PgConnection) -> Result<()> {
     if actual != next {
         return Err(INVALID);
     }
-    sqlx::query("select set_config('luminovia.relay_advance','',true)")
-        .execute(db)
-        .await?;
+    local_context!(db, "relay_advance" => "").await?;
     Ok(())
 }
 

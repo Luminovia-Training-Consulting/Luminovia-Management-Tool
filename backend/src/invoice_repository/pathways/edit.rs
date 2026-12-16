@@ -18,9 +18,8 @@ pub(super) async fn begin(
             .ok_or(DENIED)?;
     }
     if person.is_empty() {
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended('learning-program:'||$1,0))")
-            .bind(pid)
-            .execute(&mut *db)
+        crate::invoice_repository::context_dao::Lock::key(format!("learning-program:{}", pid))
+            .acquire(&mut *db)
             .await?;
     }
     let existing = sqlx::query("select id from private.path_write_program for update")

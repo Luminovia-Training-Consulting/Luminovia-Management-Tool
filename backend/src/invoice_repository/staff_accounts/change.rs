@@ -41,8 +41,8 @@ fn id(s: &str) -> Result<String> {
     Ok(s.to_ascii_lowercase())
 }
 async fn lock(db: &mut PgConnection, user: &str) -> Result<Actor> {
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('portal-user-activation',0))")
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key("portal-user-activation")
+        .acquire(&mut *db)
         .await?;
     catalogue::context(db, user).await?;
     sqlx::query("select id from private.catalogue_lock_profile for share")
@@ -76,7 +76,12 @@ pub(super) async fn membership(db: &mut PgConnection, p: Membership) -> Result<V
     if !p.p_remove && (!active || !roles.iter().any(|r| r == "client")) {
         return Err(BAD);
     }
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('client-membership:'||$1,0)),set_config('luminovia.staff_company',$2,true)").bind(&user).bind(&org).execute(&mut *db).await?;
+    {
+        use crate::invoice_repository::context_dao::{Lock, Marker};
+        Lock::key(format!("client-membership:{user}"))
+            .with(db, [Marker::text("luminovia.staff_company", &org)])
+            .await?;
+    }
     sqlx::query(
         "select id from private.staff_accounts_company where $1 or archived_at is null for share",
     )
@@ -135,14 +140,14 @@ async fn update(
     if user != a.id && !a.manages(&user, &prior) {
         return Err(DENIED);
     }
-    let command = catalogue::CatalogueRequest::checked_roles(
-        user, roles, prior, company, placement, class,
-    );
+    let command =
+        catalogue::CatalogueRequest::checked_roles(user, roles, prior, company, placement, class);
     // The checked writer and its database views require this exact path. Its
     // transaction ends immediately after this call, with no subsequent work.
-    sqlx::query("select set_config('request.path','/rpc/set_account_roles_checked',true)")
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db,
+        "request.path" => @fixed: "/rpc/set_account_roles_checked",
+    )
+    .await?;
     command.invoke(db).await
 }
 pub(super) async fn roles(db: &mut PgConnection, p: Roles) -> Result<Value> {

@@ -25,8 +25,8 @@ pub(super) struct Move {
 }
 
 pub(super) async fn lock(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('chat-pins:'||auth.uid()::text,0))")
-        .execute(db)
+    crate::invoice_repository::context_dao::Lock::actor("chat-pins:", "")
+        .acquire(db)
         .await?;
     Ok(())
 }

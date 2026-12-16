@@ -121,10 +121,7 @@ async fn query(db: &mut PgConnection, q: Page, exporting: bool) -> Result<Value>
     // An explicit historical range never extends the journal's visibility.
     // Keep the requested range in the response, including when it is empty.
     let floor = crate::invoice_repository::period::deadline(now, -720 * 3600)?;
-    sqlx::query("select set_config('luminovia.audit_floor',$1,true)")
-        .bind(floor)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "audit_floor" => floor).await?;
     let search = crate::invoice_repository::text_case::Case::term(db, &q.p_search).await?;
     let mut rows=sqlx::query("select e.id::text,e.display_name,e.action,e.resource_id::text,e.created_at::text,e.resource_kind::text,e.changed_fields
  from private.oversight_activity e where e.action=any($1::text[]) and e.created_at>=$2::text::timestamptz and e.created_at<$3::text::timestamptz

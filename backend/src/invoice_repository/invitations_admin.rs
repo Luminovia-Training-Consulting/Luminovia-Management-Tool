@@ -112,17 +112,12 @@ impl Request {
         }
         let key = uuid(&key)?;
         let source = optional(source)?;
-        sqlx::query(
-            "select
-      set_config('luminovia.invite_key',$1,true),
-      set_config('luminovia.invite_source',$2,true),
-      set_config('luminovia.invite_address',$3,true),
-      set_config('luminovia.invite_org','',true)",
+        local_context!(db,
+            "invite_key" => &key,
+            "invite_source" => source.as_deref().unwrap_or_default(),
+            "invite_address" => &email,
+            "invite_org" => "",
         )
-        .bind(&key)
-        .bind(source.as_deref().unwrap_or_default())
-        .bind(&email)
-        .execute(db)
         .await?;
         Ok(Self { email, key, source })
     }
@@ -165,17 +160,13 @@ async fn actor(db: &mut PgConnection) -> Result<()> {
     Ok(())
 }
 async fn lock(db: &mut PgConnection, prefix: &str) -> Result<()> {
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1||auth.uid()::text,0))")
-        .bind(prefix)
-        .execute(db)
+    crate::invoice_repository::context_dao::Lock::actor(prefix, "")
+        .acquire(db)
         .await?;
     Ok(())
 }
 async fn scope(db: &mut PgConnection, org: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.invite_org',$1,true)")
-        .bind(org)
-        .execute(db)
-        .await?;
+    local_context!(db, "invite_org" => org).await?;
     Ok(())
 }
 async fn organisation(db: &mut PgConnection, org: &str) -> Result<()> {

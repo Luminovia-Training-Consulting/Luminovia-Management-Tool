@@ -77,10 +77,7 @@ async fn actor(db: &mut PgConnection, write: bool) -> Result<(bool, bool, bool)>
     Ok((manager, internal, active))
 }
 async fn company(db: &mut PgConnection, org: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.series_org',$1,true)")
-        .bind(org)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "series_org" => org).await?;
     if !sqlx::query_scalar::<_, bool>("select manager from private.calendar_actor")
         .fetch_one(&mut *db)
         .await?
@@ -97,19 +94,16 @@ async fn company(db: &mut PgConnection, org: &str) -> Result<()> {
     Ok(())
 }
 async fn lock(db: &mut PgConnection, org: &str) -> Result<()> {
-    sqlx::query(
-        "select pg_advisory_xact_lock(hashtextextended('course-series-organisation:'||$1::text,0))",
-    )
-    .bind(org)
-    .execute(db)
+    crate::invoice_repository::context_dao::Lock::key(format!(
+        "course-series-organisation:{}",
+        org
+    ))
+    .acquire(db)
     .await?;
     Ok(())
 }
 async fn target(db: &mut PgConnection, run: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.series_target',$1,true)")
-        .bind(run)
-        .execute(db)
-        .await?;
+    local_context!(db, "series_target" => run).await?;
     Ok(())
 }
 async fn audit(db: &mut PgConnection, run: &str, action: &str, details: Value) -> Result<()> {

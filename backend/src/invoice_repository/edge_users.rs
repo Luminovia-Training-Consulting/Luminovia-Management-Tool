@@ -65,14 +65,16 @@ async fn invite(db: &mut PgConnection, p: Invite) -> Result<Value> {
     let request = InvitationsAdminRequest::parse("/rest/v1/rpc/reserve_account_invitation", &input)
         .ok_or(INVALID)?;
     let actor:String=sqlx::query_scalar("select auth.uid()::text where current_setting('request.path',true)='/rpc/reserve_invitation'").fetch_optional(&mut *db).await?.ok_or(ReadError::Denied)?;
-    sqlx::query("select set_config('request.path','/rpc/reserve_account_invitation',true)")
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db,
+        "request.path" => @fixed: "/rpc/reserve_account_invitation",
+    )
+    .await?;
     super::access::authorize(db, &actor, "/rpc/reserve_account_invitation", false).await?;
     let result = request.invoke(db).await?;
-    sqlx::query("select set_config('request.path','/rpc/reserve_invitation',true)")
-        .execute(db)
-        .await?;
+    local_context!(db,
+        "request.path" => @fixed: "/rpc/reserve_invitation",
+    )
+    .await?;
     if let Some(delivery) = delivery {
         if result["status"] == "reserved" {
             result["invitation_id"]

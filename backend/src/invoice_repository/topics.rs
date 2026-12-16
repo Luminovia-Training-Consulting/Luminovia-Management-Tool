@@ -68,10 +68,7 @@ async fn actor(db: &mut PgConnection) -> Result<(String, bool, bool)> {
 }
 
 async fn people(db: &mut PgConnection, ids: &[String]) -> Result<()> {
-    sqlx::query("select set_config('luminovia.topic_people',$1,true)")
-        .bind(format!("{{{}}}", ids.join(",")))
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "topic_people" => format!("{{{}}}", ids.join(","))).await?;
     sqlx::query("select id from private.topics_write_people order by id for share")
         .execute(&mut *db)
         .await?;
@@ -82,18 +79,12 @@ async fn people(db: &mut PgConnection, ids: &[String]) -> Result<()> {
 }
 
 async fn target(db: &mut PgConnection, value: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.topic_target',$1,true)")
-        .bind(value)
-        .execute(db)
-        .await?;
+    local_context!(db, "topic_target" => value).await?;
     Ok(())
 }
 
 async fn audit(db: &mut PgConnection, room: &str, action: &str, details: Value) -> Result<Value> {
-    sqlx::query("select set_config('luminovia.topic_room',$1,true)")
-        .bind(room)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "topic_room" => room).await?;
     crate::invoice_repository::journal_dao::TOPICS_WRITE_LOG
         .record(db, action, room, &details)
         .await?;

@@ -45,15 +45,11 @@ pub(super) async fn source_download(db: &mut PgConnection, input: SourceDownload
     let actor = id(&input.p_actor_id)?;
     let job = id(&input.p_job_id)?;
     let source = id(&input.p_source_id)?;
-    sqlx::query(
-        "select set_config('luminovia.file_worker_actor',$1,true),
-        set_config('luminovia.file_worker_document',$2,true),
-        set_config('luminovia.file_worker_attachment',$3,true)",
+    local_context!(&mut *db,
+        "file_worker_actor" => &actor,
+        "file_worker_document" => &job,
+        "file_worker_attachment" => &source,
     )
-    .bind(&actor)
-    .bind(&job)
-    .bind(&source)
-    .execute(&mut *db)
     .await?;
     let result = sqlx::query(
         "insert into private.file_worker_source_audit(actor_id,action,resource_id,details)
@@ -73,8 +69,11 @@ pub(super) async fn source_download(db: &mut PgConnection, input: SourceDownload
 pub(super) async fn audit(db: &mut PgConnection, input: Download) -> Result<Value> {
     let actor = id(&input.p_actor_id)?;
     let resource = id(&input.p_resource_id)?;
-    sqlx::query("select set_config('luminovia.file_worker_actor',$1,true),set_config('luminovia.file_worker_document',$2,true)")
-        .bind(&actor).bind(&resource).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "file_worker_actor" => &actor,
+        "file_worker_document" => &resource,
+    )
+    .await?;
     present(db, "select id from private.file_worker_audit_profile").await?;
     let receipt = sqlx::query(
         "insert into private.file_worker_admin_audit(actor_id,action,resource_id)
@@ -109,11 +108,14 @@ pub(super) async fn learning(
     if !readable {
         return Ok(Value::Null);
     }
-    sqlx::query("select set_config('luminovia.file_worker_version',$1,true),set_config('luminovia.file_worker_kind',$2,true),
-        set_config('luminovia.file_worker_hash',$3,true),set_config('luminovia.file_worker_run',$4,true),
-        set_config('luminovia.file_worker_round',$5,true)")
-        .bind(version).bind(input.p_kind).bind(input.p_sha256).bind(run.unwrap_or_default())
-        .bind(input.p_round_number.map(|v|v.to_string()).unwrap_or_default()).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "file_worker_version" => version,
+        "file_worker_kind" => input.p_kind,
+        "file_worker_hash" => input.p_sha256,
+        "file_worker_run" => run.unwrap_or_default(),
+        "file_worker_round" => input.p_round_number.map(|v|v.to_string()).unwrap_or_default(),
+    )
+    .await?;
     let row: Option<(String, String, String, bool, bool)> = sqlx::query_as(
         "select object_path,scanner_version,edition,operation_fence,storage_fence
         from private.file_worker_learning_path",
@@ -138,8 +140,11 @@ pub(super) async fn submission(
     if !readable {
         return Ok(Value::Null);
     }
-    sqlx::query("select set_config('luminovia.file_worker_version',$1,true),set_config('luminovia.file_worker_run',$2,true)")
-        .bind(version).bind(run).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "file_worker_version" => version,
+        "file_worker_run" => run,
+    )
+    .await?;
     let row: Option<(String, bool, bool)> = sqlx::query_as(
         "select object_path,operation_fence,storage_fence from private.file_worker_submission_path",
     )
@@ -152,8 +157,11 @@ pub(super) async fn submission(
 }
 
 pub(super) async fn wiki(db: &mut PgConnection, input: Wiki) -> Result<Value> {
-    sqlx::query("select set_config('luminovia.file_worker_version',$1,true),set_config('luminovia.file_worker_attachment',$2,true)")
-        .bind(id(&input.p_version_id)?).bind(id(&input.p_id)?).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "file_worker_version" => id(&input.p_version_id)?,
+        "file_worker_attachment" => id(&input.p_id)?,
+    )
+    .await?;
     let row: Option<(String, bool, bool)> = sqlx::query_as(
         "select object_path,allocated,academy_evidence from private.file_worker_wiki_path",
     )
@@ -183,17 +191,12 @@ pub(super) async fn document_download(
     if input.p_sha256.as_deref().is_some_and(|sha| !digest(sha)) {
         return Err(BAD);
     }
-    sqlx::query(
-        "select set_config('luminovia.file_worker_actor',$1,true),
-        set_config('luminovia.file_worker_document',$2,true),
-        set_config('luminovia.file_worker_version',$3,true),
-        set_config('luminovia.file_worker_hash',$4,true)",
+    local_context!(&mut *db,
+        "file_worker_actor" => &actor,
+        "file_worker_document" => &document,
+        "file_worker_version" => id(&input.p_version_id)?,
+        "file_worker_hash" => input.p_sha256.unwrap_or_default(),
     )
-    .bind(&actor)
-    .bind(&document)
-    .bind(id(&input.p_version_id)?)
-    .bind(input.p_sha256.unwrap_or_default())
-    .execute(&mut *db)
     .await?;
     let result = sqlx::query(
         "insert into private.file_worker_file_audit(actor_id,action,resource_id)

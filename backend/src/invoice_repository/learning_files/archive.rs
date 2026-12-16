@@ -30,9 +30,8 @@ pub(super) async fn restore(db: &mut PgConnection, p: Restore) -> Result<Value> 
     let key = id(&p.p_id)?;
     setting(db, "document", &key).await?;
     for lock in ["permanent-deletion", "portal-user-activation"] {
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-            .bind(lock)
-            .execute(&mut *db)
+        crate::invoice_repository::context_dao::Lock::key(lock)
+            .acquire(&mut *db)
             .await?;
     }
     require(

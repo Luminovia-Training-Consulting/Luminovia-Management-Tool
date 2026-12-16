@@ -219,10 +219,11 @@ async fn share(db: &mut PgConnection, scope: &PgRow, p: Share<'_>) -> Result<(St
         "lecturer"
     }
     .to_owned();
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(format!("course-resource:{run}:{version}:{audience}"))
-        .execute(&mut *db)
-        .await?;
+    crate::invoice_repository::context_dao::Lock::key(format!(
+        "course-resource:{run}:{version}:{audience}"
+    ))
+    .acquire(&mut *db)
+    .await?;
     let previous=sqlx::query("select id::text,category,ownership_kind,created_by=auth.uid() mine,removed_at is null live from private.material_publish_shares for update")
         .fetch_optional(&mut *db).await?;
     if let Some(r) = &previous {

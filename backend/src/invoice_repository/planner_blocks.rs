@@ -71,10 +71,7 @@ async fn manager(db: &mut PgConnection) -> Result<()> {
     }
 }
 async fn target(db: &mut PgConnection, key: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.block_id',$1,true)")
-        .bind(key)
-        .execute(db)
-        .await?;
+    local_context!(db, "block_id" => key).await?;
     Ok(())
 }
 async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -> Result<()> {

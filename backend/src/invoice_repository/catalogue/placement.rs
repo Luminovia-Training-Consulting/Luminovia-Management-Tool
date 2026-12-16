@@ -72,10 +72,7 @@ pub(super) async fn options(db: &mut PgConnection, p: Key) -> Result<Value> {
     render(db, state).await
 }
 async fn lock(db: &mut PgConnection, key: &str) -> Result<Placement> {
-    sqlx::query("select set_config('luminovia.placement_id',$1,true)")
-        .bind(key)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "placement_id" => key).await?;
     for q in [
         "select singleton from private.placement_write_identity for share",
         "select id from private.placement_write_run for update",
@@ -121,9 +118,8 @@ pub(super) async fn set(db: &mut PgConnection, p: Set) -> Result<Value> {
     }
     let s = lock(db, &key).await?;
     if let Some(label) = name {
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended('course-class:'||$1,0))")
-            .bind(&s.org)
-            .execute(&mut *db)
+        crate::invoice_repository::context_dao::Lock::key(format!("course-class:{}", &s.org))
+            .acquire(&mut *db)
             .await?;
         let lower = label.to_lowercase();
         target = list(db, &s.org)

@@ -21,10 +21,7 @@ pub(super) async fn list(db: &mut PgConnection, p: Room) -> Result<Value> {
 }
 pub(super) async fn set(db: &mut PgConnection, p: Change) -> Result<Value> {
     let target = id(&p.p_message_id)?;
-    sqlx::query("select set_config('luminovia.history_pin',$1,true)")
-        .bind(&target)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "history_pin" => &target).await?;
     let room =
         sqlx::query_scalar::<_, String>("select room_id::text from private.history_pin_target")
             .fetch_optional(&mut *db)
@@ -42,12 +39,9 @@ pub(super) async fn set(db: &mut PgConnection, p: Change) -> Result<Value> {
             return Err(DENIED);
         }
     }
-    sqlx::query(
-        "select pg_advisory_xact_lock(hashtextextended('topic-message-pins:'||$1::text,0))",
-    )
-    .bind(room)
-    .execute(&mut *db)
-    .await?;
+    crate::invoice_repository::context_dao::Lock::key(format!("topic-message-pins:{}", room))
+        .acquire(&mut *db)
+        .await?;
     let generation: i64 =
         sqlx::query_scalar("select pin_generation from private.history_write_message for update")
             .fetch_optional(&mut *db)

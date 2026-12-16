@@ -13,12 +13,10 @@ pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option
     } else {
         key(&c.data["user_id"])?
     };
-    sqlx::query(
-        "select set_config('luminovia.ws_user',$1,true),set_config('luminovia.ws_session',$2,true)",
+    local_context!(&mut *db,
+        "ws_user" => &user,
+        "ws_session" => &session,
     )
-    .bind(&user)
-    .bind(&session)
-    .execute(&mut *db)
     .await?;
     let (starts_at,ends_at) = sqlx::query_as::<_,(String,String)>(
             "select starts_at::text,ends_at::text from private.ws_session_facts where id=$1::text::uuid",

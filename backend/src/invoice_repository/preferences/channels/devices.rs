@@ -86,20 +86,20 @@ pub(in super::super) async fn register(
         return Err(BAD);
     }
     // A public-key rotation must never split registration and consent.
-    sqlx::query("select pg_advisory_xact_lock_shared(hashtextextended('portal:push-key',0))")
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key("portal:push-key")
+        .shared(db)
         .await?;
     // Serialize the per-account device limit and the endpoint separately.
     // Key rotation takes the exclusive lock before reading any active devices.
-    sqlx::query(
-        "select pg_advisory_xact_lock(hashtextextended('push-devices:'||auth.uid()::text,0))",
-    )
-    .execute(&mut *db)
-    .await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(format!("push-subscription:{}", subscription.endpoint))
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::actor("push-devices:", "")
+        .acquire(&mut *db)
         .await?;
+    crate::invoice_repository::context_dao::Lock::key(format!(
+        "push-subscription:{}",
+        subscription.endpoint
+    ))
+    .acquire(&mut *db)
+    .await?;
     let (enabled, key): (bool, Option<String>) =
         sqlx::query_as("select enabled,public_key from private.notice_push")
             .fetch_optional(&mut *db)

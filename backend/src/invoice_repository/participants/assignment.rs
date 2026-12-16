@@ -77,10 +77,7 @@ pub(super) async fn assign(db: &mut PgConnection, p: Selection) -> Result<Value>
         return Err(BAD);
     }
     membership_lock(db, &user).await?;
-    sqlx::query("select set_config('luminovia.participant_runs',$1,true)")
-        .bind(format!("{{{}}}", ids.join(",")))
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "participant_runs" => format!("{{{}}}", ids.join(","))).await?;
     let locked =
         sqlx::query("select id from private.participant_assign_runs order by id for update")
             .fetch_all(&mut *db)

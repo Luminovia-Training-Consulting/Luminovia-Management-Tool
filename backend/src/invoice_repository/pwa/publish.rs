@@ -172,13 +172,13 @@ impl InvoiceRepository {
         sqlx::query("set local statement_timeout = '3000ms'")
             .execute(&mut *tx)
             .await?;
-        sqlx::query(REQUEST)
-            .bind("{}")
-            .bind(route)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("select set_config('luminovia.pwa_actor',$1,true) where current_user='authenticated' and auth.uid() is null")
-           .bind(actor).fetch_optional(&mut *tx).await?.ok_or(DENIED)?;
+        crate::invoice_repository::session_dao::request(&mut *tx, "{}", route).await?;
+        {
+            use crate::invoice_repository::context_dao::{Marker, anonymous};
+            if !anonymous(&mut tx, Marker::text("luminovia.pwa_actor", actor)).await? {
+                return Err(DENIED);
+            }
+        }
         for guard in [
             "select installation_id from private.pwa_publish_installation for share",
             "select id from private.pwa_publish_actor for share",

@@ -69,21 +69,21 @@ impl Notice<'_> {
             Self::Resource { version, audience } => (version, "", None, audience.to_owned()),
             Self::CompletionIssued | Self::Question => ("", "", None, String::new()),
         };
-        sqlx::query("select set_config('luminovia.learning_notice_kind',$1,true),set_config('luminovia.learning_notice_run',$2,true),
-         set_config('luminovia.learning_notice_row',$3,true),set_config('luminovia.learning_notice_person',$4,true),
-         set_config('luminovia.learning_notice_revision',$5,true),set_config('luminovia.learning_notice_qualifier',$6,true),
-         set_config('luminovia.learning_notice_resource','',true)")
-            .bind(self.kind()).bind(run).bind(row).bind(person)
-            .bind(revision.map(|v|v.to_string()).unwrap_or_default()).bind(qualifier)
-            .execute(db).await?;
+        local_context!(db,
+            "learning_notice_kind" => self.kind(),
+            "learning_notice_run" => run,
+            "learning_notice_row" => row,
+            "learning_notice_person" => person,
+            "learning_notice_revision" => revision.map(|v|v.to_string()).unwrap_or_default(),
+            "learning_notice_qualifier" => qualifier,
+            "learning_notice_resource" => "",
+        )
+        .await?;
         Ok(())
     }
 
     pub(super) async fn emit(self, db: &mut PgConnection, resource: &str) -> Result<()> {
-        sqlx::query("select set_config('luminovia.learning_notice_resource',$1,true)")
-            .bind(resource)
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "learning_notice_resource" => resource).await?;
         if super::notice_policy::optional(self.kind()) {
             let selected =
                 super::notice_policy::recipients(db, "learning", self.kind(), resource, &[])

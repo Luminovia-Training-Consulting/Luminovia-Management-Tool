@@ -64,10 +64,7 @@ struct Context {
 impl Context {
     async fn load(db: &mut PgConnection, run: &str) -> Result<Self> {
         let run = id(run)?;
-        sqlx::query("select set_config('luminovia.path_course',$1,true)")
-            .bind(&run)
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "path_course" => &run).await?;
         let (actor, staff, writable, edition): (String, bool, bool, String) = sqlx::query_as(
             "select auth.uid()::text,assessor,writable,edition from private.paths_skills",
         )
@@ -86,10 +83,7 @@ impl Context {
         if !self.staff && user != self.actor {
             return Err(DENIED);
         }
-        sqlx::query("select set_config('luminovia.path_person',$1,true)")
-            .bind(user)
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "path_person" => user).await?;
         sqlx::query("select user_id from private.grading_subject")
             .fetch_optional(db)
             .await?

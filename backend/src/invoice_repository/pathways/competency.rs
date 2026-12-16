@@ -17,10 +17,7 @@ pub(super) struct Command {
 }
 
 async fn context(db: &mut PgConnection, run: &str) -> Result<PgRow> {
-    sqlx::query("select set_config('luminovia.path_course',$1,true)")
-        .bind(run)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "path_course" => run).await?;
     sqlx::query(
         "select organisation_id::text,manager,assessor,writable,edition from private.paths_skills",
     )

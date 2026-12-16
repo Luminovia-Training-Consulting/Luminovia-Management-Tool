@@ -84,10 +84,7 @@ async fn lock(
     person: &str,
     cancel: bool,
 ) -> Result<Option<(String, Option<i32>)>> {
-    sqlx::query("select set_config('luminovia.path_person',$1,true)")
-        .bind(person)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "path_person" => person).await?;
     c.lock_access(db).await?;
     if cancel && !c.internal {
         sqlx::query("select id from private.enrol_lock_profile for share")
@@ -121,9 +118,8 @@ async fn lock(
         .await?
         .ok_or(DENIED)?;
     if cancel {
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-            .bind(person)
-            .execute(&mut *db)
+        crate::invoice_repository::context_dao::Lock::key(person)
+            .acquire(&mut *db)
             .await?;
     }
     Ok(

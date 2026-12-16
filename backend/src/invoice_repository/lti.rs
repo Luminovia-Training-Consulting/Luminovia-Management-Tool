@@ -48,8 +48,12 @@ async fn scope(
     key: Option<&str>,
     intent: &str,
 ) -> Result<PgRow> {
-    sqlx::query("select set_config('luminovia.placement_run',$1,true),set_config('luminovia.placement_key',$2,true),set_config('luminovia.placement_intent',$3,true)")
- .bind(run.map(id).transpose()?.unwrap_or_default()).bind(key.map(id).transpose()?.unwrap_or_default()).bind(intent).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "placement_run" => run.map(id).transpose()?.unwrap_or_default(),
+        "placement_key" => key.map(id).transpose()?.unwrap_or_default(),
+        "placement_intent" => intent,
+    )
+    .await?;
     sqlx::query("select id::text,manager,teacher,learner,writable from private.lti_placement_scope")
         .fetch_optional(db)
         .await?

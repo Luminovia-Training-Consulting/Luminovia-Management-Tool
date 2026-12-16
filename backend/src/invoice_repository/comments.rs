@@ -29,10 +29,6 @@ fn uuid(s: &str) -> Result<String> {
 }
 
 async fn context(db: &mut PgConnection, name: &'static str, value: &str) -> Result<()> {
-    sqlx::query("select set_config($1,$2,true)")
-        .bind(name)
-        .bind(value)
-        .execute(db)
-        .await?;
+    super::context_dao::named(db, name, value).await?;
     Ok(())
 }

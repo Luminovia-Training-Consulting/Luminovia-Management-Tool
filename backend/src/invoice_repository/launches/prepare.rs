@@ -52,8 +52,11 @@ pub(super) async fn placement(db: &mut PgConnection, q: Placement) -> Result<Val
             return Err(BAD);
         }
     }
-    sqlx::query("select set_config('luminovia.launch_registration',$1,true),set_config('luminovia.launch_link',$2,true)")
- .bind(&reg).bind(link.as_deref().unwrap_or_default()).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "launch_registration" => &reg,
+        "launch_link" => link.as_deref().unwrap_or_default(),
+    )
+    .await?;
     let tool = tool(db).await?;
     let selection = resolve(db, &tool, q.p_portal_origin.as_deref(), link.as_deref()).await?;
     let login = secret()?;
@@ -75,10 +78,7 @@ pub(super) async fn placement(db: &mut PgConnection, q: Placement) -> Result<Val
 }
 pub(super) async fn registration(db: &mut PgConnection, q: Registration) -> Result<Value> {
     let run = id(&q.p_run_id)?;
-    sqlx::query("select set_config('luminovia.launch_run',$1,true)")
-        .bind(&run)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "launch_run" => &run).await?;
     lock(db, true).await?;
     if !https(&q.p_initiation_uri) || !https(&q.p_jwks_uri) {
         return Err(BAD);

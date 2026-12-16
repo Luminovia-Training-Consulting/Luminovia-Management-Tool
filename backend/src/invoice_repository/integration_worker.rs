@@ -49,12 +49,17 @@ async fn authorize(db: &mut PgConnection, installation: &str, k: Key<'_>) -> Res
         return Ok(Access::Denied);
     }
     let proof = format!("{:x}", Sha256::digest(k.hash.as_bytes()));
-    sqlx::query("select set_config('luminovia.ciw_installation',$1,true),set_config('luminovia.ciw_key',$2,true),
-        set_config('luminovia.ciw_proof',$3,true),set_config('luminovia.ciw_purpose',$4,true),
-        set_config('luminovia.ciw_run',$5,true),set_config('luminovia.ciw_person',$6,true),
-        set_config('luminovia.ciw_used','',true),set_config('TimeZone','UTC',true)")
-        .bind(installation).bind(k.id).bind(proof).bind(k.purpose).bind(k.course.unwrap_or_default())
-        .bind(k.person.unwrap_or_default()).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "ciw_installation" => installation,
+        "ciw_key" => k.id,
+        "ciw_proof" => proof,
+        "ciw_purpose" => k.purpose,
+        "ciw_run" => k.course.unwrap_or_default(),
+        "ciw_person" => k.person.unwrap_or_default(),
+        "ciw_used" => "",
+        "TimeZone" => @fixed: "UTC",
+    )
+    .await?;
     let Some(edition) =
         sqlx::query_scalar::<_, String>("select edition::text from private.ciw_identity for share")
             .fetch_optional(&mut *db)
@@ -87,10 +92,7 @@ async fn authorize(db: &mut PgConnection, installation: &str, k: Key<'_>) -> Res
     if updated.rows_affected() != 1 {
         return Ok(Access::Denied);
     }
-    sqlx::query("select set_config('luminovia.ciw_used',$1,true)")
-        .bind(used)
-        .execute(db)
-        .await?;
+    local_context!(db, "ciw_used" => used).await?;
     Ok(Access::Granted { internal })
 }
 async fn course_index(

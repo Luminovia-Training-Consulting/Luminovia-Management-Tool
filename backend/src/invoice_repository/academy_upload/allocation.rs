@@ -220,15 +220,12 @@ async fn reserve(db: &mut PgConnection, mut u: Upload) -> Result<Value> {
         return Err(BAD);
     }
     u.client = id(&u.client)?;
-    sqlx::query("select set_config('luminovia.academy_upload_client',$1,true)")
-        .bind(&u.client)
-        .execute(&mut *db)
+    local_context!(&mut *db, "academy_upload_client" => &u.client).await?;
+    crate::invoice_repository::context_dao::Lock::key("documents-global-quota")
+        .acquire(&mut *db)
         .await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('documents-global-quota',0))")
-        .execute(&mut *db)
-        .await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('documents:'||auth.uid()::text,0))")
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::actor("documents:", "")
+        .acquire(&mut *db)
         .await?;
     if let Some(result) = retry(db, &u, &scope).await? {
         return Ok(result);

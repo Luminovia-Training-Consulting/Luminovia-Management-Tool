@@ -22,10 +22,7 @@ pub(in crate::invoice_repository) async fn lock_course_poster(
     db: &mut PgConnection,
     room_id: &str,
 ) -> Result<()> {
-    sqlx::query("select set_config('luminovia.discussion_room',$1,true)")
-        .bind(id(room_id)?)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "discussion_room" => id(room_id)?).await?;
     let internal: bool = sqlx::query_scalar("select internal from private.discussion_poster")
         .fetch_optional(&mut *db)
         .await?
@@ -68,8 +65,11 @@ pub(super) async fn attachment(db: &mut PgConnection, p: Attachment) -> Result<V
     let doc = id(&p.p_document_id)?;
     let version = id(&p.p_version_id)?;
     lock_course_poster(db, &room).await?;
-    sqlx::query("select set_config('luminovia.discussion_doc',$1,true),set_config('luminovia.discussion_version',$2,true)")
- .bind(&doc).bind(version).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "discussion_doc" => &doc,
+        "discussion_version" => version,
+    )
+    .await?;
     require(db, "select id from private.discussion_document for share").await?;
     require(db, "select id from private.discussion_version for share").await?;
     let sent =

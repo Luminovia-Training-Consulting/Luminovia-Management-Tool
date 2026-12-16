@@ -31,11 +31,7 @@ fn id(value: &str) -> Result<String> {
 }
 
 async fn context(db: &mut PgConnection, key: &'static str, value: &str) -> Result<()> {
-    sqlx::query("select set_config($1,$2,true)")
-        .bind(key)
-        .bind(value)
-        .execute(db)
-        .await?;
+    super::context_dao::named(db, key, value).await?;
     Ok(())
 }
 
@@ -45,8 +41,9 @@ async fn lock(db: &mut PgConnection, query: &'static str) -> Result<()> {
 }
 
 async fn advisory(db: &mut PgConnection, namespace: &str) -> Result<()> {
-    sqlx::query("select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1||auth.uid()::text,0))")
-        .bind(namespace).execute(db).await?;
+    crate::invoice_repository::context_dao::Lock::actor(namespace, "")
+        .acquire(db)
+        .await?;
     Ok(())
 }
 

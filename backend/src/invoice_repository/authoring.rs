@@ -17,8 +17,9 @@ fn flag(r: &PgRow, name: &str) -> Result<bool> {
 }
 
 pub(super) async fn lock_delivery(db: &mut PgConnection, run: &str) -> Result<()> {
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('training-delivery:'||$1::text::uuid::text,0))")
-        .bind(run).execute(db).await?;
+    crate::invoice_repository::context_dao::Lock::identifier("training-delivery:", run)
+        .acquire(db)
+        .await?;
     Ok(())
 }
 
@@ -67,10 +68,7 @@ pub(super) fn validate_session(
 
 pub(super) async fn publish_run(db: &mut PgConnection, run: &str) -> Result<()> {
     let run = uuid_text(run)?;
-    sqlx::query("select set_config('luminovia.author_run',$1,true)")
-        .bind(&run)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "author_run" => &run).await?;
     let published: Option<bool> =
         sqlx::query_scalar("select published from private.authoring_runs where id=$1::text::uuid")
             .bind(&run)
@@ -78,10 +76,7 @@ pub(super) async fn publish_run(db: &mut PgConnection, run: &str) -> Result<()> 
             .await?;
     if published == Some(false) {
         delivery(db, &run).await?;
-        sqlx::query("select set_config('luminovia.author_published',$1,true)")
-            .bind(&run)
-            .execute(db)
-            .await?;
+        local_context!(db, "author_published" => &run).await?;
     }
     Ok(())
 }
@@ -93,13 +88,10 @@ pub(super) async fn template(
 ) -> Result<()> {
     let template = uuid_text(template)?;
     let run = run.map(uuid_text).transpose()?;
-    sqlx::query(
-        "select set_config('luminovia.author_template',$1,true),
-        set_config('luminovia.author_existing',$2,true)",
+    local_context!(&mut *db,
+        "author_template" => &template,
+        "author_existing" => run.as_deref().unwrap_or(""),
     )
-    .bind(&template)
-    .bind(run.as_deref().unwrap_or(""))
-    .execute(&mut *db)
     .await?;
     let linked: Option<bool> = sqlx::query_scalar("select linked from private.authoring_template")
         .fetch_optional(&mut *db)
@@ -107,9 +99,7 @@ pub(super) async fn template(
     match linked {
         Some(true) => return Err(BAD),
         Some(false) => {
-            sqlx::query("select set_config('luminovia.author_reuse','checked',true)")
-                .execute(db)
-                .await?;
+            local_context!(db, "author_reuse" => "checked").await?;
         }
         None => {}
     }
@@ -173,10 +163,7 @@ fn block(r: &PgRow, active: bool, was_active: bool, filled: bool) -> Result<bool
 }
 
 pub(super) async fn offer(db: &mut PgConnection, job: &str, status: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.author_job',$1::text::uuid::text,true)")
-        .bind(job)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "author_job" => @identifier: job).await?;
     let Some(row) =
         sqlx::query("select *,course_run_id::text as run_key from private.authoring_offer")
             .fetch_optional(&mut *db)
@@ -219,15 +206,27 @@ pub(super) async fn offer(db: &mut PgConnection, job: &str, status: &str) -> Res
             delivery(db, run).await?;
         }
     }
-    sqlx::query("select set_config('luminovia.author_state',$1,true),set_config('luminovia.author_block',$2,true),set_config('luminovia.author_link',$3,true)")
-        .bind(status).bind(if reviewed{"checked"}else{""}).bind(text(&row,"run_key")?.unwrap_or_default()).execute(db).await?;
+    local_context!(db,
+        "author_state" => status,
+        "author_block" => if reviewed{"checked"}else{""},
+        "author_link" => text(&row,"run_key")?.unwrap_or_default(),
+    )
+    .await?;
     Ok(())
 }
 
 pub(super) async fn clear(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select set_config('luminovia.author_state','',true),set_config('luminovia.author_link','',true),set_config('luminovia.author_block','',true),
-        set_config('luminovia.author_job','',true),set_config('luminovia.author_run','',true),
-        set_config('luminovia.author_published','',true),set_config('luminovia.author_reuse','',true),
-        set_config('luminovia.author_template','',true),set_config('luminovia.author_existing','',true)").execute(db).await?;
+    local_context!(db,
+        "author_state" => "",
+        "author_link" => "",
+        "author_block" => "",
+        "author_job" => "",
+        "author_run" => "",
+        "author_published" => "",
+        "author_reuse" => "",
+        "author_template" => "",
+        "author_existing" => "",
+    )
+    .await?;
     Ok(())
 }

@@ -31,11 +31,7 @@ fn id(value: &str) -> Result<String> {
 }
 
 async fn context(db: &mut PgConnection, key: &'static str, value: &str) -> Result<()> {
-    sqlx::query("select set_config($1,$2,true)")
-        .bind(key)
-        .bind(value)
-        .execute(db)
-        .await?;
+    super::context_dao::named(db, key, value).await?;
     Ok(())
 }
 

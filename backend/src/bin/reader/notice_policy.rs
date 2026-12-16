@@ -1,6 +1,8 @@
 //! The native policy may examine only the actual recipient pool of the active
 //! command. These views are unavailable to API roles outside the writer session.
-use luminovia_backend::invoice_repository::notice_policy::{CALENDAR_EDGES, LearningPreference};
+use luminovia_backend::invoice_repository::notice_policy::{
+    LearningPreference, calendar_signature,
+};
 use std::io::{self, Write};
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
@@ -133,6 +135,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     for (name, query) in views {
         install_view(out, login, name, query)?;
     }
+    let calendar = calendar_signature();
     // Exact query guard: expose ordering alone, never event timestamps.
     install_view(
         out,
@@ -170,7 +173,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         )
         select s.user_id,e.opening,e.boundary_at from spans s
         cross join lateral (values (true,s.starts_at),(false,s.ends_at)) e(opening,boundary_at)
-        where current_query() collate "C"=$edges${CALENDAR_EDGES}$edges$"#
+        where current_query() collate "C"=$edges${calendar}$edges$"#
         ),
     )?;
     for preference in LearningPreference::ALL {

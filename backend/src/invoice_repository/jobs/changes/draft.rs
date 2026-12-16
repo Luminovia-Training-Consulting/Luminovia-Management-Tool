@@ -15,10 +15,7 @@ pub(super) async fn lock(db: &mut PgConnection, claim: &str) -> Result<Actor> {
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select set_config('luminovia.amend_claim',$1,true)")
-        .bind(claim)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "amend_claim" => claim).await?;
     let staff = sqlx::query_scalar::<_, bool>(
         "select staff from private.change_claims where id=$1::text::uuid",
     )
@@ -27,7 +24,9 @@ pub(super) async fn lock(db: &mut PgConnection, claim: &str) -> Result<Actor> {
     .await?
     .ok_or(DENIED)?;
     if !staff {
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended('client-membership:'||auth.uid()::text,0))").execute(&mut *db).await?;
+        crate::invoice_repository::context_dao::Lock::actor("client-membership:", "")
+            .acquire(&mut *db)
+            .await?;
         sqlx::query("select id from private.amend_company for share")
             .fetch_optional(&mut *db)
             .await?
@@ -40,7 +39,9 @@ pub(super) async fn retry(
     req: &str,
     payload: &Value,
 ) -> Result<Option<Value>> {
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('assignment-change-request:'||auth.uid()::text||$1,0))").bind(req).execute(&mut *db).await?;
+    crate::invoice_repository::context_dao::Lock::actor("assignment-change-request:", req)
+        .acquire(&mut *db)
+        .await?;
     if let Some((old,result))=sqlx::query_as::<_,(String,String)>("select payload::text,result::text from private.amend_operations where request_id=$1::text::uuid").bind(req).fetch_optional(db).await?{
  if serde_json::from_str::<Value>(&old).map_err(|_|INVALID)?!=*payload{return Err(BAD)}
  return Ok(Some(json!(result)))

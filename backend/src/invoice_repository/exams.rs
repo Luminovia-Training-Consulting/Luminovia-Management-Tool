@@ -99,10 +99,7 @@ async fn allowances(db: &mut PgConnection) -> Result<Allowances> {
     Ok(result)
 }
 async fn context(db: &mut PgConnection, run: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.timed_run',$1,true)")
-        .bind(run)
-        .execute(db)
-        .await?;
+    local_context!(db, "timed_run" => run).await?;
     Ok(())
 }
 async fn require(db: &mut PgConnection, query: &'static str) -> Result<()> {

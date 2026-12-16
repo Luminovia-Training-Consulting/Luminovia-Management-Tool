@@ -113,7 +113,12 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         if !(flag(&a, "admin")? || flag(&a, "management")?) {
             return Err(DENIED);
         }
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended('organisation-create-premium:'||auth.uid()::text||':'||$1,0))").bind(req).execute(&mut *db).await?;
+        crate::invoice_repository::context_dao::Lock::actor(
+            "organisation-create-premium:",
+            format!(":{}", req),
+        )
+        .acquire(&mut *db)
+        .await?;
         if let Some((company,value))=sqlx::query_as::<_,(String,String)>("select organisation_id::text,result::text from private.catalogue_org_history where request_id=$1::text::uuid").bind(req).fetch_optional(&mut *db).await?{
  if serde_json::from_str::<Value>(&value).map_err(|_|INVALID)?["organisation_created"]!=true{return Err(BAD)}
  return Ok(json!(company))

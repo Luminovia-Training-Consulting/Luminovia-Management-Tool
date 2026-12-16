@@ -14,8 +14,11 @@ pub(super) struct Remove {
 }
 
 async fn keys(db: &mut PgConnection, version: &str, exam: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.timed_version',$1,true),set_config('luminovia.timed_paper',$2,true)")
- .bind(version).bind(exam).execute(db).await?;
+    local_context!(db,
+        "timed_version" => version,
+        "timed_paper" => exam,
+    )
+    .await?;
     Ok(())
 }
 async fn files(db: &mut PgConnection, share: bool) -> Result<()> {

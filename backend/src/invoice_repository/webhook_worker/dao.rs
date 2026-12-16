@@ -43,8 +43,11 @@ pub(super) async fn page(
 }
 
 pub(super) async fn signing_record(db: &mut PgConnection, p: &Reference) -> Result<Option<PgRow>> {
-    sqlx::query("select set_config('luminovia.webhook_id',$1,true),set_config('luminovia.webhook_lease',$2,true)")
-        .bind(&p.p_id).bind(&p.p_token).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "webhook_id" => &p.p_id,
+        "webhook_lease" => &p.p_token,
+    )
+    .await?;
     const RECORD: &str = concat!(
         "select * from (",
         facts!(),

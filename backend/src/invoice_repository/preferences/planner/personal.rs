@@ -107,8 +107,12 @@ pub(in super::super) async fn create(db: &mut PgConnection, c: Create) -> Result
         c.p_occurrences
     ])))
     .to_vec();
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended(auth.uid()::text || ':calendar-series:' || $1,0))")
-       .bind(&request).execute(&mut *db).await?;
+    crate::invoice_repository::context_dao::Lock::actor(
+        "",
+        format!(":calendar-series:{}", &request),
+    )
+    .acquire(&mut *db)
+    .await?;
     if let Some((id,digest,count))=sqlx::query_as::<_,(String,Vec<u8>,i32)>(
  "select id::text,payload_digest,created_count from private.planner_write_series where request_id=$1::text::uuid")
  .bind(&request).fetch_optional(&mut *db).await?{
@@ -176,11 +180,9 @@ pub(in super::super) async fn import(db: &mut PgConnection, batch: Import) -> Re
             pending.push((uid, item.title, description, slot, item.time_zone))
         }
     }
-    sqlx::query(
-        "select pg_advisory_xact_lock(hashtextextended(auth.uid()::text || ':calendar-import',0))",
-    )
-    .execute(&mut *db)
-    .await?;
+    crate::invoice_repository::context_dao::Lock::actor("", ":calendar-import")
+        .acquire(&mut *db)
+        .await?;
     let known = sqlx::query_scalar::<_, String>(
         "select import_key from private.planner_write_events where import_key=any($1::text[])",
     )

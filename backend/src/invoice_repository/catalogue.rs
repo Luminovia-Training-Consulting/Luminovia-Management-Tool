@@ -139,8 +139,8 @@ async fn actor(
     person: bool,
 ) -> Result<PgRow> {
     if write && person {
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended('portal-user-activation',0))")
-            .execute(&mut *db)
+        crate::invoice_repository::context_dao::Lock::key("portal-user-activation")
+            .acquire(&mut *db)
             .await?;
     }
     if write {
@@ -152,10 +152,7 @@ async fn actor(
             .fetch_all(&mut *db)
             .await?;
     }
-    sqlx::query("select set_config('luminovia.catalogue_id',$1,true)")
-        .bind(key.unwrap_or_default())
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "catalogue_id" => key.unwrap_or_default()).await?;
     Ok(sqlx::query("select id::text,admin,management,owner,jobs,lms,users,roles,verify,companies,courses from private.catalogue_actor").fetch_optional(db).await?.ok_or(DENIED)?)
 }
 async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -> Result<()> {
@@ -170,10 +167,7 @@ struct Organisation {
     p_organisation_id: String,
 }
 pub(super) async fn context(db: &mut PgConnection, key: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.catalogue_id',$1,true)")
-        .bind(key)
-        .execute(db)
-        .await?;
+    local_context!(db, "catalogue_id" => key).await?;
     Ok(())
 }
 fn fields(value: &Value, allowed: &[&str]) -> Result<()> {

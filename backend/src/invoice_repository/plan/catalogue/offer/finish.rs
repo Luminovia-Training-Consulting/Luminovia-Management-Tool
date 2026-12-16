@@ -34,10 +34,7 @@ pub(super) async fn complete(
     lecturer: Option<String>,
     offer: &Value,
 ) -> Result<()> {
-    sqlx::query("select set_config('luminovia.plan_job',$1,true)")
-        .bind(job)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "plan_job" => job).await?;
     for (action, purpose, payload) in [
         ("edit", "edit", edit),
         ("published", "publication", json!({})),
@@ -57,7 +54,12 @@ pub(super) async fn complete(
         call(db,"manage_job_offer",json!({"p_job_id":job,"p_action":action,"p_expected_version":version,"p_request_id":req,"p_payload":payload})).await?;
     }
     if let Some(person) = lecturer {
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0)),set_config('luminovia.plan_lecturer',$1,true)").bind(&person).execute(&mut *db).await?;
+        {
+            use crate::invoice_repository::context_dao::{Lock, Marker};
+            Lock::key(&person)
+                .with(db, [Marker::text("luminovia.plan_lecturer", &person)])
+                .await?;
+        }
         let q = sqlx::query("select version,senior,blocked from private.plan_cat_quote")
             .fetch_optional(&mut *db)
             .await?

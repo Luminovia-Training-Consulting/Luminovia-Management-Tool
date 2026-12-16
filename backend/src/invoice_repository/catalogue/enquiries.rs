@@ -184,10 +184,7 @@ pub(super) struct Command {
     pub(super) p_request_id: String,
 }
 pub(super) async fn lock(db: &mut PgConnection, key: &str, exclusive: bool) -> Result<PgRow> {
-    sqlx::query("select set_config('luminovia.enquiry_id',$1,true)")
-        .bind(key)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "enquiry_id" => key).await?;
     let sql = if exclusive {
         "select payload::text,status,version,responsible_id::text,organisation_id::text,course_run_id::text from private.intake_write_rows for update"
     } else {
@@ -277,11 +274,9 @@ pub(super) async fn manage(db: &mut PgConnection, args: Command) -> Result<Value
     let payload = &args.p_payload;
     let version = args.p_expected_version;
     allowed(db, true).await?;
-    sqlx::query(
-        "select pg_advisory_xact_lock(hashtextextended('enquiry-actor:'||auth.uid()::text,0))",
-    )
-    .execute(&mut *db)
-    .await?;
+    crate::invoice_repository::context_dao::Lock::actor("enquiry-actor:", "")
+        .acquire(&mut *db)
+        .await?;
     let r = lock(db, &key, true).await?;
     if !allowed(db, false).await? && matches!(action, "convert" | "unlink_course") {
         return Err(DENIED);

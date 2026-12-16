@@ -21,8 +21,9 @@ pub(super) async fn link(db: &mut PgConnection, p: Link) -> Result<Value> {
     let code = raw.to_uppercase();
     scope(db, &org, None).await?;
     company_lock(db).await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('participant-link:'||auth.uid()::text||':'||$1,0))")
-        .bind(&org).execute(&mut *db).await?;
+    crate::invoice_repository::context_dao::Lock::actor("participant-link:", format!(":{}", &org))
+        .acquire(&mut *db)
+        .await?;
     let submitted = json!({"status":"request_submitted"});
     let prior:Option<(String,String)>=sqlx::query_as("select organisation_id::text,luminovia_user_id::text from private.participant_invite_prior where request_id=$1::text::uuid")
         .bind(&req).fetch_optional(&mut *db).await?;
@@ -42,10 +43,7 @@ pub(super) async fn link(db: &mut PgConnection, p: Link) -> Result<Value> {
         return Ok(submitted);
     }
     // No target identity, membership state or rate-limit status leaves this transaction.
-    sqlx::query("select set_config('luminovia.participant_code',$1,true)")
-        .bind(&code)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "participant_code" => &code).await?;
     let candidate: Option<String> =
         sqlx::query_scalar("select id::text from private.participant_invite_candidate")
             .fetch_optional(&mut *db)
@@ -128,10 +126,7 @@ async fn change(db: &mut PgConnection, p: Accept, user: String, accepting: bool)
     scope(db, &org, Some(&user)).await?;
     changes::require(db, "select id from private.participant_writer").await?;
     membership_lock(db, &user).await?;
-    sqlx::query("select set_config('luminovia.participant_request',$1,true)")
-        .bind(&req)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "participant_request" => &req).await?;
     let prior:Option<(String,String,String,String)>=sqlx::query_as("select organisation_id::text,user_id::text,command,result::text from private.participant_change_receipt")
         .fetch_optional(&mut *db).await?;
     if let Some((company, person, action, result)) = prior {

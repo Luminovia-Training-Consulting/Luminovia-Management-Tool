@@ -43,10 +43,7 @@ pub(super) async fn arm(db: &mut PgConnection, write: Write) -> Result<(), ReadE
         Write::Sessions => "sessions",
         Write::Template => "template",
     };
-    sqlx::query("select set_config('luminovia.schedule_hook_write',$1,true)")
-        .bind(kind)
-        .execute(db)
-        .await?;
+    local_context!(db, "schedule_hook_write" => kind).await?;
     Ok(())
 }
 
@@ -134,12 +131,10 @@ pub(super) async fn finish(
         .map(|&(target, source)| (target, source.name(), source.delivery()))
         .collect();
     let wire = serde_json::to_string(&requests).map_err(|_| ReadError::BadRequest)?;
-    sqlx::query(
-        "select set_config('luminovia.schedule_hook_write','',true),
-         set_config('luminovia.schedule_hook_events',$1,true)",
+    local_context!(&mut *db,
+        "schedule_hook_write" => "",
+        "schedule_hook_events" => wire,
     )
-    .bind(wire)
-    .execute(&mut *db)
     .await?;
     if changes
         .iter()
@@ -159,9 +154,7 @@ pub(super) async fn finish(
         enqueue(db, changes).await?;
     }
     if !changes.is_empty() {
-        sqlx::query("select set_config('luminovia.schedule_hook_events','',true)")
-            .execute(db)
-            .await?;
+        local_context!(db, "schedule_hook_events" => "").await?;
     }
     Ok(())
 }

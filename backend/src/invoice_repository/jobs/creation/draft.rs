@@ -127,7 +127,9 @@ pub(in crate::invoice_repository::jobs) async fn action(
         }
     }
     authorize(db, Scope::Manager, true).await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('training-offer-draft:'||auth.uid()::text,0))").execute(&mut *db).await?;
+    crate::invoice_repository::context_dao::Lock::actor("training-offer-draft:", "")
+        .acquire(&mut *db)
+        .await?;
     let access = Access::load(db).await?;
     if run.is_some() && !access.course {
         return Err(DENIED);

@@ -247,7 +247,12 @@ pub(in crate::invoice_repository::accounting) async fn execute(
         p.p_expected_revision,
         p.p_payload
     ]);
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('expense-command:'||auth.uid()::text||':'||$1,0))").bind(&request).execute(&mut *db).await?;
+    crate::invoice_repository::context_dao::Lock::actor(
+        "expense-command:",
+        format!(":{}", &request),
+    )
+    .acquire(&mut *db)
+    .await?;
     if let Some((old,result))=sqlx::query_as::<_,(String,String)>("select command::text,result::text from private.expense_write_commands where request_id=$1::text::uuid").bind(&request).fetch_optional(&mut *db).await?{
   if serde_json::from_str::<Value>(&old).map_err(|_|INVALID)?!=command{return Err(STALE);}
   return serde_json::from_str(&result).map_err(|_|INVALID);

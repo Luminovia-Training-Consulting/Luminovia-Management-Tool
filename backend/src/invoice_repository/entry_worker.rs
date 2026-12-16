@@ -59,12 +59,16 @@ async fn scope(
     if let Some(id) = target {
         parse_uuid_bytes(id).map_err(|_| Invalid)?;
     }
-    sqlx::query("select set_config('luminovia.entry_installation',$1,true),set_config('luminovia.entry_op',$2,true),
-        set_config('luminovia.entry_target',$3,true),set_config('luminovia.entry_hash',$4,true),
-        set_config('TimeZone','UTC',true),set_config('DateStyle','ISO, YMD',true)
-        where current_user='service_role' and current_setting('role',true)='service_role'")
-        .bind(installation).bind(op).bind(target.unwrap_or_default()).bind(digest.unwrap_or_default())
-        .fetch_optional(&mut *db).await?.ok_or(Denied)?;
+    worker_context!(&mut *db,
+        "entry_installation" => installation,
+        "entry_op" => op,
+        "entry_target" => target.unwrap_or_default(),
+        "entry_hash" => digest.unwrap_or_default(),
+        "TimeZone" => @fixed: "UTC",
+        "DateStyle" => @fixed: "ISO, YMD",
+    )
+    .await?
+    .ok_or(Denied)?;
     sqlx::query_scalar::<_, String>(
         "select edition::text from private.entry_worker_scope where operation=$1",
     )

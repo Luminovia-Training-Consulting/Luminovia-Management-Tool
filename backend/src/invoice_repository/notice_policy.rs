@@ -5,7 +5,6 @@ use super::{
     ReadError,
     contracts::{Prerequisites, coverage},
     exchange::publication::Dates,
-    period::bounded,
     pricing::quote::Offer,
     subject::{Areas, Profile},
 };
@@ -13,6 +12,8 @@ use jiff::Timestamp;
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod dao;
+pub use dao::calendar_signature;
 type Result<T> = std::result::Result<T, ReadError>;
 
 /// The same mapping drives recipient selection, the scoped reader grants
@@ -57,24 +58,6 @@ pub(super) fn optional(kind: &str) -> bool {
     ) || LearningPreference::for_kind(kind).is_some()
 }
 
-fn preference_query(origin: &str, kind: &str) -> Result<&'static str> {
-    match (origin, kind) {
-        ("forum", "forum_reply") => {
-            Ok("select user_id::text,enabled from private.np_forum limit 50001")
-        }
-        ("learning", kind) => match LearningPreference::for_kind(kind) {
-            Some(LearningPreference::Chat) => {
-                Ok("select user_id::text,enabled from private.np_learning_chat limit 50001")
-            }
-            Some(LearningPreference::JobUpdates) => {
-                Ok("select user_id::text,enabled from private.np_learning_job_updates limit 50001")
-            }
-            None => Err(ReadError::Invalid),
-        },
-        _ => Err(ReadError::Invalid),
-    }
-}
-
 /// Chat opt-in applies to every recipient. Only a newly recorded,
 /// explicitly permitted mention may override a room mute.
 pub(super) async fn chat(
@@ -102,19 +85,18 @@ async fn select(
     targets: &[String],
     mentions: Option<&[&str]>,
 ) -> Result<Vec<String>> {
-    sqlx::query("select set_config('luminovia.filter_origin',$1,true),set_config('luminovia.filter_kind',$2,true),
-        set_config('luminovia.filter_resource',$3::text::uuid::text,true),set_config('luminovia.filter_targets',$4,true),
-        set_config('luminovia.filter_selected','',true),set_config('luminovia.filter_stage','select',true)")
-        .bind(origin).bind(kind).bind(resource).bind(targets.join(",")).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "filter_origin" => origin,"filter_kind" => kind, "filter_resource" => @identifier: resource,
+        "filter_targets" => targets.join(","),"filter_selected" => "","filter_stage" => "select",
+    )
+    .await?;
     let mut selected = if matches!(
         kind,
         "job_reopened" | "job_matching" | "course_offer_published"
     ) {
         matching(db, resource, kind == "course_offer_published").await?
     } else if origin == "chat" && kind == "chat_message" {
-        let members=bounded(sqlx::query_as::<_,(String,Option<bool>,bool,Option<bool>)>(
-          "select user_id::text,enabled,muted,explicit_mention from private.np_chat limit 50001")
-          .fetch_all(&mut *db).await?)?;
+        let members = dao::chat(db).await?;
         let mentions = mentions.map(|ids| {
             ids.iter()
                 .copied()
@@ -131,11 +113,8 @@ async fn select(
             })
             .collect()
     } else {
-        let query = preference_query(origin, kind)?;
-        let rows = sqlx::query_as::<_, (String, Option<bool>)>(query)
-            .fetch_all(&mut *db)
-            .await?;
-        bounded(rows)?
+        dao::preferences(db, origin, kind)
+            .await?
             .into_iter()
             .filter_map(|(id, enabled)| (enabled == Some(true)).then_some(id))
             .collect()
@@ -144,14 +123,15 @@ async fn select(
     // canonical UUID order, including for chat, learning and forum events.
     selected.sort_unstable();
     selected.dedup();
-    sqlx::query("select set_config('luminovia.filter_stage','insert',true),set_config('luminovia.filter_selected',$1,true)")
-        .bind(selected.join(",")).execute(db).await?;
+    local_context!(db,"filter_stage" => "insert", "filter_selected" => selected.join(",")).await?;
     Ok(selected)
 }
 pub(super) async fn finish(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select set_config('luminovia.filter_stage','',true),set_config('luminovia.filter_targets','',true),
-        set_config('luminovia.filter_selected','',true),set_config('luminovia.filter_kind','',true),
-        set_config('luminovia.filter_origin','',true),set_config('luminovia.filter_resource','',true)").execute(db).await?;
+    local_context!(db, "filter_stage" => "", "filter_targets" => "", "filter_selected" => "",
+       "filter_kind" => "", "filter_origin" => "", "filter_resource" => "",
+       "notice_start" => "", "notice_end" => "",
+    )
+    .await?;
     Ok(())
 }
 fn text<'a>(row: &'a PgRow, name: &str) -> Result<Option<&'a str>> {
@@ -161,12 +141,7 @@ fn flag(row: &PgRow, name: &str) -> Result<bool> {
     Ok(row.try_get::<Option<bool>, _>(name)? == Some(true))
 }
 async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<String>> {
-    let job=sqlx::query("select id::text,status::text,created_by::text,capacity::integer,course_run_id::text,
-        company_internal,own_lecturers_only,claim_deadline::text,audience_state,audience,selection_ends_at::text,
-        time_zone,delivery_type,rate_unit,amount::text,total_amount::text,currency,pricing_mode,
-        gross_amount::text,gross_total_amount::text,regular_percent::text,senior_percent::text,platform_percent_override::text,
-        platform_share_fixed_total::text,platform_share_per_teaching_day::text,training_components::text from private.np_job where id=$1::text::uuid")
-        .bind(key).fetch_optional(&mut *db).await?.ok_or(ReadError::Denied)?;
+    let job = dao::job(db, key).await?;
     if text(&job, "status")? != Some("published") {
         return Ok(vec![]);
     }
@@ -174,14 +149,7 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
     if course && !run {
         return Ok(vec![]);
     }
-    let slots = bounded(
-        sqlx::query(
-            "select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode
-        from private.np_slots limit 50001",
-        )
-        .fetch_all(&mut *db)
-        .await?,
-    )?;
+    let slots = dao::slots(db).await?;
     let crate::invoice_repository::scheduled::OrderedSlots { rows: slots, times } =
         crate::invoice_repository::scheduled::OrderedSlots::new(slots)?;
     let Some(dates) = Dates::new(&times) else {
@@ -200,13 +168,7 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
     let confirmed = if course && matches!(selection, super::audience::Audience::Open) {
         Vec::new()
     } else {
-        bounded(
-            sqlx::query_scalar::<_, String>(
-                "select lecturer_id::text from private.np_confirmed limit 50001",
-            )
-            .fetch_all(&mut *db)
-            .await?,
-        )?
+        dao::confirmed(db).await?
     };
     let open = |instant: Timestamp| -> Result<bool> {
         Ok(dates.first > instant.as_microsecond()
@@ -227,19 +189,31 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
         Some(Offer::from_times(&job, &slots, &times)?)
     };
     let mut candidates = Vec::new();
-    for row in bounded(sqlx::query("select id::text,job_updates,member,direct,invited,blocked,
-       senior,mode,percent::text,daily_rate::text,currency,exempt,cv,teaching_language,languages,required,qualifications,evidence
-       from private.np_people limit 50001").fetch_all(&mut *db).await?)?{
-        let user:&str=row.try_get("id")?;
-        let accepted=confirmed.contains(user);
-        if !flag(&row,"job_updates")? || flag(&row,"blocked")?
-            || (company && !flag(&row,"member")? && (course || !flag(&row,"direct")?))
-            || (!accepted && !selection.allows(flag(&row,"invited")?))
-            || (!course && (accepted || text(&job,"created_by")?==Some(user))) {continue}
-        let requirements=if course {None} else {Some(Prerequisites::person(&row)?)};
-        if requirements==Some(Prerequisites::MissingCv){continue}
-        if let Some(o)=&offer && o.for_teacher(&row)?.is_none(){continue}
-        candidates.push((user.to_owned(),row,requirements))
+    for row in dao::people(db).await? {
+        let user: &str = row.try_get("id")?;
+        let accepted = confirmed.contains(user);
+        if !flag(&row, "job_updates")?
+            || flag(&row, "blocked")?
+            || (company && !flag(&row, "member")? && (course || !flag(&row, "direct")?))
+            || (!accepted && !selection.allows(flag(&row, "invited")?))
+            || (!course && (accepted || text(&job, "created_by")? == Some(user)))
+        {
+            continue;
+        }
+        let requirements = if course {
+            None
+        } else {
+            Some(Prerequisites::person(&row)?)
+        };
+        if requirements == Some(Prerequisites::MissingCv) {
+            continue;
+        }
+        if let Some(o) = &offer
+            && o.for_teacher(&row)?.is_none()
+        {
+            continue;
+        }
+        candidates.push((user.to_owned(), row, requirements))
     }
     if candidates.is_empty() {
         return Ok(vec![]);
@@ -259,20 +233,15 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
     }
     // Preserve stable contract and credential batch boundaries.
     candidates.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-    let required_topics = bounded(
-        sqlx::query_scalar::<_, String>(
-            "select topic_id::text from private.np_subjects limit 50001",
-        )
-        .fetch_all(&mut *db)
-        .await?,
-    )?;
+    let required_topics = dao::subjects(db).await?;
     let mut topics = BTreeMap::new();
     let mut active = BTreeSet::new();
     if !required_topics.is_empty() {
-        for (id,parent,archived) in bounded(sqlx::query_as::<_,(String,Option<String>,bool)>("select id::text,parent_id::text,archived_at is not null from private.notice_taxonomy limit 50001")
-            .fetch_all(&mut *db).await?)? {
-            if !archived {active.insert(id.clone());}
-            topics.insert(id,parent);
+        for (id, parent, archived) in dao::taxonomy(db).await? {
+            if !archived {
+                active.insert(id.clone());
+            }
+            topics.insert(id, parent);
         }
     }
     let index = Areas::new(&topics);
@@ -290,10 +259,7 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
             .collect::<Vec<_>>();
         let mut contracts = BTreeMap::<String, Vec<PgRow>>::new();
         if !needs_contract.is_empty() {
-            for c in bounded(sqlx::query("select id::text,user_id::text,parent_contract_id::text,version as contract_version,status::text,
-                effective_from::text,expires_at::text,revoked_at is not null revoked from private.np_contracts
-                where user_id=any($1::text[]::uuid[]) limit 50001")
-                .bind(&needs_contract).fetch_all(&mut *db).await?)?{
+            for c in dao::contracts(db, &needs_contract).await? {
                 contracts.entry(c.try_get("user_id")?).or_default().push(c);
             }
         }
@@ -323,9 +289,11 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
         }
         let mut credentials = BTreeMap::<String, BTreeMap<String, PgRow>>::new();
         if !needs_credentials.is_empty() {
-            for row in bounded(sqlx::query("select user_id::text,topic_id::text,verified,valid_until::text,evidence from private.np_credentials
-                where user_id=any($1::text[]::uuid[]) limit 50001").bind(&needs_credentials).fetch_all(&mut *db).await?)?{
-                credentials.entry(row.try_get("user_id")?).or_default().insert(row.try_get("topic_id")?,row);
+            for row in dao::credentials(db, &needs_credentials).await? {
+                credentials
+                    .entry(row.try_get("user_id")?)
+                    .or_default()
+                    .insert(row.try_get("topic_id")?, row);
             }
         }
         for (person, id) in eligible {
@@ -350,7 +318,6 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
 }
 // A null person denotes a lesson. Sort closures before openings at equal
 // times, so appointments immediately before or after class remain valid.
-pub const CALENDAR_EDGES: &str = "select user_id::text,opening from private.np_calendar_edges where (user_id is null or user_id=any($1::text[]::uuid[])) order by boundary_at,opening";
 
 async fn busy(db: &mut PgConnection, users: &[&str], dates: &Dates) -> Result<BTreeSet<String>> {
     // Bind only the envelope already computed from this job, local to the
@@ -360,18 +327,14 @@ async fn busy(db: &mut PgConnection, users: &[&str], dates: &Dates) -> Result<BT
             .map(|t| t.to_string())
             .map_err(|_| ReadError::Invalid)
     };
-    sqlx::query("select set_config('luminovia.notice_start',$1,true),set_config('luminovia.notice_end',$2,true)")
-        .bind(at(dates.first)?).bind(at(dates.last)?).execute(&mut *db).await?;
-
+    local_context!(&mut *db,"notice_start" => at(dates.first)?, "notice_end" => at(dates.last)?)
+        .await?;
     let mut result = BTreeSet::new();
     let mut pending = BTreeMap::<String, u64>::new();
     let mut active_slots = 0_u64;
     let mut saw_slot = false;
-    let mut rows = sqlx::query(CALENDAR_EDGES).bind(users).fetch(db);
-    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        let row = row?;
-        let opening: bool = row.try_get(1)?;
-        let Some(id) = row.try_get::<Option<&str>, _>(0)? else {
+    dao::visit_edges(db, users, |person, opening| {
+        let Some(id) = person else {
             saw_slot = true;
             if opening {
                 // Anyone still busy at the start of a lesson has a conflict.
@@ -382,10 +345,10 @@ async fn busy(db: &mut PgConnection, users: &[&str], dates: &Dates) -> Result<BT
             } else {
                 active_slots = active_slots.checked_sub(1).ok_or(ReadError::Invalid)?;
             }
-            continue;
+            return Ok(());
         };
         if result.contains(id) {
-            continue;
+            return Ok(());
         }
         if opening {
             if active_slots > 0 {
@@ -401,7 +364,9 @@ async fn busy(db: &mut PgConnection, users: &[&str], dates: &Dates) -> Result<BT
                 pending.remove(id);
             }
         }
-    }
+        Ok(())
+    })
+    .await?;
     if !saw_slot || active_slots != 0 || !pending.is_empty() {
         return Err(ReadError::Invalid);
     }

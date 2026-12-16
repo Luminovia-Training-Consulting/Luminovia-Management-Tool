@@ -162,9 +162,8 @@ pub(super) async fn entitle(
     if locked(db).await?["can_delegate"] != true {
         return Err(DENIED);
     }
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('company-premium:'||$1,0))")
-        .bind(key)
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key(format!("company-premium:{}", key))
+        .acquire(&mut *db)
         .await?;
     if let Some(r)=sqlx::query("select organisation_id::text,requested_enabled,expected_version,result::text from private.catalogue_org_history where request_id=$1::text::uuid").bind(req).fetch_optional(&mut *db).await?{
  if text(&r,"organisation_id")?!=key||flag(&r,"requested_enabled")?!=enabled||r.try_get::<i32,_>("expected_version")?!=version{return Err(BAD)}

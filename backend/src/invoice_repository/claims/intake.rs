@@ -180,7 +180,9 @@ pub(super) async fn submit(db: &mut PgConnection, p: Submit) -> Result<Value> {
         return Err(BAD);
     }
     let hash = digest(&json!({"organisation_id":org,"payload":p.p_payload}));
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('company-invoice-submitter:'||auth.uid()::text,0))").execute(&mut *db).await?;
+    crate::invoice_repository::context_dao::Lock::actor("company-invoice-submitter:", "")
+        .acquire(&mut *db)
+        .await?;
     let previous:Option<(String,String)>=sqlx::query_as("select id::text,submission_fingerprint from private.receivable_submissions where submission_key=$1::text::uuid").bind(&key).fetch_optional(&mut *db).await?;
     if let Some((id, prior)) = previous {
         if prior != hash {
@@ -216,7 +218,9 @@ pub(super) async fn review(db: &mut PgConnection, p: Review) -> Result<Value> {
         return Err(BAD);
     }
     let hash = digest(&json!({"version":p.p_expected_version,"action":p.p_action,"reason":reason}));
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('company-invoice-reviewer:'||auth.uid()::text,0))").execute(&mut *db).await?;
+    crate::invoice_repository::context_dao::Lock::actor("company-invoice-reviewer:", "")
+        .acquire(&mut *db)
+        .await?;
     let row = sqlx::query(
         "select status,version,organisation_id::text,number,issued_on::text,due_on::text,currency,
          total_amount::text,accepted_amount::text,document_id::text,document_version_id::text,
@@ -249,10 +253,7 @@ pub(super) async fn review(db: &mut PgConnection, p: Review) -> Result<Value> {
     }
     let (status, invoice) = if approve {
         let org = text(&row, "organisation_id")?;
-        sqlx::query("select set_config('luminovia.bill_org',$1,true)")
-            .bind(org)
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "bill_org" => org).await?;
         sqlx::query("select id from private.receivable_company for share")
             .fetch_optional(&mut *db)
             .await?

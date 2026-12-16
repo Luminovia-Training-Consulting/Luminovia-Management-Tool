@@ -34,10 +34,12 @@ pub async fn reserve_academy_company_invitation(
     let org:String=sqlx::query_scalar("select organisation_id::text from private.identity_course where organisation_id is not null for share").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     context(db, &creator, None, Some(&org), &email, Some(&course)).await?;
     academy::authorize(db, &creator, true, "participant").await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('academy-local-account:'||$1,0))")
-        .bind(&creator)
-        .execute(&mut *db)
-        .await?;
+    crate::invoice_repository::context_dao::Lock::key(format!(
+        "academy-local-account:{}",
+        &creator
+    ))
+    .acquire(&mut *db)
+    .await?;
     if let Some(r)=sqlx::query("select id::text,email,display_name,role,organisation_id::text,mode,company_invitation,status,user_id::text,delivery_course_bound,delivery_course_id::text,
  created_at::text from private.identity_academy for update").fetch_optional(&mut *db).await?{
  if r.try_get::<&str,_>("email")?!=email || r.try_get::<&str,_>("display_name")?!=name || r.try_get::<&str,_>("role")?!="participant" || r.try_get::<Option<&str>,_>("organisation_id")?!=Some(org.as_str()) || r.try_get::<&str,_>("mode")?!="invite" || !r.try_get::<bool,_>("company_invitation")? || (r.try_get::<bool,_>("delivery_course_bound")? && r.try_get::<Option<&str>,_>("delivery_course_id")?!=Some(course.as_str())){return Err(CONFLICT)}

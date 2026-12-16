@@ -108,8 +108,11 @@ impl InvoiceRepository {
 async fn download(db: &mut PgConnection, p: Document) -> Result<Value> {
     parse_uuid_bytes(&p.p_organisation_id).map_err(|_| BAD)?;
     parse_uuid_bytes(&p.p_document_id).map_err(|_| BAD)?;
-    sqlx::query("select set_config('luminovia.handover_org',$1,true),set_config('luminovia.handover_doc',$2,true)")
- .bind(&p.p_organisation_id).bind(&p.p_document_id).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "handover_org" => &p.p_organisation_id,
+        "handover_doc" => &p.p_document_id,
+    )
+    .await?;
     sqlx::query("select id from private.handover_contract_access")
         .fetch_optional(&mut *db)
         .await?

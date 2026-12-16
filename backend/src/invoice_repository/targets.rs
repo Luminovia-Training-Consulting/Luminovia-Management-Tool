@@ -56,10 +56,7 @@ async fn search(db: &mut PgConnection, p: Search) -> Result<Value> {
     if let Some(after) = p.p_after_id.as_deref() {
         parse_uuid_bytes(after).map_err(|_| BAD)?;
     }
-    sqlx::query("select set_config('luminovia.target_kind',$1,true)")
-        .bind(&p.p_kind)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "target_kind" => &p.p_kind).await?;
     let needle = search.trim_matches(' ');
     let mut rows = candidates(db, &p.p_kind, needle, p.p_after_id, limit).await?;
     let next = if rows.len() > limit as usize {

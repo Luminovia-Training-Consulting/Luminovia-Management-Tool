@@ -151,10 +151,7 @@ pub(in crate::invoice_repository::jobs) async fn page(
 }
 async fn lock(db: &mut PgConnection, key: &str, role: Scope) -> Result<String> {
     authorize(db, role, true).await?;
-    sqlx::query("select set_config('luminovia.appeal_id',$1,true)")
-        .bind(key)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "appeal_id" => key).await?;
     sqlx::query_scalar("select lecturer_id::text from private.appeal_write_claims for update")
         .fetch_optional(db)
         .await?

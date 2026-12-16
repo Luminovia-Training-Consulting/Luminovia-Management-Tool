@@ -227,10 +227,7 @@ pub async fn execute_ags(
         return write(db, deployment, None, v).await;
     }
     let key = id(s.p_item.as_deref().ok_or(BAD)?)?;
-    sqlx::query("select set_config('luminovia.lti_item',$1,true)")
-        .bind(&key)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "lti_item" => &key).await?;
     let row=sqlx::query("select id::text,label,score_maximum::text,resource_link_id::text,resource_id,tag,starts_at::text,ends_at::text
  from private.lw_items where archived_at is null for no key update").fetch_optional(&mut *db).await?.ok_or(MISSING)?;
     let result = match action {
@@ -354,10 +351,7 @@ async fn score(
         let d = maximum(&v["scoreMaximum"])?;
         Some(score_ratio(n, d))
     };
-    sqlx::query("select set_config('luminovia.lti_subject',$1,true)")
-        .bind(&subject)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "lti_subject" => &subject).await?;
     for sql in [
         "select subject_id from private.lw_subjects for share",
         "select id from private.lw_learner_profile for share",

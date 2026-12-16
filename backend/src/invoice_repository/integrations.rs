@@ -54,11 +54,7 @@ fn expiry(value: &str, at: Timestamp) -> Result<bool> {
 }
 use super::request_keys::secret;
 async fn setting(db: &mut PgConnection, k: &str, value: &str) -> Result<()> {
-    sqlx::query("select set_config($1,$2,true)")
-        .bind(format!("luminovia.integration_{k}"))
-        .bind(value)
-        .execute(db)
-        .await?;
+    super::context_dao::named(db, &format!("luminovia.integration_{k}"), value).await?;
     Ok(())
 }
 async fn audit(db: &mut PgConnection, action: &str, key: &str, details: Value) -> Result<()> {

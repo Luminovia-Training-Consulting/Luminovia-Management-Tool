@@ -16,9 +16,8 @@ pub(super) struct Read {
 pub(super) async fn remove(db: &mut PgConnection, q: Delete) -> Result<Value> {
     let scope = Scope::load(db, &q.p_room_id).await?;
     let id = uuid(&q.p_archive_id)?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(format!("chat-archive:{}", scope.actor))
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key(format!("chat-archive:{}", scope.actor))
+        .acquire(&mut *db)
         .await?;
     let deleted = sqlx::query("delete from private.archives_write_remove where id=$1::text::uuid")
         .bind(&id)

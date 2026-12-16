@@ -102,10 +102,7 @@ fn fields(row: &Value, keys: &str) -> Value {
     )
 }
 async fn bind_run(db: &mut PgConnection, run: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.workspace_run',$1,true)")
-        .bind(id(run)?)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "workspace_run" => id(run)?).await?;
     Ok(())
 }
 async fn context(db: &mut PgConnection, run: &str) -> Result<Value> {

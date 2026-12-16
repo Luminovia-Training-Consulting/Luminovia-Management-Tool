@@ -57,24 +57,18 @@ fn bounded(s: &str, min: usize, max: usize) -> Result<&str> {
 }
 
 async fn context(db: &mut PgConnection, thread: &str, post: &str) -> Result<()> {
-    sqlx::query(
-        "select
-        set_config('luminovia.forum_thread',$1,true),set_config('luminovia.forum_post',$2,true)",
+    local_context!(db,
+        "forum_thread" => thread,
+        "forum_post" => post,
     )
-    .bind(thread)
-    .bind(post)
-    .execute(db)
     .await?;
     Ok(())
 }
 
 async fn author_lock(db: &mut PgConnection) -> Result<()> {
-    sqlx::query(
-        "select
-        pg_advisory_xact_lock(hashtextextended('knowledge-author:'||auth.uid()::text,0))",
-    )
-    .execute(db)
-    .await?;
+    crate::invoice_repository::context_dao::Lock::actor("knowledge-author:", "")
+        .acquire(db)
+        .await?;
     Ok(())
 }
 

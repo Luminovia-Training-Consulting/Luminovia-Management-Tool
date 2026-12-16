@@ -191,9 +191,8 @@ pub(super) async fn batch_lock(db: &mut PgConnection, company: &str, p: &Value) 
     let policy = super::super::text_case::Case::load(db).await?;
     let normalized = policy.lower(title.trim_matches(' '));
     let key = batch_key(Some(company), kind, &normalized, &slots)?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text,0))")
-        .bind(key)
-        .execute(db)
+    crate::invoice_repository::context_dao::Lock::key(key)
+        .acquire(db)
         .await?;
     Ok(
         json!({"key":"item","kind":kind,"organisation_id":company,"title":title,"sessions":sessions}),

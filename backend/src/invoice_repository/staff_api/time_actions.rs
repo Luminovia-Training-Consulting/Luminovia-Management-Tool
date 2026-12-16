@@ -74,10 +74,7 @@ fn input_time(s: &str) -> Result<Timestamp> {
     Ok(at)
 }
 async fn scope(db: &mut PgConnection, key: &str) -> Result<(String, bool, bool)> {
-    sqlx::query("select set_config('luminovia.time_id',$1,true)")
-        .bind(key)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "time_id" => key).await?;
     sqlx::query_as("select id::text,review,exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) from private.staff_time_actor")
         .fetch_optional(db).await?.ok_or(DENIED)
 }
@@ -134,17 +131,20 @@ async fn lock(
     if !people.iter().any(|(i, a)| i == actor && *a) || !people.iter().any(|(i, _)| i == owner) {
         return Err(DENIED);
     }
-    sqlx::query("select set_config('luminovia.time_session',$1,true),set_config('luminovia.time_request',$2,true)")
-        .bind(session).bind(request.unwrap_or("")).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "time_session" => session,
+        "time_request" => request.unwrap_or(""),
+    )
+    .await?;
     if let Some(key) = request {
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-            .bind(format!("timesheet-request:{actor}{key}"))
-            .execute(&mut *db)
-            .await?;
+        crate::invoice_repository::context_dao::Lock::key(format!(
+            "timesheet-request:{actor}{key}"
+        ))
+        .acquire(&mut *db)
+        .await?;
     }
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(owner)
-        .execute(db)
+    crate::invoice_repository::context_dao::Lock::key(owner)
+        .acquire(db)
         .await?;
     Ok(())
 }

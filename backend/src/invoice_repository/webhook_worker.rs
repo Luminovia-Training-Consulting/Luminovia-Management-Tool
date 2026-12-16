@@ -158,10 +158,7 @@ fn after(now: Timestamp, seconds: i64) -> Result<String> {
 async fn lease(db: &mut PgConnection, args: Destinations, now: Timestamp) -> Result<Value> {
     let (companies, aliases) = destinations(args)?;
     let expiry = after(now, -30 * 86400)?;
-    sqlx::query("select set_config('luminovia.webhook_expiry',$1,true)")
-        .bind(&expiry)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "webhook_expiry" => &expiry).await?;
     sqlx::query("delete from private.webhook_stale where id in
        (select id from private.webhook_queue where occurred_at<$1::text::timestamptz order by occurred_at,id limit 200 for update skip locked)")
         .bind(expiry).execute(&mut *db).await?;
@@ -303,10 +300,7 @@ pub async fn execute(
     name: &str,
     body: &[u8],
 ) -> Result<Value> {
-    sqlx::query("select set_config('luminovia.webhook_installation',$1,true)")
-        .bind(installation)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "webhook_installation" => installation).await?;
     match name {
         "lease_company_course_webhook" => {
             lease(db, arguments(body).ok_or(BAD)?, Timestamp::now()).await

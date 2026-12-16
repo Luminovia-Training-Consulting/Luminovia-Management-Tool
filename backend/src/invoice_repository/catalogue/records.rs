@@ -157,9 +157,8 @@ pub(super) async fn apply(db: &mut PgConnection, p: Patch) -> Result<Value> {
     let a = require(db, &key, kind, true).await?;
     let actor = text(&a, "id")?;
     let lock = format!("catalogue-json:{actor}:{req}");
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(&lock)
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key(&lock)
+        .acquire(&mut *db)
         .await?;
     let mut native = fingerprint(&lock);
     for i in [20, 16, 12, 8] {

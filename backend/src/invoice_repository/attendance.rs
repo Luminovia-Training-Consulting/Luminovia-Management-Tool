@@ -54,14 +54,16 @@ fn text<'a>(r: &'a PgRow, k: &str) -> Result<&'a str> {
     Ok(r.try_get(k)?)
 }
 async fn context(db: &mut PgConnection, run: &str, session: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.att_run',$1,true),set_config('luminovia.att_session',$2,true)")
- .bind(run).bind(session).execute(db).await?;
+    local_context!(db,
+        "att_run" => run,
+        "att_session" => session,
+    )
+    .await?;
     Ok(())
 }
 async fn advisory(db: &mut PgConnection, key: &str) -> Result<()> {
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(key)
-        .execute(db)
+    crate::invoice_repository::context_dao::Lock::key(key)
+        .acquire(db)
         .await?;
     Ok(())
 }

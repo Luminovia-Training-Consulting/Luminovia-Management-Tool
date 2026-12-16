@@ -88,11 +88,7 @@ async fn source(db: &mut PgConnection, key: &str) -> Result<PgRow> {
     Ok(row)
 }
 async fn setting(db: &mut PgConnection, key: &str, value: &str) -> Result<()> {
-    sqlx::query("select set_config($1,$2,true)")
-        .bind(format!("luminovia.material_{key}"))
-        .bind(value)
-        .execute(db)
-        .await?;
+    super::context_dao::named(db, &format!("luminovia.material_{key}"), value).await?;
     Ok(())
 }
 async fn require(db: &mut PgConnection, sql: &'static str) -> Result<()> {

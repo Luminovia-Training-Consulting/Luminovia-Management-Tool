@@ -26,8 +26,11 @@ struct Scope {
     internal: bool,
 }
 async fn context(db: &mut PgConnection, run: Option<String>, global: bool) -> Result<Scope> {
-    sqlx::query("select set_config('luminovia.discussion_run',$1,true),set_config('luminovia.discussion_global',$2,true)")
- .bind(run.as_deref().map(id).transpose()?.unwrap_or_default()).bind(global.to_string()).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "discussion_run" => run.as_deref().map(id).transpose()?.unwrap_or_default(),
+        "discussion_global" => global.to_string(),
+    )
+    .await?;
     let (org, admin, writable, internal) = sqlx::query_as(
         "select organisation_id::text,admin,writable,internal from private.discussion_protection",
     )
@@ -134,8 +137,11 @@ pub(super) async fn change(db: &mut PgConnection, p: Change) -> Result<Value> {
 pub(super) async fn resolve(db: &mut PgConnection, p: Origin) -> Result<Value> {
     let room = id(&p.p_room)?;
     let user = id(&p.p_user)?;
-    sqlx::query("select set_config('luminovia.discussion_room',$1,true),set_config('luminovia.discussion_user',$2,true)")
- .bind(&room).bind(&user).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "discussion_room" => &room,
+        "discussion_user" => &user,
+    )
+    .await?;
     require(db, "select id from private.discussion_manage for update").await?;
     let (owned, assigned, enrolled): (Option<bool>, bool, bool) =
         sqlx::query_as("select owned,assigned,enrolled from private.discussion_assignment")

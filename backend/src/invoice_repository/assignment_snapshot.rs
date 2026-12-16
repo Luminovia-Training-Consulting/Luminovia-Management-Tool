@@ -124,10 +124,7 @@ async fn save(db: &mut PgConnection, claim: &str) -> Result<()> {
 }
 
 pub(super) async fn capture(db: &mut PgConnection, claim: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.delivery_claim',$1::text::uuid::text,true)")
-        .bind(claim)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "delivery_claim" => @identifier: claim).await?;
     let run = sqlx::query_scalar::<_, Option<String>>(
         "select course_run_id::text from private.assignment_snapshot_claim",
     )
@@ -138,8 +135,6 @@ pub(super) async fn capture(db: &mut PgConnection, claim: &str) -> Result<()> {
         authoring::lock_delivery(db, &run).await?;
         save(db, claim).await?;
     }
-    sqlx::query("select set_config('luminovia.delivery_claim','',true)")
-        .execute(db)
-        .await?;
+    local_context!(db, "delivery_claim" => "").await?;
     Ok(())
 }

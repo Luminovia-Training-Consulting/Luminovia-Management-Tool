@@ -31,17 +31,14 @@ fn id(value: &str) -> Result<String> {
 }
 
 async fn context(db: &mut PgConnection, key: &'static str, value: &str) -> Result<()> {
-    sqlx::query("select set_config($1,$2,true)")
-        .bind(key)
-        .bind(value)
-        .execute(db)
-        .await?;
+    super::context_dao::named(db, key, value).await?;
     Ok(())
 }
 
 async fn actor_lock(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('chat-send:'||auth.uid()::text,0))")
-        .execute(db).await?;
+    crate::invoice_repository::context_dao::Lock::actor("chat-send:", "")
+        .acquire(db)
+        .await?;
     Ok(())
 }
 

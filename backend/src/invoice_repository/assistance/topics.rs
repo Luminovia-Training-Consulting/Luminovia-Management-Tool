@@ -39,9 +39,6 @@ pub(super) async fn scope(db: &mut PgConnection) -> Result<()> {
             .map(String::as_str)
             .collect()
     };
-    sqlx::query("select set_config('luminovia.support_topics',$1,true)")
-        .bind(format!("{{{}}}", matching.join(",")))
-        .execute(db)
-        .await?;
+    local_context!(db, "support_topics" => format!("{{{}}}", matching.join(","))).await?;
     Ok(())
 }

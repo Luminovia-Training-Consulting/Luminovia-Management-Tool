@@ -58,10 +58,7 @@ async fn lock(db: &mut PgConnection) -> Result<()> {
     Ok(())
 }
 async fn target(db: &mut PgConnection, course: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.path_course',$1,true)")
-        .bind(course)
-        .execute(db)
-        .await?;
+    local_context!(db, "path_course" => course).await?;
     Ok(())
 }
 pub(super) async fn enrol(db: &mut PgConnection, q: Enrol) -> Result<Value> {

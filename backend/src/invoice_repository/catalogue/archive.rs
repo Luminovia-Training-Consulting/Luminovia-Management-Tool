@@ -103,10 +103,7 @@ async fn apply(
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select set_config('luminovia.archive_ids',$1,true)")
-        .bind(format!("{{{}}}", keys.join(",")))
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "archive_ids" => format!("{{{}}}", keys.join(","))).await?;
     let jobs = sqlx::query_scalar::<_, String>(
         "select status::text from private.archive_write_offers order by id for update",
     )

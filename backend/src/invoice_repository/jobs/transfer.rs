@@ -53,10 +53,7 @@ fn short(first: i64) -> bool {
     first.saturating_sub(Timestamp::now().as_microsecond()) < 168 * 3_600_000_000
 }
 async fn scope(db: &mut PgConnection, claim: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.release_id',$1,true)")
-        .bind(claim)
-        .execute(db)
-        .await?;
+    local_context!(db, "release_id" => claim).await?;
     Ok(())
 }
 async fn locks(
@@ -70,9 +67,8 @@ async fn locks(
     sqlx::query("select id from private.handoff_write_people p where id=auth.uid() or id=any($1::text[]::uuid[]) order by p.id for share")
  .bind(vec![teacher,target,proposer]).fetch_all(&mut *db).await?;
     for who in BTreeSet::from([teacher, target]) {
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-            .bind(who)
-            .execute(&mut *db)
+        crate::invoice_repository::context_dao::Lock::key(who)
+            .acquire(&mut *db)
             .await?;
     }
     sqlx::query("select id from private.handoff_write_jobs where id=$1::text::uuid for update")
@@ -233,7 +229,9 @@ pub(super) async fn propose(db: &mut PgConnection, p: Proposal) -> Result<Value>
     if !(5..=1000).contains(&reason.chars().count()) || reason.contains('\0') {
         return Err(BAD);
     }
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('substitute-request:'||auth.uid()::text||$1,0))").bind(&req).execute(&mut *db).await?;
+    crate::invoice_repository::context_dao::Lock::actor("substitute-request:", &req)
+        .acquire(&mut *db)
+        .await?;
     if let Some(prior)=sqlx::query("select id::text,original_claim_id::text,target_user_id::text,reason from private.handoff_write_offers where proposed_by=auth.uid() and request_id=$1::text::uuid")
  .bind(&req).fetch_optional(&mut *db).await?{
  if text(&prior,"original_claim_id")?!=claim||text(&prior,"target_user_id")?!=target||text(&prior,"reason")?!=reason{return Err(STALE)}

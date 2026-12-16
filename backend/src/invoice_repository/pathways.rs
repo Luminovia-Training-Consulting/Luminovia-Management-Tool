@@ -64,8 +64,12 @@ fn search(s: &str) -> Result<String> {
     Ok(term)
 }
 async fn scope(db: &mut PgConnection, program: &str, org: &str, person: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.path_program',$1,true),set_config('luminovia.path_org',$2,true),set_config('luminovia.path_person',$3,true)")
- .bind(program).bind(org).bind(person).execute(db).await?;
+    local_context!(db,
+        "path_program" => program,
+        "path_org" => org,
+        "path_person" => person,
+    )
+    .await?;
     Ok(())
 }
 async fn actor(db: &mut PgConnection) -> Result<PgRow> {

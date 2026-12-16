@@ -203,9 +203,8 @@ pub(super) async fn import(db: &mut PgConnection, p: Import) -> Result<Value> {
     }
     let org = id(&p.p_organisation_id)?;
     target(db, &org).await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('training-block-import:'||$1,0))")
-        .bind(&org)
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key(format!("training-block-import:{}", &org))
+        .acquire(&mut *db)
         .await?;
     sqlx::query("select id from private.block_load_company where id=$1::text::uuid for share")
         .bind(&org)

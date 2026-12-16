@@ -59,7 +59,11 @@ async fn context(
     org: Option<&str>,
     version: Option<&str>,
 ) -> Result<()> {
-    sqlx::query("select set_config('luminovia.wiki_target',$1,true),set_config('luminovia.wiki_company',$2,true),set_config('luminovia.wiki_version',$3,true)")
- .bind(page).bind(org.unwrap_or("")).bind(version.unwrap_or("")).execute(db).await?;
+    local_context!(db,
+        "wiki_target" => page,
+        "wiki_company" => org.unwrap_or(""),
+        "wiki_version" => version.unwrap_or(""),
+    )
+    .await?;
     Ok(())
 }

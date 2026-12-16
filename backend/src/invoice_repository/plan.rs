@@ -326,10 +326,11 @@ async fn execute_steps(db: &mut PgConnection, p: Input) -> Result<Value> {
     let hash = Sha256::digest(wire).to_vec();
     let mut prior = None;
     if p.p_apply {
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-            .bind(format!("platform-json-plan:{actor}:{request}"))
-            .execute(&mut *db)
-            .await?;
+        crate::invoice_repository::context_dao::Lock::key(format!(
+            "platform-json-plan:{actor}:{request}"
+        ))
+        .acquire(&mut *db)
+        .await?;
         if let Some((saved,receipts))=sqlx::query_as::<_,(Vec<u8>,String)>("select request_digest,operation_receipts::text from private.plan_batch_receipts where request_id=$1::text::uuid").bind(&request).fetch_optional(&mut *db).await?{
  if saved!=hash{return Err(BAD)}
  let records:Vec<Value>=serde_json::from_str(&receipts).map_err(|_|INVALID)?;

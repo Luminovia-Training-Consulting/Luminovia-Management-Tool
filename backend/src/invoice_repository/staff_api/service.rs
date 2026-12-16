@@ -4,7 +4,7 @@
 use super::*;
 use crate::{
     identifiers::parse_uuid_bytes,
-    invoice_repository::{REQUEST, access, plan, targets},
+    invoice_repository::{access, plan, targets},
 };
 use sqlx::Connection;
 #[derive(Deserialize)]
@@ -79,17 +79,14 @@ impl InvoiceRepository {
         sqlx::query("set local datestyle = 'ISO, YMD'")
             .execute(&mut *tx)
             .await?;
-        sqlx::query(REQUEST)
-            .bind("{}")
-            .bind("/rpc/installation_capabilities")
-            .execute(&mut *tx)
-            .await?;
+        crate::invoice_repository::session_dao::request(
+            &mut *tx,
+            "{}",
+            "/rpc/installation_capabilities",
+        )
+        .await?;
         sqlx::query("select installation_id from private.portal_installation where installation_id=$1::text::uuid").bind(tenant).fetch_optional(&mut *tx).await?.ok_or(ReadError::Denied)?;
-        sqlx::query(REQUEST)
-            .bind("{}")
-            .bind(PATH)
-            .execute(&mut *tx)
-            .await?;
+        crate::invoice_repository::session_dao::request(&mut *tx, "{}", PATH).await?;
         let result = process(&mut tx, p).await?;
         tx.commit().await?;
         Ok(result)
@@ -97,7 +94,11 @@ impl InvoiceRepository {
 }
 async fn process(db: &mut PgConnection, p: Envelope) -> Result<Value> {
     let unauthorized = json!({"error":"PT401"});
-    sqlx::query("select set_config('luminovia.service_token',$1,true),set_config('luminovia.service_digest',$2,true)").bind(p.p_id.to_ascii_lowercase()).bind(&p.p_secret_hash).execute(&mut *db).await?;
+    local_context!(&mut *db,
+        "service_token" => p.p_id.to_ascii_lowercase(),
+        "service_digest" => &p.p_secret_hash,
+    )
+    .await?;
     let Some(user) = sqlx::query_scalar::<_, String>(
         "select id::text from private.staff_token_profile for share",
     )
@@ -113,11 +114,7 @@ async fn process(db: &mut PgConnection, p: Envelope) -> Result<Value> {
         return Ok(unauthorized);
     }
     let claims = json!({"sub":user,"role":"authenticated","aal":"aal1"}).to_string();
-    sqlx::query(REQUEST)
-        .bind(&claims)
-        .bind(PATH)
-        .execute(&mut *db)
-        .await?;
+    crate::invoice_repository::session_dao::request(&mut *db, &claims, PATH).await?;
     let account:Option<Vec<String>>=sqlx::query_scalar("select g.scopes from private.staff_token_grants g join private.staff_token_account u on u.id=g.user_id join private.reader_identity a on a.id=u.id
  where a.operational and exists(select from private.staff_token_permissions)").fetch_optional(&mut *db).await?;
     let Some(current) = account else {
@@ -134,14 +131,16 @@ async fn process(db: &mut PgConnection, p: Envelope) -> Result<Value> {
     if charged.rows_affected() != 1 {
         return Err(INVALID);
     }
-    sqlx::query("select set_config('luminovia.service_digest','',true)")
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "service_digest" => "").await?;
     let mut native = db.begin().await?;
     let outcome = invoke(&mut native, &user, &scopes, &p.p_operation, p.p_input).await;
     match outcome {
         Ok(value) => {
-            sqlx::query("select set_config('request.path',$1,true),set_config('luminovia.service_digest',$2,true)").bind(PATH).bind(&p.p_secret_hash).execute(&mut *native).await?;
+            local_context!(&mut *native,
+                "request.path" => @fixed: PATH,
+                "service_digest" => &p.p_secret_hash,
+            )
+            .await?;
             let touch = sqlx::query(
                 "update private.staff_token_meter set last_used_at=$1::text::timestamptz",
             )
@@ -233,11 +232,11 @@ async fn invoke(
         }
         _ => return Err("PT403"),
     };
-    sqlx::query("select set_config('request.path',$1,true)")
-        .bind(path)
-        .execute(&mut *db)
-        .await
-        .map_err(|_| "PT500")?;
+    local_context!(&mut *db,
+        "request.path" => @fixed: path,
+    )
+    .await
+    .map_err(|_| "PT500")?;
     access::authorize(db, user, path, false)
         .await
         .map_err(code)?;

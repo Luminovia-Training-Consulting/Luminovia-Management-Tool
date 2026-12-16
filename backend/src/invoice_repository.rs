@@ -1,5 +1,7 @@
 //! Optional SQLx adapter with an isolated command pool. The caller authenticates the user first.
 //! No API request parameter may supply the actor or the connection settings.
+#[macro_use]
+mod context_dao;
 mod pricing;
 pub use pricing::{PRICING_ROUTES, PricingRequest};
 mod academy;
@@ -265,33 +267,7 @@ fn no_arguments(body: &[u8]) -> Option<()> {
     arguments::<Empty>(body).map(|_| ())
 }
 
-const READER_ROLE: &str = "
-    select not (r.rolsuper or r.rolinherit or r.rolcreatedb or r.rolcreaterole
-                or r.rolreplication or r.rolbypassrls)
-       and current_user = session_user
-       and r.rolname not in ('authenticated', 'service_role', 'authenticator', 'anon')
-       and pg_has_role(r.oid, 'authenticated', 'SET')
-       and not exists (
-           select 1 from pg_catalog.pg_auth_members m
-           where m.member = r.oid and (m.roleid <> 'authenticated'::regrole
-                or m.admin_option or m.inherit_option)
-       )
-    from pg_catalog.pg_roles r where r.rolname = session_user";
-
-const REQUEST: &str = "
-    select set_config('TimeZone','UTC',true),set_config('request.jwt.claims', $1, true),
-           set_config('request.path', $2, true),
-           set_config('request.method', 'POST', true)";
-
-const INVOICES: &str = "
-    select id::text, issued_on::text, currency, status::text, labels, total_amount::text
-    from private.book_invoices where ($1::uuid is null or user_id = $1::uuid) limit $2";
-
-const PAYMENTS: &str = "
-    select p.invoice_id::text, p.amount::text
-    from private.book_receipts p join private.book_invoices i on i.id = p.invoice_id
-    where p.voided_at is null and ($1::uuid is null or i.user_id = $1::uuid) limit $2";
-
+mod session_dao;
 impl InvoiceRepository {
     /// Use a dedicated NOINHERIT login whose only membership is authenticated.
     /// Reject privileged or unrelated roles on every new physical connection.
@@ -304,7 +280,7 @@ impl InvoiceRepository {
             .acquire_timeout(Duration::from_secs(2))
             .after_connect(|conn, _| {
                 Box::pin(async move {
-                    let safe: bool = sqlx::query_scalar(READER_ROLE).fetch_one(conn).await?;
+                    let safe: bool = session_dao::validate(conn).await?;
                     if !safe {
                         return Err(sqlx::Error::Protocol("invalid finance reader".into()));
                     }
@@ -391,35 +367,18 @@ impl InvoiceRepository {
                             | "/rpc/reserve_expense_receipt"
                     )
                 {
-                    "set transaction isolation level read committed, read write"
+                    session_dao::Isolation::Fresh
                 } else {
-                    "set transaction isolation level serializable, read write"
+                    session_dao::Isolation::Write
                 },
             )
         } else {
-            (
-                &self.reader,
-                "set transaction isolation level repeatable read, read only",
-            )
+            (&self.reader, session_dao::Isolation::Read)
         };
-        let mut tx = pool.begin().await?;
-        sqlx::query(isolation).execute(&mut *tx).await?;
-        sqlx::query("set local role authenticated")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("set local statement_timeout = '3000ms'")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("set local datestyle = 'ISO, YMD'")
-            .execute(&mut *tx)
-            .await?;
+        let mut tx = session_dao::begin(pool, isolation).await?;
         let id = session.actor.to_string();
         let claims = serde_json::json!({"sub":id,"role":"authenticated","aal":session.assurance,"session_id":session.session_id}).to_string();
-        sqlx::query(REQUEST)
-            .bind(claims)
-            .bind(path)
-            .execute(&mut *tx)
-            .await?;
+        crate::invoice_repository::session_dao::request(&mut *tx, claims, path).await?;
         access::authorize(&mut tx, &id, path, all).await?;
         Ok(tx)
     }
@@ -429,19 +388,11 @@ impl InvoiceRepository {
             .scoped(&session, all, "/rpc/invoice_history_overview")
             .await?;
         let owner = (!all).then(|| session.actor.to_string());
-        let invoices: Vec<Fact> = sqlx::query_as(INVOICES)
-            .bind(&owner)
-            .bind(MAX_INVOICES as i64 + 1)
-            .fetch_all(&mut *tx)
-            .await?;
+        let invoices = session_dao::invoices(&mut tx, owner.as_deref()).await?;
         if invoices.len() > MAX_INVOICES {
             return Err(ReadError::TooLarge);
         }
-        let payments: Vec<(String, String)> = sqlx::query_as(PAYMENTS)
-            .bind(owner)
-            .bind(MAX_PAYMENTS as i64 + 1)
-            .fetch_all(&mut *tx)
-            .await?;
+        let payments = session_dao::payments(&mut tx, owner.as_deref()).await?;
         if payments.len() > MAX_PAYMENTS {
             return Err(ReadError::TooLarge);
         }

@@ -117,10 +117,7 @@ pub(super) async fn failures(db: &mut PgConnection, _: Empty) -> Result<Value> {
     .ok_or(DENIED)?;
     // Expire a reservation before sorting and applying the 80-row limit.
     let cutoff = crate::invoice_repository::period::deadline(jiff::Timestamp::now(), -15 * 60)?;
-    sqlx::query("select set_config('luminovia.invite_stale_before',$1,true)")
-        .bind(cutoff)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "invite_stale_before" => cutoff).await?;
     let mut out = Vec::new();
     if text(&actor, "edition")? == "internal" {
         internal(db, &actor, &mut out).await?

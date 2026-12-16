@@ -136,9 +136,7 @@ impl Snapshot {
             || has("amount")
             || has("total_amount");
         let version = terms.checked_add(i32::from(bump)).ok_or(STALE)?;
-        sqlx::query("select set_config('luminovia.offer_revision','rust-v1',true)")
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "offer_revision" => "rust-v1").await?;
         let n = sqlx::query(
             crate::invoice_repository::business_activity::REVIEWED_UPDATED_CORRECT_JOBS_2,
         )
@@ -159,9 +157,7 @@ impl Snapshot {
         if n.rows_affected() != 1 {
             return Err(STALE);
         }
-        sqlx::query("select set_config('luminovia.offer_revision','',true)")
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "offer_revision" => "").await?;
         if let Some((params, percent)) = commission {
             pricing::configure(db, key, &params, &percent).await?;
         }

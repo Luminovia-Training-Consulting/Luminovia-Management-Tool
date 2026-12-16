@@ -145,10 +145,7 @@ pub(in crate::invoice_repository) async fn run(
         return Err(BAD);
     }
     fences::check(db, &source, replacement, org, &runs, defaults > 0).await?;
-    sqlx::query("select set_config('luminovia.handover_plan',$1,true)")
-        .bind(&plan)
-        .execute(&mut *db)
-        .await?;
+    local_context!(&mut *db, "handover_plan" => &plan).await?;
     // lock_graph holds the workspace table through this update. The
     // verified digest pins every run, organisation and original version.
     // One row per distinct version keeps a single bulk write without

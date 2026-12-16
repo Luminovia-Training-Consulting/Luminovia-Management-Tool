@@ -65,10 +65,7 @@ struct Context {
 impl Context {
     async fn load(db: &mut PgConnection, run: &str) -> Result<Self> {
         let run = id(run)?;
-        sqlx::query("select set_config('luminovia.path_course',$1,true)")
-            .bind(&run)
-            .execute(&mut *db)
-            .await?;
+        local_context!(&mut *db, "path_course" => &run).await?;
         let r=sqlx::query("select auth.uid()::text as actor,edition,writable,staff,manager,client,learner,confirmed,premium,own_status::text from private.enrol_course")
  .fetch_optional(db).await?.ok_or(DENIED)?;
         Ok(Self {

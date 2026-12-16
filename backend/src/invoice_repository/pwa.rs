@@ -1,5 +1,5 @@
 //! Published assets only. Scanned uploads never participate in RPC dispatch.
-use super::{InvoiceRepository, InvoiceSession, REQUEST, ReadError, arguments, parse_uuid_bytes};
+use super::{InvoiceRepository, InvoiceSession, ReadError, arguments, parse_uuid_bytes};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -127,10 +127,7 @@ impl InvoiceRepository {
         sqlx::query("set local statement_timeout = '3000ms'")
             .execute(&mut *tx)
             .await?;
-        sqlx::query(REQUEST)
-            .bind(r#"{"role":"anon"}"#)
-            .bind(route)
-            .execute(&mut *tx)
+        crate::invoice_repository::session_dao::request(&mut *tx, r#"{"role":"anon"}"#, route)
             .await?;
         sqlx::query("select 1 where auth.uid() is null and current_user='authenticated'")
             .fetch_optional(&mut *tx)

@@ -75,8 +75,8 @@ async fn creation(
     org: Option<String>,
     class: Option<String>,
 ) -> Result<Value> {
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('portal-user-activation',0))")
-        .execute(&mut *db)
+    crate::invoice_repository::context_dao::Lock::key("portal-user-activation")
+        .acquire(&mut *db)
         .await?;
     authorize(db, &t, false).await?;
     if (t.role == "client") != t.org.is_some() {
