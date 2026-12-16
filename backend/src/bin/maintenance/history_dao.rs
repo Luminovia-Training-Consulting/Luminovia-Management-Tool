@@ -1,20 +1,7 @@
 //! Read the complete installed migration statements for the storage history check.
-use sea_query::{Expr, Func, Order, PostgresQueryBuilder, Query};
-
 pub(super) fn render() -> String {
     // One extra row lets the consumer detect an oversized baseline.
-    let rows = Query::select()
-        .columns(["version", "statements"])
-        .from(("supabase_migrations", "schema_migrations"))
-        .order_by("version", Order::Asc)
-        .limit(785)
-        .take();
-
-    Query::select()
-        .expr(Func::cust("pg_catalog.row_to_json").arg(Expr::col("history_row")))
-        .from_subquery(rows, "history_row")
-        .order_by(("history_row", "version"), Order::Asc)
-        .to_string(PostgresQueryBuilder)
+    super::database_dao::probe_queries::history(785)
 }
 
 #[cfg(test)]

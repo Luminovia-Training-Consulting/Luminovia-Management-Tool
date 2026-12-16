@@ -109,10 +109,29 @@ fn settings() -> String {
     )
 }
 
+// A detached legacy controller has no Rust binary. Give it only the same
+// reviewed probes and the three fixed data slots of the journal insert.
+fn updater() -> Value {
+    let source = "journal-source";
+    let query = crate::journal_dao::insert("journal-version", "journal-name", source);
+    let (prefix, tail) = query.split_once("journal-version").unwrap();
+    let (version, tail) = tail.split_once("journal-name").unwrap();
+    let (name, suffix) = tail
+        .split_once(&crate::journal_dao::source_hex(source))
+        .unwrap();
+    json!({
+        "record": [prefix, version, name, suffix],
+        "lock": crate::journal_dao::lock(),
+        "history": crate::probe_queries::history(4097),
+        "probes": crate::probe_queries::probes(),
+    })
+}
+
 pub(crate) fn plan() -> Value {
     json!({
         "summary": crate::summary::render(),
         "preflight": crate::preflight_dao::plan(),
+        "updater": updater(),
         "journal": crate::journal_dao::stream(),
         "clients": clients(),
         "databases": databases(),
@@ -130,7 +149,7 @@ mod tests {
     fn backup_plan_preserves_row_shapes_order_and_filters() {
         let plan = plan();
         let field = |key| plan[key].as_str().unwrap();
-        assert_eq!(plan.as_object().unwrap().len(), 8);
+        assert_eq!(plan.as_object().unwrap().len(), 9);
         assert_eq!(field("summary"), crate::summary::render());
         assert_eq!(field("journal"), crate::journal_dao::stream());
         for key in [

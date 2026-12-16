@@ -37,8 +37,20 @@ Für den Wechsel muss der Rust-Prüfer des Kandidaten die vollständigen Zeilen 
 
 Nach der Änderung bestanden 90 Updater-Tests und zwei separat mit Rust kompilierte Modultests. Das aktualisierte Rust-Modul bestätigte die 784 Archivquellen in beiden Formaten und lehnte ein zusätzliches Element in der letzten Version ab. Auf dem isolierten PostgreSQL-Cluster lieferte die neue Abfrage die vollständige Liste. Der Planer erkannte das nachträglich hinzugefügte zweite Element und verweigerte die Übernahme. Diese Nachprüfung verwendete das neue Modul separat vom oben genannten Debug-Build.
 
+## Datenbankprüfung mit allen 784 Migrationen
+
+Im Anschluss an `887544e` liefen zwei unabhängige Datenbankproben auf PostgreSQL 17.12. Beide verwendeten ausschließlich synthetische Daten, die Auth-Testtabellen aus `scripts/testing/database.mjs`, Supabase Vault 0.3.1 mit einem einmaligen Testschlüssel sowie pg_net 0.20.3. Die Testprozesse sprachen über einen lokalen Adapter direkt mit `psql` am privaten Unix-Socket. Die Docker- und systemd-Steuerung wurde dabei nicht ausgeführt.
+
+| Aufruf aus dem Repository | Ergebnis |
+| --- | --- |
+| `node scripts/reviewed-upgrade-retention-db-tests.mjs --fresh` | Alle 784 Archivquellen wurden in eine leere Testdatenbank mit Auth-Testtabellen eingespielt. Der erneute Abgleich prüfte die gespeicherten Quelltexte und fand keine ausstehenden Einträge. |
+| `node scripts/reviewed-upgrade-retention-db-tests.mjs` | Der Stand von `bb322746` mit 18 Migrationen erhielt Bestandsdaten. Die übrigen 766 Migrationen bewahrten Konten, Kurse, Verträge, Rechnung und Zahlung, Chatverlauf mit Revision und Lesestatus, Dateimetadaten und ausgewählte Speichergrenzen. Die Prüfung kontrollierte verschlüsselte Nachrichtentexte, Zugriffsrechte und einen erneuten Durchlauf ohne Änderungen. |
+| `node scripts/reviewed-updater-db-tests.mjs` | Fünf Prüfgruppen bestanden, darunter UTF-8 und CRLF im Journal, gleichzeitige Einträge, Transaktionsgrenzen und Fehler während des Schreibens. |
+
+Die Befehle verwenden regulär den dafür vorgesehenen lokalen Supabase-Testcontainer. Die aktualisierten Python-Tests für den Controller und die geprüften Migrationen bestanden in 104 Fällen. Das Rust-Werkzeug erzeugt die Abfragen für Größe, Datenbankliste, Historie, Sperre und Journaleintrag. Der installierte Controller prüft seinen eigenen Teil von `deploy/hostinger/backups/database-queries.json` vor der Verwendung. Das Paket muss zusammen mit dem passenden Controller installiert sein. Die drei variablen Felder des Journals sind auf 14 Ziffern, einen geprüften Migrationsnamen und hexadezimale UTF-8-Bytes beschränkt. Der historische SQL-Inhalt wird weiterhin als freigegebene Migration ausgeführt.
+
 ## Offene Abnahme
 
-Der [frühere native Installationsnachweis](installer-acceptance.md) umfasst 772 Migrationen. Die aktuelle Prüfung bestätigt die **Quellen** aller 784 Archivpositionen und das Verhalten **einer** Migration auf einem gezielten Testmodell. Eine komplette Supabase-Neuinstallation, ein Update einer repräsentativen Bestandskopie mit dem aktuellen Release und der Vergleich aller Anwendungsdaten stehen aus. Das containergebundene `scripts/revamp/check-staged-upgrade.mjs` wurde in dieser isolierten Prüfung nicht ausgeführt.
+Der [frühere native Installationsnachweis](installer-acceptance.md) umfasst 772 Migrationen. Die neuen Datenbankproben decken den historischen Pfad mit 784 Migrationen ab. Eine komplette Supabase-Neuinstallation, ein Update einer repräsentativen Bestandskopie mit dem aktuellen Release und der Vergleich aller Anwendungsdaten stehen aus. Das containergebundene `scripts/revamp/check-staged-upgrade.mjs` wurde in dieser isolierten Prüfung nicht ausgeführt.
 
 Für den Abschluss beide Installationswege unter derselben freigegebenen Laufzeit wiederholen. Dabei Auth, Storage, Realtime, API, Berechtigungen, Worker und Zustellung einschließen. Den [vollständigen Datenabgleich und die Produktionsprüfung](migration-closeout.md) getrennt dokumentieren. Eine vollständige Ablösung des Archivs setzt zusätzlich voraus, dass beide Wege ohne historischen SQL-Wiedereinspielpfad funktionieren.

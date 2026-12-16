@@ -30,7 +30,7 @@ pub(crate) fn lock() -> String {
 
 // A psql script has no bind channel. Encode UTF-8 bytes before interpolation
 // so data cannot introduce quotes, line breaks or psql meta-commands.
-fn source_hex(source: &str) -> String {
+pub(crate) fn source_hex(source: &str) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut output = String::with_capacity(source.len() * 2);
     for byte in source.bytes() {

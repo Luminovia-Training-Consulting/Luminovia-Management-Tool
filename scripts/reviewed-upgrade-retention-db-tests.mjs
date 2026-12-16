@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
+import { gunzipSync } from "node:zlib";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { withMigrationWorkspace } from "./migration-history.mjs";
+import { migrationPlanner, withMigrationWorkspace } from "./migration-history.mjs";
 import { migrationNames, readMigrationText } from "./testing/migration-files.mjs";
 import {
   quoteSql as q,
@@ -17,36 +18,44 @@ const updaterPath = fileURLToPath(
   new URL("../deploy/hostinger/updates/updater.py", import.meta.url),
 );
 
+const {updater: queries} = JSON.parse(execFileSync(migrationPlanner(), ["capture-plan"], {
+  encoding: "utf8", env: {},
+}));
+
+const {bootstrap} = JSON.parse(execFileSync(migrationPlanner(), ["maintenance-queries"], {
+  encoding: "utf8", env: {},
+}));
+
 // Use the same inventory and transaction envelope as the installed controller.
 function pendingCommands(paths, history) {
-  return JSON.parse(
-    execFileSync(
-      "python3",
-      [
-        "-B",
-        "-c",
-        `import importlib.util,json,sys
+  const compressed = execFileSync(
+    "python3",
+    [
+      "-B",
+      "-c",
+      `import gzip,importlib.util,json,sys
 from pathlib import Path
 spec=importlib.util.spec_from_file_location('reviewed_controller',sys.argv[1])
 u=importlib.util.module_from_spec(spec);spec.loader.exec_module(u)
 r=json.load(sys.stdin)
 manifest = {'migrations': [{'version': Path(path).name[:14], 'path': path} for path in r['paths']]}
 updater = u.Updater(r['scratch'])
-pending = updater.migration_inventory('/', manifest, r['history'], operator_reviewed=True)
-print(json.dumps([[version, u.migration_sql(source, version, name, operator_reviewed=True)] for version, name, source in pending]))`,
-        updaterPath,
-      ],
-      {
-        input: JSON.stringify({
-          paths,
-          history,
-          scratch: "/nonexistent-luminovia-upgrade-fixture",
-        }),
-        encoding: "utf8",
-        maxBuffer: 16 * 1024 * 1024,
-      },
-    ),
+pending = updater.migration_inventory('/', manifest, u.Updater.parse_history(r['history']), operator_reviewed=True)
+payload=json.dumps([[version, u.migration_sql(source, version, name, operator_reviewed=True, queries=r['queries'])] for version, name, source in pending]).encode()
+sys.stdout.buffer.write(gzip.compress(payload,compresslevel=1))`,
+      updaterPath,
+    ],
+    {
+      input: JSON.stringify({
+        paths,
+        history,
+        queries,
+        scratch: "/nonexistent-luminovia-upgrade-fixture",
+      }),
+      maxBuffer: 16 * 1024 * 1024,
+    },
   );
+  return JSON.parse(gunzipSync(compressed, { maxOutputLength: 32 * 1024 * 1024 }).toString("utf8"));
 }
 
 // The installed updater reads actual files from a release tree. Reuse
@@ -70,14 +79,8 @@ const runUpgrade = (tree) => withTestDatabase(
       digest(sourceHashes.join("\n") + "\n"),
       "7621e2d1dd4a530a6a9e0628701ae23b0ae4a8856272a1ea35d17c54433e4afb",
     );
-    await sql(`create schema supabase_migrations;
-            create table supabase_migrations.schema_migrations(version text primary key,name text,statements text[]);`);
-    const history = async () =>
-      JSON.parse(
-        await sql(`select coalesce(
-            json_object_agg(version,statements[1]), '{}'::json)
-            from supabase_migrations.schema_migrations`),
-      );
+    await sql(bootstrap);
+    const history = () => sql(queries.history);
     const apply = async (names) => {
       const paths = names.map((name) => join(tree, "supabase", "migrations", name));
       const commands = pendingCommands(paths, await history());
@@ -88,6 +91,12 @@ const runUpgrade = (tree) => withTestDatabase(
       }
       return commands.length;
     };
+    if (process.argv.includes("--fresh")) {
+      assert.equal(await apply(files), files.length);
+      assert.equal(await apply(files), 0);
+      console.log(`PASS fresh database with ${files.length} byte-exact migrations and no pending replays`);
+      return;
+    }
     assert.equal(await apply(baseline), 18);
     const teacher = q(randomUUID());
     const learner = q(randomUUID());

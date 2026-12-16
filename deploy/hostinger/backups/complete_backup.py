@@ -40,7 +40,7 @@ LEGACY_IMAGES = {
     "supabase/postgres:17.12.0.000@sha256:8630950b489ecc70563300180287a98c192a4a48f5ae00b4febdaeea1abe85de",
 }
 PLAN_PATH = Path(__file__).with_name("database-queries.json")
-PLAN_SHA256 = "aab81c37289f277e3a38d76e25de0d1d95655d1c6d9de33d34bc50bb7e221019"
+PLAN_SHA256 = "504bfdedcc30464ade763cb6e68768cdb36237bec30ccd08df810b806551f87f"
 
 
 class BackupError(Exception):
@@ -55,6 +55,7 @@ def verify_capture_plan(payload: bytes) -> dict[str, str]:
         queries = json.loads(payload)
         if isinstance(queries, dict):
             queries.pop("preflight", None)
+            queries.pop("updater", None)
     except (ValueError, UnicodeError) as error:
         raise BackupError("invalid_capture_plan") from error
     if (not isinstance(queries, dict) or set(queries) != {

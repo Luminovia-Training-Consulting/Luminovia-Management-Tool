@@ -1,6 +1,8 @@
 //! Input-free upgrade probes. The controller pins both statements together.
 //! Compare provider versions here, leaving PostgreSQL to read its own catalog.
-use sea_query::{Expr, Func, Order, PostgresQueryBuilder, Query};
+#[path = "probe_queries.rs"]
+pub(super) mod probe_queries;
+use probe_queries::{DATABASE_LIMIT as LIMIT, probes};
 use serde::Deserialize;
 use std::{
     collections::BTreeSet,
@@ -8,28 +10,7 @@ use std::{
 };
 
 const BAD: &str = "invalid database inventory";
-const LIMIT: usize = 4096;
 const MAX_INPUT: u64 = 2 * 1024 * 1024;
-
-fn probes() -> String {
-    let size = Query::select()
-        .expr(
-            Func::cust("pg_catalog.pg_database_size")
-                .arg(Func::cust("pg_catalog.current_database")),
-        )
-        .to_string(PostgresQueryBuilder);
-    // One JSON value per line preserves NULL and embedded delimiters.
-    let record = Func::cust("pg_catalog.json_build_array")
-        .args(["datname", "datallowconn", "datistemplate", "datcollversion"].map(Expr::col))
-        .arg(Func::cust("pg_catalog.pg_database_collation_actual_version").arg(Expr::col("oid")));
-    let inventory = Query::select()
-        .expr(record)
-        .from(("pg_catalog", "pg_database"))
-        .order_by("oid", Order::Asc)
-        .limit(LIMIT as u64 + 1)
-        .to_string(PostgresQueryBuilder);
-    format!("{size};\n{inventory};\n")
-}
 
 pub(crate) fn emit() -> Result<(), &'static str> {
     io::stdout()

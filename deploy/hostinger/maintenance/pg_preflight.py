@@ -32,7 +32,7 @@ class PreflightError(Exception):
     pass
 
 
-PLAN_SHA256 = "aab81c37289f277e3a38d76e25de0d1d95655d1c6d9de33d34bc50bb7e221019"
+PLAN_SHA256 = "504bfdedcc30464ade763cb6e68768cdb36237bec30ccd08df810b806551f87f"
 
 
 def preflight_plan(tree):

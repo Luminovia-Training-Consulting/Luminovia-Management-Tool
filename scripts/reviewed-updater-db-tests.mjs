@@ -3,13 +3,18 @@
  * simulated as acceptance here; controller/lock/recovery policy has unit tests.
  */
 import assert from "node:assert/strict";
-import {spawn} from "node:child_process";
+import {execFileSync, spawn} from "node:child_process";
 import {fileURLToPath} from "node:url";
+import {migrationPlanner} from "./migration-history.mjs";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
 
 const updaterPath = fileURLToPath(
     new URL("../deploy/hostinger/updates/updater.py", import.meta.url),
 );
+
+const {updater: queries} = JSON.parse(execFileSync(migrationPlanner(), ["capture-plan"], {
+    encoding: "utf8", env: {},
+}));
 
 /** Run the real controller's SQL envelope over stdin, without a shell. */
 function migrationCommand(source, version, reviewed = true) {
@@ -23,7 +28,7 @@ spec=importlib.util.spec_from_file_location('reviewed_controller',sys.argv[1])
 u=importlib.util.module_from_spec(spec);spec.loader.exec_module(u)
 r=json.load(sys.stdin)
 try:
- print(u.migration_sql(r['source'],r['version'],'reviewed_fixture',operator_reviewed=r['reviewed']),end='')
+ print(u.migration_sql(r['source'],r['version'],'reviewed_fixture',operator_reviewed=r['reviewed'],queries=r['queries']),end='')
 except u.UpdateError as error:
  print(str(error),file=sys.stderr);sys.exit(2)`,
                 updaterPath,
@@ -41,7 +46,7 @@ except u.UpdateError as error:
         child.on("close", (code) =>
             code === 0 ? resolve(out) : reject(new Error(err || out)),
         );
-        child.stdin.end(JSON.stringify({source, version, reviewed}));
+        child.stdin.end(JSON.stringify({source, version, reviewed, queries}));
     });
 }
 
@@ -91,7 +96,7 @@ insert into public.reviewed_fixture values(1,0);`);
             "Reviewed SQL and byte-exact CRLF history commit together",
             async () => {
                 const source =
-                    "-- Fictional state rewrite; 'COMMIT;' remains authored text.\r\nBEGIN;\r\nUPDATE public.reviewed_fixture SET value=value+1;\r\nDO $$ BEGIN PERFORM 'ROLLBACK;'; END $$;\r\nCOMMIT;\r\n";
+                    "-- Fictional state rewrite in Köln; 'COMMIT;' remains authored text.\r\nBEGIN;\r\nUPDATE public.reviewed_fixture SET value=value+1;\r\nDO $$ BEGIN PERFORM 'ROLLBACK;'; END $$;\r\nCOMMIT;\r\n";
                 await sql(await migrationCommand(source, "20261116120000"));
                 assert.equal(await counter(), 1);
                 assert.equal(

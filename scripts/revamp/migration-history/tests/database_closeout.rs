@@ -159,6 +159,9 @@ fn summary_commands_and_consumers_share_one_reviewed_digest() {
         release["summary"].as_str().unwrap().as_bytes(),
         run("database-summary")
     );
+    let updater = fs::read_to_string(root().join("deploy/hostinger/updates/updater.py")).unwrap();
+    let subset = sha256(&serde_json::to_vec(&release["updater"]).unwrap());
+    assert!(updater.contains(&format!("UPDATER_PLAN_SHA256 = \"{subset}\"")));
     let digest = sha256(&bytes);
     for consumer in [
         "deploy/hostinger/backups/complete_backup.py",

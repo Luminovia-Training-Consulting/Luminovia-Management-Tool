@@ -19,7 +19,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import updater as u
-from test_updater import COMMIT, OLD, FakeUpdater, fixture, fixture_disk_headroom, instance
+from test_updater import queries, COMMIT, OLD, FakeUpdater, fixture, fixture_disk_headroom, instance
 
 OLD_VERSION = "20261115100000"
 OLD_SOURCE = "BEGIN;\nCREATE TABLE public.example(id integer);\nCOMMIT;\n"
@@ -99,9 +99,9 @@ def reviewed_fixture(extra=None):
 class ReviewedPolicyTests(unittest.TestCase):
     def test_ordinary_classifier_stays_strict_while_explicit_sql_keeps_history(self):
         with self.assertRaisesRegex(u.UpdateError, "migration_requires_operator_review"):
-            u.migration_sql(REVIEW_SOURCE, NEW_VERSION, "review")
-        command = u.migration_sql(REVIEW_SOURCE, NEW_VERSION, "review", operator_reviewed=True)
-        self.assertIn(REVIEW_SOURCE, command)
+            u.migration_sql(REVIEW_SOURCE, NEW_VERSION, "review", queries=queries())
+        command = u.migration_sql(REVIEW_SOURCE, NEW_VERSION, "review", operator_reviewed=True, queries=queries())
+        self.assertIn(REVIEW_SOURCE.encode().hex(), command)
         self.assertIn("pg_advisory_xact_lock", command)
         self.assertTrue(command.endswith("COMMIT;\n"))
 
@@ -351,7 +351,7 @@ class ReviewedLifecycleTests(unittest.TestCase):
             self.assertEqual(updater.calls.count("eligible-release"), 2)
             for before, after in [("fresh-complete-backup", "backup"), ("backup", "checkpoint"), ("checkpoint", "consume-plan"), ("consume-plan", "sql"), ("private-health", "public-health")]:
                 self.assertLess(updater.calls.index(before), updater.calls.index(after))
-            self.assertIn(REVIEW_SOURCE, updater.sql_sources[0])
+            self.assertIn(REVIEW_SOURCE.encode().hex(), updater.sql_sources[0])
             self.assertFalse(updater.maintenance.exists())
             consumed = updater.control / "reviewed-migrations/used" / (plan["id"] + ".json")
             self.assertEqual(consumed.stat().st_mode & 0o777, 0o600)

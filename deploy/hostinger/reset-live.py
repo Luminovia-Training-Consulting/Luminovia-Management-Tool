@@ -135,7 +135,7 @@ def installed_migrations(updater):
         require(version not in found, "duplicate_migration_version")
         source = file.read_bytes().decode("utf-8")
         require(history.get(version) == source, "installed_migration_source_mismatch")
-        found[version] = migration_sql(source, version, name, operator_reviewed=True)
+        found[version] = migration_sql(source, version, name, queries=updater.updater_queries, operator_reviewed=True)
     require(found and found.keys() == history.keys(), "installed_migration_inventory_mismatch")
     return [found[version] for version in sorted(found)]
 

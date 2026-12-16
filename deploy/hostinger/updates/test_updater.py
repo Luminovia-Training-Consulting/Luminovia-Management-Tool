@@ -4,6 +4,7 @@
 import copy
 import fcntl
 import hashlib
+from functools import cache
 import io
 import json
 import os
@@ -71,6 +72,16 @@ def fixture(directory, *, extra=None, members=None):
 
 
 # Create only this case's temporary installation tree.
+@cache
+def plan_bytes():
+    crate = Path(__file__).resolve().parents[3] / "scripts/revamp/migration-history"
+    return subprocess.check_output(["cargo", "run", "--frozen", "--quiet", "--", "capture-plan"], cwd=crate)
+
+
+def queries():
+    return u.verified_queries(json.loads(plan_bytes())["updater"])
+
+
 def instance(directory):
     root = Path(directory) / "instance"
     root.mkdir(mode=0o700)
@@ -112,6 +123,7 @@ def network_candidate(updater, archive, manifest):
 class FakeUpdater(u.Updater):
     def __init__(self, root):
         super().__init__(root)
+        self._queries = queries()
         self.calls = []
         self.fail_health_once = False
         self.image_change = False
@@ -272,6 +284,44 @@ class ArchiveTests(unittest.TestCase):
 
 # Check exact historical source, SQL quoting and conservative automatic migration limits.
 class MigrationTests(unittest.TestCase):
+    def test_compatibility_probes_validate_complete_inventory(self):
+        clean = '["postgres",true,false,null,"current"]'
+        changed = '["cms",true,false,"previous",null]'
+        self.assertEqual(u.compatibility_collations(clean), [])
+        self.assertEqual(u.compatibility_collations(clean + "\n" + changed), ["cms"])
+        for bad in ["", changed, clean + "\n" + clean, "[]", "{}", clean.replace("true", "1"),
+                    clean + "\n" + changed.replace("cms", "host=elsewhere")]:
+            with self.assertRaises(u.UpdateError):
+                u.compatibility_collations(bad)
+
+    def test_installed_probe_plan_is_pinned_before_execution(self):
+        with tempfile.TemporaryDirectory() as directory:
+            host = u.Updater(instance(directory))
+            path = host.source / u.CAPTURE_PLAN
+            path.parent.mkdir(parents=True)
+            data = json.loads(plan_bytes())
+            data["updater"]["history"] += " "
+            path.write_text(json.dumps(data))
+            with patch.object(host, "sql") as execute:
+                for read in [host.current_history, host.database_bytes, host.collation_changes]:
+                    with self.assertRaisesRegex(u.UpdateError, "unverified_updater_queries"):
+                        read()
+                path.unlink()
+                path.symlink_to(host.root / "private/selfhost.env")
+                with self.assertRaisesRegex(u.UpdateError, "invalid_updater_queries"):
+                    host.current_history()
+                execute.assert_not_called()
+
+    def test_journal_rejects_untrusted_identity_and_changed_insert(self):
+        source = "BEGIN;\nSELECT 1;\nCOMMIT;\n"
+        for version, name in [("20261116120000", "x'"), ("2026111612000'", "x")]:
+            with self.assertRaisesRegex(u.UpdateError, "invalid_migration_identity"):
+                u.migration_sql(source, version, name, queries=queries())
+        plan = queries()
+        plan["record"][0] += " "
+        with self.assertRaisesRegex(u.UpdateError, "unverified_updater_queries"):
+            u.migration_sql(source, "20261116120000", "x", queries=plan)
+
     def test_native_probes_require_exact_batch_and_cannot_use_legacy_queries(self):
         release = SimpleNamespace(verification_stage="stage", verify_storage_facts=lambda *_: b"altered")
         with self.assertRaisesRegex(u.UpdateError, "unverified_database_probes"):
@@ -352,7 +402,7 @@ class MigrationTests(unittest.TestCase):
         version, source = "20261213161000", "line 1\r\nline 2\u2028line 3"
         row = json.dumps({"version": version, "statements": [source]})
         def read(raw):
-            return u.Updater.current_history(SimpleNamespace(sql=lambda query: raw))
+            return u.Updater.current_history(SimpleNamespace(sql=lambda query: raw, updater_queries=queries()))
         self.assertEqual(read(""), {})
         self.assertEqual(read(row), {version: source})
         for raw in [row + "\n" + row, "invalid", "null", "{}"]:
@@ -403,12 +453,13 @@ class MigrationTests(unittest.TestCase):
         ):
             with self.subTest(name=name):
                 source = self.sources[f"{version}_{name}.sql"]
-                command = u.migration_sql(source, version, name, operator_reviewed=True)
+                command = u.migration_sql(source, version, name, operator_reviewed=True, queries=queries())
                 self.assertTrue(command.startswith("BEGIN;\nSET LOCAL lock_timeout"))
-                self.assertEqual(command.count(source), 2)
+                self.assertEqual(command.count(source), 1)
+                self.assertEqual(command.count(source.encode().hex()), 1)
                 self.assertTrue(command.endswith("COMMIT;\n"))
                 with self.assertRaisesRegex(u.UpdateError, "migration_requires_single_transaction"):
-                    u.migration_sql(source + "\n-- altered", version, name, operator_reviewed=True)
+                    u.migration_sql(source + "\n-- altered", version, name, operator_reviewed=True, queries=queries())
     def test_wrapping_keeps_required_operator_review(self):
         for name in (
             "20261202120839_delivery_details_for_standard_learners.sql",
@@ -421,12 +472,12 @@ class MigrationTests(unittest.TestCase):
 
     def test_sql_quoting_history_and_advisory_lock_preserve_exact_source(self):
         source = "-- begin; in a comment must not receive the lock\nBEGIN;\nCREATE FUNCTION public.example() RETURNS text LANGUAGE sql AS $$ SELECT 'regexp$' || 'delete from examples' $$;\nGRANT SELECT, UPDATE, DELETE ON public.example_table TO authenticated;\nCOMMIT;\n"
-        command = u.migration_sql(source, "20261116120000", "example")
+        command = u.migration_sql(source, "20261116120000", "example", queries=queries())
         self.assertTrue(command.startswith("-- begin; in a comment must not receive the lock\nBEGIN;\nSET LOCAL lock_timeout"))
         self.assertIn("SET LOCAL statement_timeout = 180000;", command)
         self.assertIn("SET LOCAL transaction_timeout = 240000;", command)
-        self.assertLess(command.index("SET LOCAL lock_timeout"), command.index("SELECT pg_advisory"))
-        self.assertIn(source, command)
+        self.assertLess(command.index("SET LOCAL lock_timeout"), command.index("SELECT pg_catalog.pg_advisory"))
+        self.assertIn(source.encode().hex(), command)
         self.assertIn("regexp$'", command)
         self.assertTrue(command.endswith("COMMIT;\n"))
 
@@ -468,23 +519,23 @@ COMMIT;
         source = opening + "\nselect ';';\ncommit;\n"
         for operator_reviewed in (False, True):
             with self.subTest(operator_reviewed=operator_reviewed):
-                command = u.migration_sql(source, "20261116120000", "example", operator_reviewed=operator_reviewed)
+                command = u.migration_sql(source, "20261116120000", "example", operator_reviewed=operator_reviewed, queries=queries())
                 self.assertTrue(command.startswith(opening + "\nSET LOCAL lock_timeout"))
-                self.assertIn("SELECT pg_advisory_xact_lock", command)
-                self.assertIn(source, command)
+                self.assertIn("SELECT pg_catalog.pg_advisory_xact_lock", command)
+                self.assertIn(source.encode().hex(), command)
                 self.assertTrue(command.endswith("COMMIT;\n"))
                 with self.assertRaisesRegex(u.UpdateError, "migration_transaction_delimiters_require_own_lines"):
-                    u.migration_sql("BEGIN; SELECT 1; COMMIT;", "20261116120000", "example", operator_reviewed=operator_reviewed)
+                    u.migration_sql("BEGIN; SELECT 1; COMMIT;", "20261116120000", "example", operator_reviewed=operator_reviewed, queries=queries())
 
     def test_short_remaining_batch_budget_caps_statement_and_transaction(self):
         source = "BEGIN;\nSELECT 1;\nCOMMIT;\n"
-        command = u.migration_sql(source, "20261116120000", "example", transaction_timeout_ms=500)
+        command = u.migration_sql(source, "20261116120000", "example", transaction_timeout_ms=500, queries=queries())
         self.assertIn("SET LOCAL statement_timeout = 500;", command)
         self.assertIn("SET LOCAL transaction_timeout = 500;", command)
-        self.assertIn(source, command)
+        self.assertIn(source.encode().hex(), command)
         for invalid in (0, -1, 240001, "0"):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(u.UpdateError, "invalid_migration_transaction_budget"):
-                u.migration_sql(source, "20261116120000", "example", transaction_timeout_ms=invalid)
+                u.migration_sql(source, "20261116120000", "example", transaction_timeout_ms=invalid, queries=queries())
 
     def test_destructive_and_multi_transaction_sql_requires_review(self):
         commands = ["DELETE FROM profiles", "UPDATE profiles SET active=false", "TRUNCATE profiles", "DROP TABLE profiles", "ALTER TABLE profiles DROP COLUMN id", "ALTER TABLE profiles ALTER COLUMN id TYPE text", "DO $$ BEGIN DELETE FROM profiles; END $$", "WITH removed AS (DELETE FROM profiles RETURNING id) SELECT * FROM removed", "COMMIT; BEGIN", "SET standard_conforming_strings=off"]
@@ -1286,6 +1337,7 @@ class InstallationTests(unittest.TestCase):
     def test_migration_headroom_checks_the_database_mount_and_requires_the_operating_reserve(self):
         with tempfile.TemporaryDirectory() as directory:
             updater = u.Updater(instance(directory))
+            updater._queries = queries()
             data = updater.root / "data/postgres"
             data.mkdir(parents=True)
             with patch.object(updater, "sql", return_value="1048576"), patch.object(
@@ -1736,11 +1788,12 @@ class InstallationTests(unittest.TestCase):
     def test_collation_mismatch_never_implicitly_reindexes(self):
         with tempfile.TemporaryDirectory() as directory:
             updater = u.Updater(instance(directory))
+            updater._queries = queries()
             commands = []
 
             def sql(command, **kwargs):
                 commands.append(command)
-                return json.dumps([{"name": "postgres", "allow": True, "template": False}])
+                return json.dumps(["postgres", True, False, "old", "new"])
 
             updater.sql = sql
             with self.assertRaisesRegex(u.UpdateError, "collation_rebuild_requires"):

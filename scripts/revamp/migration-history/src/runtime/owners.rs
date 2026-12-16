@@ -16,7 +16,7 @@ mod native_inputs;
 mod release_paths;
 use native_inputs::{BOOTSTRAP, MIXED_ONLY};
 const PLAN_PATH: &str = "deploy/hostinger/backups/database-queries.json";
-const CATALOGUE_HASH: &str = "aab81c37289f277e3a38d76e25de0d1d95655d1c6d9de33d34bc50bb7e221019";
+const CATALOGUE_HASH: &str = "504bfdedcc30464ade763cb6e68768cdb36237bec30ccd08df810b806551f87f";
 
 pub(super) fn retired_bootstrap_pin(path: &str) -> Option<&'static str> {
     let file = path.strip_prefix("deploy/hostinger/supabase/upstream/volumes/db/")?;

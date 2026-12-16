@@ -519,6 +519,59 @@ def canonical_digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode()).hexdigest()
 
 
+# Pin this subset separately. The installed controller can outlive a change
+# to unrelated backup probes and must never execute arbitrary candidate text.
+UPDATER_PLAN_SHA256 = "fbf2126c0a74fa0189446d086bbca6af72c23570c610b7944345b3d3abe0ca41"
+
+
+def verified_queries(queries):
+    if canonical_digest(queries) != UPDATER_PLAN_SHA256:
+        raise UpdateError("unverified_updater_queries")
+    return queries
+
+
+def installed_queries(source):
+    try:
+        path = source / CAPTURE_PLAN
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_size > 1024 ** 2:
+                raise UpdateError("unsafe_updater_queries")
+            payload = stream.read(1024 ** 2 + 1)
+        if len(payload) != info.st_size:
+            raise UpdateError("unsafe_updater_queries")
+        return verified_queries(json.loads(payload)["updater"])
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        raise UpdateError("invalid_updater_queries") from None
+
+
+def compatibility_collations(raw):
+    # Same row contract and safety checks as maintenance/database_dao.rs.
+    changed, seen = [], set()
+    try:
+        for line in raw.split("\n") if raw else ():
+            row = json.loads(line)
+            if not isinstance(row, list) or len(row) != 5:
+                raise ValueError()
+            name, allowed, template, stored, actual = row
+            if (not isinstance(name, str) or not 1 <= len(name.encode()) <= 63 or "\0" in name
+                    or name in seen or len(seen) >= 4096 or type(allowed) is not bool
+                    or type(template) is not bool or any(v is not None and not isinstance(v, str)
+                                                       for v in (stored, actual))):
+                raise ValueError()
+            seen.add(name)
+            if stored is not None and stored != actual:
+                if not allowed or not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
+                    raise UpdateError("collation_rebuild_requires_operator_review")
+                changed.append(name)
+        if "postgres" not in seen:
+            raise ValueError()
+    except (ValueError, RecursionError):
+        raise UpdateError("invalid_database_inventory") from None
+    return changed
+
+
 def fsync_directory(path):
     """Persist an exclusive plan/tombstone entry, including new subdirectories."""
     descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -570,7 +623,7 @@ def imported_history(path):
 
 
 # Wrap the same source in a transaction, advisory lock and exact history entry.
-def migration_sql(source, version, name, *, operator_reviewed=False, transaction_timeout_ms=MIGRATION_TRANSACTION_TIMEOUT_MS):
+def migration_sql(source, version, name, *, queries, operator_reviewed=False, transaction_timeout_ms=MIGRATION_TRANSACTION_TIMEOUT_MS):
     # The batch may shorten the final transaction. PostgreSQL treats 0 as
     # unlimited, so a spent budget must stop before any SQL is issued.
     if not isinstance(transaction_timeout_ms, int) or not 1 <= transaction_timeout_ms <= MIGRATION_TRANSACTION_TIMEOUT_MS:
@@ -579,10 +632,12 @@ def migration_sql(source, version, name, *, operator_reviewed=False, transaction
         reviewed_transaction(source)
     else:
         compatible_migration(source)
-    delimiter = "$cms_history_" + uuid.uuid4().hex + "$"
-    if delimiter in source:
-        raise UpdateError("invalid_migration_delimiter")
-    record = "INSERT INTO supabase_migrations.schema_migrations(version,name,statements) VALUES ('" + version + "','" + name + "',ARRAY[" + delimiter + source + delimiter + "]);\n"
+    if not re.fullmatch(r"[0-9]{14}", version) or not re.fullmatch(r"[a-z0-9_]+", name):
+        raise UpdateError("invalid_migration_identity")
+    # psql has no protocol binds in file mode. The only variable slots in
+    # this SeaQuery insert take restricted identifiers and UTF-8 hex digits.
+    prefix, after_version, after_name, suffix = verified_queries(queries)["record"]
+    record = "".join((prefix, version, after_version, name, after_name, source.encode().hex(), suffix, "\n"))
     execution = migration_execution_source(source)
     ending = MIGRATION_COMMIT.search(execution)
     command = execution[:ending.start()] + "\n" + record + "COMMIT;\n"
@@ -591,7 +646,7 @@ def migration_sql(source, version, name, *, operator_reviewed=False, transaction
         f"\nSET LOCAL lock_timeout = {MIGRATION_LOCK_TIMEOUT_MS};\n"
         f"SET LOCAL statement_timeout = {min(MIGRATION_STATEMENT_TIMEOUT_MS, transaction_timeout_ms)};\n"
         f"SET LOCAL transaction_timeout = {transaction_timeout_ms};\n"
-        "SELECT pg_advisory_xact_lock(hashtext('luminovia.schema_migrations'));\n"
+        + queries["lock"] + "\n"
     )
     return command[:opening.end()] + limits + command[opening.end():]
 
@@ -2778,6 +2833,7 @@ class Updater:
         self.opener = urllib.request.build_opener(SafeRedirect())
         self.maintenance = self.www / "maintenance.enabled"
         self.database_probes = None
+        self._queries = None
         self.native_only = None
         self.verify_relay = False
 
@@ -2981,11 +3037,20 @@ class Updater:
             raise UpdateError("release_public_configuration_mismatch")
         return env
 
+    @property
+    def updater_queries(self):
+        if self._queries is None:
+            self._queries = installed_queries(self.source)
+        return self._queries
+
     # Read actual stored migration source, not merely version numbers.
     def current_history(self):
         # Both release writers persist one source per version. Avoid discarding
         # additional statements or silently coalescing duplicate versions.
-        raw = self.sql("SELECT row_to_json(h) FROM (SELECT version,statements FROM supabase_migrations.schema_migrations ORDER BY version LIMIT 4097) AS h;")
+        return Updater.parse_history(self.sql(self.updater_queries["history"]))
+
+    @staticmethod
+    def parse_history(raw):
         history = {}
         try:
             for line in raw.split("\n") if raw else ():
@@ -3577,7 +3642,7 @@ class Updater:
     def database_bytes(self):
         if self.native_only and self.native_only.storage_only and self.database_probes is None:
             raise UpdateError("missing_database_probes")
-        query = self.database_probes.size if self.database_probes else "SELECT pg_database_size(current_database());"
+        query = self.database_probes.size if self.database_probes else self.updater_queries["probes"].splitlines()[0]
         size = self.sql(query)
         if not re.fullmatch(r"[1-9][0-9]{0,18}", size):
             raise UpdateError("migration_database_size_unavailable")
@@ -3597,7 +3662,7 @@ class Updater:
             if remaining_ms <= 0:
                 raise UpdateError("migration_batch_timeout")
             self.sql(migration_sql(
-                source, version, name, operator_reviewed=operator_reviewed,
+                source, version, name, queries=self.updater_queries, operator_reviewed=operator_reviewed,
                 transaction_timeout_ms=min(remaining_ms, MIGRATION_TRANSACTION_TIMEOUT_MS),
             ))
 
@@ -3643,11 +3708,8 @@ class Updater:
         if self.native_only and self.native_only.storage_only:
             raise UpdateError("missing_database_probes")
         # Compatibility profiles have no verified native maintenance binary.
-        rows = json.loads(self.sql("SELECT coalesce(json_agg(json_build_object('name',datname,'allow',datallowconn,'template',datistemplate)),'[]'::json)::text FROM pg_database WHERE datcollversion IS NOT NULL AND datcollversion IS DISTINCT FROM pg_database_collation_actual_version(oid);", user="supabase_admin"))
-        if not isinstance(rows, list) or any(not isinstance(row, dict) or row.get("allow") is not True
-                or not isinstance(row.get("name"), str) for row in rows):
-            raise UpdateError("collation_rebuild_requires_operator_review")
-        return [row["name"] for row in rows]
+        inventory = self.updater_queries["probes"].splitlines()[1]
+        return compatibility_collations(self.sql(inventory, user="supabase_admin"))
 
     def collation_guard(self, manifest):
         names = self.collation_changes()
