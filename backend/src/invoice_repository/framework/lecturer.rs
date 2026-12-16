@@ -1,3 +1,4 @@
+mod wire_read_dao;
 use super::{
     BAD, DENIED, Deserialize, PgConnection, Result, Row, Timestamp, Value, bounded, json,
     parse_uuid_bytes, stamp, utc,
@@ -40,15 +41,7 @@ pub(super) async fn candidates(db: &mut PgConnection, input: Candidate) -> Resul
     // Keep the existing list shape and avoid enumerating unrelated files.
     if let Some(version) = input.p_version_id {
         parse_uuid_bytes(&version).map_err(|_| BAD)?;
-        let row = sqlx::query_as::<_, (String, String, String, String, String)>(
-            "select owner_id::text,document_id::text,version_id::text,original_name,sha256
-             from private.contract_candidates
-             where owner_id=$1::text::uuid and version_id=$2::text::uuid",
-        )
-        .bind(input.p_user_id)
-        .bind(version)
-        .fetch_optional(db)
-        .await?;
+        let row = wire_read_dao::candidate(db, &input.p_user_id, &version).await?;
         return Ok(match row {
             Some((owner, document, version, name, sha)) => json!([{
                 "user_id":owner,"document_id":document,"version_id":version,
@@ -99,9 +92,7 @@ pub(super) async fn register(db: &mut PgConnection, input: Registration) -> Resu
         return Err(BAD);
     }
     // Check an actor-bound retry before requiring an unregistered PDF.
-    let prior=sqlx::query("select id::text,user_id::text,document_version_id::text,title,effective_from::text,
-        expires_at::text,kind,parent_contract_id::text from private.contract_versions where registered_by=auth.uid() and client_id=$1::text::uuid")
-        .bind(&client).fetch_optional(&mut *db).await?;
+    let prior = wire_read_dao::prior(db, &client).await?;
     if let Some(row) = prior {
         if row.try_get::<&str, _>("user_id")? != user
             || row.try_get::<Option<&str>, _>("document_version_id")? != Some(&document)
@@ -119,24 +110,19 @@ pub(super) async fn register(db: &mut PgConnection, input: Registration) -> Resu
         }
         return Ok(json!(row.try_get::<&str, _>("id")?));
     }
-    let sha:String=sqlx::query_scalar("select sha256 from private.contract_candidates where version_id=$1::text::uuid
-        and owner_id=$2::text::uuid and exists(select from private.contract_accounts a where a.id=owner_id)")
-        .bind(&document).bind(&user).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let sha = wire_read_dao::sha(db, &document, &user)
+        .await?
+        .ok_or(DENIED)?;
     if let Some(id) = &parent {
-        sqlx::query("select id from private.contract_versions where id=$1::text::uuid and user_id=$2::text::uuid and document_version_id is not null")
-            .bind(id).bind(&user).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+        if !wire_read_dao::parent(db, id, &user).await? {
+            return Err(BAD);
+        }
     }
-    let version = super::super::ordered_rows::number(
-        db,
-        sqlx::query(
-            "select version::int from private.contract_versions where user_id=$1::text::uuid",
-        )
-        .bind(&user),
-    )
-    .await?
-    .unwrap_or_default()
-    .checked_add(1)
-    .ok_or(BAD)?;
+    let version = wire_read_dao::version(db, &user)
+        .await?
+        .unwrap_or_default()
+        .checked_add(1)
+        .ok_or(BAD)?;
     let status = if end.is_some_and(|until| until <= Timestamp::now()) {
         "expired"
     } else {

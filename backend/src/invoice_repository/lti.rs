@@ -6,6 +6,7 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 mod review;
 pub(super) mod setup;
 mod xapi;
+mod wire_read_dao;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;
@@ -105,19 +106,11 @@ async fn tools(db: &mut PgConnection, input: Run) -> Result<Value> {
     let teacher = flag(&c, "teacher")?;
     let writable = flag(&c, "writable")?;
     let staff = manager || teacher;
-    let registrations = sqlx::query(
-        "select t.id::text,title,active,version,target_uri,ags_enabled,pinned,picker,
- has_columns,client_id,login_uri,redirect_uri,nrps_enabled,tool_public_key::text,deep_link_uri
- from private.placement_visible t order by title,t.id",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let registrations = wire_read_dao::registrations(db).await?;
     let mut tools = Vec::with_capacity(registrations.len());
     let mut resources = std::collections::HashMap::<String, Vec<(String, String, String)>>::new();
     if !registrations.is_empty() {
-        for (registration,key,title,uri) in sqlx::query_as::<_,(String,String,String,String)>(
-          "select registration_id::text,l.id::text,title,target_uri from private.placement_links l order by l.registration_id,title,l.id"
-        ).fetch_all(&mut *db).await?{
+        for (registration, key, title, uri) in wire_read_dao::links(db).await? {
             resources.entry(registration).or_default().push((key,title,uri));
         }
     }

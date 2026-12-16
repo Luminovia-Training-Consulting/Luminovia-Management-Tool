@@ -137,8 +137,9 @@ pub(in crate::invoice_repository::catalogue) async fn save(
     };
     if let Some(old) = c.begin(db).await? {
         let checksum = if let Some(key) = &version {
-            let digest:String=sqlx::query_scalar("select v.sha256 from private.skill_write_doc d join private.skill_write_clean v on v.document_id=d.id where v.id=$1::text::uuid for share of d,v")
- .bind(key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+            let digest = wire_read_dao::document_digest(&mut *db, key)
+                .await?
+                .ok_or(DENIED)?;
             if !hash_valid(&digest) {
                 return Err(BAD);
             }
@@ -243,8 +244,9 @@ async fn decide(
             if old.evidence.as_ref() != Some(key) {
                 return Err(DENIED);
             }
-            sqlx::query("select d.id from private.skill_write_doc d join private.skill_proofs e on e.document_id=d.id where e.id=$1::text::uuid and e.user_id=$2::text::uuid and e.topic_id=$3::text::uuid for share of d")
- .bind(key).bind(&c.user).bind(&c.topic).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+            wire_read_dao::lock_evidence(&mut *db, key, &c.user, &c.topic)
+                .await?
+                .ok_or(DENIED)?;
         }
         let basis = if proof.is_some() {
             "document_evidence"
@@ -255,9 +257,17 @@ async fn decide(
             .await?
             .ok_or(STALE)?;
         c.finish(db, old.version, old.evidence.as_deref()).await?;
-        sqlx::query("insert into private.skill_write_events(user_id,topic_id,actor_id,action,version,evidence_id,verified,valid_until,basis)
- values($1::text::uuid,$2::text::uuid,auth.uid(),'attest',$3,$4::text::uuid,$5,$6::text::timestamptz,$7)")
- .bind(&c.user).bind(&c.topic).bind(old.version).bind(&proof).bind(p.p_verified).bind(&expiry).bind(basis).execute(&mut *db).await?;
+        wire_read_dao::attestation_event(
+            &mut *db,
+            &c.user,
+            &c.topic,
+            old.version,
+            proof.as_deref(),
+            p.p_verified,
+            expiry.as_deref(),
+            basis,
+        )
+        .await?;
         let detail = json!({"topic_id":c.topic,"previous_verified":old.verified,"previous_valid_until":old.expiry,"verified":p.p_verified,"valid_until":expiry,"basis":basis});
         crate::invoice_repository::journal_dao::skill_write_audit(
             &mut *db,

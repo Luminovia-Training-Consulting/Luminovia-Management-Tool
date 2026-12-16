@@ -232,8 +232,7 @@ pub(in crate::invoice_repository) async fn apply(
             require(change.has("staff") || change.has("learner"))?;
             let body = line(&data["body"], 1, 2000)?;
             Notice::Question.arm(db, run).await?;
-            let target:String=sqlx::query_scalar("insert into private.ws_edit_questions(run_id,author_id,body) values($1::text::uuid,auth.uid(),$2) returning id::text")
-                .bind(run).bind(body).fetch_one(&mut *db).await?;
+            let target = wire_read_dao::insert_question(db, run, body).await?;
             Notice::Question.emit(db, &target).await?;
             Some(target)
         }

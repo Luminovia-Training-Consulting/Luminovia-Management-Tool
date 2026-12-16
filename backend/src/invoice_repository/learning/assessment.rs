@@ -2,7 +2,7 @@
 //! disclosure eligibility from the overall enrolment count.
 use super::{HashMap, HashSet, MAX_PAYMENTS, PgConnection, ReadError, Value, bounded, json};
 const MIN: usize = 3;
-const QUIZ: &str = "select run_id::text,user_id::text,score,passed from private.learning_quizzes where run_id=any($1::text[]::uuid[]) limit $2";
+mod wire_read_dao;
 pub(in crate::invoice_repository) const GRADE_VERSIONS: &str = "select run_id::text,user_id::text,revision from private.learning_grade_history where run_id=any($1::text[]::uuid[])";
 pub(in crate::invoice_repository) const REVIEW_VERSIONS: &str = "select run_id::text,attempt_id::text,version from private.learning_submission_history where run_id=any($1::text[]::uuid[])";
 pub(in crate::invoice_repository) const GRADES: &str =
@@ -98,13 +98,8 @@ pub(super) async fn load(db: &mut PgConnection, ids: &[String]) -> Result<Value,
         .collect();
     if !ids.is_empty() {
         let limit = MAX_PAYMENTS as i64 + 1;
-        let quizzes: Vec<(String, String, i32, bool)> = bounded(
-            sqlx::query_as(QUIZ)
-                .bind(ids)
-                .bind(limit)
-                .fetch_all(&mut *db)
-                .await?,
-        )?;
+        let quizzes: Vec<(String, String, i32, bool)> =
+            bounded(wire_read_dao::quizzes(db, ids, limit as u64).await?)?;
         for (id, user, score, passed) in quizzes {
             let a = data.get_mut(&id).ok_or(ReadError::Invalid)?;
             a.attempts += 1;

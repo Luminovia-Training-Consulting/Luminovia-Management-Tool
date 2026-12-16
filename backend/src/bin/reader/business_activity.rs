@@ -121,14 +121,15 @@ fn installer_accepts_previous_and_typed_support_message_statements() {
     let mut output = Vec::new();
     install(&mut output, "support_fixture_login").unwrap();
     let output = String::from_utf8(output).unwrap();
-    let hooks = luminovia_backend::invoice_repository::support_activity_hooks();
-    let [(table, key, filter, [current])] = hooks else {
+    let (_, key, filter, [current]) =
+        luminovia_backend::invoice_repository::support_activity_hooks()
+            .iter()
+            .find(|hook| hook.0 == "private.support_messages")
+            .expect("support message hook")
+    else {
         panic!("one support message signature");
     };
-    assert_eq!(
-        (*table, *key, *filter),
-        ("private.support_messages", "ticket_id", "all")
-    );
+    assert_eq!((*key, *filter), ("ticket_id", "all"));
     let previous = sql::CREATED_ASSIST_UPDATE_MESSAGES;
     let hashes =
         [previous, *current].map(|query| format!("'{:x}'", Sha256::digest(query.as_bytes())));
@@ -205,6 +206,31 @@ fn installer_accepts_previous_and_typed_import_job_updates() {
     let new = luminovia_backend::invoice_repository::filled_job_statement();
     assert_ne!(old, new);
     for command in [old, new] {
+        assert!(allowed.contains(&format!("'{:x}'", Sha256::digest(command.as_bytes()))));
+    }
+}
+
+#[test]
+fn installer_accepts_previous_and_typed_support_ticket_creates() {
+    let mut output = Vec::new();
+    install(&mut output, "support_ticket_fixture_login").unwrap();
+    let output = String::from_utf8(output).unwrap();
+    let (_, key, filter, [current]) =
+        luminovia_backend::invoice_repository::support_activity_hooks()
+            .iter()
+            .find(|hook| hook.0 == "private.support_tickets")
+            .expect("support ticket hook")
+    else {
+        panic!("one support ticket signature");
+    };
+    assert_eq!((*key, *filter), ("id", "all"));
+    let previous = sql::CREATED_ASSIST_WRITE_TICKETS;
+    assert_ne!(previous, *current);
+    let allowed = output
+        .lines()
+        .find(|line| line.contains("resource_kind='support_tickets' and"))
+        .unwrap();
+    for command in [previous, *current] {
         assert!(allowed.contains(&format!("'{:x}'", Sha256::digest(command.as_bytes()))));
     }
 }

@@ -1,6 +1,6 @@
 use super::Result;
 use crate::invoice_repository::builder::statement;
-use sea_query::{Expr, ExprTrait, JoinType, Query};
+use sea_query::{Expr, ExprTrait, JoinType, Query, UnionType};
 use sqlx::PgConnection;
 
 /// Retain the newest contact key using the same timestamp and UUID ordering
@@ -31,4 +31,29 @@ pub(super) async fn accounts(db: &mut PgConnection) -> Result<Vec<sqlx::postgres
             .limit(50001),
     );
     Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
+}
+
+pub(super) async fn confirmed_rows(
+    db: &mut PgConnection,
+) -> Result<Vec<(Option<String>, Option<String>)>> {
+    let commission = Query::select()
+        .expr(Expr::col("organisation_id").cast_as("text"))
+        .expr(Expr::null())
+        .from(("private", "order_commission"))
+        .to_owned();
+    let course = Query::select()
+        .expr(Expr::col("organisation_id").cast_as("text"))
+        .expr(Expr::null())
+        .from(("private", "order_course"))
+        .to_owned();
+    let (sql, args) = statement(
+        Query::select()
+            .expr(Expr::col("organisation_id").cast_as("text"))
+            .expr(Expr::col("requested_by").cast_as("text"))
+            .from(("private", "order_request"))
+            .union(UnionType::All, commission)
+            .union(UnionType::All, course)
+            .limit(50001),
+    );
+    Ok(sqlx::query_as_with(sql, args).fetch_all(db).await?)
 }

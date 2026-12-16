@@ -120,3 +120,90 @@ pub(super) async fn verify(
     );
     sqlx::query_with(sql, args).fetch_optional(db).await
 }
+
+pub(super) async fn document_digest(
+    db: &mut PgConnection,
+    key: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    let (sql, args) = statement(
+        Query::select()
+            .column(("v", "sha256"))
+            .from_as(("private", "skill_write_doc"), "d")
+            .join_as(
+                sea_query::JoinType::InnerJoin,
+                ("private", "skill_write_clean"),
+                "v",
+                Expr::col(("v", "document_id")).equals(("d", "id")),
+            )
+            .and_where(Expr::col(("v", "id")).eq(uuid(key)))
+            .lock_with_tables(LockType::Share, ["d", "v"]),
+    );
+    sqlx::query_scalar_with(sql, args).fetch_optional(db).await
+}
+
+pub(super) async fn lock_evidence(
+    db: &mut PgConnection,
+    key: &str,
+    user: &str,
+    topic: &str,
+) -> Result<Option<PgRow>, sqlx::Error> {
+    let (sql, args) = statement(
+        Query::select()
+            .column(("d", "id"))
+            .from_as(("private", "skill_write_doc"), "d")
+            .join_as(
+                sea_query::JoinType::InnerJoin,
+                ("private", "skill_proofs"),
+                "e",
+                Expr::col(("e", "document_id")).equals(("d", "id")),
+            )
+            .and_where(Expr::col(("e", "id")).eq(uuid(key)))
+            .and_where(Expr::col(("e", "user_id")).eq(uuid(user)))
+            .and_where(Expr::col(("e", "topic_id")).eq(uuid(topic)))
+            .lock_with_tables(LockType::Share, ["d"]),
+    );
+    sqlx::query_with(sql, args).fetch_optional(db).await
+}
+
+pub(super) async fn attestation_event(
+    db: &mut PgConnection,
+    user: &str,
+    topic: &str,
+    version: i32,
+    proof: Option<&str>,
+    verified: bool,
+    expiry: Option<&str>,
+    basis: &str,
+) -> Result<(), sqlx::Error> {
+    let (sql, args) = statement(
+        Query::insert()
+            .into_table(("private", "skill_write_events"))
+            .columns([
+                "user_id",
+                "topic_id",
+                "actor_id",
+                "action",
+                "version",
+                "evidence_id",
+                "verified",
+                "valid_until",
+                "basis",
+            ])
+            .values_panic([
+                uuid(user).into(),
+                uuid(topic).into(),
+                Expr::from(Func::cust("auth.uid")).into(),
+                Expr::Constant("attest".into()).into(),
+                Expr::val(version).into(),
+                Expr::val(proof).cast_as("text").cast_as("uuid").into(),
+                Expr::val(verified).into(),
+                Expr::val(expiry)
+                    .cast_as("text")
+                    .cast_as("timestamptz")
+                    .into(),
+                Expr::val(basis).into(),
+            ]),
+    );
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}

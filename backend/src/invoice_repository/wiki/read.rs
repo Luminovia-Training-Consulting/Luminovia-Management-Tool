@@ -1,6 +1,7 @@
 use super::super::records::instant;
 use super::*;
 use sqlx::{Row, postgres::PgRow};
+mod wire_read_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct List {
@@ -68,7 +69,7 @@ macro_rules! projection {
 }
 async fn visible(db: &mut PgConnection, page: &str, org: Option<&str>) -> Result<()> {
     context(db, &id(page)?, org, None).await?;
-    sqlx::query("select id from private.wiki_reader_pages where org_key is null or org_key in(select organisation_id from private.dashboard_memberships)").fetch_optional(db).await?.ok_or(DENIED)?;
+    wire_read_dao::visible(db).await?.ok_or(DENIED)?;
     Ok(())
 }
 pub(super) async fn list(db: &mut PgConnection, p: List) -> Result<Value> {
@@ -113,7 +114,7 @@ pub(super) async fn history(db: &mut PgConnection, p: Key) -> Result<Value> {
 }
 pub(super) async fn attachments(db: &mut PgConnection, p: Links) -> Result<Value> {
     visible(db, &p.p_page_id, None).await?;
-    let rows=sqlx::query_as::<_,(String,String,String)>("select id::text,version_id::text,name from private.wiki_reader_attachments x order by name,x.id").fetch_all(db).await?;
+    let rows = wire_read_dao::attachments(db).await?;
     Ok(Value::Array(
         rows.into_iter()
             .map(|(id, version, name)| json!({"id":id,"version_id":version,"name":name}))
@@ -135,11 +136,7 @@ pub(super) async fn access(db: &mut PgConnection, p: Key) -> Result<Value> {
 pub(super) async fn templates(db: &mut PgConnection, p: Templates) -> Result<Value> {
     let org = p.p_organisation_id.as_deref().map(id).transpose()?;
     visible(db, &p.p_page_id, org.as_deref()).await?;
-    let rows = sqlx::query_as::<_, (String, String, bool)>(
-        "select id::text,title,archived from private.wiki_reader_templates t order by title,t.id",
-    )
-    .fetch_all(db)
-    .await?;
+    let rows = wire_read_dao::templates(db).await?;
     Ok(Value::Array(
         rows.into_iter()
             .map(
@@ -151,11 +148,7 @@ pub(super) async fn templates(db: &mut PgConnection, p: Templates) -> Result<Val
 pub(super) async fn choices(db: &mut PgConnection, p: Choices) -> Result<Value> {
     let org = optional(p.p_organisation_id)?;
     context(db, &id(&p.p_page_id)?, org.as_deref(), None).await?;
-    let rows = sqlx::query_as::<_, (String, String)>(
-        "select id::text,title from private.wiki_reader_templates t order by title,t.id",
-    )
-    .fetch_all(db)
-    .await?;
+    let rows = wire_read_dao::choices(db).await?;
     Ok(Value::Array(
         rows.into_iter()
             .map(|(id, title)| json!({"id":id,"title":title}))
