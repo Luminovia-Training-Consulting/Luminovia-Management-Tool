@@ -139,7 +139,7 @@ the timestamp column before casting for transport. The comparison with
 the deadline stays in Rust. Candidate reads use a UUID cursor with at most
 100 people per page. Notification inserts keep conflict suppression.
 
-The access guard covers publication, maintenance alerts, Academy operator
+The access guard covers publication, maintenance alerts, chat retention, Academy operator
 commands, mail delivery and three consent modules. The following native
 statements are still isolated for compatibility.
 
@@ -184,10 +184,10 @@ legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
 The current inventory has 2,618 explicit SQLx query prefixes in 656
-source files. Of these, 1,366 occur in 274 files named `dao.rs` or ending in
+source files. Of these, 1,373 occur in 275 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 1,309 bound statement calls,
-including 1,298 in DAOs. The remaining 1,309 SQLx markers form the
+markers alone cannot prove use of a builder. There are 1,316 bound statement calls,
+including 1,305 in DAOs. The remaining 1,302 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
@@ -402,7 +402,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,070 files for review. Comments, documentation
+The current scan flagged 1,069 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.
