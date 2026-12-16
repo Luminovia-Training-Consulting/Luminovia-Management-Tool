@@ -8,7 +8,10 @@ mod mail_delivery;
 mod network;
 mod vapid;
 
-use luminovia_backend::mail_notice_queue::MailNoticeQueue;
+use luminovia_backend::{
+    invoice_repository::mail_worker::Lease, mail_notice_queue::MailNoticeQueue,
+};
+use network::Outcome;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{env, path::Path, time::Duration};
@@ -55,17 +58,48 @@ fn prepare(row: &Value, vapid: &Vapid) -> Result<(reqwest::Url, String, Vec<u8>)
     Ok((url, authorization, body))
 }
 
+trait Queue {
+    async fn prepare(&mut self, lease: &Lease) -> Result<Option<Value>, ()>;
+    async fn finish(&mut self, lease: &Lease, result: Outcome) -> bool;
+}
+impl Queue for MailNoticeQueue<'_> {
+    async fn prepare(&mut self, lease: &Lease) -> Result<Option<Value>, ()> {
+        self.prepare_push(lease).await.map_err(|_| ())
+    }
+    async fn finish(&mut self, lease: &Lease, (outcome, code, retry): Outcome) -> bool {
+        matches!(
+            self.finish_push(lease, outcome, code, retry).await,
+            Ok(true)
+        )
+    }
+}
+
 async fn batch(queue: &mut MailNoticeQueue<'_>, vapid: &Vapid) -> Result<Counts, ()> {
     let deadline = Instant::now() + Duration::from_secs(240);
-    let mut counts = Counts::default();
     queue.refresh_push().await.map_err(|_| ())?;
     let leases = queue.lease_push().await.map_err(|_| ())?;
+    Ok(deliver(queue, leases, deadline, async |row: &Value| {
+        match prepare(row, vapid) {
+            Ok((url, auth, body)) => network::transmit(url, auth, body).await,
+            Err(()) => ("failed", Some("endpoint_or_keys_invalid"), None),
+        }
+    })
+    .await)
+}
+
+async fn deliver(
+    queue: &mut impl Queue,
+    leases: Vec<Lease>,
+    deadline: Instant,
+    mut send: impl AsyncFnMut(&Value) -> Outcome,
+) -> Counts {
+    let mut counts = Counts::default();
     for lease in leases {
         if Instant::now() >= deadline {
             counts.rpc_errors += 1;
             break;
         }
-        let row = match timeout_at(deadline, queue.prepare_push(&lease)).await {
+        let row = match timeout_at(deadline, queue.prepare(&lease)).await {
             Ok(Ok(Some(row))) => row,
             Ok(Ok(None)) => {
                 counts.suppressed += 1;
@@ -76,18 +110,21 @@ async fn batch(queue: &mut MailNoticeQueue<'_>, vapid: &Vapid) -> Result<Counts,
                 continue;
             }
         };
-        let (outcome, code, retry) = if row["id"].as_str() != Some(lease.id.as_str())
+        let result = if row["id"].as_str() != Some(lease.id.as_str())
             || row["lease_token"].as_str() != Some(lease.lease_token.as_str())
         {
             ("failed", Some("lease_payload_invalid"), None)
-        } else if let Ok((url, auth, body)) = prepare(&row, vapid) {
-            timeout_at(deadline, network::transmit(url, auth, body))
-                .await
-                .unwrap_or(("uncertain", Some("provider_acceptance_unknown"), None))
+        } else if Instant::now() >= deadline {
+            // Preparation succeeded, but no provider request was started.
+            ("retry", Some("provider_connection"), None)
         } else {
-            ("failed", Some("endpoint_or_keys_invalid"), None)
+            timeout_at(deadline, send(&row)).await.unwrap_or((
+                "uncertain",
+                Some("provider_acceptance_unknown"),
+                None,
+            ))
         };
-        match outcome {
+        match result.0 {
             "accepted" => counts.accepted += 1,
             "gone" => counts.gone += 1,
             "uncertain" => counts.uncertain += 1,
@@ -95,14 +132,11 @@ async fn batch(queue: &mut MailNoticeQueue<'_>, vapid: &Vapid) -> Result<Counts,
             _ => counts.failed += 1,
         }
         // Finalization retains its own 15s budget after the batch cutoff.
-        if !matches!(
-            queue.finish_push(&lease, outcome, code, retry).await,
-            Ok(true)
-        ) {
+        if !queue.finish(&lease, result).await {
             counts.rpc_errors += 1;
         }
     }
-    Ok(counts)
+    counts
 }
 
 async fn execute(check: bool) -> Result<i32, ()> {
@@ -172,3 +206,6 @@ pub async fn main() -> i32 {
         1
     })
 }
+
+#[cfg(test)]
+mod tests;

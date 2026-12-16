@@ -2045,3 +2045,17 @@ typed mail command parser. The SMTP recipient comes solely from confirmed
 Auth data. Unknown relay diagnostics and ambiguous signatures are rejected
 or redacted. The transitional Edge tests remain until mixed installations
 have switched. Building this profile does not switch the live host.
+
+### Native account delivery and push verification
+
+A new account reservation authorizes one delivery. Corrected invitations
+keep the reviewed role, display name and organisation. For company invitations
+the gateway compares the claimed dispatch, address, name, organisation and
+idempotency key before contacting Auth. A correction also binds the new
+invitation ID. Unknown reservation states fail closed.
+
+The Rust push tests decrypt an encrypted record as the subscriber, verify
+the VAPID signature and audience, and check mixed DNS answers, retry dates,
+lease identity and completion errors. They run offline. The browser service
+worker still handles the current device binding and notification clicks.
+These tests do not establish that a production provider accepted a message.

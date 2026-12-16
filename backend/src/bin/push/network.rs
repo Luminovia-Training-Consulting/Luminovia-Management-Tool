@@ -2,7 +2,11 @@
 mod outbound;
 use outbound::public;
 
-use std::time::Duration;
+use std::{
+    net::SocketAddr,
+    time::{Duration, SystemTime},
+};
+pub(super) type Outcome = (&'static str, Option<&'static str>, Option<u32>);
 
 const PROVIDERS: &[&str] = &[
     "fcm.googleapis.com",
@@ -11,7 +15,10 @@ const PROVIDERS: &[&str] = &[
 ];
 
 pub fn endpoint(raw: &str) -> Result<reqwest::Url, ()> {
-    if raw.len() > 2048 || raw.chars().any(char::is_whitespace) || raw.contains('\\') {
+    if raw.len() > 2048
+        || raw.chars().any(|c| c.is_whitespace() || c.is_control())
+        || raw.contains('\\')
+    {
         return Err(());
     }
     let url = reqwest::Url::parse(raw).map_err(|_| ())?;
@@ -29,7 +36,7 @@ pub fn endpoint(raw: &str) -> Result<reqwest::Url, ()> {
     Ok(url)
 }
 
-fn retry_after(value: Option<&reqwest::header::HeaderValue>) -> Option<u32> {
+fn retry_after(value: Option<&reqwest::header::HeaderValue>, now: SystemTime) -> Option<u32> {
     let value = value?.to_str().ok()?;
     let value = value.trim();
     if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) {
@@ -39,43 +46,62 @@ fn retry_after(value: Option<&reqwest::header::HeaderValue>) -> Option<u32> {
     if httpdate::fmt_http_date(date) != value {
         return None;
     }
-    let wait = date
-        .duration_since(std::time::SystemTime::now())
-        .unwrap_or_default();
-    Some(wait.as_secs_f64().ceil().min(86_400.0) as u32)
+    let wait = date.duration_since(now).unwrap_or_default();
+    Some((wait.as_secs() + u64::from(wait.subsec_nanos() != 0)).min(86_400) as u32)
 }
 
-pub async fn transmit(
-    url: reqwest::Url,
-    authorization: String,
-    body: Vec<u8>,
-) -> (&'static str, Option<&'static str>, Option<u32>) {
+// Pin the first result only after checking every answer, without
+// allocating another list or resolving the name again at send time.
+fn destination(mut answers: impl Iterator<Item = SocketAddr>) -> Result<SocketAddr, Outcome> {
+    let first = answers
+        .next()
+        .ok_or(("retry", Some("provider_resolution"), None))?;
+    if !public(first.ip()) || answers.any(|addr| !public(addr.ip())) {
+        return Err(("failed", Some("endpoint_address_blocked"), None));
+    }
+    Ok(first)
+}
+
+fn receipt(status: u16, header: Option<&reqwest::header::HeaderValue>, now: SystemTime) -> Outcome {
+    match status {
+        200..=299 => ("accepted", None, None),
+        404 | 410 => ("gone", Some("subscription_gone"), None),
+        408 | 429 | 500..=599 => (
+            "retry",
+            Some(if status == 429 {
+                "provider_rate_limited"
+            } else {
+                "provider_rejected"
+            }),
+            retry_after(header, now),
+        ),
+        _ => ("failed", Some("provider_rejected"), None),
+    }
+}
+
+pub async fn transmit(url: reqwest::Url, authorization: String, body: Vec<u8>) -> Outcome {
     let Some(host) = url.host_str() else {
         return ("failed", Some("endpoint_or_keys_invalid"), None);
     };
-    let addresses = match tokio::time::timeout(
+    let address = match tokio::time::timeout(
         Duration::from_secs(15),
         tokio::net::lookup_host((host, 443)),
     )
     .await
     {
-        Ok(Ok(found)) => found.collect::<Vec<_>>(),
+        Ok(Ok(found)) => match destination(found) {
+            Ok(addr) => addr,
+            Err(outcome) => return outcome,
+        },
         _ => return ("retry", Some("provider_resolution"), None),
     };
-    if addresses.is_empty() {
-        return ("retry", Some("provider_resolution"), None);
-    }
-    // Reject mixed answers as well as private or special-use destinations.
-    if addresses.iter().any(|addr| !public(addr.ip())) {
-        return ("failed", Some("endpoint_address_blocked"), None);
-    }
     let client = match reqwest::Client::builder()
         .no_proxy()
         .retry(reqwest::retry::never())
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(15))
-        .resolve(host, addresses[0])
+        .resolve(host, address)
         .build()
     {
         Ok(client) => client,
@@ -94,27 +120,86 @@ pub async fn transmit(
     match response {
         Err(error) if error.is_connect() => ("retry", Some("provider_connection"), None),
         Err(_) => ("uncertain", Some("provider_acceptance_unknown"), None),
-        Ok(response) if response.status().is_success() => ("accepted", None, None),
-        Ok(response) if response.status().as_u16() == 404 || response.status().as_u16() == 410 => {
-            ("gone", Some("subscription_gone"), None)
+        Ok(response) => receipt(
+            response.status().as_u16(),
+            response.headers().get(reqwest::header::RETRY_AFTER),
+            SystemTime::now(),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_known_https_endpoints_and_public_dns_answers_are_usable() {
+        for raw in [
+            "http://fcm.googleapis.com/a",
+            "https://fcm.googleapis.com.invalid/a",
+            "https://user@web.push.apple.com/a",
+            "https://web.push.apple.com:444/a",
+            "https://web.push.apple.com/",
+            "https://web.push.apple.com/a?b",
+            "https://web.push.apple.com/a#b",
+            "https://web.push.apple.com/a\x00",
+        ] {
+            assert!(endpoint(raw).is_err());
         }
-        Ok(response)
-            if response.status().as_u16() == 408
-                || response.status().as_u16() == 429
-                || response.status().is_server_error() =>
-        {
-            let limited = response.status().as_u16() == 429;
-            let after = retry_after(response.headers().get(reqwest::header::RETRY_AFTER));
-            (
-                "retry",
-                Some(if limited {
-                    "provider_rate_limited"
-                } else {
-                    "provider_rejected"
-                }),
-                after,
-            )
+        for host in PROVIDERS {
+            assert!(endpoint(&format!("https://{host}/push/token")).is_ok());
         }
-        Ok(_) => ("failed", Some("provider_rejected"), None),
+        let public: SocketAddr = "8.8.8.8:443".parse().unwrap();
+        assert_eq!(destination([public].into_iter()), Ok(public));
+        assert_eq!(destination(std::iter::empty()).unwrap_err().0, "retry");
+        for blocked in [
+            "127.0.0.1:443",
+            "10.0.0.1:443",
+            "[::1]:443",
+            "[::ffff:127.0.0.1]:443",
+            "169.254.169.254:443",
+        ] {
+            let private = blocked.parse().unwrap();
+            for answers in [[public, private], [private, public]] {
+                assert_eq!(
+                    destination(answers.into_iter()).unwrap_err().1,
+                    Some("endpoint_address_blocked")
+                );
+            }
+        }
+    }
+    #[test]
+    fn provider_receipts_only_honor_bounded_retry_delays_on_transient_failures() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_millis(1700000000500);
+        let date = httpdate::fmt_http_date(now + Duration::from_secs(31));
+        let delay = date.parse().unwrap();
+        for (status, outcome) in [
+            (200, "accepted"),
+            (202, "accepted"),
+            (301, "failed"),
+            (401, "failed"),
+            (404, "gone"),
+            (410, "gone"),
+            (408, "retry"),
+            (429, "retry"),
+            (500, "retry"),
+            (503, "retry"),
+        ] {
+            let (kind, _, wait) = receipt(status, Some(&delay), now);
+            assert_eq!(kind, outcome);
+            assert_eq!(wait, (kind == "retry").then_some(31));
+        }
+        assert_eq!(
+            receipt(429, Some(&delay), now + Duration::from_secs(60)).2,
+            Some(0)
+        );
+        for (text, expected) in [
+            ("00045", Some(45)),
+            ("99999999999", Some(86400)),
+            ("-1", None),
+            ("", None),
+            ("2.5", None),
+        ] {
+            assert_eq!(retry_after(Some(&text.parse().unwrap()), now), expected);
+        }
     }
 }
