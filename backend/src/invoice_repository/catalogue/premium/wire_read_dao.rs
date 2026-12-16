@@ -1,7 +1,7 @@
 //! Bound catalogue premium settings locks and request history writes.
 use crate::invoice_repository::activity_dao::{business, business_write, wire};
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, Func, LockType, Query, WithQuery};
+use sea_query::{Expr, ExprTrait, Func, LockType, Query, WithQuery};
 use sqlx::PgConnection;
 use std::sync::LazyLock;
 
@@ -100,4 +100,67 @@ pub(super) async fn event(
     );
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
+}
+
+fn update_settings_statement(
+    enabled: bool,
+    next: i32,
+    at: String,
+    version: i32,
+    epoch: i32,
+) -> WithQuery {
+    let write = Query::update()
+        .table(("private", "catalogue_lms_settings"))
+        .value("activation", enabled)
+        .value("version", next)
+        .value("updated_by", Func::cust("auth.uid"))
+        .value(
+            "updated_at",
+            Expr::val(at).cast_as("text").cast_as("timestamptz"),
+        )
+        .value("webhook_access_epoch", epoch)
+        .and_where(Expr::col("version").eq(version))
+        .returning_col("organisation_id")
+        .take();
+    business_write(
+        write,
+        business(
+            "company_premium_settings",
+            "updated",
+            Expr::col(("c", "organisation_id")),
+        ),
+        None,
+    )
+}
+
+pub(super) async fn update_settings(
+    db: &mut PgConnection,
+    enabled: bool,
+    next: i32,
+    at: String,
+    version: i32,
+    epoch: i32,
+) -> Result<u64, sqlx::Error> {
+    let (sql, args) = statement(&update_settings_statement(
+        enabled, next, at, version, epoch,
+    ));
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected())
+}
+
+pub fn premium_settings_hooks() -> &'static [Hook] {
+    static SQL: LazyLock<String> =
+        LazyLock::new(|| wire(update_settings_statement(false, 0, String::new(), 0, 0)));
+    static QUERIES: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
+    static HOOKS: LazyLock<[Hook; 1]> = LazyLock::new(|| {
+        [(
+            "private.company_premium_settings",
+            "organisation_id",
+            "all",
+            &*QUERIES,
+        )]
+    });
+    &*HOOKS
 }

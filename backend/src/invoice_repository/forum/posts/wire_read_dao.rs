@@ -1,7 +1,116 @@
 //! Queries for forum posts use the caller's transaction.
+use crate::invoice_repository::activity_dao::{business, business_write, wire};
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, LockType, Query, SelectStatement, TableRef};
+use sea_query::{Expr, ExprTrait, Func, LockType, Query, SelectStatement, TableRef, WithQuery};
 use sqlx::PgConnection;
+use std::sync::LazyLock;
+
+// Each edit journals only a changed row. The actor key is a scalar subquery,
+// preserving the original zero-row and multiple-row behavior.
+fn edited(write: impl Into<sea_query::SubQueryStatement>) -> WithQuery {
+    let actor_key = Expr::from(
+        Query::select()
+            .column("post_key")
+            .from(("private", "forum_actor"))
+            .take(),
+    );
+    business_write(write, business("forum_posts", "updated", actor_key), None)
+}
+
+fn edit_statement(
+    source: &str,
+    content_text: &str,
+    next: i32,
+    previous: i32,
+    at: &str,
+) -> WithQuery {
+    edited(
+        Query::update()
+            .table(("private", "forum_edit_post"))
+            .value(
+                "content",
+                Expr::val(source.to_owned())
+                    .cast_as("text")
+                    .cast_as("jsonb"),
+            )
+            .value("content_text", content_text.to_owned())
+            .value("version", next)
+            .value(
+                "edited_at",
+                Expr::val(at.to_owned())
+                    .cast_as("text")
+                    .cast_as("timestamptz"),
+            )
+            .and_where(Expr::col("version").eq(previous))
+            .and_where(Expr::val(next).ne(previous))
+            .returning_col("version")
+            .take(),
+    )
+}
+
+fn tombstone_statement(source: &str, next: i32, previous: i32, at: &str) -> WithQuery {
+    edited(
+        Query::update()
+            .table(("private", "forum_edit_tombstone"))
+            .value(
+                "content",
+                Expr::val(source.to_owned())
+                    .cast_as("text")
+                    .cast_as("jsonb"),
+            )
+            .value("content_text", Expr::Constant("".into()))
+            .value("version", next)
+            .value(
+                "deleted_at",
+                Expr::val(at.to_owned())
+                    .cast_as("text")
+                    .cast_as("timestamptz"),
+            )
+            .and_where(Expr::col("version").eq(previous))
+            .and_where(Expr::val(next).ne(previous))
+            .returning_col("version")
+            .take(),
+    )
+}
+
+pub(super) async fn edit_post(
+    db: &mut PgConnection,
+    source: &str,
+    content_text: &str,
+    next: i32,
+    previous: i32,
+    at: &str,
+) -> Result<u64, sqlx::Error> {
+    let (sql, args) = statement(&edit_statement(source, content_text, next, previous, at));
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected())
+}
+
+pub(super) async fn edit_tombstone(
+    db: &mut PgConnection,
+    source: &str,
+    next: i32,
+    previous: i32,
+    at: &str,
+) -> Result<u64, sqlx::Error> {
+    let (sql, args) = statement(&tombstone_statement(source, next, previous, at));
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected())
+}
+
+/// Signed runtime statements for edits and tombstones on the posts view.
+pub fn forum_edit_hooks() -> &'static [ActivityHook] {
+    static EDIT: LazyLock<String> = LazyLock::new(|| wire(edit_statement("", "", 0, 0, "")));
+    static TOMBSTONE: LazyLock<String> = LazyLock::new(|| wire(tombstone_statement("", 0, 0, "")));
+    static COMMANDS: LazyLock<[&str; 2]> = LazyLock::new(|| [EDIT.as_str(), TOMBSTONE.as_str()]);
+    static HOOKS: LazyLock<[ActivityHook; 1]> =
+        LazyLock::new(|| [("public.forum_posts", "id", "all", &*COMMANDS)]);
+    &*HOOKS
+}
 
 pub(super) async fn staff(db: &mut PgConnection) -> Result<bool, sqlx::Error> {
     let (sql, args) = statement(
@@ -110,10 +219,6 @@ mod tests {
         assert!(!revision.0.contains(" OF "));
     }
 }
-
-use crate::invoice_repository::activity_dao::{business, business_write, wire};
-use sea_query::WithQuery;
-use std::sync::LazyLock;
 
 // The returned ID remains a UUID in the journal and is rendered as text for
 // the caller. The data-modifying CTE records the same creation atomically.

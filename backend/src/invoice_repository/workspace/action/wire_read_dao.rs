@@ -224,3 +224,81 @@ pub(super) async fn create_settings(db: &mut PgConnection, run: &str) -> Result<
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
 }
+
+fn contact_difference(query: &mut sea_query::SelectStatement) {
+    use sea_query::JoinType;
+    let a = Expr::col(("c", "contact_id"));
+    let b = Expr::col(("p", "contact_id"));
+    let different = a
+        .clone()
+        .ne(b.clone())
+        .or(a.clone().is_null().and(b.clone().is_not_null()))
+        .or(a.is_not_null().and(b.is_null()));
+    query
+        .join_as(
+            JoinType::InnerJoin,
+            ("private", "ws_edit_settings"),
+            "p",
+            Expr::col(("c", "run_id")).equals(("p", "run_id")),
+        )
+        .and_where(different);
+}
+
+fn update_settings_query(contact: Option<&str>, expected: i32, next: i32) -> sea_query::WithQuery {
+    use crate::invoice_repository::activity_dao::{business, business_write};
+    use sea_query::{CommonTableExpression, SelectStatement};
+
+    let write = Query::update()
+        .table(("private", "ws_edit_settings"))
+        .value(
+            "contact_id",
+            Expr::val(contact.map(str::to_owned))
+                .cast_as("text")
+                .cast_as("uuid"),
+        )
+        .value("version", next)
+        .and_where(Expr::col("version").eq(expected))
+        .returning(Query::returning().columns(["version", "run_id", "contact_id"]))
+        .take();
+    let events = business(
+        "course_workspace_settings",
+        "updated",
+        Expr::col(("c", "run_id")),
+    );
+    let result = Query::select().column("version").take();
+    let mut query = business_write(write, events, Some(result));
+    let mut source: SelectStatement = Query::select()
+        .expr(Func::cust("auth.uid"))
+        .expr(Expr::Constant("course.contact_changed".into()))
+        .expr(Expr::col(("c", "run_id")))
+        .from_as("changed", "c")
+        .take();
+    contact_difference(&mut source);
+    let mut transition = Query::insert();
+    transition
+        .into_table(("private", "command_transitions"))
+        .columns(["actor_id", "action", "resource_id"])
+        .select_from(source)
+        .expect("three transition columns");
+    let mut notified = CommonTableExpression::new();
+    notified.table_name("notified").query(transition);
+    query.cte(notified);
+    query
+}
+
+pub(super) fn update_settings_sql() -> String {
+    statement(&update_settings_query(None, 0, 1)).0.0
+}
+
+pub(super) async fn update_settings(
+    db: &mut PgConnection,
+    contact: Option<&str>,
+    expected: i32,
+    next: i32,
+) -> Result<bool> {
+    let (sql, args) = statement(&update_settings_query(contact, expected, next));
+    Ok(sqlx::query_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .is_some())
+}

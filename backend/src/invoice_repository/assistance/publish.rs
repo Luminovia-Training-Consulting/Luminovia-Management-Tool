@@ -1,7 +1,7 @@
 //! Draft versions, immutable publications and replay-safe management receipts.
 use super::*;
 mod wire_read_dao;
-pub use wire_read_dao::announcement_activity_hooks;
+pub use wire_read_dao::{announcement_activity_hooks, announcement_archive_activity_hooks};
 fn empty() -> Value {
     json!({})
 }
@@ -154,11 +154,25 @@ pub(super) async fn manage(db: &mut PgConnection, p: Input) -> Result<Value> {
             "announcement.published"
         }
         "archive" if !archived => {
-            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_EDIT_NOTICES_2).bind(&key).bind(next).bind(crate::invoice_repository::period::write_time()).execute(&mut *db).await?;
+            wire_read_dao::archive_state(
+                db,
+                &key,
+                next,
+                true,
+                crate::invoice_repository::period::write_time(),
+            )
+            .await?;
             "announcement.archived"
         }
         "recover" if archived => {
-            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_EDIT_NOTICES_3).bind(&key).bind(next).bind(crate::invoice_repository::period::write_time()).execute(&mut *db).await?;
+            wire_read_dao::archive_state(
+                db,
+                &key,
+                next,
+                false,
+                crate::invoice_repository::period::write_time(),
+            )
+            .await?;
             "announcement.recovered"
         }
         _ => return Err(BAD),

@@ -3,7 +3,9 @@ mod wire_read_dao;
 use super::*;
 use sha2::{Digest, Sha256};
 use validation::Times;
-pub use wire_read_dao::{block_load_template_hooks, block_load_times_hooks};
+pub use wire_read_dao::{
+    block_load_slots_hooks, block_load_template_hooks, block_load_times_hooks,
+};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Preview {
@@ -290,11 +292,7 @@ async fn insert(
             .bind(title)
             .fetch_one(&mut *db)
             .await?;
-    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_CREATED_BLOCK_LOAD_SLOTS)
-        .bind(&key)
-        .bind(&run)
-        .execute(&mut *db)
-        .await?;
+    wire_read_dao::create_slots(db, &key, &run).await?;
     dao::record(
         db,
         dao::Import {

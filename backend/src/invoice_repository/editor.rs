@@ -16,7 +16,7 @@ use sqlx::{PgConnection, Row};
 mod dao;
 mod linked;
 mod run;
-pub use run::exam_activity_hooks;
+pub use run::{exam_activity_hooks, slot_activity_hooks};
 mod template;
 pub use template::edit_template_activity_hooks;
 const TEMPLATE: &str = "/rest/v1/rpc/save_course_template";

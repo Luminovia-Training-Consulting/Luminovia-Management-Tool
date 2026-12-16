@@ -81,3 +81,51 @@ mod tests {
         assert!(!first_page.0.contains("WHERE"));
     }
 }
+
+fn cancellation_statement(key: &str) -> sea_query::WithQuery {
+    use crate::invoice_repository::{
+        activity_dao::{business, business_write},
+        builder::uuid,
+    };
+    let write = Query::update()
+        .table(("private", "request_write_requests"))
+        .value("status", Expr::Constant("cancelled".into()))
+        .and_where(Expr::col("id").eq(uuid(key)))
+        .and_where(Expr::col("status").eq(Expr::Constant("submitted".into())))
+        .and_where(Expr::col("job_id").is_null())
+        .returning(Query::returning().column("id"))
+        .take();
+    business_write(
+        write,
+        business("client_course_requests", "updated", Expr::col(("c", "id"))),
+        None,
+    )
+}
+
+pub(super) async fn cancel(db: &mut PgConnection, key: &str) -> Result<u64> {
+    let (sql, args) = statement(&cancellation_statement(key));
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected())
+}
+
+pub fn cancellation_signature() -> &'static str {
+    static SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        crate::invoice_repository::activity_dao::wire(cancellation_statement(""))
+    });
+    SQL.as_str()
+}
+
+pub fn cancellation_hooks() -> &'static [(
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+)] {
+    use std::sync::LazyLock;
+    static QUERIES: LazyLock<[&str; 1]> = LazyLock::new(|| [cancellation_signature()]);
+    static HOOKS: LazyLock<[(&str, &str, &str, &[&str]); 1]> =
+        LazyLock::new(|| [("private.client_course_requests", "id", "all", &*QUERIES)]);
+    &*HOOKS
+}

@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) mod entry;
 pub use entry::submission_hooks;
 mod wire_read_dao;
+pub use wire_read_dao::{cancellation_hooks, cancellation_signature};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -208,15 +209,7 @@ pub(super) async fn cancel(db: &mut PgConnection, args: Key) -> Result<Value> {
         return Err(BAD);
     }
     orders::begin(db).await?;
-    if sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_REQUEST_WRITE_REQUESTS,
-    )
-    .bind(&request.key)
-    .execute(&mut *db)
-    .await?
-    .rows_affected()
-        != 1
-    {
+    if wire_read_dao::cancel(db, &request.key).await? != 1 {
         return Err(STALE);
     }
     request.status = "cancelled".to_owned();

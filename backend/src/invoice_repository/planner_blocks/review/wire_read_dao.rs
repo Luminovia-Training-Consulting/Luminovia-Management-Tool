@@ -3,6 +3,71 @@ use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
 use sea_query::{Expr, ExprTrait, Order, Query};
 use sqlx::{PgConnection, postgres::PgRow};
 
+fn template_statement(title: String, description: String) -> sea_query::WithQuery {
+    use crate::invoice_repository::activity_dao::{business, business_write};
+    use sea_query::{Condition, Func, JoinType};
+
+    let write = Query::update()
+        .table(("private", "block_edit_templates"))
+        .value("title", title)
+        .value("description", description)
+        .returning_all()
+        .take();
+    // The original activity excludes operational timestamps and records a
+    // missing prior row as a change. The final count includes unchanged rows.
+    let fields = |alias: &'static str| {
+        Expr::from(Func::cust("pg_catalog.to_jsonb").arg(Expr::col(alias)))
+            .sub(Expr::Constant("updated_at".into()).cast_as("text"))
+            .sub(Expr::Constant("last_seen_at".into()).cast_as("text"))
+    };
+    let mut events = business("course_templates", "updated", Expr::col(("c", "id")));
+    events
+        .join_as(
+            JoinType::LeftJoin,
+            ("private", "block_edit_templates"),
+            "previous",
+            Expr::col(("c", "id")).equals(("previous", "id")),
+        )
+        .cond_where(
+            Condition::any()
+                .add(Expr::col(("previous", "id")).is_null())
+                .add(fields("c").ne(fields("previous"))),
+        );
+    business_write(
+        write,
+        events,
+        Some(Query::select().expr(Expr::Constant(1.into())).take()),
+    )
+}
+
+pub(super) async fn save_template(
+    db: &mut PgConnection,
+    title: String,
+    description: String,
+) -> Result<u64, sqlx::Error> {
+    let (sql, args) = statement(&template_statement(title, description));
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected())
+}
+
+pub fn block_edit_template_hooks() -> &'static [(
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+)] {
+    use crate::invoice_repository::activity_dao::wire;
+    use std::sync::LazyLock;
+    static SQL: LazyLock<String> =
+        LazyLock::new(|| wire(template_statement(String::new(), String::new())));
+    static COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
+    static HOOKS: LazyLock<[(&str, &str, &str, &[&str]); 1]> =
+        LazyLock::new(|| [("public.course_templates", "id", "all", &*COMMANDS)]);
+    &*HOOKS
+}
+
 pub(super) async fn offers(
     db: &mut PgConnection,
     keys: &[String],

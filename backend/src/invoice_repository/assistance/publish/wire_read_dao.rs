@@ -249,3 +249,89 @@ pub(super) async fn create(db: &mut PgConnection) -> Result<String, sqlx::Error>
     let (sql, args) = statement(&create_statement());
     sqlx::query_scalar_with(sql, args).fetch_one(db).await
 }
+
+/// Compare the complete prior public projection for the activity journal.
+fn archive_state_statement(
+    key: &str,
+    next: i32,
+    archived: bool,
+    now: String,
+) -> sea_query::WithQuery {
+    use crate::invoice_repository::activity_dao::{business, business_write};
+
+    let timestamp = Expr::val(now).cast_as("text").cast_as("timestamptz");
+    let archive_time = if archived {
+        timestamp.clone()
+    } else {
+        Expr::Constant("NULL".into())
+    };
+    let write = Query::update()
+        .table(("private", "assist_edit_notices"))
+        .value("archived_at", archive_time)
+        .value("updated_at", timestamp)
+        .value("version", next)
+        .and_where(Expr::col("id").eq(uuid(key)))
+        .returning_all()
+        .take();
+    let mut events = business("portal_announcements", "updated", Expr::col(("c", "id")));
+    let comparable = |row| {
+        Expr::from(sea_query::Func::cust("pg_catalog.to_jsonb").arg(Expr::col(row))).sub(
+            Expr::val(vec!["updated_at".to_owned(), "last_seen_at".to_owned()]).cast_as("text[]"),
+        )
+    };
+    let current = comparable("c");
+    let previous = comparable("previous");
+    events
+        .join_as(
+            sea_query::JoinType::LeftJoin,
+            ("private", "portal_announcements"),
+            "previous",
+            Expr::col(("c", "id")).equals(("previous", "id")),
+        )
+        .and_where(
+            current
+                .clone()
+                .ne(previous.clone())
+                .or(current
+                    .clone()
+                    .is_null()
+                    .and(previous.clone().is_not_null()))
+                .or(current.is_not_null().and(previous.is_null())),
+        );
+    business_write(
+        write,
+        events,
+        Some(Query::select().column(sea_query::Asterisk).take()),
+    )
+}
+
+/// Archive and recovery retain distinct timestamp assignments. The caller
+/// checks the version while holding the lock acquired before this write.
+pub(super) async fn archive_state(
+    db: &mut PgConnection,
+    key: &str,
+    next: i32,
+    archived: bool,
+    now: String,
+) -> Result<(), sqlx::Error> {
+    let (sql, args) = statement(&archive_state_statement(key, next, archived, now));
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}
+
+/// Expose both runtime statements for the reader's portal announcement grant.
+pub fn announcement_archive_activity_hooks() -> &'static [ActivityHook] {
+    use crate::invoice_repository::activity_dao::wire;
+    use std::sync::LazyLock;
+
+    static SQL: LazyLock<[String; 2]> = LazyLock::new(|| {
+        [
+            wire(archive_state_statement("", 0, true, String::new())),
+            wire(archive_state_statement("", 0, false, String::new())),
+        ]
+    });
+    static STATEMENTS: LazyLock<[&str; 2]> = LazyLock::new(|| [SQL[0].as_str(), SQL[1].as_str()]);
+    static HOOKS: LazyLock<[ActivityHook; 1]> =
+        LazyLock::new(|| [("private.portal_announcements", "id", "all", &*STATEMENTS)]);
+    &*HOOKS
+}

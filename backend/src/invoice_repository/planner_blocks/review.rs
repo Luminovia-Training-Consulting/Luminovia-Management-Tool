@@ -3,6 +3,7 @@ mod slot_dao;
 #[path = "review/wire_read_dao.rs"]
 mod wire_read_dao;
 use super::*;
+pub use wire_read_dao::block_edit_template_hooks;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Offers {
@@ -367,18 +368,12 @@ async fn publish(db: &mut PgConnection, key: &str, data: &Value, provisional: bo
     if renamed.is_some() {
         webhooks::arm(db, webhooks::Write::Template).await?;
     }
-    let saved = sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_BLOCK_EDIT_TEMPLATES,
-    )
-    .bind(title)
-    .bind(description)
-    .execute(&mut *db)
-    .await?;
+    let saved = wire_read_dao::save_template(db, title, description).await?;
     if let Some(template) = renamed {
         webhooks::finish_one(
             db,
             &template,
-            (saved.rows_affected() == 1).then_some(webhooks::Notice::TemplateTitle),
+            (saved == 1).then_some(webhooks::Notice::TemplateTitle),
         )
         .await?;
     }

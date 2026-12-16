@@ -2,7 +2,7 @@ use super::*;
 
 mod wire_read_dao;
 
-pub use wire_read_dao::metadata_activity_hooks;
+pub use wire_read_dao::{answer_signature, metadata_activity_hooks, moderation_signature};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -87,16 +87,15 @@ pub(super) async fn moderate(db: &mut PgConnection, input: Moderate) -> Result<V
             .record_optional(&mut *db)
             .await?
             .ok_or(BAD)?;
-    let changed = sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_FORUM_MODERATE_THREAD,
+    let changed = wire_read_dao::moderate(
+        db,
+        input.p_locked.unwrap_or(locked),
+        input.p_pinned.unwrap_or(pinned),
+        input.p_archived.unwrap_or(archived),
+        crate::invoice_repository::period::write_time(),
     )
-    .bind(input.p_locked.unwrap_or(locked))
-    .bind(input.p_pinned.unwrap_or(pinned))
-    .bind(input.p_archived.unwrap_or(archived))
-    .bind(crate::invoice_repository::period::write_time())
-    .execute(&mut *db)
     .await?;
-    if changed.rows_affected() != 1 {
+    if changed != 1 {
         return Err(STALE);
     }
     audit(
@@ -127,14 +126,13 @@ pub(super) async fn answer(db: &mut PgConnection, input: Answer) -> Result<Value
             return Err(BAD);
         }
     }
-    let changed = sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_FORUM_SELECT_ANSWER,
+    let changed = wire_read_dao::answer(
+        db,
+        post.as_deref(),
+        crate::invoice_repository::period::write_time(),
     )
-    .bind(&post)
-    .bind(crate::invoice_repository::period::write_time())
-    .execute(&mut *db)
     .await?;
-    if changed.rows_affected() != 1 {
+    if changed != 1 {
         return Err(STALE);
     }
     audit(

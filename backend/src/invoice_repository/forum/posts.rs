@@ -1,7 +1,7 @@
 use super::*;
 pub(super) mod wire_read_dao;
-pub use wire_read_dao::forum_creation_hooks;
 use crate::invoice_repository::write_limits::{Capacity, Rate};
+pub use wire_read_dao::{forum_creation_hooks, forum_edit_hooks};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -161,15 +161,8 @@ pub(super) async fn edit(db: &mut PgConnection, input: Edit) -> Result<Value> {
     let action_at = observed.to_string();
     let next = save_revision(db, &post, &old).await?;
     let changes =
-        sqlx::query(crate::invoice_repository::business_activity::UPDATED_FORUM_EDIT_POST)
-            .bind(doc.source)
-            .bind(doc.text)
-            .bind(next)
-            .bind(old.version)
-            .bind(&action_at)
-            .execute(&mut *db)
-            .await?;
-    if changes.rows_affected() != 1 {
+        wire_read_dao::edit_post(db, &doc.source, &doc.text, next, old.version, &action_at).await?;
+    if changes != 1 {
         return Err(STALE);
     }
     touch(db, &action_at).await?;
@@ -189,15 +182,15 @@ pub(super) async fn delete(db: &mut PgConnection, input: Delete) -> Result<Value
     }
     let next = save_revision(db, &post, &old).await?;
     let tombstone = json!({"type":"doc","content":[{"type":"paragraph"}]});
-    let changes =
-        sqlx::query(crate::invoice_repository::business_activity::UPDATED_FORUM_EDIT_TOMBSTONE)
-            .bind(tombstone.to_string())
-            .bind(next)
-            .bind(old.version)
-            .bind(jiff::Timestamp::now().to_string())
-            .execute(&mut *db)
-            .await?;
-    if changes.rows_affected() != 1 {
+    let changes = wire_read_dao::edit_tombstone(
+        db,
+        &tombstone.to_string(),
+        next,
+        old.version,
+        &jiff::Timestamp::now().to_string(),
+    )
+    .await?;
+    if changes != 1 {
         return Err(STALE);
     }
     let accepted = state.accepted.filter(|key| key != &post);

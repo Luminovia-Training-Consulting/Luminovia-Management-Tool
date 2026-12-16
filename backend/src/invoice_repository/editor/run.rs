@@ -6,7 +6,7 @@ use crate::invoice_repository::schedule_webhooks as webhooks;
 use std::collections::BTreeMap;
 
 mod wire_read_dao;
-pub use wire_read_dao::exam_activity_hooks;
+pub use wire_read_dao::{exam_activity_hooks, slot_activity_hooks};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Run {
@@ -67,12 +67,7 @@ async fn update_slots(db: &mut PgConnection, run: &str, slots: &[(i64, i64)]) ->
             .await?;
     }
     if !starts.is_empty() {
-        sqlx::query(crate::invoice_repository::business_activity::CREATED_EDIT_SLOT)
-            .bind(run)
-            .bind(starts)
-            .bind(ends)
-            .execute(&mut *db)
-            .await?;
+        wire_read_dao::create_slots(db, run, starts, ends).await?;
     }
     Ok(())
 }
