@@ -47,10 +47,10 @@ pub(super) async fn handle(
         Err(400) => return error(400, "invalid_request"),
         Err(_) => return error(503, "invitation_unavailable"),
     };
-    let Some(request_id) = uuid(&reservation["request_id"]).map(str::to_owned) else {
+    let Some(request_id) = uuid(&reservation["request_id"]) else {
         return requested();
     };
 
-    super::account_invite::deliver_company(store, auth, &request_id).await;
+    super::account_invite::deliver_company(store, auth, request_id, &normalized, None).await;
     requested()
 }
