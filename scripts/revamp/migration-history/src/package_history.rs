@@ -7,13 +7,18 @@ const ARCHIVE_MAX: u64 = 4 * 1024 * 1024;
 
 /// Authenticate the entire archive before emitting a length index and raw bytes.
 pub(crate) fn decode_prefix() -> io::Result<()> {
-    use io::{Read, Write};
+    use io::Read;
     let mut bytes = Vec::new();
     io::stdin()
         .lock()
         .take(ARCHIVE_MAX + 1)
         .read_to_end(&mut bytes)?;
-    let history = History::checkout_prefix_bytes(&bytes)?;
+    write_sources(&History::checkout_prefix_bytes(&bytes)?)
+}
+
+/// A snapshot is fully validated before its index or first byte can escape.
+pub(crate) fn write_sources(history: &History) -> io::Result<()> {
+    use io::Write;
     let index: Vec<_> = history
         .academy_sources()
         .map(|(name, text)| (name, text.len()))

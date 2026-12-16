@@ -198,6 +198,7 @@ name = "migration-history"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "rustix",
  "sea-query",
  "serde_json",
  "sha1",

@@ -2,9 +2,10 @@
  * The pinned payload is the manifest plus the exact release bytes from d9d0bed6.
  * It authenticates paths as well as contents independently of gzip settings.
  */
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 
 export const archivePath = "supabase/migration-history.gz";
@@ -58,6 +59,27 @@ export function decodeMigrationHistory(buffer) {
   const raw = result.stdout;
   if (result.status !== 0 || !raw)
     throw new Error("Migration history does not match the reviewed release");
+  return parseSources(raw);
+}
+
+// 32 MiB of SQL plus at most 4,096 filenames and lengths in the index.
+const sourceOptions = { env: {}, timeout: 120000, maxBuffer: 34 * 1024 * 1024, encoding: "buffer" };
+const sourceArgs = directory => ["source-files", resolve(directory instanceof URL ? fileURLToPath(directory) : directory)];
+const execute = promisify(execFile);
+
+export function migrationFiles(directory) {
+  const result = spawnSync(migrationPlanner(), sourceArgs(directory), sourceOptions);
+  if (result.status !== 0 || !result.stdout)
+    throw new Error("Could not validate migration sources");
+  return parseSources(result.stdout);
+}
+
+export async function readMigrationFiles(directory) {
+  const { stdout } = await execute(migrationPlanner(), sourceArgs(directory), sourceOptions);
+  return parseSources(stdout);
+}
+
+function parseSources(raw) {
   const end = raw.indexOf("\n");
   if (end < 0) throw new Error("Missing migration index");
   const entries = new Map();

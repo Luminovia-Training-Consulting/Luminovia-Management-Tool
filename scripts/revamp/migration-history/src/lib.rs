@@ -95,7 +95,23 @@ fn regular(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
     if !path.symlink_metadata()?.is_file() {
         return Err(invalid());
     }
-    bounded(File::open(path)?, limit)
+    // Validate the opened handle as well. A swapped final symlink must not
+    // redirect the read, and a substituted FIFO must not block the verifier.
+    #[cfg(unix)]
+    let file = {
+        use rustix::fs::{Mode, OFlags, open};
+        File::from(open(
+            path,
+            OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+            Mode::empty(),
+        )?)
+    };
+    #[cfg(not(unix))]
+    let file = File::open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(invalid());
+    }
+    bounded(file, limit)
 }
 
 // A dangling symlink or an inaccessible entry must not look like the absent

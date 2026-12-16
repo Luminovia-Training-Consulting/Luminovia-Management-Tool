@@ -3,8 +3,8 @@
  * disposable seed DML. Source PDF bytes stay outside the repository; their exact hashes
  * and revision metadata retain provenance. This module never connects to a database.
  */
-import {createRequire} from "node:module";
 import {createHash} from "node:crypto";
+import {createRequire} from "node:module";
 import {existsSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
 import {basename, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -45,17 +45,14 @@ function historicalCatalogueMigration(prefix) {
         "Original catalogue provenance is unavailable. Reading historical labels requires the reviewed migration history.",
     );
     if (!existsSync(new URL("./migration-history.mjs", import.meta.url))) throw missing();
-    const {archivePath, migrationSources} = createRequire(import.meta.url)("./migration-history.mjs");
+    const {archivePath, migrationFiles} = createRequire(import.meta.url)("./migration-history.mjs");
     const root = resolve(import.meta.dirname, "..");
     const directory = resolve(root, "supabase/migrations");
     if (!existsSync(resolve(root, archivePath)) && !existsSync(directory)) throw missing();
-    const {archived, loose} = migrationSources(root);
-    const name = [...archived.keys(), ...loose].find((file) =>
-        file.startsWith(prefix),
-    );
+    const files = migrationFiles(directory);
+    const name = [...files.keys()].find((file) => file.startsWith(prefix));
     if (!name) throw missing();
-    return archived.get(name)?.toString("utf8") ??
-        readFileSync(resolve(directory, name), "utf8");
+    return files.get(name).toString("utf8");
 }
 
 export function originalCatalogue() {
