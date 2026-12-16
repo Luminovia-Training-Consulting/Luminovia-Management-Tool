@@ -1,6 +1,7 @@
 use super::{DENIED, PgConnection, Result, Value};
+use crate::invoice_repository::activity_dao::{business, business_write};
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Order, Query};
+use sea_query::{Expr, ExprTrait, Order, Query, WithQuery};
 
 pub(super) async fn lock_management(db: &mut PgConnection) -> Result<Option<(bool, i32)>> {
     let (sql, args) = statement(
@@ -81,13 +82,9 @@ pub(super) async fn insert_delegation(
     revision: i32,
     actor: &str,
 ) -> Result<()> {
-    sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_MANAGE_DELEGATION)
-        .bind(member)
-        .bind(enable)
-        .bind(revision)
-        .bind(actor)
-        .execute(db)
-        .await?;
+    let query = delegation_insert(member, enable, revision, actor);
+    let (sql, args) = statement(&query);
+    sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
 }
 
@@ -183,4 +180,49 @@ pub(super) async fn licence(db: &mut PgConnection) -> Result<Licence> {
         storage,
         api_requests,
     })
+}
+
+fn delegation_insert(member: &str, enable: bool, revision: i32, actor: &str) -> WithQuery {
+    let mut write = Query::insert();
+    write
+        .into_table(("private", "academy_manage_delegation"))
+        .columns(["user_id", "enabled", "version", "updated_by"])
+        .values_panic([
+            uuid(member),
+            Expr::val(enable),
+            Expr::val(revision),
+            uuid(actor),
+        ])
+        .returning_col("user_id");
+    business_write(
+        write,
+        business(
+            "academy_management_delegations",
+            "created",
+            Expr::col(("c", "user_id")),
+        ),
+        None,
+    )
+}
+
+/// The installer signs the same statement used by the delegation writer.
+pub fn academy_manage_delegation_hooks() -> &'static [(
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+)] {
+    use std::sync::LazyLock;
+    static SQL: LazyLock<String> =
+        LazyLock::new(|| statement(&delegation_insert("", false, 1, "")).0.0);
+    static HOOKS: LazyLock<[(&str, &str, &str, &[&str]); 1]> = LazyLock::new(|| {
+        static SIGNATURES: LazyLock<[&str; 1]> = LazyLock::new(|| [&SQL]);
+        [(
+            "private.academy_management_delegations",
+            "user_id",
+            "all",
+            &*SIGNATURES,
+        )]
+    });
+    &*HOOKS
 }

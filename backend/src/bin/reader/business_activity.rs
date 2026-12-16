@@ -9,7 +9,7 @@ use std::io::{self, Write};
 
 const CAPTURE: &str = "8adbaf14208f72bd3c14361cbe71bab8928ad7dff51eaeb2b80a0c8fc766a157";
 
-type Hook = (
+pub(super) type Hook = (
     &'static str,
     &'static str,
     &'static str,
@@ -32,7 +32,22 @@ fn hooks() -> impl Iterator<Item = &'static Hook> {
         .chain(luminovia_backend::invoice_repository::filled_job_activity_hooks())
         .chain(luminovia_backend::invoice_repository::class_activity_hooks())
         .chain(luminovia_backend::invoice_repository::creator_copy_hooks())
+        .chain(luminovia_backend::invoice_repository::company_create_hooks())
+        .chain(luminovia_backend::invoice_repository::copy_template_hooks())
+        .chain(luminovia_backend::invoice_repository::block_load_template_hooks())
+        .chain(luminovia_backend::invoice_repository::academy_manage_delegation_hooks())
+        .chain(luminovia_backend::invoice_repository::academy_customer_settings_hooks())
+        .chain(luminovia_backend::invoice_repository::settings_activity_hooks())
         .chain(luminovia_backend::invoice_repository::swap_hooks())
+}
+
+pub(super) fn statement_for(hooks: &[Hook], table: &str) -> io::Result<&'static str> {
+    let Some((_, _, _, [statement])) = hooks.iter().find(|hook| hook.0 == table) else {
+        return Err(io::Error::other(format!(
+            "missing single statement for {table}"
+        )));
+    };
+    Ok(statement)
 }
 
 pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
@@ -149,18 +164,14 @@ fn installer_accepts_previous_and_typed_announcement_creates() {
     let mut output = Vec::new();
     install(&mut output, "announcement_fixture_login").unwrap();
     let output = String::from_utf8(output).unwrap();
-    let [(table, key, filter, [current])] =
-        luminovia_backend::invoice_repository::announcement_activity_hooks()
-    else {
-        panic!("one announcement activity signature");
-    };
-    assert_eq!(
-        (*table, *key, *filter),
-        ("private.portal_announcements", "id", "all")
-    );
+    let table = "private.portal_announcements";
+    let hooks = luminovia_backend::invoice_repository::announcement_activity_hooks();
+    let current = statement_for(hooks, table).unwrap();
+    let (_, key, filter, _) = hooks.iter().find(|hook| hook.0 == table).unwrap();
+    assert_eq!((*key, *filter), ("id", "all"));
     let previous = sql::CREATED_ASSIST_EDIT_NOTICES;
     let [previous, current] =
-        [previous, *current].map(|query| format!("'{:x}'", Sha256::digest(query.as_bytes())));
+        [previous, current].map(|query| format!("'{:x}'", Sha256::digest(query.as_bytes())));
     assert_ne!(previous, current);
     let allowed = output
         .lines()
@@ -247,22 +258,18 @@ fn installer_accepts_previous_and_typed_class_creates() {
     let mut output = Vec::new();
     install(&mut output, "class_fixture_login").unwrap();
     let output = String::from_utf8(output).unwrap();
-    let [(table, key, filter, [current])] =
-        luminovia_backend::invoice_repository::class_activity_hooks()
-    else {
-        panic!("one class creation signature");
-    };
-    assert_eq!(
-        (*table, *key, *filter),
-        ("private.course_classes", "id", "all")
-    );
+    let table = "private.course_classes";
+    let hooks = luminovia_backend::invoice_repository::class_activity_hooks();
+    let current = statement_for(hooks, table).unwrap();
+    let (_, key, filter, _) = hooks.iter().find(|hook| hook.0 == table).unwrap();
+    assert_eq!((*key, *filter), ("id", "all"));
     let previous = sql::CREATED_CLASS_WRITE_CLASSES;
-    assert_ne!(previous, *current);
+    assert_ne!(previous, current);
     let allowed = output
         .lines()
         .find(|line| line.contains("resource_kind='course_classes' and"))
         .unwrap();
-    for command in [previous, *current] {
+    for command in [previous, current] {
         assert!(allowed.contains(&format!("'{:x}'", Sha256::digest(command.as_bytes()))));
     }
 }

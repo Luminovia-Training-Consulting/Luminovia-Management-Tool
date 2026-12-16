@@ -1,5 +1,6 @@
 //! Course directory. Parent limits apply before reading slots or allocations.
 //! No customer names, contacts or identity fields are inferred from related jobs.
+mod wire_read_dao;
 use super::super::*;
 use super::instant;
 use crate::invoice_repository::builder::{statement, text as column_text, uuid_set};
@@ -39,16 +40,16 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
             .map_err(|_| BAD)?;
     }
     let actor = id(&q.actor)?;
-    let rows=sqlx::query("select r.id::text,r.template_id::text,r.organisation_id::text,r.time_zone,
- r.delivery_type,r.venue,r.published,r.teaching_language,r.creation_origin,r.own_lecturers_only,
- r.archived_at::text,r.created_at::text
- from private.library_runs r where auth.uid()=$1::text::uuid and ($2::text is null or r.id=$2::text::uuid)
- and ($3::text is null or r.organisation_id=$3::text::uuid)
- and ($4::text is null or r.created_at<$4::text::timestamptz or (r.created_at=$4::text::timestamptz and r.id>$5::text::uuid))
- and (not $6 or exists(select from private.library_offers_v2 j where j.course_run_id=r.id and j.company_internal and j.mine))
- order by r.created_at desc,r.id limit 50")
- .bind(&actor).bind(q.run.as_deref().map(id).transpose()?).bind(q.company.as_deref().map(id).transpose()?)
- .bind(q.before_at.as_deref()).bind(q.before_id.as_deref().map(id).transpose()?).bind(q.internal).fetch_all(&mut *db).await?;
+    let rows = wire_read_dao::page(
+        db,
+        &actor,
+        q.run.as_deref().map(id).transpose()?.as_deref(),
+        q.company.as_deref().map(id).transpose()?.as_deref(),
+        q.before_at.as_deref(),
+        q.before_id.as_deref().map(id).transpose()?.as_deref(),
+        q.internal,
+    )
+    .await?;
     if rows.is_empty() {
         return Ok(json!([]));
     }

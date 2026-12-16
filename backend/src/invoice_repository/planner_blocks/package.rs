@@ -3,6 +3,7 @@ mod wire_read_dao;
 use super::*;
 use sha2::{Digest, Sha256};
 use validation::Times;
+pub use wire_read_dao::block_load_template_hooks;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Preview {
@@ -263,13 +264,7 @@ async fn insert(
     times: &Times,
 ) -> Result<()> {
     let title = text(item, "title")?.trim_matches(' ');
-    let template: String = sqlx::query_scalar(
-        crate::invoice_repository::business_activity::CREATED_BLOCK_LOAD_TEMPLATES,
-    )
-    .bind(title)
-    .bind(org)
-    .fetch_one(&mut *db)
-    .await?;
+    let template = wire_read_dao::create_template(db, title, org).await?;
     let origin = crate::invoice_repository::job_effects::origin(db, None).await?;
     let run: String = sqlx::query_scalar(
         crate::invoice_repository::taxonomy::arm(

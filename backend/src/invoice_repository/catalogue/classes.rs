@@ -248,11 +248,7 @@ pub(super) async fn contact(db: &mut PgConnection, p: Selection) -> Result<Value
     .await?
     .is_none()
     {
-        sqlx::query(crate::invoice_repository::business_activity::CREATED_CLASS_WRITE_DEFAULTS)
-            .bind(&key)
-            .bind(selected)
-            .execute(&mut *db)
-            .await?;
+        wire_read_dao::create_defaults(db, &key, selected.as_deref()).await?;
     }
     read(db, &key).await
 }

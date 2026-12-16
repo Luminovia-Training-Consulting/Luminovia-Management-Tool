@@ -6,6 +6,7 @@ use sqlx::PgConnection;
 
 mod branding;
 mod customer;
+pub use customer::academy_customer_settings_hooks;
 mod dao;
 mod exams;
 use dao::{Gate, lock};

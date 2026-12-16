@@ -13,6 +13,7 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 mod grades;
 mod papers;
 mod schedule;
+pub use schedule::settings_activity_hooks;
 mod state;
 pub(super) mod window;
 type Result<T> = std::result::Result<T, ReadError>;

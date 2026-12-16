@@ -183,12 +183,16 @@ another. Individual files are also checked against their original baseline. Newl
 legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
-The current inventory has 2,586 explicit SQLx query prefixes in 667
-source files. Of these, 1,545 occur in 315 files named `dao.rs` or ending in
+The current inventory has 2,586 explicit SQLx query prefixes in 670
+source files. Of these, 1,555 occur in 318 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 1,498 bound statement calls,
-including 1,477 in DAOs. The remaining 1,088 SQLx markers form the
+markers alone cannot prove use of a builder. There are 1,511 bound statement calls,
+including 1,489 in DAOs. The remaining 1,075 SQLx markers form the
 upper bound checked by the regression test.
+
+Install the reader rules before enabling the new DAO statements. The installer
+accepts the previous and current signatures during rollout, including both
+journal rules for class dispatch defaults and the organisation time-zone rule.
 
 | Group | Builder calls | Other SQLx calls |
 | --- | ---: | ---: |

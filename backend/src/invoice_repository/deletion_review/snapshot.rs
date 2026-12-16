@@ -1,5 +1,6 @@
 use super::*;
 use md5::{Digest, Md5};
+use sea_query::{Expr, ExprTrait, Func, Order, Query};
 
 pub(super) fn digest(data: &[u8]) -> String {
     super::super::request_keys::fingerprint(data)
@@ -17,14 +18,26 @@ pub(super) fn digest_list(rows: &[String]) -> String {
 
 /// Only use for sources that already have a stable canonical order.
 async fn ordered(db: &mut PgConnection, owner: Option<&str>) -> Result<(usize, String)> {
-    let query = if let Some(id) = owner {
-        sqlx::query("select to_jsonb(r)::text from public.chat_rooms r where r.owner_id=$1::text::uuid order by r.id limit 50001").bind(id)
+    let mut select = Query::select();
+    if let Some(id) = owner {
+        select
+            .expr(
+                Func::cust("pg_catalog.to_jsonb")
+                    .arg(Expr::col("r"))
+                    .cast_as("text"),
+            )
+            .from_as(("public", "chat_rooms"), "r")
+            .and_where(Expr::col(("r", "owner_id")).eq(super::super::builder::uuid(id)))
+            .order_by(("r", "id"), Order::Asc);
     } else {
-        sqlx::query(
-            "select review_hash from private.deletion_account_audit order by review_hash limit 50001",
-        )
-    };
-    let mut rows = query.fetch(db);
+        select
+            .column("review_hash")
+            .from(("private", "deletion_account_audit"))
+            .order_by("review_hash", Order::Asc);
+    }
+    select.limit(50001);
+    let (sql, args) = super::super::builder::statement(&select);
+    let mut rows = sqlx::query_with(sql, args).fetch(db);
     let mut count = 0;
     let mut hash = Md5::new();
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {

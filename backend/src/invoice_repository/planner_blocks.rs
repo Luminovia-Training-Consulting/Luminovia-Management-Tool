@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 pub(super) mod assignment;
 mod documents;
 mod package;
+pub use package::block_load_template_hooks;
 mod review;
 mod validation;
 type Result<T> = std::result::Result<T, ReadError>;

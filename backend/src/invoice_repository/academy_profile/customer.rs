@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 mod dao;
+pub use dao::academy_customer_settings_hooks;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

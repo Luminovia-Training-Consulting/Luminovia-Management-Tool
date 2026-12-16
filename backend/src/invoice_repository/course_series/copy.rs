@@ -1,5 +1,6 @@
 use super::*;
 mod wire_read_dao;
+pub use wire_read_dao::copy_template_hooks;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Input {
@@ -139,21 +140,9 @@ async fn template(
         return Ok(key.to_owned());
     }
     if mode == "blank" {
-        return Ok(sqlx::query_scalar(
-            crate::invoice_repository::business_activity::CREATED_COPY_WRITE_TEMPLATES,
-        )
-        .bind(title)
-        .bind(org)
-        .fetch_one(db)
-        .await?);
+        return Ok(wire_read_dao::create_template(db, title, org).await?);
     }
-    let result: String = sqlx::query_scalar(
-        crate::invoice_repository::business_activity::CREATED_COPY_WRITE_TEMPLATES_2,
-    )
-    .bind(key)
-    .bind(title)
-    .fetch_one(&mut *db)
-    .await?;
+    let result = wire_read_dao::copy_template(db, key, title).await?;
     target(db, &result).await?;
     let selected: Vec<String> =
         crate::invoice_repository::projection_dao::copy_write_topics_for_template_id(&key)
