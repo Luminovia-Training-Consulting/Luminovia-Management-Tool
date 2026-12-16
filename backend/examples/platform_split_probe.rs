@@ -1,6 +1,6 @@
 //! Compare synthetic, cent-valued reference rows from the isolated PostgreSQL fixture.
 //! Legacy fixed rows use: rate total platform expected_rate expected_total expected_platform expected_bps.
-//! Daily rows include the unit and timezone-resolved sessions (see scripts/testing/fixtures/legacy/platform_split_daily.sql).
+//! Daily rows include the unit and timezone-resolved sessions (see tests/platform_daily.rs).
 use luminovia_backend::platform_split::{Budget, RateUnit, Schedule, Split};
 use luminovia_backend::teaching_price::{PriceError, Session};
 use std::io::{self, BufRead};

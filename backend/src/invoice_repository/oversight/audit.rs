@@ -108,7 +108,7 @@ async fn query(db: &mut PgConnection, q: Page, exporting: bool) -> Result<Value>
         cursor: before.map(utc).zip(key),
         limit: (q.p_limit + 1) as u64,
     }
-    .fetch(db)
+    .read_page(db)
     .await?;
     let more = rows.len() > q.p_limit as usize;
     if exporting && more {

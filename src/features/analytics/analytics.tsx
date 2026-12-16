@@ -305,6 +305,11 @@ function AnalyticsView({
         query.data.can_model_pipeline &&
         !organisation && (
           <RevenueForecast
+            key={period.from + "/" + period.through}
+            reportPeriod={{
+              from: period.from,
+              until: analyticsUntil(period) ?? "",
+            }}
             actor={actor}
             zone={query.data.time_zone}
             preferredCurrency={selectedCurrency}

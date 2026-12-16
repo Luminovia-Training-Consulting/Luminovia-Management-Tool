@@ -6,8 +6,8 @@ import {createHash} from "node:crypto";
 import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync,} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import test from "node:test";
-import {createPreviewPackage} from "./pr-preview-package.mjs";
+import test, {after} from "node:test";
+import {fileURLToPath} from "node:url";
 import {publishPullRequestPreview} from "./pr-preview-deployments.mjs";
 import {preparePackagedPreview} from "./runtime-pr-preview.mjs";
 
@@ -432,6 +432,38 @@ test("manual cleanup uses actual artifact expiry and closes stale links", async 
     );
 });
 
+// Exercise the actual CI binary against the JavaScript launcher. Build it
+// once per suite outside the committed test repository.
+let packager;
+let binaryDirectory;
+after(() => {
+    if (binaryDirectory) rmSync(binaryDirectory, {recursive: true, force: true});
+});
+function createPreviewPackage({cwd, output, headSha, testedSha, runId, runAttempt, number}) {
+    if (!packager) {
+        binaryDirectory = mkdtempSync(join(tmpdir(), "luminovia-pr-binary-"));
+        const source = fileURLToPath(new URL("pr-preview-package.rs", import.meta.url));
+        const executable = join(binaryDirectory, "preview-package");
+        execFileSync("rustc", ["--edition=2021", source, "-o", executable], {timeout: 30_000});
+        packager = executable;
+    }
+    execFileSync(packager, [output], {
+        cwd,
+        env: {
+            ...process.env,
+            PR_HEAD_SHA: headSha,
+            GITHUB_SHA: testedSha,
+            GITHUB_RUN_ID: String(runId),
+            GITHUB_RUN_ATTEMPT: String(runAttempt),
+            PR_NUMBER: String(number),
+            CI_PROFILE: "standard",
+        },
+        stdio: "pipe",
+        timeout: 30_000,
+    });
+    return JSON.parse(readFileSync(join(output, "manifest.json"), "utf8"));
+}
+
 function withRepository(operation) {
     const directory = mkdtempSync(join(tmpdir(), "luminovia-pr-package-"));
     try {
@@ -661,7 +693,7 @@ test("package fixtures stay canonical inside the complete runner's rewritten tes
         mkdirSync(join(directory, "scripts"));
         for (const name of [
             "runtime-pr-previews.test.mjs",
-            "pr-preview-package.mjs",
+            "pr-preview-package.rs",
             "pr-preview-deployments.mjs",
             "runtime-pr-preview.mjs",
             "runtime-github-config.mjs",

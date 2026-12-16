@@ -89,6 +89,15 @@ impl Inputs {
                 .pipeline;
             let text = |key: &str| row.try_get::<Option<&str>, _>(key);
             let amount = |key: &str| text(key)?.map(cents).transpose();
+            if row.try_get::<bool, _>("company_internal")? {
+                p.internal(
+                    slots,
+                    row.try_get("capacity")?,
+                    amount("internal_amount")?,
+                    amount("internal_fee")?,
+                )?;
+                continue;
+            }
             let gross = amount("offer_total")?;
             let price = || gross.ok_or(ReadError::Invalid);
             let (cost, margin) = if let Some(fixed) = amount("fixed")? {
@@ -111,26 +120,23 @@ impl Inputs {
                     split.map(|s| s.lecturer.total),
                     split.map(|s| s.platform_total),
                 )
-            } else if text("platform_percent_override")?.is_some() {
-                let total = price()?;
-                let fee = lecturer_share(total, cents(row.try_get("regular_percent")?)?)
-                    .map_err(|_| ReadError::Invalid)?;
-                (Some(fee), Some(total - fee))
+            } else if text("pricing_mode")? == Some("role_split")
+                || text("platform_percent_override")?.is_some()
+            {
+                role_split(
+                    gross,
+                    amount("regular_percent")?,
+                    amount("senior_percent")?,
+                    text("platform_percent_override")?.is_some(),
+                )?
             } else {
-                let mode = text("pricing_mode")?;
                 let cost = amount("total_amount")?;
-                (
-                    if mode == Some("role_split") {
-                        None
-                    } else {
-                        cost
-                    },
-                    if mode == Some("legacy") {
-                        gross.zip(cost).map(|(g, c)| g - c)
-                    } else {
-                        None
-                    },
-                )
+                let margin = if text("pricing_mode")? == Some("legacy") {
+                    gross.zip(cost).map(|(g, c)| g - c)
+                } else {
+                    None
+                };
+                (cost, margin)
             };
             let extend = |value: i64| value.checked_mul(slots).ok_or(ReadError::Invalid);
             if let Some(cost) = cost {
@@ -158,9 +164,11 @@ impl Inputs {
                     .entry((day.first_of_month(), row.try_get("currency")?))
                     .or_default()
                     .pipeline;
-                if let Some(amount) = row.try_get::<Option<&str>, _>("amount")? {
-                    add(&mut p.requests, cents(amount)?)?
-                }
+                p.request(
+                    row.try_get::<Option<&str>, _>("amount")?
+                        .map(cents)
+                        .transpose()?,
+                )?;
             }
         }
         Ok(())
@@ -210,7 +218,64 @@ fn scale(value: i64, n: i128, d: i128) -> Result<i64, ReadError> {
         .try_into()
         .map_err(|_| ReadError::Invalid)
 }
+// An explicit offer overrides account defaults. Without one, a role-independent
+// estimate is possible only when the quoted rates for both roles agree.
+fn role_split(
+    gross: Option<i64>,
+    regular: Option<i64>,
+    senior: Option<i64>,
+    overridden: bool,
+) -> Result<(Option<i64>, Option<i64>), ReadError> {
+    let Some((total, rate)) = gross.zip(regular) else {
+        return Ok((None, None));
+    };
+    if !overridden && senior != Some(rate) {
+        return Ok((None, None));
+    }
+    let fee = lecturer_share(total, rate).map_err(|_| ReadError::Invalid)?;
+    Ok((
+        Some(fee),
+        Some(total.checked_sub(fee).ok_or(ReadError::Invalid)?),
+    ))
+}
+
 impl Pipeline {
+    fn request(&mut self, gross: Option<i64>) -> Result<(), ReadError> {
+        if let Some(amount) = gross {
+            add(&mut self.requests, amount)?;
+        }
+        // No fee is agreed on a submitted request. Never imply a zero fee or a
+        // known zero margin merely because the customer supplied a budget.
+        add(&mut self.unknown_cost, 1)?;
+        add(&mut self.unknown_margin, 1)
+    }
+    fn internal(
+        &mut self,
+        free: i64,
+        capacity: i64,
+        gross: Option<i64>,
+        fee: Option<i64>,
+    ) -> Result<(), ReadError> {
+        // Internal prices belong to the job as a whole. A confirmed position
+        // already owns that price, including when it starts outside this window.
+        if free < capacity {
+            return Ok(());
+        }
+        if let Some(amount) = gross {
+            let cost = fee.unwrap_or(0);
+            add(&mut self.cost, cost)?;
+            add(&mut self.gross, amount)?;
+            add(
+                &mut self.margin,
+                amount.checked_sub(cost).ok_or(ReadError::Invalid)?,
+            )?;
+        } else {
+            add(&mut self.unknown_margin, free)?;
+            add(&mut self.unknown_cost, free)?;
+        }
+        Ok(())
+    }
+
     pub fn weighted(&self, probability: f64) -> Result<(Option<i64>, i64, i64), ReadError> {
         let decimal = probability.to_string();
         let digits = decimal.split_once('.').map_or(0, |(_, frac)| frac.len());
@@ -238,6 +303,43 @@ impl Pipeline {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn common_role_rates_use_exact_rounding_without_guessing_a_role() {
+        assert_eq!(
+            role_split(Some(10001), Some(5000), Some(5000), false).unwrap(),
+            (Some(5001), Some(5000))
+        );
+        assert_eq!(
+            role_split(Some(550000), Some(0), Some(0), false).unwrap(),
+            (Some(0), Some(550000))
+        );
+        assert_eq!(
+            role_split(Some(400000), Some(5000), Some(6000), false).unwrap(),
+            (None, None)
+        );
+        assert_eq!(
+            role_split(Some(400000), Some(5000), None, true).unwrap(),
+            (Some(200000), Some(200000))
+        );
+    }
+    #[test]
+    fn internal_price_is_not_multiplied_by_capacity_or_repeated_after_acceptance() {
+        let mut p = Pipeline::default();
+        p.internal(2, 2, Some(550000), Some(0)).unwrap();
+        p.internal(1, 2, Some(550000), Some(0)).unwrap();
+        p.internal(1, 1, Some(400000), Some(250000)).unwrap();
+        assert_eq!(p.weighted(1.0).unwrap(), (Some(250000), 950000, 700000));
+        p.internal(1, 1, None, None).unwrap();
+        assert_eq!((p.unknown_cost, p.unknown_margin), (1, 1));
+        assert_eq!(p.weighted(1.0).unwrap(), (None, 950000, 700000));
+    }
+    #[test]
+    fn submitted_budgets_are_not_predicted_profit() {
+        let mut p = Pipeline::default();
+        p.request(Some(946000)).unwrap();
+        assert_eq!((p.unknown_cost, p.unknown_margin), (1, 1));
+        assert_eq!(p.weighted(1.0).unwrap(), (None, 946000, 0));
+    }
     #[test]
     fn weight_after_grouping_with_independent_request_rounding() {
         let p = Pipeline {

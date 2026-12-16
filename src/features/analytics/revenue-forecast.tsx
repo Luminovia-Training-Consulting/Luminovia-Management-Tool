@@ -1,11 +1,12 @@
-/** Read-only outlook for confirmed work, scoped by the existing forecast RPC. */
+/** Confirmed and potential course earnings, scoped by the existing forecast RPC. */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { DateTime } from "luxon";
 import { useTranslation } from "react-i18next";
 import { ErrorState, Field, Loading } from "../../components/common";
 import { currencyCodes, type CurrencyCode } from "../../lib/currencies";
-import { forecastQuery } from "../workbench/finance-api";
+import { exactAmount, exactCents } from "../../lib/exact-money";
+import { forecastPeriodSchema, forecastQuery } from "../workbench/finance-api";
 import { BarChart, ChartKey, ChartTable, type ChartSeries } from "./charts";
 import { Totals } from "./report-ui";
 import { forecastPeriod, reportDateLabel, type ForecastWindow } from "./period";
@@ -15,9 +16,11 @@ function total(values: ChartSeries["values"]) {
   let cents = 0;
   for (const value of values) {
     if (value === null) return null;
-    cents += Math.round(value * 100);
+    const n = exactCents(value);
+    if (n === null || !Number.isSafeInteger(cents + n)) return null;
+    cents += n;
   }
-  return cents / 100;
+  return exactAmount(cents);
 }
 
 /** Show confirmed contract values by course start, independently of invoice receipts. */
@@ -26,36 +29,47 @@ export default function RevenueForecast({
   zone,
   preferredCurrency,
   compact = false,
+  reportPeriod,
 }: {
   actor: string;
   zone: string;
   preferredCurrency?: CurrencyCode;
   compact?: boolean;
+  reportPeriod?: { from: string; until: string };
 }) {
   const { t, i18n } = useTranslation("analytics");
   const locale = i18n.resolvedLanguage ?? i18n.language;
-  const [window, setWindow] = useState<ForecastWindow>("90");
+  const report = forecastPeriodSchema.safeParse(reportPeriod);
+  const [window, setWindow] = useState<ForecastWindow | "report">(
+    report.success ? "report" : "90",
+  );
+  const [potential, setPotential] = useState(compact);
   const [forecastYear, setForecastYear] = useState(
     () => DateTime.now().setZone(zone).year + 1,
   );
   const [selectedCurrency, setCurrency] = useState<CurrencyCode>();
   const now = DateTime.now().setZone(zone);
-  const period = forecastPeriod(window, forecastYear, now);
+  const period =
+    window === "report" && report.success
+      ? report.data
+      : forecastPeriod(window === "report" ? "90" : window, forecastYear, now);
   const through = DateTime.fromISO(period.until, { zone: "UTC" })
     .minus({ days: 1 })
     .toISODate();
-  // The RPC still supports explicit scenarios for operating tools. The finance
-  // outlook always requests confirmed work and never displays pipeline values.
+  // One snapshot for both columns. Probability 1 means every remaining
+  // position is filled, with no discount on the accepted commitments.
   const forecast = useQuery(
     forecastQuery(
       actor,
       period,
-      0,
+      potential ? 1 : 0,
       Boolean(period.from && period.until),
-      "confirmed",
+      potential ? undefined : "confirmed",
     ),
   );
   const data = forecast.isSuccess ? forecast.data : undefined;
+  const compare =
+    potential && data?.gross_authorized && data.pipeline_probability === 1;
   const currencies = currencyCodes.filter((code) =>
     data?.months.some((month) => month.currency === code),
   );
@@ -136,37 +150,113 @@ export default function RevenueForecast({
           },
         ]),
   ];
-  const moneyItems = (
-    data?.gross_authorized ? [margin, gross, costs] : [costs]
-  ).map(({ name, values }) => {
-    const amount = total(values);
+  const open: ChartSeries = {
+    name: t("openVolume"),
+    tone: "future",
+    values: months.map((row) => row.pipeline_gross_known),
+  };
+  const openMargin: ChartSeries = {
+    name: t("openProfit"),
+    tone: "future",
+    values: months.map((row) => row.pipeline_margin_known ?? null),
+  };
+  function combined(
+    name: string,
+    base: ChartSeries,
+    extra: ChartSeries,
+  ): ChartSeries {
     return {
-      label: name,
-      value: amount === null ? t("notAvailable") : format(amount),
+      name,
+      tone: "open",
+      values: base.values.map((value, i) =>
+        total([value, extra.values[i] ?? null]),
+      ),
     };
-  });
+  }
+  const scenarios = compare
+    ? [
+        combined(t("possibleProfit"), margin, openMargin),
+        combined(t("possibleRevenue"), gross, open),
+        openMargin,
+        open,
+      ]
+    : [];
+  const incomplete = months.some(
+    (row) =>
+      row.pipeline_margin_unknown_positions ||
+      row.pipeline_cost_unknown_positions ||
+      row.pipeline_margin_known == null ||
+      row.pipeline_gross_known == null,
+  );
+  function readings(items: ChartSeries[]) {
+    return items.map(({ name, values }) => {
+      const amount = total(values);
+      return {
+        label: name,
+        value: amount === null ? t("notAvailable") : format(amount),
+      };
+    });
+  }
+  const moneyItems = readings(
+    data?.gross_authorized ? [margin, gross, costs] : [costs],
+  );
   const windowLabel = (range: ForecastWindow) =>
-    range === "year"
-      ? t("calendarYear")
-      : range === "quarter"
-        ? t("nextCalendarQuarter")
-        : t("forecastDays", { count: Number(range) });
+    range === "currentQuarter"
+      ? t("currentQuarter")
+      : range === "currentYear"
+        ? t("currentYear")
+        : range === "nextYear"
+          ? t("nextCalendarYear")
+          : range === "year"
+            ? t("calendarYear")
+            : range === "quarter"
+              ? t("nextCalendarQuarter")
+              : t("forecastDays", { count: Number(range) });
 
   return (
     <section
       className={`panel finance-forecast-overview${data?.gross_authorized && months.length > 0 ? " finance-forecast-with-margin" : ""}`}
     >
       <div className="analytics-section-heading">
-        <h2>{t("financeForecast")}</h2>
+        <h2>{t(compare ? "financeComparison" : "financeForecast")}</h2>
         <div className="analytics-filters finance-forecast-filters">
+          {(data?.gross_authorized ||
+            (!data && potential) ||
+            forecast.isError) && (
+            <Field id="forecast-mode" label={t("forecastMode")}>
+              <select
+                value={potential ? "possible" : "confirmed"}
+                onChange={(event) =>
+                  setPotential(event.target.value === "possible")
+                }
+              >
+                <option value="confirmed">{t("financeForecast")}</option>
+                <option value="possible">{t("financeComparison")}</option>
+              </select>
+            </Field>
+          )}
           <Field id="analytics-forecast-window" label={t("forecastWindow")}>
             <select
               value={window}
               onChange={(event) =>
-                setWindow(event.target.value as ForecastWindow)
+                setWindow(event.target.value as ForecastWindow | "report")
               }
             >
-              {(["30", "60", "90", "quarter", "year"] as const).map((range) => (
+              {report.success && (
+                <option value="report">{t("reportWindow")}</option>
+              )}
+              {(
+                [
+                  "30",
+                  "60",
+                  "90",
+                  "currentQuarter",
+                  "quarter",
+                  "currentYear",
+                  "nextYear",
+                  "year",
+                ] as const
+              ).map((range) => (
                 <option value={range} key={range}>
                   {windowLabel(range)}
                 </option>
@@ -208,6 +298,9 @@ export default function RevenueForecast({
           )}
         </div>
       </div>
+      {reportPeriod && !report.success && (
+        <p className="analytics-muted">{t("separatePeriod")}</p>
+      )}
       {period.from && through && (
         <p className="finance-forecast-period muted">
           {reportDateLabel({ from: period.from, through }, locale)}
@@ -220,6 +313,19 @@ export default function RevenueForecast({
         (months.length > 0 ? (
           <>
             <Totals items={[...moneyItems, ...countItems]} />
+            {compare && (
+              <div className="finance-potential">
+                <h3>{t("fullOccupancy")}</h3>
+                <Totals items={readings(scenarios)} />
+                <p className="analytics-muted">{t("potentialBasis")}</p>
+                {incomplete && (
+                  <p className="finance-incomplete">{t("partialPotential")}</p>
+                )}
+              </div>
+            )}
+            {potential && data.gross_authorized && !compare && (
+              <p role="status">{t("potentialUnavailable")}</p>
+            )}
             <p className="analytics-muted">{t("confirmedForecastBasis")}</p>
             {data.gross_authorized && (
               <p className="analytics-muted">{t("confirmedMarginBasis")}</p>
@@ -246,7 +352,11 @@ export default function RevenueForecast({
             )}
             <ChartTable
               {...table}
-              series={data.gross_authorized ? [...series, margin] : series}
+              series={
+                data.gross_authorized
+                  ? [...series, margin, ...scenarios]
+                  : series
+              }
             />
           </>
         ) : (

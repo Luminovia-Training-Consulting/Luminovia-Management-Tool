@@ -231,7 +231,7 @@ it("loads the Control Center's confirmed figures only when its shared period is 
   );
   expect(
     fake.rpc.mock.calls.filter(([name]) => name === "course_start_planning"),
-  ).toEqual([["course_start_planning", {}, { get: true }]]);
+  ).toEqual([["course_start_planning", {}]]);
 
   await act(async () => {
     await i18n.changeLanguage("en");

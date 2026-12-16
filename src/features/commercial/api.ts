@@ -217,7 +217,10 @@ export const invoiceRecordQuery = (actor: string, all: boolean, id: string) =>
         .rpc("invoice_record", { p_invoice_id: id, p_all: all })
         .abortSignal(signal);
       if (error) throw error;
-      return invoiceRecordsSchema.parse(data ?? []);
+      // Keep unexpected records out of the actor-specific detail cache.
+      return invoiceRecordsSchema
+        .parse(data ?? [])
+        .filter((row) => row.id === id && (all || row.user_id === actor));
     },
   });
 

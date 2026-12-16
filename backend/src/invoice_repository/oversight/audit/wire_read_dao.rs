@@ -162,7 +162,7 @@ impl Journal<'_> {
             .limit(self.limit)
             .take()
     }
-    pub(super) async fn fetch(self, db: &mut PgConnection) -> Result<Vec<PgRow>, sqlx::Error> {
+    pub(super) async fn read_page(self, db: &mut PgConnection) -> Result<Vec<PgRow>, sqlx::Error> {
         let (sql, args) = statement(&self.projection());
         sqlx::query_with(sql, args).fetch_all(db).await
     }

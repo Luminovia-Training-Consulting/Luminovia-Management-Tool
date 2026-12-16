@@ -1,13 +1,10 @@
 //! Confirmed occupancy for operational queues and financial reports.
 //! Keep the reader-specific views: finance and job management are distinct grants.
-use super::{MAX_PAYMENTS, ReadError, period::stamp};
+use super::{ReadError, period::stamp};
 use jiff::Timestamp;
 mod dao;
-use sqlx::{
-    PgConnection, Postgres, Row,
-    postgres::{PgArguments, PgRow},
-    query::Query,
-};
+pub(super) use dao::available;
+use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::HashMap;
 
 pub(super) const ANALYTICS_TIMES: &str = "select job_id::text as claim_id,starts_at::text from private.analytics_job_times where job_id=any($1::text[]::uuid[])";
@@ -36,30 +33,13 @@ pub(super) fn before_deadline(raw: Option<&str>, now: Timestamp) -> Result<bool,
     }
 }
 
-pub(super) async fn available(
+async fn offers(
     db: &mut PgConnection,
-    query: Query<'_, Postgres, PgArguments>,
+    candidates: Vec<PgRow>,
     scope: Scope,
     lower: Timestamp,
     upper: Timestamp,
 ) -> Result<Vec<Offer>, ReadError> {
-    // Bound accepted rows after checking the deadline. Old, closed offers
-    // must not exhaust the report limit or trigger a schedule lookup.
-    let mut candidates = Vec::new();
-    let mut rows = query.fetch(&mut *db);
-    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        let row = row?;
-        if let Scope::Forecast(now) | Scope::Analytics(now) = scope
-            && !before_deadline(row.try_get("claim_deadline")?, now)?
-        {
-            continue;
-        }
-        if candidates.len() == MAX_PAYMENTS {
-            return Err(ReadError::TooLarge);
-        }
-        candidates.push(row);
-    }
-    drop(rows);
     // Each query is scoped by the caller's own grant. A later slot in the
     // requested month cannot move an earlier job into this forecast.
     let schedule = match scope {

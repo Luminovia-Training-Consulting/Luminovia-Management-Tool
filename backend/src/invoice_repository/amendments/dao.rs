@@ -1,7 +1,9 @@
 //! Runtime and installer share one statement shape, including NULL revisions.
 //! All values remain bound. Never vary the projection based on caller data.
+use super::{INVALID, ReadError, Result, Versions};
 use crate::invoice_repository::builder::uuid;
 use sea_query::{Expr, ExprTrait, Func, JoinType, PostgresQueryBuilder, Query, SelectStatement};
+use sqlx::{PgConnection, Row};
 use std::sync::LazyLock;
 
 fn revision(alias: &'static str, version: Option<i32>) -> Expr {
@@ -151,9 +153,49 @@ mod tests {
     }
 }
 
+/// Stream bounded claim versions without collecting the entire revision history.
+pub(in crate::invoice_repository) async fn reduce<'query>(
+    db: &mut PgConnection,
+    query: sqlx::query::Query<
+        'query,
+        sqlx::Postgres,
+        impl sqlx::IntoArguments<sqlx::Postgres> + 'query,
+    >,
+    max_claims: usize,
+) -> Result<Versions> {
+    let mut rows = query.fetch(db);
+    let mut selected = Versions::new();
+    let mut count = 0;
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        count += 1;
+        if count > crate::invoice_repository::MAX_PAYMENTS {
+            return Err(ReadError::TooLarge);
+        }
+        let row = row?;
+        let key: &str = row.try_get(0)?;
+        let version: Option<i32> = row.try_get(1)?;
+        // The left join supplies a single NULL for an unamended claim.
+        if let Some(current) = selected.get_mut(key) {
+            if current.is_none() || version.is_none() || *current == version {
+                return Err(INVALID);
+            }
+            *current = std::cmp::max(*current, version);
+        } else {
+            selected.insert(key.to_owned(), version);
+            if selected.len() > max_claims {
+                return Err(INVALID);
+            }
+        }
+    }
+    Ok(selected)
+}
+
 /// Enumerate visible revision numbers under the caller's transaction and scope.
-pub(in crate::invoice_repository) async fn latest(db: &mut sqlx::PgConnection, scope: super::ScopeFor<'_>) -> super::Result<super::Versions> {
-    use super::{ScopeFor, reduce};
+pub(in crate::invoice_repository) async fn latest(
+    db: &mut sqlx::PgConnection,
+    scope: super::ScopeFor<'_>,
+) -> super::Result<super::Versions> {
+    use super::ScopeFor;
     use crate::invoice_repository::builder::statement;
 
     let mut query = Query::select().to_owned();

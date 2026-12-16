@@ -46,6 +46,38 @@ const labels = {
   noCompanyMatches: ["Keine passenden Unternehmen", "No matching companies"],
   timelineFilter: ["Zeige im Auftragsdiagramm", "Show in the assignment chart"],
   allSeries: ["Alle Zeitstatus", "All time statuses"],
+  reportWindow: ["Wie im Bericht", "Match report dates"],
+  forecastMode: ["Auftragsstatus", "Forecast scope"],
+  separatePeriod: [
+    "Der Bericht umfasst mehr als 367 Tage. Wähle für die Kursfinanzen einen eigenen Zeitraum.",
+    "This report spans more than 367 days. Select a separate period for course finances.",
+  ],
+  financeComparison: [
+    "Bestätigte und mögliche Kursfinanzen",
+    "Confirmed and potential course finances",
+  ],
+  currentQuarter: ["Laufendes Quartal", "Current quarter"],
+  currentYear: ["Laufendes Kalenderjahr", "Current calendar year"],
+  fullOccupancy: [
+    "Wenn alle offenen Stellen besetzt werden",
+    "If all open positions are filled",
+  ],
+  openVolume: ["Offenes Auftragsvolumen", "Open volume"],
+  openProfit: ["Zusätzlicher Plattformgewinn", "Additional platform profit"],
+  possibleRevenue: ["Möglicher Gesamtumsatz", "Possible revenue"],
+  possibleProfit: ["Möglicher Plattformgewinn", "Possible platform profit"],
+  potentialBasis: [
+    "Der mögliche Umsatz umfasst bestätigte Aufträge, offene Stellen und bepreiste Anfragen. Zum bestätigten Gewinn kommen nur offene Stellen mit bekannter Aufteilung hinzu. Anfragen zählen nur zum Umsatz.",
+    "Possible revenue includes confirmed work, open positions and priced requests. Only open positions with a known split add to confirmed profit. Requests affect revenue only.",
+  ],
+  partialPotential: [
+    "Bei offenen Positionen fehlen Preise oder Honorare. Der Vergleich berücksichtigt nur bekannte Beträge.",
+    "Some prices or fees are missing. The comparison includes known amounts only.",
+  ],
+  potentialUnavailable: [
+    "Das offene Volumen ist momentan nicht verfügbar.",
+    "Open volume is currently unavailable.",
+  ],
   forecastWindow: ["Zeitraum der Kursfinanzen", "Course finance period"],
   forecastDays: ["Nächste {{count}} Tage", "Next {{count}} days"],
   nextCalendarQuarter: ["Nächstes Kalenderquartal", "Next calendar quarter"],

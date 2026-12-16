@@ -1723,11 +1723,21 @@ each read. The loopback API can serve the grouped result at
 large datasets retain their database totals. No production routing or
 write ownership changes are implied.
 
-On a disposable migrated fixture with pipefail enabled, run
+Run the native daily matrix without a database or historical routines.
 
 ```sh
-psql -XqAt -v ON_ERROR_STOP=1 -f scripts/testing/fixtures/legacy/platform_split_daily.sql | cargo run --locked --manifest-path backend/Cargo.toml --example platform_split_probe
+cargo test --locked --manifest-path backend/Cargo.toml --features finance-db --test platform_daily
 ```
+
+The test reconstructs all ten sessions across seven schedules using IANA
+zones, 206 budgets and four rate units. A SHA-256 digest covers each
+reference line in byte-sorted scenario, unit and ascending budget order.
+The reference uses PostgreSQL 17 decimal division of the remaining fee
+by the course quantity, rounded to two decimals. Each line contains
+lecturer rate, lecturer total, platform total and platform basis points
+as space-separated integers or the word `invalid`, followed by LF.
+The original comparison remains reproducible from the archived Git
+revision `9154851`. The current test has no PostgreSQL runtime dependency.
 
 All 5,768 daily cases matched PostgreSQL 17, including 16 invalid budgets.
 Intermediate decimal rounding for hourly and teaching-unit divisors matters

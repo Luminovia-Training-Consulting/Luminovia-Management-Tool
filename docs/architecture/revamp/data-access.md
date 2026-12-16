@@ -187,7 +187,7 @@ The inventory excludes Rust type references to `sqlx::query::Query`.
 All 2,322 explicit SQLx query prefixes occur in 469 files named `dao.rs`
 or ending in `_dao.rs`. The last column tracks the SQLx `query*_with`
 family (2,310 calls). The regression test rejects new sites outside DAOs,
-direct executor batches, and increases above per-file exception limits.
+direct executor batches, forwarded SQLx fetches in services, and increases above per-file exception limits.
 The six historical worklists have ceilings of 0, 2, 2, 1, 4 and 3.
 
 The twelve exceptions are nine table locks (including the deletion graph
@@ -200,7 +200,13 @@ and are checked separately. Worker role, search path, and timeout settings
 are transaction-local bound values. The learning scanner locks 19 relations
 sequentially to preserve permission checks after lock waits.
 
-Install the reader rules before enabling the new DAO statements. The installer
+Install the reader rules before enabling the new DAO statements. Refresh
+the forecast offer inputs, confirmed claims, active sessions, base and
+staff session views together. Open internal prices require gross access.
+The legacy finance schedule fallback is restricted to confirmed claims
+without any assignment history, release events or emergency days. This
+does not create sessions, enable invoicing or change teaching access.
+The installer
 accepts the previous and current signatures during rollout, including both
 journal rules for class dispatch defaults and the organisation time-zone rule.
 
@@ -566,14 +572,14 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 749 files for review. Comments, documentation
+The current scan flagged 748 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.
 
-Sixteen tracked SQL files remain. Nine belong to the vendored Supabase
+Fifteen tracked SQL files remain. Nine belong to the vendored Supabase
 initialization and development tree, one to the host database summary,
-three to catalogue inspection and three to testing fixtures. They are
+three to catalogue inspection and two to testing fixtures. They are
 not covered by the SQLx marker count. The repository also contains
 inline statements in installer, maintenance and test tools. Check the
 deployment profile and consumers separately before retiring them.

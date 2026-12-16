@@ -2,7 +2,15 @@ import { DateTime } from "luxon";
 import { formatUtcDate } from "../../lib/dates";
 
 export type AnalyticsPeriod = { from: string; through: string };
-export type ForecastWindow = "30" | "60" | "90" | "quarter" | "year";
+export type ForecastWindow =
+  | "30"
+  | "60"
+  | "90"
+  | "currentQuarter"
+  | "quarter"
+  | "currentYear"
+  | "nextYear"
+  | "year";
 
 /** Present inclusive report dates without shifting them into the browser's time zone. */
 export function reportDateLabel(period: AnalyticsPeriod, locale: string) {
@@ -15,20 +23,22 @@ export function forecastPeriod(
   year: number,
   now: DateTime,
 ) {
-  if (window === "year") {
+  if (window === "year" || window === "currentYear" || window === "nextYear") {
+    const selectedYear =
+      window === "year" ? year : now.year + (window === "nextYear" ? 1 : 0);
     const from = DateTime.fromObject(
-      { year, month: 1, day: 1 },
-      {
-        zone: now.zone,
-      },
+      { year: selectedYear, month: 1, day: 1 },
+      { zone: now.zone },
     );
     return {
       from: from.toISODate() ?? "",
       until: from.plus({ years: 1 }).toISODate() ?? "",
     };
   }
-  if (window === "quarter") {
-    const from = now.startOf("quarter").plus({ quarters: 1 });
+  if (window === "quarter" || window === "currentQuarter") {
+    const from = now
+      .startOf("quarter")
+      .plus({ quarters: window === "quarter" ? 1 : 0 });
     return {
       from: from.toISODate() ?? "",
       until: from.plus({ quarters: 1 }).toISODate() ?? "",

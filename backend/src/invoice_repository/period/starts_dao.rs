@@ -111,3 +111,11 @@ pub(super) async fn earliest(
     let (sql, args) = statement(&starts(source, ids));
     super::claim_starts(db, sqlx::query_with(sql, args)).await
 }
+
+pub(super) async fn set_validated_zone(
+    db: &mut sqlx::PgConnection,
+    name: &str,
+) -> Result<(), super::ReadError> {
+    local_context!(db, "validated_zone" => name).await?;
+    Ok(())
+}

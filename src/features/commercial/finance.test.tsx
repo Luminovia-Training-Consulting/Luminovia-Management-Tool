@@ -22,7 +22,6 @@ import {
 } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createClient } from "@supabase/supabase-js";
 import i18n from "../../lib/i18n";
 import { monthlyInvoiceTrend } from "../../test/monthly-invoice-trend";
 import { analyticsAccessQuery, analyticsReportQuery } from "../analytics/api";
@@ -43,7 +42,6 @@ import type {
 
 const state = vi.hoisted(() => ({
   rpc: vi.fn(),
-  from: vi.fn(),
   mutate: vi.fn(),
   upload: vi.fn(),
   download: vi.fn(),
@@ -62,7 +60,6 @@ const authFixture = vi.hoisted(() => ({
 vi.mock("../../lib/supabase", () => ({
   db: () => ({
     rpc: state.rpc,
-    from: state.from,
     auth: { getSession: state.getSession },
   }),
 }));
@@ -95,7 +92,7 @@ let earningsReadError: Error | null;
 /** Return an actor-owned accepted fee in its original currency. */
 function earning(id: string, currency: "EUR" | "AUD" = "EUR"): EarningRecord {
   return {
-    claim_id: id,
+    claim_id: id === "eur-a" ? eurClaim : id,
     job_id: `job-${id}`,
     lecturer_id: actor,
     lecturer_name: "Fictional Rowan",
@@ -120,7 +117,7 @@ function earning(id: string, currency: "EUR" | "AUD" = "EUR"): EarningRecord {
 /** Supply a confirmed invoice with a known remaining payment balance. */
 function invoice(): InvoiceRecord {
   return {
-    id: "invoice-a",
+    id: defaultInvoice,
     user_id: actor,
     user_name: "Fictional Rowan",
     number: "FICTIONAL-001",
@@ -130,21 +127,21 @@ function invoice(): InvoiceRecord {
     total_amount: 120,
     paid_amount: 20,
     status: "approved",
-    document_id: "document-a",
-    document_version_id: "document-version-a",
-    claim_ids: ["eur-a"],
+    document_id: actor,
+    document_version_id: secondOwner,
+    claim_ids: [eurClaim],
     created_at: "2030-05-06T08:00:00Z",
     paid_at: null,
-    note: null,
+    note: "",
     labels: [],
   };
 }
 
-const rawRequest = vi.fn();
-const readClient = createClient("https://example.invalid", "fictional", {
-  accessToken: async () => "fictional",
-  global: { fetch: async (url) => rawRequest(new URL(String(url))) },
-});
+const defaultInvoice = "76e94c94-b3fb-45b7-84c1-faf3ee7f52aa";
+const eurClaim = "76e94c94-b3fb-45b7-84c1-faf3ee7f52ab";
+const browserInputs = vi.fn();
+const invoiceRecords = vi.fn();
+const payments = vi.fn();
 const secondOwner = "76e94c94-b3fb-45b7-84c1-faf3ee7f52a2";
 function rawRows(all: boolean) {
   return invoices.slice(0, snapshotLimit).map((invoice, index) => ({
@@ -152,25 +149,21 @@ function rawRows(all: boolean) {
     user_id: all && index % 2 ? secondOwner : actor,
     total_amount: String(invoice.total_amount),
     entries: [{ id: invoice.id, amount: String(invoice.paid_amount) }],
-    last_entry: [{ id: invoice.id }],
   }));
-}
-function snapshotResponse(rows: unknown[]) {
-  return new Response(JSON.stringify(rows), {
-    headers: { "content-range": `0-${rows.length - 1}/${invoices.length}` },
-  });
 }
 
 beforeEach(async () => {
   snapshotLimit = 1000;
-  state.from
-    .mockReset()
-    .mockImplementation((name: string) => readClient.from(name));
-  rawRequest
-    .mockReset()
-    .mockImplementation((url: URL) =>
-      snapshotResponse(rawRows(!url.searchParams.has("user_id"))),
-    );
+  browserInputs.mockReset().mockImplementation(({ p_all }) => ({
+    data: invoices.length > snapshotLimit ? null : rawRows(p_all),
+    error: null,
+  }));
+  invoiceRecords.mockReset().mockImplementation(({ p_page_limit }) => ({
+    data: invoices.slice(0, p_page_limit),
+    error: invoiceReadError,
+    status: invoiceReadError ? 400 : 200,
+  }));
+  payments.mockReset().mockResolvedValue({ data: [], error: null });
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
   onlineManager.setOnline(true);
   await i18n.changeLanguage("de");
@@ -285,6 +278,12 @@ beforeEach(async () => {
       name === "finance_pending_invoice_exceptions"
     )
       return Promise.resolve({ data: [], error: null });
+    if (name === "invoice_browser_inputs")
+      return Object.assign(Promise.resolve(browserInputs(payload)), {
+        abortSignal: vi.fn(),
+      });
+    if (name === "invoice_records")
+      return { abortSignal: async () => invoiceRecords(payload) };
     if (name === "invoice_history") {
       const { p_today, p_cursor, p_limit, p_filters } = payload as {
         p_today: string | null;
@@ -383,8 +382,7 @@ beforeEach(async () => {
         },
         error: null,
       });
-    if (name === "invoice_payments")
-      return { abortSignal: async () => ({ data: [], error: null }) };
+    if (name === "invoice_payments") return { abortSignal: payments };
     if (name === "company_invoice_reviews")
       return Promise.resolve({ data: [], error: null });
     return state.mutate(name, payload);
@@ -467,7 +465,7 @@ it("keeps available earnings usable and retries only the failed invoice list", a
     await list.findByRole("heading", { name: "FICTIONAL-001" }),
   ).toBeVisible();
   expect(calls("finance_earnings_snapshot")).toHaveLength(1);
-  expect(calls("invoice_history")).toHaveLength(2);
+  expect(calls("invoice_records")).toHaveLength(2);
 });
 
 it("keeps the invoice list visible when earnings fail independently", async () => {
@@ -500,7 +498,7 @@ it("opens the exact staff invoice beyond the first page for a manager who also t
     {
       ...invoice(),
       id: target,
-      user_id: "another-lecturer",
+      user_id: secondOwner,
       status: "submitted",
     },
   ];
@@ -551,7 +549,7 @@ it("opens a paid personal invoice directly for a lecturer who also manages finan
 
 it("keeps another lecturer’s invoice out of a personal receipt link even for finance staff", async () => {
   const target = "8e105458-e134-41e2-a8e3-adb057e03b37";
-  invoices = [{ ...invoice(), id: target, user_id: "another-lecturer" }];
+  invoices = [{ ...invoice(), id: target, user_id: secondOwner }];
   view([`/finance?invoice=${target}`], ["lecturer", "management"], "personal");
   expect(
     await screen.findByText("Die verlinkte Rechnung ist nicht verfügbar."),
@@ -567,7 +565,7 @@ it("starts a correction from a rejected personal receipt using only assignments 
       ...invoice(),
       id: source,
       status: "rejected",
-      claim_ids: ["eur-a", "no-longer-eligible"],
+      claim_ids: [eurClaim, secondOwner],
       note: "Fictional PDF issue",
     },
   ];
@@ -633,7 +631,7 @@ it("starts a correction from a rejected personal receipt using only assignments 
       "submit_invoice",
       expect.objectContaining({
         p_number: "FICTIONAL-CORRECTED",
-        p_claim_ids: ["eur-a"],
+        p_claim_ids: [eurClaim],
         p_document_version_id: "uploaded-immutable-version",
       }),
     ],
@@ -696,8 +694,8 @@ it("pages accepted earnings within their own region", async () => {
 
 it("summarises agreed fees and partial invoice payments from separate sources", async () => {
   earnings = [
-    { ...earning("eur-a"), stage: "invoiced", invoice_id: "invoice-a" },
-    { ...earning("eur-b"), stage: "invoiced", invoice_id: "invoice-a" },
+    { ...earning("eur-a"), stage: "invoiced", invoice_id: defaultInvoice },
+    { ...earning("eur-b"), stage: "invoiced", invoice_id: defaultInvoice },
     earning("aud-a", "AUD"),
   ];
   invoices = [{ ...invoice(), claim_ids: ["eur-a", "eur-b"] }];
@@ -857,6 +855,10 @@ it.each([40, 1000])(
   "keeps all invoice labels when the projection is capped at %i rows",
   async (cap) => {
     snapshotLimit = cap;
+    // A complete 41-row result supplies its own labels. Exercise server
+    // pagination separately when the native snapshot is unavailable.
+    if (cap === 40)
+      invoiceRecords.mockReturnValueOnce({ data: null, error: null });
     const template = invoice();
     invoices = Array.from({ length: 41 }, (_, index) => ({
       ...template,
@@ -866,11 +868,9 @@ it.each([40, 1000])(
     }));
     view();
     await screen.findByRole("heading", { name: "INV-1" });
-    await waitFor(() =>
-      expect(
-        rawRequest.mock.calls.map(([url]) => url.searchParams.get("limit")),
-      ).toEqual(["160", "1000"]),
-    );
+    expect(calls("invoice_records")).toEqual([
+      ["invoice_records", { p_all: false, p_page_limit: 161 }],
+    ]);
     expect(screen.queryByRole("heading", { name: "INV-41" })).toBeNull();
     await userEvent.click(
       screen.getByText("Rechnungen filtern", {
@@ -882,7 +882,6 @@ it.each([40, 1000])(
       await screen.findByRole("option", { name: "last-page" }),
     ).toBeInTheDocument();
     expect(calls("invoice_history_overview")).toHaveLength(cap === 40 ? 1 : 0);
-    expect(state.from).toHaveBeenCalledWith("invoices");
   },
 );
 
@@ -905,17 +904,11 @@ it.each([false, true])(
         outstanding: "100000.00",
       },
     ]);
-    const url: URL = rawRequest.mock.calls[0][0];
-    expect(url.pathname).toBe("/rest/v1/invoices");
-    expect(url.searchParams.get("user_id")).toBe(all ? null : `eq.${actor}`);
-    expect(Object.fromEntries(url.searchParams)).toMatchObject({
-      "entries.voided_at": "is.null",
-      "last_entry.voided_at": "is.null",
-      "entries.order": "id.asc",
-      "last_entry.order": "id.desc",
-      "last_entry.limit": "1",
-      "entries.limit": "32",
-      limit: "1000",
+    expect(browserInputs).toHaveBeenCalledWith({
+      p_actor: actor,
+      p_all: all,
+      p_export: false,
+      p_include_note: false,
     });
     expect(calls("invoice_records")).toHaveLength(0);
     expect(calls("invoice_history_overview")).toHaveLength(0);
@@ -931,12 +924,14 @@ it.each(["partial", "duplicate", "foreign", "subcent", "ambiguous", "valid"])(
       { id: actor, amount: "9.99" },
       { id: secondOwner, amount: "10.01" },
     ];
-    row.last_entry = [{ id: secondOwner }];
-    if (mode === "partial") row.entries.pop();
+    if (mode === "ambiguous") row.entries.reverse();
     if (mode === "duplicate") row.entries[0].id = secondOwner;
     if (mode === "foreign") row.user_id = secondOwner;
     if (mode === "subcent") row.entries[0].amount = "9.991";
-    rawRequest.mockImplementationOnce(() => snapshotResponse([row]));
+    browserInputs.mockReturnValueOnce({
+      data: mode === "partial" ? null : [row],
+      error: null,
+    });
     const result = await new QueryClient().fetchQuery(
       commercialApi.invoiceOverviewQuery(actor, mode === "ambiguous"),
     );
@@ -948,12 +943,10 @@ it.each(["partial", "duplicate", "foreign", "subcent", "ambiguous", "valid"])(
 );
 
 it("propagates denied invoice table access without a second request", async () => {
-  rawRequest.mockImplementationOnce(
-    () =>
-      new Response(JSON.stringify({ message: "denied", code: "42501" }), {
-        status: 403,
-      }),
-  );
+  browserInputs.mockReturnValueOnce({
+    data: null,
+    error: { code: "42501", message: "Denied" },
+  });
   await expect(
     new QueryClient().fetchQuery(
       commercialApi.invoiceOverviewQuery(actor, true),
@@ -964,67 +957,66 @@ it("propagates denied invoice table access without a second request", async () =
 
 function personalSnapshot() {
   return {
-    ...rawRows(false)[0],
+    ...invoice(),
     id: actor,
     number: "P1",
-    note: "",
-    document_version_id: secondOwner,
-    version: { document_id: actor },
-    profile: { display_name: "Rowan" },
-    entries: [
-      {
-        id: actor,
-        amount: "10.01",
-        paid_at: "2030-05-07T10:00:00.123456+00:00",
-      },
-      {
-        id: secondOwner,
-        amount: "9.99",
-        paid_at: "2030-05-07T10:00:00.123455+00:00",
-      },
-    ],
-    last_entry: [{ id: secondOwner }],
-    claims: [{ claim_id: actor }],
-    last_claim: [{ claim_id: actor }],
+    user_name: "Rowan",
+    claim_ids: [actor],
+    paid_at: "2030-05-07T10:00:00.123456+00:00",
   };
 }
 
-it("limits a personal receipt to the requested invoice and actor and sums payments once", async () => {
-  rawRequest.mockImplementationOnce(() =>
-    snapshotResponse([personalSnapshot()]),
-  );
+it("limits a personal receipt to the requested invoice and actor", async () => {
+  invoices = [personalSnapshot(), invoice()];
   const rows = await new QueryClient().fetchQuery(
     commercialApi.invoiceRecordQuery(actor, false, actor),
   );
   expect(rows).toMatchObject([
     { id: actor, user_id: actor, number: "P1", paid_amount: 20 },
   ]);
-  expect(
-    Object.fromEntries(rawRequest.mock.calls[0][0].searchParams),
-  ).toMatchObject({
-    user_id: `eq.${actor}`,
-    id: `eq.${actor}`,
-    limit: "1",
-  });
-  expect(calls("invoice_record")).toHaveLength(0);
+  expect(calls("invoice_record")).toEqual([
+    ["invoice_record", { p_invoice_id: actor, p_all: false }],
+  ]);
 });
 
-it.each(["other-id", "other-owner", "incomplete"])(
-  "does not display an unrelated receipt (%s)",
-  async (mode) => {
-    const raw = personalSnapshot();
-    if (mode === "other-id") raw.id = secondOwner;
-    if (mode === "other-owner") raw.user_id = secondOwner;
-    if (mode === "incomplete") raw.entries.pop();
-    rawRequest.mockImplementationOnce(() => snapshotResponse([raw]));
-    expect(
-      await new QueryClient().fetchQuery(
-        commercialApi.invoiceRecordQuery(actor, false, actor),
-      ),
-    ).toEqual([]);
+it.each([
+  { all: false, id: secondOwner, user_id: actor },
+  { all: false, id: actor, user_id: secondOwner },
+  { all: true, id: secondOwner, user_id: secondOwner },
+])(
+  "discards an unrelated native receipt before caching it (%o)",
+  async ({ all, id, user_id }) => {
+    state.rpc.mockReturnValueOnce({
+      abortSignal: async () => ({
+        data: [{ ...personalSnapshot(), id, user_id }],
+        error: null,
+      }),
+    });
+    const query = commercialApi.invoiceRecordQuery(actor, all, actor);
+    const client = new QueryClient();
+    clients.push(client);
+    expect(await client.fetchQuery(query)).toEqual([]);
+    expect(client.getQueryData(query.queryKey)).toEqual([]);
     expect(calls("invoice_record")).toEqual([
-      ["invoice_record", { p_invoice_id: actor, p_all: false }],
+      ["invoice_record", { p_invoice_id: actor, p_all: all }],
     ]);
+  },
+);
+
+it.each([
+  { document_version_id: "invalid" },
+  { user_id: "invalid" },
+  { claim_ids: ["invalid"] },
+])(
+  "rejects malformed personal receipts without loading unrelated records (%o)",
+  async (invalid) => {
+    invoices = [{ ...personalSnapshot(), ...invalid }];
+    await expect(
+      new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      }).fetchQuery(commercialApi.invoiceRecordQuery(actor, false, actor)),
+    ).rejects.toThrow();
+    expect(calls("invoice_records")).toHaveLength(0);
   },
 );
 
@@ -1040,9 +1032,8 @@ it.each([false, true])(
       note: i ? "other" : "a %_ note",
       labels: ["Work"],
       entries: [{ id: i ? secondOwner : actor, amount: "20.01" }],
-      last_entry: [{ id: i ? secondOwner : actor }],
     }));
-    rawRequest.mockImplementationOnce(() => snapshotResponse(rows));
+    browserInputs.mockReturnValueOnce({ data: rows, error: null });
     const result = await commercialApi.collectInvoiceHistory(
       actor,
       all,
@@ -1057,26 +1048,24 @@ it.each([false, true])(
     expect(result).toMatchObject([
       { number: "P0", user_name: "Rowan", paid_amount: 20.01 },
     ]);
-    expect(rawRequest).toHaveBeenCalledTimes(1);
-    const url: URL = rawRequest.mock.calls[0][0];
-    expect(Object.fromEntries(url.searchParams)).toMatchObject({
-      currency: "eq.EUR",
-      status: "eq.approved",
-      order: "created_at.desc,id.asc",
+    expect(browserInputs).toHaveBeenCalledTimes(1);
+    expect(browserInputs).toHaveBeenCalledWith({
+      p_actor: actor,
+      p_all: all,
+      p_export: true,
+      p_include_note: true,
+      p_currency: "EUR",
+      p_status: "approved",
     });
-    expect(url.searchParams.get("user_id")).toBe(all ? null : `eq.${actor}`);
-    expect(url.searchParams.get("select")).not.toMatch(/claim|document/);
     expect(calls("invoice_history")).toHaveLength(0);
   },
 );
 
 it("omits notes without a search and never switches readers after a denial", async () => {
-  rawRequest.mockImplementationOnce(
-    () =>
-      new Response(JSON.stringify({ message: "denied", code: "42501" }), {
-        status: 403,
-      }),
-  );
+  browserInputs.mockReturnValueOnce({
+    data: null,
+    error: { code: "42501", message: "Denied" },
+  });
   await expect(
     commercialApi.collectInvoiceHistory(
       actor,
@@ -1085,8 +1074,8 @@ it("omits notes without a search and never switches readers after a denial", asy
       new AbortController().signal,
     ),
   ).rejects.toMatchObject({ code: "42501" });
-  expect(rawRequest.mock.calls[0][0].searchParams.get("select")).not.toContain(
-    "note",
+  expect(browserInputs).toHaveBeenCalledWith(
+    expect.objectContaining({ p_include_note: false }),
   );
   expect(calls("invoice_history")).toHaveLength(0);
 });
@@ -1097,7 +1086,7 @@ it("stops a cancelled CSV before reading records", async () => {
   await expect(
     commercialApi.collectInvoiceHistory(actor, false, {}, controller.signal),
   ).rejects.toMatchObject({ name: "AbortError" });
-  expect(rawRequest).not.toHaveBeenCalled();
+  expect(browserInputs).not.toHaveBeenCalled();
   expect(calls("invoice_history")).toHaveLength(0);
 });
 
@@ -1116,11 +1105,10 @@ it("ranks personal invoices from fresh receipts, preserves precise dates and pro
     id: secondOwner,
     number: "P2",
     due_on: "2030-05-09",
-    entries: [],
-    last_entry: [],
+    paid_at: null,
+    paid_amount: 0,
   };
-  invoices = [invoice(), invoice()];
-  rawRequest.mockImplementationOnce(() => snapshotResponse([first, late]));
+  invoices = [first, late];
   const result = await client.fetchInfiniteQuery(query);
   expect(result.pages[0].items).toMatchObject([
     { number: "P2", paid_amount: 0, paid_at: null },
@@ -1130,42 +1118,31 @@ it("ranks personal invoices from fresh receipts, preserves precise dates and pro
       document_id: actor,
       claim_ids: [actor],
       paid_amount: 20,
-      paid_at: first.entries[0].paid_at,
+      paid_at: first.paid_at,
     },
   ]);
-  const url: URL = rawRequest.mock.calls[0][0];
-  expect(Object.fromEntries(url.searchParams)).toMatchObject({
-    user_id: `eq.${actor}`,
-    order: "created_at.desc,id.asc",
-    limit: "160",
-    "last_claim.order": "claim_id.desc",
-    "last_claim.limit": "1",
-    "entries.voided_at": "is.null",
-    "last_entry.voided_at": "is.null",
+  expect(invoiceRecords).toHaveBeenCalledWith({
+    p_all: false,
+    p_page_limit: 161,
   });
-  rawRequest.mockImplementationOnce(
-    () =>
-      new Response(JSON.stringify({ message: "denied", code: "42501" }), {
-        status: 403,
-      }),
-  );
+  invoiceRecords.mockReturnValueOnce({
+    error: { code: "42501" },
+    status: 403,
+    data: null,
+  });
   await expect(client.fetchInfiniteQuery(query)).rejects.toBeDefined();
   expect(calls("invoice_history")).toHaveLength(0);
 });
 
-it.each(["claims", "payments", "version", "duplicate"])(
+it.each(["claims", "payments", "version", "owner"])(
   "requests the scoped history when personal data is incomplete (%s)",
   async (mode) => {
     const raw = personalSnapshot();
-    if (mode === "claims") raw.claims = [];
-    if (mode === "payments") raw.entries.pop();
-    if (mode === "version") Object.assign(raw, { version: null });
-    const rows =
-      mode === "duplicate"
-        ? [raw, { ...raw, entries: [], last_entry: [] }]
-        : [raw];
-    invoices = rows.map(() => invoice());
-    rawRequest.mockImplementationOnce(() => snapshotResponse(rows));
+    if (mode === "claims") raw.claim_ids = ["invalid"];
+    if (mode === "payments") raw.paid_amount = 1.001;
+    if (mode === "version") raw.document_version_id = "invalid";
+    if (mode === "owner") raw.user_id = secondOwner;
+    invoiceRecords.mockReturnValueOnce({ data: [raw], error: null });
     await new QueryClient().fetchInfiniteQuery(
       commercialApi.invoiceHistoryQuery(actor, false, "2030-05-10", {}),
     );
@@ -1221,11 +1198,9 @@ function fullWindow(size: number, staff: boolean) {
     id: `76e94c94-b3fb-45b7-84c1-${String(i + 1).padStart(12, "0")}`,
     user_id: staff && i % 2 ? secondOwner : actor,
     number: `CASE-${i}`,
-    entries: [],
-    last_entry: [],
-    claims: [],
-    last_claim: [],
-    profile: { display_name: staff && i % 2 ? "Another teacher" : "Rowan" },
+    paid_amount: 0,
+    paid_at: null,
+    user_name: staff && i % 2 ? "Another teacher" : "Rowan",
     due_on: i === size - 1 ? "2029-01-01" : "2030-07-01",
   }));
 }
@@ -1233,9 +1208,7 @@ function fullWindow(size: number, staff: boolean) {
 it.each([false, true])(
   "ranks across four batches and loads more cards locally (staff=%s)",
   async (staff) => {
-    const rows = fullWindow(160, staff);
-    invoices = rows.map(({ id, user_id }) => ({ ...invoice(), id, user_id }));
-    rawRequest.mockImplementationOnce(() => snapshotResponse(rows));
+    invoices = fullWindow(160, staff);
     view(
       staff ? ["/admin/finance"] : ["/finance"],
       staff ? ["management"] : ["lecturer"],
@@ -1246,9 +1219,10 @@ it.each([false, true])(
     await region.findByRole("heading", { name: "CASE-159" });
     expect(region.getAllByRole("article")).toHaveLength(40);
     expect(region.queryByText("CASE-39")).toBeNull();
-    const url: URL = rawRequest.mock.calls[0][0];
-    expect(url.searchParams.get("user_id")).toBe(staff ? null : `eq.${actor}`);
-    expect(url.searchParams.get("limit")).toBe("160");
+    expect(invoiceRecords).toHaveBeenCalledWith({
+      p_all: staff,
+      p_page_limit: 161,
+    });
     await userEvent.click(
       region.getByRole("button", { name: "Weitere Rechnungen laden" }),
     );
@@ -1260,40 +1234,32 @@ it.each([false, true])(
     await userEvent.type(search, "CASE-158");
     expect(await region.findByText("CASE-158")).toBeVisible();
     expect(region.getAllByRole("article")).toHaveLength(1);
-    expect(rawRequest).toHaveBeenCalledTimes(1);
+    expect(invoiceRecords).toHaveBeenCalledTimes(1);
     expect(calls("invoice_history")).toHaveLength(0);
     expect(calls("invoice_history_overview")).toHaveLength(0);
   },
   15000,
 );
 
-it("preserves staff invoice owners and rejects silently restricted or incomplete snapshots", async () => {
-  const rows = fullWindow(41, true);
-  invoices = rows.map(({ id, user_id }) => ({ ...invoice(), id, user_id }));
+it("preserves staff invoice owners and rejects incomplete snapshots", async () => {
+  invoices = fullWindow(41, true);
   const request = commercialApi.invoiceHistoryQuery(
     actor,
     true,
     "2030-05-10",
     {},
   );
-  rawRequest.mockImplementationOnce(() => snapshotResponse(rows));
   const result = await new QueryClient().fetchInfiniteQuery(request);
   expect(
     result.pages[0].items.find((r) => r.number === "CASE-1"),
   ).toMatchObject({ user_id: secondOwner, user_name: "Another teacher" });
   expect(calls("invoice_history")).toHaveLength(0);
-  rawRequest.mockImplementationOnce(() =>
-    snapshotResponse(rows.map((row) => ({ ...row, user_id: actor }))),
-  );
+  invoiceRecords.mockReturnValueOnce({
+    data: [{ ...invoices[0], user_name: null }],
+    error: null,
+  });
   await new QueryClient().fetchInfiniteQuery(request);
   expect(calls("invoice_history")).toHaveLength(1);
-  rawRequest.mockImplementationOnce(() =>
-    snapshotResponse(
-      rows.map((row, i) => (i === 40 ? { ...row, profile: null } : row)),
-    ),
-  );
-  await new QueryClient().fetchInfiniteQuery(request);
-  expect(calls("invoice_history")).toHaveLength(2);
 });
 
 it("discards a partial creation-order page when the invoice ledger grows", async () => {
@@ -1305,9 +1271,6 @@ it("discards a partial creation-order page when the invoice ledger grows", async
     staleTime: 0,
   };
   invoices = [invoice()];
-  rawRequest.mockImplementationOnce(() =>
-    snapshotResponse([personalSnapshot()]),
-  );
   await client.fetchInfiniteQuery(request);
   invoices = Array.from({ length: 161 }, (_, i) => ({
     ...invoice(),
@@ -1315,7 +1278,7 @@ it("discards a partial creation-order page when the invoice ledger grows", async
     due_on: i === 160 ? "2030-05-07" : "2030-06-06",
   }));
   const result = await client.fetchInfiniteQuery(request);
-  expect(rawRequest).toHaveBeenCalledTimes(2);
+  expect(invoiceRecords).toHaveBeenCalledTimes(2);
   expect(result.pages[0].items[0].id).toBe(invoices[160].id);
   expect(result.pages[0].next_cursor?.id).toBe(invoices[38].id);
   expect(calls("invoice_history").map(([, args]) => args)).toEqual(
@@ -1508,7 +1471,7 @@ it("keeps invoice search and recovery visible when advanced filters are closed",
     invoice(),
     {
       ...invoice(),
-      id: "invoice-b",
+      id: secondOwner,
       number: "FICTIONAL-002",
       status: "submitted",
     },
@@ -1535,7 +1498,7 @@ it("keeps invoice search and recovery visible when advanced filters are closed",
   ).not.toBeInTheDocument();
 
   expect(calls("invoice_history_overview")).toHaveLength(0);
-  expect(calls("invoice_history")).toHaveLength(1);
+  expect(calls("invoice_records")).toHaveLength(1);
   await user.click(filters);
   const status = screen.getByRole("combobox", { name: "Rechnungsstatus" });
   await user.selectOptions(status, "submitted");
@@ -1565,7 +1528,7 @@ it("keeps invoice search and recovery visible when advanced filters are closed",
 it("keeps invoice review open when a pending search narrows to that invoice", async () => {
   invoices = [
     { ...invoice(), status: "submitted" },
-    { ...invoice(), id: "invoice-b", number: "FICTIONAL-002" },
+    { ...invoice(), id: secondOwner, number: "FICTIONAL-002" },
   ];
   view(["/admin/finance"], ["management"]);
   const search = await screen.findByRole("searchbox", {
@@ -1844,7 +1807,7 @@ describe("invoice confirmation and safe retry", () => {
     expect(calls("submit_invoice")[0][1]).toMatchObject({
       p_issued_on: "2024-01-30",
       p_due_on: "2024-02-29",
-      p_claim_ids: ["eur-a"],
+      p_claim_ids: [eurClaim],
     });
   });
 
@@ -1889,7 +1852,7 @@ describe("invoice confirmation and safe retry", () => {
     await act(async () => {
       client.setQueryData(
         earningsQuery(actor, false).queryKey,
-        earnings.filter((row) => row.claim_id !== "eur-a"),
+        earnings.filter((row) => row.claim_id !== eurClaim),
       );
     });
     await waitFor(() => expect(submit).toBeDisabled());
@@ -1956,7 +1919,7 @@ describe("invoice confirmation and safe retry", () => {
     expect(attempts[0][1]).toEqual(attempts[1][1]);
     expect(attempts[0][1]).toMatchObject({
       p_number: "FICT-NEW",
-      p_claim_ids: ["eur-a"],
+      p_claim_ids: [eurClaim],
       p_document_version_id: "uploaded-immutable-version",
       p_issued_on: "2030-05-06",
       p_due_on: "2030-06-06",
@@ -2168,7 +2131,7 @@ describe("recorded payment confirmation and validation", () => {
     expect(attempts).toHaveLength(2);
     expect(attempts[0][1]).toEqual(attempts[1][1]);
     expect(attempts[0][1]).toMatchObject({
-      p_invoice_id: "invoice-a",
+      p_invoice_id: defaultInvoice,
       p_amount: 100,
       p_paid_at: "2030-05-06T08:00:00.000Z",
       p_reference: "Fictional received payment",
@@ -2257,15 +2220,8 @@ describe("finance capability and connection boundaries", () => {
       ["finance_earnings_snapshot", { p_all: false }],
     ]);
     expect(calls("invoice_history_overview")).toHaveLength(0);
-    expect(calls("invoice_history")).toEqual([
-      [
-        "invoice_history",
-        expect.objectContaining({
-          p_all: false,
-          p_limit: 40,
-          p_cursor: null,
-        }),
-      ],
+    expect(calls("invoice_records")).toEqual([
+      ["invoice_records", { p_all: false, p_page_limit: 161 }],
     ]);
   });
 
@@ -2285,15 +2241,8 @@ describe("finance capability and connection boundaries", () => {
     expect(calls("finance_earnings_snapshot")).toEqual([
       ["finance_earnings_snapshot", { p_all: false }],
     ]);
-    expect(calls("invoice_history")).toEqual([
-      [
-        "invoice_history",
-        expect.objectContaining({
-          p_all: false,
-          p_limit: 40,
-          p_cursor: null,
-        }),
-      ],
+    expect(calls("invoice_records")).toEqual([
+      ["invoice_records", { p_all: false, p_page_limit: 161 }],
     ]);
     expect(calls("commission_report_snapshot")).toHaveLength(0);
   });
@@ -2793,10 +2742,10 @@ function paymentRow(id: string) {
     voided_at: null,
     void_reason: null,
     reference: "Partial",
-    recorder: { display_name: "Finance" },
+    recorded_by_name: "Finance",
   };
 }
-it("reads the complete timeline including reversed receipts without an RPC", async () => {
+it("reads the complete scoped payment timeline including reversals", async () => {
   const rows = [
     paymentRow(actor),
     {
@@ -2805,79 +2754,44 @@ it("reads the complete timeline including reversed receipts without an RPC", asy
       void_reason: "Reversed",
     },
   ];
-  rawRequest.mockResolvedValueOnce(
-    snapshotResponse([
-      { id: actor, payments: rows, last_payment: [{ id: secondOwner }] },
-    ]),
-  );
-  const payments = await new QueryClient().fetchQuery(
-    commercialApi.paymentsQuery(actor, actor),
-  );
-  expect(payments).toEqual(
-    rows.map(({ recorder, ...row }) => ({
-      ...row,
-      recorded_by_name: recorder.display_name,
-    })),
-  );
+  payments.mockResolvedValueOnce({ data: rows, error: null });
   expect(
-    Object.fromEntries(rawRequest.mock.calls[0][0].searchParams),
-  ).toMatchObject({
-    id: "eq." + actor,
-    "payments.order": "created_at.asc,id.asc",
-    "last_payment.order": "created_at.desc,id.desc",
-    "last_payment.limit": "1",
-  });
-  expect(calls("invoice_payments")).toHaveLength(0);
+    await new QueryClient().fetchQuery(
+      commercialApi.paymentsQuery(actor, actor),
+    ),
+  ).toEqual(rows);
+  expect(calls("invoice_payments")).toEqual([
+    ["invoice_payments", { p_invoice_id: actor }],
+  ]);
 });
-it("distinguishes no payments from a hidden invoice", async () => {
-  rawRequest.mockResolvedValueOnce(
-    snapshotResponse([{ id: actor, payments: [], last_payment: [] }]),
-  );
+it("returns an empty timeline for invoices with no payments", async () => {
   expect(
     await new QueryClient().fetchQuery(
       commercialApi.paymentsQuery(actor, actor),
     ),
   ).toEqual([]);
-  expect(calls("invoice_payments")).toHaveLength(0);
+  expect(payments).toHaveBeenCalledTimes(1);
 });
-it.each(
-  [
-    [],
-    [
-      {
-        id: actor,
-        payments: [paymentRow(actor)],
-        last_payment: [{ id: secondOwner }],
-      },
-    ],
-    [
-      {
-        id: actor,
-        payments: [{ ...paymentRow(actor), recorder: null }],
-        last_payment: [{ id: actor }],
-      },
-    ],
-  ].map((data) => ({ data })),
-)(
-  "requests an authorized timeline when the snapshot is incomplete",
-  async ({ data }) => {
-    rawRequest.mockResolvedValueOnce(snapshotResponse(data));
-    await new QueryClient().fetchQuery(
-      commercialApi.paymentsQuery(actor, actor),
-    );
-    expect(calls("invoice_payments")).toEqual([
-      ["invoice_payments", { p_invoice_id: actor }],
-    ]);
+it.each([{ id: "invalid" }, { recorded_by_name: null }, { amount: -1 }])(
+  "rejects malformed payment records %o",
+  async (changes) => {
+    payments.mockResolvedValueOnce({
+      data: [{ ...paymentRow(actor), ...changes }],
+      error: null,
+    });
+    await expect(
+      new QueryClient().fetchQuery(commercialApi.paymentsQuery(actor, actor)),
+    ).rejects.toThrow();
+    expect(payments).toHaveBeenCalledTimes(1);
   },
 );
 it("does not retry a denied payment read via another route", async () => {
-  rawRequest.mockResolvedValueOnce(
-    new Response(JSON.stringify({ code: "42501", message: "Denied" }), {
-      status: 403,
-    }),
-  );
+  payments.mockResolvedValueOnce({
+    data: null,
+    error: { code: "42501", message: "Denied" },
+  });
   await expect(
     new QueryClient().fetchQuery(commercialApi.paymentsQuery(actor, actor)),
   ).rejects.toMatchObject({ code: "42501" });
-  expect(calls("invoice_payments")).toHaveLength(0);
+  expect(payments).toHaveBeenCalledTimes(1);
 });

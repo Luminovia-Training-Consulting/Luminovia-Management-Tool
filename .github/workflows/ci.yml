@@ -407,7 +407,11 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           CI_PROFILE: ${{ needs.scope.outputs.profile }}
-        run: node scripts/pr-preview-package.mjs "$RUNNER_TEMP/pr-preview"
+        run: |
+          rustc --edition=2021 --test scripts/pr-preview-package.rs -o "$RUNNER_TEMP/preview-package-tests"
+          "$RUNNER_TEMP/preview-package-tests"
+          rustc --edition=2021 scripts/pr-preview-package.rs -o "$RUNNER_TEMP/preview-package"
+          "$RUNNER_TEMP/preview-package" "$RUNNER_TEMP/pr-preview"
       - name: Upload runnable local PR preview
         id: preview
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

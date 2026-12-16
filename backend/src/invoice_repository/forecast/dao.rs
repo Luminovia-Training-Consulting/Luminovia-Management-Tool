@@ -361,7 +361,7 @@ pub(super) async fn offers(
         .column("currency")
         .expr_as(text("rate_unit"), "rate_unit")
         .expr_as(text("total_amount"), "total_amount")
-        .columns(["time_zone", "pricing_mode"]);
+        .columns(["time_zone", "pricing_mode", "company_internal"]);
     for field in [
         "offer_rate",
         "offer_total",
@@ -369,6 +369,9 @@ pub(super) async fn offers(
         "daily",
         "platform_percent_override",
         "regular_percent",
+        "senior_percent",
+        "internal_amount",
+        "internal_fee",
         "claim_deadline",
     ] {
         q.expr_as(text(field), field);

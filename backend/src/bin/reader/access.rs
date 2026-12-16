@@ -1,5 +1,16 @@
 //! Read-only facts shared by the direct finance repositories.
 use super::Projection;
+// Finance-only visibility for older confirmed claims that never received a
+// schedule of their own. Even one historical assignment excludes the fallback.
+// Do not use this scope to grant course access or invoice eligibility.
+macro_rules! unscheduled_claim {
+    () => {
+        r#"not exists(select from public.assignment_sessions history where history.claim_id=c.id)
+ and not exists(select from public.claim_events ev where ev.claim_id=c.id
+   and ev.event_type in ('cancelled','substituted_out','emergency_day_released'))
+ and not exists(select from private.emergency_assignment_days d where d.source_claim_id=c.id)"#
+    };
+}
 // Keep the anchor lookup independent of pricing tables. Both projections
 // must use the same permission gate and active assignment population.
 macro_rules! forecast_claims {
@@ -13,7 +24,11 @@ join public.jobs j on j.id=c.job_id
 "#,
             $joins,
             r#"
-where c.status='confirmed' and exists(select from public.assignment_sessions active where active.claim_id=c.id and active.released_at is null) and (select authorized from private.dashboard_reader)
+where c.status='confirmed' and (
+  exists(select from public.assignment_sessions active where active.claim_id=c.id and active.released_at is null)
+  or (j.status in ('published','filled') and exists(select from public.job_sessions plan where plan.job_id=c.job_id)
+    and "#, unscheduled_claim!(), r#"))
+ and (select authorized from private.dashboard_reader)
   and exists(select from private.reader_grants where permission='finance.manage')"#
         )
     };
@@ -213,7 +228,11 @@ where not j.company_internal and exists(select from private.reader_grants where 
         "forecast_active_sessions",
         r#"select f.claim_id,f.job_id,f.company_internal,s.starts_at
  from private.forecast_confirmed f join public.assignment_sessions s on s.claim_id=f.claim_id
- where s.released_at is null"#,
+ where s.released_at is null
+ union all
+ select f.claim_id,f.job_id,f.company_internal,s.starts_at
+ from private.forecast_confirmed f join public.job_sessions s on s.job_id=f.job_id
+ where not exists(select from public.assignment_sessions h where h.claim_id=f.claim_id)"#,
     ),
     Projection::new(
         "forecast_base_v2",
@@ -235,9 +254,12 @@ where voided_at is null and (select authorized from private.dashboard_reader)
         r#"select j.id as job_id, j.capacity, j.currency, j.rate_unit, j.total_amount, j.time_zone,
        j.claim_deadline, f.pricing_mode, f.gross_amount as offer_rate,
        f.gross_total_amount as offer_total, f.platform_share_fixed_total as fixed,
-       f.platform_share_per_teaching_day as daily, f.platform_percent_override, f.regular_percent
+       f.platform_share_per_teaching_day as daily, f.platform_percent_override, f.regular_percent,
+       j.company_internal, f.senior_percent, i.amount as internal_amount, i.calculation->'fee'->>'total' as internal_fee
 from public.jobs j
 left join private.job_commission_offers f on f.job_id=j.id
+left join private.internal_course_revenue i on i.job_id=j.id and j.company_internal
+  and exists(select from private.reader_grants where permission='finance.gross.read')
 where j.status='published' and (select authorized from private.dashboard_reader)
   and exists(select from private.reader_grants where permission='finance.manage')"#,
     ),
@@ -281,7 +303,13 @@ where exists(select from private.staff_finance_reader)
         "staff_finance_sessions",
         r#"select c.lecturer_id,c.id as claim_id,s.starts_at,s.ends_at
 from public.job_claims c join public.assignment_sessions s on s.claim_id=c.id and s.lecturer_id=c.lecturer_id
-where c.status='confirmed' and s.released_at is null and exists(select from private.staff_finance_reader)"#,
+where c.status='confirmed' and s.released_at is null and exists(select from private.staff_finance_reader)
+union all
+select c.lecturer_id,f.claim_id,s.starts_at,s.ends_at
+from private.forecast_confirmed f join public.job_claims c on c.id=f.claim_id
+join public.job_sessions s on s.job_id=f.job_id
+where exists(select from private.staff_finance_reader)
+ and not exists(select from public.assignment_sessions h where h.claim_id=f.claim_id)"#,
     ),
     Projection::new(
         "forecast_versions_v2",

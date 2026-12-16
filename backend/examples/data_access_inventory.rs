@@ -522,6 +522,27 @@ mod tests {
         visit(&root.join("jobs"), &root, &mut inspect)
     }
 
+    // A query can be constructed elsewhere and passed into a service. Check
+    // stream consumption as well as constructors, including multiline chains.
+    fn direct_stream(source: &str) -> Option<&'static str> {
+        let compact: String = source.split_whitespace().collect();
+        [
+            ".begin_with(", ".fetch(", ".fetch_all(", ".fetch_one(",
+            ".fetch_optional(", ".fetch_many(", ".execute_many(",
+            "sqlx::Executor", "query::Query<", "PgArguments",
+        ].into_iter().find(|token| compact.contains(token))
+    }
+
+    #[test]
+    fn detects_forwarded_queries_without_counting_domain_commands() {
+        for source in ["q.fetch(db)", "q.\n fetch_one (db)", "use sqlx::{postgres::PgArguments};",
+                       "sqlx::query::Query<'_, Postgres, A>", "tx.execute_many(stmt)"] {
+            assert!(direct_stream(source).is_some(), "{source}");
+        }
+        assert!(direct_stream("command.execute(db).await").is_none());
+        assert!(direct_stream("use sea_query::Query;").is_none());
+    }
+
     #[test]
     fn every_sqlx_call_has_a_dao_and_a_reviewed_mode() -> io::Result<()> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -530,7 +551,7 @@ mod tests {
             let counts = markers(source);
             if !name.ends_with("/dao.rs") && !name.ends_with("_dao.rs") {
                 assert_eq!(counts.queries, 0, "{name}");
-                assert!(!source.contains(".begin_with("), "{name}");
+                assert_eq!(direct_stream(source), None, "{name}");
             }
             for token in ["sqlx::Executor::", "Executor::execute(", "sqlx::query!(",
                           "sqlx::query_as!(", "sqlx::query_scalar!(", "sqlx::raw_sql("] {
@@ -965,6 +986,8 @@ mod tests {
             ("training/receipts/dao.rs", 0),
             ("exam_papers/dao.rs", 0),
             ("amendments/dao.rs", 0),
+            ("ordered_rows/dao.rs", 0),
+            ("period/stream_dao.rs", 0),
             ("assignment_snapshot/dao.rs", 0),
             ("chat/wire_read_dao.rs", 0),
             ("claims/commerce/write_dao.rs", 0),

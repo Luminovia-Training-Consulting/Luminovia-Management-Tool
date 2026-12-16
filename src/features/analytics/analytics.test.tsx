@@ -785,6 +785,20 @@ it("shows only confirmed costs, supports changing the window, and hides the glob
     ).closest("section")!,
   );
   await scenario.findByText("Confirmed lecturer costs", { selector: "dt" });
+  expect(scenario.getByLabelText("Course finance period")).toHaveValue(
+    "report",
+  );
+  const dates = rpc.mock.calls.find(
+    ([name]) => name === "analytics_report",
+  )?.[1];
+  expect(rpc).toHaveBeenCalledWith(
+    "finance_forecast",
+    expect.objectContaining({
+      p_from: dates.p_from,
+      p_until: dates.p_until,
+      p_projection: "browser_confirmed",
+    }),
+  );
   expect(scenario.queryByText("Confirmed revenue (known)")).toBeNull();
   expect(
     scenario.queryByText("Platform contribution from confirmed work"),
@@ -1188,3 +1202,82 @@ it("ignores a platform query parameter in a fixed personal analytics view", asyn
     ],
   ]);
 });
+
+it.each([true, false])(
+  "loads compact finances once and respects gross visibility (authorized: %s)",
+  async (authorized) => {
+    type ForecastRequest = {
+      p_from: string;
+      p_until: string;
+      p_pipeline_probability: number;
+    };
+    rpc.mockImplementation((_name: string, input: ForecastRequest) => ({
+      abortSignal: async () => ({
+        error: null,
+        data: {
+          from: input.p_from,
+          until: input.p_until,
+          time_zone: "Europe/Berlin",
+          pipeline_probability: input.p_pipeline_probability,
+          gross_authorized: authorized,
+          payment_basis: "lecturer_invoice_payment_records",
+          confirmed_course_count: 1,
+          confirmed_assignment_count: 1,
+          months: [
+            {
+              month: input.p_from.slice(0, 7) + "-01",
+              currency: "EUR",
+              confirmed_count: 1,
+              internal_count: 1,
+              unpriced_internal_count: authorized ? 0 : null,
+              accepted_lecturer_cost: 0,
+              accepted_gross_known: authorized ? 5500 : null,
+              accepted_margin_known: authorized ? 5500 : null,
+              priced_lecturer_cost: authorized ? 0 : null,
+              unknown_gross_claims: authorized ? 0 : null,
+              pipeline_lecturer_cost_known: 2500,
+              pipeline_cost_unknown_positions: 0,
+              pipeline_gross_known: authorized ? 4000 : null,
+              pipeline_margin_known: authorized ? 1500 : null,
+              pipeline_margin_unknown_positions: authorized ? 0 : null,
+              lecturer_invoice_payments: 0,
+            },
+          ],
+        },
+      }),
+    }));
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RevenueForecast actor="fictional-actor" zone="Europe/Berlin" compact />
+      </QueryClientProvider>,
+    );
+
+    const costs = await screen.findByText("Confirmed lecturer costs", {
+      selector: "dt",
+    });
+    expect(costs.parentElement).toHaveTextContent("€0.00");
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("finance_forecast", {
+      p_from: expect.any(String),
+      p_until: expect.any(String),
+      p_pipeline_probability: 1,
+    });
+    expect(rpc.mock.calls[0][1]).not.toHaveProperty("p_projection");
+    const totals = [
+      ["Possible platform profit", "€7,000.00"],
+      ["Possible revenue", "€9,500.00"],
+      ["Open volume", "€4,000.00"],
+    ] as const;
+    for (const [label, amount] of totals) {
+      if (authorized) {
+        const term = screen.getByText(label, { selector: "dt" });
+        expect(
+          within(term.parentElement!).getByText(amount, { selector: "dd" }),
+        ).toBeVisible();
+      } else {
+        expect(screen.queryByText(label, { selector: "dt" })).toBeNull();
+        expect(screen.queryByText(amount, { selector: "dd" })).toBeNull();
+      }
+    }
+  },
+);

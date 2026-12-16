@@ -25,42 +25,7 @@ pub(super) enum TermsFor<'a> {
 
 pub(super) type Versions = BTreeMap<String, Option<i32>>;
 
-pub(super) use dao::latest;
-pub(super) async fn reduce<'query>(
-    db: &mut PgConnection,
-    query: sqlx::query::Query<
-        'query,
-        sqlx::Postgres,
-        impl sqlx::IntoArguments<sqlx::Postgres> + 'query,
-    >,
-    max_claims: usize,
-) -> Result<Versions> {
-    let mut rows = query.fetch(db);
-    let mut selected = Versions::new();
-    let mut count = 0;
-    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        count += 1;
-        if count > super::MAX_PAYMENTS {
-            return Err(ReadError::TooLarge);
-        }
-        let row = row?;
-        let key: &str = row.try_get(0)?;
-        let version: Option<i32> = row.try_get(1)?;
-        // The left join supplies a single NULL for an unamended claim.
-        if let Some(current) = selected.get_mut(key) {
-            if current.is_none() || version.is_none() || *current == version {
-                return Err(INVALID);
-            }
-            *current = (*current).max(version);
-        } else {
-            selected.insert(key.to_owned(), version);
-            if selected.len() > max_claims {
-                return Err(INVALID);
-            }
-        }
-    }
-    Ok(selected)
-}
+pub(super) use dao::{latest, reduce};
 
 pub(super) async fn amounts(db: &mut PgConnection, scope: ScopeFor<'_>) -> Result<Vec<PgRow>> {
     let versions = latest(db, scope).await?;
