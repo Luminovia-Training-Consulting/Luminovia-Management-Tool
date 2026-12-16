@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -67,7 +68,7 @@ async fn load(
     if keys.is_empty() {
         return Ok(Vec::new());
     }
-    let heads = latest(db, &keys).await?;
+    let heads = wire_read_dao::latest_revisions(db, &keys).await?;
     let versions=sqlx::query("select k.id::text,item.revision,item.lecturer_name,item.scheduled_start::text,item.scheduled_end::text,item.time_zone,item.topic,item.description,item.signed_at::text from unnest($1::text[]::uuid[]) k(id)
  cross join lateral (select revision,lecturer_name,scheduled_start,scheduled_end,time_zone,topic,description,signed_at
  from private.att_lesson_versions v where v.session_id=k.id order by v.revision desc limit $2) item
@@ -152,14 +153,7 @@ pub(super) async fn sign(db: &mut PgConnection, input: Sign) -> Result<Value> {
     let run = text(&current, "course_run_id")?;
     let org = current.try_get::<Option<&str>, _>("organisation_id")?;
     let rev = expected.checked_add(1).ok_or(STALE)?;
-    let existing = sqlx::query(
-        "select session_id::text,course_run_id::text,organisation_id::text,revision,
- scheduled_start::text,scheduled_end::text,topic,description,lecturer_name,time_zone,signed_at::text
- from private.att_sign_versions v where request_id=$1::text::uuid",
-    )
-    .bind(&req)
-    .fetch_optional(&mut *db)
-    .await?;
+    let existing = wire_read_dao::signing_request(db, &req).await?;
     if let Some(row) = existing {
         if text(&row, "session_id")? != key
             || text(&row, "course_run_id")? != run
@@ -177,7 +171,7 @@ pub(super) async fn sign(db: &mut PgConnection, input: Sign) -> Result<Value> {
     if current.try_get::<bool, _>("blocked")? {
         return Err(DENIED);
     }
-    if latest(db, std::slice::from_ref(&key))
+    if wire_read_dao::latest_revisions(db, std::slice::from_ref(&key))
         .await?
         .get(&key)
         .copied()
@@ -214,20 +208,4 @@ fn receipt(row: &PgRow) -> Result<Value> {
     "time_zone":text(row,"time_zone")?,"topic":text(row,"topic")?,"description":text(row,"description")?,
     "signed_at":instant(text(row,"signed_at")?)?}),
     )
-}
-
-// The signing revision covers all receipts on the session. The actor's
-// visible history can be narrower after a lecturer reassignment.
-async fn latest(
-    db: &mut PgConnection,
-    ids: &[String],
-) -> Result<std::collections::BTreeMap<String, i32>> {
-    let mut rows=sqlx::query_as::<_,(String,i32)>("select session_id::text,revision from private.att_revision_numbers where session_id=any($1::text[]::uuid[])").bind(ids).fetch(db);
-    let mut heads = std::collections::BTreeMap::new();
-    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        let (id, number) = row?;
-        let current = heads.entry(id).or_insert(0);
-        *current = (*current).max(number);
-    }
-    Ok(heads)
 }
