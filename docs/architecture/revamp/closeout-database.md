@@ -18,9 +18,9 @@ Der [Rust-Test](../../../scripts/revamp/migration-history/tests/database_closeou
 | --- | ---: | --- |
 | `deploy/hostinger/supabase/upstream/` | 9 | Supabase-Initialisierung und Entwicklungsdaten. Darunter sind Rollen, Realtime, Pooler, JWT und Webhooks. Änderungen mit der eingesetzten Upstream-Version abgleichen. |
 | `deploy/hostinger/backups/database-summary.sql` | 1 | Lesender Betriebsbericht mit Tabellenzahlen und Berechtigungen. Vor Entfernung den aufrufenden Betriebsablauf ablösen. |
-| `scripts/testing/fixtures/` | 2 | Testdaten für die historische Kursregistrierung und das Offboarding. Die erste Datei enthält eine PL/pgSQL-Testfunktion. Verwendung auf isolierte Tests beschränken. |
+| `scripts/testing/fixtures/course-private-registry-contract.sql` | 1 | Historischer Test der Kursfreigabe bei optionalen Modulen. Der archivierte Migrationsstand enthält die dort simulierte Anfragefunktion nicht. |
 
-Der Test vergleicht alle 12 in Git erfassten SQL-Pfade und ihre Inhalte. Die Prüfsumme basiert auf sortierten Pfaden mit Tabulator, SHA-256 des auf LF normalisierten Inhalts und Zeilenende. Neue oder veränderte Dateien vor Anpassung der Prüfsumme einzeln einordnen. In Rust eingebettete SQL-Texte und installierte Datenbankobjekte erfasst diese Dateiprüfung nicht.
+Der Test vergleicht alle 11 in Git erfassten SQL-Pfade und ihre Inhalte. Die Prüfsumme basiert auf sortierten Pfaden mit Tabulator, SHA-256 des auf LF normalisierten Inhalts und Zeilenende. Neue oder veränderte Dateien vor Anpassung der Prüfsumme einzeln einordnen. In Rust eingebettete SQL-Texte und installierte Datenbankobjekte erfasst diese Dateiprüfung nicht.
 
 ## Archiv und Versionsgrenze
 
@@ -75,3 +75,12 @@ Auf PostgreSQL 17 stimmten die vollständigen JSON-Dateien für Objektinventar u
 Die Vergleichsfälle enthalten globale und schemabezogene Standardrechte, Spaltenrechte, eine explizit leere Zugriffsliste und Verweise auf Auth und Storage. Der Abhängigkeitsbericht löst identische Objektadressen einmalig in Gruppen von bis zu 1.024 auf. PostgreSQL liefert die systemeigenen Objektbeschreibungen. Auswahl, Zuordnung und Sortierung erfolgen in Rust. Der Bericht erfasst nur katalogisierte Abhängigkeiten. Dynamische Aufrufe und externe Prozesse sind gesondert zu prüfen.
 
 Der Vergleich mit `routine_access` über alle drei Exportpaare bestätigte bei drei vorhandenen API-Rollen 79 unveränderte Routinen und keine Änderungen der direkten Routinenabhängigkeiten. Die Gegenprobe mit fehlender Rolle `anon` wurde wie vorgesehen abgewiesen. Das Werkzeug benennt die fehlende Rolle vor der Prüfung ihrer dann leeren Login-Attribute.
+
+
+## Academy-Export
+
+Der [Datenbanktest](../../../scripts/academy-offboard-db-tests.mjs) ruft den Rust-Operator mit `--offboard-read` und `--offboard-filter` auf. Die Abfragen aller 17 Abschnitte werden durch SeaQuery erzeugt. Die feste psql-Steuerung bleibt für die bestehende Verbindung zum Datenbankcontainer erforderlich. Sie startet eine schreibgeschützte Transaktion und setzt Zeit- und Sitzungsoptionen. Der Operator interpoliert keine Benutzereingaben.
+
+Auf einer isolierten PostgreSQL-17-Testdatenbank mit simulierten Legacy-Hilfsfunktionen stimmten die geparsten JSON-Abschnitte nach Herausnahme des Erfassungszeitpunkts mit der alten Testdatei und dem bisherigen Rust-Export überein. Vier von zehn Dateiversionen waren freigegeben. Eine offene Löschung verhinderte den Abschluss. Der Test mit der vollständigen Supabase-Migrationshistorie im Container und die Prüfung auf KVM 1 bleiben offen.
+
+Die verbleibende Datenschutz-Testdatei enthält eine historische Variante von `attach_enquiry_document`. Die 18 Prüfgruppen decken beide Installationsreihenfolgen ab. Vor Entfernung auch aktuelle und gelöschte Freigaben sowie konkurrierende Schreibvorgänge in beiden Reihenfolgen nachweisen.

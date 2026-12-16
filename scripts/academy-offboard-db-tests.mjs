@@ -1,13 +1,39 @@
-/** Validate the portable export's actual SQL projection against a disposable migration replay. */
+/** Validate the portable export's native operator and export filter against a disposable migration replay. */
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { offlineAcademyOperator } from "./academy-operator-bin.mjs";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 
-const exportSql = await readFile(
-  new URL("./testing/fixtures/legacy/offboard.sql", import.meta.url),
-  "utf8",
-);
+const binary = offlineAcademyOperator();
+
+function operator(mode, input) {
+  const { error, status, stdout } = spawnSync(binary, [mode], {
+    input,
+    env: {},
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+    timeout: 30_000,
+    stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
+  });
+  if (error || status === null)
+    throw new Error("Academy operator unavailable");
+  if (status !== 0) {
+    // Invalid metadata can leave partial frames, never a completed export.
+    assert.equal(stdout.split("\n").includes("@complete"), false);
+    throw new Error("Academy operator rejected snapshot");
+  }
+  return stdout;
+}
+
+const exportSql = operator("--offboard-read");
+
+// containerSql trims psql output. The filter requires a final newline and EOF.
+function filter(facts) {
+  const output = operator("--offboard-filter", facts + "\n");
+  assert.ok(output.endsWith("@complete\n"));
+  return output.slice(0, -1);
+}
 
 function sections(output) {
   const result = new Map();
@@ -68,7 +94,9 @@ await withTestDatabase("academy_offboard", async ({ sql }) => {
       api_requests_per_minute: 60,
     },
   };
-  assert.deepEqual(sections(await sql(exportSql)).get("metadata"), []);
+  const unprovisioned = await sql(exportSql);
+  assert.deepEqual(sections(unprovisioned).get("metadata"), []);
+  assert.throws(() => filter(unprovisioned), /operator rejected snapshot/);
   await sql(`
     select private.provision_customer_installation(${q(instance)},${q(edition)});
     select private.apply_verified_installation_licence(${q(JSON.stringify(terms))}::jsonb);
@@ -148,9 +176,21 @@ await withTestDatabase("academy_offboard", async ({ sql }) => {
   );
   await assert.rejects(sql(`set role authenticated;\n${exportSql}`), /42501/);
   await assert.rejects(sql(`set role service_role;\n${exportSql}`), /42501/);
-  const output = await sql(exportSql);
+  const operation = randomUUID();
+  await sql(`insert into private.deletion_operations(id,actor_id,request_id,plan_id,kind,target_id,scope,authority)
+    values(${q(operation)},${q(admin)},${q(randomUUID())},${q(randomUUID())},'document',${q(cleanFile)},
+      jsonb_build_array(jsonb_build_object('table','public.documents','predicate',format('x.id=%L::uuid',${q(cleanFile)}))),'owner')`);
+  const pending = await sql(exportSql);
+  assert.equal(sections(pending).get("metadata")[0].pending, true);
+  assert.throws(() => filter(pending), /operator rejected snapshot/);
+  await sql(`delete from private.deletion_operations where id=${q(operation)}`);
+
+  const facts = await sql(exportSql);
+  assert.equal(sections(facts).get("metadata")[0].pending, false);
+  const output = filter(facts);
   const records = sections(output);
   const [metadata] = records.get("metadata");
+  assert.equal(Object.hasOwn(metadata, "pending"), false);
   assert.equal(metadata.installation_id, instance);
   assert.equal(metadata.edition, edition);
   assert.equal(metadata.release, commit);

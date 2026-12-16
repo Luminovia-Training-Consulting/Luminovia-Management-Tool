@@ -579,14 +579,14 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 741 files for review. Comments, documentation
+The current scan flagged 739 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.
 
-Twelve tracked SQL files remain. Nine belong to the vendored Supabase
+Eleven tracked SQL files remain. Nine belong to the vendored Supabase
 initialization and development tree, one to the host database summary,
-and two to testing fixtures. They are
+and one to a historical course privacy fixture. They are
 not covered by the SQLx marker count. The repository also contains
 inline statements in installer, maintenance and test tools. Check the
 deployment profile and consumers separately before retiring them.
@@ -646,3 +646,5 @@ created. Internal earnings remain outside the portal invoice workflow.
 
 
 The reader installer now recognizes twelve retired statement signatures for ten views by their exact UTF-8 SHA-256 digests. The authorized-reader predicate still applies to every match. These pins protect older callers during rollout. Retire them only after all such readers are gone. The period DAO has no inline signature allowance.
+
+Academy offboarding now builds all 17 projections with SeaQuery. The offline psql transport uses fixed transaction directives and literal constants from the DAO only. Rust checks the complete stream before writing the terminal marker.

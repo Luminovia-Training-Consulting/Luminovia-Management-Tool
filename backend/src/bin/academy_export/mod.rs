@@ -1,6 +1,11 @@
 //! Read-only, pipe-based handover. No HTTP, Docker, SQL or key access from
 //! this filter. An incomplete snapshot can never emit the terminal marker.
-mod queries;
+mod course_dao;
+mod files_dao;
+mod people_dao;
+mod snapshot_dao;
+#[cfg(test)]
+mod tests;
 use luminovia_backend::file_verification::accepted_file_receipt;
 use luminovia_backend::{
     identifiers::canonical_uuid,
@@ -18,7 +23,7 @@ fn invalid() -> io::Error {
 pub(super) fn dispatch(arg: &std::ffi::OsStr) -> io::Result<()> {
     let mut out = io::BufWriter::new(io::stdout().lock());
     if arg == "--offboard-read" {
-        queries::emit(&mut out)?;
+        snapshot_dao::emit(&mut out)?;
     } else if arg == "--offboard-filter" {
         snapshot(io::stdin().lock(), &mut out)?;
     } else {
@@ -126,7 +131,7 @@ fn snapshot(mut input: impl BufRead, out: &mut impl Write) -> io::Result<()> {
     let mut edition = None;
     let mut buf = Vec::new();
     line(&mut input, &mut buf)?;
-    for &(section, _) in queries::SECTIONS {
+    for &(section, _) in snapshot_dao::SECTIONS {
         if buf != format!("@{section}\n").as_bytes() {
             return Err(invalid());
         }
@@ -175,7 +180,12 @@ fn snapshot(mut input: impl BufRead, out: &mut impl Write) -> io::Result<()> {
                     writeln!(out, "{item}")?;
                 }
                 "files" => write_file(&buf, edition.as_deref().ok_or_else(invalid)?, out)?,
-                _ => out.write_all(&buf)?, // preserve decimal precision and snapshot bytes
+                _ => {
+                    // Validate framing without re-encoding decimals or changing
+                    // the source snapshot. A malformed record must never seal.
+                    serde_json::from_slice::<serde::de::IgnoredAny>(&buf).map_err(|_| invalid())?;
+                    out.write_all(&buf)?;
+                }
             }
             seen = true;
         }
