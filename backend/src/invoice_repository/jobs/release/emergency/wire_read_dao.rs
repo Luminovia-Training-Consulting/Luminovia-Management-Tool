@@ -1,6 +1,55 @@
-use crate::invoice_repository::builder::{statement, uuid_set};
+use crate::invoice_repository::builder::{statement, uuid, uuid_set};
 use sea_query::{Condition, Expr, ExprTrait, JoinType, Order, Query};
 use sqlx::{PgConnection, postgres::PgRow};
+
+pub(super) async fn offer(
+    db: &mut PgConnection,
+    key: &str,
+    gross: String,
+    gross_total: String,
+    platform: String,
+    platform_total: String,
+    net: String,
+    net_total: String,
+) -> Result<sqlx::postgres::PgQueryResult, sqlx::Error> {
+    let columns = [
+        "job_id",
+        "organisation_id",
+        "gross_amount",
+        "gross_total_amount",
+        "platform_percent",
+        "platform_total_amount",
+        "lecturer_net_amount",
+        "lecturer_net_total_amount",
+        "currency",
+        "pricing_mode",
+        "regular_percent",
+        "senior_percent",
+        "policy_version",
+    ];
+    let mut select = Query::select();
+    select.expr(uuid(key)).column("organisation_id");
+    for amount in [gross, gross_total, platform, platform_total, net, net_total] {
+        select.expr(Expr::val(amount).cast_as("text").cast_as("numeric"));
+    }
+    select
+        .columns([
+            "currency",
+            "pricing_mode",
+            "regular_percent",
+            "senior_percent",
+            "policy_version",
+        ])
+        .from(("private", "sick_pricing"));
+    let mut insert = Query::insert();
+    insert
+        .into_table(("private", "sick_offer"))
+        .columns(columns)
+        .select_from(select.to_owned())
+        .expect("matching sick offer columns");
+    let (sql, args) = statement(&insert);
+    sqlx::query_with(sql, args).execute(db).await
+}
 
 pub(super) async fn slots(db: &mut PgConnection) -> Result<Vec<PgRow>, sqlx::Error> {
     let (sql, args) = statement(

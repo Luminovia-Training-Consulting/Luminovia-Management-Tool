@@ -1,3 +1,5 @@
+mod wire_read_dao;
+
 use super::*;
 
 struct Course {
@@ -42,15 +44,9 @@ pub(super) async fn retry(db: &mut PgConnection, p: Retry) -> Result<Value> {
     if !admin {
         return Err(DENIED);
     }
-    let r=sqlx::query(
-"select display_name,role,organisation_id::text,company_invitation,delivery_course_bound,delivery_course_id::text
-      from private.invite_academy_requests
-      where id=$1::text::uuid
-      and mode='invite'
-      and status='failed'
-      and delivery_rejected
-      and user_id is null for update",
-).bind(&req.source).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let r = wire_read_dao::retry_source(db, &req.source)
+        .await?
+        .ok_or(DENIED)?;
     let t = Target::new(
         r.try_get("display_name")?,
         r.try_get("role")?,
@@ -71,8 +67,8 @@ pub(super) async fn retry(db: &mut PgConnection, p: Retry) -> Result<Value> {
         .ok_or(DENIED)?;
     }
     // Keep retry_of as the indexed lookup and compare the idempotency tuple in Rust.
-    let mut attempts=sqlx::query("select actor_id::text,request_id::text,email,auth.uid()::text as actor from private.invite_academy_requests where retry_of=$1::text::uuid")
-        .bind(&req.source).fetch(&mut *db);
+    let (sql, args) = wire_read_dao::attempts(&req.source);
+    let mut attempts = sqlx::query_with(sql, args).fetch(&mut *db);
     while let Some(previous) = std::future::poll_fn(|cx| attempts.as_mut().poll_next(cx)).await {
         let previous = previous?;
         if previous.try_get::<Option<&str>, _>("actor_id")? != Some(previous.try_get("actor")?)
@@ -110,20 +106,27 @@ async fn reserve(
     {
         return Err(BAD);
     }
-    if let Some(r)=sqlx::query(
-"select id::text,user_id::text,email,display_name,role requested_role,organisation_id::text,mode,status,company_invitation,retry_of::text,created_at::text
-      from private.invite_academy_requests
-      where actor_id=auth.uid()
-      and request_id=$1::text::uuid for update",
-).bind(&req.key).fetch_optional(&mut *db).await?{
- if !t.matches(&r,false)? || r.try_get::<&str,_>("email")?!=req.email || r.try_get::<&str,_>("mode")?!=mode || r.try_get::<bool,_>("company_invitation")? || (req.source.is_some() && r.try_get::<Option<String>,_>("retry_of")?!=req.source){return Err(CONFLICT)}
- let status=match r.try_get::<&str,_>("status")?{
- "reserved" if super::super::InvoiceRepository::reservation_stale(&r)?=>"cleanup",
- "reserved"=>"in_progress",
- s=>s};
- let user=if status=="created"{r.try_get::<Option<&str>,_>("user_id")?}else{None};
- return Ok(json!({"status":status,"creation_id":r.try_get::<&str,_>("id")?,"user_id":user}))
- }
+    if let Some(r) = wire_read_dao::reservation(db, &req.key).await? {
+        if !t.matches(&r, false)?
+            || r.try_get::<&str, _>("email")? != req.email
+            || r.try_get::<&str, _>("mode")? != mode
+            || r.try_get::<bool, _>("company_invitation")?
+            || (req.source.is_some() && r.try_get::<Option<String>, _>("retry_of")? != req.source)
+        {
+            return Err(CONFLICT);
+        }
+        let status = match r.try_get::<&str, _>("status")? {
+            "reserved" if super::super::InvoiceRepository::reservation_stale(&r)? => "cleanup",
+            "reserved" => "in_progress",
+            s => s,
+        };
+        let user = if status == "created" {
+            r.try_get::<Option<&str>, _>("user_id")?
+        } else {
+            None
+        };
+        return Ok(json!({"status":status,"creation_id":r.try_get::<&str,_>("id")?,"user_id":user}));
+    }
     if let Some(org) = t.org.as_deref() {
         organisation(db, org).await?;
     }
@@ -185,22 +188,13 @@ impl InvoiceRepository {
         let invite_cutoff = observed
             .checked_sub(jiff::SignedDuration::from_secs(INVITE_WINDOW))
             .map_err(|_| INVALID)?;
-        macro_rules! facts {
-            ($source:literal) => {
-                concat!("select own,destination,local_installation,mode::text,status::text,created_at::text from ",$source," a")
-            };
-        }
-        let sql = if worker {
-            facts!("private.identity_recent")
-        } else {
-            facts!("private.invite_academy_activity")
-        };
+        let (sql, args) = wire_read_dao::limits(worker);
         let mut requests = 0usize;
         let mut local = 0usize;
         let mut actor = 0usize;
         let mut address = false;
         let mut pending = false;
-        let mut rows = sqlx::query(sql).fetch(db);
+        let mut rows = sqlx::query_with(sql, args).fetch(db);
         while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
             let row = row?;
             let yes = |name: &str| {

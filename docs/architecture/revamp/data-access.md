@@ -183,11 +183,11 @@ another. Individual files are also checked against their original baseline. Newl
 legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
-The current inventory has 2,617 explicit SQLx query prefixes in 666
-source files. Of these, 1,415 occur in 287 files named `dao.rs` or ending in
+The current inventory has 2,616 explicit SQLx query prefixes in 674
+source files. Of these, 1,441 occur in 295 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 1,359 bound statement calls,
-including 1,347 in DAOs. The remaining 1,258 SQLx markers form the
+markers alone cannot prove use of a builder. There are 1,395 bound statement calls,
+including 1,373 in DAOs. The remaining 1,221 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
@@ -334,7 +334,10 @@ same atomic journal pattern for template creation and the transition from
 published to filled. The reader retains both statement versions. Its
 single-position capacity gate also registers both import job statements. New
 support tickets also insert their journal event atomically. The reader
-retains both ticket statements for a reader-first rollout.
+also retains the previous ticket creation and version update statements. The
+version update and journal reject stale versions together. Class creation
+and catalogue template copies also record their journal entries in the same
+statement, with both signatures in the reader plan for rollout.
 
 The remaining four jobs calls write matching, briefing and publication
 changes and audit events. The installer fingerprints the activity statements.

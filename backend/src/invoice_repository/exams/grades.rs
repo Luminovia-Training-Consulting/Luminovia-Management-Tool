@@ -1,5 +1,6 @@
 use super::*;
 use std::collections::BTreeMap;
+mod wire_read_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Save {
@@ -35,12 +36,7 @@ async fn begin(db: &mut PgConnection, run: &str, version: i32, input: &Value) ->
     if !lock(db, run, false).await?.grader() {
         return Err(DENIED);
     }
-    let (end, current, published): (String, i32, bool) = sqlx::query_as(
-        "select ends_at::text,version,published from private.timed_schedule_base where required",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let (end, current, published) = wire_read_dao::schedule(db).await?;
     if jiff::Timestamp::now() < extend(stamp(&end)?, allowances(db).await?.maximum)? {
         return Err(DENIED);
     }
@@ -115,9 +111,7 @@ pub(super) async fn import(db: &mut PgConnection, input: Import) -> Result<Value
             return Err(STALE);
         }
     }
-    let actual:Vec<(String,Option<i32>)>=sqlx::query_as(
- "select participant_id::text,score::integer from private.timed_roster_base where participant_id=any($1::text[]::uuid[])")
- .bind(&keys).fetch_all(&mut *db).await?;
+    let actual = wire_read_dao::roster(db, &keys).await?;
     if actual.len() != keys.len()
         || actual.iter().any(|(key, value)| {
             changes

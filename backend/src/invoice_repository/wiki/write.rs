@@ -183,11 +183,7 @@ pub(super) async fn attach(db: &mut PgConnection, p: Attach) -> Result<Value> {
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let links: Vec<String> = sqlx::query_scalar(
-        "(select version_id::text from private.wiki_edit_links where version_id=$1::text::uuid limit 1)
-         union all
-         (select version_id::text from private.wiki_edit_links where version_id<>$1::text::uuid limit $2)",
-    ).bind(&version).bind(LINK_LIMIT).fetch_all(&mut *db).await?;
+    let links = wire_read_dao::links(db, &version).await?;
     if needs_link(&links, &version)? {
         wire_read_dao::attach(db, page, current, version).await?;
     }

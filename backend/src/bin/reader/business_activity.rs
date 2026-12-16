@@ -29,6 +29,8 @@ fn hooks() -> impl Iterator<Item = &'static Hook> {
         .chain(luminovia_backend::invoice_repository::announcement_activity_hooks())
         .chain(luminovia_backend::invoice_repository::import_template_activity_hooks())
         .chain(luminovia_backend::invoice_repository::filled_job_activity_hooks())
+        .chain(luminovia_backend::invoice_repository::class_activity_hooks())
+        .chain(luminovia_backend::invoice_repository::creator_copy_hooks())
         .chain(luminovia_backend::invoice_repository::swap_hooks())
 }
 
@@ -211,24 +213,78 @@ fn installer_accepts_previous_and_typed_import_job_updates() {
 }
 
 #[test]
-fn installer_accepts_previous_and_typed_support_ticket_creates() {
+fn installer_accepts_previous_and_typed_support_ticket_commands() {
     let mut output = Vec::new();
     install(&mut output, "support_ticket_fixture_login").unwrap();
     let output = String::from_utf8(output).unwrap();
-    let (_, key, filter, [current]) =
+    let (_, key, filter, [create, update]) =
         luminovia_backend::invoice_repository::support_activity_hooks()
             .iter()
             .find(|hook| hook.0 == "private.support_tickets")
             .expect("support ticket hook")
     else {
-        panic!("one support ticket signature");
+        panic!("one support ticket signature per operation");
     };
     assert_eq!((*key, *filter), ("id", "all"));
-    let previous = sql::CREATED_ASSIST_WRITE_TICKETS;
-    assert_ne!(previous, *current);
     let allowed = output
         .lines()
         .find(|line| line.contains("resource_kind='support_tickets' and"))
+        .unwrap();
+    for (previous, current) in [
+        (sql::CREATED_ASSIST_WRITE_TICKETS, *create),
+        (sql::UPDATED_ASSIST_UPDATE_TICKET, *update),
+    ] {
+        assert_ne!(previous, current);
+        for command in [previous, current] {
+            assert!(allowed.contains(&format!("'{:x}'", Sha256::digest(command.as_bytes()))));
+        }
+    }
+}
+
+#[test]
+fn installer_accepts_previous_and_typed_class_creates() {
+    let mut output = Vec::new();
+    install(&mut output, "class_fixture_login").unwrap();
+    let output = String::from_utf8(output).unwrap();
+    let [(table, key, filter, [current])] =
+        luminovia_backend::invoice_repository::class_activity_hooks()
+    else {
+        panic!("one class creation signature");
+    };
+    assert_eq!(
+        (*table, *key, *filter),
+        ("private.course_classes", "id", "all")
+    );
+    let previous = sql::CREATED_CLASS_WRITE_CLASSES;
+    assert_ne!(previous, *current);
+    let allowed = output
+        .lines()
+        .find(|line| line.contains("resource_kind='course_classes' and"))
+        .unwrap();
+    for command in [previous, *current] {
+        assert!(allowed.contains(&format!("'{:x}'", Sha256::digest(command.as_bytes()))));
+    }
+}
+
+#[test]
+fn installer_accepts_previous_and_typed_creator_template_copies() {
+    let mut output = Vec::new();
+    install(&mut output, "template_copy_fixture_login").unwrap();
+    let output = String::from_utf8(output).unwrap();
+    let [(table, key, filter, [current])] =
+        luminovia_backend::invoice_repository::creator_copy_hooks()
+    else {
+        panic!("one creator template copy signature");
+    };
+    assert_eq!(
+        (*table, *key, *filter),
+        ("public.course_templates", "id", "all")
+    );
+    let previous = sql::CREATED_CREATOR_COPY_TEMPLATES;
+    assert_ne!(previous, *current);
+    let allowed = output
+        .lines()
+        .find(|line| line.contains("resource_kind='course_templates' and"))
         .unwrap();
     for command in [previous, *current] {
         assert!(allowed.contains(&format!("'{:x}'", Sha256::digest(command.as_bytes()))));

@@ -207,9 +207,17 @@ impl Price {
         let Some(o) = &self.offer else {
             return Ok((key, 0));
         };
-        let applied=sqlx::query("insert into private.sick_offer(job_id,organisation_id,gross_amount,gross_total_amount,platform_percent,platform_total_amount,lecturer_net_amount,lecturer_net_total_amount,currency,pricing_mode,regular_percent,senior_percent,policy_version)
- select $1::text::uuid,organisation_id,$2::text::numeric,$3::text::numeric,$4::text::numeric,$5::text::numeric,$6::text::numeric,$7::text::numeric,currency,pricing_mode,regular_percent,senior_percent,policy_version from private.sick_pricing")
- .bind(&key).bind(money(o.gross.rate)?).bind(money(o.gross.total)?).bind(money(o.platform)?).bind(money(o.gross.total-o.net.total)?).bind(money(o.net.rate)?).bind(money(o.net.total)?).execute(db).await?;
+        let applied = wire_read_dao::offer(
+            db,
+            &key,
+            money(o.gross.rate)?,
+            money(o.gross.total)?,
+            money(o.platform)?,
+            money(o.gross.total - o.net.total)?,
+            money(o.net.rate)?,
+            money(o.net.total)?,
+        )
+        .await?;
         if applied.rows_affected() != 1 {
             return Err(STALE);
         }
@@ -296,7 +304,12 @@ async fn issue(
     )
     .await?;
     local_context!(&mut *db, "sick_day" => "").await?;
-    sqlx::query("insert into private.release_write_events(claim_id,actor_id,event_type) values($1::text::uuid,auth.uid(),'emergency_day_released')").bind(&source.claim).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::release_write_events(
+        &mut *db,
+        &source.claim,
+        "emergency_day_released",
+    )
+    .await?;
     audit(
         db,
         "assignment.emergency_day_released",

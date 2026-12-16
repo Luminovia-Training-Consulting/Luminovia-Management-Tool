@@ -1,4 +1,12 @@
 use super::*;
+use crate::invoice_repository::builder::{statement, uuid};
+use sea_query::{Expr, ExprTrait, Query};
+
+fn optional_uuid(value: Option<&str>) -> Expr {
+    Expr::val(value.map(str::to_owned))
+        .cast_as("text")
+        .cast_as("uuid")
+}
 use crate::invoice_repository::{period as clock, request_keys};
 
 enum Origin<'a> {
@@ -28,15 +36,17 @@ impl Membership {
 
     async fn change_class(&self, db: &mut PgConnection, class_id: Option<&str>) -> Result<()> {
         let next = self.version.checked_add(1).ok_or(CONFLICT)?;
-        let stored = sqlx::query_scalar::<_, i32>(
-            "update private.identity_membership set class_id=$1::text::uuid,version=$2
-             where version=$3 returning version",
-        )
-        .bind(class_id)
-        .bind(next)
-        .bind(self.version)
-        .fetch_optional(db)
-        .await?;
+        let (sql, args) = statement(
+            Query::update()
+                .table(("private", "identity_membership"))
+                .value("class_id", optional_uuid(class_id))
+                .value("version", next)
+                .and_where(Expr::col("version").eq(self.version))
+                .returning(Query::returning().column("version")),
+        );
+        let stored = sqlx::query_scalar_with::<_, i32, _>(sql, args)
+            .fetch_optional(db)
+            .await?;
         if stored != Some(next) {
             return Err(CONFLICT);
         }
@@ -59,27 +69,53 @@ async fn pending(
     };
     let (next, stored) = if let Some(row) = previous {
         let next = row.version.checked_add(1).ok_or(CONFLICT)?;
-        let stored = sqlx::query_scalar::<_, i32>(
-            "update private.identity_membership set status='pending',invitation_id=$1::text::uuid,
-             link_request_id=$2::text::uuid,invited_by=$3::text::uuid,class_id=$4::text::uuid,
-             joined_at=null,removed_at=null,version=$5 where version=$6 returning version",
-        )
-        .bind(invite)
-        .bind(link)
-        .bind(actor)
-        .bind(class_id)
-        .bind(next)
-        .bind(row.version)
-        .fetch_optional(db)
-        .await?;
+        let (sql, args) = statement(
+            Query::update()
+                .table(("private", "identity_membership"))
+                .value("status", Expr::Constant("pending".into()))
+                .value("invitation_id", optional_uuid(invite))
+                .value("link_request_id", optional_uuid(link))
+                .value("invited_by", uuid(actor))
+                .value("class_id", optional_uuid(class_id))
+                .value("joined_at", Expr::Constant(sea_query::Value::String(None)))
+                .value("removed_at", Expr::Constant(sea_query::Value::String(None)))
+                .value("version", next)
+                .and_where(Expr::col("version").eq(row.version))
+                .returning(Query::returning().column("version")),
+        );
+        let stored = sqlx::query_scalar_with::<_, i32, _>(sql, args)
+            .fetch_optional(db)
+            .await?;
         (next, stored)
     } else {
-        let stored=sqlx::query_scalar::<_,i32>(
-           "insert into private.identity_membership(organisation_id,user_id,status,invitation_id,link_request_id,invited_by,class_id,version)
-            values($1::text::uuid,$2::text::uuid,'pending',$3::text::uuid,$4::text::uuid,$5::text::uuid,$6::text::uuid,1)
-            returning version"
-        ).bind(org).bind(user).bind(invite).bind(link).bind(actor).bind(class_id)
-        .fetch_optional(db).await?;
+        let (sql, args) = statement(
+            Query::insert()
+                .into_table(("private", "identity_membership"))
+                .columns([
+                    "organisation_id",
+                    "user_id",
+                    "status",
+                    "invitation_id",
+                    "link_request_id",
+                    "invited_by",
+                    "class_id",
+                    "version",
+                ])
+                .values_panic([
+                    uuid(org),
+                    uuid(user),
+                    Expr::Constant("pending".into()),
+                    optional_uuid(invite),
+                    optional_uuid(link),
+                    uuid(actor),
+                    optional_uuid(class_id),
+                    Expr::Constant(1.into()),
+                ])
+                .returning(Query::returning().column("version")),
+        );
+        let stored = sqlx::query_scalar_with::<_, i32, _>(sql, args)
+            .fetch_optional(db)
+            .await?;
         (1, stored)
     };
     if stored != Some(next) {
@@ -218,6 +254,28 @@ pub(super) async fn academy(
     let link:String=sqlx::query_scalar("insert into private.identity_link(organisation_id,requested_by,request_id,luminovia_user_id,target_user_id,status,expires_at)
  select $1::text::uuid,$2::text::uuid,$3::text::uuid,luminovia_user_id,id,'accepted',$5::text::timestamptz from private.identity_profile where id=$4::text::uuid and active returning id::text")
  .bind(org).bind(actor).bind(creation).bind(user).bind(clock::deadline(joined,7*86400)?).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    sqlx::query("insert into private.identity_membership(organisation_id,user_id,status,link_request_id,invited_by,joined_at) values($1::text::uuid,$2::text::uuid,'active',$3::text::uuid,$4::text::uuid,$5::text::timestamptz)").bind(org).bind(user).bind(link).bind(actor).bind(clock::utc(joined)).execute(db).await?;
+    let (sql, args) = statement(
+        Query::insert()
+            .into_table(("private", "identity_membership"))
+            .columns([
+                "organisation_id",
+                "user_id",
+                "status",
+                "link_request_id",
+                "invited_by",
+                "joined_at",
+            ])
+            .values_panic([
+                uuid(org),
+                uuid(user),
+                Expr::Constant("active".into()),
+                uuid(&link),
+                uuid(actor),
+                Expr::val(clock::utc(joined))
+                    .cast_as("text")
+                    .cast_as("timestamptz"),
+            ]),
+    );
+    sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
 }

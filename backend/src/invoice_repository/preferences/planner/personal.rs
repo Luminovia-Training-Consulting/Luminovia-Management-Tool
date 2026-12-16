@@ -1,5 +1,7 @@
 #[path = "event_dao.rs"]
 mod event_dao;
+#[path = "personal/wire_read_dao.rs"]
+mod wire_read_dao;
 use super::super::calendar_effects;
 use super::*;
 use std::collections::BTreeSet;
@@ -126,15 +128,7 @@ pub(in super::super) async fn create(db: &mut PgConnection, c: Create) -> Result
         return Ok(json!({"series_id":id,"created":count}));
     }
     reserve(db, &slots).await?;
-    let id: String = sqlx::query_scalar(
-        "insert into private.planner_write_series(user_id,request_id,payload_digest,created_count)
- values(auth.uid(),$1::text::uuid,$2,$3) returning id::text",
-    )
-    .bind(request)
-    .bind(hash)
-    .bind(slots.len() as i32)
-    .fetch_one(&mut *db)
-    .await?;
+    let id = wire_read_dao::insert_series(db, request, hash, slots.len() as i32).await?;
     let (starts, ends): (Vec<_>, Vec<_>) = slots.iter().map(|(a, b)| (utc(*a), utc(*b))).unzip();
     let saved = sqlx::query(crate::calendar_effects_sql::SERIES)
         .bind(title)
@@ -153,13 +147,7 @@ pub(in super::super) async fn create(db: &mut PgConnection, c: Create) -> Result
 }
 pub(in super::super) async fn cancel(db: &mut PgConnection, c: Cancel) -> Result<Value> {
     let id = key(&c.p_series_id)?;
-    if !sqlx::query_scalar::<_, bool>(
-        "select exists(select from private.planner_write_series where id=$1::text::uuid)",
-    )
-    .bind(&id)
-    .fetch_one(&mut *db)
-    .await?
-    {
+    if !wire_read_dao::series_visible(db, &id).await? {
         return Err(DENIED);
     }
     let saved = event_dao::delete_future(db, &id, &utc(Timestamp::now())).await?;
@@ -188,14 +176,10 @@ pub(in super::super) async fn import(db: &mut PgConnection, batch: Import) -> Re
     crate::invoice_repository::context_dao::Lock::actor("", ":calendar-import")
         .acquire(&mut *db)
         .await?;
-    let known = sqlx::query_scalar::<_, String>(
-        "select import_key from private.planner_write_events where import_key=any($1::text[])",
-    )
-    .bind(seen.into_iter().collect::<Vec<_>>())
-    .fetch_all(&mut *db)
-    .await?
-    .into_iter()
-    .collect::<BTreeSet<_>>();
+    let known = wire_read_dao::known_keys(db, seen.into_iter().collect())
+        .await?
+        .into_iter()
+        .collect::<BTreeSet<_>>();
     pending.retain(|(uid, ..)| !known.contains(uid));
     if pending.is_empty() {
         return Ok(json!({"created":0,"skipped":count}));

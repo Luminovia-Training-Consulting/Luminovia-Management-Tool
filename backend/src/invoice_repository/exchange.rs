@@ -17,6 +17,7 @@ pub(super) mod intake;
 pub use intake::{filled_job_activity_hooks, filled_job_statement, import_template_activity_hooks};
 pub(super) mod portable;
 pub(super) mod publication;
+mod wire_read_dao;
 const PUBLICATION: &str = "/rest/v1/rpc/course_offer_publication_preview";
 const EXPORT: &str = "/rest/v1/rpc/course_json_export";
 const MARKET: &str = "/rest/v1/rpc/course_json_marketplace_lecturer_candidates";
@@ -108,8 +109,7 @@ async fn people(db: &mut PgConnection, p: People) -> Result<Value> {
             blocked.extend(bounded(crate::invoice_repository::projection_dao::exchange_blocks_bounded_by_organisation_id(&market.iter().cloned().collect::<Vec<_>>()).scalar_all::<String>(&mut *db).await?)?);
         }
     }
-    let mut rows=bounded(sqlx::query_as::<_,(String,String)>("select id::text,display_name from private.exchange_teachers where display_name is not null limit $1")
-        .bind(LIMIT).fetch_all(db).await?)?;
+    let mut rows = bounded(wire_read_dao::teachers(db, LIMIT).await?)?;
     rows.retain(|(id, name)| {
         let name = name.trim();
         (1..=200).contains(&name.chars().count())
@@ -381,12 +381,9 @@ impl Review {
         let needed_ids = need.keys().cloned().collect::<Vec<_>>();
         if kind == "client_request" {
             // Do not transfer submitted lesson plans for unrelated requests.
-            let mut pending = sqlx::query_as::<_, (String, Option<String>)>(
-                "select id::text,sessions::text from private.exchange_requests
-                 where id=any($1::text[]::uuid[]) order by id",
-            )
-            .bind(needed_ids)
-            .fetch(db);
+            let (sql, args) = wire_read_dao::request_sessions(needed_ids);
+            let mut pending =
+                sqlx::query_as_with::<_, (String, Option<String>), _>(sql, args).fetch(db);
             while let Some(row) = std::future::poll_fn(|cx| pending.as_mut().poll_next(cx)).await {
                 let (id, raw) = row?;
                 let (key, label) = need.get(&id).ok_or(ReadError::Invalid)?;
@@ -598,17 +595,7 @@ pub(super) async fn check_candidates(
         .as_str()
         .ok_or(BAD)?
         .trim_matches(' ');
-    let assigned = sqlx::query(
-        "select id from private.plan_cat_assigned
-        where (id=any($1::text[]::uuid[]) or course_run_id=any($2::text[]::uuid[]))
-        and (lecturer_id=$3::text::uuid or ($3::text is null and btrim(display_name)=$4)) limit 1",
-    )
-    .bind(jobs)
-    .bind(runs)
-    .bind(account)
-    .bind(name)
-    .fetch_optional(db)
-    .await?;
+    let assigned = wire_read_dao::assigned(db, jobs, runs, account, name).await?;
     if assigned.is_some() {
         return Err(duplicate);
     }

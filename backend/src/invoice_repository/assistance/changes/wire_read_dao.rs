@@ -100,6 +100,41 @@ pub(super) async fn create(
     sqlx::query_scalar_with(sql, args).fetch_one(db).await
 }
 
+fn update_query(key: &str, next: i32, version: i32, at: &str) -> WithQuery {
+    let write = Query::update()
+        .table(("private", "assist_update_ticket"))
+        .value("version", next)
+        .value(
+            "updated_at",
+            Expr::val(at.to_owned())
+                .cast_as("text")
+                .cast_as("timestamptz"),
+        )
+        .and_where(Expr::col("id").eq(uuid(key)))
+        .and_where(Expr::col("version").eq(version))
+        .returning(Query::returning().column("id"))
+        .take();
+    business_write(
+        write,
+        business("support_tickets", "updated", Expr::col(("c", "id"))),
+        None,
+    )
+}
+
+pub(super) async fn update(
+    db: &mut PgConnection,
+    key: &str,
+    next: i32,
+    version: i32,
+    at: &str,
+) -> Result<u64, sqlx::Error> {
+    let (sql, args) = statement(&update_query(key, next, version, at));
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected())
+}
+
 type ActivityHook = (
     &'static str,
     &'static str,
@@ -111,7 +146,9 @@ pub fn support_activity_hooks() -> &'static [ActivityHook] {
     static COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [message_statement()]);
     static TICKET_SQL: LazyLock<String> =
         LazyLock::new(|| wire(ticket_query("", "", "", None, None, None)));
-    static TICKET_COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [TICKET_SQL.as_str()]);
+    static UPDATE_SQL: LazyLock<String> = LazyLock::new(|| wire(update_query("", 0, 0, "")));
+    static TICKET_COMMANDS: LazyLock<[&str; 2]> =
+        LazyLock::new(|| [TICKET_SQL.as_str(), UPDATE_SQL.as_str()]);
     static HOOKS: LazyLock<[ActivityHook; 2]> = LazyLock::new(|| {
         [
             ("private.support_messages", "ticket_id", "all", &*COMMANDS),
@@ -141,5 +178,13 @@ fn signed_ticket_is_independent_of_input() {
             None
         )),
         support_activity_hooks()[1].3[0]
+    );
+}
+
+#[test]
+fn signed_ticket_update_is_independent_of_input() {
+    assert_eq!(
+        wire(update_query("example", 2, 1, "2026-01-01")),
+        support_activity_hooks()[1].3[1]
     );
 }

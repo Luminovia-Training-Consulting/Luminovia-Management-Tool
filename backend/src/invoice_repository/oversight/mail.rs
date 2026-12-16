@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
@@ -8,7 +9,7 @@ pub(super) async fn configuration(db: &mut PgConnection, _: Empty) -> Result<Val
         .await?
         .ok_or(DENIED)?;
     let mut tests = HashMap::new();
-    let rows=super::super::ordered_rows::first(db,sqlx::query("select protocol::text,status::text,error_code,created_at::text,finished_at::text from private.oversight_tests t order by t.protocol,t.created_at desc")).await?;
+    let rows = wire_read_dao::tests(db).await?;
     for r in rows {
         tests.insert(text(&r,"protocol")?,json!({"status":text(&r,"status")?,"error_code":optional(&r,"error_code")?,
  "created_at":at(&r,"created_at")?,"finished_at":optional(&r,"finished_at")?.as_deref().map(instant).transpose()?}));
@@ -109,20 +110,19 @@ async fn internal(db: &mut PgConnection, actor: &PgRow, out: &mut Vec<Failure>) 
     Ok(())
 }
 async fn academy(db: &mut PgConnection, out: &mut Vec<Failure>) -> Result<()> {
-    for row in sqlx::query("select id::text,email,created_at::text,delivery_rejected,status::text,unclaimed,company_invitation,delivery_course_bound,current_course
- from private.oversight_academy i order by i.created_at desc,i.id limit 80").fetch_all(db).await?{
- let scoped=flag(&row,"current_course")?||(!flag(&row,"company_invitation")?&&!flag(&row,"delivery_course_bound")?);
-        out.push(invitation(&row,scoped&&text(&row,"status")?=="failed","created_at")?);
- }
+    for row in wire_read_dao::academy(db).await? {
+        let scoped = flag(&row, "current_course")?
+            || (!flag(&row, "company_invitation")? && !flag(&row, "delivery_course_bound")?);
+        out.push(invitation(
+            &row,
+            scoped && text(&row, "status")? == "failed",
+            "created_at",
+        )?);
+    }
     Ok(())
 }
 pub(super) async fn failures(db: &mut PgConnection, _: Empty) -> Result<Value> {
-    let actor = sqlx::query(
-        "select edition,users,roles,gross,admin,management,writable from private.oversight_actor where mail",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let actor = wire_read_dao::actor(db).await?.ok_or(DENIED)?;
     // Expire a reservation before sorting and applying the 80-row limit.
     let cutoff = crate::invoice_repository::period::deadline(jiff::Timestamp::now(), -15 * 60)?;
     local_context!(&mut *db, "invite_stale_before" => cutoff).await?;

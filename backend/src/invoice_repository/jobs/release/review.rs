@@ -1,14 +1,9 @@
 use super::*;
+mod wire_read_dao;
 
 async fn replay(db: &mut PgConnection, req: &str, payload: &Value) -> Result<Option<Value>> {
     request_lock(db, req).await?;
-    let prior = sqlx::query_as::<_, (String, String, String)>(
-        "select c.payload::text,i.id::text,i.status from private.release_write_commands c
- join private.release_items_v2 i on i.id=c.withdrawal_id where c.request_id=$1::text::uuid",
-    )
-    .bind(req)
-    .fetch_optional(db)
-    .await?;
+    let prior = wire_read_dao::prior(db, req).await?;
     let Some((old, key, state)) = prior else {
         return Ok(None);
     };
@@ -50,7 +45,7 @@ impl Locked {
         )
         .await?;
         let mut ids = if managers {
-            bounded(sqlx::query_scalar("select id::text from private.release_managers where id<>auth.uid() limit 50001").fetch_all(&mut *db).await?)?
+            bounded(wire_read_dao::managers(db).await?)?
         } else {
             Vec::new()
         };
@@ -84,12 +79,7 @@ pub(in crate::invoice_repository::jobs) async fn withdraw(
     if review && why.chars().count() < 5 {
         return Err(BAD);
     }
-    if let Some((key, existing)) = sqlx::query_as::<_, (String, String)>(
-        "select id::text,reason from private.release_write_items where status='pending' for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    {
+    if let Some((key, existing)) = wire_read_dao::pending(db).await? {
         if existing != why {
             return Err(BAD);
         }
@@ -126,13 +116,7 @@ pub(in crate::invoice_repository::jobs) async fn review(
     if let Some(response) = replay(db, &req, &payload).await? {
         return Ok(response);
     }
-    let claim: String = sqlx::query_scalar(
-        "select claim_id::text from private.release_items_v2 where id=$1::text::uuid and not own",
-    )
-    .bind(&key)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let claim = wire_read_dao::claim(db, &key).await?.ok_or(DENIED)?;
     let source = Locked::load(db, claim).await?;
     if source.own {
         return Err(DENIED);

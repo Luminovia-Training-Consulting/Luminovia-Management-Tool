@@ -5,6 +5,7 @@ use super::*;
 mod note_dao;
 mod wire_read_dao;
 use crate::invoice_repository::{links::reachable, period::bounded, records::instant};
+pub use wire_read_dao::class_activity_hooks;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Save {
@@ -219,12 +220,7 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         {
             return Err(STALE);
         }
-        sqlx::query(crate::invoice_repository::business_activity::CREATED_CLASS_WRITE_CLASSES)
-            .bind(&key)
-            .bind(name)
-            .bind(url)
-            .execute(&mut *db)
-            .await?;
+        wire_read_dao::create_class(db, &key, name, url).await?;
     }
     read(db, &key).await
 }

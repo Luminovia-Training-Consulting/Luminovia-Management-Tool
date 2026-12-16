@@ -1,5 +1,5 @@
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Func, OnConflict, Query};
+use sea_query::{Expr, ExprTrait, Func, OnConflict, Query, UnionType};
 use sqlx::PgConnection;
 
 pub(super) async fn remove(db: &mut PgConnection, version: String) -> super::super::Result<()> {
@@ -32,4 +32,35 @@ pub(super) async fn attach(
     );
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
+}
+
+pub(super) async fn links(
+    db: &mut PgConnection,
+    version: &str,
+) -> super::super::Result<Vec<String>> {
+    let first = Query::select()
+        .expr_as(Expr::col("version_id").cast_as("text"), "version_id")
+        .from(("private", "wiki_edit_links"))
+        .and_where(Expr::col("version_id").eq(uuid(version)))
+        .limit(1)
+        .take();
+    let rest = Query::select()
+        .expr_as(Expr::col("version_id").cast_as("text"), "version_id")
+        .from(("private", "wiki_edit_links"))
+        .and_where(Expr::col("version_id").ne(uuid(version)))
+        .limit(super::super::LINK_LIMIT as u64)
+        .take();
+    let mut combined = Query::select();
+    combined
+        .column("version_id")
+        .from_subquery(first, "current_link")
+        .union(
+            UnionType::All,
+            Query::select()
+                .column("version_id")
+                .from_subquery(rest, "other_links")
+                .take(),
+        );
+    let (sql, args) = statement(&combined);
+    Ok(sqlx::query_scalar_with(sql, args).fetch_all(db).await?)
 }

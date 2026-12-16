@@ -4,6 +4,7 @@ use super::*;
 mod wire_read_dao;
 use crate::invoice_repository::records::instant;
 use crate::invoice_repository::write_limits::Capacity;
+pub use wire_read_dao::creator_copy_hooks;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Template {
@@ -60,13 +61,12 @@ pub(super) async fn copy(db: &mut PgConnection, p: Copy) -> Result<Value> {
         .optional(&mut *db)
         .await?
         .ok_or(BAD)?;
-    let target: String = sqlx::query_scalar(
-        crate::invoice_repository::business_activity::CREATED_CREATOR_COPY_TEMPLATES,
+    let target = wire_read_dao::copy_template(
+        &mut *db,
+        &source,
+        title,
+        &crate::invoice_repository::request_keys::fresh()?,
     )
-    .bind(&source)
-    .bind(title)
-    .bind(crate::invoice_repository::request_keys::fresh()?)
-    .fetch_one(&mut *db)
     .await?;
     let selected: Vec<String> =
         crate::invoice_repository::projection_dao::creator_copy_topics_for_template_id(&source)
@@ -301,7 +301,9 @@ async fn company_scope(
     payload: &Value,
 ) -> Result<()> {
     let org = if let Some(row) = entry {
-        let receipt = wire_read_dao::company_receipt(&mut *db, key).await?.ok_or(DENIED)?;
+        let receipt = wire_read_dao::company_receipt(&mut *db, key)
+            .await?
+            .ok_or(DENIED)?;
         if row.state == "created" {
             text(&receipt, "course_organisation")?.to_owned()
         } else {
@@ -373,9 +375,7 @@ async fn confirm(
     match payload["next_action"].as_str() {
         Some("course") => {}
         Some("offer") if internal && org.is_some() => {
-            wire_read_dao::jobs_actor(&mut *db)
-                .await?
-                .ok_or(DENIED)?;
+            wire_read_dao::jobs_actor(&mut *db).await?.ok_or(DENIED)?;
         }
         _ => return Err(DENIED),
     }

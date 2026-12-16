@@ -6,6 +6,7 @@ use md5::{Digest, Md5};
 mod fences;
 #[path = "plan_dao.rs"]
 mod plan_dao;
+mod wire_read_dao;
 struct AssignmentSnapshot {
     review: Value,
     versions: BTreeSet<i32>,
@@ -111,9 +112,9 @@ pub(in crate::invoice_repository) async fn run(
         locks.add(t, "false");
     }
     confirm::lock_graph(db, &Catalog::default(), &locks).await?;
-    let contacts=sqlx::query_as::<_,(String,String,bool)>("select id::text,organisation_id::text,archived_at is null from public.organisation_contacts
- where id in ($1::text::uuid,$2::text::uuid) order by id for update nowait")
- .bind(&source).bind(replacement).fetch_all(&mut *db).await.map_err(lock_error)?;
+    let contacts = wire_read_dao::contacts(db, &source, replacement)
+        .await
+        .map_err(lock_error)?;
     let (_, org, _) = contacts
         .iter()
         .find(|(key, _, _)| key == &source)
