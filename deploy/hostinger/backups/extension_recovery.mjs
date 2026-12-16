@@ -95,7 +95,7 @@ export async function installExtensionRecovery(
 }
 
 // Normalize known restore-related ACL representation against the expected inventory; do not silently accept unexpected privileges.
-export async function canonicalizePrivileges(database, actual, expected) {
+export async function canonicalizePrivileges(_database, actual, expected) {
     const descriptors = [];
     const ids = new Map();
     const register = (item, kind) => {
@@ -103,7 +103,7 @@ export async function canonicalizePrivileges(database, actual, expected) {
         const key = JSON.stringify(value);
         if (!ids.has(key)) {
             ids.set(key, descriptors.length);
-            descriptors.push({id: descriptors.length, ...value});
+            descriptors.push(value);
         }
         return ids.get(key);
     };
@@ -114,9 +114,13 @@ export async function canonicalizePrivileges(database, actual, expected) {
         ])
             for (const item of summary[field]) register(item, kind);
     if (descriptors.length === 0) return;
-    const literal = (s) => "'" + s.replaceAll("'", "''") + "'";
-    const sql = `with entries as(select * from jsonb_to_recordset(${literal(JSON.stringify(descriptors))}::jsonb) as x(id int,acl text,owner text,kind text)) select json_object_agg(id,(select coalesce(json_agg(json_build_object('grantor',pg_get_userbyid(grantor),'grantee',case when grantee=0 then 'PUBLIC' else pg_get_userbyid(grantee) end,'privilege',privilege_type,'grantable',is_grantable) order by pg_get_userbyid(grantor),case when grantee=0 then 'PUBLIC' else pg_get_userbyid(grantee) end,privilege_type,is_grantable),'[]'::json) from aclexplode(coalesce(entries.acl::aclitem[],acldefault(entries.kind::"char",(select oid from pg_roles where rolname=entries.owner)))))) from entries;`;
-    const canonical = JSON.parse(await database.sql(sql));
+    const {migrationPlanner} = await import("../../../scripts/migration-history.mjs");
+    const canonical = JSON.parse(await collectCommand(
+        migrationPlanner(), ["restore-acl"],
+        {environment: {}, input: JSON.stringify(descriptors)},
+    ));
+    assert(Array.isArray(canonical) && canonical.length === descriptors.length &&
+        canonical.every(id => Number.isSafeInteger(id) && id >= 0 && id < descriptors.length));
     for (const summary of [actual, expected])
         for (const [field, kind] of [
             ["tables", "r"],
@@ -138,50 +142,21 @@ export async function restoreExtensionFunctionSettings(
     source,
     dbname,
 ) {
-    const literal = (s) => "'" + s.replaceAll("'", "''") + "'";
-    const rows = source.functions.map(
-        ({schema, name, arguments: args, configuration}) => ({
-            schema,
-            name,
-            args,
-            configuration,
-        }),
+    const {migrationPlanner} = await import("../../../scripts/migration-history.mjs");
+    const planner = migrationPlanner();
+    const psql = [
+        "exec", "-i", database.name, "psql", "-U", "supabase_admin",
+        "-d", dbname, "-X", "-qAt", "-v", "ON_ERROR_STOP=1",
+    ];
+    const query = await collectCommand(planner, ["extension-targets"], {environment: {}});
+    const rows = await collectCommand("docker", psql, {input: query});
+    const targets = rows ? rows.split("\n").map(row => JSON.parse(row)) : [];
+    const settings = source.functions.map(
+        ({schema, name, arguments: args, configuration}) => ({schema, name, args, configuration}),
     );
-    const sql = `do $restore_extension_settings$ declare item record; target oid; option text; split_at integer; setting_name text; previous_setting text; begin
-    for item in select * from jsonb_to_recordset(${literal(JSON.stringify(rows))}::jsonb) as x(schema text,name text,args text,configuration text[]) loop
-      select p.oid into target from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-       where n.nspname=item.schema and p.proname=item.name and pg_get_function_identity_arguments(p.oid)=item.args
-       and exists(select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e');
-      if target is not null then
-        execute format('ALTER FUNCTION %s RESET ALL',target::regprocedure);
-        if item.configuration is not null then foreach option in array item.configuration loop
-          split_at:=position('=' in option);
-          if split_at<2 then raise exception 'Invalid captured extension setting'; end if;
-          setting_name:=substring(option from 1 for split_at-1);
-          previous_setting:=current_setting(setting_name,true);
-          perform set_config(setting_name,substring(option from split_at+1),true);
-          execute format('ALTER FUNCTION %s SET %I FROM CURRENT',target::regprocedure,setting_name);
-          perform set_config(setting_name,previous_setting,true);
-        end loop; end if;
-      end if;
-    end loop;
-  end $restore_extension_settings$;`;
-    await collectCommand(
-        "docker",
-        [
-            "exec",
-            "-i",
-            database.name,
-            "psql",
-            "-U",
-            "supabase_admin",
-            "-d",
-            dbname,
-            "-X",
-            "-qAt",
-            "-v",
-            "ON_ERROR_STOP=1",
-        ],
-        {input: sql},
-    );
+    const sql = await collectCommand(planner, ["extension-plan"], {
+        environment: {},
+        input: JSON.stringify({source: settings, targets}),
+    });
+    await collectCommand("docker", psql, {input: sql});
 }

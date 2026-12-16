@@ -8,6 +8,8 @@ mod academy_target;
 mod artifacts;
 mod bootstrap_dao;
 mod compose;
+mod database_restore;
+mod extension_restore;
 mod journal_dao;
 mod local_workspace;
 mod optional_services;
@@ -17,8 +19,10 @@ mod preview_delta;
 mod preview_policy;
 mod readiness_dao;
 mod replay;
+mod restore_acl;
 mod restore_dao;
 mod restore_probe;
+mod restore_settings;
 mod roles_dao;
 mod runtime;
 mod startup_digest;
@@ -103,6 +107,26 @@ fn main() -> io::Result<()> {
         return Ok(());
     }
     let (history, pin) = match args.as_slice() {
+        [cmd] if cmd == "restore-acl" => return restore_acl::run(),
+        [cmd] if cmd == "restore-databases" => {
+            print!("{}", database_restore::databases());
+            return Ok(());
+        }
+        [cmd] if cmd == "restore-database-plan" => return database_restore::plan(),
+        [cmd] if cmd == "extension-targets" => {
+            print!("{}", extension_restore::targets());
+            return Ok(());
+        }
+        [cmd] if cmd == "extension-plan" => return extension_restore::plan(),
+        [cmd] if cmd == "verify-recovery-image" => return runtime::recovery::check_image(),
+        [cmd] if cmd == "verify-recovery-journal" => {
+            println!("{}", runtime::recovery::journal(io::stdin().lock())?);
+            return Ok(());
+        }
+        [cmd, mode] if cmd == "restore-query" && mode == "journal" => {
+            print!("{}", journal_dao::stream());
+            return Ok(());
+        }
         [cmd, mode] if cmd == "restore-query" && (mode == "summary" || mode == "upgrade") => {
             print!("{}", restore_probe::render(mode == "upgrade"));
             return Ok(());
@@ -336,7 +360,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             return Err(io::Error::other(
-                "usage: restore-query summary|upgrade | restore-summary [ROOT] | source-files DIRECTORY | source-inventory DIRECTORY | startup-digest ROOT | decode-prefix | academy-inventory ROOT | academy-release-inventory COMMIT | academy-upgrade ROOT ID EDITION RUNTIME COMMIT LICENCE PUBLIC_KEY | academy-fixture ROOT ID EDITION CONTAINER DATABASE | preview-delta COMMIT [PREVIOUS] | stage-workspace ROOT DEST | stage-migrations ROOT DEST | bootstrap-inventory OWNER JWT_SECONDS | optional-service-inventory | maintenance-queries | maintenance-replay FILENAME TIMEOUT_MS | verify-journal prefix|complete | package-history ROOT DEST tracked|absent|fixture | release-inputs mixed|storage-edge|native | release-bootstrap mixed|5 | installed-sources ROOT BUILD tracked|absent|fixture storage|incremental | verify-installed-proof ROOT BUILD | verify-pg-proof structure|installed|candidate | database-summary | release-summary | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
+                "usage: restore-acl | restore-databases | restore-database-plan | extension-targets | extension-plan | verify-recovery-image | verify-recovery-journal | restore-query summary|upgrade|journal | restore-summary [ROOT] | source-files DIRECTORY | source-inventory DIRECTORY | startup-digest ROOT | decode-prefix | academy-inventory ROOT | academy-release-inventory COMMIT | academy-upgrade ROOT ID EDITION RUNTIME COMMIT LICENCE PUBLIC_KEY | academy-fixture ROOT ID EDITION CONTAINER DATABASE | preview-delta COMMIT [PREVIOUS] | stage-workspace ROOT DEST | stage-migrations ROOT DEST | bootstrap-inventory OWNER JWT_SECONDS | optional-service-inventory | maintenance-queries | maintenance-replay FILENAME TIMEOUT_MS | verify-journal prefix|complete | package-history ROOT DEST tracked|absent|fixture | release-inputs mixed|storage-edge|native | release-bootstrap mixed|5 | installed-sources ROOT BUILD tracked|absent|fixture storage|incremental | verify-installed-proof ROOT BUILD | verify-pg-proof structure|installed|candidate | database-summary | release-summary | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
             ));
         }
     };

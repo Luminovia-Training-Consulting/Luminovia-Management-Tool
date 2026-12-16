@@ -40,7 +40,7 @@ LEGACY_IMAGES = {
     "supabase/postgres:17.12.0.000@sha256:8630950b489ecc70563300180287a98c192a4a48f5ae00b4febdaeea1abe85de",
 }
 SUMMARY_PATH = Path(__file__).with_name("database-summary.sql")
-SUMMARY_SHA256 = "88bb1d6cbd246c476ba1ad0406a9fe6d9636a4cdf98b5047c81cb497674fc099"
+SUMMARY_SHA256 = "3d61275808ecf0a67d10887f7a1435aa75603a4c8f0e597728b8966c31ba109b"
 
 
 class BackupError(Exception):

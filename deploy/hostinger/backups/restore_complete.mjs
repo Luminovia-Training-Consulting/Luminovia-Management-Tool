@@ -17,7 +17,7 @@ import {verifyRecoveredCredentials} from "./credential_recovery.mjs";
 import {verifyRestoredRecoveryInventory} from "./postgres_recovery_witness.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const summaryDigest = "88bb1d6cbd246c476ba1ad0406a9fe6d9636a4cdf98b5047c81cb497674fc099";
+const summaryDigest = "3d61275808ecf0a67d10887f7a1435aa75603a4c8f0e597728b8966c31ba109b";
 const summaryLimit = 1024 * 1024;
 
 // In a source checkout, build only from the tool beside this module. Neither
@@ -55,10 +55,21 @@ async function databaseSummary() {
     return bytes.toString("utf8");
 }
 
-// Quote a SQL identifier, including embedded quotation marks.
-const identifier = (s) => '"' + s.replaceAll('"', '""') + '"';
-// Quote a SQL text value only; object identifiers need a separate quoting path.
-const literal = (s) => "'" + s.replaceAll("'", "''") + "'";
+// The local Rust planner validates all database settings before creating
+// the first database. Pass only database metadata, never globals or archives.
+async function databasePlans(database, sources) {
+    const {migrationPlanner} = await import("../../../scripts/migration-history.mjs");
+    const planner = migrationPlanner();
+    const query = await collectCommand(planner, ["restore-databases"], {environment: {}});
+    const rows = await database.sql(query);
+    const existing = rows.split("\n").map(row => JSON.parse(row).datname);
+    const metadata = sources.map(({name, owner, encoding, localeProvider, locale, collate, ctype, summary}) =>
+        ({name, owner, encoding, localeProvider, locale, collate, ctype, settings: summary.database_settings}));
+    return new Map(Object.entries(JSON.parse(await collectCommand(planner, ["restore-database-plan"], {
+        environment: {}, input: JSON.stringify([existing, metadata]),
+    }))));
+}
+
 // Normalize only explicitly known operator-dependent text fields for reproducible restore comparison.
 const normalize = (text, operator) =>
     text
@@ -196,6 +207,7 @@ export async function restoreComplete({
             globals.replace(/^CREATE ROLE supabase_admin;\r?$/m, ""),
             diagnostic,
         );
+        const plans = await databasePlans(database, catalog.databases);
         for (const source of catalog.databases) {
             assert(
                 typeof source.name === "string" &&
@@ -203,41 +215,9 @@ export async function restoreComplete({
                 source.name.length <= 63,
             );
             assert.match(source.part, /^database-\d{3}\.dump\.age$/);
-            const exists = await database.sql(
-                "select exists(select 1 from pg_database where datname=" +
-                literal(source.name) +
-                ")::text;",
-            );
-            if (exists !== "true") {
-                assert.equal(source.encoding, "UTF8");
-                const locale =
-                    source.localeProvider === "i"
-                        ? "locale_provider icu icu_locale " + literal(source.locale)
-                        : "locale_provider libc lc_collate " +
-                        literal(source.collate) +
-                        " lc_ctype " +
-                        literal(source.ctype);
-                await database.sql(
-                    "create database " +
-                    identifier(source.name) +
-                    " template template0 encoding 'UTF8' " +
-                    locale +
-                    " owner " +
-                    identifier(source.owner) +
-                    ";",
-                );
-            }
-            await database.sql(
-                "alter database " +
-                identifier(source.name) +
-                " owner to " +
-                identifier(source.owner) +
-                "; alter database " +
-                identifier(source.name) +
-                " connection limit " +
-                Number(source.summary.database_settings.connection_limit) +
-                ";",
-            );
+            const plan = plans.get(source.name);
+            assert(plan?.prepare && plan.finish, "Missing database restoration plan.");
+            await database.sql(plan.prepare);
             const archive = "/tmp/complete-recovery.dump";
             await collectCommand("docker", [
                 "cp",
@@ -267,51 +247,7 @@ export async function restoreComplete({
                 ],
                 {errorFile: diagnostic},
             );
-            const settings = source.summary.database_settings;
-            await database.sql(
-                "update pg_database set datacl=" +
-                (settings.acl === null
-                    ? "NULL"
-                    : literal(settings.acl) + "::aclitem[]") +
-                ",datistemplate=" +
-                (settings.template ? "true" : "false") +
-                " where datname=" +
-                literal(source.name) +
-                "; comment on database " +
-                identifier(source.name) +
-                " is " +
-                (settings.comment === null ? "NULL" : literal(settings.comment)) +
-                ";",
-            );
-            // aclitem input resolves the restored role names; source grantors/options
-            // are preserved exactly instead of replacing them with broad test grants.
-            await database.sql(
-                "alter database " + identifier(source.name) + " reset all;",
-            );
-            for (const entry of settings.settings) {
-                const prefix =
-                    entry.role === null
-                        ? "alter database " + identifier(source.name)
-                        : "alter role " +
-                        identifier(entry.role) +
-                        " in database " +
-                        identifier(source.name);
-                await database.sql(prefix + " reset all;");
-                for (const value of entry.values) {
-                    const equals = value.indexOf("=");
-                    assert(equals > 0);
-                    const key = value.slice(0, equals);
-                    assert.match(key, /^[A-Za-z_][A-Za-z0-9_.]*$/);
-                    await database.sql(
-                        prefix +
-                        " set " +
-                        key.split(".").map(identifier).join(".") +
-                        " to " +
-                        literal(value.slice(equals + 1)) +
-                        ";",
-                    );
-                }
-            }
+            await database.sql(plan.finish);
             await restoreExtensionFunctionSettings(
                 database,
                 source.summary,

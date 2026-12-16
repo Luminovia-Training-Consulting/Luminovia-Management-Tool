@@ -388,7 +388,7 @@ test("real archive and manifest contain only runtime files with exact byte hashe
     );
     for (const name of newRuntimeFiles) assert(names.includes(name));
     const summary = result.manifest.files.find(file => file.path === "deploy/hostinger/backups/database-summary.sql");
-    assert.equal(summary.sha256, "88bb1d6cbd246c476ba1ad0406a9fe6d9636a4cdf98b5047c81cb497674fc099");
+    assert.equal(summary.sha256, "3d61275808ecf0a67d10887f7a1435aa75603a4c8f0e597728b8966c31ba109b");
     for (const name of deploymentMonitorFiles) assert(names.includes(name));
     assert(!names.some((name) => /(?:test_deployment_monitor\.py|smtp\.json)$/.test(name)));
     assert(

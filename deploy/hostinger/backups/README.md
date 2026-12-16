@@ -60,13 +60,15 @@ stage=/path/to/inactive-release/deploy/hostinger/backups
 tmp=$(mktemp "$stage/.database-summary.XXXXXXXX")
 trap 'rm -f -- "$tmp"' EXIT
 cargo run --quiet --locked --manifest-path scripts/revamp/migration-history/Cargo.toml -- database-summary > "$tmp"
-printf '%s  %s\n' '88bb1d6cbd246c476ba1ad0406a9fe6d9636a4cdf98b5047c81cb497674fc099' "$tmp" | sha256sum --check --status -
+printf '%s  %s\n' '3d61275808ecf0a67d10887f7a1435aa75603a4c8f0e597728b8966c31ba109b' "$tmp" | sha256sum --check --status -
 chmod 0644 "$tmp"
 mv -fT -- "$tmp" "$stage/database-summary.sql"
 trap - EXIT
 ```
 
 Transfer and activate the reviewed release together. Do not copy the query from a recovered archive or adjust a failed digest. For desktop recovery from a trusted source checkout, install Cargo and the locked tool dependencies. The helper runs the same command from its own checkout only when the sibling artifact is absent. Both paths verify the digest before unpacking.
+
+The complete desktop rehearsal also uses the trusted checkout's Rust planner for image evidence, database metadata, extension settings, ACLs and the streamed journal comparison. Prepare its offline cache with `cargo +1.100.1 fetch --locked --manifest-path scripts/revamp/migration-history/Cargo.toml`. A standalone copy of the JavaScript launcher and report query is insufficient. New reports use the shared PostgreSQL catalog for database comments. An older archive cannot supply a comment omitted at capture time.
 
 Before activating the strict systemd sandbox, create the root-owned 0700 directories:
 

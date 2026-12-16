@@ -33,7 +33,7 @@ pub(super) fn settings() -> Expr {
         .arg(Expr::col("datcollversion"))
         .arg("comment")
         .arg(
-            Func::cust("pg_catalog.obj_description")
+            Func::cust("pg_catalog.shobj_description")
                 .arg(Expr::col("oid"))
                 .arg("pg_database"),
         )
@@ -58,6 +58,7 @@ mod tests {
             .expr(super::settings())
             .to_string(PostgresQueryBuilder);
         for expected in [
+            "pg_catalog.shobj_description(",
             r#""datname" = pg_catalog.current_database()"#,
             r#""setdatabase" = "pg_database"."oid""#,
             r#""setrole" <> 0"#,

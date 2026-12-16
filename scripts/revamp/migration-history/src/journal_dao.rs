@@ -57,6 +57,21 @@ pub(crate) fn insert(version: &str, name: &str, source: &str) -> String {
     query
 }
 
+/// One record per line for large restored ledgers, with no server aggregation.
+pub(crate) fn stream() -> String {
+    let records = Query::select()
+        .columns(["version", "statements"])
+        .from(JOURNAL)
+        .order_by("version", Order::Asc)
+        .take();
+    let mut sql = Query::select()
+        .expr(Func::cust("pg_catalog.row_to_json").arg(Expr::col("record")))
+        .from_subquery(records, "record")
+        .to_string(PostgresQueryBuilder);
+    sql.push_str(";\n");
+    sql
+}
+
 pub(crate) fn render() -> String {
     let entries = Query::select()
         .columns(COLUMNS)

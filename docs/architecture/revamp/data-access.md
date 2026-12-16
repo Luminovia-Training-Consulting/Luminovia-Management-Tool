@@ -734,7 +734,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 727 files for review. Thirteen of these files contain
+The current scan flagged 728 files for review. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
 flagged because its variable name and SeaQuery table builder form a pair
@@ -853,3 +853,7 @@ occupied times and Academy boundaries. These checks isolate the guards.
 Installed roles, callers and actual application traffic still require verification.
 
 Academy offboarding now builds all 17 projections with SeaQuery. The offline psql transport uses fixed transaction directives and literal constants from the DAO only. Rust checks the complete stream before writing the terminal marker.
+
+### Isolated restore utility statements
+
+The recovery planner uses SeaQuery for catalog reads and writes. PostgreSQL utility statements for database creation, ownership, connection limits, comments and per-role or extension settings have no corresponding SeaQuery 1.0 builders. The fixed grammar is confined to `database_restore.rs` and `extension_restore.rs` in the migration-history crate. Identifiers are checked and quoted individually. Free-form values are hex encoded. Catalog argument strings serve as lookup keys only. Transaction boundaries and temporary table lifetime are explicit. The planner does not accept an arbitrary SQL command. Captured role definitions and native database dumps remain separate inputs to the isolated recovery tools.

@@ -1,7 +1,7 @@
 //! Read a single isolated psql stream. Only row markers leave counted tables.
 //! No record data, migration text or role details are echoed on errors.
 use migration_history::History;
-use sea_query::{Expr, Func, Order, PostgresQueryBuilder, Query};
+use sea_query::{Expr, PostgresQueryBuilder, Query};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -46,18 +46,7 @@ pub(crate) fn render(upgrade: bool) -> String {
     if upgrade {
         sql.push_str(&marker("journal"));
         sql.push_str(";\n");
-        let records = Query::select()
-            .columns(["version", "statements"])
-            .from(("supabase_migrations", "schema_migrations"))
-            .order_by("version", Order::Asc)
-            .take();
-        sql.push_str(
-            &Query::select()
-                .expr(Func::cust("pg_catalog.row_to_json").arg(Expr::col("record")))
-                .from_subquery(records, "record")
-                .to_string(PostgresQueryBuilder),
-        );
-        sql.push_str(";\n");
+        sql.push_str(&crate::journal_dao::stream());
     }
     sql.push_str(&marker("done"));
     sql.push_str(";\n");

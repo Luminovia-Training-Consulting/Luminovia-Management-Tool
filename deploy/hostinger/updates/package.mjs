@@ -432,7 +432,7 @@ function renderRuntime(run, inputs, nativeCompose) {
 }
 
 const SUMMARY_PATH = "deploy/hostinger/backups/database-summary.sql";
-const SUMMARY_HASH = "88bb1d6cbd246c476ba1ad0406a9fe6d9636a4cdf98b5047c81cb497674fc099";
+const SUMMARY_HASH = "3d61275808ecf0a67d10887f7a1435aa75603a4c8f0e597728b8966c31ba109b";
 
 function reviewedSummary(bytes) {
     if (hash(bytes) !== SUMMARY_HASH)

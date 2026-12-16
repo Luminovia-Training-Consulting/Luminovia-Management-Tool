@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import test from "node:test";
+import {Readable} from "node:stream";
 import {checkedDatabaseImage} from "../restore-check.mjs";
 import {verifyRestoredRecoveryInventory} from "./postgres_recovery_witness.mjs";
 // Compute a stable SHA-256 digest for the source/artifact comparison.
@@ -153,7 +154,11 @@ test("the eventual restored ledger must match every current source, including ap
         {version: "20260101000000", source: "first SQL", statementCount: 1},
         {version: "20260102000000", source: "second SQL", statementCount: 1},
     ];
-    const database = {sql: async () => JSON.stringify(rows)};
+    const database = {readOnly: () => ({
+        child: {stdout: Readable.from(rows.map(({version, source}) =>
+            JSON.stringify({version, statements: [source]}) + "\n")), kill() {}},
+        completed: Promise.resolve(),
+    })};
     assert.equal(
         await verifyRestoredRecoveryInventory(database, witness()),
         true,

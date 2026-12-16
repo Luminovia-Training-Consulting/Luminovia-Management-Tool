@@ -9,6 +9,7 @@ pub(super) mod journal;
 pub(super) use inventory::release_prefix;
 pub(crate) mod owners;
 mod proof;
+pub(crate) mod recovery;
 mod retirement;
 mod switches;
 use serde_json::{Value, json};

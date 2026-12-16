@@ -15,7 +15,7 @@ mod native_inputs;
 #[path = "../../../../../backend/src/bin/common/release_paths.rs"]
 mod release_paths;
 use native_inputs::{BOOTSTRAP, MIXED_ONLY};
-const CATALOGUE_HASH: &str = "88bb1d6cbd246c476ba1ad0406a9fe6d9636a4cdf98b5047c81cb497674fc099";
+const CATALOGUE_HASH: &str = "3d61275808ecf0a67d10887f7a1435aa75603a4c8f0e597728b8966c31ba109b";
 
 pub(super) fn retired_bootstrap_pin(path: &str) -> Option<&'static str> {
     let file = path.strip_prefix("deploy/hostinger/supabase/upstream/volumes/db/")?;

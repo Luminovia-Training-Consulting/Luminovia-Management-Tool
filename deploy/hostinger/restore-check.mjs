@@ -229,11 +229,12 @@ export async function createIsolatedDatabase(
             "-X", "-qAt", "-v", "ON_ERROR_STOP=1",
         ];
         const sql = (input, errorFile) => collectCommand("docker", client, {input, errorFile});
-        const evidence = upgrading => restoreEvidence([
+        const readOnly = input => startCommand("docker", [
             "exec", "-e", "PGOPTIONS=-c default_transaction_read_only=on -c default_transaction_isolation=repeatable\\ read",
-            ...client.slice(1),
-        ], upgrading);
-        return {name, operator, sql, evidence, cleanup};
+            ...client.slice(1), "-1", "-f", "-",
+        ], {input});
+        const evidence = upgrading => restoreEvidence(readOnly, upgrading);
+        return {name, operator, sql, evidence, readOnly, cleanup};
     } catch (error) {
         await cleanup();
         throw error;
@@ -242,14 +243,12 @@ export async function createIsolatedDatabase(
 
 // Keep database rows out of the bounded metadata collector. Validate both
 // processes even when one closes early. Only the small final report is buffered.
-async function restoreEvidence(client, upgrading) {
+async function restoreEvidence(readOnly, upgrading) {
     const binary = migrationPlanner();
     const mode = upgrading ? "upgrade" : "summary";
     const input = await collectCommand(binary, ["restore-query", mode], {environment: {}});
     const args = upgrading ? ["restore-summary", repository] : ["restore-summary"];
-    const query = startCommand("docker", [
-        ...client, "-1", "-f", "-",
-    ], {input});
+    const query = readOnly(input);
     const report = promisify(execFile)(binary, args, {
         env: {}, timeout: 300000, maxBuffer: 4 * 1024 * 1024, encoding: "utf8",
     });
