@@ -1209,10 +1209,8 @@ keyed! {batch, &[impl AsRef<str>];
     notice_chats_for_many_id => "notice_chats" ("id") [Text("id"), Text("room_id"), Col("title"), Text("run_id"),
         Col("course")];
     notice_job_access_for_many_id => "notice_job_access" ("id") [Text("id")];
-    notice_offer_requirements_for_many_id => "notice_offer_requirements" ("id") [Text("id"), Text("topic_id")];
     notice_offers_for_many_id => "notice_offers" ("id") [Text("id"), Col("title"), Col("status"),
-        Text("claim_deadline"), Null("urgent_reopened_at",true,Some("urgent")), Col("teaching_language"),
-        Col("languages"), Col("required"), Col("qualifications"), Col("evidence"), Col("exempt")];
+        Text("claim_deadline"), Null("urgent_reopened_at",true,Some("urgent"))];
     notice_orders_for_many_id => "notice_orders" ("id") [Text("id"), Text("request_id"), Text("linked_id"),
         Col("request_title"), Col("job_title"), Col("job_status"), Col("assignment_status")];
     notice_replacement_slots_for_many_id => "notice_replacement_slots" ("id") [Text("id"), Text("starts_at"),

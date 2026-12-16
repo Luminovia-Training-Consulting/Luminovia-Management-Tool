@@ -468,7 +468,16 @@ describe("job detail labels from the actor-scoped lifecycle", () => {
           claims: [{ ...currentClaim, lecturer_id: "lecturer-b" }],
         });
       });
-      await userEvent.click(await toolbar.findByRole("button", { name }));
+      await userEvent.click(
+        await toolbar.findByRole("button", { name: "Auftrag bearbeiten" }),
+      );
+      expect(toolbar.queryByRole("button", { name })).toBeNull();
+      const editor = await screen.findByRole("dialog", {
+        name: "Auftrag bearbeiten",
+      });
+      await userEvent.click(
+        await within(editor).findByRole("button", { name }),
+      );
       expect(await screen.findByRole("dialog", { name })).toBeVisible();
     },
   );

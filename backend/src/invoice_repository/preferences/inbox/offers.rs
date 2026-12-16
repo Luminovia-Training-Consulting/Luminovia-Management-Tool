@@ -1,9 +1,11 @@
 //! An offer notice must still represent the complete published course.
-//! Load profile and taxonomy once, outside the per-offer loop.
+//! Visibility, audience and opt-outs are enforced by the recipient-scoped view.
+#[path = "schedule_dao.rs"]
+mod schedule_dao;
 use super::*;
 use sqlx::postgres::PgRow;
 type Slots = BTreeSet<(String, Timestamp, Timestamp)>;
-use crate::invoice_repository::subject::Profile;
+
 pub(super) async fn resolve(
     db: &mut PgConnection,
     s: &Scope,
@@ -36,19 +38,29 @@ pub(super) async fn resolve(
     let keys = offers.keys().map(String::as_str).collect::<Vec<_>>();
     let mut slots = BTreeMap::<String, (Slots, Slots)>::new();
     let mut incomplete = BTreeSet::<String>::new();
-    for r in sqlx::query("select id::text,slot::text,starts_at::text,ends_at::text,false as plan from private.notice_offer_slots where id=any($1::text[]::uuid[])
- union all select id::text,slot::text,starts_at::text,ends_at::text,true from private.notice_offer_plan where id=any($1::text[]::uuid[])")
- .bind(&keys).fetch_all(&mut *db).await?{
- let job:String=r.try_get("id")?;
- let Some(slot)=r.try_get("slot")? else{incomplete.insert(job);continue};
- let start=stamp(r.try_get("starts_at")?)?;
- let end=stamp(r.try_get("ends_at")?)?;
- if start<=s.at||end<=start{incomplete.insert(job);continue}
- let pair=slots.entry(job.clone()).or_default();
- let group=if r.try_get("plan")?{&mut pair.1}else{&mut pair.0};
- if !group.insert((slot,start,end)){incomplete.insert(job);}
- }
-    let profile = Profile::for_notices(db, &keys).await?;
+    for r in schedule_dao::schedules(db, &keys).await? {
+        let job: String = r.try_get("id")?;
+        let Some(slot) = r.try_get("slot")? else {
+            incomplete.insert(job);
+            continue;
+        };
+        let start = stamp(r.try_get("starts_at")?)?;
+        let end = stamp(r.try_get("ends_at")?)?;
+        if start <= s.at || end <= start {
+            incomplete.insert(job);
+            continue;
+        }
+        let pair = slots.entry(job.clone()).or_default();
+        let group = if r.try_get("plan")? {
+            &mut pair.1
+        } else {
+            &mut pair.0
+        };
+        if !group.insert((slot, start, end)) {
+            incomplete.insert(job);
+        }
+    }
+
     for n in rows.iter().filter(|n| n.kind == "course_offer_published") {
         let Some(k) = &n.resource else { continue };
         let (Some((actual, plan)), Some(offer)) = (slots.get(k), offers.get(k)) else {
@@ -57,9 +69,7 @@ pub(super) async fn resolve(
         if incomplete.contains(k) || actual != plan {
             continue;
         }
-        if let Some(last) = plan.iter().map(|(_, _, end)| *end).max()
-            && profile.matches(k, offer, last)?
-        {
+        if !actual.is_empty() {
             out.put(n, format!("/jobs/{k}"), offer.try_get("title")?);
         }
     }

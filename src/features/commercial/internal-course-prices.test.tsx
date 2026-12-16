@@ -121,6 +121,15 @@ it("calculates and saves a daily customer total while keeping the personal fee a
     target: { value: "250" },
   });
   expect(screen.getByText("2 days · Total price €500.00")).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Fee basis"), {
+    target: { value: "percentage" },
+  });
+  fireEvent.change(screen.getByLabelText("Fee rate"), {
+    target: { value: "35" },
+  });
+  expect(
+    screen.getByText(/Personal: €175.00 · Platform: €325.00/),
+  ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Save price" }));
   await waitFor(() =>
     expect(rpc).toHaveBeenCalledWith("save_internal_course_prices", {
@@ -129,6 +138,8 @@ it("calculates and saves a daily customer total while keeping the personal fee a
           job_id: "internal",
           expected: null,
           amount: 500,
+          fee: { mode: "percentage", rate: 35, total: 175 },
+          expected_fee: null,
           calculation: { mode: "per_day", rate: 250 },
         },
       ],
@@ -239,6 +250,8 @@ it("rehydrates hourly breaks in chronological session order and saves them", asy
           job_id: "internal",
           expected: 500,
           amount: 1100,
+          fee: { mode: "fixed_total", rate: 0, total: 0 },
+          expected_fee: null,
           calculation: {
             mode: "per_hour",
             rate: 100,
@@ -303,6 +316,8 @@ it("applies the daily unit cap to a saved daily quantity", async () => {
           job_id: "internal",
           expected: 100,
           amount: 1200,
+          fee: { mode: "fixed_total", rate: 0, total: 0 },
+          expected_fee: null,
           calculation: {
             mode: "per_teaching_unit",
             rate: 100,

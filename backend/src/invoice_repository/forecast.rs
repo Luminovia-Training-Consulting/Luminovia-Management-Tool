@@ -28,7 +28,7 @@ pub(super) const VERSIONS: &str = "select claim_id::text,version from private.fo
  where claim_id=any($1::text[]::uuid[]) limit $2";
 pub(super) const CLAIMS: &str =
     "select job_id::text,f.claim_id::text,course_run_id::text,company_internal,
- currency,total_amount::text,revised_total,gross_total_amount::text,internal_amount::text
+ currency,total_amount::text,revised_total,gross_total_amount::text,internal_amount::text,internal_fee
  from private.forecast_base_v2 f
  join unnest($1::text[]::uuid[],$2::integer[]) picked(id,rev) on picked.id=f.claim_id
  left join private.forecast_terms m on m.claim_id=f.claim_id and m.version=picked.rev
@@ -191,10 +191,19 @@ fn project(
         assignments += 1;
         let currency: String = row.try_get("currency")?;
         let m = totals.entry((day.first_of_month(), currency)).or_default();
-        let cost = cents(match row.try_get::<Option<&str>, _>("revised_total")? {
-            Some(total) => total,
-            None => row.try_get("total_amount")?,
-        })?;
+        let cost = if internal {
+            // Internal-course fees live on the revenue calculation. Older
+            // rows without a fee use zero; never count the claim amount too.
+            cents(
+                row.try_get::<Option<&str>, _>("internal_fee")?
+                    .unwrap_or("0"),
+            )?
+        } else {
+            cents(match row.try_get::<Option<&str>, _>("revised_total")? {
+                Some(total) => total,
+                None => row.try_get("total_amount")?,
+            })?
+        };
         add(&mut m.cost, cost)?;
         m.confirmed += 1;
         m.internal += usize::from(internal);

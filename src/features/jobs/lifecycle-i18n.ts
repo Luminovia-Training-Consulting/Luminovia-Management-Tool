@@ -7,6 +7,8 @@ import i18n from "../../lib/i18n";
 const en = {
   deliveryPeriod: "Delivery period",
   offeredLecturerFee: "Offered lecturer fee",
+  correctSchedule: "Correct dates",
+  editDetails: "Back to details",
   correctAssignment: "Correct dates and fees",
   manageAttachments: "Manage job attachments",
   scheduleLocked:
@@ -53,7 +55,7 @@ const en = {
   cancelled: "Cancelled",
   editAssignment: "Edit assignment",
   editAssignmentHelp: "Update the listing and manage its related details.",
-  editPricing: "Price split",
+  editPricing: "Edit price and fee",
   editReference: "Contact and job reference",
   manageAllocation: "Class and lecturer assignment",
   edit: "Edit unaccepted offer",
@@ -113,6 +115,8 @@ const en = {
 const de: typeof en = {
   deliveryPeriod: "Durchführungszeitraum",
   offeredLecturerFee: "Angebotenes Dozierendenhonorar",
+  correctSchedule: "Termine korrigieren",
+  editDetails: "Zurück zu den Auftragsdaten",
   correctAssignment: "Termine und Honorar korrigieren",
   manageAttachments: "Auftragsdateien verwalten",
   scheduleLocked:
@@ -162,7 +166,7 @@ const de: typeof en = {
   editAssignment: "Auftrag bearbeiten",
   editAssignmentHelp:
     "Bearbeite die Ausschreibung und die zugehörigen Auftragsdaten.",
-  editPricing: "Preisaufteilung",
+  editPricing: "Preis und Honorar bearbeiten",
   editReference: "Kontakt und Auftragsreferenz",
   manageAllocation: "Klasse und Dozentenzuweisung",
   edit: "Unangenommenen Auftrag bearbeiten",

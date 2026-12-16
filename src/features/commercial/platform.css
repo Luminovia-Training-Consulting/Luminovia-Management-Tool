@@ -494,3 +494,20 @@
   border-inline-start: 3px solid var(--brand);
   padding-inline-start: 0.75rem;
 }
+
+.internal-fee-editor {
+  display: grid;
+  min-inline-size: 0;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border, #d6dbe4);
+  border-radius: 0.875rem;
+}
+.internal-fee-editor legend {
+  padding-inline: 0.5rem;
+  font-weight: 700;
+}
+.internal-fee-editor p {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}

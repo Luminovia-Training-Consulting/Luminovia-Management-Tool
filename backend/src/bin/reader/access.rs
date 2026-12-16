@@ -107,15 +107,19 @@ where (select operational from private.reader_identity) and (i.user_id=auth.uid(
        i.id as invoice_id, i.status as invoice_status, i.total_amount as invoice_total,
        i.series_approval_id is not null as series, a.gross_amount,
        i.exception_approval_id is not null as exceptional,
-       i.series_approval_id, i.exception_approval_id
+       i.series_approval_id, i.exception_approval_id, j.company_internal,
+       internal.calculation->'fee'->>'total' as internal_fee
 from public.job_claims c
-join public.jobs j on j.id=c.job_id and not j.company_internal
+join public.jobs j on j.id=c.job_id
 join public.profiles p on p.id=c.lecturer_id
 left join public.jobs customer on customer.id=j.id and exists(select from private.reader_customer_jobs cj where cj.id=j.id)
 left join public.invoice_items item on item.claim_id=c.id and item.active and not item.interim
 left join public.invoices i on i.id=item.invoice_id
 left join private.invoice_series_approvals a on a.id=i.series_approval_id
+left join private.internal_course_revenue internal on internal.job_id=j.id and j.company_internal
+  and (exists(select from private.reader_grants where permission='finance.manage') or c.lecturer_id=auth.uid())
 where c.status in ('confirmed','cancelled') and (select operational from private.reader_identity)
+  and (not j.company_internal or (c.status='confirmed' and internal.calculation->'fee'->>'total' is not null))
   and (exists(select from private.reader_grants where permission='finance.manage')
        or (exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) and c.lecturer_id=(select auth.uid())))"#,
     ),
@@ -143,6 +147,7 @@ join public.jobs j on j.id=c.job_id and not j.company_internal
 join public.assignment_sessions s on s.claim_id=c.id
 left join private.assignment_session_supersessions x on x.session_id=s.id
 where c.status in ('confirmed','cancelled') and (select operational from private.reader_identity)
+  and (not j.company_internal or (c.status='confirmed' and internal.calculation->'fee'->>'total' is not null))
   and (exists(select from private.reader_grants where permission='finance.manage')
        or (exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) and c.lecturer_id=(select auth.uid())))"#,
     ),
@@ -153,6 +158,7 @@ from public.job_claims c
 join public.jobs j on j.id=c.job_id and not j.company_internal
 join public.job_sessions s on s.job_id=c.job_id
 where c.status in ('confirmed','cancelled') and (select operational from private.reader_identity)
+  and (not j.company_internal or (c.status='confirmed' and internal.calculation->'fee'->>'total' is not null))
   and (exists(select from private.reader_grants where permission='finance.manage')
        or (exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) and c.lecturer_id=(select auth.uid())))"#,
     ),
@@ -222,7 +228,7 @@ where not j.company_internal and exists(select from private.reader_grants where 
     Projection::new(
         "forecast_base_v2",
         forecast_claims!(
-            "j.course_run_id,j.company_internal,c.currency,c.total_amount,l.gross_total_amount,i.amount as internal_amount",
+            "j.course_run_id,j.company_internal,c.currency,c.total_amount,l.gross_total_amount,i.amount as internal_amount,i.calculation->'fee'->>'total' as internal_fee",
             r#"left join private.claim_revenue_ledger l on l.claim_id=c.id
   and exists(select from private.reader_grants where permission='finance.gross.read')
 left join private.internal_course_revenue i on i.job_id=c.job_id and j.company_internal
@@ -302,7 +308,7 @@ where c.status='confirmed' and s.released_at is null and exists(select from priv
         "staff_finance_base_v2",
         r#"select c.lecturer_id,f.claim_id,f.job_id,f.company_internal,f.currency,f.total_amount,
  f.gross_total_amount,f.internal_amount,j.title,exists(select from private.reader_visible_jobs vj where vj.id=f.job_id) as visible,
- l.currency as ledger_currency,l.platform_total_amount
+ l.currency as ledger_currency,l.platform_total_amount,f.internal_fee
 from private.forecast_base_v2 f join public.job_claims c on c.id=f.claim_id
 join public.jobs j on j.id=f.job_id
 left join private.claim_revenue_ledger l on l.claim_id=c.id and exists(select from private.reader_grants where permission='finance.gross.read')

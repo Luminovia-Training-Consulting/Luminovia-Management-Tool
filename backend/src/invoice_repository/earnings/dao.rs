@@ -149,6 +149,7 @@ fn projection(
         .expr_as(text("exception_approval_id"), "exception_approval_id")
         .expr_as(text("review_status"), "review_status")
         .column("resolution_note")
+        .columns([("c", "company_internal"), ("c", "internal_fee")])
         .from_as(("private", "earning_base"), "c")
         .join_subquery(
             JoinType::InnerJoin,

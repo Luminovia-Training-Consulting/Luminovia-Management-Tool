@@ -53,12 +53,13 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "analytics_terms",
         r#"select a.id,a.lecturer_id,c.currency,a.job_id,a.company_internal,a.organisation_id,
  net.total_amount,am.version,
- am.accepted->>'total_amount' as revised_total,price.gross_total_amount,internal.amount as internal_amount
+ am.accepted->>'total_amount' as revised_total,price.gross_total_amount,case when a.margin then internal.amount end as internal_amount,
+ internal.calculation->'fee'->>'total' as internal_fee
  from private.analytics_claim_scope a join public.job_claims c on c.id=a.id
  left join lateral (select c.total_amount where a.net) net on true
  left join private.assignment_amendments am on a.net and am.claim_id=a.id
  left join private.claim_revenue_ledger price on price.claim_id=a.id and a.gross
- left join private.internal_course_revenue internal on a.company_internal and internal.job_id=a.job_id and a.margin"#,
+ left join private.internal_course_revenue internal on a.company_internal and internal.job_id=a.job_id and a.net"#,
     ),
     Projection::new(
         "analytics_jobs_v2",

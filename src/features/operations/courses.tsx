@@ -481,7 +481,12 @@ export function CoursesPage() {
     "courseJsonTransfer",
   ]);
   const { session } = useAuth();
-  const { search: routeSearch, hash, state: routeState } = useLocation();
+  const {
+    pathname,
+    search: routeSearch,
+    hash,
+    state: routeState,
+  } = useLocation();
   const actor = session!.user.id;
   const permissions = useQuery(permissionsQuery(actor));
   const manage = permissions.data?.includes("courses.manage") === true;
@@ -660,6 +665,13 @@ export function CoursesPage() {
       (manage || companyViewer) && company ? { ...view, company } : view,
       { replace },
     );
+  const courseRunHref = (runId: string) => {
+    const next = new URLSearchParams(
+      (manage || companyViewer) && company ? { company } : {},
+    );
+    next.set("run", runId);
+    return `${pathname}?${next.toString()}`;
+  };
   const selectedRunStatus =
     canPrepareOffer ||
     (manage && ["planning", "published", "archived"].includes(runStatus))
@@ -1901,12 +1913,8 @@ export function CoursesPage() {
             />
           )}
           {offerGroup === "noOffer" && first && marketplaceAction(run, true)}
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => setCourseView({ run: run.id })}
-          >
-            {t("viewCourseRun")}
+          <Button asChild variant="secondary">
+            <Link to={courseRunHref(run.id)}>{t("viewCourseRun")}</Link>
           </Button>
           <CourseActionDisclosure>
             {manageRunActions(run, findTemplate(run))}
@@ -2104,12 +2112,11 @@ export function CoursesPage() {
         </p>
         {coursePreparation(run)}
         <div className="course-card-actions">
-          <Button
-            variant="secondary"
-            onClick={() => setCourseView({ run: run.id })}
-          >
-            {t("viewCourseRun")}
-            <ArrowUpRight size={16} aria-hidden="true" />
+          <Button asChild variant="secondary">
+            <Link to={courseRunHref(run.id)}>
+              {t("viewCourseRun")}
+              <ArrowUpRight size={16} aria-hidden="true" />
+            </Link>
           </Button>
           {manage && (
             <CourseActionDisclosure>

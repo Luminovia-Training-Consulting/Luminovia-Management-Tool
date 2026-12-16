@@ -29,6 +29,9 @@ fn number(visible: bool, n: i128) -> Result<Value, ReadError> {
         .map(Value::Number)
         .map_err(|_| ReadError::Invalid)
 }
+fn platform_margin(gross: i128, instructor_expense: i128) -> i128 {
+    gross - instructor_expense
+}
 impl Balance {
     fn render(&self, ctx: &Context) -> Result<Value, ReadError> {
         Ok(json!({
@@ -180,9 +183,13 @@ pub(super) fn render(ctx: Context, f: Facts, mut cal: Calendar) -> Result<Vec<u8
         let b = month.balance(row.try_get("currency")?)?;
         let text = |key: &str| row.try_get::<Option<&str>, _>(key);
         let fee = if ctx.net {
-            let raw = text("revised_total")?
-                .or(text("total_amount")?)
-                .ok_or(ReadError::Invalid)?;
+            let raw = if row.try_get::<bool, _>("company_internal")? {
+                text("internal_fee")?.unwrap_or("0")
+            } else {
+                text("revised_total")?
+                    .or(text("total_amount")?)
+                    .ok_or(ReadError::Invalid)?
+            };
             let value = i128::from(cents(raw)?);
             b.net[period] += value;
             value
@@ -200,7 +207,7 @@ pub(super) fn render(ctx: Context, f: Facts, mut cal: Calendar) -> Result<Vec<u8
                 let value = i128::from(cents(raw)?);
                 b.gross[period] += value;
                 if ctx.margin() {
-                    b.margin += value - fee;
+                    b.margin += platform_margin(value, fee);
                 }
             } else if anchor != Some(false) {
                 b.missing += 1;
@@ -220,4 +227,16 @@ pub(super) fn render(ctx: Context, f: Facts, mut cal: Calendar) -> Result<Vec<u8
         .map(|(day, m)| m.render(&ctx, day))
         .collect::<Result<Vec<_>, _>>()?;
     serde_json::to_vec(&json!({"time_zone":ctx.name,"can_model_pipeline":ctx.net&&ctx.scope==Scope::Staff,"months":months})).map_err(|_|ReadError::Invalid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::platform_margin;
+
+    #[test]
+    fn internal_fee_is_the_margin_expense_and_legacy_zero_is_supported() {
+        // Values are cents after parsing the major-currency fee total.
+        assert_eq!(platform_margin(12_500, 3_000), 9_500);
+        assert_eq!(platform_margin(12_500, 0), 12_500);
+    }
 }

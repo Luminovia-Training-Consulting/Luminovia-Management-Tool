@@ -120,7 +120,9 @@ export function AssignmentEditFields({
       : basis === "percentage" && cents <= 10000 && price > 0
         ? Math.round((Math.round(price * 100) * cents) / 10000) / 100
         : validSessions &&
-            (basis === "per_day" || basis === "per_teaching_unit")
+            (basis === "per_day" ||
+              basis === "per_hour" ||
+              basis === "per_teaching_unit")
           ? (scheduledRateQuote(Number(rate), basis, validSessions, zone, 45)
               ?.total ?? null)
           : null;
@@ -178,6 +180,7 @@ export function AssignmentEditFields({
                 {rows.length > 0 && (
                   <>
                     <option value="per_day">{t("per_day")}</option>
+                    <option value="per_hour">{t("per_hour")}</option>
                     <option value="per_teaching_unit">
                       {t("per_teaching_unit")}
                     </option>

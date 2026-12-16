@@ -110,6 +110,21 @@ pub(super) async fn slots(db: &mut PgConnection) -> Result<Vec<PgRow>> {
     .await
 }
 
+// The publication path only needs consent, company visibility and selection.
+// No compensation details, profile preferences or CV checks are needed.
+pub(super) type Subscriber = (String, Option<bool>, bool, bool, bool);
+
+pub(super) async fn subscribers(db: &mut PgConnection) -> Result<Vec<Subscriber>> {
+    let (sql, args) = statement(
+        Query::select()
+            .expr(text("id"))
+            .columns(["job_updates", "blocked", "member", "invited"])
+            .from(("private", "np_people"))
+            .limit(PAGE),
+    );
+    bounded(sqlx::query_as_with(sql, args).fetch_all(db).await?)
+}
+
 pub(super) async fn people(db: &mut PgConnection) -> Result<Vec<PgRow>> {
     let mut q = Query::select();
     fields(&mut q, &["id", "percent", "daily_rate"]);

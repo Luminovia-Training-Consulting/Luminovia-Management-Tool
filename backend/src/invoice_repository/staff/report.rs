@@ -252,7 +252,11 @@ pub(super) fn render(mut s: Snapshot) -> Result<Vec<u8>, ReadError> {
             continue;
         }
         let read = |key: &str| row.try_get::<Option<&str>, _>(key);
-        let fee = amount(read("revised_total")?.unwrap_or(row.try_get("total_amount")?))?;
+        let fee = if internal {
+            amount(read("internal_fee")?.unwrap_or("0"))?
+        } else {
+            amount(read("revised_total")?.unwrap_or(row.try_get("total_amount")?))?
+        };
         let ledger = !s.assignments || read("ledger_currency")? == Some(currency);
         let mut gross = None;
         let mut platform = None;

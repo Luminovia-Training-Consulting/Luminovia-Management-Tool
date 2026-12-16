@@ -90,7 +90,7 @@ pub(super) const VERSIONS: &str = "select id::text,version from private.analytic
  where id=any($1::text[]::uuid[]) and ($2::text::uuid is null or lecturer_id=$2::text::uuid)
  and ($3::text::uuid is null or organisation_id=$3::text::uuid) limit 50001";
 pub(super) const CLAIMS:&str="select c.id::text,c.job_id::text,c.currency,c.company_internal,c.total_amount::text,
- c.revised_total,c.gross_total_amount::text,c.internal_amount::text,
+ c.revised_total,c.gross_total_amount::text,c.internal_amount::text,c.internal_fee::text,
  exists(select from private.analytics_sessions s where s.id=c.id and s.starts_at<$4::text::timestamptz) as earlier
  from private.analytics_terms c
  join unnest($1::text[]::uuid[],$5::integer[]) picked(claim_key,revision_number)

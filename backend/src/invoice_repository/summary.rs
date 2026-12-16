@@ -20,7 +20,7 @@ pub(super) const PLATFORM: &str = "select job_currency,claim_currency,
 // sessions. Use the same first-claim order as the dated finance reports.
 pub(super) const VERSIONS: &str = "select claim_id::text,version from private.forecast_versions_v2 where company_internal limit 50001";
 pub(super) const INTERNAL: &str =
-    "select job_id::text,f.claim_id::text,company_internal,currency,internal_amount::text,
+    "select job_id::text,f.claim_id::text,company_internal,currency,internal_amount::text,internal_fee,
  gross_total_amount::text,total_amount::text,revised_total
  from private.forecast_base_v2 f
  join unnest($2::text[]::uuid[],$3::integer[]) picked(id,rev) on picked.id=f.claim_id
@@ -132,8 +132,8 @@ impl InvoiceRepository {
                 let Some(price) = price else { continue };
                 let total = cents(price)?;
                 let fee = cents(
-                    row.try_get::<Option<&str>, _>("revised_total")?
-                        .unwrap_or(row.try_get("total_amount")?),
+                    row.try_get::<Option<&str>, _>("internal_fee")?
+                        .unwrap_or("0"),
                 )?;
                 let margin = total.checked_sub(fee).ok_or(ReadError::Invalid)?;
                 inputs.push(

@@ -80,11 +80,13 @@ export function JobLifecyclePanel({
   dispatchOnly = false,
   editButtonTarget,
   correctionAction,
+  pricingTargetRef,
 }: {
   job: Job;
   dispatchOnly?: boolean;
   editButtonTarget?: HTMLElement | null;
   correctionAction?: ReactNode;
+  pricingTargetRef?: (node: HTMLDivElement | null) => void;
 }) {
   const { session } = useAuth();
   const { t, i18n } = useTranslation("jobLifecycle");
@@ -119,6 +121,7 @@ export function JobLifecyclePanel({
   }>({ value: "", instant: null });
   const [copyTitle, setCopyTitle] = useState(job.title);
   const [editing, setEditing] = useState(false);
+  const [showPricing, setShowPricing] = useState(false);
   const [editReturnTarget, setEditReturnTarget] = useState<HTMLElement | null>(
     null,
   );
@@ -144,7 +147,15 @@ export function JobLifecyclePanel({
   if (state.isPending) return <Loading />;
   if (state.isError) return <ErrorState retry={() => void state.refetch()} />;
   const info = state.data;
-  const canEdit = info.can_edit || info.can_edit_metadata;
+  const canEditDetails = info.can_edit || info.can_edit_metadata;
+  const canEdit = canEditDetails || Boolean(correctionAction);
+  const canShowPricing =
+    pricingTargetRef &&
+    pricing.isSuccess &&
+    (job.company_internal
+      ? job.status === "filled" && pricing.data.can_manage_gross
+      : pricing.data.can_manage_gross ||
+        (info.can_edit && pricing.data.can_manage_own_course_pricing));
   const hasConfirmedLecturer =
     info.claims.some((claim) => claim.status === "confirmed") ||
     (info.confirmed_count ?? 0) > 0;
@@ -242,7 +253,7 @@ export function JobLifecyclePanel({
       });
   };
   const editForm =
-    canEdit &&
+    canEditDetails &&
     editing &&
     (info.can_edit ? (
       <EditOffer
@@ -274,6 +285,7 @@ export function JobLifecyclePanel({
       onClick={() => {
         change.reset();
         setEditReturnTarget(null);
+        setShowPricing(false);
         setEditing(!editing);
       }}
     >
@@ -338,24 +350,28 @@ export function JobLifecyclePanel({
               </a>
             </Button>
             {correctionAction}
-            {pricing.isSuccess &&
-              (job.company_internal
-                ? job.status === "filled" && pricing.data.can_manage_gross
-                : pricing.data.can_manage_gross ||
-                  (info.can_edit &&
-                    pricing.data.can_manage_own_course_pricing)) && (
-                <Button asChild variant="secondary">
-                  <a href="#job-pricing" onClick={openRelatedSection}>
-                    {t("editPricing")}
-                  </a>
-                </Button>
-              )}
+            {canShowPricing && (
+              <Button
+                type="button"
+                variant={showPricing ? "default" : "secondary"}
+                disabled={editorPending}
+                aria-pressed={showPricing}
+                onClick={() => setShowPricing(!showPricing)}
+              >
+                {t(showPricing ? "editDetails" : "editPricing")}
+              </Button>
+            )}
           </div>
-          {editForm}
-          {changeError}
-          {!info.can_edit && editing && canEdit && (
-            <p className="muted">{t("scheduleLocked")}</p>
+          <div hidden={Boolean(canShowPricing && showPricing)}>{editForm}</div>
+          {canShowPricing && showPricing && (
+            <div ref={pricingTargetRef} className="job-editor-price" />
           )}
+          {changeError}
+          {!info.can_edit &&
+            editing &&
+            canEditDetails &&
+            !correctionAction &&
+            !showPricing && <p className="muted">{t("scheduleLocked")}</p>}
         </Dialog>
       )}
       <h2>{t("heading")}</h2>

@@ -138,7 +138,7 @@ const run: CourseRun = {
   ],
 };
 async function openCourseOperations(
-  view = screen.getByRole("button", { name: "Kurs ansehen" }),
+  view = screen.getByRole("link", { name: "Kurs ansehen" }),
 ) {
   const actions = within(view.parentElement!);
   const more = actions.getByText("Weitere Aktionen", { selector: "summary" });
@@ -837,7 +837,7 @@ it("keeps the reviewed company draft revision until the editor is closed and ope
     )!,
   );
   expect(exactRun).not.toHaveBeenCalled();
-  await userEvent.click(card.getByRole("button", { name: "Kurs ansehen" }));
+  await userEvent.click(card.getByRole("link", { name: "Kurs ansehen" }));
   await waitFor(() => expect(exactRun).toHaveBeenCalledTimes(1));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   await act(async () => allowExactRead());
@@ -917,7 +917,7 @@ it("does not use a warm company catalogue card when exact access has been revoke
       "article",
     )!,
   );
-  await userEvent.click(card.getByRole("button", { name: "Kurs ansehen" }));
+  await userEvent.click(card.getByRole("link", { name: "Kurs ansehen" }));
   expect(
     await screen.findByText("Dieser Kurslink ist nicht verfügbar."),
   ).toBeVisible();
@@ -971,7 +971,7 @@ it("keeps lecturer courses and their details usable while supplemental directori
   );
   const search = screen.getByRole("searchbox");
   fireEvent.change(search, { target: { value: run.venue } });
-  await user.click(screen.getByRole("button", { name: "Kurs ansehen" }));
+  await user.click(screen.getByRole("link", { name: "Kurs ansehen" }));
 
   const details = await screen.findByRole("dialog", { name: source.title });
   expect(within(details).getByText(source.description)).toBeVisible();
@@ -1980,7 +1980,7 @@ it("opens the organisation field from the marketplace section and continues afte
   const row = within(
     await screen.findByRole("article", { name: new RegExp(template.title) }),
   );
-  await userEvent.click(row.getByRole("button", { name: "Kurs ansehen" }));
+  await userEvent.click(row.getByRole("link", { name: "Kurs ansehen" }));
   await userEvent.click(
     within(await screen.findByRole("dialog")).getByRole("button", {
       name: "Unternehmen für Ausschreibung zuordnen",
@@ -2306,7 +2306,7 @@ it("starts a linked assignment directly from the course card", async () => {
   const row = screen.getByRole("article", { name: new RegExp(template.title) });
   expect(row.querySelector(".course-card-more")).not.toHaveAttribute("open");
   await userEvent.click(
-    within(row).getByRole("button", { name: "Kurs ansehen" }),
+    within(row).getByRole("link", { name: "Kurs ansehen" }),
   );
   const order = await screen.findByRole("dialog", { name: template.title });
   const create = within(order).getByRole("link", { name: "Auftrag erstellen" });
@@ -2328,7 +2328,7 @@ it("offers scheduling instead of creating an assignment when the course has no d
     screen.getByRole("article", { name: new RegExp(template.title) }),
   );
   expect(row.getByText("Keine Termine geplant")).toBeVisible();
-  await userEvent.click(row.getByRole("button", { name: "Kurs ansehen" }));
+  await userEvent.click(row.getByRole("link", { name: "Kurs ansehen" }));
   const order = within(
     await screen.findByRole("dialog", { name: template.title }),
   );
@@ -2344,7 +2344,7 @@ it("opens a saved offer draft for editing and publication review", async () => {
     runs: [{ ...run, jobs: [{ ...job, status: "draft" }] }],
   });
   expect(await screen.findByText("Entwurf", { exact: true })).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "Kurs ansehen" }));
+  await userEvent.click(screen.getByRole("link", { name: "Kurs ansehen" }));
   const order = within(
     await screen.findByRole("dialog", { name: template.title }),
   );
@@ -2371,7 +2371,7 @@ it("opens the canonical assignment for a confirmed course from the course list",
     permissions: ["courses.manage", "jobs.manage"],
     runs: [{ ...run, jobs: [{ ...job, status: "filled" }] }],
   });
-  await userEvent.click(screen.getByRole("button", { name: "Kurs ansehen" }));
+  await userEvent.click(screen.getByRole("link", { name: "Kurs ansehen" }));
   await waitFor(() =>
     expect(screen.getByTestId("course-route")).toHaveTextContent(
       `/jobs/${jobId}`,
@@ -2807,7 +2807,7 @@ it("links an imported course to its source review and keeps native course dates"
     permissions: ["courses.manage", "jobs.manage"],
     runs: [{ ...run, jobs: [{ ...job, status: "draft" }] }],
   });
-  await userEvent.click(screen.getByRole("button", { name: "Kurs ansehen" }));
+  await userEvent.click(screen.getByRole("link", { name: "Kurs ansehen" }));
   const order = within(
     await screen.findByRole("dialog", { name: template.title }),
   );
@@ -2914,7 +2914,7 @@ it("publishes a staffed draft from its row and shows the filled assignment", asy
     published.queryByRole("button", { name: "Veröffentlichung prüfen" }),
   ).toBeNull();
   await openCourseOperations(
-    published.getByRole("button", { name: "Kurs ansehen" }),
+    published.getByRole("link", { name: "Kurs ansehen" }),
   );
   const order = within(
     await screen.findByRole("dialog", { name: template.title }),
@@ -2937,7 +2937,7 @@ it.each([true, false])(
       },
     });
     client.setQueryData(["jobs", "detail", actor, job.id], draft);
-    await userEvent.click(screen.getByRole("button", { name: "Kurs ansehen" }));
+    await userEvent.click(screen.getByRole("link", { name: "Kurs ansehen" }));
     const order = within(
       await screen.findByRole("dialog", { name: template.title }),
     );
@@ -3874,7 +3874,7 @@ describe("course form failure and confirmation boundaries", () => {
   it("shows an active order on an unpublished run and saves the run venue without changing its source sessions", async () => {
     renderCourses({ runs: [{ ...run, jobs: [job] }] });
     expect(
-      await screen.findByRole("button", {
+      await screen.findByRole("link", {
         name: "Kurs ansehen",
       }),
     ).toBeVisible();
@@ -4310,7 +4310,7 @@ it("waits for permissions before requesting the selected course projection", asy
     });
   });
   expect(
-    await screen.findByRole("button", { name: "Kurs ansehen" }),
+    await screen.findByRole("link", { name: "Kurs ansehen" }),
   ).toBeVisible();
   expect(
     state.from.mock.calls.filter(([table]) => table === "course_runs"),
@@ -4336,7 +4336,7 @@ it("loads the active course tab without fetching the other catalogue", async () 
 
   await userEvent.click(screen.getByRole("button", { name: /^Aufträge$/ }));
   expect(
-    await screen.findByRole("button", { name: "Kurs ansehen" }),
+    await screen.findByRole("link", { name: "Kurs ansehen" }),
   ).toBeVisible();
   expect(state.from).toHaveBeenCalledWith("course_runs");
 });
@@ -4377,7 +4377,7 @@ it("opens a company template without fetching course pages, taxonomy or the orga
   await userEvent.keyboard("{Escape}");
   await userEvent.click(screen.getByRole("button", { name: /^Aufträge$/ }));
   expect(
-    await screen.findByRole("button", { name: "Kurs ansehen" }),
+    await screen.findByRole("link", { name: "Kurs ansehen" }),
   ).toBeVisible();
   expect(state.from).toHaveBeenCalledWith("topics");
   expect(state.from).not.toHaveBeenCalledWith("organisations");
@@ -4487,9 +4487,7 @@ it("keeps visible runs across company memberships without scanning unrelated met
   expect(compactProjection).toContain("title,description");
   expect(compactProjection).not.toContain("syllabus");
   expect(compactProjection).not.toContain("prerequisites");
-  await user.click(
-    within(hidden).getByRole("button", { name: "Kurs ansehen" }),
-  );
+  await user.click(within(hidden).getByRole("link", { name: "Kurs ansehen" }));
   expect(
     await screen.findByRole("dialog", { name: "Kurse und Aufträge" }),
   ).toBeVisible();
@@ -4852,7 +4850,7 @@ it("appends batches and still searches the entire course catalogue", async () =>
     ).length;
   renderCourses({ runs, templates });
 
-  expect(screen.getAllByRole("button", { name: "Kurs ansehen" })).toHaveLength(
+  expect(screen.getAllByRole("link", { name: "Kurs ansehen" })).toHaveLength(
     24,
   );
   expect(screen.getByText("24 von 1001 Einträgen angezeigt")).toBeVisible();
@@ -4875,9 +4873,7 @@ it("appends batches and still searches the entire course catalogue", async () =>
   expect(
     screen.getByRole("heading", { name: "Catalogue course 1001" }),
   ).toBeVisible();
-  expect(screen.getAllByRole("button", { name: "Kurs ansehen" })).toHaveLength(
-    1,
-  );
+  expect(screen.getAllByRole("link", { name: "Kurs ansehen" })).toHaveLength(1);
 
   fireEvent.change(screen.getByRole("searchbox", { name: "Suchen" }), {
     target: { value: "" },
@@ -5020,7 +5016,7 @@ it("shows confirmed lecturers and filters course runs by current staffing", asyn
     within(staffedCourse).getByText("Fictional lecturer", { exact: true }),
   ).toBeVisible();
   const actions = within(staffedCourse);
-  const openOrder = actions.getByRole("button", { name: "Kurs ansehen" });
+  const openOrder = actions.getByRole("link", { name: "Kurs ansehen" });
   expect(openOrder).toBeVisible();
   expect(actions.queryByRole("link", { name: "Auftrag ansehen" })).toBeNull();
   const disclosure = staffedCourse.querySelector("details");
@@ -5125,7 +5121,7 @@ it("opens company-scoped planning and keeps drafts with no published offer visib
   expect(
     screen.queryByRole("heading", { name: liveTemplate.title }),
   ).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Kurs ansehen" }));
+  await userEvent.click(screen.getByRole("link", { name: "Kurs ansehen" }));
   expect(screen.getByTestId("course-route")).toHaveTextContent(
     `company=${companyId}`,
   );
@@ -5197,11 +5193,11 @@ it("groups by linked offer and never shows a published assignment for a bare run
   expect(row(1).getByText("Vom Unternehmen erstellt")).toBeVisible();
   expect(row(0).queryByText("Veröffentlicht", { exact: true })).toBeNull();
   expect(row(0).queryByRole("link", { name: "Auftrag ansehen" })).toBeNull();
-  expect(row(0).getByRole("button", { name: "Kurs ansehen" })).toBeVisible();
+  expect(row(0).getByRole("link", { name: "Kurs ansehen" })).toBeVisible();
   expect(
     row(0).getByRole("link", { name: "Auftrag erstellen" }),
   ).toHaveAttribute("href", `/courses?offer=table-run-0`);
-  expect(row(1).getByRole("button", { name: "Kurs ansehen" })).toBeVisible();
+  expect(row(1).getByRole("link", { name: "Kurs ansehen" })).toBeVisible();
   expect(
     row(1).getByRole("button", { name: "Veröffentlichung prüfen" }),
   ).toBeVisible();
@@ -5679,7 +5675,7 @@ it("waits for current company LMS access before showing collaboration", async ()
   client.setQueryData(["course-workspace-entitlement", actor, runId], {
     lms_enabled: true,
   });
-  await userEvent.click(screen.getByRole("button", { name: "Kurs ansehen" }));
+  await userEvent.click(screen.getByRole("link", { name: "Kurs ansehen" }));
   const detail = within(
     await screen.findByRole("dialog", { name: template.title }),
   );

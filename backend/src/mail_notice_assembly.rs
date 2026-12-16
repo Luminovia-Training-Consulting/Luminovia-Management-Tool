@@ -8,7 +8,7 @@ use crate::mail_notice_copy::{
     Language, assignment_change, customer_order_receipt, notice_intro, notice_subject,
 };
 use crate::mail_notice_message::{NoticeMessage, encode};
-use crate::mail_notice_offer::{CourseOffer, OfferPeriod, OfferQuote, course_offer_content};
+use crate::mail_notice_offer::{CourseOffer, OfferPeriod, OfferQuote, with_schedule};
 
 const MAX_PREPARED_JSON_BYTES: usize = 65_536;
 const MAX_ORIGIN_BYTES: usize = 2048;
@@ -370,7 +370,8 @@ fn compose(
             .offer
             .as_ref()
             .ok_or(AssemblyError::InvalidPrepared)?;
-        let (subject, body) = course_offer_content(offer, portal.as_str(), language);
+        let schedule = course_schedule(&prepared.object["offer"], offer, language)?;
+        let (subject, body) = with_schedule(offer, portal.as_str(), language, &schedule);
         return Ok((subject, body));
     }
 
@@ -420,6 +421,96 @@ fn compose(
         .join("\n\n")
         + "\n";
     Ok((subject, body))
+}
+
+/// Older outbox payloads carry only the overall period. New ones also include
+/// bounded, sorted session pairs. Never echo unparsed wire text into the mail.
+fn course_schedule(
+    raw: &Value,
+    offer: &CourseOffer<'_>,
+    language: Language,
+) -> Result<String, AssemblyError> {
+    use crate::mail_notice_offer::PREVIEW_LIMIT;
+    use jiff::{Timestamp, tz::TimeZone};
+    use std::fmt::Write;
+    let invalid = || AssemblyError::InvalidPrepared;
+    if raw.get("sessions").is_none() && raw.get("session_count").is_none() {
+        return Ok(String::new());
+    }
+    let count = raw["session_count"]
+        .as_u64()
+        .filter(|n| (1..=50_000).contains(n))
+        .ok_or_else(invalid)? as usize;
+    let pairs = raw["sessions"]
+        .as_array()
+        .filter(|v| v.len() == count.min(PREVIEW_LIMIT))
+        .ok_or_else(invalid)?;
+    let period = offer.period.ok_or_else(invalid)?;
+    let zone = TimeZone::get(period.time_zone).map_err(|_| invalid())?;
+    let first = period
+        .starts_at
+        .parse::<Timestamp>()
+        .map_err(|_| invalid())?;
+    let last = period.ends_at.parse::<Timestamp>().map_err(|_| invalid())?;
+    let german = language == Language::German;
+    let mut result = if german {
+        format!("Termine ({count})")
+    } else {
+        format!("Sessions ({count})")
+    };
+    let mut previous = first;
+    let mut latest = first;
+    for (index, pair) in pairs.iter().enumerate() {
+        let pair = pair
+            .as_array()
+            .filter(|p| p.len() == 2)
+            .ok_or_else(invalid)?;
+        let instant = |v: &Value| {
+            v.as_str()
+                .and_then(|s| s.parse::<Timestamp>().ok())
+                .ok_or_else(invalid)
+        };
+        let start = instant(&pair[0])?;
+        let end = instant(&pair[1])?;
+        if (index == 0 && start != first) || start < previous || start >= end || end > last {
+            return Err(invalid());
+        }
+        previous = start;
+        latest = latest.max(end);
+        let a = zone.to_datetime(start);
+        let b = zone.to_datetime(end);
+        let pattern = if german {
+            "%d.%m.%Y %H:%M"
+        } else {
+            "%Y-%m-%d %H:%M"
+        };
+        let end_pattern = if a.date() == b.date() {
+            "%H:%M"
+        } else {
+            pattern
+        };
+        write!(
+            &mut result,
+            "\n• {} – {}",
+            a.strftime(pattern),
+            b.strftime(end_pattern)
+        )
+        .unwrap();
+    }
+    if count > pairs.len() {
+        let remaining = count - pairs.len();
+        if german {
+            write!(&mut result, "\nWeitere Termine im Portal ({remaining})").unwrap()
+        } else {
+            write!(&mut result, "\nMore sessions in the portal ({remaining})").unwrap()
+        }
+    } else if latest != last {
+        return Err(invalid());
+    }
+    if count == 1 {
+        result.clear();
+    }
+    Ok(result)
 }
 
 fn parse_course_offer(value: &Value) -> Result<CourseOffer<'_>, AssemblyError> {
@@ -653,6 +744,37 @@ mod tests {
                 "Your course order has been submitted. You can check its status in the company portal.\r\n\r\nhttps://Portal.Example/client?request={JOB}\r\n"
             )
         );
+    }
+
+    #[test]
+    fn published_course_includes_code_fee_local_schedule_and_link() {
+        let mut v = prepared("course_offer_published");
+        v["locale"] = json!("de");
+        v["offer"] = json!({
+            "id":JOB,"title":"MASL2 – Machine Learning","description":"Lernziele und Inhalte",
+            "internal":false,"quote":{"currency":"EUR","total_amount":"2000.00"},
+            "period":{"starts_at":"2027-03-26T07:00:00Z","ends_at":"2027-03-29T11:00:00Z","time_zone":"Europe/Berlin"},
+            "sessions":[["2027-03-26T07:00:00Z","2027-03-26T12:00:00Z"],["2027-03-29T06:00:00Z","2027-03-29T11:00:00Z"]],
+            "session_count":2
+        });
+        let mail = assemble_value(&v, Edition::Standard).unwrap();
+        let body = decoded_body(&mail);
+        assert!(decoded_subject(&mail).contains("MASL2 – Machine Learning"));
+        for part in [
+            "26.03.2027 08:00 – 13:00",
+            "29.03.2027 08:00 – 13:00",
+            "Lernziele und Inhalte",
+            "2.000,00 EUR",
+            &format!("/jobs/{JOB}"),
+        ] {
+            assert!(body.contains(part), "{part}");
+        }
+        v["offer"]["internal"] = json!(true);
+        assert!(
+            !decoded_body(&assemble_value(&v, Edition::Standard).unwrap()).contains("2.000,00")
+        );
+        v["offer"]["sessions"][0][1] = json!("invalid");
+        assert!(assemble_value(&v, Edition::Standard).is_err());
     }
 
     #[test]

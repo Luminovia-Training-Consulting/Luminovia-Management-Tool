@@ -1,5 +1,5 @@
-//! Internal teaching revenue belongs to the platform. This command never
-//! generates an invoice or changes a lecturer's accepted compensation.
+//! Internal planning splits do not create an invoice or mutate a signed claim.
+mod dao;
 use super::{
     BAD, INVALID, ReadError, Result, bounded, cents, money, parse, parse_uuid_bytes, text,
 };
@@ -22,6 +22,8 @@ struct Change {
     amount: i128,
     expected: Option<i128>,
     calculation: Option<Value>,
+    fee: Option<Value>,
+    expected_fee: Option<Value>,
 }
 fn decimal(raw: &Value, max: i128) -> Result<i128> {
     let n = crate::dashboard::cents(raw.as_number().ok_or(BAD)?).map_err(|_| BAD)? as i128;
@@ -41,11 +43,12 @@ impl Batch {
         }
         let mut changes = BTreeMap::new();
         for v in self.p_prices {
-            if v.as_object()
-                .ok_or(BAD)?
-                .keys()
-                .any(|k| !matches!(k.as_str(), "job_id" | "amount" | "expected" | "calculation"))
-            {
+            if v.as_object().ok_or(BAD)?.keys().any(|k| {
+                !matches!(
+                    k.as_str(),
+                    "job_id" | "amount" | "expected" | "calculation" | "fee" | "expected_fee"
+                )
+            }) {
                 return Err(BAD);
             }
             let id = v["job_id"].as_str().ok_or(BAD)?.to_ascii_lowercase();
@@ -58,7 +61,14 @@ impl Batch {
             if calculation.as_ref().is_some_and(|v| !v.is_object()) {
                 return Err(BAD);
             }
+            if v.get("fee").is_some() != v.get("expected_fee").is_some()
+                || v.get("fee").is_some_and(Value::is_null)
+            {
+                return Err(BAD);
+            }
             let change = Change {
+                fee: v.get("fee").map(normalize_fee).transpose()?,
+                expected_fee: v.get("expected_fee").map(normalize_fee).transpose()?,
                 amount: amount(&v["amount"])?,
                 expected,
                 calculation,
@@ -177,6 +187,103 @@ fn quote(raw: &Value, slots: &[Slot], zone: &TimeZone) -> Result<i128> {
     Ok(price.total_cents.into())
 }
 
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum FeeMode {
+    FixedTotal,
+    Percentage,
+    PerDay,
+    PerHour,
+    PerTeachingUnit,
+}
+
+fn nonnegative(v: &Value) -> Result<i128> {
+    let n = crate::dashboard::cents(v.as_number().ok_or(BAD)?).map_err(|_| BAD)?;
+    (0..=100_000_000)
+        .contains(&n)
+        .then_some(i128::from(n))
+        .ok_or(BAD)
+}
+
+fn normalize_fee(v: &Value) -> Result<Value> {
+    if v.is_null() {
+        return Ok(Value::Null);
+    }
+    if v.as_object().ok_or(BAD)?.len() != 3 {
+        return Err(BAD);
+    }
+    let mode: FeeMode = serde_json::from_value(v["mode"].clone()).map_err(|_| BAD)?;
+    let rate = nonnegative(&v["rate"])?;
+    if mode == FeeMode::Percentage && rate > 10_000 {
+        return Err(BAD);
+    }
+    Ok(json!({"mode":v["mode"],"rate":money(rate)?,"total":money(nonnegative(&v["total"])?)?}))
+}
+
+fn split(mut plan: Option<Value>) -> (Option<Value>, Value) {
+    let fee = plan
+        .as_mut()
+        .and_then(Value::as_object_mut)
+        .and_then(|v| v.remove("fee"))
+        .unwrap_or(Value::Null);
+    (
+        plan.filter(|v| v.as_object().is_none_or(|o| !o.is_empty())),
+        fee,
+    )
+}
+
+fn checked_plan(
+    change: &Change,
+    previous: Option<Value>,
+    slots: &[Slot],
+    zone: &TimeZone,
+) -> Result<Option<Value>> {
+    let (_, old_fee) = split(previous);
+    let mut plan = change.calculation.clone();
+    if let Some(basis) = &plan
+        && quote(basis, slots, zone)? != change.amount
+    {
+        return Err(BAD);
+    }
+    if let Some(expected) = &change.expected_fee
+        && *expected != normalize_fee(&old_fee)?
+    {
+        return Err(ReadError::Conflict);
+    }
+    let fee = change.fee.as_ref().unwrap_or(&old_fee);
+    if fee.is_null() {
+        return Ok(plan);
+    }
+    let mode: FeeMode = serde_json::from_value(fee["mode"].clone()).map_err(|_| BAD)?;
+    let rate = nonnegative(&fee["rate"])?;
+    let total = match mode {
+        FeeMode::FixedTotal => rate,
+        FeeMode::Percentage => i128::from(
+            crate::teaching_price::round_positive_half_up(change.amount * rate, 10000)
+                .map_err(|_| BAD)?,
+        ),
+        _ if rate == 0 => 0,
+        _ => {
+            let mut basis = json!({"mode":fee["mode"],"rate":fee["rate"]});
+            if let Some(customer) = &plan {
+                for key in ["units", "max_units", "breaks", "pause"] {
+                    if mode != FeeMode::PerDay
+                        && (mode == FeeMode::PerTeachingUnit || matches!(key, "breaks" | "pause"))
+                        && let Some(v) = customer.get(key)
+                    {
+                        basis[key] = v.clone();
+                    }
+                }
+            }
+            quote(&basis, slots, zone)?
+        }
+    };
+    if total > change.amount || nonnegative(&fee["total"])? != total {
+        return Err(BAD);
+    }
+    plan.get_or_insert_with(|| json!({}))["fee"] = fee.clone();
+    Ok(plan)
+}
 pub(super) async fn read(db: &mut PgConnection, id: &str) -> Result<Value> {
     let r = crate::invoice_repository::projection_dao::pricing_internal_for_id(&id)
         .row_optional(db)
@@ -189,9 +296,12 @@ pub(super) async fn read(db: &mut PgConnection, id: &str) -> Result<Value> {
         .try_get::<Option<&str>, _>("amount")?
         .map(|s| money(cents(s)?.into()))
         .transpose()?;
-    Ok(
-        json!({"amount":amount,"currency":text(&r,"currency")?,"calculation":r.try_get::<Option<&str>,_>("calculation")?.map(parse).transpose()?}),
-    )
+    let (calculation, fee) = split(
+        r.try_get::<Option<&str>, _>("calculation")?
+            .map(parse)
+            .transpose()?,
+    );
+    Ok(json!({"amount":amount,"currency":text(&r,"currency")?,"calculation":calculation,"fee":fee}))
 }
 
 #[derive(Default)]
@@ -200,41 +310,17 @@ struct Writes {
     amounts: Vec<String>,
     plans: Vec<Option<String>>,
     expected: Vec<Option<String>>,
+    previous: Vec<Option<String>>,
 }
 impl Writes {
-    fn add(&mut self, id: String, c: Change) {
+    fn add(&mut self, id: String, c: Change, previous: Option<Value>) {
+        self.previous.push(previous.map(|v| v.to_string()));
         self.ids.push(id);
         self.amounts
             .push(format!("{}.{:02}", c.amount / 100, c.amount % 100));
         self.expected
             .push(c.expected.map(|n| format!("{}.{:02}", n / 100, n % 100)));
         self.plans.push(c.calculation.map(|p| p.to_string()));
-    }
-    async fn persist(&self, db: &mut PgConnection, insert: bool) -> Result<()> {
-        if self.ids.is_empty() {
-            return Ok(());
-        }
-        let sql = if insert {
-            "insert into private.price_revenue(job_id,amount,calculation,updated_at)
-             select id::uuid,price::numeric,plan::jsonb,$5::text::timestamptz from unnest($1::text[],$2::text[],$3::text[],$4::text[]) as x(id,price,plan,expected)
-             where expected is null order by id"
-        } else {
-            "update private.price_revenue r set amount=x.price::numeric,calculation=x.plan::jsonb,updated_at=$5::text::timestamptz
-             from unnest($1::text[],$2::text[],$3::text[],$4::text[]) as x(id,price,plan,expected)
-             where r.job_id=x.id::uuid and r.amount=x.expected::numeric"
-        };
-        let result = sqlx::query(sql)
-            .bind(&self.ids)
-            .bind(&self.amounts)
-            .bind(&self.plans)
-            .bind(&self.expected)
-            .bind(Timestamp::now().to_string())
-            .execute(db)
-            .await?;
-        if result.rows_affected() != self.ids.len() as u64 {
-            return Err(ReadError::Conflict);
-        }
-        Ok(())
     }
 }
 
@@ -249,7 +335,12 @@ pub(super) async fn save(db: &mut PgConnection, batch: Batch) -> Result<Value> {
     }
     let scheduled = changes
         .iter()
-        .filter(|(_, v)| v.calculation.is_some())
+        .filter(|(_, v)| {
+            v.calculation.is_some()
+                || v.fee.as_ref().map_or(v.expected.is_some(), |f| {
+                    !matches!(f["mode"].as_str(), Some("fixed_total" | "percentage"))
+                })
+        })
         .map(|(id, _)| id.clone())
         .collect::<Vec<_>>();
     let mut slots = BTreeMap::<String, Vec<Slot>>::new();
@@ -274,7 +365,7 @@ pub(super) async fn save(db: &mut PgConnection, batch: Batch) -> Result<Value> {
             return Err(BAD);
         }
         let id: String = r.try_get("id")?;
-        let c = changes.remove(&id).ok_or(INVALID)?;
+        let mut c = changes.remove(&id).ok_or(INVALID)?;
         let existing = r
             .try_get::<Option<&str>, _>("amount")?
             .map(cents)
@@ -284,30 +375,32 @@ pub(super) async fn save(db: &mut PgConnection, batch: Batch) -> Result<Value> {
             .try_get::<Option<&str>, _>("calculation")?
             .map(parse)
             .transpose()?;
-        if existing == Some(c.amount) && (c.expected.is_none() || previous == c.calculation) {
+        if existing == Some(c.amount) && c.expected.is_none() && c.fee.is_none() {
             continue;
         }
         if existing != c.expected {
             return Err(ReadError::Conflict);
         }
-        if let Some(basis) = &c.calculation {
-            let zone = TimeZone::get(text(&r, "time_zone")?).map_err(|_| INVALID)?;
-            if quote(basis, slots.get(&id).ok_or(BAD)?, &zone)? != c.amount {
-                return Err(BAD);
-            }
+        let zone = TimeZone::get(text(&r, "time_zone")?).map_err(|_| INVALID)?;
+        c.calculation = checked_plan(
+            &c,
+            previous.clone(),
+            slots.get(&id).map(Vec::as_slice).unwrap_or_default(),
+            &zone,
+        )?;
+        if existing == Some(c.amount) && previous == c.calculation {
+            continue;
         }
         if existing.is_some() {
-            updates.add(id, c)
+            updates.add(id, c, previous)
         } else {
-            new.add(id, c)
+            new.add(id, c, previous)
         }
     }
-    new.persist(db, true).await?;
-    updates.persist(db, false).await?;
-    let ids = new
-        .ids
+    let ids = dao::persist(db, new, true)
+        .await?
         .into_iter()
-        .chain(updates.ids)
+        .chain(dao::persist(db, updates, false).await?)
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect::<Vec<_>>();
@@ -320,4 +413,53 @@ pub(super) async fn save(db: &mut PgConnection, batch: Batch) -> Result<Value> {
         }
     }
     Ok(json!(ids.len()))
+}
+
+#[cfg(test)]
+mod fee_tests {
+    use super::*;
+    fn change(mode: &str, rate: f64, total: f64) -> Change {
+        Change {
+            amount: 60000,
+            expected: None,
+            calculation: None,
+            fee: Some(normalize_fee(&json!({"mode":mode,"rate":rate,"total":total})).unwrap()),
+            expected_fee: Some(Value::Null),
+        }
+    }
+    #[test]
+    fn fee_only_edits_round_trip_and_reject_stale_or_inflated_totals() {
+        let zone = &TimeZone::UTC;
+        let mut c = change("percentage", 50., 300.);
+        let saved = checked_plan(&c, None, &[], zone).unwrap();
+        assert_eq!(split(saved.clone()), (None, c.fee.clone().unwrap()));
+        assert!(matches!(
+            checked_plan(&c, saved, &[], zone),
+            Err(ReadError::Conflict)
+        ));
+        c.amount = 60001;
+        assert!(checked_plan(&c, None, &[], zone).is_err());
+        c.fee = change("percentage", 50., 300.01).fee;
+        assert!(checked_plan(&c, None, &[], zone).is_ok());
+        assert!(checked_plan(&change("fixed_total", 601., 601.), None, &[], zone).is_err());
+        assert!(checked_plan(&change("fixed_total", 0., 0.), None, &[], zone).is_ok());
+    }
+    #[test]
+    fn independent_fee_basis_uses_saved_schedule() {
+        let slots = [Slot {
+            start: "2027-01-02T08:00:00Z".parse().unwrap(),
+            end: "2027-01-02T11:00:00Z".parse().unwrap(),
+        }];
+        for (mode, total) in [
+            ("per_day", 50.),
+            ("per_hour", 150.),
+            ("per_teaching_unit", 200.),
+        ] {
+            let c = change(mode, 50., total);
+            assert!(
+                checked_plan(&c, None, &slots, &TimeZone::UTC).is_ok(),
+                "{mode}"
+            );
+        }
+    }
 }

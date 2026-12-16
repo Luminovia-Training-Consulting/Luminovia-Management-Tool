@@ -7,6 +7,7 @@ use super::{
 use jiff::Timestamp;
 use sqlx::{PgConnection, Row};
 
+mod dao;
 type Result<T> = std::result::Result<T, ReadError>;
 
 fn future(value: &str, at: Timestamp) -> Result<bool> {
@@ -21,24 +22,11 @@ fn future(value: &str, at: Timestamp) -> Result<bool> {
 // The full join also exposes plan sessions with no job slot. Multiple slots
 // referencing the same exact session have the same coverage as one slot.
 async fn complete(db: &mut PgConnection, job: &str) -> Result<bool> {
-    let scope: Option<String> = sqlx::query_scalar(
-        "select nullif(current_setting('luminovia.published_job',true),'')::uuid::text",
-    )
-    .fetch_one(&mut *db)
-    .await?;
+    let scope = dao::scope(db).await?;
     if scope.as_deref() != Some(job) {
         return Err(ReadError::Denied);
     }
-    let mut rows = sqlx::query(
-        "select j.urgent_reopened_at is not null urgent,j.claim_deadline::text deadline,
- schedule.starts_at::text starts_at,schedule.ends_at::text ends_at,
- schedule.plan_start::text plan_start,schedule.plan_end::text plan_end
- from private.offer_mail_job j left join (
- select s.starts_at,s.ends_at,p.starts_at as plan_start,p.ends_at as plan_end from private.offer_mail_slots s
- full join private.offer_mail_plan p on p.id=s.course_session_id
- ) schedule on true",
-    )
-    .fetch(&mut *db);
+    let mut rows = dao::schedule(db);
     let mut observed = None;
     let mut valid = true;
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
@@ -87,14 +75,7 @@ pub(super) async fn publish(db: &mut PgConnection, job: &str) -> Result<()> {
     if !complete(db, job).await? {
         return Ok(());
     }
-    let added = sqlx::query(
-        "insert into private.offer_mail_publication(job_id,portal_notice)
- values($1::text::uuid,true) on conflict do nothing",
-    )
-    .bind(job)
-    .execute(&mut *db)
-    .await?;
-    if added.rows_affected() == 0 {
+    if !dao::reserve(db, job).await? {
         return Ok(());
     }
     let users =
@@ -102,16 +83,7 @@ pub(super) async fn publish(db: &mut PgConnection, job: &str) -> Result<()> {
     if !users.is_empty() {
         // The ordinary push hook stays in force. Only this
         // special publication path queues the personalised email.
-        let fresh = bounded(
-            sqlx::query_scalar::<_, String>(
-                "insert into private.offer_mail_notices(user_id,kind,resource_id)
- select user_id,kind,resource_id from private.np_selected where kind='course_offer_published' and resource_id=$1::text::uuid
- on conflict do nothing returning id::text",
-            )
-            .bind(job)
-            .fetch_all(&mut *db)
-            .await?,
-        )?;
+        let fresh = bounded(dao::insert_notices(db, job).await?)?;
         for batch in fresh.chunks(512) {
             enqueue(db, batch).await?;
         }
@@ -123,12 +95,7 @@ pub(super) async fn publish(db: &mut PgConnection, job: &str) -> Result<()> {
 
 async fn enqueue(db: &mut PgConnection, batch: &[String]) -> Result<()> {
     local_context!(&mut *db, "offer_mail_ids" => batch.join(",")).await?;
-    let rows: Vec<(String, Option<bool>, Option<i32>)> = sqlx::query_as(
-        "select n.id::text,d.email_enabled,d.version
- from private.offer_mail_fresh n left join private.offer_mail_delivery d on d.user_id=n.user_id",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let rows = dao::preferences(db).await?;
     if rows.len() != batch.len() {
         return Err(ReadError::Invalid);
     }
@@ -145,10 +112,7 @@ async fn enqueue(db: &mut PgConnection, batch: &[String]) -> Result<()> {
         .await?
         .email;
     if !mail.is_empty() {
-        sqlx::query("insert into private.offer_mail_outbox(notification_id,occurrence_at)
- select n.id,n.created_at from private.offer_mail_fresh n join private.offer_mail_delivery d on d.user_id=n.user_id
- where n.id=any($1::text[]::uuid[]) and (d.email_enabled or d.version=1)")
- .bind(mail).execute(&mut *db).await?;
+        dao::enqueue(db, &mail).await?;
     }
     super::consent_effects::finish(db).await
 }

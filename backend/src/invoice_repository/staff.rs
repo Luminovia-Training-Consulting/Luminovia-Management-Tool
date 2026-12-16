@@ -80,7 +80,7 @@ pub(super) const PLATFORM_VERSIONS: &str =
     "select claim_id::text,version from private.staff_platform_versions
  where claim_id=any($1::text[]::uuid[]) and lecturer_id=$2::text::uuid limit 50001";
 pub(super) const CLAIMS: &str = "select c.claim_id::text,c.job_id::text,c.company_internal,c.currency,c.total_amount::text,
- m.revised_total,c.gross_total_amount::text,c.internal_amount::text,c.title,c.visible,
+ m.revised_total,c.gross_total_amount::text,c.internal_amount::text,c.internal_fee,c.title,c.visible,
  c.ledger_currency,c.platform_total_amount::text,p.platform_total_amount::text as revised_platform
  from private.staff_finance_base_v2 c
  join unnest($1::text[]::uuid[],$4::integer[],$5::integer[]) picked(id,rev,price) on picked.id=c.claim_id

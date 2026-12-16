@@ -7,6 +7,7 @@ import { DescriptionText } from "../../components/description-text";
  * RPC confirms every session and preserves the accepted commercial snapshot.
  */
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
+import { createPortal } from "react-dom";
 import { JobPricingPanel } from "../commercial/pricing";
 import { JobLifecyclePanel } from "./lifecycle";
 import { JobWithdrawalPanel } from "./withdrawal";
@@ -237,6 +238,9 @@ export function JobDetail() {
   const { session } = useAuth();
   const online = useOnline();
   const client = useQueryClient();
+  const [pricingTarget, setPricingTarget] = useState<HTMLDivElement | null>(
+    null,
+  );
   const [editButtonTarget, setEditButtonTarget] =
     useState<HTMLDivElement | null>(null);
   const [openedOfferDiscussion, setOpenedOfferDiscussion] = useState(false);
@@ -429,7 +433,9 @@ export function JobDetail() {
         session={session!}
         kind="job"
         id={job.id}
-        label={lifeText("correctAssignment")}
+        label={lifeText(
+          job.company_internal ? "correctSchedule" : "correctAssignment",
+        )}
         showForm
       />
     </Suspense>
@@ -588,7 +594,6 @@ export function JobDetail() {
                       </Link>
                     </Button>
                   )}
-                  {correctionAction}
                   {exportActions}
                 </>
               }
@@ -885,11 +890,15 @@ export function JobDetail() {
           )}
         </div>
         <div className="section-stack job-detail-sections">
-          {ordinaryJob && permissions.data?.includes("jobs.manage") && (
-            <div className="panel job-detail-disclosures">
-              <JobPricingPanel job={job} />
-            </div>
-          )}
+          {ordinaryJob &&
+            permissions.data?.includes("jobs.manage") &&
+            (pricingTarget ? (
+              createPortal(<JobPricingPanel job={job} />, pricingTarget)
+            ) : (
+              <div className="panel job-detail-disclosures">
+                <JobPricingPanel job={job} />
+              </div>
+            ))}
           {(description.trim() || trainingBlock || !companyDispatchOnly) && (
             <section className="panel job-detail-description">
               {description.trim() && (
@@ -942,6 +951,7 @@ export function JobDetail() {
               job={job}
               dispatchOnly={companyDispatchOnly}
               editButtonTarget={editButtonTarget}
+              pricingTargetRef={setPricingTarget}
               correctionAction={correctionAction}
             />
           )}

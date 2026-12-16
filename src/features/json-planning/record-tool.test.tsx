@@ -270,6 +270,8 @@ it("calculates a confirmed flat fee from the permitted share and saves only the 
         title: "Excel",
         amount: 80,
         total_amount: 80,
+        gross_amount: 160,
+        gross_total_amount: 160,
         rate_unit: "fixed_total",
         status: "filled",
       },

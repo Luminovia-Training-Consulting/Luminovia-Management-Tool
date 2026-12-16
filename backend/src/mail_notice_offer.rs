@@ -33,11 +33,22 @@ pub struct CourseOffer<'a> {
     pub period: Option<OfferPeriod<'a>>,
 }
 
+pub(crate) const PREVIEW_LIMIT: usize = 32;
+
 /// Produce the exact localized subject and body used for course-offer notices.
 pub fn course_offer_content(
     offer: &CourseOffer<'_>,
     portal_url: &str,
     language: Language,
+) -> (String, String) {
+    with_schedule(offer, portal_url, language, "")
+}
+
+pub(crate) fn with_schedule(
+    offer: &CourseOffer<'_>,
+    portal_url: &str,
+    language: Language,
+    schedule: &str,
 ) -> (String, String) {
     let german = language == Language::German;
     let title = normalize_python_whitespace(offer.title);
@@ -106,12 +117,17 @@ pub fn course_offer_content(
         )
     };
     let description = trim_python_whitespace(offer.description);
-    let action_line = format!("{action}\n{portal_url}/jobs/{}", offer.id);
+    let action_line = format!(
+        "{action}\n{}/jobs/{}",
+        portal_url.trim_end_matches('/'),
+        offer.id
+    );
     let mut body = String::new();
     for part in [
         intro,
         title.as_str(),
         period.as_str(),
+        schedule,
         description,
         fee.as_str(),
         action_line.as_str(),
@@ -286,7 +302,7 @@ mod tests {
         assert!(body.contains("Interner Auftrag ohne separates Honorar."));
         assert!(!body.contains("USD"));
         assert!(!body.contains("987.654.321"));
-        assert!(body.contains("https://portal.example//jobs/offer-id"));
+        assert!(body.contains("https://portal.example/jobs/offer-id"));
     }
 
     #[test]

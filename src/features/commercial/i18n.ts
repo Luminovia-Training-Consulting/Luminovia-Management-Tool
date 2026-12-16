@@ -44,12 +44,23 @@ const pairs: Record<string, [string, string]> = {
     "Confirmed internal courses",
   ],
   internalFinanceAssignmentsHint: [
-    "Für diese Durchführungen ist kein abrechenbares Honorar hinterlegt.",
-    "These courses have no billable fee recorded.",
+    "Interne Honorare werden außerhalb der Rechnungsstellung im Portal abgerechnet.",
+    "Internal fees are settled outside portal invoicing.",
   ],
   financeCourseDates: ["Kurstermine", "Course dates"],
   internalCoursePriceTitle: ["Preis und Aufteilung", "Price and allocation"],
-  internalPersonal: ["Persönliches Honorar", "Personal fee"],
+  internalPersonal: ["Dozierendenhonorar", "Personal fee"],
+  internalFeeTitle: ["Dozentenhonorar", "Instructor fee"],
+  internalFeeBasis: ["Honorargrundlage", "Fee basis"],
+  internalFeeRate: ["Honorarsatz", "Fee rate"],
+  internalFeePercentage: [
+    "Prozent vom Kundenpreis",
+    "Percentage of customer price",
+  ],
+  internalFeePreview: [
+    "Persönlich: {{personal}} · Plattform: {{platform}}",
+    "Personal: {{personal}} · Platform: {{platform}}",
+  ],
   internalPlatform: ["Plattformanteil", "Platform share"],
   internalUnits: ["UE pro Tag (optional)", "Units per day (optional)"],
   internalPause: ["Pause je Termin in Minuten", "Break per session in minutes"],
@@ -98,7 +109,7 @@ const pairs: Record<string, [string, string]> = {
   internalCoursePriceMissing: ["Nicht hinterlegt", "Not recorded"],
   internalCoursePriceSave: ["Preis speichern", "Save price"],
   internalCoursePriceSaved: [
-    "Kundenpreis gespeichert.",
+    "Preis und Honorar gespeichert.",
     "Customer price saved.",
   ],
   internalCoursePriceImport: [

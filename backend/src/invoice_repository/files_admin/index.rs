@@ -2,6 +2,8 @@
 //! page boundaries. Never expose the storage path or another user's retry key.
 use super::super::period::{stamp, utc};
 use super::*;
+#[path = "index_dao.rs"]
+mod index_dao;
 use sqlx::{Row, postgres::PgRow};
 
 #[derive(Deserialize)]
@@ -120,10 +122,13 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             if version.is_some() && before.is_some() {
                 return Err(BAD);
             }
-            let rows=sqlx::query("select id::text,version,status,created_at::text,original_name,sha256 from private.filing_versions
-                where document_id=$1::text::uuid and ($2::text is null or id=$2::text::uuid)
-                and ($3::integer is null or version<$3) order by version desc limit 250")
-                .bind(id(&document)?).bind(version.as_deref().map(id).transpose()?).bind(before).fetch_all(db).await?;
+            let rows = index_dao::versions(
+                db,
+                &id(&document)?,
+                version.as_deref().map(id).transpose()?.as_deref(),
+                before,
+            )
+            .await?;
             let mut out = Vec::with_capacity(rows.len());
             for r in rows {
                 out.push(json!({"id":r.try_get::<&str,_>("id")?,"version":r.try_get::<i32,_>("version")?,
@@ -133,9 +138,7 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             return Ok(Value::Array(out));
         }
         Query::Pdfs { ids } => {
-            let pairs=sqlx::query_as::<_,(String,String)>("select id::text,document_id::text from private.filing_versions
-                where id=any($1::text[]::uuid[]) and status='clean' and mime_type='application/pdf'")
-                .bind(keys(ids)?).fetch_all(db).await?;
+            let pairs = index_dao::pdfs(db, &keys(ids)?).await?;
             return Ok(Value::Array(
                 pairs
                     .into_iter()
@@ -144,9 +147,7 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             ));
         }
         Query::JobPdf { job, sha256 } => {
-            let candidates=sqlx::query_as::<_,(String,String)>("select id::text,document_id::text from private.filing_versions v
-                where job_id=$1::text::uuid and sha256=$2 and status='clean' and mime_type='application/pdf'")
-                .bind(id(&job)?).bind(hash(sha256)?).fetch_all(db).await?;
+            let candidates = index_dao::job_pdf(db, &id(&job)?, &hash(sha256)?).await?;
             let pair = candidates.into_iter().min_by(|a, b| a.0.cmp(&b.0));
             return Ok(json!(pair.map(
                 |(id, document_id)| json!({"id":id,"document_id":document_id})
@@ -160,11 +161,7 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             if bytes < 1 {
                 return Err(BAD);
             }
-            let versions=sqlx::query_as::<_,(String,String)>("select document_id::text,id::text from private.filing_versions
-                where owner_id=auth.uid() and owner_id=$1::text::uuid and sha256=$2 and size_bytes=$3
-                and scope='personal' and kind='material' and document_status='clean' and current_version_id=id
-                and status='clean' and mime_type='application/pdf'")
-                .bind(id(&owner)?).bind(hash(sha256)?).bind(bytes).fetch_all(db).await?;
+            let versions = index_dao::own_pdf(db, &id(&owner)?, &hash(sha256)?, bytes).await?;
             let version = versions
                 .into_iter()
                 .min_by(|a, b| a.0.cmp(&b.0))

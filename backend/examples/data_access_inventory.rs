@@ -253,7 +253,7 @@ mod tests {
         let mut out = Vec::new();
         worklists(&mut out)?;
         // Independent ceilings prevent progress in one area masking regressions elsewhere.
-        let ceilings = [233, 242, 278, 243, 311, 262];
+        let ceilings = [233, 242, 275, 242, 305, 258];
         let mut totals = [0usize; 6];
         let mut remaining = [0usize; 6];
         for line in std::str::from_utf8(&out).unwrap().lines().skip(1) {
@@ -573,6 +573,11 @@ mod tests {
             ("jobs/release/ownership_dao.rs", 0),
             ("workspace/question_dao.rs", 0),
             ("mutation_dao.rs", 0),
+            ("deletion_review/confirm_dao.rs", 0),
+            ("files_admin/index_dao.rs", 0),
+            ("offer_mail/dao.rs", 0),
+            ("pricing/internal/dao.rs", 0),
+            ("preferences/inbox/schedule_dao.rs", 0),
             ("jobs/transfer/waiting_dao.rs", 0),
             ("catalogue/takeover_dao.rs", 0),
             ("deletion_review/plan_dao.rs", 0),

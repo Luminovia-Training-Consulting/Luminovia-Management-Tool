@@ -191,6 +191,13 @@ async fn offer(db: &mut PgConnection, key: &str) -> Result<Option<Value>> {
     let Some((start, end)) = slots.period() else {
         return Ok(None);
     };
+    // Reuse the ordered, recipient-authorized slots used for the fee.
+    let sessions: Vec<_> = slots
+        .times
+        .iter()
+        .take(crate::mail_notice_offer::PREVIEW_LIMIT)
+        .map(|&(from, to)| json!([utc(from), utc(to)]))
+        .collect();
     let internal: bool = job.try_get("company_internal")?;
     let mut quote = Value::Null;
     if !internal {
@@ -203,6 +210,7 @@ async fn offer(db: &mut PgConnection, key: &str) -> Result<Option<Value>> {
     }
     Ok(Some(
         json!({"id":key,"title":job.try_get::<&str,_>("title")?,"description":job.try_get::<&str,_>("description")?,
+ "sessions":sessions,"session_count":slots.times.len(),
  "period":{"starts_at":utc(start),"ends_at":utc(end),"time_zone":job.try_get::<&str,_>("time_zone")?},
  "internal":internal,"quote":quote}),
     ))
@@ -222,4 +230,29 @@ pub(super) async fn as_recipient(
     )
     .await?;
     Ok(tx)
+}
+
+#[cfg(test)]
+mod publication_tests {
+    use super::*;
+    #[test]
+    fn published_course_rechecks_delivery_consent_before_smtp() {
+        let n = json!({"kind":"course_offer_published","email":"teacher@example.test",
+            "email_enabled":true,"has_preferences":true,"job_updates":true,
+            "delivery_channels":{"email":{"job_updates":true}}});
+        assert!(allowed(&n, true, false));
+        for key in ["email_enabled", "job_updates", "has_preferences"] {
+            let mut denied = n.clone();
+            denied[key] = json!(false);
+            assert!(!allowed(&denied, true, false));
+        }
+        let mut denied = n.clone();
+        denied["delivery_channels"]["email"]["job_updates"] = json!(false);
+        assert!(!allowed(&denied, true, false));
+        let mut matching = n;
+        matching["kind"] = json!("job_matching");
+        matching["available"] = json!(true);
+        matching["mail_duplicate"] = json!(true);
+        assert!(!allowed(&matching, true, false));
+    }
 }

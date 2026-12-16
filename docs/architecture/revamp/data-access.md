@@ -5,7 +5,7 @@
 The closed projection DAO shares 399 fixed statement shapes across 406
 read sites. Each shape fixes the view, field order, casts, sort order,
 limit and lock mode. Only immutable statement text and fixed limits
-are cached. Another 266 shapes serve 272 keyed reads. UUIDs and UUID
+are cached. Another 265 shapes serve 271 keyed reads. UUIDs and UUID
 arrays are bound per request. Execution takes ownership of the parameters
 to avoid copying large arrays. Session claims, rows and transactions stay
 request scoped.
@@ -14,6 +14,31 @@ The 48 reads that formerly bound the shared overflow limit directly use
 `ROW_BOUND`. It includes one extra row so callers can reject oversized results
 instead of reporting a partial total. The limit follows the key, if any, and
 precedes the row lock. Request-specific pagination stays separate.
+
+## Course publication by email
+
+A newly published course assignment follows the same Rust publication path
+for manual creation, publication of a draft and JSON import. A plan queues
+the effect until its last operation. Preview, rollback and a job filled
+during import produce no public announcement. The complete future schedule
+must match the course and the claim deadline must still be open. The
+publication reservation and notification inserts share the writer transaction.
+The outbox consumes only fresh notification IDs in batches of up to 512.
+
+Active lecturers and senior lecturers in the visible audience receive the
+announcement regardless of topic, availability or language matches. Invitations,
+company restrictions, blocks and channel preferences still apply. The native
+`luminovia-notices` worker checks consent and visibility again and computes
+the personal quote as the recipient. The subject uses the full job title,
+including any course code in it. The body includes the description, period,
+localized start and end times for up to 32 sessions, a count of additional
+dates and the authorized job link. A single session uses the period alone.
+Missing quotes are labelled as unavailable. Internal assignments omit the
+quote. No customer budget or platform margin enters the message.
+
+Delivery requires the native notices service, working SMTP configuration
+and a confirmed recipient address. The outbox decouples delivery from
+publication. A successful import does not certify SMTP delivery.
 
 ## Transaction-scoped writes
 
@@ -131,11 +156,11 @@ another. Individual files are also checked against their original baseline. Newl
 legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
-The current inventory has 2,650 explicit SQLx query prefixes in 633
-source files. Of these, 1,131 occur in 225 files named `dao.rs` or ending in
+The current inventory has 2,651 explicit SQLx query prefixes in 635
+source files. Of these, 1,146 occur in 229 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 1,081 builder call
-sites in the reviewed DAOs. The remaining 1,569 SQLx markers form the
+markers alone cannot prove use of a builder. There are 1,096 builder call
+sites in the reviewed DAOs. The remaining 1,555 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
@@ -145,6 +170,8 @@ upper bound checked by the regression test.
 | Catalogue, assessments, attendance, mail, planner and staff service changes | 46 | 0 |
 | Identity, coursework, deletion, calendar corrections, file lifecycle, releases and worker changes | 47 | 0 |
 | Takeover exemptions, transfer waiting list, handover plans, planner series, budgets and launch expiry | 10 | 0 |
+| Course announcements, delivery queue, inbox schedule and subscriber reads | 8 | 0 |
+| Deletion confirmation and scoped document versions | 7 | 0 |
 | Scoped updates and deletes (84 fixed shapes) | 1 | 0 |
 | Release ownership, removal, workspace and framework changes | 4 | 0 |
 | Shared single-row inserts | 1 | 0 |
@@ -341,7 +368,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,099 files for review. Comments, documentation
+The current scan flagged 1,097 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

@@ -1,4 +1,6 @@
 use super::*;
+#[path = "confirm_dao.rs"]
+mod confirm_dao;
 #[path = "operation_dao.rs"]
 mod operation_dao;
 #[path = "confirm/wire_read_dao.rs"]
@@ -89,18 +91,18 @@ pub(super) async fn scoped(
         return Err(INVALID);
     }
     lock_actor(db).await?;
-    if let Some(row)=sqlx::query("select id::text,status::text,kind,target_id::text,plan_id::text,authority,authorization_context::text,applied,organisation_id::text,
- scope::text
- from private.deletion_operations where actor_id=auth.uid() and request_id=$1::text::uuid").bind(&request).fetch_optional(&mut *db).await?{
- if row.try_get::<&str,_>("plan_id")?!=plan{return Err(BAD)}
- let kind: &str = row.try_get("kind")?;
- if kind == "account" && !removal_only || removal_only && !removal::supports(kind) {return Err(DENIED)}
- authority::replay(db,&row).await?;
- return operation(&row)
- }
-    let (kind,id,raw)=sqlx::query_as::<_,(String,String,String)>("select kind,target_id::text,snapshot::text from private.deletion_plans p
- where p.id=$1::text::uuid and p.actor_id=auth.uid() and p.expires_at>clock_timestamp() and not exists(select from private.deletion_operations o where o.plan_id=p.id) for update")
- .bind(&plan).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    if let Some(row) = confirm_dao::request(db, &request).await? {
+        if row.try_get::<&str, _>("plan_id")? != plan {
+            return Err(BAD);
+        }
+        let kind: &str = row.try_get("kind")?;
+        if kind == "account" && !removal_only || removal_only && !removal::supports(kind) {
+            return Err(DENIED);
+        }
+        authority::replay(db, &row).await?;
+        return operation(&row);
+    }
+    let (kind, id, raw) = confirm_dao::plan(db, &plan).await?.ok_or(BAD)?;
     if kind == "account" && !removal_only || removal_only && !removal::supports(&kind) {
         return Err(DENIED);
     }
@@ -133,7 +135,7 @@ pub(super) async fn scoped(
     if s.0 != first.0 || review(db, &cat, &s, &kind, &id, &actor).await? != expected {
         return Err(CHANGED);
     }
-    sqlx::query("select id from private.deletion_plans where id=$1::text::uuid and actor_id=auth.uid() and expires_at>clock_timestamp()").bind(&plan).fetch_optional(&mut *db).await?.ok_or(CHANGED)?;
+    confirm_dao::valid_plan(db, &plan).await?.ok_or(CHANGED)?;
     let objects = fence(db, &s).await?;
     let context = if matches!(
         kind.as_str(),

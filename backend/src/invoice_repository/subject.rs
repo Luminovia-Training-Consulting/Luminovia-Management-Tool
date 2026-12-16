@@ -61,13 +61,6 @@ impl Profile {
             offers,
         }
     }
-    pub(super) async fn for_notices(db: &mut PgConnection, keys: &[&str]) -> Result<Self> {
-        let selected =
-            crate::invoice_repository::projection_dao::notice_offer_requirements_for_many_id(&keys)
-                .record_all::<(String, String)>(&mut *db)
-                .await?;
-        Self::from_topics(db, selected).await
-    }
     pub(super) async fn from_topics(
         db: &mut PgConnection,
         selected: Vec<(String, String)>,

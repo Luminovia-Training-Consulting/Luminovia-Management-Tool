@@ -140,6 +140,24 @@ fn text<'a>(row: &'a PgRow, name: &str) -> Result<Option<&'a str>> {
 fn flag(row: &PgRow, name: &str) -> Result<bool> {
     Ok(row.try_get::<Option<bool>, _>(name)? == Some(true))
 }
+fn announcement_recipients(
+    subscribers: Vec<dao::Subscriber>,
+    company_only: bool,
+    selection: super::audience::Audience,
+    confirmed: &BTreeSet<String>,
+) -> Vec<String> {
+    subscribers
+        .into_iter()
+        .filter_map(|(id, enabled, blocked, member, invited)| {
+            (enabled == Some(true)
+                && !blocked
+                && (!company_only || member)
+                && (selection.allows(invited) || confirmed.contains(&id)))
+            .then_some(id)
+        })
+        .collect()
+}
+
 async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<String>> {
     let job = dao::job(db, key).await?;
     if text(&job, "status")? != Some("published") {
@@ -149,13 +167,6 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
     if course && !run {
         return Ok(vec![]);
     }
-    let slots = dao::slots(db).await?;
-    let crate::invoice_repository::scheduled::OrderedSlots { rows: slots, times } =
-        crate::invoice_repository::scheduled::OrderedSlots::new(slots)?;
-    let Some(dates) = Dates::new(&times) else {
-        return Ok(vec![]);
-    };
-    let end = Timestamp::from_microsecond(dates.last).map_err(|_| ReadError::Invalid)?;
     let now = jiff::Timestamp::now();
     let selection = super::audience::Audience::at(
         text(&job, "audience_state")?,
@@ -163,54 +174,52 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
         text(&job, "selection_ends_at")?,
         now,
     )?;
-    // Existing assignees may still receive a restricted announcement.
-    // Only an open course announcement ignores both selection and capacity.
-    let confirmed = if course && matches!(selection, super::audience::Audience::Open) {
-        Vec::new()
-    } else {
-        dao::confirmed(db).await?
+    let company = run && (flag(&job, "company_internal")? || flag(&job, "own_lecturers_only")?);
+    let confirmed = dao::confirmed(db).await?;
+    if i64::from(job.try_get::<i32, _>("capacity")?) <= confirmed.len() as i64 {
+        return Ok(vec![]);
+    }
+    let confirmed: BTreeSet<_> = confirmed.into_iter().collect();
+    if course {
+        // offer_mail::complete already checked the complete future plan.
+        // Do not load it again for the broad announcement.
+        return Ok(announcement_recipients(
+            dao::subscribers(db).await?,
+            company,
+            selection,
+            &confirmed,
+        ));
+    }
+    let slots = dao::slots(db).await?;
+    let crate::invoice_repository::scheduled::OrderedSlots { rows: slots, times } =
+        crate::invoice_repository::scheduled::OrderedSlots::new(slots)?;
+    let Some(dates) = Dates::new(&times) else {
+        return Ok(vec![]);
     };
+    let end = Timestamp::from_microsecond(dates.last).map_err(|_| ReadError::Invalid)?;
     let open = |instant: Timestamp| -> Result<bool> {
         Ok(dates.first > instant.as_microsecond()
             && super::vacancies::before_deadline(text(&job, "claim_deadline")?, instant)?)
     };
-    if !course
-        && (!open(now)? || i64::from(job.try_get::<i32, _>("capacity")?) <= confirmed.len() as i64)
-    {
+    if !open(now)? {
         return Ok(vec![]);
     }
-    let confirmed: BTreeSet<_> = confirmed.into_iter().collect();
-    let company = run && (flag(&job, "company_internal")? || flag(&job, "own_lecturers_only")?);
-    // A course offer announcement is intentionally broader than an invitation
-    // to claim a free slot. It does not depend on pay, dates or availability.
-    let offer = if course {
-        None
-    } else {
-        Some(Offer::from_times(&job, &slots, &times)?)
-    };
+    let offer = Offer::from_times(&job, &slots, &times)?;
     let mut candidates = Vec::new();
     for row in dao::people(db).await? {
         let user: &str = row.try_get("id")?;
         let accepted = confirmed.contains(user);
         if !flag(&row, "job_updates")?
             || flag(&row, "blocked")?
-            || (company && !flag(&row, "member")? && (course || !flag(&row, "direct")?))
-            || (!accepted && !selection.allows(flag(&row, "invited")?))
-            || (!course && (accepted || text(&job, "created_by")? == Some(user)))
+            || (company && !flag(&row, "member")? && !flag(&row, "direct")?)
+            || !selection.allows(flag(&row, "invited")?)
+            || accepted
+            || text(&job, "created_by")? == Some(user)
         {
             continue;
         }
-        let requirements = if course {
-            None
-        } else {
-            Some(Prerequisites::person(&row)?)
-        };
-        if requirements == Some(Prerequisites::MissingCv) {
-            continue;
-        }
-        if let Some(o) = &offer
-            && o.for_teacher(&row)?.is_none()
-        {
+        let requirements = Prerequisites::person(&row)?;
+        if requirements == Prerequisites::MissingCv || offer.for_teacher(&row)?.is_none() {
             continue;
         }
         candidates.push((user.to_owned(), row, requirements))
@@ -220,7 +229,7 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
     }
     // Only the order of anonymous lesson and person edges crosses this
     // boundary. Stream the guarded calendar once for all candidate pages.
-    if !course {
+    {
         let ids = candidates
             .iter()
             .map(|(id, _, _)| id.as_str())
@@ -254,7 +263,7 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
         let needs_contract = chunk
             .iter()
             .filter_map(|(id, _, requirements)| {
-                (*requirements == Some(Prerequisites::CheckContract)).then_some(id.as_str())
+                (*requirements == Prerequisites::CheckContract).then_some(id.as_str())
             })
             .collect::<Vec<_>>();
         let mut contracts = BTreeMap::<String, Vec<PgRow>>::new();
@@ -267,7 +276,7 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
         let mut needs_credentials = Vec::new();
         for (id, person, requirements) in chunk {
             let id = id.as_str();
-            if *requirements == Some(Prerequisites::CheckContract)
+            if *requirements == Prerequisites::CheckContract
                 && coverage(
                     contracts.get(id).map(Vec::as_slice).unwrap_or_default(),
                     dates.first,
@@ -309,10 +318,8 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
             }
         }
     }
-    if !course {
-        if !open(Timestamp::now())? {
-            selected.clear();
-        }
+    if !open(Timestamp::now())? {
+        selected.clear();
     }
     Ok(selected)
 }
@@ -371,4 +378,33 @@ async fn busy(db: &mut PgConnection, users: &[&str], dates: &Dates) -> Result<BT
         return Err(ReadError::Invalid);
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod announcement_tests {
+    use super::*;
+    use crate::invoice_repository::audience::Audience;
+    #[test]
+    fn announcement_respects_consent_blocks_and_private_audiences() {
+        let subscribers = || {
+            vec![
+                ("regular".into(), Some(true), false, false, false),
+                ("senior".into(), Some(true), false, true, true),
+                ("declined".into(), Some(false), false, true, true),
+                ("unknown".into(), None, false, true, true),
+                ("blocked".into(), Some(true), true, true, true),
+            ]
+        };
+        let confirmed = BTreeSet::new();
+        let select = |company, audience| {
+            announcement_recipients(subscribers(), company, audience, &confirmed)
+        };
+        assert_eq!(select(false, Audience::Open), ["regular", "senior"]);
+        assert_eq!(select(true, Audience::Open), ["senior"]);
+        assert_eq!(
+            select(false, Audience::Invited { expires: None }),
+            ["senior"]
+        );
+        assert!(select(false, Audience::Closed).is_empty());
+    }
 }

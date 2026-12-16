@@ -257,7 +257,17 @@ fn render(
         let series = maybe("series_approval_id")?.is_some();
         let exceptional = maybe("exception_approval_id")?.is_some();
         let stage = schedule.stage(reason, maybe("invoice_status")?, series || exceptional, now);
-        let total = if series {
+        let internal = row.try_get::<bool, _>("company_internal")?;
+        // Internal planning fees never open a billing workflow.
+        if internal
+            && (matches!(mode, Output::Detail)
+                || maybe("internal_fee")?.is_none_or(|v| invoice_cents(v) == Some(0)))
+        {
+            continue;
+        }
+        let total = if internal {
+            maybe("internal_fee")?.unwrap_or("0")
+        } else if series {
             text("gross_amount")?
         } else if exceptional {
             text("invoice_total")?
