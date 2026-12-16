@@ -67,7 +67,7 @@ pub(super) async fn run(db: &mut PgConnection, c: &Catalog, a: &Actor, id: &str)
     let run = s.selector("public.course_runs").ok_or(INVALID)?;
     s.add(
         "private.training_control_escalations",
-        format!("x.run_id in (select x.id from public.course_runs x where {run})"),
+        academic::run_settings(&run),
     );
     s.receipts();
     s.add("public.course_sessions", sessions);

@@ -494,8 +494,13 @@ Room and active-state guards remain outside that disjunction.
 
 The document selector checks version ownership for avatars, submitted
 files and file links. All versions of the selected document qualify.
-The typed path recognizes a single document owner. Merged or constrained
-selectors still require the compatibility adapter.
+The academic selector also handles grouped document keys, selected run
+and job IDs, and frozen UUID sets. Each projected key must match a visible
+parent row. Course assignments join through their run. An attempt can match
+an assignment or an independently selected file version. Reviews and feedback
+follow the resulting attempts. The notification kind is checked separately.
+A course alone does not establish ownership of an uploaded document.
+Unsupported parent conditions retain the full compatibility path.
 
 Frozen UUID and composite primary keys are bound as arrays. Composite keys
 retain the database's record spelling and column order. Each foreign-key
@@ -674,8 +679,8 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 732 files for review. Ten of these files contain
-course, chat, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
+The current scan flagged 733 files for review. Twelve of these files contain
+course, academic, chat, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
 flagged because its variable name and SeaQuery table builder form a pair
 of tokens recognized by the scanner. No DDL text is embedded there. Comments, documentation
@@ -729,7 +734,8 @@ Run these five checks with the Rust backend feature set above and
 Use a separate local database named `lum_dao_contracts` with an empty
 `private` schema owned by the test login. The ownership tests also require permission
 to create `public.course_sessions`, `public.messages`, `public.document_versions`,
-`public.job_claims`, `public.organisations` and `public.notifications` in that disposable database.
+`public.job_claims`, `public.organisations`, `public.notifications`, `public.jobs` and
+`public.course_runs` in that disposable database.
 An existing table aborts the test before any rows are inserted. Set `LUMINOVIA_DAO_FIXTURE_SOCKET`
 to its absolute Unix socket directory. In `backend/` run
 `cargo test --locked --features finance-db --lib -- --ignored --test-threads=1`
@@ -740,7 +746,8 @@ contracts alone, add the test name filters `payload_dao_reads`,
 `endpoint_arrays_keep`, `course_owned_selectors`, `chat_message_selectors`,
 `document_links_resolve`, `reference_checks_preserve`,
 `lifecycle_and_replacement_request_keys`, `job_appeal_selectors`,
-`job_notification_arms` and `receipt_origins_keep` after the test options.
+`job_notification_arms`, `receipt_origins_keep`, `academic_scope_preserves` and
+`course_and_job_projections` after the test options.
 
 The test-only fixture builds tables with SeaQuery and binds row values
 through the regular SQLx adapter. A collision with an existing table fails

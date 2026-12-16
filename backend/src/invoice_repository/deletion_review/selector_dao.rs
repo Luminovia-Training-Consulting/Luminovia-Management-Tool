@@ -2,6 +2,13 @@
 //! review fingerprints. Only rebuilt Scope expressions reach this module.
 //! Never pass plan JSON, SQL supplied by a caller or database row data here.
 use super::*;
+pub(super) mod academic;
+#[cfg(test)]
+mod academic_test_dao;
+mod group;
+#[cfg(test)]
+mod projection_test_dao;
+use group::group;
 pub(super) mod appeal;
 #[cfg(test)]
 mod appeal_test_dao;
@@ -98,6 +105,9 @@ pub(super) fn predicate(input: &str) -> Result<Expr> {
         return Ok(condition);
     }
     if let Some(condition) = appeal::lower(input)? {
+        return Ok(condition);
+    }
+    if let Some(condition) = academic::lower(input)? {
         return Ok(condition);
     }
     if let Some(condition) = delivery::lower(input)? {

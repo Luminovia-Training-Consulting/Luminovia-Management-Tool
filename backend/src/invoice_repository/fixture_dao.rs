@@ -70,7 +70,7 @@ pub(super) async fn begin() -> Fixture {
 fn relation(name: Name) -> (Name, Name) {
     match name {
         "course_sessions" | "messages" | "document_versions" | "job_claims" | "notifications"
-        | "organisations" => ("public", name),
+        | "organisations" | "jobs" | "course_runs" => ("public", name),
         _ => ("private", name),
     }
 }

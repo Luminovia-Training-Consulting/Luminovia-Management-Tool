@@ -2,7 +2,7 @@ use super::*;
 mod links_dao;
 use authority::Actor;
 use key_filter::Key;
-use selector_dao::chat::Link as ChatLink;
+use selector_dao::{academic, chat::Link as ChatLink};
 mod course;
 mod job;
 #[derive(Default)]
@@ -215,7 +215,7 @@ impl Scope {
         if let Some(p) = s.selector("public.course_runs") {
             s.add(
                 "private.course_submission_settings",
-                format!("x.run_id in (select x.id from public.course_runs x where {p})"),
+                academic::run_settings(&p),
             );
             s.add("private.course_evaluations", Key::Run.one(&id));
             s.add(
@@ -280,8 +280,7 @@ impl Scope {
             if let Some(run) = self.from("public.course_runs", "run_id") {
                 self.add("private.course_assignments", run)
             }
-            let pred=format!("x.assignment_id in (select assignment.id from private.course_assignments assignment
-      join public.course_runs scoped on scoped.id = assignment.run_id where {})",course.replace("x.","scoped."));
+            let pred = academic::assignment(&course);
             self.add("private.course_assignment_definitions", &pred);
             self.add("private.course_assignment_extensions", &pred);
             filters.push(pred);
@@ -292,18 +291,9 @@ impl Scope {
         if !filters.is_empty() {
             let pred = filters.join(" or ");
             self.add("private.course_assignment_attempts", &pred);
-            let attempts = format!(
-                "in (select attempt.id from private.course_assignment_attempts attempt where {})",
-                pred.replace("x.", "attempt.")
-            );
-            self.add(
-                "private.course_assignment_reviews",
-                format!("x.attempt_id {attempts}"),
-            );
-            self.add(
-                "public.notifications",
-                format!("x.kind = 'course_assignment_feedback' and x.resource_id {attempts}"),
-            );
+            let (reviews, feedback) = academic::dependents(&pred);
+            self.add("private.course_assignment_reviews", reviews);
+            self.add("public.notifications", feedback);
         }
         if let Some(run) = self.from("public.course_runs", "run_id") {
             for t in [
