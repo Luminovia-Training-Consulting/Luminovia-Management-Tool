@@ -198,3 +198,11 @@ the expected recovery and wrong-key checks. The native verification
 reported 129,841 ms and a conservative fixture backup age of 361 seconds.
 Live-service recovery time and recovery of an installed customer system
 are separate acceptance cases.
+
+A networkless repeat from archive commit `af9263433bce884a942e5c6bfaa5ad48dd4cd047`
+used the pinned PostgreSQL 17.12 image in an isolated Ubuntu guest with Docker
+Compose 2.40.3. It recovered three fictional databases and eight files, verified
+the wrong-key rejection, and recorded 73,635 ms of native verification. In the
+same guest, two of 63 updater fixture cases exceeded their five-second operator
+subprocess timeout. The full Compose upgrade and the release updater with
+retained fictional data remain open.
