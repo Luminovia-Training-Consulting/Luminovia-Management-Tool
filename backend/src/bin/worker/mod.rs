@@ -34,6 +34,7 @@ mod invite_http;
 mod invite_store;
 mod login_auth;
 mod login_http;
+mod response;
 mod lti_ags;
 mod lti_browser;
 mod lti_claims;

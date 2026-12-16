@@ -147,7 +147,7 @@ impl super::document_http::Service {
         mode: ObjectRead,
         path: &str,
         maximum: usize,
-        mut receive: impl FnMut(&[u8]),
+        receive: impl FnMut(&[u8]),
     ) -> Result<Option<usize>, u16> {
         if !(1..=MAX_DOCUMENT_BYTES).contains(&maximum) {
             return Err(503);
@@ -158,7 +158,7 @@ impl super::document_http::Service {
         };
         let url = self.object_url(bucket, path, false)?;
         let credential = self.secret.as_str();
-        let mut response = self
+        let response = self
             .client
             .get(url)
             .timeout(std::time::Duration::from_secs(28))
@@ -173,21 +173,10 @@ impl super::document_http::Service {
             404 => return super::upload_store::missing(response).await.map(|_| None),
             _ => return Err(503),
         }
-        if response
-            .content_length()
-            .is_some_and(|len| len > maximum as u64)
-        {
-            return Err(409);
-        }
-        let mut size = 0usize;
-        while let Some(chunk) = response.chunk().await.map_err(|_| 503u16)? {
-            if chunk.len() > maximum - size {
-                return Err(409);
-            }
-            size += chunk.len();
-            receive(&chunk);
-        }
-        Ok(Some(size))
+        super::response::consume(response, maximum, receive)
+            .await
+            .map(Some)
+            .map_err(|e| e.status(409))
     }
 }
 fn valid_digest(value: &str) -> bool {

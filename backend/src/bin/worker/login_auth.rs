@@ -80,20 +80,9 @@ impl Auth {
                 503
             });
         }
-        if response
-            .content_length()
-            .is_some_and(|size| size > MAX_RESPONSE as u64)
-        {
-            return Err(503);
-        }
-        let mut response = response;
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| 503u16)? {
-            if bytes.len().saturating_add(chunk.len()) > MAX_RESPONSE {
-                return Err(503);
-            }
-            bytes.extend_from_slice(&chunk);
-        }
+        let bytes = super::response::private_bytes(response, MAX_RESPONSE)
+            .await
+            .map_err(|_| 503u16)?;
         let reply: AuthReply = serde_json::from_slice(&bytes).map_err(|_| 503u16)?;
         if reply.user.id.is_empty()
             || reply.user.id.len() > 64

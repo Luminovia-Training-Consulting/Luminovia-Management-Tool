@@ -102,14 +102,10 @@ impl super::document_http::Service {
 }
 
 // A route error must never be mistaken for an absent immutable object.
-pub(super) async fn missing(mut response: reqwest::Response) -> Result<(), u16> {
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| 503u16)? {
-        if bytes.len().saturating_add(chunk.len()) > 4096 {
-            return Err(503);
-        }
-        bytes.extend_from_slice(&chunk);
-    }
+pub(super) async fn missing(response: reqwest::Response) -> Result<(), u16> {
+    let bytes = super::response::private_bytes(response, 4096)
+        .await
+        .map_err(|_| 503u16)?;
     let body: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| 503u16)?;
     if body["code"] == "NoSuchKey" {
         Ok(())

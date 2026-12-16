@@ -38,7 +38,6 @@ pub(super) fn connect(origin: &str) -> Result<(Url, Client), &'static str> {
 
 use reqwest::header::HeaderValue;
 use serde_json::Value;
-use zeroize::Zeroizing;
 const MAX_HTTP_RESPONSE: usize = 1024 * 1024;
 pub(super) async fn post_user(
     client: &Client,
@@ -99,14 +98,9 @@ pub(super) async fn post_bounded(
             "reserve_academy_account" | "academy_reserve_invitation_delivery_retry"
         )
     {
-        let mut response = response;
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| 503u16)? {
-            if bytes.len().saturating_add(chunk.len()) > 4096 {
-                return Err(409);
-            }
-            bytes.extend_from_slice(&chunk);
-        }
+        let bytes = super::response::private_bytes(response, 4096)
+            .await
+            .map_err(|e| e.status(409))?;
         let limit = serde_json::from_slice::<Value>(&bytes)
             .is_ok_and(|v| v["code"] == "PT409" && v["details"] == "academy_seat_limit");
         // Internal marker only. Academy maps both failures to HTTP 409.
@@ -121,19 +115,8 @@ pub(super) async fn post_bounded(
             },
         );
     }
-    if response
-        .content_length()
-        .is_some_and(|size| size > limit as u64)
-    {
-        return Err(503);
-    }
-    let mut response = response;
-    let mut bytes = Zeroizing::new(Vec::new());
-    while let Some(chunk) = response.chunk().await.map_err(|_| 503u16)? {
-        if bytes.len().saturating_add(chunk.len()) > limit {
-            return Err(503);
-        }
-        bytes.extend_from_slice(&chunk);
-    }
+    let bytes = super::response::private_bytes(response, limit)
+        .await
+        .map_err(|_| 503u16)?;
     serde_json::from_slice(&bytes).map_err(|_| 503)
 }

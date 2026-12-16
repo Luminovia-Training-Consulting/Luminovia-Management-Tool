@@ -169,21 +169,10 @@ fn bearer(key: &HeaderValue) -> Result<HeaderValue, ()> {
     Ok(value)
 }
 
-async fn bounded_body(mut response: reqwest::Response) -> Result<Vec<u8>, InviteError> {
-    if response
-        .content_length()
-        .is_some_and(|size| size > MAX_REPLY as u64)
-    {
-        return Err(InviteError::Uncertain);
-    }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| InviteError::Uncertain)? {
-        if bytes.len().saturating_add(chunk.len()) > MAX_REPLY {
-            return Err(InviteError::Uncertain);
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
+async fn bounded_body(response: reqwest::Response) -> Result<Zeroizing<Vec<u8>>, InviteError> {
+    super::response::private_bytes(response, MAX_REPLY)
+        .await
+        .map_err(|_| InviteError::Uncertain)
 }
 
 fn valid_email(email: &str) -> bool {
@@ -287,7 +276,7 @@ impl InviteAuth {
             email: String,
             app_metadata: serde_json::Value,
         }
-        let bytes = Zeroizing::new(bounded_body(response).await.ok()?);
+        let bytes = bounded_body(response).await.ok()?;
         let user: Created = serde_json::from_slice(&bytes).ok()?;
         if !uuid(&user.id)
             || !user.email.eq_ignore_ascii_case(email)

@@ -434,3 +434,7 @@ impl Worker {
         Self::finish(tx, result).await
     }
 }
+
+#[cfg(test)]
+#[path = "storage_tests.rs"]
+mod storage_tests;
