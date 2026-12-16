@@ -377,3 +377,30 @@ fn installer_accepts_previous_and_typed_creator_template_copies() {
         assert!(allowed.contains(&format!("'{:x}'", Sha256::digest(command.as_bytes()))));
     }
 }
+
+#[test]
+fn previous_writer_signatures_are_limited_to_their_own_resources() {
+    let mut output = Vec::new();
+    install(&mut output, "rolling_update_login").unwrap();
+    let output = String::from_utf8(output).unwrap();
+    for (table, count) in [
+        ("private.course_class_assignments", 1),
+        ("private.course_exam_settings", 1),
+        ("private.learning_program_courses", 2),
+        ("private.learning_program_members", 1),
+        ("private.learning_programs", 4),
+    ] {
+        let kind = table.strip_prefix("private.").unwrap();
+        let line = output.lines()
+            .find(|l| l.contains(&format!("resource_kind='{kind}' and")))
+            .expect("missing activity rule");
+        assert_eq!(prior_activity(table).len(), count);
+        for hash in prior_activity(table) {
+            assert!(line.contains(hash));
+            assert_eq!(output.lines().filter(|l| l.contains("resource_kind='") && l.contains(hash)).count(), 1);
+        }
+        for query in hooks().filter(|h| h.0 == table).flat_map(|h| h.3) {
+            assert!(line.contains(&format!("'{:x}'", Sha256::digest(query.as_bytes()))));
+        }
+    }
+}

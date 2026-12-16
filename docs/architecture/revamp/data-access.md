@@ -395,6 +395,10 @@ Refresh both reader rules and identity worker together for the new event
 signatures. The course series, slot, attendance, Academy and reservation
 adapters share their statement definitions with their corresponding guards.
 The prior signatures remain recognized for in-flight operations.
+The installer retains nine SHA-256 fingerprints from `5690dec` for calendar
+assignments, exam settings and programme edits. Each fingerprint is scoped
+to one resource kind. Only the prior step insertion also participates in the
+curriculum identity guard. Retire these pins once older writers have drained.
 
 The plan preview runs in a nested SQLx transaction. Rollback discards all
 writes and queued publication events. Only the apply path can flush an
