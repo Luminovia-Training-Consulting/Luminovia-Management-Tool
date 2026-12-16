@@ -38,7 +38,7 @@ const MAX_MANIFEST: usize = 2 << 20;
 const MAX_ARCHIVE: usize = 36 << 20;
 const MAX_FILES: usize = 4096;
 
-// scripts/migration-history.mjs pins the uncompressed payload so repacking
+// The native reader pins the uncompressed payload so repacking
 // with different gzip metadata preserves the reviewed release identity.
 const CHECKOUT_PAYLOAD_SHA256: &str =
     "d4d4ad2f3864f30503f37fcf3b2bb615d13424711d578f2344da18103c4fdea3";
@@ -141,6 +141,14 @@ pub fn migration_version(name: &str) -> io::Result<&str> {
     Ok(version)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Checkout {
+    Release,
+    RequirePrefix,
+    Startup,
+    Documentation,
+}
+
 impl History {
     fn append(&mut self, name: String, data: Vec<u8>) -> io::Result<()> {
         let version = migration_version(&name)?;
@@ -154,8 +162,13 @@ impl History {
                 "duplicate version or migration overlaps earlier history",
             ));
         }
+        if data.iter().all(u8::is_ascii_whitespace) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("Migration {name} is empty. Complete it before starting."),
+            ));
+        }
         if self.sources.len() >= MAX_FILES
-            || data.iter().all(u8::is_ascii_whitespace)
             || data.contains(&0)
             || std::str::from_utf8(&data).is_err()
             || data.len() > MAX_SQL - self.size
@@ -168,6 +181,10 @@ impl History {
     }
 
     fn extend(&mut self, dir: &Path) -> io::Result<()> {
+        self.read_directory(dir, false)
+    }
+
+    fn read_directory(&mut self, dir: &Path, sql_only: bool) -> io::Result<()> {
         if !dir.symlink_metadata()?.is_dir() {
             return Err(invalid());
         }
@@ -180,6 +197,9 @@ impl History {
         files.sort_by_key(|f| f.file_name());
         for entry in files {
             let name = entry.file_name().into_string().map_err(|_| invalid())?;
+            if sql_only && !name.ends_with(".sql") {
+                continue;
+            }
             self.append(name, regular(&entry.path(), MAX_SQL - self.size)?)?;
         }
         Ok(())
@@ -200,30 +220,39 @@ impl History {
     /// Resolve an authenticated checkout without writing into its source tree.
     /// Reject a malformed archive even when loose SQL is also available.
     pub fn from_checkout(root: &Path) -> io::Result<Self> {
-        Self::load_checkout(root, false)
+        Self::load_checkout(root, Checkout::Release)
     }
 
     /// The caller already selected the compact layout. Never treat a missing
     /// archive as a loose-only checkout if it disappeared during preparation.
     pub fn from_compact_checkout(root: &Path) -> io::Result<Self> {
-        Self::load_checkout(root, true)
+        Self::load_checkout(root, Checkout::RequirePrefix)
     }
 
-    fn load_checkout(root: &Path, require_prefix: bool) -> io::Result<Self> {
+    /// Local development can start with an empty migrations directory.
+    pub fn startup_sources(root: &Path) -> io::Result<Self> {
+        Self::load_checkout(root, Checkout::Startup)
+    }
+
+    fn load_checkout(root: &Path, mode: Checkout) -> io::Result<Self> {
         let base = root.join("supabase");
         if !root.symlink_metadata()?.is_dir() || !base.symlink_metadata()?.is_dir() {
             return Err(invalid());
         }
         let loose = base.join("migrations");
         let archive = base.join("migration-history.gz");
-        let mut history = if require_prefix || present(&archive)? {
+        let mut history = if mode == Checkout::RequirePrefix || present(&archive)? {
             let mut prefix = Self::checkout_prefix(&archive)?;
             if present(&loose)? {
                 prefix.extend(&loose)?;
             }
             prefix
-        } else {
+        } else if mode == Checkout::Release {
             Self::from_directory(&loose)?
+        } else {
+            let mut history = Self::default();
+            history.read_directory(&loose, mode == Checkout::Documentation)?;
+            history
         };
         history.checkout_supabase = Some(base.canonicalize()?);
         Ok(history)
@@ -234,7 +263,7 @@ impl History {
         Self::checkout_prefix_bytes(&regular(archive, CHECKOUT_MAX_GZIP)?)
     }
 
-    fn checkout_prefix_bytes(archive: &[u8]) -> io::Result<Self> {
+    pub fn checkout_prefix_bytes(archive: &[u8]) -> io::Result<Self> {
         if archive.len() > CHECKOUT_MAX_GZIP {
             return Err(invalid());
         }
@@ -285,7 +314,28 @@ impl History {
         })
     }
 
-    /// Same ordered version/hash fingerprint as scripts/migration-source-inventory.mjs.
+    /// Standalone documentation inputs may contain non-SQL siblings. Compact
+    /// releases always apply full validation to the authenticated forward tail.
+    pub fn documentation_inventory(dir: &Path) -> io::Result<serde_json::Value> {
+        let root = dir
+            .parent()
+            .and_then(Path::parent)
+            .filter(|root| dir == root.join("supabase/migrations"));
+        let history = if let Some(base) = root {
+            Self::load_checkout(base, Checkout::Documentation)?
+        } else {
+            let mut history = Self::default();
+            history.read_directory(dir, true)?;
+            history
+        };
+        Ok(serde_json::json!({
+            "count": history.count(),
+            "latestVersion": history.sources.last().map(|(name, _)| &name[..14]),
+            "fingerprint": history.fingerprint(),
+        }))
+    }
+
+    /// Ordered version/hash fingerprint shared by documentation and release tooling.
     pub fn fingerprint(&self) -> String {
         let rows = self
             .sources
@@ -490,6 +540,24 @@ mod tests {
     use tempfile::tempdir;
     const FIRST: &str = "20261201000000_first.sql";
     const SECOND: &str = "20261202000000_second.sql";
+
+    #[test]
+    fn documentation_filters_only_loose_non_sql_inputs() -> io::Result<()> {
+        let dir = tempdir()?;
+        let path = dir.path();
+        let body = "select 'über';\r\n";
+        fs::write(path.join(FIRST), body)?;
+        let expected = History::from_directory(path)?.fingerprint();
+        fs::write(path.join("README.md"), "notes")?;
+        assert!(History::from_directory(path).is_err());
+        let inventory = History::documentation_inventory(path)?;
+        assert_eq!(inventory["count"], 1);
+        assert_eq!(inventory["latestVersion"], "20261201000000");
+        assert_eq!(inventory["fingerprint"], expected);
+        fs::write(path.join("20261201000000_duplicate.sql"), body)?;
+        assert!(History::documentation_inventory(path).is_err());
+        Ok(())
+    }
 
     fn compress(raw: &[u8]) -> Vec<u8> {
         let mut gz = GzEncoder::new(Vec::new(), Compression::fast());

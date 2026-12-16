@@ -2,20 +2,26 @@
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {once} from "node:events";
-import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {symlinkSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {randomUUID} from "node:crypto";
 import test from "node:test";
 import {setTimeout as delay} from "node:timers/promises";
+import {migrationPlanner} from "./migration-history.mjs";
 import {cleanEnvironment, root} from "./runtime-lib.mjs";
+
+// Build before measuring cancellation, including on a cold offline checkout.
+migrationPlanner();
 
 test("stopping a live startup closes its mutating subprocess before cleaning Docker", {timeout: 10000}, async (t) => {
     const fixture = mkdtempSync(join(tmpdir(), "portal-supervisor-cancel-"));
     for (const folder of ["supabase/migrations", "node_modules/.bin", "bin", "scripts"])
         mkdirSync(join(fixture, folder), {recursive: true});
 
-    for (const file of ["runtime-supervisor.mjs", "runtime-lib.mjs", "migration-history.mjs", "runtime-network.mjs", "local-bootstrap.mjs"])
+    // Use the real Rust tool checkout while isolating the supervisor's data.
+    symlinkSync(join(root, "scripts/migration-history.mjs"), join(fixture, "scripts/migration-history.mjs"));
+    for (const file of ["runtime-supervisor.mjs", "runtime-lib.mjs", "runtime-network.mjs", "local-bootstrap.mjs"])
         copyFileSync(join(root, "scripts", file), join(fixture, "scripts", file));
 
     const project = "luminovia-portal-test-1234abcd";

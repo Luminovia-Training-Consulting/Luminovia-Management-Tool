@@ -2,12 +2,11 @@
  * Shared local process, configuration and persistence helpers for the portal CLI.
  * Private files, sanitised environments and confirmed process termination define the runtime boundaries.
  */
-import {migrationSources} from "./migration-history.mjs";
+import {startupDigest} from "./migration-history.mjs";
 import {execFileSync, spawn} from "node:child_process";
 import {chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync,} from "node:fs";
 import {join, resolve} from "node:path";
 import {release} from "node:os";
-import {createHash} from "node:crypto";
 import {setTimeout as delay} from "node:timers/promises";
 
 export const root = resolve(import.meta.dirname, "..");
@@ -435,22 +434,5 @@ export async function assertLocalDocker({startService = false} = {}) {
 
 /** Binds startup state to complete sorted migration sources and rejects unfinished source files. */
 export function migrationDigest(cwd = root) {
-    const path = join(cwd, "supabase/migrations");
-    const hash = createHash("sha256");
-    const {archived, loose} = migrationSources(cwd);
-    for (const name of [...archived.keys(), ...loose.filter((name) => name.endsWith(".sql"))]) {
-        const source = archived.get(name)?.toString("utf8") ?? readFileSync(join(path, name), "utf8");
-        if (
-            !source
-                .replace(/\/\*[\s\S]*?\*\//g, "")
-                .replace(/--[^\n]*/g, "")
-                .trim()
-        )
-            throw new Error(
-                `Migration ${name} is empty. Complete it before starting.`,
-            );
-        hash.update(name);
-        hash.update(source);
-    }
-    return hash.digest("hex");
+    return startupDigest(cwd);
 }

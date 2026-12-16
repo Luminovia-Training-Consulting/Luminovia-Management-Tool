@@ -256,6 +256,11 @@ jobs:
             fi
           done
           exit 1
+      - name: Cache locked dependencies for the offline migration planner
+        if: needs.scope.outputs.profile == 'full'
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          cargo +1.100.1 fetch --locked --manifest-path scripts/revamp/migration-history/Cargo.toml
       - name: Complete isolated browser acceptance
         id: browser
         if: needs.scope.outputs.profile == 'full'
@@ -336,6 +341,11 @@ jobs:
           cache: npm
       - if: needs.scope.outputs.profile != 'docs'
         run: npm ci --prefer-offline
+      - name: Cache locked dependencies for the offline migration planner
+        if: needs.scope.outputs.profile != 'docs'
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          cargo +1.100.1 fetch --locked --manifest-path scripts/revamp/migration-history/Cargo.toml
       - name: Install official age tools for the encrypted recovery drill
         if: needs.scope.outputs.profile == 'full'
         run: sudo apt-get update -qq && sudo apt-get install -y age

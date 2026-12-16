@@ -1,12 +1,13 @@
 /** Bind generated API documentation to the exact ordered SQL migration sources. */
-import {createHash} from "node:crypto";
+import {execFile} from "node:child_process";
+import {promisify} from "node:util";
 import {lstat, readdir, readFile} from "node:fs/promises";
 import {join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
-import {migrationSources} from "./migration-history.mjs";
+import {migrationPlanner, migrationSources} from "./migration-history.mjs";
 
 /** Only repository migration directories have a sibling release archive. */
-export async function readMigrationFiles(directory, {sqlOnly = false} = {}) {
+export async function readMigrationFiles(directory) {
     const path = resolve(directory instanceof URL ? fileURLToPath(directory) : directory);
     const root = resolve(path, "../..");
     const {archived, loose} = path === join(root, "supabase/migrations")
@@ -14,7 +15,6 @@ export async function readMigrationFiles(directory, {sqlOnly = false} = {}) {
         : {archived: new Map(), loose: (await readdir(path)).sort()};
     let previous = [...archived.keys()].at(-1)?.slice(0, 14);
     for (const name of loose) {
-        if (sqlOnly && !name.endsWith(".sql")) continue;
         const file = join(path, name);
         const version = name.slice(0, 14);
         if (!/^\d{14}_[a-z0-9_]+\.sql$/.test(name) ||
@@ -28,14 +28,11 @@ export async function readMigrationFiles(directory, {sqlOnly = false} = {}) {
 
 /** Calculate the public inventory without reading database or customer records. */
 export async function readMigrationSourceInventory(directory) {
-    const migrations = await readMigrationFiles(directory, {sqlOnly: true});
-    const sources = Array.from(migrations, ([name, bytes]) => ({
-        version: name.slice(0, 14),
-        sha256: createHash("sha256").update(bytes).digest("hex"),
-    }));
-    return {
-        count: sources.length,
-        latestVersion: sources.at(-1)?.version,
-        fingerprint: createHash("sha256").update(JSON.stringify(sources)).digest("hex"),
-    };
+    const path = resolve(directory instanceof URL ? fileURLToPath(directory) : directory);
+    const run = promisify(execFile);
+    const {stdout} = await run(migrationPlanner(), ["source-inventory", path], {
+        env: {}, timeout: 120000, maxBuffer: 4096,
+    });
+    const inventory = JSON.parse(stdout);
+    return {...inventory, latestVersion: inventory.latestVersion ?? undefined};
 }

@@ -5,6 +5,28 @@ use std::{io, path::Path};
 
 const ARCHIVE_MAX: u64 = 4 * 1024 * 1024;
 
+/// Authenticate the entire archive before emitting a length index and raw bytes.
+pub(crate) fn decode_prefix() -> io::Result<()> {
+    use io::{Read, Write};
+    let mut bytes = Vec::new();
+    io::stdin()
+        .lock()
+        .take(ARCHIVE_MAX + 1)
+        .read_to_end(&mut bytes)?;
+    let history = History::checkout_prefix_bytes(&bytes)?;
+    let index: Vec<_> = history
+        .academy_sources()
+        .map(|(name, text)| (name, text.len()))
+        .collect();
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    serde_json::to_writer(&mut out, &index)?;
+    out.write_all(b"\n")?;
+    for (_, text) in history.academy_sources() {
+        out.write_all(text.as_bytes())?;
+    }
+    out.flush()
+}
+
 pub(crate) fn stage(root: &Path, destination: &Path, tracked: Option<bool>) -> io::Result<Value> {
     let source = root.join("supabase");
     if !root.symlink_metadata()?.is_dir() || !source.symlink_metadata()?.is_dir() {

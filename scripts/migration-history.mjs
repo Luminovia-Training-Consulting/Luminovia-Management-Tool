@@ -2,16 +2,35 @@
  * The pinned payload is the manifest plus the exact release bytes from d9d0bed6.
  * It authenticates paths as well as contents independently of gzip settings.
  */
-import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { gunzipSync } from "node:zlib";
+import { fileURLToPath } from "node:url";
 
 export const archivePath = "supabase/migration-history.gz";
-const prefixDigest =
-  "d4d4ad2f3864f30503f37fcf3b2bb615d13424711d578f2344da18103c4fdea3";
-const lastPrefixVersion = "20261213161000";
-const digest = (data) => createHash("sha256").update(data).digest("hex");
+const checkout = fileURLToPath(new URL("../", import.meta.url));
+export function buildEnvironment() {
+  const env = { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_INCREMENTAL: "0", CARGO_BUILD_JOBS: "1" };
+  for (const key of ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME", "TMPDIR"])
+    if (process.env[key]) env[key] = process.env[key];
+  return env;
+}
+
+let planner;
+export function migrationPlanner() {
+  if (planner) return planner;
+  const env = buildEnvironment();
+  const crate = join(checkout, "scripts/revamp/migration-history");
+  const target = join(crate, "target");
+  const build = spawnSync("cargo", [
+    "+1.100.1", "build", "--locked", "--offline", "--quiet",
+    "--bin", "migration-history", "--manifest-path", join(crate, "Cargo.toml"),
+    "--target-dir", target,
+  ], { cwd: checkout, env, timeout: 300000, stdio: "ignore" });
+  if (build.status !== 0) throw new Error("academy_migration_planner_required");
+  planner = join(target, "debug/migration-history");
+  return planner;
+}
 
 function prefix(root, tracked) {
   const path = join(root, archivePath);
@@ -33,67 +52,57 @@ function prefix(root, tracked) {
 export function decodeMigrationHistory(buffer) {
   if (buffer.length > 4 * 1024 * 1024)
     throw new Error("Migration history is too large");
-  const raw = gunzipSync(buffer, {
-    maxOutputLength: 10 * 1024 * 1024,
+  const result = spawnSync(migrationPlanner(), ["decode-prefix"], {
+    env: {}, input: buffer, timeout: 120000, maxBuffer: 11 * 1024 * 1024,
   });
-  if (digest(raw) !== prefixDigest)
+  const raw = result.stdout;
+  if (result.status !== 0 || !raw)
     throw new Error("Migration history does not match the reviewed release");
-  const end = raw.indexOf("\n\n");
-  const [format, header, ...lines] = raw
-    .subarray(0, end)
-    .toString("utf8")
-    .split("\n");
-  if (
-    end < 0 ||
-    format !== "luminovia-migrations-v1" ||
-    header !== "version\tfilename\tsize\tsha256"
-  )
-    throw new Error("Invalid migration history header");
+  const end = raw.indexOf("\n");
+  if (end < 0) throw new Error("Missing migration index");
   const entries = new Map();
-  let offset = end + 2,
-    previous = "";
-  for (const line of lines) {
-    const [version, name, size, hash] = line.split("\t");
-    const bytes = raw.subarray(offset, offset + Number(size));
-    if (
-      !/^\d{14}_[a-z0-9_]+\.sql$/.test(name) ||
-      name.slice(0, 14) !== version ||
-      version <= previous ||
-      String(bytes.length) !== size ||
-      digest(bytes) !== hash
-    )
-      throw new Error("Invalid migration history entry");
-    entries.set(name, bytes);
-    previous = version;
-    offset += bytes.length;
+  let offset = end + 1;
+  for (const [name, size] of JSON.parse(raw.toString("utf8", 0, end))) {
+    if (!Number.isSafeInteger(size) || size <= 0 || offset + size > raw.length || entries.has(name))
+      throw new Error("Invalid migration index");
+    entries.set(name, raw.subarray(offset, offset + size));
+    offset += size;
   }
-  if (
-    offset !== raw.length ||
-    previous !== lastPrefixVersion ||
-    entries.size !== 784
-  )
+  if (offset !== raw.length || !entries.size)
     throw new Error("Incomplete migration history");
   return entries;
+}
+
+export function startupDigest(root) {
+  const result = spawnSync(migrationPlanner(), ["startup-digest", resolve(root)], {
+    env: {}, encoding: "utf8", timeout: 120000, maxBuffer: 4096,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (result.status !== 0 || !/^[a-f0-9]{64}\n$/.test(result.stdout)) {
+    const empty = result.stderr?.match(/Migration \d{14}_[a-z0-9_]+\.sql is empty\. Complete it before starting\./);
+    throw new Error(empty?.[0] ?? "Could not verify migration sources before startup.");
+  }
+  return result.stdout.trim();
 }
 
 /** The returned buffers are consumed in memory, never extracted over a checkout. */
 export function migrationSources(root, tracked) {
   const archived = prefix(root, tracked);
-  return { archived, loose: migrationTail(root, archived.size > 0) };
+  return { archived, loose: migrationTail(root, [...archived.keys()].at(-1)?.slice(0, 14)) };
 }
 
-function migrationTail(root, hasBaseline) {
+function migrationTail(root, lastPrefixVersion) {
   const base = join(root, "supabase");
   const directory = join(base, "migrations");
   if (!lstatSync(base).isDirectory())
     throw new Error("Invalid migration source directory");
   const dir = lstatSync(directory, { throwIfNoEntry: false });
-  if (!dir && hasBaseline) return [];
+  if (!dir && lastPrefixVersion) return [];
   if (!dir?.isDirectory())
     throw new Error("Invalid migration source directory");
   const loose = readdirSync(directory).sort();
   if (
-    hasBaseline &&
+    lastPrefixVersion &&
     loose.some(
       (name) =>
         !/^\d{14}_[a-z0-9_]+\.sql$/.test(name) ||
@@ -120,9 +129,8 @@ export function requireReplayMode() {
 // fixture. The child never needs database credentials or application secrets.
 async function stage(command, root, destination) {
   requireReplayMode();
-  const { academyPlanner } = await import("./academy-planner.mjs");
   const { execFile } = await import("node:child_process");
-  const binary = academyPlanner();
+  const binary = migrationPlanner();
   await new Promise((accept, reject) => {
     execFile(binary, [command, resolve(root), resolve(destination)], {
       env: {}, timeout: 120000, maxBuffer: 4096, encoding: "utf8",
@@ -144,7 +152,7 @@ export function stageMigrationDirectory(root, directory) {
 export async function withMigrationWorkspace(root, parent, operation) {
   requireReplayMode();
   if (!lstatSync(join(root, archivePath), { throwIfNoEntry: false })) {
-    migrationTail(root, false);
+    migrationTail(root);
     return operation(root);
   }
   const { mkdtemp, rm } = await import("node:fs/promises");

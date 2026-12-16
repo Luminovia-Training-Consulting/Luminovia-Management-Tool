@@ -2,31 +2,12 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { requireReplayMode } from "./migration-history.mjs";
+import { buildEnvironment, migrationPlanner, requireReplayMode } from "./migration-history.mjs";
 
 const checkout = fileURLToPath(new URL("../", import.meta.url));
-function buildEnvironment() {
-  const env = { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_INCREMENTAL: "0", CARGO_BUILD_JOBS: "1" };
-  for (const key of ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME", "TMPDIR"])
-    if (process.env[key]) env[key] = process.env[key];
-  return env;
-}
-
-let planner;
 export function academyPlanner() {
   requireReplayMode();
-  if (planner) return planner;
-  const env = buildEnvironment();
-  const crate = join(checkout, "scripts/revamp/migration-history");
-  const target = join(crate, "target");
-  const build = spawnSync("cargo", [
-    "+1.100.1", "build", "--locked", "--offline", "--quiet",
-    "--bin", "migration-history", "--manifest-path", join(crate, "Cargo.toml"),
-    "--target-dir", target,
-  ], { cwd: checkout, env, timeout: 300000, stdio: "ignore" });
-  if (build.status !== 0) throw new Error("academy_migration_planner_required");
-  planner = join(target, "debug/migration-history");
-  return planner;
+  return migrationPlanner();
 }
 
 function execute(args, timeout, env = {}) {
