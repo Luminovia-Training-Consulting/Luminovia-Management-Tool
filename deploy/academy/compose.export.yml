@@ -1,0 +1,11 @@
+# Temporary overlay for an offline Academy handover. Keep the existing
+# Storage data mount and network. Missing executables must fail the start.
+services:
+  storage:
+    volumes:
+      - type: bind
+        source: /usr/local/libexec/luminovia/luminovia-storage-export
+        target: /usr/local/libexec/luminovia/luminovia-storage-export
+        read_only: true
+        bind:
+          create_host_path: false

@@ -269,7 +269,10 @@ SERVICE_ROLE_KEY=fictional-excluded-credential
 
 
 class ContainerOwnership(unittest.TestCase):
-    def test_only_bound_database_and_storage_may_serve_export(self):
+    exporter = "/usr/local/libexec/luminovia/luminovia-storage-export"
+
+    def setUp(self):
+        self.protected = self.enterContext(patch.object(offboard, "protected_binary", return_value=Path(self.exporter)))
         instance = offboard.ExportDocker.__new__(offboard.ExportDocker)
         instance.project = "academy-fixture"
         network = instance.project + "-backend"
@@ -292,7 +295,56 @@ class ContainerOwnership(unittest.TestCase):
                 "NetworkSettings": {"Networks": {network: {}}, "Ports": {"5000/tcp": None}},
             })
         instance.containers = lambda **_: records
+        self.mount = {"Type": "bind", "Source": self.exporter, "Destination": self.exporter, "RW": False}
+        records[1]["Mounts"].append(self.mount)
+        self.instance, self.root, self.records = instance, root, records
+
+    def test_storage_command_uses_only_the_native_exporter_and_object_path(self):
+        identifier = self.records[1]["Id"]
+        name = "/".join(str(uuid4()) for _ in range(3))
+        with patch.object(offboard, "docker_stream") as stream:
+            self.assertIs(self.instance.file(identifier, name), stream.return_value)
+            # Exact argv excludes Node, inline scripts and the service credential.
+            stream.assert_called_once_with(["exec", identifier, self.exporter, name])
+
+    def test_storage_requires_an_exclusive_read_only_exporter_mount(self):
+        mounts = self.records[1]["Mounts"]
+        mount = self.mount
+        for reason, replacements in (
+            ("missing", []),
+            ("foreign source", [dict(mount, Source="/foreign")]),
+            ("foreign destination", [dict(mount, Destination="/foreign")]),
+            ("writable", [dict(mount, RW=True)]),
+            ("access unspecified", [{k: v for k, v in mount.items() if k != "RW"}]),
+            ("named volume", [dict(mount, Type="volume")]),
+            ("duplicate", [mount, mount]),
+            ("shadowed parent", [mount, dict(mount, Destination=str(Path(self.exporter).parent))]),
+            ("nested", [mount, dict(mount, Destination=self.exporter + "/child")]),
+        ):
+            with self.subTest(reason=reason):
+                mounts[1:] = replacements
+                with self.assertRaisesRegex(recovery.RecoveryError, "mount"):
+                    self.instance.export_state(self.root)
+
+    def test_writable_alias_to_the_host_exporter_is_rejected_even_outside_project(self):
+        alias = dict(self.mount, Destination="/other", RW=True)
+        self.records.append({"Config": {"Labels": None}, "NetworkSettings": {"Networks": {}}, "Mounts": [alias]})
+        for source in (self.exporter, str(Path(self.exporter).parent)):
+            with self.subTest(source=source):
+                alias["Source"] = source
+                with self.assertRaisesRegex(recovery.RecoveryError, "mount"):
+                    self.instance.export_state(self.root)
+
+    def test_unprotected_host_binary_stops_export(self):
+        self.protected.side_effect = recovery.RecoveryError("unprotected exporter")
+        with self.assertRaisesRegex(recovery.RecoveryError, "unprotected exporter"):
+            self.instance.export_state(self.root)
+
+    def test_only_bound_database_and_storage_may_serve_export(self):
+        instance, root, records = self.instance, self.root, self.records
+        network = instance.project + "-backend"
         self.assertEqual(instance.export_state(root), {"db": "a" * 64, "storage": "b" * 64})
+        self.protected.assert_called_once_with(self.exporter)
         storage = records[1]
         storage["Mounts"][0]["Source"] = "/foreign"
         with self.assertRaisesRegex(recovery.RecoveryError, "mount"):

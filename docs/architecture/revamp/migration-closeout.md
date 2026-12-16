@@ -84,6 +84,9 @@ Für jeden Punkt einen datierten Beleg mit Commit, Umgebung, Prüfbefehl, Ergebn
 
 ### Academy-Datenexport
 
-Der Rust-Operator erstellt mit `--offboard-pack` das ZIP direkt im Datenstrom zur Age-Verschlüsselung. Die bisherige Python-Implementierung für Dateiliste, ZIP und Prüfsummen der einzelnen Versionen ist entfernt. Format und Empfängerzugriff bleiben unverändert. Python steuert weiterhin die Container, Verschlüsselung und Freigabe. Der Storage-Container verwendet weiterhin Node für den authentifizierten Abruf.
+Der Rust-Operator erstellt mit `--offboard-pack` das ZIP direkt im Datenstrom zur Age-Verschlüsselung. Die bisherige Python-Implementierung für Dateiliste, ZIP und Prüfsummen der einzelnen Versionen ist entfernt. Format und Empfängerzugriff bleiben unverändert. Python steuert weiterhin die Container, Verschlüsselung und Freigabe. Der eingebettete Node-Abruf ist entfernt. Der statische Rust-Client läuft während des Exports über eine schreibgeschützte Dateieinbindung im Storage-Container. Die Containerprüfung fragt die Umgebungsvariablen nicht mehr ab.
 
 Lokal bestanden 20 Rust-Tests des Academy-Operators, 58 Worker-Tests und 20 Tests für den verschlüsselten Export und die Wiederherstellung einschließlich einer isolierten PostgreSQL-17-Instanz. Die Exporttests verwenden simulierte Containerdaten. Die vollständige Prüfung einer installierten Academy bleibt offen.
+
+
+Der statisch gelinkte Linux-Client übertrug im lokalen HTTP-Test 2.560.218 gzip-kodierte Bytes unverändert. Sieben Rust-Tests prüfen die Transportgrenzen. Die Docker-CLI wurde mit einer isolierten API-Simulation geprüft, die Compose-Konfiguration mit synthetischen Werten. Der Test eines realen Storage-Containers auf dem Zielhost bleibt offen.

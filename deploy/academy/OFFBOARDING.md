@@ -30,18 +30,56 @@ The standalone SQL fixture is no longer an export entry point.
 
 Use the reviewed deployment repository and the exact installation UUID, runtime path and staged release commit. Run on the Linux Docker host as the installation operator. The host needs Python 3.12 or later and Age on its system path. Have the authorised recipient generate and keep an independent classic X25519 Age identity and provide its public recipient. If `age-keygen --help` lists `-pq=false`, use `age-keygen -pq=false -o offboarding.agekey`. Older Age releases use classic X25519 by default. Keep the private identity on the recipient's trusted system.
 
-Close ingress and let in-flight work finish. Use the installation's existing Compose wrapper and profiles to stop all services, then run only its database and Storage. Keep the existing deployment directory and configuration.
+### Prepare the Storage helper
+
+Build the static Rust helper on a trusted Linux build host matching the Storage container's CPU architecture. Use the same reviewed release commit as the installation, the Academy operator and the Compose overlay. From the repository root, set `build_dir` to an existing absolute directory you control.
 
 ```sh
+scripts/build-academy-storage-export.sh "$build_dir/luminovia-storage-export"
+sha256sum -- "$build_dir/luminovia-storage-export"
+```
+
+Transfer the binary through the trusted release channel. On the Docker host, set `artifact` to the absolute path of the transferred binary. Verify the SHA-256 against the independently recorded build digest before installing. Check that the destination and its parents are root-owned, contain no symlinks and are closed to group and other writes.
+
+```sh
+sha256sum -- "$artifact"
+sudo install -d -o root -g root -m 0755 /usr/local/libexec/luminovia
+sudo install -o root -g root -m 0755 -- "$artifact" /usr/local/libexec/luminovia/luminovia-storage-export
+```
+
+The temporary overlay mounts only this executable read-only into Storage at the same path. A missing host file fails the mount. The helper uses Storage's existing service credential inside the container to read approved objects over loopback. Keep that key inside Storage. The bytes pass unchanged to the Rust packer, including compressed content. The helper does not decode HTTP content encodings.
+
+### Export during maintenance
+
+From the reviewed checkout use the [Academy Compose wrapper](README.md#prepare-the-private-backend) with the existing `runtime_root`, project identity and installation configuration. Close ingress, wait for in-flight work to finish and stop all services, including any optional profiles in use. Validate the temporary overlay before stopping the installation. Run only the existing database and private Storage during export. Recreate Storage to attach the export mount. Wait for each command to succeed before continuing.
+
+```sh
+academy_compose -f deploy/academy/compose.export.yml config --quiet
 academy_compose --profile ingress --profile mail-capture --profile notification-mail stop --timeout 90
-academy_compose up -d --no-deps db storage
+academy_compose up -d --no-deps --wait db
+academy_compose -f deploy/academy/compose.export.yml up -d --no-deps --force-recreate --wait storage
 sudo python3 deploy/academy/offboard.py \
   "$runtime_root" "$installation_id" "$release_commit" --recipient "$customer_age_recipient"
 ```
 
-Wait until PostgreSQL and Storage are healthy before exporting. The command verifies the private network and runtime mounts, the staged browser release and the database identity. It reads the records in a repeatable read-only database transaction and verifies each included file against its recorded content hash and byte length. It publishes a private `offboarding-*.zip.age` only after all reads and encryption succeed.
+The command verifies the private network and runtime mounts, the staged browser release and the database identity. It reads the records in a repeatable read-only database transaction and verifies each included file against its recorded content hash and byte length. It publishes a private `offboarding-*.zip.age` only after all reads and encryption succeed.
 
-Record the receipt's installation UUID, release and SHA-256. Send the encrypted archive and the recorded hash to the authorised recipient through the agreed handover channels. Review the operator's maintenance plan before restarting ingress or other services.
+### Remove the temporary mount
+
+After the exporter exits, including on failure, stop and remove only the temporary Storage container. The installation's persistent Storage bind mount and PostgreSQL data remain in place. Never remove the data directory or volumes.
+
+```sh
+academy_compose -f deploy/academy/compose.export.yml stop --timeout 90 storage
+academy_compose -f deploy/academy/compose.export.yml rm -f storage
+```
+
+If service is to resume, use the normal installation configuration **without** `compose.export.yml`. Start the private backend first. Reapply only the previously active optional profiles and reopen ingress after the maintenance checks pass.
+
+```sh
+academy_compose up -d --wait
+```
+
+For a successful handover, record the receipt's installation UUID, release and SHA-256. Send the encrypted archive and the recorded hash to the authorised recipient through the agreed handover channels.
 
 ## Verify and read a handover
 

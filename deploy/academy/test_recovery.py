@@ -1,6 +1,9 @@
 """Recovery safety and an actual encrypted round-trip in independent temporary paths."""
 import io
 import hashlib
+import http.server
+import socketserver
+import threading
 import json
 import os
 from pathlib import Path
@@ -20,6 +23,85 @@ AGE_KEYGEN = shutil.which("age-keygen")
 POSTGRES_TEST_BIN = os.environ.get("ACADEMY_RECOVERY_POSTGRES_TEST_BIN")
 PIN = "postgres:17.12@sha256:" + "1" * 64
 STORAGE = "storage:v1@sha256:" + "2" * 64
+
+
+class ContainerFacts(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("docker"), "Docker CLI required for template parsing")
+    def test_docker_cli_projects_only_selected_fields_on_a_private_socket(self):
+        class Fixture(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_HEAD(self):
+                self.send_response(200)
+                self.send_header("Api-Version", "1.47")
+                self.end_headers()
+
+            def do_GET(self):
+                identifier = self.path.split("/")[-2]
+                labels = None if identifier.startswith("b") else {
+                    "com.docker.compose.project": "fixture",
+                    "com.docker.compose.service": "storage",
+                    "unrelated": "excluded",
+                }
+                data = json.dumps({
+                    "Id": identifier,
+                    "Config": {"Image": PIN, "Labels": labels, "Env": ["SERVICE_KEY=excluded"]},
+                    "State": {"Status": "running", "ExitCode": 0, "Health": {"Log": [{"Output": "excluded"}]}},
+                    "Mounts": [],
+                    "NetworkSettings": {"Ports": {}, "Networks": {}},
+                }).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        ids = ["a" * 64, "b" * 64]
+        with tempfile.TemporaryDirectory() as directory:
+            endpoint = directory + "/api.sock"
+            with socketserver.UnixStreamServer(endpoint, Fixture) as server:
+                thread = threading.Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    output = subprocess.run(
+                        ["docker", "--host=unix://" + endpoint, "inspect", "--type",
+                         "container", "--format", recovery.CONTAINER_FACTS, *ids],
+                        capture_output=True, check=True, text=True, timeout=10,
+                        env={"PATH": os.environ["PATH"], "HOME": directory},
+                    ).stdout
+                finally:
+                    server.shutdown()
+                    thread.join()
+        self.assertNotIn("excluded", output)
+        records = [json.loads(row) for row in output.splitlines()]
+        self.assertEqual([row["Id"] for row in records], ids)
+        self.assertEqual(records[0]["Config"]["Labels"]["com.docker.compose.service"], "storage")
+        self.assertEqual(records[1]["Config"]["Labels"], {})
+
+    def test_inventory_excludes_secrets_and_requires_every_container(self):
+        client = recovery.Docker.__new__(recovery.Docker)
+        client.project = "fixture"
+        ids = ["a" * 64, "b" * 64]
+
+        def inventory(returned):
+            def command(*args):
+                if args[0] == "ps":
+                    self.assertIn("--no-trunc", args)
+                    return "\n".join(ids)
+                self.assertEqual(args[:4], ("inspect", "--type", "container", "--format"))
+                self.assertNotIn(".Env", args[4])
+                self.assertNotIn(".Config.Cmd", args[4])
+                self.assertNotIn(".State.Health", args[4])
+                self.assertEqual(list(args[5:]), ids)
+                return "\n".join(json.dumps({"Id": value}) for value in returned)
+            client.command = command
+            return client.containers(project_only=False, include_stopped=False)
+
+        self.assertEqual(len(inventory(ids)), 2)
+        for wrong in [[], ids[:1], [ids[0], ids[0]], [ids[0], "c" * 64]]:
+            with self.assertRaisesRegex(recovery.RecoveryError, "incomplete container inventory"):
+                inventory(wrong)
 
 
 def generate_x25519_fixture_identity(path):

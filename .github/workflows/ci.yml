@@ -164,6 +164,7 @@ jobs:
           CARGO_BUILD_JOBS: "2"
         run: |
           cargo test --locked --features finance-db,calendar-api --no-fail-fast
+          cargo test --locked --no-default-features --features storage-export --bin luminovia-storage-export
           cargo test --locked --features h5p-runtime --bin luminovia-h5p
           cargo test --locked --features revamp-tools --bin luminovia-release-check
           cargo test --locked --manifest-path ../scripts/revamp/migration-history/Cargo.toml

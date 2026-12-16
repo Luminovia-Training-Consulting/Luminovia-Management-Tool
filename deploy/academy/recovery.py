@@ -171,6 +171,22 @@ def runtime_configuration(directory, expected, *, database_stopped=True):
     return edition
 
 
+# Ask the Docker CLI for ownership facts only. Full inspect responses also
+# include service credentials, command lines and health-check output.
+CONTAINER_FACTS = (
+    '{"Id":{{json .Id}},'
+    '"Config":{"Image":{{json .Config.Image}},"Labels":{ '
+    '{{with .Config.Labels}}'
+    '"com.docker.compose.project":{{json (index . "com.docker.compose.project")}},'
+    '"com.docker.compose.service":{{json (index . "com.docker.compose.service")}}'
+    '{{end}}}},'
+    '"State":{"Status":{{json .State.Status}},"ExitCode":{{json .State.ExitCode}}},'
+    '"Mounts":{{json .Mounts}},'
+    '"NetworkSettings":{"Ports":{{json .NetworkSettings.Ports}},'
+    '"Networks":{{json .NetworkSettings.Networks}}}}'
+)
+
+
 class Docker:
     def __init__(self, project):
         self.project = project
@@ -183,13 +199,19 @@ class Docker:
         return run(["docker", "--host=unix:///var/run/docker.sock", *args])
 
     def containers(self, project_only, include_stopped):
-        args = ["ps", "--quiet"]
+        args = ["ps", "--quiet", "--no-trunc"]
         if include_stopped:
             args.append("--all")
         if project_only:
             args.extend(["--filter", "label=com.docker.compose.project=" + self.project])
         ids = self.command(*args).split()
-        return json.loads(self.command("inspect", *ids)) if ids else []
+        if not ids:
+            return []
+        rows = self.command("inspect", "--type", "container", "--format", CONTAINER_FACTS, *ids)
+        records = [json.loads(row) for row in rows.splitlines()]
+        if sorted(record["Id"] for record in records) != sorted(ids):
+            fail("incomplete container inventory")
+        return records
 
     def volume(self, kind, created=False):
         name = self.project + "_" + kind

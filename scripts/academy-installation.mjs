@@ -765,6 +765,11 @@ async function migrateAcademyInstallation(input) {
       "backend/src/bin/luminovia-academy.rs",
       "backend/src/bin/academy_operator",
       "backend/src/bin/academy_export",
+      "backend/src/bin/luminovia-storage-export.rs",
+      "backend/src/bin/storage_export",
+      "backend/Cargo.toml",
+      "backend/Cargo.lock",
+      "scripts/build-academy-storage-export.sh",
       "backend/src/transaction_dao.rs",
       "scripts/academy-migrations.mjs",
     ])

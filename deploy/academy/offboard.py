@@ -20,6 +20,7 @@ import recovery
 
 FORMAT = "luminovia-academy-export/1"
 OPERATOR = "/usr/local/libexec/luminovia/luminovia-academy"
+STORAGE_BINARY = "/usr/local/libexec/luminovia/luminovia-storage-export"
 BUFFER_SIZE = 64 * 1024
 LINE_LIMIT = 16 * 1024 * 1024
 REQUEST_LIMIT = 1024
@@ -28,31 +29,24 @@ PACK_ERROR = "Academy export could not verify the private snapshot"
 MAX_FILE_SIZE = 104_857_600
 CONTAINER_ID = re.compile(r"[0-9a-f]{64}")
 
-# Use the supported authenticated object endpoint of the existing local
-# Storage service. Its credential never leaves that container. Node's HTTP
-# client streams response bytes without decoding Content-Encoding.
-DOWNLOAD = """
-const http = require('node:http');
-const {pipeline} = require('node:stream/promises');
-const key = process.env.SERVICE_KEY;
-if (!key) process.exit(1);
-const name = process.argv[1].split('/').map(encodeURIComponent).join('/');
-const request = http.get({
-  hostname: '127.0.0.1', port: 5000,
-  path: '/object/authenticated/portal-clean/' + name,
-  headers: {Authorization: 'Bearer ' + key},
-  timeout: 15000,
-}, (response) => {
-  if (response.statusCode !== 200) {
-    response.destroy();
-    process.exitCode = 1;
-    return;
-  }
-  pipeline(response, process.stdout).catch(() => { process.exitCode = 1; });
-});
-request.on('timeout', () => request.destroy());
-request.on('error', () => { process.exitCode = 1; });
-"""
+
+def require_storage_binary(record):
+    """Accept only the dedicated read-only file bind, with no overlapping mounts."""
+    binary = Path(STORAGE_BINARY)
+    matches = []
+    error = "a protected read-only Storage export mount is required"
+    for mount in record["Mounts"]:
+        target = Path(mount["Destination"])
+        if not target.is_absolute() or ".." in target.parts:
+            recovery.fail(error)
+        if target.is_relative_to(binary) or binary.is_relative_to(target):
+            matches.append(mount)
+    if (len(matches) != 1 or matches[0].get("Type") != "bind"
+            or matches[0].get("Source") != STORAGE_BINARY
+            or matches[0]["Destination"] != STORAGE_BINARY
+            or matches[0].get("RW") is not False):
+        recovery.fail(error)
+    protected_binary(STORAGE_BINARY)
 
 
 class ExportDocker(recovery.Docker):
@@ -62,18 +56,22 @@ class ExportDocker(recovery.Docker):
         for record in self.containers(project_only=False, include_stopped=False):
             labels = record["Config"]["Labels"] or {}
             service = labels.get("com.docker.compose.service")
-            if labels.get("com.docker.compose.project") == self.project:
+            dedicated = labels.get("com.docker.compose.project") == self.project
+            if dedicated:
                 if service not in {"db", "storage"} or service in services:
                     recovery.fail("stop all dedicated services except database and Storage")
                 services[service] = record
-                continue
-            if self.project + "-backend" in record["NetworkSettings"]["Networks"]:
+            elif self.project + "-backend" in record["NetworkSettings"]["Networks"]:
                 recovery.fail("another container can access the dedicated export backend")
             for mount in record["Mounts"]:
-                if mount.get("RW") and mount.get("Source"):
-                    source = Path(mount["Source"]).resolve()
-                    if source.is_relative_to(root) or root.is_relative_to(source):
-                        recovery.fail("another container can write academy export inputs")
+                if not mount.get("RW") or not mount.get("Source"):
+                    continue
+                source = Path(mount["Source"]).resolve()
+                # A second writable bind can otherwise modify the read-only helper.
+                if Path(STORAGE_BINARY).is_relative_to(source):
+                    recovery.fail("a protected read-only Storage export mount is required")
+                if not dedicated and (source.is_relative_to(root) or root.is_relative_to(source)):
+                    recovery.fail("another container can write academy export inputs")
 
         containers = {}
         for name, destination, directory in (
@@ -88,6 +86,8 @@ class ExportDocker(recovery.Docker):
                     or CONTAINER_ID.fullmatch(record["Id"]) is None):
                 recovery.fail("export requires private, digest-pinned dedicated database and Storage containers")
             self.require_mount(record, "bind", destination, root / "data" / directory)
+            if name == "storage":
+                require_storage_binary(record)
             containers[name] = record["Id"]
         return containers
 
@@ -107,21 +107,27 @@ class ExportDocker(recovery.Docker):
 
     @staticmethod
     def file(container, name):
-        return docker_stream(["exec", container, "node", "-e", DOWNLOAD, name])
+        # Only the canonical object path crosses the exec boundary. Storage
+        # authentication stays inside the dedicated container.
+        return docker_stream(["exec", container, STORAGE_BINARY, name])
 
 
 def operator_binary():
     """Resolve the protected release binary for the private export protocol."""
-    path = Path(os.environ.get("PORTAL_ACADEMY_OPERATOR_BIN", OPERATOR))
+    return protected_binary(os.environ.get("PORTAL_ACADEMY_OPERATOR_BIN", OPERATOR))
+
+
+def protected_binary(location):
+    path = Path(location)
     if not path.is_absolute() or ".." in path.parts:
-        recovery.fail("an absolute Academy operator path is required")
+        recovery.fail("an absolute Academy executable path is required")
     for entry in (*reversed(path.parents), path):
         info = entry.lstat()
         regular = stat.S_ISREG(info.st_mode) if entry == path else stat.S_ISDIR(info.st_mode)
         if not regular or info.st_uid != 0 or info.st_mode & 0o022:
-            recovery.fail("the Academy operator must be a protected root-owned release binary")
+            recovery.fail("the Academy executable must be a protected root-owned release binary")
     if not os.access(path, os.X_OK):
-        recovery.fail("the Academy operator is not executable")
+        recovery.fail("the Academy binary is not executable")
     return path
 
 
