@@ -18,7 +18,7 @@ async fn grant(
  .bind(room).bind(user).bind(live).execute(&mut *db).await?;
     }
     if member.is_none() {
-        sqlx::query("insert into private.enrol_write_members(room_id,user_id) values($1::text::uuid,$2::text::uuid)").bind(room).bind(user).execute(db).await?;
+        crate::invoice_repository::insert_dao::enrol_write_members(db, &room, &user).await?;
     } else {
         sqlx::query("update private.enrol_write_members set joined_at=$2::text::timestamptz,removed_at=null where room_id=$1::text::uuid").bind(room).bind(at).execute(db).await?;
     }

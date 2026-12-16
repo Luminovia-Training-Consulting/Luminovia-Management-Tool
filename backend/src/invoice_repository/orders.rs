@@ -162,7 +162,7 @@ async fn send(
                 .select(db, kind, std::slice::from_ref(&notice), &[])
                 .await?;
             if !allowed.email.is_empty() {
-                sqlx::query("insert into private.order_mail(notification_id,occurrence_at) values($1::text::uuid,$2::text::timestamptz)").bind(notice).bind(at).execute(&mut *db).await?;
+                crate::invoice_repository::insert_dao::order_mail(&mut *db, &notice, &at).await?;
             }
             super::consent_effects::finish(db).await?;
         }

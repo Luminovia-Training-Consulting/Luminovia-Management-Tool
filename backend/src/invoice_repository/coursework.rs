@@ -1,7 +1,7 @@
 //! Coursework facts and serialized commands. The same run and viewer apply
 //! throughout each request, including review imports and anonymous feedback.
 use super::{
-    InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, arguments, parse_uuid_bytes,
+    InvoiceRepository, InvoiceSession, ReadError, arguments, parse_uuid_bytes,
     period::{bounded, stamp, utc},
     records::instant,
 };
@@ -23,7 +23,6 @@ const INVALID: ReadError = ReadError::Invalid;
 const DENIED: ReadError = ReadError::Denied;
 const BAD: ReadError = ReadError::BadRequest;
 const STALE: ReadError = ReadError::Conflict;
-const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 
 super::api_routes::api_routes! {
  COURSEWORK_ROUTES,CourseworkRequest,coursework;

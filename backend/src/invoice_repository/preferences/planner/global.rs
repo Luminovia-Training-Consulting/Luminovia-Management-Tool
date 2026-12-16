@@ -256,14 +256,12 @@ pub(in super::super) async fn manage(db: &mut PgConnection, p: Command) -> Resul
     }
     let id = target.ok_or(INVALID)?;
     let result = item(&lock(db, &id).await?)?;
-    sqlx::query(
-        "insert into private.planner_write_requests(actor_id,request_id,payload,result)
- values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::jsonb)",
+    crate::invoice_repository::insert_dao::planner_write_requests(
+        &mut *db,
+        &request,
+        &parameters.to_string(),
+        &result.to_string(),
     )
-    .bind(request)
-    .bind(parameters.to_string())
-    .bind(result.to_string())
-    .execute(&mut *db)
     .await?;
     crate::invoice_repository::journal_dao::planner_write_audit(
         db,

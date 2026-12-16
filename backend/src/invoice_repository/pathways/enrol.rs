@@ -212,7 +212,8 @@ async fn activate(db: &mut PgConnection, course: &str, person: &str) -> Result<(
             let action_time = jiff::Timestamp::now().to_string();
             sqlx::query("update private.path_enrol_chat set removed_at=null,joined_at=$1::text::timestamptz where room_id=$2::text::uuid").bind(action_time).bind(&room).execute(&mut *db).await?;
         } else {
-            sqlx::query("insert into private.path_enrol_chat(room_id,user_id) values($1::text::uuid,$2::text::uuid)").bind(&room).bind(person).execute(&mut *db).await?;
+            crate::invoice_repository::insert_dao::path_enrol_chat(&mut *db, &room, &person)
+                .await?;
         }
     }
     Ok(())

@@ -217,8 +217,13 @@ pub(in crate::invoice_repository::jobs) async fn replace(
     }
     let new = result["claim_id"].as_str().ok_or(INVALID)?;
     sqlx::query("insert into private.release_write_events(claim_id,actor_id,event_type) values ($1::text::uuid,auth.uid(),'substituted_out')").bind(&old.claim).execute(&mut *tx).await?;
-    sqlx::query("insert into private.release_write_actions(actor_id,request_id,payload,result) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::uuid)")
- .bind(request).bind(payload.to_string()).bind(new).execute(&mut *tx).await?;
+    crate::invoice_repository::insert_dao::release_write_actions(
+        &mut *tx,
+        &request,
+        &payload.to_string(),
+        &new,
+    )
+    .await?;
     audit(
         &mut tx,
         "assignment.lecturer_replaced",

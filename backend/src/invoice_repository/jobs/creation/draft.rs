@@ -54,7 +54,13 @@ impl Draft {
         {
             return Err(BAD);
         }
-        sqlx::query("insert into private.creator_drafts(id,owner_id,course_run_id,payload) values($1::text::uuid,auth.uid(),$2::text::uuid,$3::text::jsonb)").bind(key).bind(run).bind(payload.to_string()).execute(&mut *db).await?;
+        crate::invoice_repository::insert_dao::creator_drafts(
+            &mut *db,
+            &key,
+            run,
+            &payload.to_string(),
+        )
+        .await?;
         Ok(Self::lock(db, run, key).await?.ok_or(STALE)?.receipt())
     }
     async fn publish(&self, db: &mut PgConnection, run: Option<&str>, p: &Value) -> Result<Value> {

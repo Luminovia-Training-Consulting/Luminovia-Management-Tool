@@ -95,8 +95,13 @@ pub(in crate::invoice_repository::jobs) async fn capacity(
     )
     .await?;
     let job = result.as_str().ok_or(INVALID)?;
-    sqlx::query("insert into private.market_write_actions(actor_id,request_id,payload,result) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::uuid)")
- .bind(req).bind(receipt.to_string()).bind(job).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::market_write_actions(
+        &mut *db,
+        &req,
+        &receipt.to_string(),
+        &job,
+    )
+    .await?;
     audit(
         db,
         job,

@@ -75,13 +75,7 @@ pub(super) async fn create(db: &mut PgConnection, input: Create) -> Result<Value
             .await?;
     context(db, &thread, "").await?;
     insert(db, &thread, None, &doc).await?;
-    sqlx::query(
-        "insert into private.forum_self_subscription(thread_id,user_id)
-        values($1::text::uuid,auth.uid())",
-    )
-    .bind(&thread)
-    .execute(db)
-    .await?;
+    crate::invoice_repository::insert_dao::forum_self_subscription(db, &thread).await?;
     Ok(Value::String(thread))
 }
 

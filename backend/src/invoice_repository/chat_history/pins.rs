@@ -62,10 +62,7 @@ pub(super) async fn set(db: &mut PgConnection, p: Change) -> Result<Value> {
         {
             return Err(ReadError::TooLarge);
         }
-        sqlx::query("insert into private.history_write_pin(message_id) values($1::text::uuid)")
-            .bind(&target)
-            .execute(&mut *db)
-            .await?;
+        crate::invoice_repository::insert_dao::history_write_pin(&mut *db, &target).await?;
         "chat.message_pinned"
     } else {
         sqlx::query("delete from private.history_write_pin where message_id=$1::text::uuid returning message_id").bind(&target).fetch_optional(&mut *db).await?.ok_or(ReadError::Conflict)?;

@@ -57,7 +57,8 @@ pub(super) async fn receipt(
     payload: &Value,
     key: &str,
 ) -> Result<Value> {
-    sqlx::query("insert into private.amend_operations(actor_id,request_id,payload,result) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::uuid)").bind(req).bind(payload.to_string()).bind(key).execute(db).await?;
+    crate::invoice_repository::insert_dao::amend_operations(db, &req, &payload.to_string(), &key)
+        .await?;
     Ok(json!(key))
 }
 pub(super) fn proposal(

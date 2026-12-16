@@ -222,7 +222,7 @@ async fn assign(
         .rows_affected()
             == 0
         {
-            sqlx::query("insert into private.identity_client(user_id,organisation_id) values($1::text::uuid,$2::text::uuid)").bind(user).bind(org).execute(db).await?;
+            crate::invoice_repository::insert_dao::identity_client(db, &user, &org).await?;
         }
     }
     Ok(())

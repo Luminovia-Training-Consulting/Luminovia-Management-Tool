@@ -143,8 +143,13 @@ async fn finish(
     key: &str,
 ) -> Result<Value> {
     let result = json!({"id":key});
-    sqlx::query("insert into private.receivable_operations(actor_id,request_id,payload,result) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::jsonb)")
- .bind(request).bind(command.to_string()).bind(result.to_string()).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::receivable_operations(
+        &mut *db,
+        &request,
+        &command.to_string(),
+        &result.to_string(),
+    )
+    .await?;
     audit(db, action, key).await?;
     Ok(result)
 }

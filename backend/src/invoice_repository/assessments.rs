@@ -293,8 +293,8 @@ async fn submit(db: &mut PgConnection, p: Submission) -> Result<Value> {
     if !window.contains(&at) {
         return Err(DENIED);
     }
-    sqlx::query("insert into private.assess_exam_results(run_id,participant_id,submitted_version_id,submitted_at)
- values($1::text::uuid,auth.uid(),$2::text::uuid,$3::text::timestamptz)").bind(&a.run).bind(key).bind(utc(at)).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::assess_exam_results(&mut *db, &a.run, &key, &utc(at))
+        .await?;
     audit(db, &a.run, "course_exam.submitted", json!({})).await?;
     Ok(json!(utc(at)))
 }

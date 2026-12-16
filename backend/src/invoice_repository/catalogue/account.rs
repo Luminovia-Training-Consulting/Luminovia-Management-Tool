@@ -103,7 +103,7 @@ pub(super) async fn set_avatar(db: &mut PgConnection, p: Version) -> Result<Valu
     if target != previous {
         let action = if let Some(key) = &target {
             if previous.is_none() {
-                sqlx::query("insert into private.account_write_avatar(user_id,document_version_id) values(auth.uid(),$1::text::uuid)").bind(key).execute(&mut *db).await?;
+                crate::invoice_repository::insert_dao::account_write_avatar(&mut *db, &key).await?;
             } else {
                 let action_at = jiff::Timestamp::now().to_string();
                 sqlx::query("update private.account_write_avatar set document_version_id=$1::text::uuid,updated_at=$2::text::timestamptz where user_id=auth.uid() returning user_id").bind(key).bind(&action_at).fetch_optional(&mut *db).await?.ok_or(STALE)?;

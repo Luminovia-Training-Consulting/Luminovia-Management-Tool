@@ -382,8 +382,13 @@ pub(super) async fn manage(db: &mut PgConnection, args: Command) -> Result<Value
         .fetch_optional(&mut *db)
         .await?
         .ok_or(STALE)?;
-    sqlx::query("insert into private.intake_write_receipts(actor_id,request_id,signature,enquiry_id) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::uuid)")
- .bind(req).bind(signature.to_string()).bind(&key).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::intake_write_receipts(
+        &mut *db,
+        &req,
+        &signature.to_string(),
+        &key,
+    )
+    .await?;
     sqlx::query("insert into private.intake_write_events(enquiry_id,actor_id,action,reason) values($1::text::uuid,auth.uid(),$2,$3)").bind(&key).bind(action).bind(reason).execute(&mut *db).await?;
     crate::invoice_repository::journal_dao::intake_write_audit(
         db,

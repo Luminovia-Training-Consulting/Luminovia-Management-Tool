@@ -1,7 +1,7 @@
 //! All analytics windows are half-open in the selected scope's time zone.
 mod project;
 use super::{
-    InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, parse_uuid_bytes,
+    InvoiceRepository, InvoiceSession, ReadError, parse_uuid_bytes,
     period::{bounded, bounded_rows, date, midnight, stamp},
     vacancies,
 };
@@ -135,7 +135,6 @@ impl InvoiceRepository {
                 },
             )
             .await?;
-        let limit = MAX_PAYMENTS as i64 + 1;
         let requested_org = request.0.as_ref().and_then(|period| period.org.as_deref());
         let actor: Option<(String, bool, bool, bool, bool, Option<String>)> = sqlx::query_as(
             "select time_zone,personal,jobs,finance,gross,

@@ -2,6 +2,7 @@
 //! No API request parameter may supply the actor or the connection settings.
 #[macro_use]
 mod context_dao;
+mod insert_dao;
 mod pricing;
 mod projection_dao;
 mod row_dao;

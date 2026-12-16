@@ -17,6 +17,15 @@ precedes the row lock. Request-specific pagination stays separate.
 
 ## Transaction-scoped writes
 
+The shared insert DAO defines 36 single-row operations used at 39 sites.
+Each declaration pairs a column with its value expression. The macro derives
+both lists from those pairs. The function name identifies a static view.
+A request can supply only the declared parameters. The actor comes from
+the current database session. Course copies can omit a retry ID and job
+drafts can omit a course run. Both cases bind a typed null. The caller
+owns the transaction and decides how to handle a conflict.
+
+
 - Direct assignment imports use `exchange/intake/staffing_dao.rs`.
   PostgreSQL supplies the transaction identity through `pg_current_xact_id`.
   This binds the temporary staffing record to the same transaction that
@@ -112,15 +121,16 @@ another. Individual files are also checked against their original baseline. Newl
 legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
-The current inventory has 2,845 explicit SQLx query prefixes in 568
-source files. Of these, 859 occur in 150 files named `dao.rs` or ending in
+The current inventory has 2,807 explicit SQLx query prefixes in 568
+source files. Of these, 860 occur in 151 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 807 builder call
-sites in the reviewed DAOs. The remaining 2,038 SQLx markers form the
+markers alone cannot prove use of a builder. There are 808 builder call
+sites in the reviewed DAOs. The remaining 1,999 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
 | --- | ---: | ---: |
+| Shared single-row inserts | 1 | 0 |
 | Catalogue directory, enquiries, availability and subscription reads | 8 | 0 |
 | Subject, expertise, assignment release, staffing, wiki link and material draft DAOs | 10 | 0 |
 | Room, class note, deletion, planner slots, certificate and material review lookups | 7 | 0 |
@@ -311,7 +321,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,134 files for review. Comments, documentation
+The current scan flagged 1,131 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

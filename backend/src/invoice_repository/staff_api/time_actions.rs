@@ -355,14 +355,12 @@ pub(super) async fn manage(db: &mut PgConnection, p: Manage) -> Result<Value> {
             .rows_affected(),
     )?;
     let result = record(db, &key, &p.p_action, Some(&prior)).await?;
-    one(sqlx::query(
-        "insert into private.staff_clock_requests(actor_id,request_id,payload,result)
-        values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::jsonb)",
+    one(crate::invoice_repository::insert_dao::staff_clock_requests(
+        &mut *db,
+        &req,
+        &payload.to_string(),
+        &result.to_string(),
     )
-    .bind(req)
-    .bind(payload.to_string())
-    .bind(result.to_string())
-    .execute(&mut *db)
     .await?
     .rows_affected())?;
     if !submit {

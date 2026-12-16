@@ -130,8 +130,8 @@ pub(super) async fn reply(db: &mut PgConnection, input: Reply) -> Result<Value> 
         .ok_or(DENIED)?;
     let body = active_body(input.p_body.as_deref(), send.document.is_some())?;
     let created = create_with_mentions(db, &send, &actor, body, &send.receipt(Some(body))).await?;
-    sqlx::query("insert into private.chat_write_reply_links(message_id,reply_to_id) values($1::text::uuid,$2::text::uuid)")
-        .bind(&created).bind(&parent).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::chat_write_reply_links(&mut *db, &created, &parent)
+        .await?;
     mentions::save_reply(db, &actor, &send.client, &proposed, &created).await?;
     Ok(json!(created))
 }

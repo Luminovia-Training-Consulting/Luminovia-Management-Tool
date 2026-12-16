@@ -66,7 +66,9 @@ pub(super) async fn update(
             if all.len() >= 20 {
                 return Err(BAD);
             }
-            let result=sqlx::query("insert into private.path_skill_framework(id,organisation_id,revision) values($1::text::uuid,$2::text::uuid,1)").bind(&key).bind(org).execute(&mut *db).await;
+            let result =
+                crate::invoice_repository::insert_dao::path_skill_framework(&mut *db, &key, &org)
+                    .await;
             if let Err(e) = result {
                 if e.as_database_error()
                     .is_some_and(|db| db.is_unique_violation())

@@ -212,8 +212,14 @@ impl Linked {
             plan.receipt(db, &access, &client, &job, creation, true)
                 .await?;
         }
-        sqlx::query("insert into private.create_job_links(actor_id,client_id,course_run_id,parameters,job_id) values(auth.uid(),$1::text::uuid,$2::text::uuid,$3::text::jsonb,$4::text::uuid)")
- .bind(client).bind(&key).bind(options.to_string()).bind(&job).execute(&mut *db).await?;
+        crate::invoice_repository::insert_dao::create_job_links(
+            &mut *db,
+            &client,
+            &key,
+            &options.to_string(),
+            &job,
+        )
+        .await?;
         audit(db,&job,"course.run_offer_created",json!({"course_run_id":key,"template_id":facts["template_id"],"building_block_id":facts["building_block_id"],"source_id":facts["building_block_source_id"]})).await?;
         Ok(json!(job))
     }

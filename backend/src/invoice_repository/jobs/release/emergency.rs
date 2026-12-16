@@ -355,7 +355,13 @@ pub(in crate::invoice_repository::jobs) async fn report(
             return Err(STALE);
         }
     } else {
-        sqlx::query("insert into private.release_write_actions(actor_id,request_id,payload,result) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::uuid)").bind(request).bind(payload.to_string()).bind(&key).execute(db).await?;
+        crate::invoice_repository::insert_dao::release_write_actions(
+            db,
+            &request,
+            &payload.to_string(),
+            &key,
+        )
+        .await?;
     }
     Ok(json!({"job_id":key,"released_sessions":count,"teaching_date":date}))
 }

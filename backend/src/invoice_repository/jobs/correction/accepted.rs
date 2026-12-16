@@ -350,7 +350,13 @@ async fn finish(db: &mut PgConnection, key: &str, reason: &str, change: &Amendme
     sqlx::query("insert into private.correct_events(change_id,actor_id,action,note,previous_version) values($1::text::uuid,auth.uid(),'apply_staff_direct',$2,1)")
  .bind(key).bind(reason).execute(&mut *db).await?;
     let payload = json!({"action":"apply_direct_correction","id":key,"version":1,"note":reason});
-    sqlx::query("insert into private.correct_operations(actor_id,request_id,payload,result) values(auth.uid(),$3::text::uuid,$1::text::jsonb,$2::text::uuid)").bind(payload.to_string()).bind(key).bind(crate::invoice_repository::request_keys::fresh()?).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::correct_operations(
+        &mut *db,
+        &payload.to_string(),
+        &key,
+        &crate::invoice_repository::request_keys::fresh()?,
+    )
+    .await?;
     audit(
         db,
         key,

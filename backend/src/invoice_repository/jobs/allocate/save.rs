@@ -56,10 +56,7 @@ impl Command {
         crate::invoice_repository::claim_rules::clear(db).await?;
         milestone.finish(db, &claim).await?;
         if self.override_missing {
-            sqlx::query("insert into private.allocate_overrides(claim_id) values($1::text::uuid)")
-                .bind(&claim)
-                .execute(db)
-                .await?;
+            crate::invoice_repository::insert_dao::allocate_overrides(db, &claim).await?;
         }
         Ok(claim)
     }
@@ -190,7 +187,8 @@ impl Command {
             let joined_at = jiff::Timestamp::now().to_string();
             sqlx::query("update private.allocate_members set removed_at=null,joined_at=$2::text::timestamptz where room_id=$1::text::uuid").bind(room).bind(joined_at).execute(db).await?;
         } else {
-            sqlx::query("insert into private.allocate_members(room_id,user_id) values($1::text::uuid,$2::text::uuid)").bind(room).bind(&self.person).execute(db).await?;
+            crate::invoice_repository::insert_dao::allocate_members(db, &room, &self.person)
+                .await?;
         }
         Ok(())
     }

@@ -36,15 +36,15 @@ pub(super) async fn capture(db: &mut PgConnection, op: &Operation) -> Result<Opt
     }
     let lecturer=sqlx::query_scalar::<_,String>("select lecturer_id::text from public.job_claims where id=$1::text::uuid and job_id=$2::text::uuid")
         .bind(&op.result.id).bind(&job).fetch_optional(&mut *db).await?.ok_or(CHANGED)?;
-    one(sqlx::query(
-        "insert into private.removal_assignment_capture(operation_id,job_id,lecturer_id)
-         values($1::text::uuid,$2::text::uuid,$3::text::uuid)",
-    )
-    .bind(&op.result.operation_id)
-    .bind(&job)
-    .bind(&lecturer)
-    .execute(db)
-    .await?)?;
+    one(
+        crate::invoice_repository::insert_dao::removal_assignment_capture(
+            db,
+            &op.result.operation_id,
+            &job,
+            &lecturer,
+        )
+        .await?,
+    )?;
     Ok(Some(Assignment {
         job,
         lecturer,

@@ -204,7 +204,7 @@ async fn grant(db: &mut PgConnection, room: &str, user: &str, action_at: &str) -
     if previous.is_some() {
         sqlx::query("update private.participant_assign_members set removed_at=null,joined_at=$2::text::timestamptz where room_id=$1::text::uuid").bind(room).bind(action_at).execute(db).await?;
     } else {
-        sqlx::query("insert into private.participant_assign_members(room_id,user_id) values($1::text::uuid,$2::text::uuid)").bind(room).bind(user).execute(db).await?;
+        crate::invoice_repository::insert_dao::participant_assign_members(db, &room, &user).await?;
     }
     Ok(())
 }

@@ -117,10 +117,21 @@ impl Locked {
         .await?;
         let payload = json!({"action":"cancel","claim_id":self.claim,"reason":why});
         if let Some(request) = request {
-            sqlx::query("insert into private.release_write_actions(actor_id,request_id,payload,result) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::uuid)")
- .bind(request).bind(payload.to_string()).bind(&self.claim).execute(&mut *db).await?;
+            crate::invoice_repository::insert_dao::release_write_actions(
+                &mut *db,
+                &request,
+                &payload.to_string(),
+                &self.claim,
+            )
+            .await?;
         } else {
-            sqlx::query("insert into private.decision_write_actions(actor_id,request_id,payload,result) values(auth.uid(),$3::text::uuid,$1::text::jsonb,$2::text::uuid)").bind(payload.to_string()).bind(&self.claim).bind(crate::invoice_repository::request_keys::fresh()?).execute(&mut *db).await?;
+            crate::invoice_repository::insert_dao::decision_write_actions(
+                &mut *db,
+                &payload.to_string(),
+                &self.claim,
+                &crate::invoice_repository::request_keys::fresh()?,
+            )
+            .await?;
         }
         if !recipients.is_empty() {
             sqlx::query("update private.release_write_notices set read_at=null,created_at=$3::text::timestamptz

@@ -88,8 +88,7 @@ pub(super) async fn general(db: &mut PgConnection, _: Empty) -> Result<Value> {
     .execute(&mut *db)
     .await?;
     if member.rows_affected() == 0 {
-        sqlx::query("insert into private.messaging_write_lounge(room_id,user_id) values($1::text::uuid,auth.uid())")
-            .bind(&room).execute(db).await?;
+        crate::invoice_repository::insert_dao::messaging_write_lounge(db, &room).await?;
     }
     Ok(json!(room))
 }

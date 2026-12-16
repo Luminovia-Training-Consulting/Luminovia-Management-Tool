@@ -320,8 +320,13 @@ pub(super) async fn manage(db: &mut PgConnection, p: Request) -> Result<Value> {
         json!({"source_job_id":key,"prior_version":version,"reason":reason}),
     )
     .await?;
-    sqlx::query("insert into private.market_write_actions(actor_id,request_id,payload,result) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::uuid)")
- .bind(req).bind(payload.to_string()).bind(&result).execute(db).await?;
+    crate::invoice_repository::insert_dao::market_write_actions(
+        db,
+        &req,
+        &payload.to_string(),
+        &result,
+    )
+    .await?;
     Ok(Value::String(result))
 }
 

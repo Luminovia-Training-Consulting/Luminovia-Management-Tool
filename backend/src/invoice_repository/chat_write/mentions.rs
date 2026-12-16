@@ -150,14 +150,12 @@ pub(super) async fn save(
         &parameters.to_string(),
     )
     .await?;
-    sqlx::query(
-        "insert into private.chat_write_mention_receipt(actor_id,request_id,payload,result)
-        values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::jsonb)",
+    crate::invoice_repository::insert_dao::chat_write_mention_receipt(
+        db,
+        &request,
+        &json!({"ciphertext":ciphertext}).to_string(),
+        &result.to_string(),
     )
-    .bind(request)
-    .bind(json!({"ciphertext":ciphertext}).to_string())
-    .bind(result.to_string())
-    .execute(db)
     .await?;
     Ok(())
 }
@@ -198,14 +196,12 @@ pub(super) async fn save_reply(
         &parameters.to_string(),
     )
     .await?;
-    sqlx::query(
-        "insert into private.chat_write_reply_receipt(actor_id,request_id,payload,reply_id)
-        values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::uuid)",
+    crate::invoice_repository::insert_dao::chat_write_reply_receipt(
+        db,
+        &request,
+        &json!({"ciphertext":ciphertext}).to_string(),
+        &created,
     )
-    .bind(request)
-    .bind(json!({"ciphertext":ciphertext}).to_string())
-    .bind(created)
-    .execute(db)
     .await?;
     Ok(())
 }

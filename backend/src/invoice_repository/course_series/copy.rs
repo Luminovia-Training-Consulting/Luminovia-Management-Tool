@@ -430,7 +430,13 @@ pub(super) async fn copy(db: &mut PgConnection, p: Input) -> Result<Value> {
     if price.is_object() {
         offer::create(db, &destination, price, requirements).await?;
     }
-    sqlx::query("insert into private.copy_write_requests(actor_id,request_id,target_run_id,command) values(auth.uid(),$1::text::uuid,$2::text::uuid,$3::text::jsonb)").bind(request).bind(&destination).bind(command.to_string()).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::copy_write_requests(
+        &mut *db,
+        request.as_deref(),
+        &destination,
+        &command.to_string(),
+    )
+    .await?;
     audit(
         db,
         &destination,

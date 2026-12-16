@@ -53,14 +53,12 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
     if updated.rows_affected() != 1 {
         return Err(STALE);
     }
-    sqlx::query(
-        "insert into private.att_ready_requests(actor_id,request_id,payload,result)
- values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::uuid)",
+    crate::invoice_repository::insert_dao::att_ready_requests(
+        &mut *db,
+        &req,
+        &payload.to_string(),
+        &run,
     )
-    .bind(req)
-    .bind(payload.to_string())
-    .bind(&run)
-    .execute(&mut *db)
     .await?;
     sqlx::query(
         "insert into private.att_ready_events(course_run_id,actor_id,action,details)

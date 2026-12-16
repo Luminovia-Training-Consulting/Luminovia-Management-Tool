@@ -24,8 +24,13 @@ async fn receipt(
     key: &str,
     state: &str,
 ) -> Result<Value> {
-    sqlx::query("insert into private.release_write_commands(actor_id,request_id,payload,withdrawal_id) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::uuid)")
- .bind(req).bind(payload.to_string()).bind(key).execute(db).await?;
+    crate::invoice_repository::insert_dao::release_write_commands(
+        db,
+        &req,
+        &payload.to_string(),
+        &key,
+    )
+    .await?;
     Ok(json!({"id":key,"status":state}))
 }
 

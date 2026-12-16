@@ -178,6 +178,12 @@ pub(super) async fn manage(db: &mut PgConnection, p: Input) -> Result<Value> {
     };
     audit(db, event, &key).await?;
     let result = bulletins::record(db, &key).await?;
-    sqlx::query("insert into private.assist_edit_requests(actor_id,request_id,payload,result) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::jsonb)").bind(token).bind(signature).bind(result.to_string()).execute(db).await?;
+    crate::invoice_repository::insert_dao::assist_edit_requests(
+        db,
+        &token,
+        &signature,
+        &result.to_string(),
+    )
+    .await?;
     Ok(result)
 }

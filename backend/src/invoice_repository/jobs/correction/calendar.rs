@@ -207,8 +207,14 @@ impl Calendar {
         }
         for (slot, course, offer) in &self.remove {
             if let Some(key) = course["id"].as_str() {
-                sqlx::query("insert into private.correct_retired(course_session_id,group_id,course_session,offer_sessions) values($1::text::uuid,$2::text::uuid,$3::text::jsonb,$4::text::jsonb)")
- .bind(key).bind(change).bind(course.to_string()).bind(json!([offer]).to_string()).execute(&mut *db).await?;
+                crate::invoice_repository::insert_dao::correct_retired(
+                    &mut *db,
+                    &key,
+                    &change,
+                    &course.to_string(),
+                    &json!([offer]).to_string(),
+                )
+                .await?;
             }
             let n =
                 sqlx::query(crate::invoice_repository::business_activity::DELETED_LIFECYCLE_SLOTS)
@@ -234,7 +240,8 @@ impl Calendar {
                 schedule_changed = true;
             }
             if sqlx::query("update private.correct_slots set released_at=$1::text::timestamptz where id=$2::text::uuid and released_at is null").bind(&now).bind(slot).execute(&mut *db).await?.rows_affected()!=1{return Err(STALE)}
-            sqlx::query("insert into private.correct_outdated(session_id,amendment_id) values($1::text::uuid,$2::text::uuid)").bind(slot).bind(amendment).execute(&mut *db).await?;
+            crate::invoice_repository::insert_dao::correct_outdated(&mut *db, &slot, &amendment)
+                .await?;
         }
         for &(a, b) in &self.new {
             let (start, end) = (time(a)?, time(b)?);

@@ -310,7 +310,6 @@ async fn grant(db: &mut PgConnection, room: &str, user: &str) -> WriteResult {
         changed(sqlx::query("update private.ciw_members set joined_at=$2::text::timestamptz,removed_at=null where room_id=$1::text::uuid")
             .bind(room).bind(jiff::Timestamp::now().to_string()).execute(db).await?)
     } else {
-        changed(sqlx::query("insert into private.ciw_members(room_id,user_id) values($1::text::uuid,$2::text::uuid)")
-            .bind(room).bind(user).execute(db).await?)
+        changed(crate::invoice_repository::insert_dao::ciw_members(db, &room, &user).await?)
     }
 }
