@@ -11,10 +11,16 @@ mod chat_test_dao;
 pub(super) mod course;
 #[cfg(test)]
 mod course_test_dao;
+pub(super) mod delivery;
+#[cfg(test)]
+mod delivery_test_dao;
 pub(super) mod document;
 #[cfg(test)]
 mod document_test_dao;
 mod frozen;
+mod notice;
+#[cfg(test)]
+mod notice_test_dao;
 pub(super) mod request;
 #[cfg(test)]
 mod request_test_dao;
@@ -92,6 +98,9 @@ pub(super) fn predicate(input: &str) -> Result<Expr> {
         return Ok(condition);
     }
     if let Some(condition) = appeal::lower(input)? {
+        return Ok(condition);
+    }
+    if let Some(condition) = delivery::lower(input)? {
         return Ok(condition);
     }
     compatibility(input)

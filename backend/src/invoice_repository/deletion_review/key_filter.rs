@@ -261,6 +261,10 @@ fn paired(input: &str) -> Result<Option<Expr>> {
     if depth != 0 {
         return Ok(None);
     }
+    Ok(disjunction(arms))
+}
+
+pub(super) fn disjunction(arms: Vec<Expr>) -> Option<Expr> {
     // A flat left fold would recurse once per job during rendering and drop.
     let mut level = arms;
     while level.len() > 1 {
@@ -274,7 +278,7 @@ fn paired(input: &str) -> Result<Option<Expr>> {
         }
         level = next;
     }
-    Ok(level.pop())
+    level.pop()
 }
 
 #[cfg(test)]

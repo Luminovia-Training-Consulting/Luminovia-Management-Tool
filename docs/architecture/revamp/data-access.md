@@ -510,8 +510,17 @@ most three bound arrays. Replacement requests check the result ID or the
 offer recorded in the payload. JSON values remain case-sensitive text.
 The appeal selector checks the job through its claims. The notice and
 delivery selectors additionally require the assignment removal appeal
-kind. Mixed notification selectors that include receipts still pass
-through the compatibility adapter.
+kind.
+
+Job notification groups retain the resource ID set for each kind. Nine
+rule shapes cover published offers, matching, chat, claims, reminders,
+withdrawals, substitutions, replacements and submitted invoices.
+The receipt query matches a notice, organisation, client request or claim
+through a separate subquery for each origin. A matching receipt can add a
+notification and an email entry. It does not by itself add a push entry.
+The typed path accepts a complete group only. An unknown arm, an additional
+guard or a group nested beyond the parser limit leaves the full expression
+for the compatibility adapter. The parser never executes a saved digest.
 
 One transitional selector adapter remains in `deletion_review/selector_dao.rs`
 for mixed columns, nested queries, JSON and other complex rules.
@@ -665,8 +674,8 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 731 files for review. Eight of these files contain
-course, chat, appeal and document ownership fingerprints and their comparison tests. The previous amendment
+The current scan flagged 732 files for review. Ten of these files contain
+course, chat, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
 flagged because its variable name and SeaQuery table builder form a pair
 of tokens recognized by the scanner. No DDL text is embedded there. Comments, documentation
@@ -720,7 +729,7 @@ Run these five checks with the Rust backend feature set above and
 Use a separate local database named `lum_dao_contracts` with an empty
 `private` schema owned by the test login. The ownership tests also require permission
 to create `public.course_sessions`, `public.messages`, `public.document_versions`,
-`public.job_claims` and `public.notifications` in that disposable database.
+`public.job_claims`, `public.organisations` and `public.notifications` in that disposable database.
 An existing table aborts the test before any rows are inserted. Set `LUMINOVIA_DAO_FIXTURE_SOCKET`
 to its absolute Unix socket directory. In `backend/` run
 `cargo test --locked --features finance-db --lib -- --ignored --test-threads=1`
@@ -730,7 +739,8 @@ contracts alone, add the test name filters `payload_dao_reads`,
 `removal_details_preserve`, `slot_dao_locks`, `deletion_key_filters`,
 `endpoint_arrays_keep`, `course_owned_selectors`, `chat_message_selectors`,
 `document_links_resolve`, `reference_checks_preserve`,
-`lifecycle_and_replacement_request_keys` and `job_appeal_selectors` after the test options.
+`lifecycle_and_replacement_request_keys`, `job_appeal_selectors`,
+`job_notification_arms` and `receipt_origins_keep` after the test options.
 
 The test-only fixture builds tables with SeaQuery and binds row values
 through the regular SQLx adapter. A collision with an existing table fails

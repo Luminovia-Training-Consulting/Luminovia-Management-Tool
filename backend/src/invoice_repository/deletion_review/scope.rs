@@ -334,35 +334,21 @@ impl Scope {
         }
     }
     pub(super) fn receipts(&mut self) {
-        let filters = [
-            ("public.notifications", "notification_id"),
-            ("public.organisations", "organisation_id"),
-            ("private.client_course_requests", "request_id"),
-            ("public.job_claims", "claim_id"),
-        ]
-        .into_iter()
-        .filter_map(|(t, k)| {
-            self.selector(t).map(|p| {
-                format!(
-                    "receipt.{k} in (select receipt_origin.id from {t} receipt_origin where {})",
-                    p.replace("x.", "receipt_origin.")
-                )
-            })
-        })
-        .collect::<Vec<_>>();
+        use selector_dao::delivery;
+        let filters = delivery::Origin::ALL
+            .into_iter()
+            .filter_map(|origin| origin.fingerprint(self))
+            .collect::<Vec<_>>();
         if filters.is_empty() {
             return;
         }
-        let receipts = format!(
-            "(select receipt.notification_id from private.customer_order_receipts receipt where {})",
-            filters.join(" or ")
-        );
-        self.add("public.notifications", format!("x.id in {receipts}"));
+        let (notices, links) = delivery::receipt_filters(&filters);
+        self.add("public.notifications", notices);
         for t in [
             "private.notification_email_outbox",
             "private.customer_order_receipts",
         ] {
-            self.add(t, format!("x.notification_id in {receipts}"));
+            self.add(t, &links);
         }
         self.merge();
     }

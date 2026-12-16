@@ -51,17 +51,12 @@ pub(super) async fn children(
 }
 fn notify(s: &mut Scope, p: &str) {
     s.add("public.notifications", p);
+    let outbox = selector_dao::delivery::outbox(p);
     for t in [
         "private.notification_email_outbox",
         "private.notification_push_outbox",
     ] {
-        s.add(
-            t,
-            format!(
-                "x.notification_id in(select notice.id from public.notifications notice where {})",
-                p.replace("x.", "notice.")
-            ),
-        );
+        s.add(t, &outbox);
     }
 }
 pub(super) async fn run(db: &mut PgConnection, c: &Catalog, a: &Actor, id: &str) -> Result<Scope> {
