@@ -9,6 +9,17 @@ mod academy_registry;
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
+    #[cfg(target_os = "linux")]
+    if args.first().is_some_and(|s| s == "--offboard") {
+        match academy_export::host::run(&args[1..]) {
+            Ok(receipt) => println!("{receipt}"),
+            Err(_) => {
+                eprintln!("academy_offboard_rejected");
+                std::process::exit(1)
+            }
+        }
+        return;
+    }
     if let [mode] = args.as_slice() {
         if mode == "--browser-inventory" {
             if let Err(reason) = academy_registry::sbom_build::run() {

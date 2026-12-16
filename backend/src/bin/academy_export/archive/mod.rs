@@ -1,12 +1,12 @@
-//! Private duplex protocol. ZIP bytes go directly to the age encryptor.
+//! ZIP bytes go directly to the age encryptor.
 //! The parent supplies Storage responses only after the database has exited.
 mod manifest;
 mod objects;
 #[cfg(test)]
 mod tests;
 
-use super::invalid;
-use std::io::{self, BufRead, Write};
+use super::host::Source;
+use std::io::{self, Write};
 use zip::{
     CompressionMethod, ZipWriter,
     write::{SimpleFileOptions, StreamWriter},
@@ -29,20 +29,16 @@ fn start(archive: &mut ZipWriter<StreamWriter<impl Write>>, name: &str) -> io::R
 }
 
 pub(super) fn pack(
-    mut input: impl BufRead,
+    source: &impl Source,
     out: impl Write,
-    mut requests: impl Write,
+    id: &str,
+    edition: &str,
+    release: &str,
 ) -> io::Result<()> {
     let mut archive = ZipWriter::new_stream(out);
-    let files = manifest::write(&mut input, &mut archive)?;
-    objects::write(&mut input, &mut archive, &mut requests, files)?;
-    archive.finish()?.flush()?;
-    // The parent closes stdin on this marker. It must still check our exit
-    // status and that of the encryptor before publishing any ciphertext.
-    requests.write_all(b"@done\n")?;
-    requests.flush()?;
-    if !input.fill_buf()?.is_empty() {
-        return Err(invalid());
-    }
-    Ok(())
+    // Source returns only after every database producer has exited successfully.
+    let files =
+        source.database(|reader| manifest::write(reader, id, edition, release, &mut archive))?;
+    objects::write(source, &mut archive, files)?;
+    archive.finish()?.flush()
 }

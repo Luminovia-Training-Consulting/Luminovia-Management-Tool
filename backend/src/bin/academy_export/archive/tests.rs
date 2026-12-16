@@ -1,10 +1,55 @@
-use super::super::snapshot_dao::SECTIONS;
-use super::pack;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::io::{BufReader, Cursor, Read};
 use zip::ZipArchive;
 
+use super::super::host::Containers;
+use super::super::snapshot_dao::SECTIONS;
+use super::{Source, pack};
+use std::{
+    cell::RefCell,
+    io::{self, BufRead},
+    path::Path,
+};
+
+struct Input<'a> {
+    snapshot: &'a [u8],
+    bodies: &'a [&'a [u8]],
+    requests: RefCell<Vec<String>>,
+}
+impl<'a> Input<'a> {
+    fn new(snapshot: &'a str, bodies: &'a [&'a [u8]]) -> Self {
+        Self {
+            snapshot: snapshot.as_bytes(),
+            bodies,
+            requests: RefCell::default(),
+        }
+    }
+    fn write(&self, out: impl io::Write) -> io::Result<()> {
+        pack(self, out, SITE, "customer-managed", &"b".repeat(40))
+    }
+}
+impl Source for Input<'_> {
+    fn containers(&self, _: &Path, _: &str) -> io::Result<Containers> {
+        unreachable!()
+    }
+    fn database<T>(
+        &self,
+        consume: impl FnOnce(&mut dyn BufRead) -> io::Result<T>,
+    ) -> io::Result<T> {
+        consume(&mut BufReader::with_capacity(7, self.snapshot))
+    }
+    fn object<T>(
+        &self,
+        path: &str,
+        consume: impl FnOnce(&mut dyn Read) -> io::Result<T>,
+    ) -> io::Result<T> {
+        let mut requests = self.requests.borrow_mut();
+        let mut bytes = self.bodies[requests.len()];
+        requests.push(path.into());
+        consume(&mut bytes)
+    }
+}
 const SITE: &str = "11111111-1111-4111-8111-111111111111";
 const OWNER: &str = "22222222-2222-4222-8222-222222222222";
 const DOC: &str = "33333333-3333-4333-8333-333333333333";
@@ -24,7 +69,7 @@ fn file(id: &str, data: &[u8]) -> Value {
 fn snapshot(files: &[Value]) -> String {
     let mut meta =
         json!({"installation_id":SITE,"edition":"customer-managed","release":"b".repeat(40)});
-    let mut input = format!("{meta}\n");
+    let mut input = String::new();
     meta["captured_at"] = json!("2026-11-22T00:00:00Z");
     for &(name, _) in SECTIONS {
         input.push_str(&format!("@{name}\n"));
@@ -39,7 +84,7 @@ fn snapshot(files: &[Value]) -> String {
             _ => {}
         }
     }
-    input.push_str("@complete\n@sealed\n");
+    input.push_str("@complete\n");
     input
 }
 
@@ -60,30 +105,18 @@ fn binary_frames_cross_buffers_and_only_public_metadata_enters_zip() {
     first.extend_from_slice(b"@ok\n\0@done\n");
     let second = b"\x1f\x8b\x08\x00\xfe";
     let files = [file(FIRST, &first), file(SECOND, second)];
-    let mut input = snapshot(&files).into_bytes();
-    for body in [first.as_slice(), second.as_slice()] {
-        input.extend_from_slice(body);
-        input.extend_from_slice(b"@ok\n");
-    }
+    let snapshot = snapshot(&files);
+    let bodies = [first.as_slice(), second.as_slice()];
+    let source = Input::new(&snapshot, &bodies);
     let mut bytes = Vec::new();
-    let mut requests = Vec::new();
-    pack(
-        BufReader::with_capacity(7, input.as_slice()),
-        &mut bytes,
-        &mut requests,
-    )
-    .unwrap();
-    let mut lines = std::str::from_utf8(&requests)
-        .unwrap()
-        .split_inclusive('\n');
-    for file in &files {
-        assert_eq!(
-            serde_json::from_str::<Value>(lines.next().unwrap()).unwrap(),
-            json!({"object_path":file["object_path"], "size_bytes":file["size_bytes"]})
-        );
-    }
-    assert_eq!(lines.next(), Some("@done\n"));
-    assert!(lines.next().is_none());
+    source.write(&mut bytes).unwrap();
+    assert_eq!(
+        *source.requests.borrow(),
+        [
+            format!("{OWNER}/{DOC}/{FIRST}"),
+            format!("{OWNER}/{DOC}/{SECOND}")
+        ]
+    );
 
     let mut archive = ZipArchive::new(Cursor::new(bytes)).unwrap();
     assert_eq!(archive.len(), SECTIONS.len() + files.len());
@@ -128,9 +161,9 @@ fn binary_frames_cross_buffers_and_only_public_metadata_enters_zip() {
 }
 
 fn rejected_before_storage(input: &str) {
-    let mut requests = Vec::new();
-    assert!(pack(input.as_bytes(), std::io::sink(), &mut requests).is_err());
-    assert!(requests.is_empty());
+    let source = Input::new(input, &[]);
+    assert!(source.write(io::sink()).is_err());
+    assert!(source.requests.borrow().is_empty());
 }
 
 #[test]
@@ -145,8 +178,8 @@ fn unsealed_stale_or_malformed_snapshot_never_requests_storage() {
         valid.replace("@classes\n", ""),
         valid.replace("@templates\n", "@templates\n{bad}\n"),
         valid.replace("@complete\n", ""),
-        valid.replace("@sealed\n", ""),
-        valid.replace("@sealed\n", "@aborted\n"),
+        valid.replace("@complete\n", "@aborted\n"),
+        format!("{valid}trailing"),
     ] {
         rejected_before_storage(&invalid);
     }
@@ -180,38 +213,33 @@ fn rejects_duplicate_versions_unsafe_paths_and_invalid_file_metadata_before_any_
 #[test]
 fn failed_storage_response_stops_before_next_request() {
     let header = snapshot(&[file(FIRST, b"abc"), file(SECOND, b"next")]);
-    for response in [
-        "",
-        "ab",
-        "abc",
-        "abc@ok",
-        "abc@no\n",
-        "abd@ok\n",
-        "abcd@ok\n",
-    ] {
-        let input = format!("{header}{response}");
-        let mut requests = Vec::new();
-        assert!(pack(input.as_bytes(), std::io::sink(), &mut requests).is_err());
-        let request: Value = serde_json::from_slice(&requests).unwrap();
-        assert_eq!(request["object_path"], format!("{OWNER}/{DOC}/{FIRST}"));
+    for response in ["", "ab", "abd", "abcd", "abc@ok\n"] {
+        let objects = [response.as_bytes()];
+        let source = Input::new(&header, &objects);
+        assert!(source.write(io::sink()).is_err());
+        assert_eq!(
+            *source.requests.borrow(),
+            [format!("{OWNER}/{DOC}/{FIRST}")]
+        );
     }
 }
 
 #[test]
-fn empty_export_completes_but_bytes_after_last_response_fail() {
+fn empty_self_hosted_export_has_no_storage_requests() {
     let header = snapshot(&[]).replace("customer-managed", "customer-self-hosted");
+    let source = Input::new(&header, &[]);
     let mut bytes = Vec::new();
-    let mut requests = Vec::new();
-    pack(header.as_bytes(), &mut bytes, &mut requests).unwrap();
-    assert_eq!(requests, b"@done\n");
+    pack(
+        &source,
+        &mut bytes,
+        SITE,
+        "customer-self-hosted",
+        &"b".repeat(40),
+    )
+    .unwrap();
+    assert!(source.requests.borrow().is_empty());
     let mut archive = ZipArchive::new(Cursor::new(bytes)).unwrap();
     assert!(member(&mut archive, "files.jsonl").is_empty());
-    for trailing in [
-        format!("{header}@ok\n"),
-        format!("{}abc@ok\nextra", snapshot(&[file(FIRST, b"abc")])),
-    ] {
-        assert!(pack(trailing.as_bytes(), std::io::sink(), std::io::sink()).is_err());
-    }
 }
 
 #[test]
@@ -225,9 +253,10 @@ fn broken_encryption_sink_never_signals_a_completed_export() {
             Err(std::io::ErrorKind::BrokenPipe.into())
         }
     }
-    let mut requests = Vec::new();
-    assert!(pack(snapshot(&[]).as_bytes(), BrokenSink, &mut requests).is_err());
-    assert!(requests.is_empty());
+    let snapshot = snapshot(&[file(FIRST, b"approved")]);
+    let source = Input::new(&snapshot, &[]);
+    assert!(source.write(BrokenSink).is_err());
+    assert!(source.requests.borrow().is_empty());
 }
 
 #[test]
@@ -240,22 +269,18 @@ fn filtered_database_output_packs_without_private_evidence_or_meeting_links() {
     proof["attendance_link"] = json!(false);
     proof["scanner_version"] = json!("internal-evidence");
     let source = snapshot(&[proof]);
-    let (header, facts) = source.split_once('\n').unwrap();
-    let facts = facts
-        .strip_suffix("@sealed\n")
-        .unwrap()
+    let facts = source
         .replace("\"captured_at\":", "\"pending\":false,\"captured_at\":")
         .replace(
             COURSE,
             "{\"delivery_type\":\"online\",\"venue\":\"https://room.invalid/secret\"}\n",
         );
-    let mut input = format!("{header}\n").into_bytes();
+    let mut input = Vec::new();
     super::super::snapshot(facts.as_bytes(), &mut input).unwrap();
-    input.extend_from_slice(b"@sealed\n");
-    input.extend_from_slice(payload);
-    input.extend_from_slice(b"@ok\n");
     let mut bytes = Vec::new();
-    pack(input.as_slice(), &mut bytes, std::io::sink()).unwrap();
+    Input::new(std::str::from_utf8(&input).unwrap(), &[payload])
+        .write(&mut bytes)
+        .unwrap();
     let mut archive = ZipArchive::new(Cursor::new(bytes)).unwrap();
     let course: Value = serde_json::from_slice(&member(&mut archive, "courses.jsonl")).unwrap();
     assert_eq!(course["venue"], "");

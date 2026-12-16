@@ -585,9 +585,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 738 files for review. One false positive is
-`deploy/academy/offboard.py`, where Python's `select` import precedes a
-`from` import. Comments, documentation
+The current scan flagged 737 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

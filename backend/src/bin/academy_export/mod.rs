@@ -1,6 +1,9 @@
-//! Read-only, pipe-based handover. No HTTP, Docker, SQL or key access from
-//! this filter. An incomplete snapshot can never emit the terminal marker.
+//! Offline handover. Only the Linux host module starts external processes.
+//! The private snapshot filter never emits a terminal marker on failure.
+#[cfg(target_os = "linux")]
 mod archive;
+#[cfg(target_os = "linux")]
+pub(super) mod host;
 mod course_dao;
 mod files_dao;
 mod people_dao;
@@ -23,9 +26,7 @@ fn invalid() -> io::Error {
 
 pub(super) fn dispatch(arg: &std::ffi::OsStr) -> io::Result<()> {
     let mut out = io::BufWriter::new(io::stdout().lock());
-    if arg == "--offboard-pack" {
-        return archive::pack(io::stdin().lock(), out, io::stderr().lock());
-    } else if arg == "--offboard-read" {
+    if arg == "--offboard-read" {
         snapshot_dao::emit(&mut out)?;
     } else if arg == "--offboard-filter" {
         snapshot(io::stdin().lock(), &mut out)?;

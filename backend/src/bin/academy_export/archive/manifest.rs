@@ -19,9 +19,8 @@ struct Metadata {
 }
 
 impl Metadata {
-    fn check(&self, expected: &Self) -> io::Result<()> {
-        if expected.captured_at.is_some()
-            || !canonical_uuid(&self.installation_id)
+    fn check(&self, id: &str, edition: &str, release: &str) -> io::Result<()> {
+        if !canonical_uuid(&self.installation_id)
             || !matches!(
                 self.edition.as_str(),
                 "customer-managed" | "customer-self-hosted"
@@ -31,9 +30,9 @@ impl Metadata {
                 .release
                 .bytes()
                 .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-            || self.installation_id != expected.installation_id
-            || self.edition != expected.edition
-            || self.release != expected.release
+            || self.installation_id != id
+            || self.edition != edition
+            || self.release != release
         {
             return Err(invalid());
         }
@@ -69,33 +68,34 @@ fn file(bytes: &[u8], out: &mut impl Write, ids: &mut HashSet<String>) -> io::Re
 }
 
 pub(super) fn write(
-    input: &mut impl BufRead,
+    mut input: &mut dyn BufRead,
+    id: &str,
+    edition: &str,
+    release: &str,
     archive: &mut ZipWriter<StreamWriter<impl Write>>,
 ) -> io::Result<Vec<Retained>> {
     let mut buffer = Vec::new();
-    line(input, &mut buffer)?;
-    let expected: Metadata = serde_json::from_slice(&buffer).map_err(|_| invalid())?;
     let mut ids = HashSet::new();
     let mut files = Vec::new();
-    line(input, &mut buffer)?;
+    line(&mut input, &mut buffer)?;
     for &(section, _) in snapshot_dao::SECTIONS {
         if buffer != format!("@{section}\n").as_bytes() {
             return Err(invalid());
         }
         if section == "metadata" {
-            line(input, &mut buffer)?;
+            line(&mut input, &mut buffer)?;
             let metadata: Metadata = serde_json::from_slice(&buffer).map_err(|_| invalid())?;
-            metadata.check(&expected)?;
+            metadata.check(id, edition, release)?;
             start(archive, "metadata.json")?;
             let mut public = serde_json::to_value(metadata)?;
             public["format"] = "luminovia-academy-export/1".into();
             writeln!(archive, "{public}")?;
-            line(input, &mut buffer)?;
+            line(&mut input, &mut buffer)?;
             continue;
         }
         start(archive, &format!("{section}.jsonl"))?;
         loop {
-            line(input, &mut buffer)?;
+            line(&mut input, &mut buffer)?;
             if buffer.starts_with(b"@") {
                 break;
             }
@@ -114,10 +114,7 @@ pub(super) fn write(
     if buffer != b"@complete\n" {
         return Err(invalid());
     }
-    // A separate acknowledgement confirms that the snapshot producer exited
-    // successfully. Do not wait for EOF here: the same pipe carries file bytes.
-    line(input, &mut buffer)?;
-    if buffer != b"@sealed\n" {
+    if !input.fill_buf()?.is_empty() {
         return Err(invalid());
     }
     Ok(files)

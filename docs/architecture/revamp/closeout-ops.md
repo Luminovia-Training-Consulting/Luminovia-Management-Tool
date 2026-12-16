@@ -30,6 +30,12 @@ Der Rust-Planer prüft mit `release-services` die vollständige Ausgabe von `git
 
 Die beiden Rust-Tests im Modul `artifacts/services.rs` bestanden. Im lokalen Abgleich mit Git und der Node-Aufrufstelle stimmten alle 58 Dateien im eigenständigen und alle 60 Dateien im Übergangsprofil überein. Für beide Profile wurde zusätzlich eine unvollständige Liste abgelehnt. Drei ausgewählte Node-Pakettests für Überwachung, Dateipfade und Symlinks bestanden ebenfalls.
 
+## Academy-Export
+
+Der Rust-Operator `luminovia-academy --offboard` prüft die Installation und die privaten Container, liest den Datenbestand und verifiziert Größe und SHA-256 jeder Datei. Er übergibt den ZIP-Datenstrom direkt an `age` und veröffentlicht das verschlüsselte Archiv nach erfolgreicher Abschlussprüfung. Die Schritte `--offboard-read` und `--offboard-filter` sind intern. Der Export benötigt auf dem Linux-Host Root-Rechte, die Docker-CLI mit Compose und `age`. Python und Node sind für den Export entfallen.
+
+Der statische Rust-Client `luminovia-storage-export` läuft im Storage-Container. Er verwendet den dort vorhandenen Schlüssel über die lokale Schnittstelle und überträgt die gespeicherten Bytes einschließlich komprimierter Inhalte unverändert. Die [Betriebsanleitung](../../../deploy/academy/OFFBOARDING.md) beschreibt die schreibgeschützte Einbindung für das Wartungsfenster, den Aufruf und die Rückkehr zur regulären Compose-Konfiguration.
+
 ## Verbleibende Betriebspfade
 
 | Aufgabe | Iststand und Bedingung für die Ablösung |
@@ -39,6 +45,5 @@ Die beiden Rust-Tests im Modul `artifacts/services.rs` bestanden. Im lokalen Abg
 | Sicherung und Wiederherstellung | `deploy/hostinger/backups/complete_backup.py`, `recovery_reader.py`, `unpack_complete.py` und `restore_complete.mjs` bleiben eigene Werkzeuge. Der Paketbau erzeugt `database-summary.sql` mit Rust und SeaQuery. Die Betriebswerkzeuge prüfen die SHA-256-Summe vor Ausführung. Die installierten Units und ihre Prüfsummenabhängigkeiten vor einer Entfernung abgleichen. |
 | Überwachung | In den nativen Profilen 4 und 5 startet die native Unit `luminovia-maintenance --deployment-monitor`. Alte Units verwenden `native-monitor-launcher.py` unter dem bisherigen Pfad. Mischprofile enthalten weiterhin `deployment_monitor.py`. Der installierte Dienst auf KVM 1 wurde hier nicht abgefragt. |
 | Zurücksetzen | `deploy/hostinger/reset-live.py` und die zugehörigen Systemd-Dateien sind für ältere Profile vorgesehen. Storage-Pakete schließen diese drei Pfade aus. Die bisherige Funktion benötigt den alten Migrationsablauf. |
-| Academy-Export | `luminovia-academy --offboard-read` und `--offboard-filter` liefern und prüfen Exportdaten. `--offboard-pack` prüft die Dateilängen und SHA-256-Werte und schreibt das ZIP direkt in die Verschlüsselung. `deploy/academy/offboard.py` steuert Container, Datenübertragung, Age und Freigabe. Der statische Rust-Client `luminovia-storage-export` liest die Objekte im Storage-Container. Vor dem Export die [temporäre Compose-Konfiguration](../../../deploy/academy/OFFBOARDING.md) aktivieren. Der Client braucht weder einen veröffentlichten Port noch den Schlüssel als Aufrufargument. |
 
 Die genannten Programme sind Teil des Betriebs oder der Paketierung. Welche davon auf einem konkreten Host aktiv sind, ergibt sich aus den installierten Units und dem freigegebenen Manifest.

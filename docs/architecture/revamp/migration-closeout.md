@@ -73,7 +73,7 @@ Für jeden Punkt einen datierten Beleg mit Commit, Umgebung, Prüfbefehl, Ergebn
 - Nach dem Rust-Ersatz der Routinenrechte verblieben 14 SQL-Dateien. Der damalige Textscan erfasste 743 Dateien. Die elf DAO-Prüfungen und 28 Tests des Migrationswerkzeugs bestanden. Der lokale Nachweis für Routinenrechte steht im [Datenbankprotokoll](closeout-database.md).
 - Die Exporte für Objekte, Rechte und Abhängigkeiten laufen jetzt über Rust. Die beiden bisherigen SQL-Dateien wurden nach [lokalen Vergleichen](closeout-database.md) entfernt. Damit verblieben 12 SQL-Dateien und 741 Dateien mit Treffern im Textscan.
 - Nach dem Vergleich der 17 Academy-Abschnitte verblieben 11 SQL-Dateien und 739 Dateien mit Texttreffern. Die verbleibende Kurs-Testdatei schützt beide historischen Installationsreihenfolgen.
-- Die Supabase-Demodaten und die leere Initialisierungsdatei wurden mit dem ungenutzten Entwicklungsprofil und seinem Reset-Skript entfernt. Es verbleiben acht SQL-Dateien und 738 Treffer im repositoryweiten Dateiscan. Die sieben eingebundenen Upstream-Skripte bleiben bis zum geprüften Ersatz erhalten.
+- Die Supabase-Demodaten und die leere Initialisierungsdatei wurden mit dem ungenutzten Entwicklungsprofil und seinem Reset-Skript entfernt. Es verbleiben acht SQL-Dateien und 737 Treffer im repositoryweiten Dateiscan. Die sieben eingebundenen Upstream-Skripte bleiben bis zum geprüften Ersatz erhalten.
 
 
 ### Transaktionen und geplante Veröffentlichungen
@@ -84,9 +84,8 @@ Für jeden Punkt einen datierten Beleg mit Commit, Umgebung, Prüfbefehl, Ergebn
 
 ### Academy-Datenexport
 
-Der Rust-Operator erstellt mit `--offboard-pack` das ZIP direkt im Datenstrom zur Age-Verschlüsselung. Die bisherige Python-Implementierung für Dateiliste, ZIP und Prüfsummen der einzelnen Versionen ist entfernt. Format und Empfängerzugriff bleiben unverändert. Python steuert weiterhin die Container, Verschlüsselung und Freigabe. Der eingebettete Node-Abruf ist entfernt. Der statische Rust-Client läuft während des Exports über eine schreibgeschützte Dateieinbindung im Storage-Container. Die Containerprüfung fragt die Umgebungsvariablen nicht mehr ab.
+Der [Linux-Operator](../../../deploy/academy/OFFBOARDING.md) führt die Übergabe mit `luminovia-academy --offboard` aus. Die Installation bleibt während des Exports gegen eine parallele Sicherung gesperrt. Docker liefert nur die zur Prüfung nötigen Felder. Der Operator prüft die Identität und den privaten Storage-Mount vor und nach dem Export. Erst nach erfolgreichem Abschluss aller Datenbankprozesse beginnt der Abruf der Dateien. Sie werden einzeln gegen Größe und SHA-256 geprüft. Das ZIP geht direkt an Age. Empfängerformat und Inhalt der Übergabe bleiben erhalten.
 
-Lokal bestanden 20 Rust-Tests des Academy-Operators, 58 Worker-Tests und 20 Tests für den verschlüsselten Export und die Wiederherstellung einschließlich einer isolierten PostgreSQL-17-Instanz. Die Exporttests verwenden simulierte Containerdaten. Die vollständige Prüfung einer installierten Academy bleibt offen.
+Die Python-Exportsteuerung und ihre Tests wurden durch Rust ersetzt. Auch das vorherige Protokoll zum separaten Packen entfällt. Das unabhängige Werkzeug für die vollständige Sicherung und Wiederherstellung verwendet weiterhin Python. Der Storage-Client benötigt die schreibgeschützte Einbindung aus der Anleitung.
 
-
-Der statisch gelinkte Linux-Client übertrug im lokalen HTTP-Test 2.560.218 gzip-kodierte Bytes unverändert. Sieben Rust-Tests prüfen die Transportgrenzen. Die Docker-CLI wurde mit einer isolierten API-Simulation geprüft, die Compose-Konfiguration mit synthetischen Werten. Der Test eines realen Storage-Containers auf dem Zielhost bleibt offen.
+Lokal bestanden 36 Rust-Tests des Academy-Operators, davon fünf mit echter Verschlüsselung und simulierten Datenquellen. Die Docker-CLI verarbeitete die Inventurvorlage über eine isolierte API-Simulation. Der statisch gelinkte Linux-Client übertrug im lokalen HTTP-Test 2.560.218 gzip-kodierte Bytes unverändert. Sieben Rust-Tests prüfen die Transportgrenzen. Die Prüfung mit den echten Containern des Zielhosts steht aus.
