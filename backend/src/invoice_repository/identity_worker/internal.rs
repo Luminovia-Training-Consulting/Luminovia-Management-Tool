@@ -33,12 +33,10 @@ async fn identity(db: &mut PgConnection, user: &str, email: &str) -> Result<(Vec
     if address.to_lowercase() != email {
         return Err(BAD);
     }
-    let has_profile =
-        sqlx::query("select id from private.identity_profile where id=$1::text::uuid for update")
-            .bind(user)
-            .fetch_optional(&mut *db)
-            .await?
-            .is_some();
+    let has_profile = crate::invoice_repository::row_dao::identity_profile(user)
+        .optional(&mut *db)
+        .await?
+        .is_some();
     Ok((roles(db, user).await?, has_profile))
 }
 pub async fn complete_account_creation(

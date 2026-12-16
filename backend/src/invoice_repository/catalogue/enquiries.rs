@@ -193,9 +193,8 @@ pub(super) async fn lock(db: &mut PgConnection, key: &str, exclusive: bool) -> R
     sqlx::query(sql).fetch_optional(db).await?.ok_or(DENIED)
 }
 pub(super) async fn active_client(db: &mut PgConnection, org: &str) -> Result<()> {
-    sqlx::query("select id from private.intake_write_clients where id=$1::text::uuid for share")
-        .bind(org)
-        .fetch_optional(db)
+    crate::invoice_repository::row_dao::intake_write_clients(org)
+        .optional(db)
         .await?
         .ok_or(BAD)?;
     Ok(())
@@ -223,13 +222,10 @@ async fn convert(db: &mut PgConnection, org: &str, source: &Value, v: &Value) ->
         if v.get("draft").is_some() {
             return Err(BAD);
         }
-        sqlx::query(
-            "select id from private.intake_write_templates where id=$1::text::uuid for share",
-        )
-        .bind(&key)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(BAD)?;
+        crate::invoice_repository::row_dao::intake_write_templates(&key)
+            .optional(&mut *db)
+            .await?
+            .ok_or(BAD)?;
         key
     } else {
         let mut draft = if let Some(values) = v.get("draft") {
@@ -324,9 +320,8 @@ pub(super) async fn manage(db: &mut PgConnection, args: Command) -> Result<Value
             fields(payload, &["user_id"])?;
             assignee = optional_id(payload, "user_id")?;
             if let Some(k) = &assignee {
-                sqlx::query("select id from private.intake_staff where id=$1::text::uuid")
-                    .bind(k)
-                    .fetch_optional(&mut *db)
+                crate::invoice_repository::row_dao::intake_staff(k)
+                    .optional(&mut *db)
                     .await?
                     .ok_or(BAD)?;
             }
@@ -358,11 +353,11 @@ pub(super) async fn manage(db: &mut PgConnection, args: Command) -> Result<Value
             if status != "converted" || run.as_ref() != Some(&target) {
                 return Err(STALE);
             }
-            sqlx::query("select id from private.intake_write_jobs order by id for share")
-                .fetch_all(&mut *db)
+            crate::invoice_repository::row_dao::intake_write_jobs()
+                .drain(&mut *db)
                 .await?;
-            sqlx::query("select id from private.intake_write_courses for update")
-                .fetch_optional(&mut *db)
+            crate::invoice_repository::row_dao::intake_write_courses()
+                .optional(&mut *db)
                 .await?
                 .ok_or(STALE)?;
             if !allowed(db, false).await? {

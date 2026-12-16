@@ -308,8 +308,11 @@ async fn context(db: &mut PgConnection, key: &'static str, value: &str) -> Resul
     Ok(())
 }
 
-async fn present(db: &mut PgConnection, query: &'static str) -> Result<()> {
-    sqlx::query(query).fetch_optional(db).await?.ok_or(DENIED)?;
+async fn present(
+    db: &mut PgConnection,
+    query: crate::invoice_repository::row_dao::Rows,
+) -> Result<()> {
+    query.optional(db).await?.ok_or(DENIED)?;
     Ok(())
 }
 

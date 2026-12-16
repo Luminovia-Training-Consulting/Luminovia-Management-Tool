@@ -29,8 +29,8 @@ pub(super) async fn authorize(
     if company_invitation {
         if role != "participant"
             || !a.client(db, actor).await?
-            || sqlx::query("select pending from private.identity_setup")
-                .fetch_optional(db)
+            || crate::invoice_repository::row_dao::identity_setup()
+                .optional(db)
                 .await?
                 .is_some()
         {
@@ -105,7 +105,10 @@ pub async fn finish_academy_account(
     if decision == "complete" {
         authorize(db, actor, r.try_get("company_invitation")?, role).await?;
         if status == "reserved" && r.try_get::<bool, _>("delivery_course_bound")? {
-            sqlx::query("select id from private.identity_course where organisation_id=$1::text::uuid for share").bind(org).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+            crate::invoice_repository::row_dao::identity_course(org.ok_or(DENIED)?)
+                .optional(&mut *db)
+                .await?
+                .ok_or(DENIED)?;
         }
     }
     if status == "created" {
@@ -115,11 +118,12 @@ pub async fn finish_academy_account(
         return Ok(json!({"status":"created","user_id":stored}));
     }
     if decision == "discard" {
-        if status != "cleanup"
-            || stored != user.as_deref()
-            || sqlx::query("select id from private.identity_users where id=$1::text::uuid")
-                .bind(&user)
-                .fetch_optional(&mut *db)
+        if status != "cleanup" || stored != user.as_deref() {
+            return Err(DENIED);
+        }
+        if let Some(user) = user.as_deref()
+            && crate::invoice_repository::row_dao::identity_users(user)
+                .optional(db)
                 .await?
                 .is_some()
         {

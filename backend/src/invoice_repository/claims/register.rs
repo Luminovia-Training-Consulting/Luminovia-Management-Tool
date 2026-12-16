@@ -90,8 +90,16 @@ impl Bill {
 }
 pub(super) async fn proof(db: &mut PgConnection, version: &str) -> Result<(String, String)> {
     local_context!(&mut *db, "bill_version" => version).await?;
-    require(db, "select id from private.receivable_documents for update").await?;
-    require(db, "select id from private.receivable_versions for update").await?;
+    require(
+        db,
+        crate::invoice_repository::row_dao::receivable_documents(),
+    )
+    .await?;
+    require(
+        db,
+        crate::invoice_repository::row_dao::receivable_versions(),
+    )
+    .await?;
     sqlx::query_as("select id::text,sha256 from private.receivable_proof")
         .fetch_optional(db)
         .await?

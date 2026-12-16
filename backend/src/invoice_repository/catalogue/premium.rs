@@ -19,8 +19,8 @@ pub(super) struct Toggle {
 }
 
 pub(super) async fn platform(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select enabled from private.catalogue_lms_platform for share")
-        .fetch_optional(db)
+    crate::invoice_repository::row_dao::catalogue_lms_platform()
+        .optional(db)
         .await?
         .ok_or(DENIED)?;
     Ok(())
@@ -47,13 +47,13 @@ pub(super) async fn state(db: &mut PgConnection) -> Result<Value> {
     )
 }
 async fn locked(db: &mut PgConnection) -> Result<Value> {
-    sqlx::query("select id from private.catalogue_lms_company for update")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::catalogue_lms_company()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if state(db).await?["can_delegate"] != true {
-        sqlx::query("select organisation_id from private.catalogue_lms_membership for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::catalogue_lms_membership()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }

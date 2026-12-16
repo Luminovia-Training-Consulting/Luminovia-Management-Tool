@@ -124,12 +124,13 @@ pub(super) async fn rate(db: &mut PgConnection, p: Save) -> Result<Value> {
             .ok_or(DENIED)?;
     }
     actor(db, None, true, false).await?;
-    sqlx::query("select id from private.class_vote_claim where id=$1::text::uuid for share")
-        .bind(&a.claim)
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::class_vote_claim(&a.claim)
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select id from private.class_vote_slots where claim_id=$1::text::uuid order by id for share").bind(&a.claim).fetch_all(&mut *db).await?;
+    crate::invoice_repository::row_dao::class_vote_slots(&a.claim)
+        .drain(&mut *db)
+        .await?;
     crate::invoice_repository::context_dao::Lock::actor("", "")
         .acquire(&mut *db)
         .await?;

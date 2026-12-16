@@ -144,12 +144,12 @@ async fn actor(
             .await?;
     }
     if write {
-        sqlx::query("select id from private.catalogue_lock_profile for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::catalogue_lock_profile()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query("select role from private.catalogue_lock_roles order by role for share")
-            .fetch_all(&mut *db)
+        crate::invoice_repository::row_dao::catalogue_lock_roles()
+            .drain(&mut *db)
             .await?;
     }
     local_context!(&mut *db, "catalogue_id" => key.unwrap_or_default()).await?;

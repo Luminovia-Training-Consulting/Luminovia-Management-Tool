@@ -81,9 +81,8 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         return Err(DENIED);
     }
     let category = id(&p.p_category_id)?;
-    sqlx::query("select id from private.wiki_author_category where id=$1::text::uuid for share")
-        .bind(&category)
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::wiki_author_category(&category)
+        .optional(&mut *db)
         .await?
         .ok_or(BAD)?;
     let text = plain(&p.p_content)?;
@@ -183,12 +182,12 @@ pub(super) async fn attach(db: &mut PgConnection, p: Attach) -> Result<Value> {
             .await?;
         return Ok(Value::Null);
     }
-    sqlx::query("select id from private.wiki_edit_document for update")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::wiki_edit_document()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select id from private.wiki_edit_versions for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::wiki_edit_versions()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let links: Vec<String> = sqlx::query_scalar(

@@ -1,7 +1,9 @@
-use super::{BAD, CONFLICT, DENIED, Empty, Result, lock};
+use super::{BAD, CONFLICT, DENIED, Empty, Gate, Result, lock};
+#[path = "personal/dao.rs"]
+mod dao;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::{PgConnection, Row};
+use sqlx::PgConnection;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -16,19 +18,10 @@ pub(super) struct Name {
 }
 
 async fn current(db: &mut PgConnection) -> Result<(String, Value)> {
-    let row = sqlx::query(
-        "select display_name,locale,theme,version from private.academy_personal_current",
-    )
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)?;
+    let (display_name, locale, theme, version) = dao::current(db).await?;
     Ok((
-        row.try_get("display_name")?,
-        json!({
-            "language":row.try_get::<&str,_>("locale")?,
-            "theme":row.try_get::<Option<&str>,_>("theme")?.unwrap_or("system"),
-            "version":row.try_get::<Option<i32>,_>("version")?.unwrap_or(0),
-        }),
+        display_name,
+        json!({"language":locale,"theme":theme.as_deref().unwrap_or("system"),"version":version.unwrap_or(0)}),
     ))
 }
 
@@ -38,20 +31,10 @@ pub(super) async fn read(db: &mut PgConnection, _: Empty) -> Result<Value> {
 }
 
 async fn write_lock(db: &mut PgConnection) -> Result<()> {
-    lock(
-        db,
-        "select installation_id from private.academy_personal_write_installation for share",
-    )
-    .await?;
-    lock(
-        db,
-        "select id from private.academy_personal_write_account for update",
-    )
-    .await?;
-    sqlx::query("select role from private.academy_personal_write_roles order by role for share")
-        .fetch_all(&mut *db)
-        .await?;
-    lock(db, "select id from private.academy_personal_actor").await?;
+    lock(db, Gate::PersonalInstallation).await?;
+    lock(db, Gate::PersonalAccount).await?;
+    dao::roles(db).await?;
+    lock(db, Gate::PersonalActor).await?;
     Ok(())
 }
 
@@ -65,13 +48,7 @@ pub(super) async fn name(db: &mut PgConnection, input: Name) -> Result<Value> {
     if !(1..=120).contains(&value.chars().count()) || value.contains('\0') {
         return Err(BAD);
     }
-    let display_name: String = sqlx::query_scalar(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_PERSONAL_WRITE_ACCOUNT,
-    )
-    .bind(value)
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)?;
+    let display_name = dao::save_name(db, value).await?.ok_or(DENIED)?;
     Ok(json!(display_name))
 }
 
@@ -97,28 +74,13 @@ pub(super) async fn appearance(db: &mut PgConnection, input: Appearance) -> Resu
                 .ok_or(BAD)
         })
         .transpose()?;
-    sqlx::query("insert into private.academy_personal_write_ui(user_id) values(auth.uid()) on conflict do nothing")
-        .execute(&mut *db).await?;
-    let row = sqlx::query("select theme,version from private.academy_personal_write_ui for update")
-        .fetch_one(&mut *db)
-        .await?;
-    let version = row
-        .try_get::<i32, _>("version")?
-        .checked_add(1)
-        .ok_or(CONFLICT)?;
-    let choice = theme.unwrap_or(row.try_get("theme")?);
-    sqlx::query(
-        "update private.academy_personal_write_ui set theme=$1,version=$2,updated_at=$3::text::timestamptz",
-    )
-    .bind(choice)
-    .bind(version).bind(jiff::Timestamp::now().to_string())
-    .execute(&mut *db)
-    .await?;
+    dao::ensure_ui(db).await?;
+    let (current_theme, current_version) = dao::ui(db).await?;
+    let version = current_version.checked_add(1).ok_or(CONFLICT)?;
+    let choice = theme.unwrap_or(&current_theme);
+    dao::update_ui(db, choice, version, &jiff::Timestamp::now().to_string()).await?;
     if let Some(language) = language {
-        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_PERSONAL_WRITE_ACCOUNT_2)
-            .bind(language)
-            .execute(&mut *db)
-            .await?;
+        dao::save_language(db, language).await?;
     }
     Ok(current(db).await?.1)
 }

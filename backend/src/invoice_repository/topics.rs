@@ -69,8 +69,8 @@ async fn actor(db: &mut PgConnection) -> Result<(String, bool, bool)> {
 
 async fn people(db: &mut PgConnection, ids: &[String]) -> Result<()> {
     local_context!(&mut *db, "topic_people" => format!("{{{}}}", ids.join(","))).await?;
-    sqlx::query("select id from private.topics_write_people order by id for share")
-        .execute(&mut *db)
+    crate::invoice_repository::row_dao::topics_write_people()
+        .drain(&mut *db)
         .await?;
     sqlx::query("select user_id from private.topics_write_roles order by user_id,role for share")
         .execute(db)

@@ -43,17 +43,15 @@ pub(in crate::invoice_repository) async fn linked(
 async fn lock_source(db: &mut PgConnection, key: &str) -> Result<Value> {
     let (template,org)=sqlx::query_as::<_,(String,Option<String>)>("select template_id::text,organisation_id::text from private.create_job_runs where id=$1::text::uuid for update")
  .bind(key).fetch_optional(&mut *db).await?.ok_or(BAD)?;
-    if sqlx::query("select id from private.create_job_drafts where course_run_id=$1::text::uuid")
-        .bind(key)
-        .fetch_optional(&mut *db)
+    if crate::invoice_repository::row_dao::create_job_drafts(key)
+        .optional(&mut *db)
         .await?
         .is_some()
     {
         return Err(STALE);
     }
-    sqlx::query("select id from private.create_job_templates where id=$1::text::uuid for share")
-        .bind(template)
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::create_job_templates(&template)
+        .optional(&mut *db)
         .await?
         .ok_or(BAD)?;
     sqlx::query("select id from private.create_job_companies where id=$1::text::uuid for share")
@@ -160,9 +158,8 @@ impl Linked {
  }
  return Ok(json!(job))
  }
-        if sqlx::query("select id from private.create_job_requests where client_id=$1::text::uuid")
-            .bind(&client)
-            .fetch_optional(&mut *db)
+        if crate::invoice_repository::row_dao::create_job_requests(&client)
+            .optional(&mut *db)
             .await?
             .is_some()
         {

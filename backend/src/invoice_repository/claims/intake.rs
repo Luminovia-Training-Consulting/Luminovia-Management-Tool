@@ -172,7 +172,7 @@ pub(super) async fn submit(db: &mut PgConnection, p: Submit) -> Result<Value> {
     scope(db, Some(&org), None, true).await?;
     require(
         db,
-        "select organisation_id from private.receivable_membership for share",
+        crate::invoice_repository::row_dao::receivable_membership(),
     )
     .await?;
     let bill = register::Bill::parse(&p.p_payload)?;
@@ -190,7 +190,7 @@ pub(super) async fn submit(db: &mut PgConnection, p: Submit) -> Result<Value> {
         }
         return one(db, &id).await;
     }
-    require(db, "select id from private.receivable_company for share").await?;
+    require(db, crate::invoice_repository::row_dao::receivable_company()).await?;
     let group = ledger::group(db, &bill, Some(&org), None, true).await?;
     let (doc, _) = register::proof(db, &bill.version).await?;
     let entry:String=sqlx::query_scalar("insert into private.receivable_submissions(organisation_id,submitted_by,submission_key,submission_fingerprint,number,issued_on,due_on,currency,total_amount,accepted_amount,difference_reason,document_id,document_version_id)
@@ -254,8 +254,8 @@ pub(super) async fn review(db: &mut PgConnection, p: Review) -> Result<Value> {
     let (status, invoice) = if approve {
         let org = text(&row, "organisation_id")?;
         local_context!(&mut *db, "bill_org" => org).await?;
-        sqlx::query("select id from private.receivable_company for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::receivable_company()
+            .optional(&mut *db)
             .await?
             .ok_or(STALE)?;
         let claims: Vec<String> = sqlx::query_scalar(

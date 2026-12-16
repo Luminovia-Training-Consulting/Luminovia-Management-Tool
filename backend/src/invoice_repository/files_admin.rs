@@ -27,8 +27,11 @@ fn id(s: &str) -> Result<String> {
     parse_uuid_bytes(s).map_err(|_| BAD)?;
     Ok(s.to_ascii_lowercase())
 }
-async fn require(db: &mut PgConnection, sql: &'static str) -> Result<()> {
-    sqlx::query(sql).fetch_optional(db).await?.ok_or(DENIED)?;
+async fn require(
+    db: &mut PgConnection,
+    sql: crate::invoice_repository::row_dao::Rows,
+) -> Result<()> {
+    sql.optional(db).await?.ok_or(DENIED)?;
     Ok(())
 }
 async fn target(
@@ -46,7 +49,7 @@ async fn target(
     Ok(())
 }
 async fn actor(db: &mut PgConnection) -> Result<()> {
-    require(db, "select id from private.filing_actor_lock for share").await
+    require(db, crate::invoice_repository::row_dao::filing_actor_lock()).await
 }
 async fn audit(db: &mut PgConnection, action: &str, key: &str, details: Value) -> Result<()> {
     crate::invoice_repository::journal_dao::FILING_AUDIT

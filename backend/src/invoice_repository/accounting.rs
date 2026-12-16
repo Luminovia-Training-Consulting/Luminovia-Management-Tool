@@ -14,6 +14,7 @@ mod approval;
 mod browser;
 mod claims;
 mod customer_links;
+mod dao;
 pub(super) mod evidence;
 mod expenses;
 mod exports;
@@ -80,11 +81,7 @@ impl Source {
         matches!(self, Self::Company | Self::Customer)
     }
     async fn bind(self, db: &mut PgConnection) -> Result<bool> {
-        let (finance, gross): (bool, bool) =
-            sqlx::query_as("select finance,gross from private.analytics_actor")
-                .fetch_optional(&mut *db)
-                .await?
-                .ok_or(DENIED)?;
+        let (finance, gross) = dao::permissions(db).await?;
         if self == Self::LecturerAll && !finance {
             return Err(DENIED);
         }
@@ -134,27 +131,27 @@ fn pattern(s: &str) -> Result<String> {
     if s.chars().count() > 100 || s.contains('\0') {
         return Err(BAD);
     }
-    Ok(format!(
-        "%{}%",
-        s.replace('!', "!!").replace('%', "!%").replace('_', "!_")
-    ))
+    // Bind one pattern. PostgreSQL uses backslash by default for ILIKE.
+    let mut pattern = String::with_capacity(s.len() + 2);
+    pattern.push('%');
+    for c in s.chars() {
+        if matches!(c, '%' | '_' | '\\') {
+            pattern.push('\\');
+        }
+        pattern.push(c);
+    }
+    pattern.push('%');
+    Ok(pattern)
+}
+#[cfg(test)]
+#[test]
+fn search_treats_wildcards_and_escape_characters_literally() {
+    assert_eq!(pattern(r" 50%!_\test ").unwrap(), r"%50\%!\_\\test%");
+    assert_eq!(pattern("").unwrap(), "%%");
+    assert!(pattern(&"a".repeat(101)).is_err());
 }
 async fn access(db: &mut PgConnection, _: Empty) -> Result<Value> {
-    let (finance, gross, membership, management, jobs, companies): (
-        bool,
-        bool,
-        Option<String>,
-        bool,
-        bool,
-        bool,
-    ) = sqlx::query_as(
-        "select a.finance,a.gross,m.organisation_id::text,c.management,c.jobs,c.companies
-         from private.analytics_actor a cross join private.catalogue_actor c
-         left join private.dashboard_memberships m on true limit 1",
-    )
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)?;
+    let (finance, gross, membership, management, jobs, companies) = dao::access(db).await?;
     let member = membership.is_some();
     let manager = management && jobs && companies;
     Ok(
@@ -178,18 +175,7 @@ async fn search(db: &mut PgConnection, p: Search) -> Result<Value> {
     let cursor = Cursor::new(p.p_before_at, p.p_before_id, p.p_limit, 100)?;
     let src = p.p_source;
     src.bind(db).await?;
-    let sql = if src.customer() {
-        "select id::text from private.register_customer i where ($1::text is null or (i.created_at,i.id)<($1::text::timestamptz,$2::text::uuid)) and (number ilike $3 escape '!' or organisation_name ilike $3 escape '!') order by i.created_at desc,i.id desc limit $4"
-    } else {
-        "select id::text from private.register_lecturer i where ($1::text is null or (i.created_at,i.id)<($1::text::timestamptz,$2::text::uuid)) and number ilike $3 escape '!' order by i.created_at desc,i.id desc limit $4"
-    };
-    let mut keys: Vec<String> = sqlx::query_scalar(sql)
-        .bind(cursor.at)
-        .bind(cursor.key)
-        .bind(pattern(&p.p_search)?)
-        .bind(cursor.limit + 1)
-        .fetch_all(&mut *db)
-        .await?;
+    let mut keys = dao::search(db, src.customer(), pattern(&p.p_search)?, &cursor).await?;
     let more = keys.len() > cursor.limit as usize;
     keys.truncate(cursor.limit as usize);
     let items = register::load(db, src, &keys, true).await?;
@@ -199,16 +185,14 @@ async fn notes(db: &mut PgConnection, p: Notes) -> Result<Value> {
     let key = id(&p.p_invoice_id)?;
     let cursor = Cursor::new(p.p_before_at, p.p_before_id, p.p_limit, 100)?;
     if !Source::Customer.bind(db).await?
-        || sqlx::query("select id from private.register_customer where id=$1::text::uuid")
-            .bind(&key)
-            .fetch_optional(&mut *db)
+        || crate::invoice_repository::row_dao::register_customer(&key)
+            .optional(&mut *db)
             .await?
             .is_none()
     {
         return Err(DENIED);
     }
-    let rows=sqlx::query("select id::text,reference,issued_on::text,currency,amount::text,reason,document_id::text,document_version_id::text,document_sha256,created_at::text from private.register_notes n where n.invoice_id=$1::text::uuid and ($2::text is null or (n.created_at,n.id)<($2::text::timestamptz,$3::text::uuid)) order by n.created_at desc,n.id desc limit $4")
- .bind(&key).bind(cursor.at).bind(cursor.key).bind(cursor.limit+1).fetch_all(db).await?;
+    let rows = dao::notes(db, &key, &cursor).await?;
     let mut items = vec![];
     for r in rows.iter().take(cursor.limit as usize) {
         let s = |i: usize| r.try_get::<&str, _>(i);

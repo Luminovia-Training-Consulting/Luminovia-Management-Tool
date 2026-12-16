@@ -88,8 +88,8 @@ async fn item(db: &mut PgConnection) -> Result<Value> {
 pub(super) async fn history(db: &mut PgConnection, p: History) -> Result<Value> {
     let key = id(&p.p_id)?;
     scope(db, &key).await?;
-    if sqlx::query("select id from private.staff_time_items")
-        .fetch_optional(&mut *db)
+    if crate::invoice_repository::row_dao::staff_time_items()
+        .optional(&mut *db)
         .await?
         .is_none()
     {

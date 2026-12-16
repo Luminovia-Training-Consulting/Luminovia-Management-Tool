@@ -123,8 +123,8 @@ pub(in crate::invoice_repository::jobs) async fn submit(
     {
         return Err(BAD);
     }
-    sqlx::query("select id from private.amend_profile for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::amend_profile()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     {
@@ -205,8 +205,8 @@ pub(in crate::invoice_repository::jobs) async fn decide(
     {
         return Err(BAD);
     }
-    sqlx::query("select id from private.amend_profile for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::amend_profile()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let actor = Actor::load(db).await?;

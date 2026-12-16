@@ -7,8 +7,11 @@ pub(super) async fn membership_lock(db: &mut PgConnection, user: &str) -> Result
         .await?;
     Ok(())
 }
-pub(super) async fn require(db: &mut PgConnection, query: &'static str) -> Result<()> {
-    sqlx::query(query).fetch_optional(db).await?.ok_or(DENIED)?;
+pub(super) async fn require(
+    db: &mut PgConnection,
+    query: crate::invoice_repository::row_dao::Rows,
+) -> Result<()> {
+    query.optional(db).await?.ok_or(DENIED)?;
     Ok(())
 }
 pub(super) async fn company_lock(db: &mut PgConnection) -> Result<bool> {
@@ -21,26 +24,26 @@ pub(super) async fn company_lock(db: &mut PgConnection) -> Result<bool> {
     if internal {
         require(
             db,
-            "select enabled from private.participant_lock_platform for share",
+            crate::invoice_repository::row_dao::participant_lock_platform(),
         )
         .await?;
     } else {
         require(
             db,
-            "select singleton from private.participant_lock_installation for share",
+            crate::invoice_repository::row_dao::participant_lock_installation(),
         )
         .await?;
     }
     require(
         db,
-        "select id from private.participant_lock_company for share",
+        crate::invoice_repository::row_dao::participant_lock_company(),
     )
     .await?;
     Ok(internal)
 }
 pub(super) async fn client_lock(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select organisation_id from private.participant_lock_client for share")
-        .fetch_all(db)
+    crate::invoice_repository::row_dao::participant_lock_client()
+        .drain(db)
         .await?;
     Ok(())
 }
@@ -64,7 +67,7 @@ pub(super) async fn class(db: &mut PgConnection, p: Class) -> Result<Value> {
     if edition != "internal" {
         require(
             db,
-            "select singleton from private.participant_lock_installation for share",
+            crate::invoice_repository::row_dao::participant_lock_installation(),
         )
         .await?;
     }
@@ -78,13 +81,13 @@ pub(super) async fn class(db: &mut PgConnection, p: Class) -> Result<Value> {
     };
     membership_lock(db, &user).await?;
     if !company_lock(db).await? {
-        sqlx::query("select id from private.participant_lock_people order by id for share")
-            .fetch_all(&mut *db)
+        crate::invoice_repository::row_dao::participant_lock_people_on_id_sorted_share()
+            .drain(&mut *db)
             .await?;
         sqlx::query("select user_id,role from private.participant_lock_roles order by user_id,role for share").fetch_all(&mut *db).await?;
         require(
             db,
-            "select version from private.participant_class_membership for share",
+            crate::invoice_repository::row_dao::participant_class_membership(),
         )
         .await?;
         client_lock(db).await?;
@@ -96,8 +99,10 @@ pub(super) async fn class(db: &mut PgConnection, p: Class) -> Result<Value> {
     .await?
     .ok_or(DENIED)?;
     if let Some(id) = &selected {
-        sqlx::query("select id from private.participant_class_options where id=$1::text::uuid for key share")
-            .bind(id).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        crate::invoice_repository::row_dao::participant_class_options(id)
+            .optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     }
     if version != p.p_expected_version {
         return Err(CONFLICT);
@@ -138,11 +143,15 @@ pub(super) async fn save(db: &mut PgConnection, p: Profile) -> Result<Value> {
         p_organisation_id: uuid(&p.p_organisation_id)?,
     };
     scope(db, &person.p_organisation_id, Some(&person.p_user_id)).await?;
-    require(db, "select display_name from private.participant_profile").await?;
+    require(
+        db,
+        crate::invoice_repository::row_dao::participant_profile(),
+    )
+    .await?;
     membership_lock(db, &person.p_user_id).await?;
     company_lock(db).await?;
-    sqlx::query("select id from private.participant_lock_people order by id for no key update")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::participant_lock_people_on_id_sorted_no_key_update()
+        .drain(&mut *db)
         .await?;
     client_lock(db).await?;
     let current = sqlx::query(

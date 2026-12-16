@@ -98,32 +98,32 @@ impl Session {
                 .ok_or(DENIED)?;
         let internal = edition == "internal";
         if !internal {
-            sqlx::query("select singleton from private.att_write_install for share")
-                .fetch_optional(&mut *db)
+            crate::invoice_repository::row_dao::att_write_install()
+                .optional(&mut *db)
                 .await?
                 .ok_or(DENIED)?;
             profile(db).await?;
-            sqlx::query("select role from private.att_lock_roles order by role for share")
-                .fetch_all(&mut *db)
+            crate::invoice_repository::row_dao::att_lock_roles()
+                .drain(&mut *db)
                 .await?;
         }
-        sqlx::query("select id from private.att_write_run for no key update")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::att_write_run()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
         if internal {
             lms(db).await?
         }
-        sqlx::query("select id from private.att_write_org for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::att_write_org()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
         if !internal {
-            sqlx::query("select user_id from private.att_write_client for share")
-                .fetch_all(&mut *db)
+            crate::invoice_repository::row_dao::att_write_client()
+                .drain(&mut *db)
                 .await?;
-            sqlx::query("select id from private.att_write_session for share")
-                .fetch_optional(&mut *db)
+            crate::invoice_repository::row_dao::att_write_session()
+                .optional(&mut *db)
                 .await?
                 .ok_or(DENIED)?;
         }
@@ -148,21 +148,21 @@ impl Session {
     async fn subject(&self, db: &mut PgConnection, user: &str) -> Result<()> {
         local_context!(&mut *db, "att_user" => user).await?;
         if !self.manager {
-            sqlx::query("select id from private.att_write_profile for share")
-                .fetch_optional(&mut *db)
+            crate::invoice_repository::row_dao::att_write_profile()
+                .optional(&mut *db)
                 .await?
                 .ok_or(DENIED)?;
-            sqlx::query("select user_id from private.att_write_role for share")
-                .fetch_optional(&mut *db)
+            crate::invoice_repository::row_dao::att_write_role()
+                .optional(&mut *db)
                 .await?
                 .ok_or(DENIED)?;
-            sqlx::query("select user_id from private.att_write_membership for share")
-                .fetch_optional(&mut *db)
+            crate::invoice_repository::row_dao::att_write_membership()
+                .optional(&mut *db)
                 .await?
                 .ok_or(DENIED)?;
         }
-        sqlx::query("select user_id from private.att_write_enrolment for share")
-            .fetch_optional(db)
+        crate::invoice_repository::row_dao::att_write_enrolment()
+            .optional(db)
             .await?
             .ok_or(DENIED)?;
         Ok(())
@@ -257,8 +257,8 @@ impl Mark {
         if previous != self.expected_version {
             return Err(STALE);
         }
-        if sqlx::query("select user_id from private.att_completions")
-            .fetch_optional(&mut *db)
+        if crate::invoice_repository::row_dao::att_completions()
+            .optional(&mut *db)
             .await?
             .is_some()
         {

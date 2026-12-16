@@ -1,8 +1,9 @@
 //! Versioned public branding edits without reading image bytes from storage.
-use super::{BAD, CONFLICT, DENIED, Result, lock};
+use super::{BAD, CONFLICT, DENIED, Gate, Result, lock};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::{PgConnection, Row};
+use sqlx::PgConnection;
+mod dao;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -44,30 +45,9 @@ struct Admin {
 }
 
 async fn admin(db: &mut PgConnection) -> Result<Admin> {
-    lock(
-        db,
-        "select installation_id from private.academy_brand_mutate_installation for share",
-    )
-    .await?;
-    lock(
-        db,
-        "select id from private.academy_brand_mutate_actor for share",
-    )
-    .await?;
-    sqlx::query("select role from private.academy_brand_mutate_roles order by role for share")
-        .fetch_all(&mut *db)
-        .await?;
-    let row = sqlx::query(
-        "select id::text,installation_id::text,edition from private.academy_brand_admin",
-    )
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)?;
-    Ok(Admin {
-        id: row.try_get("id")?,
-        installation: row.try_get("installation_id")?,
-        edition: row.try_get("edition")?,
-    })
+    lock(db, Gate::BrandingInstallation).await?;
+    lock(db, Gate::BrandingActor).await?;
+    dao::admin(db).await
 }
 
 async fn audit(
@@ -105,15 +85,15 @@ async fn audit(
     } else {
         None
     };
-    sqlx::query(crate::admin_activity::ACADEMY_BRAND_MUTATE_AUDIT)
-        .bind(&actor.id)
-        .bind(action)
-        .bind(installation.then_some(actor.installation.as_str()))
-        .bind(details.to_string())
-        .bind(fields)
-        .execute(db)
-        .await?;
-    Ok(())
+    dao::audit(
+        db,
+        &actor.id,
+        action,
+        installation.then_some(actor.installation.as_str()),
+        details.to_string(),
+        fields,
+    )
+    .await
 }
 
 pub(super) async fn save(db: &mut PgConnection, input: WhiteLabel) -> Result<Value> {
@@ -126,12 +106,8 @@ pub(super) async fn save(db: &mut PgConnection, input: WhiteLabel) -> Result<Val
         .p_expected_links_version
         .filter(|v| *v >= 0)
         .ok_or(BAD)?;
-    let brand = sqlx::query("select version,name,short_name,theme_color from private.academy_brand_mutate_name for update")
-        .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let links = sqlx::query("select version,support_url,privacy_url,legal_url,terms_url from private.academy_brand_mutate_links for update")
-        .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let mut brand_version: i32 = brand.try_get("version")?;
-    let mut links_version: i32 = links.try_get("version")?;
+    let (mut brand_version, brand) = dao::brand(db).await?;
+    let (mut links_version, links) = dao::links(db).await?;
     let color = input.p_theme_color.as_deref().map(str::to_lowercase);
     let brand_values = [
         ("name", input.p_name.as_deref().map(|s| s.trim_matches(' '))),
@@ -148,14 +124,14 @@ pub(super) async fn save(db: &mut PgConnection, input: WhiteLabel) -> Result<Val
         ("terms_url", input.p_terms_url.as_deref()),
     ];
     let mut changed = Vec::new();
-    for (column, value) in brand_values {
-        if brand.try_get::<Option<&str>, _>(column)? != value {
+    for ((column, value), old) in brand_values.into_iter().zip(&brand) {
+        if old.as_deref() != value {
             changed.push(column);
         }
     }
     let brand_changes = changed.len();
-    for (column, value) in link_values {
-        if links.try_get::<Option<&str>, _>(column)? != value {
+    for ((column, value), old) in link_values.into_iter().zip(&links) {
+        if old.as_deref() != value {
             changed.push(column);
         }
     }
@@ -168,9 +144,7 @@ pub(super) async fn save(db: &mut PgConnection, input: WhiteLabel) -> Result<Val
         }
         if brand_changes > 0 {
             brand_version = brand_version.checked_add(1).ok_or(CONFLICT)?;
-            sqlx::query("update private.academy_brand_mutate_name set version=$1,name=$2,short_name=$3,theme_color=$4")
-                .bind(brand_version).bind(brand_values[0].1).bind(brand_values[1].1).bind(brand_values[2].1)
-                .execute(&mut *db).await?;
+            dao::save_brand(db, brand_version, brand_values.map(|(_, value)| value)).await?;
             audit(
                 db,
                 &actor,
@@ -182,9 +156,7 @@ pub(super) async fn save(db: &mut PgConnection, input: WhiteLabel) -> Result<Val
         }
         if changed.len() > brand_changes {
             links_version = links_version.checked_add(1).ok_or(CONFLICT)?;
-            sqlx::query("update private.academy_brand_mutate_links set version=$1,support_url=$2,privacy_url=$3,legal_url=$4,terms_url=$5")
-                .bind(links_version).bind(link_values[0].1).bind(link_values[1].1).bind(link_values[2].1).bind(link_values[3].1)
-                .execute(&mut *db).await?;
+            dao::save_links(db, links_version, link_values.map(|(_, value)| value)).await?;
             audit(
                 db,
                 &actor,
@@ -222,21 +194,13 @@ pub(super) async fn clear_icon(db: &mut PgConnection, input: Clear) -> Result<Va
 async fn clear(db: &mut PgConnection, input: Clear, icon: bool) -> Result<Value> {
     let actor = admin(db).await?;
     let expected = input.p_expected_version.filter(|v| *v >= 0).ok_or(BAD)?;
-    let (query, action) = if icon {
-        ("update private.academy_brand_mutate_icon set version=$1,icon_192=null,icon_512=null,maskable_512=null,scanners=null
-          where version=$2 returning version","academy.pwa_icon.changed")
+    let action = if icon {
+        "academy.pwa_icon.changed"
     } else {
-        (
-            "update private.academy_brand_mutate_logo set version=$1,png=null,scanner=null
-          where version=$2 returning version",
-            "academy.logo.changed",
-        )
+        "academy.logo.changed"
     };
     let next = expected.checked_add(1).ok_or(CONFLICT)?;
-    let version: i32 = sqlx::query_scalar(query)
-        .bind(next)
-        .bind(expected)
-        .fetch_optional(&mut *db)
+    let version = dao::clear(db, icon, next, expected)
         .await?
         .ok_or(CONFLICT)?;
     audit(

@@ -78,18 +78,17 @@ pub(super) async fn assign(db: &mut PgConnection, p: Selection) -> Result<Value>
     }
     membership_lock(db, &user).await?;
     local_context!(&mut *db, "participant_runs" => format!("{{{}}}", ids.join(","))).await?;
-    let locked =
-        sqlx::query("select id from private.participant_assign_runs order by id for update")
-            .fetch_all(&mut *db)
-            .await?;
+    let locked = crate::invoice_repository::row_dao::participant_assign_runs()
+        .all(&mut *db)
+        .await?;
     company_lock(db).await?;
-    sqlx::query("select id from private.participant_lock_people order by id for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::participant_lock_people_on_id_sorted_share()
+        .drain(&mut *db)
         .await?;
     client_lock(db).await?;
     require(
         db,
-        "select user_id from private.participant_assign_membership for share",
+        crate::invoice_repository::row_dao::participant_assign_membership(),
     )
     .await?;
     if locked.len() != ids.len() {

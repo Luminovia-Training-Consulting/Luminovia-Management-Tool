@@ -48,9 +48,8 @@ async fn preset(
     let config = decode(raw)?;
     let contact = config["contact_id"].as_str().map(id).transpose()?;
     if let Some(key) = &contact {
-        sqlx::query("select id from private.calendar_contacts where id=$1::text::uuid for share")
-            .bind(key)
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::calendar_contacts(key)
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
@@ -89,10 +88,13 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
     }
     if internal && p.p_runs.iter().any(|r| r["class_id"].is_string()) {
         if !manager {
-            sqlx::query("select organisation_id from private.reader_lms_clients where organisation_id=$1::text::uuid").bind(&org).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+            crate::invoice_repository::row_dao::reader_lms_clients(&org)
+                .optional(&mut *db)
+                .await?
+                .ok_or(DENIED)?;
         }
-        sqlx::query("select enabled from private.calendar_platform for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::calendar_platform()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
@@ -153,13 +155,10 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
         } else {
             let key = id(text(&row["class_id"])?)?;
             if locked_classes.insert(key.clone()) {
-                sqlx::query(
-                    "select id from private.calendar_classes where id=$1::text::uuid for key share",
-                )
-                .bind(&key)
-                .fetch_optional(&mut *db)
-                .await?
-                .ok_or(DENIED)?;
+                crate::invoice_repository::row_dao::calendar_classes(&key)
+                    .optional(&mut *db)
+                    .await?
+                    .ok_or(DENIED)?;
             }
             Some(key)
         };

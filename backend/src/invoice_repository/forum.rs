@@ -73,9 +73,8 @@ async fn author_lock(db: &mut PgConnection) -> Result<()> {
 }
 
 async fn readable(db: &mut PgConnection, thread: &str) -> Result<()> {
-    sqlx::query("select id from private.forum_visible where id=$1::text::uuid")
-        .bind(thread)
-        .fetch_optional(db)
+    crate::invoice_repository::row_dao::forum_visible(thread)
+        .optional(db)
         .await?
         .ok_or(DENIED)?;
     Ok(())

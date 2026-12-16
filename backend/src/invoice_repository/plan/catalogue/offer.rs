@@ -51,8 +51,8 @@ pub(super) async fn linked(
     )
     .await?;
     if s["revision"] != rev
-        || sqlx::query("select course_run_id from private.plan_cat_busy")
-            .fetch_optional(&mut *db)
+        || crate::invoice_repository::row_dao::plan_cat_busy()
+            .optional(&mut *db)
             .await?
             .is_some()
     {

@@ -311,8 +311,8 @@ impl Amendment {
                 )
                 .map_err(|_| INVALID)?;
                 if version == 0
-                    && sqlx::query("select course_run_id from private.correct_readiness")
-                        .fetch_optional(&mut *db)
+                    && crate::invoice_repository::row_dao::correct_readiness()
+                        .optional(&mut *db)
                         .await?
                         .is_none()
                 {

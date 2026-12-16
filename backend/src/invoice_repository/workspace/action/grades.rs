@@ -85,13 +85,13 @@ pub(super) async fn execute(db: &mut PgConnection, c: &Change<'_>) -> Result<Val
         .filter(|n| *n < 1_000_000_000)
         .ok_or(BAD)?;
     local_context!(&mut *db, "ws_user" => &user).await?;
-    lock(db, "select user_id from private.ws_lock_enrolled for share").await?;
+    lock(db, crate::invoice_repository::row_dao::ws_lock_enrolled()).await?;
     let publish = c.kind == "gradebook_publish";
     let best = if publish {
         let chosen = key(&p["attempt_id"])?;
         serial(db, format!("quiz-attempt:{}:{user}", c.run)).await?;
-        sqlx::query("select version from private.ws_edit_quiz for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::ws_edit_quiz()
+            .optional(&mut *db)
             .await?;
         let best = quiz::Source::Publication.best(db).await?.ok_or(STALE)?;
         if best.try_get::<&str, _>("id")? != chosen {

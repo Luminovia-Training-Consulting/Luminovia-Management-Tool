@@ -34,14 +34,14 @@ pub(super) async fn settings(db: &mut PgConnection, _: Empty) -> Result<Value> {
 pub(super) async fn set(db: &mut PgConnection, input: Set) -> Result<Value> {
     lock(
         db,
-        "select id from private.organisation_action_actor where admin",
+        crate::invoice_repository::row_dao::organisation_action_actor_admin(),
     )
     .await?;
     let desired = input.p_enabled.ok_or(BAD)?;
     let expected = input.p_expected_version.filter(|v| *v >= 0).ok_or(BAD)?;
     lock(
         db,
-        "select id from private.organisation_platform_write_actor for share",
+        crate::invoice_repository::row_dao::organisation_platform_write_actor(),
     )
     .await?;
     let roles = sqlx::query_scalar::<_, String>(
@@ -83,8 +83,8 @@ pub(super) async fn set(db: &mut PgConnection, input: Set) -> Result<Value> {
 pub(super) async fn retained(db: &mut PgConnection, input: Company) -> Result<Value> {
     let id = uuid(input.p_organisation_id.as_deref().ok_or(DENIED)?)?;
     context(db, "luminovia.organisation_target", &id).await?;
-    let source = sqlx::query("select premium_enabled from private.organisation_retained_company")
-        .fetch_optional(&mut *db)
+    let source = crate::invoice_repository::row_dao::organisation_retained_company()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let premium: bool = source.try_get("premium_enabled")?;

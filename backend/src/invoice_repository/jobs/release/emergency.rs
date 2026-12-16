@@ -268,8 +268,8 @@ async fn issue(
         return Err(BAD);
     }
     if r.try_get::<Option<&str>, _>("course_run_id")?.is_some() {
-        sqlx::query("select id from private.sick_course for no key update")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::sick_course()
+            .optional(&mut *db)
             .await?
             .ok_or(BAD)?;
     }

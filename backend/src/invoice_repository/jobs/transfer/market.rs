@@ -375,8 +375,8 @@ pub(in crate::invoice_repository::jobs) async fn take(
     )
     .await?;
     scope(db, &claim).await?;
-    if sqlx::query("select id from private.release_target")
-        .fetch_optional(&mut *db)
+    if crate::invoice_repository::row_dao::release_target_on_id()
+        .optional(&mut *db)
         .await?
         .is_none()
     {
@@ -413,9 +413,8 @@ pub(in crate::invoice_repository::jobs) async fn take(
     {
         return Ok(status("not_eligible"));
     }
-    if sqlx::query("select id from private.allocation_history where idempotency_key=$1::text::uuid")
-        .bind(&request.key)
-        .fetch_optional(&mut *db)
+    if crate::invoice_repository::row_dao::allocation_history(&request.key)
+        .optional(&mut *db)
         .await?
         .is_some()
     {

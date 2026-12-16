@@ -33,12 +33,12 @@ pub(super) struct Subscribe {
 pub(super) async fn metadata(db: &mut PgConnection, input: Metadata) -> Result<Value> {
     let thread = id(&input.p_thread_id)?;
     context(db, &thread, "").await?;
-    sqlx::query("select id from private.forum_lock_profile for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::forum_lock_profile()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select role from private.forum_lock_roles order by role for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::forum_lock_roles()
+        .drain(&mut *db)
         .await?;
     let state = lock(db).await?;
     if !state.moderator && (!state.owner || state.closed) {

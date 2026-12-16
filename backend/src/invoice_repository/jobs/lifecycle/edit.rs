@@ -126,13 +126,14 @@ pub(super) async fn apply(
     if let Some(course) = run
         && linked
     {
-        sqlx::query("select id from private.lifecycle_runs where id=$1::text::uuid for update")
-            .bind(course)
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::lifecycle_runs(course)
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
         if has("sessions") || plan {
-            sqlx::query("select id from private.lifecycle_course_slots where course_run_id=$1::text::uuid order by id for update").bind(course).fetch_all(&mut *db).await?;
+            crate::invoice_repository::row_dao::lifecycle_course_slots(course)
+                .drain(&mut *db)
+                .await?;
         }
     }
     let s = dispatch::scope(db, key).await?;

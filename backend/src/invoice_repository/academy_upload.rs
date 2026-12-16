@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 mod allocation;
+mod dao;
 mod status;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
@@ -40,36 +41,19 @@ struct Version {
     p_include_actor: bool,
 }
 async fn actor(db: &mut PgConnection) -> Result<String> {
-    sqlx::query("select singleton from private.academy_upload_lock_installation for share")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
-    let profile =
-        sqlx::query_scalar("select id::text from private.academy_upload_lock_profile for share")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
-    sqlx::query("select role from private.academy_upload_lock_roles order by role for share")
-        .execute(db)
-        .await?;
-    Ok(profile)
+    dao::actor(db).await
 }
 async fn branding(db: &mut PgConnection, input: Version, icon: bool) -> Result<Value> {
     let profile = actor(db).await?;
     let expected = input.p_expected_version;
-    let expires: String = sqlx::query_scalar("select expires_at::text from private.academy_actor where admin and administrator and operational").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let expires: String = dao::expiry(db).await?.ok_or(DENIED)?;
     if jiff::Timestamp::now() >= super::period::stamp(&expires)? {
         return Err(DENIED);
     }
     if expected < 0 {
         return Err(BAD);
     }
-    let sql = if icon {
-        "select version::int from private.academy_upload_lock_icon"
-    } else {
-        "select version::int from private.academy_upload_lock_logo"
-    };
-    let current: Option<i32> = sqlx::query_scalar(sql).fetch_optional(db).await?;
+    let current = dao::version(db, icon).await?;
     if current != Some(expected) {
         return Err(STALE);
     }

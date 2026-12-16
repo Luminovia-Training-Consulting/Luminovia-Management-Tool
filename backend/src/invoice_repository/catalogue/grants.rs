@@ -92,15 +92,14 @@ async fn membership(
             return Err(BAD);
         }
         if !flag(a,"companies")?&&sqlx::query("select permission from private.reader_grants where permission='finance.gross.read'").fetch_optional(&mut *db).await?.is_none(){return Err(DENIED)}
-        sqlx::query(
-            "select id from private.grant_edit_companies where id=$1::text::uuid for share",
-        )
-        .bind(key)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(BAD)?;
-        let exists=sqlx::query("select user_id from private.grant_edit_memberships where organisation_id=$1::text::uuid for update")
- .bind(key).fetch_optional(&mut *db).await?.is_some();
+        crate::invoice_repository::row_dao::grant_edit_companies(key)
+            .optional(&mut *db)
+            .await?
+            .ok_or(BAD)?;
+        let exists = crate::invoice_repository::row_dao::grant_edit_memberships(key)
+            .optional(&mut *db)
+            .await?
+            .is_some();
         if exists {
             sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_GRANT_EDIT_MEMBERSHIPS)
  .bind(key).fetch_one(&mut *db).await?;
@@ -251,13 +250,10 @@ async fn place(
 ) -> Result<()> {
     participants::lock_placement(db, org, user).await?;
     if let Some(k) = class {
-        sqlx::query(
-            "select id from private.grant_place_options where id=$1::text::uuid for key share",
-        )
-        .bind(k)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+        crate::invoice_repository::row_dao::grant_place_options(k)
+            .optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     }
     let row = sqlx::query(
         "select version,status,class_id::text from private.grant_place_membership for update",

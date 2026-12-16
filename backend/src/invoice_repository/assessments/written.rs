@@ -193,22 +193,18 @@ async fn answers(
     Ok(next)
 }
 pub(super) async fn subject(db: &mut PgConnection, target: &str, enrolled: bool) -> Result<bool> {
-    let profile = sqlx::query(
-        "select id from private.assess_text_subjects where id=$1::text::uuid for share",
-    )
-    .bind(target)
-    .fetch_optional(&mut *db)
-    .await?;
+    let profile = crate::invoice_repository::row_dao::assess_text_subjects(target)
+        .optional(&mut *db)
+        .await?;
     if profile.is_none() {
         return Ok(false);
     }
-    let role=sqlx::query("select user_id from private.assess_text_participant where user_id=$1::text::uuid for share").bind(target).fetch_optional(&mut *db).await?;
-    let member = sqlx::query(
-        "select user_id from private.assess_text_member where user_id=$1::text::uuid for share",
-    )
-    .bind(target)
-    .fetch_optional(&mut *db)
-    .await?;
+    let role = crate::invoice_repository::row_dao::assess_text_participant(target)
+        .optional(&mut *db)
+        .await?;
+    let member = crate::invoice_repository::row_dao::assess_text_member(target)
+        .optional(&mut *db)
+        .await?;
     let course=sqlx::query("select user_id from private.assess_text_course where user_id=$1::text::uuid and (not $2 or status='enrolled') for share")
  .bind(target).bind(enrolled).fetch_optional(db).await?;
     Ok(role.is_some() && member.is_some() && course.is_some())

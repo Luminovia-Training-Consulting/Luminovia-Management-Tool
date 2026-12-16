@@ -1,3 +1,4 @@
+mod dao;
 use super::*;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,8 +40,9 @@ async fn read(db: &mut PgConnection, target: &str, document: &str, version: &str
         "academy_upload_version" => &key,
     )
     .await?;
-    let Some(r)=sqlx::query("select owner_id::text,uploaded_by::text,scope::text,kind::text,room_id::text,job_id::text,original_name,mime_type,size_bytes::bigint,status::text,created_at::text,sha256,internal,purpose,version_status::text,expected_sha256,version_mime from private.academy_upload_status")
- .fetch_optional(db).await? else{return Ok(Value::Null)};
+    let Some(r) = dao::status(db).await? else {
+        return Ok(Value::Null);
+    };
     let purpose: &str = r.try_get("purpose")?;
     let hash: Option<&str> = r.try_get("sha256")?;
     if purpose == "attendance_evidence"

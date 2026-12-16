@@ -241,8 +241,8 @@ pub(super) async fn command(db: &mut PgConnection, q: Command) -> Result<Value> 
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select id from private.path_lock_profile where id=auth.uid() for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::path_lock_profile_on_id_by_id_actor_share()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     crate::invoice_repository::context_dao::Lock::key(format!("learning-portfolio:{}", who))

@@ -285,9 +285,8 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
         json!({"ticket":key,"action":action,"payload":v,"version":p.p_expected_version})
             .to_string();
     local_context!(&mut *db, "support_ticket" => &key).await?;
-    sqlx::query("select id from private.assist_tickets where id=$1::text::uuid")
-        .bind(&key)
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::assist_tickets(&key)
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     serialise(db).await?;
@@ -362,9 +361,8 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
             keys(v, &["user_id"])?;
             assignee = optional(&v["user_id"])?;
             if let Some(user) = &assignee {
-                sqlx::query("select id from private.assist_write_staff where id=$1::text::uuid")
-                    .bind(user)
-                    .fetch_optional(&mut *db)
+                crate::invoice_repository::row_dao::assist_write_staff(user)
+                    .optional(&mut *db)
                     .await?
                     .ok_or(BAD)?;
             }

@@ -111,6 +111,8 @@ pub(super) async fn register(db: &mut PgConnection, p: Register) -> Result<Value
     )
     .await
 }
+mod dao;
+
 struct Scope {
     run: String,
     release: String,
@@ -120,53 +122,26 @@ struct Scope {
 async fn lock(db: &mut PgConnection, u: &Upload) -> Result<Scope> {
     select(db, &u.target).await?;
     actor(db).await?;
-    sqlx::query("select id from private.academy_upload_lock_course for no key update")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
-    sqlx::query("select id from private.academy_upload_lock_company for share")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    dao::lock(db, dao::Gate::Course).await?;
+    dao::lock(db, dao::Gate::Company).await?;
     if u.purpose == "course_chat" {
-        sqlx::query("select user_id from private.academy_upload_lock_participant for share")
-            .execute(&mut *db)
-            .await?;
-        sqlx::query("select user_id from private.academy_upload_lock_enrolment for share")
-            .execute(&mut *db)
-            .await?;
-        sqlx::query("select id from private.academy_upload_lock_room for share")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
-        sqlx::query("select user_id from private.academy_upload_lock_member for share")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+        dao::lock(db, dao::Gate::Participant).await?;
+        dao::lock(db, dao::Gate::Enrolment).await?;
+        dao::lock(db, dao::Gate::Room).await?;
+        dao::lock(db, dao::Gate::Member).await?;
     } else {
-        sqlx::query("select user_id from private.academy_upload_lock_client for share")
-            .execute(&mut *db)
-            .await?;
+        dao::lock(db, dao::Gate::Client).await?;
         if u.purpose == "attendance_evidence" {
-            sqlx::query("select id from private.academy_upload_lock_session for share")
-                .fetch_optional(&mut *db)
-                .await?
-                .ok_or(DENIED)?;
+            dao::lock(db, dao::Gate::Session).await?;
         }
     }
-    let (run,release,room,session):(String,String,Option<String>,Option<String>)=sqlx::query_as("select id::text,installed_release,room_id::text,session_id::text from private.academy_upload_scope where purpose=$1 and not internal").bind(u.purpose).fetch_optional(db).await?.ok_or(DENIED)?;
-    Ok(Scope {
-        run,
-        release,
-        room,
-        session,
-    })
+    dao::scope(db, u.purpose).await
 }
 
 async fn retry(db: &mut PgConnection, u: &Upload, scope: &Scope) -> Result<Option<Value>> {
-    let Some(r)=sqlx::query("select version_id::text,document_id::text,run_id::text,release_commit,expected_sha256,purpose,session_id::text,room_id::text,
- available,version,original_name,mime_type,size_bytes::bigint,object_path,status::text,sha256,document_room::text,kind::text,scope::text,message_only,current_version from private.academy_upload_prior")
- .fetch_optional(db).await? else{return Ok(None)};
+    let Some(r) = dao::prior(db).await? else {
+        return Ok(None);
+    };
     let field = |k: &str| r.try_get::<Option<&str>, _>(k);
     if field("run_id")? != Some(scope.run.as_str())
         || field("release_commit")? != Some(scope.release.as_str())
@@ -240,7 +215,6 @@ async fn reserve(db: &mut PgConnection, mut u: Upload) -> Result<Value> {
     )
     .await?;
     let version = result["version_id"].as_str().ok_or(INVALID)?;
-    sqlx::query("insert into private.academy_upload_lock_intake(version_id,run_id,release_commit,expected_sha256,purpose,session_id,room_id)
- values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6::text::uuid,$7::text::uuid)").bind(version).bind(scope.run).bind(scope.release).bind(u.digest).bind(u.purpose).bind(scope.session).bind(scope.room).execute(db).await?;
+    dao::intake(db, version, scope, u).await?;
     Ok(result)
 }

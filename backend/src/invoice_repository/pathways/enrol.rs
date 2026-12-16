@@ -20,8 +20,8 @@ pub(super) async fn write_actor(db: &mut PgConnection) -> Result<PgRow> {
         return Err(DENIED);
     }
     if text(&a, "edition")? != "internal" {
-        sqlx::query("select singleton from private.path_lock_identity for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::path_lock_identity()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
@@ -29,30 +29,30 @@ pub(super) async fn write_actor(db: &mut PgConnection) -> Result<PgRow> {
 }
 async fn lock(db: &mut PgConnection) -> Result<()> {
     if text(&actor(db).await?, "edition")? == "internal" {
-        sqlx::query("select singleton from private.path_lock_platform for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::path_lock_platform()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
-    sqlx::query("select id from private.path_enrol_org for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::path_enrol_org()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select id from private.path_enrol_profile order by id for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::path_enrol_profile()
+        .drain(&mut *db)
         .await?;
     sqlx::query("select user_id from private.path_enrol_role order by user_id,role for share")
         .fetch_all(&mut *db)
         .await?;
-    sqlx::query("select user_id from private.path_enrol_placement for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::path_enrol_placement()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select organisation_id from private.path_lock_client for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::path_lock_client()
+        .drain(&mut *db)
         .await?;
-    sqlx::query("select id from private.paths_person")
-        .fetch_optional(db)
+    crate::invoice_repository::row_dao::paths_person()
+        .optional(db)
         .await?
         .ok_or(DENIED)?;
     Ok(())
@@ -66,8 +66,8 @@ pub(super) async fn enrol(db: &mut PgConnection, q: Enrol) -> Result<Value> {
     let person = id(&q.p_user_id)?;
     write_actor(db).await?;
     scope(db, &pid, "", &person).await?;
-    sqlx::query("select id from private.path_write_program for update")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::path_write_program_on_id_update()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let program = selected(db).await?;
@@ -84,9 +84,8 @@ pub(super) async fn enrol(db: &mut PgConnection, q: Enrol) -> Result<Value> {
     if !flag(&selected(db).await?, "manager")? {
         return Err(DENIED);
     }
-    if sqlx::query("select user_id from private.paths_members where user_id=$1::text::uuid")
-        .bind(&person)
-        .fetch_optional(&mut *db)
+    if crate::invoice_repository::row_dao::paths_members(&person)
+        .optional(&mut *db)
         .await?
         .is_some()
     {
@@ -121,20 +120,20 @@ pub(super) async fn start(db: &mut PgConnection, q: Start) -> Result<Value> {
     let course = id(&q.p_course_id)?;
     let person = text(&write_actor(db).await?, "id")?;
     scope(db, &pid, "", &person).await?;
-    sqlx::query("select id from private.path_enrol_program for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::path_enrol_program()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let program = selected(db).await?;
     scope(db, &pid, &text(&program, "organisation_id")?, &person).await?;
     target(db, &course).await?;
-    sqlx::query("select id from private.path_enrol_run for update")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::path_enrol_run()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     lock(db).await?;
-    sqlx::query("select run_id from private.path_enrol_receipts order by run_id for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::path_enrol_receipts()
+        .drain(&mut *db)
         .await?;
     let def = curriculum(db).await?;
     let reports = progress::read(db, &program, &def, std::slice::from_ref(&person)).await?;

@@ -161,8 +161,8 @@ impl Scores {
 
 async fn overview(db: &mut PgConnection, p: Company) -> Result<Value> {
     target(db, "luminovia.people_company", &p.p_organisation_id).await?;
-    sqlx::query("select id from private.people_company")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::people_company()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let rows=bounded(sqlx::query_as::<_,(String,String,Option<i32>)>("select id::text,display_name,score::int from private.people_instructor_scores order by display_name,id limit $1").bind(LIMIT).fetch_all(db).await?)?;

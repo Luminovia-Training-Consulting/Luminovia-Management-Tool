@@ -113,8 +113,8 @@ async fn lock(db: &mut PgConnection, ui: bool) -> Result<()> {
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select role from private.plan_preferences_roles order by role for share")
-        .fetch_all(db)
+    crate::invoice_repository::row_dao::plan_preferences_roles()
+        .drain(db)
         .await?;
     Ok(())
 }

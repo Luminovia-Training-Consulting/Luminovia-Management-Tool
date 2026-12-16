@@ -43,8 +43,8 @@ pub(super) async fn apply(db: &mut PgConnection, op: Operation<'_>) -> Result<Va
         "materials_run" => &run,
     )
     .await?;
-    sqlx::query("select id from private.plan_tool_scope")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::plan_tool_scope()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if update {
@@ -74,8 +74,8 @@ pub(super) async fn apply(db: &mut PgConnection, op: Operation<'_>) -> Result<Va
 
 async fn lock(db: &mut PgConnection, run: &str, kind: &str) -> Result<()> {
     if matches!(kind, OUTLINE | READINESS) {
-        sqlx::query("select id from private.plan_tool_lock_profile for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::plan_tool_lock_profile()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
         if kind == OUTLINE {
@@ -83,8 +83,8 @@ async fn lock(db: &mut PgConnection, run: &str, kind: &str) -> Result<()> {
                 .acquire(&mut *db)
                 .await?;
         }
-        sqlx::query("select id from private.plan_tool_lock_run for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::plan_tool_lock_run_on_id_share()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
         if kind == READINESS {
@@ -93,32 +93,32 @@ async fn lock(db: &mut PgConnection, run: &str, kind: &str) -> Result<()> {
                 .await?;
         }
     } else if matches!(kind, QUIZ | CURRICULUM | EXAM) {
-        sqlx::query("select id from private.plan_tool_lock_run for no key update")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::plan_tool_lock_run_on_id_no_key_update()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query("select singleton from private.plan_tool_lock_platform for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::plan_tool_lock_platform()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query("select id from private.plan_tool_lock_company for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::plan_tool_lock_company()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query("select organisation_id from private.plan_tool_lock_premium for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::plan_tool_lock_premium()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
         if kind == EXAM {
-            sqlx::query("select id from private.plan_tool_lock_profile for share")
-                .fetch_optional(&mut *db)
+            crate::invoice_repository::row_dao::plan_tool_lock_profile()
+                .optional(&mut *db)
                 .await?
                 .ok_or(DENIED)?;
-            sqlx::query("select role from private.plan_tool_lock_roles order by role for share")
-                .execute(&mut *db)
+            crate::invoice_repository::row_dao::plan_tool_lock_roles()
+                .drain(&mut *db)
                 .await?;
-            sqlx::query("select id from private.plan_tool_lock_claims order by id for share")
-                .execute(db)
+            crate::invoice_repository::row_dao::plan_tool_lock_claims()
+                .drain(db)
                 .await?;
         }
     } else {

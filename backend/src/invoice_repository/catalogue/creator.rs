@@ -28,16 +28,16 @@ pub(super) async fn budget(db: &mut PgConnection, p: Template) -> Result<Value> 
         .map(Option::unwrap_or_default)
 }
 async fn lock_actor(db: &mut PgConnection) -> Result<PgRow> {
-    sqlx::query("select singleton from private.exam_lock_installation for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::exam_lock_installation()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select id from private.exam_lock_profile for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::exam_lock_profile()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select role from private.exam_lock_roles order by role for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::exam_lock_roles()
+        .drain(&mut *db)
         .await?;
     sqlx::query("select manager,internal,enquiries from private.creator_actor")
         .fetch_optional(db)
@@ -53,9 +53,8 @@ pub(super) async fn copy(db: &mut PgConnection, p: Copy) -> Result<Value> {
     if !flag(&lock_actor(db).await?, "manager")? {
         return Err(DENIED);
     }
-    sqlx::query("select id from private.creator_copy_templates where id=$1::text::uuid for share")
-        .bind(&source)
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::creator_copy_templates(&source)
+        .optional(&mut *db)
         .await?
         .ok_or(BAD)?;
     let target: String = sqlx::query_scalar(
@@ -145,8 +144,8 @@ async fn selected(db: &mut PgConnection, key: &str) -> Result<Option<Value>> {
 }
 
 pub(super) async fn list(db: &mut PgConnection, p: Selector) -> Result<Value> {
-    sqlx::query("select id from private.creator_actor")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::creator_actor()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if let Some(key) = p.p_draft_id.as_deref() {
@@ -269,11 +268,13 @@ async fn start(db: &mut PgConnection, key: &str, v: &Value) -> Result<Value> {
 }
 async fn lock_company(db: &mut PgConnection, org: &str, manager: bool) -> Result<()> {
     if !manager {
-        sqlx::query("select user_id from private.creator_edit_members where organisation_id=$1::text::uuid for share").bind(org).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        crate::invoice_repository::row_dao::creator_edit_members(org)
+            .optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     }
-    sqlx::query("select id from private.creator_edit_companies where id=$1::text::uuid for share")
-        .bind(org)
-        .fetch_optional(db)
+    crate::invoice_repository::row_dao::creator_edit_companies(org)
+        .optional(db)
         .await?
         .ok_or(DENIED)?;
     Ok(())

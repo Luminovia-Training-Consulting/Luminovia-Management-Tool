@@ -77,8 +77,8 @@ pub(super) async fn save(db: &mut PgConnection, p: Update<Settings>) -> Result<V
         .fetch_one(&mut *db)
         .await?;
     if edition != "internal" {
-        sqlx::query("select singleton from private.notice_write_identity for share")
-            .fetch_one(&mut *db)
+        crate::invoice_repository::row_dao::notice_write_identity()
+            .required(&mut *db)
             .await?;
     }
     let result=sqlx::query("update private.channel_write_delivery set email_enabled=$1,quiet_start=$2::text::time,

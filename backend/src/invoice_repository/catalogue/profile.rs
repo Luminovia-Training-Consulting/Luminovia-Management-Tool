@@ -28,8 +28,8 @@ pub(super) async fn load(
         return Err(DENIED);
     }
     if write {
-        sqlx::query("select id from private.catalogue_edit_profiles for no key update")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::catalogue_edit_profiles()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
@@ -134,10 +134,9 @@ pub(super) async fn save_own(db: &mut PgConnection, p: OwnExpertise) -> Result<V
             .fetch_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-    let roles =
-        sqlx::query("select role from private.catalogue_lock_roles order by role for share")
-            .fetch_all(&mut *db)
-            .await?;
+    let roles = crate::invoice_repository::row_dao::catalogue_lock_roles()
+        .all(&mut *db)
+        .await?;
     if roles.is_empty() {
         return Err(DENIED);
     }
@@ -174,13 +173,10 @@ pub(super) async fn select(
     selected: bool,
 ) -> Result<()> {
     let n = if selected {
-        sqlx::query(
-            "select id from private.catalogue_edit_topics where id=$1::text::uuid for share",
-        )
-        .bind(topic)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(BAD)?;
+        crate::invoice_repository::row_dao::catalogue_edit_topics(topic)
+            .optional(&mut *db)
+            .await?
+            .ok_or(BAD)?;
         sqlx::query(
             crate::invoice_repository::taxonomy::topics(
                 db,

@@ -2,8 +2,8 @@ use super::*;
 
 pub(super) async fn history(db: &mut PgConnection, p: Page) -> Result<Value> {
     scope(db, &p.p_organisation_id, None).await?;
-    sqlx::query("select org from private.participant_internal")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::participant_internal()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let c = p.cursor(100)?;
@@ -34,8 +34,8 @@ pub(super) async fn history(db: &mut PgConnection, p: Page) -> Result<Value> {
 }
 
 pub(super) async fn invitations(db: &mut PgConnection, _: Empty) -> Result<Value> {
-    sqlx::query("select 1 from private.participant_learner")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::participant_learner()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let now = jiff::Timestamp::now();

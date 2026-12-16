@@ -73,8 +73,8 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
     }
     if let Some(person) = &user {
         scope(db, "", "", person).await?;
-        sqlx::query("select person from private.paths_subject")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::paths_subject()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
@@ -184,40 +184,42 @@ pub(super) async fn write(db: &mut PgConnection, q: Command) -> Result<Value> {
     }
     let internal = text(&actor, "edition")? == "internal";
     if internal {
-        sqlx::query("select id from private.path_skill_course for no key update")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::path_skill_course()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query("select singleton from private.path_lock_platform for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::path_lock_platform()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query("select id from private.path_skill_org for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::path_skill_org()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query("select organisation_id from private.path_skill_premium for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::path_skill_premium()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
-    sqlx::query("select id from private.path_lock_profile where id=auth.uid() for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::path_lock_profile_on_id_by_id_actor_share()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select user_id from private.path_lock_role where user_id=auth.uid() order by role for share").fetch_all(&mut *db).await?;
+    crate::invoice_repository::row_dao::path_lock_role()
+        .drain(&mut *db)
+        .await?;
     if !internal {
-        sqlx::query("select id from private.path_skill_course for no key update")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::path_skill_course()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query("select id from private.path_skill_org for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::path_skill_org()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
-    sqlx::query("select id from private.path_skill_claims for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::path_skill_claims()
+        .drain(&mut *db)
         .await?;
     let data = &q.p_payload;
     match action {

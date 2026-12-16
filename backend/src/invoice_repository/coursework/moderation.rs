@@ -101,9 +101,8 @@ async fn open(db: &mut PgConnection, s: &Scope, round: i32, v: &Value) -> Result
             .map(|x| x.as_bool().ok_or(BAD))
             .transpose()?
             .unwrap_or(false);
-        sqlx::query("select id from private.cw_peer_assignment where id=$1::text::uuid for share")
-            .bind(&key)
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::cw_peer_assignment(&key)
+            .optional(&mut *db)
             .await?
             .ok_or(STALE)?;
         let r=sqlx::query("select title,rubric::text from private.coursework_definitions where id=$1::text::uuid and version=$2 and published_version=version")
@@ -170,9 +169,8 @@ async fn entry(
         _ => return Err(BAD),
     };
     if let Some(file) = &attachment {
-        sqlx::query("select id from private.cw_peer_attachment where id=$1::text::uuid")
-            .bind(file)
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::cw_peer_attachment(file)
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }

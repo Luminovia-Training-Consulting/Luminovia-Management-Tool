@@ -219,8 +219,8 @@ pub async fn claim_mail_connection_test(
 ) -> Result<TestClaim> {
     let internal = scope(tx, installation, "claim", Some(test_id), None).await?;
     if !internal {
-        sqlx::query("select singleton from private.relay_installation for share")
-            .fetch_optional(&mut **tx)
+        crate::invoice_repository::row_dao::relay_installation()
+            .optional(&mut **tx)
             .await?
             .ok_or(DENIED)?;
     }
@@ -247,11 +247,11 @@ pub async fn claim_mail_connection_test(
     let protocol: String = row.try_get("protocol")?;
     let version: i32 = row.try_get("settings_version")?;
     if !internal {
-        sqlx::query("select id from private.relay_profile for share")
-            .execute(&mut **tx)
+        crate::invoice_repository::row_dao::relay_profile()
+            .drain(&mut **tx)
             .await?;
-        sqlx::query("select role from private.relay_roles order by role for share")
-            .execute(&mut **tx)
+        crate::invoice_repository::row_dao::relay_roles()
+            .drain(&mut **tx)
             .await?;
         let licence = sqlx::query_scalar::<_, Option<String>>(
             "select s.licence::text from private.relay_admin cross join private.relay_scope s",

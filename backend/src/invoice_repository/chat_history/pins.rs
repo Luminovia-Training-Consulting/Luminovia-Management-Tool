@@ -47,8 +47,8 @@ pub(super) async fn set(db: &mut PgConnection, p: Change) -> Result<Value> {
             .fetch_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-    let exists = sqlx::query("select message_id from private.history_write_pin")
-        .fetch_optional(&mut *db)
+    let exists = crate::invoice_repository::row_dao::history_write_pin()
+        .optional(&mut *db)
         .await?
         .is_some();
     if exists == p.p_pinned {

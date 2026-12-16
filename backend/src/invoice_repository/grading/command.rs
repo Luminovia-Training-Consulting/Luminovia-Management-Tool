@@ -124,34 +124,36 @@ async fn lock(db: &mut PgConnection, ctx: &Context) -> Result<()> {
         return Err(DENIED);
     }
     if !ctx.internal {
-        sqlx::query("select singleton from private.path_lock_identity for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::path_lock_identity()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
-    sqlx::query("select id from private.path_skill_course for no key update")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::path_skill_course()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if ctx.internal {
-        sqlx::query("select singleton from private.path_lock_platform for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::path_lock_platform()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query("select id from private.path_skill_org for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::path_skill_org()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query("select organisation_id from private.path_skill_premium for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::path_skill_premium()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
-    sqlx::query("select id from private.path_lock_profile where id=auth.uid() for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::path_lock_profile_on_id_by_id_actor_share()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select user_id from private.path_lock_role where user_id=auth.uid() order by role for share").fetch_all(&mut *db).await?;
+    crate::invoice_repository::row_dao::path_lock_role()
+        .drain(&mut *db)
+        .await?;
     sqlx::query("select id from private.paths_skills where writable and assessor")
         .fetch_optional(db)
         .await?
@@ -287,8 +289,8 @@ pub(super) async fn execute(db: &mut PgConnection, q: Request) -> Result<Value> 
             return Err(DENIED);
         }
         ctx.subject(db, &user).await?;
-        sqlx::query("select user_id from private.grading_write_enrolment for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::grading_write_enrolment()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
         let change = Change {

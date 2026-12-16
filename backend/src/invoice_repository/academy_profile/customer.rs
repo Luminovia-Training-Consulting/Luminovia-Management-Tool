@@ -1,9 +1,10 @@
 //! Internal customer installation setup. Keep the approved deployment metadata
 //! shape and settings revision stable across environment and retries.
-use super::{BAD, CONFLICT, DENIED, INVALID, Result, context, lock, uuid};
+use super::{BAD, CONFLICT, DENIED, Gate, INVALID, Result, context, lock, uuid};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::{PgConnection, Row};
+use sqlx::PgConnection;
+mod dao;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -17,32 +18,17 @@ pub(super) async fn save(db: &mut PgConnection, input: Settings) -> Result<Value
     let org = uuid(input.p_organisation_id.as_deref().ok_or(DENIED)?)?;
     context(db, "luminovia.academy_customer_org", &org).await?;
     if input.p_settings.is_some() {
-        lock(
-            db,
-            "select id from private.academy_customer_mutate_organisation for update",
-        )
-        .await?;
+        lock(db, Gate::CustomerOrganisation).await?;
     } else {
-        lock(db, "select id from private.academy_customer_subject").await?;
+        lock(db, Gate::CustomerSubject).await?;
     }
-    let previous =
-        sqlx::query("select revision,settings::text from private.academy_customer_mutate_settings")
-            .fetch_optional(&mut *db)
-            .await?;
-    let current = previous
-        .as_ref()
-        .map(|row| row.try_get::<i32, _>("revision"))
-        .transpose()?
-        .unwrap_or(0);
+    let previous = dao::settings(db).await?;
+    let current = previous.as_ref().map_or(0, |row| row.0);
     let persisted = previous
         .as_ref()
-        .map(|row| {
-            let wire: Option<&str> = row.try_get("settings")?;
-            wire.map(|json| serde_json::from_str::<Value>(json).map_err(|_| INVALID))
-                .transpose()
-        })
-        .transpose()?
-        .flatten();
+        .and_then(|row| row.1.as_deref())
+        .map(|wire| serde_json::from_str::<Value>(wire).map_err(|_| INVALID))
+        .transpose()?;
     let (Some(settings), Some(expected)) = (input.p_settings.as_ref(), input.p_expected_revision)
     else {
         if input.p_settings.is_none() && input.p_expected_revision.is_none() {
@@ -55,11 +41,7 @@ pub(super) async fn save(db: &mut PgConnection, input: Settings) -> Result<Value
     }
     let email = s(&settings["initial_administrator"]["email"]).ok_or(BAD)?;
     context(db, "luminovia.academy_customer_email", email).await?;
-    let contact: bool =
-        sqlx::query_scalar("select available from private.academy_customer_contact")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let contact = dao::contact(db).await?.ok_or(DENIED)?;
     if !contact {
         return Err(BAD);
     }
@@ -70,24 +52,7 @@ pub(super) async fn save(db: &mut PgConnection, input: Settings) -> Result<Value
         return Err(CONFLICT);
     }
     let revision = current.checked_add(1).ok_or(CONFLICT)?;
-    let wire = settings.to_string();
-    if previous.is_some() {
-        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_CUSTOMER_MUTATE_SETTINGS)
-            .bind(revision).bind(wire).execute(&mut *db).await?;
-    } else {
-        sqlx::query(
-            crate::invoice_repository::business_activity::CREATED_ACADEMY_CUSTOMER_MUTATE_SETTINGS,
-        )
-        .bind(&org)
-        .bind(revision)
-        .bind(wire)
-        .execute(&mut *db)
-        .await?;
-    }
-    sqlx::query(crate::admin_activity::ACADEMY_CUSTOMER_MUTATE_AUDIT)
-        .bind(&org)
-        .execute(db)
-        .await?;
+    dao::save(db, &org, revision, settings.to_string(), previous.is_some()).await?;
     Ok(json!({"revision":revision,"settings":settings}))
 }
 

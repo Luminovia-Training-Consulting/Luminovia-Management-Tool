@@ -62,8 +62,8 @@ async fn select(db: &mut PgConnection, document: &str, version: &str) -> Result<
 }
 async fn permission(db: &mut PgConnection, v: Version) -> Result<Value> {
     select(db, &v.p_document_id, &v.p_version_id).await?;
-    let allowed = sqlx::query("select id from private.billing_upload_invoice")
-        .fetch_optional(db)
+    let allowed = crate::invoice_repository::row_dao::billing_upload_invoice()
+        .optional(db)
         .await?
         .is_some();
     Ok(Value::Bool(allowed))

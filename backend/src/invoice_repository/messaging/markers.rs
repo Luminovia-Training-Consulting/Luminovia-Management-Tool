@@ -13,14 +13,10 @@ pub(super) struct Read {
 async fn lock(db: &mut PgConnection, room: &str) -> Result<String> {
     // Capture before waiting for the row lock so newer manual flags survive a clear.
     let started = jiff::Timestamp::now().to_string();
-    sqlx::query(
-        "select room_id from private.messaging_write_markers
-         where room_id=$1::text::uuid for update",
-    )
-    .bind(room)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    crate::invoice_repository::row_dao::messaging_write_markers(room)
+        .optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     kind(db, room).await?;
     Ok(started)
 }

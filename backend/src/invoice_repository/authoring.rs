@@ -185,8 +185,8 @@ pub(super) async fn offer(db: &mut PgConnection, job: &str, status: &str) -> Res
             return Err(BAD);
         }
         if opening {
-            sqlx::query("select id from private.authoring_company for share")
-                .fetch_optional(&mut *db)
+            crate::invoice_repository::row_dao::authoring_company()
+                .optional(&mut *db)
                 .await?
                 .ok_or(BAD)?;
             let (direct, roster): (bool, bool) =

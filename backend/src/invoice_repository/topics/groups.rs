@@ -125,28 +125,27 @@ async fn lock_course(db: &mut PgConnection, job: &str) -> Result<String> {
     let run:String=sqlx::query_scalar("select course_run_id::text from private.topics_courses where id=$1::text::uuid and course_run_id is not null")
  .bind(job).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     local_context!(&mut *db, "topic_run" => &run).await?;
-    sqlx::query("select id from private.topics_write_runs for no key update")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::topics_write_runs()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select enabled from private.topics_write_platform for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::topics_write_platform()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select id from private.topics_write_company for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::topics_write_company()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select organisation_id from private.topics_write_premium for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::topics_write_premium()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     crate::invoice_repository::context_dao::Lock::key(format!("participant-course:{}", &run))
         .acquire(&mut *db)
         .await?;
-    if sqlx::query("select id from private.topics_existing where course_run_id=$1::text::uuid")
-        .bind(&run)
-        .fetch_optional(db)
+    if crate::invoice_repository::row_dao::topics_existing(&run)
+        .optional(db)
         .await?
         .is_some()
     {

@@ -81,21 +81,21 @@ pub(super) async fn change(db: &mut PgConnection, p: Change) -> Result<Value> {
     if !c.internal {
         require(
             db,
-            "select singleton from private.discussion_identity for share",
+            crate::invoice_repository::row_dao::discussion_identity(),
         )
         .await?;
     }
     if c.org.is_some() {
-        require(db, "select id from private.discussion_run for share").await?;
+        require(
+            db,
+            crate::invoice_repository::row_dao::discussion_run_share(),
+        )
+        .await?;
         company(db, c.internal).await?;
     }
     actor(db).await?;
     if !c.admin {
-        require(
-            db,
-            "select user_id from private.discussion_client for share",
-        )
-        .await?;
+        require(db, crate::invoice_repository::row_dao::discussion_client()).await?;
     }
     let target = if p.p_global {
         None
@@ -142,7 +142,7 @@ pub(super) async fn resolve(db: &mut PgConnection, p: Origin) -> Result<Value> {
         "discussion_user" => &user,
     )
     .await?;
-    require(db, "select id from private.discussion_manage for update").await?;
+    require(db, crate::invoice_repository::row_dao::discussion_manage()).await?;
     let (owned, assigned, enrolled): (Option<bool>, bool, bool) =
         sqlx::query_as("select owned,assigned,enrolled from private.discussion_assignment")
             .fetch_optional(&mut *db)

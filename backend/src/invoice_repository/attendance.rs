@@ -76,8 +76,8 @@ async fn profile(db: &mut PgConnection) -> Result<(String, String)> {
     )
 }
 async fn lms(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select singleton from private.att_lock_platform for share")
-        .fetch_optional(db)
+    crate::invoice_repository::row_dao::att_lock_platform()
+        .optional(db)
         .await?
         .ok_or(DENIED)?;
     Ok(())

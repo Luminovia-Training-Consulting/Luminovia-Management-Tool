@@ -281,8 +281,8 @@ async fn lock(db: &mut PgConnection, key: &str, version: i32) -> Result<Snapshot
                 .acquire(&mut *db)
                 .await?;
         }
-        sqlx::query("select topic_id from private.correct_topics order by topic_id for share")
-            .fetch_all(&mut *db)
+        crate::invoice_repository::row_dao::correct_topics()
+            .drain(&mut *db)
             .await?;
     }
     let actual: i32 =

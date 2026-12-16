@@ -77,8 +77,8 @@ pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
             .fetch_optional(&mut *db)
             .await?;
     if current.unwrap_or(0) != input.p_version
-        || sqlx::query("select id from private.timed_schedule_evidence")
-            .fetch_optional(&mut *db)
+        || crate::invoice_repository::row_dao::timed_schedule_evidence()
+            .optional(&mut *db)
             .await?
             .is_some()
     {
@@ -146,7 +146,7 @@ pub(super) async fn extra(db: &mut PgConnection, input: Extra) -> Result<Value> 
     local_context!(&mut *db, "timed_user" => &participant).await?;
     require(
         db,
-        "select user_id from private.timed_extra_enrolment for share",
+        crate::invoice_repository::row_dao::timed_extra_enrolment(),
     )
     .await?;
     let (start, published): (String, bool) = sqlx::query_as(
@@ -191,11 +191,11 @@ pub(super) async fn without(db: &mut PgConnection, input: Without) -> Result<Val
     if input.p_expected_version < 0 {
         return Err(DENIED);
     }
-    require(db, "select id from private.timed_lock_actor for share").await?;
+    require(db, crate::invoice_repository::row_dao::timed_lock_actor()).await?;
     crate::invoice_repository::context_dao::Lock::actor("", "")
         .acquire(&mut *db)
         .await?;
-    require(db, "select id from private.timed_without_run for share").await?;
+    require(db, crate::invoice_repository::row_dao::timed_without_run()).await?;
     if crate::invoice_repository::exam_papers::timed(db, &run).await? {
         return Err(STALE);
     }

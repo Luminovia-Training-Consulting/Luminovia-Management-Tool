@@ -105,8 +105,8 @@ pub(super) struct Settings {
 
 pub(super) async fn settings(db: &mut PgConnection, p: Settings) -> Result<Value> {
     let room = id(&p.p_room_id)?;
-    sqlx::query("select id from private.messaging_write_manager for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::messaging_write_manager()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let current: i32 = sqlx::query_scalar(
@@ -185,13 +185,10 @@ pub(super) async fn retention(db: &mut PgConnection, p: Retention) -> Result<Val
         .acquire(&mut *db)
         .await?;
     let result = if let Some(key) = &room {
-        sqlx::query(
-            "select id from private.messaging_write_retention where id=$1::text::uuid for update",
-        )
-        .bind(key)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+        crate::invoice_repository::row_dao::messaging_write_retention(key)
+            .optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
         sqlx::query(
             "update private.messaging_write_retention set retention_hours=$1,retention_version=$2
             where id=$3::text::uuid and retention_version=$4",

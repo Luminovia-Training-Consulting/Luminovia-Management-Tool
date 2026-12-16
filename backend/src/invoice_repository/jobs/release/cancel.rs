@@ -137,8 +137,8 @@ impl Locked {
                 sqlx::query("update private.release_write_rooms set owner_id=$2::text::uuid where id=$1::text::uuid").bind(room).bind(next).execute(&mut *db).await?;
             }
         }
-        if sqlx::query("select id from private.release_write_runs for update")
-            .fetch_optional(&mut *db)
+        if crate::invoice_repository::row_dao::release_write_runs()
+            .optional(&mut *db)
             .await?
             .is_none()
         {

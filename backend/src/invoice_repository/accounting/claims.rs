@@ -1,6 +1,7 @@
 //! Check staffing replacements before admitting claims to a page. Continue
 //! scanning through rejected rows so a page never implies a false end.
 use super::*;
+mod dao;
 use crate::invoice_repository::period::stamp;
 use jiff::Timestamp;
 use std::collections::BTreeSet;
@@ -14,9 +15,6 @@ pub(super) struct Input {
     #[serde(default = "default_limit")]
     p_limit: i64,
 }
-const CANDIDATES:&str="select claim_id::text,job_id::text,title,organisation_id::text,organisation_name,currency,gross_total_amount::text,accepted_at::text,capacity from private.register_candidates c
- where ($1::text is null or (accepted_at,claim_id)<($1::text::timestamptz,$2::text::uuid))
- and (title ilike $3 escape '!' or organisation_name ilike $3 escape '!') order by c.accepted_at desc,c.claim_id desc limit 200";
 #[derive(Default)]
 struct Released {
     gross: BTreeMap<String, i128>,
@@ -44,25 +42,17 @@ impl Released {
                 jobs.insert(r.try_get::<&str, _>(1)?);
             }
         }
-        for row in bounded(sqlx::query("select source_claim_id::text,released_gross::text from private.register_released where source_claim_id=any($1::text[]::uuid[]) and released_gross is not null limit $2").bind(&ids).bind(LIMIT).fetch_all(&mut *db).await?)?{
-    *result.gross.entry(row.try_get(0)?).or_default()+=i128::from(cents(row.try_get(1)?)?);
-  }
+        for (claim, gross) in dao::released(db, &ids).await? {
+            *result.gross.entry(claim).or_default() += i128::from(cents(&gross)?);
+        }
         if jobs.is_empty() {
             return Ok(result);
         }
         let mut by_job = BTreeMap::<String, Vec<Assignment>>::new();
         let mut cancelled = vec![];
         let candidates: BTreeSet<_> = ids.into_iter().collect();
-        let staffing =
-            "select claim_id::text,job_id::text,accepted_at::text,status::text,billed::text
-            from private.register_staffing where job_id=any($1::text[]::uuid[]) limit $2";
-        for r in bounded(
-            sqlx::query(staffing)
-                .bind(jobs.into_iter().collect::<Vec<_>>())
-                .bind(LIMIT)
-                .fetch_all(&mut *db)
-                .await?,
-        )? {
+        let jobs: Vec<_> = jobs.into_iter().collect();
+        for r in dao::staffing(db, &jobs).await? {
             let id: String = r.try_get(0)?;
             let billed = r.try_get::<Option<&str>, _>(4)?.is_some();
             if !billed && !candidates.contains(id.as_str()) {
@@ -83,14 +73,15 @@ impl Released {
             return Ok(result);
         }
         let mut slots = BTreeMap::<String, Slots>::new();
-        for r in bounded(sqlx::query("select claim_id::text,starts_at::text,released_at::text from private.register_staffing_sessions where claim_id=any($1::text[]::uuid[]) limit $2")
-   .bind(cancelled).bind(LIMIT).fetch_all(db).await?)?{
-    let s=slots.entry(r.try_get(0)?).or_default();
-    let start=stamp(r.try_get(1)?)?;
-    let release=r.try_get::<Option<&str>,_>(2)?.map(stamp).transpose()?;
-    if release.is_none_or(|t|t>=start){s.retained=true;}
-    s.latest=s.latest.max(release);
-  }
+        for (claim, start, release) in dao::sessions(db, &cancelled).await? {
+            let slot = slots.entry(claim).or_default();
+            let start = stamp(&start)?;
+            let release = release.as_deref().map(stamp).transpose()?;
+            if release.is_none_or(|t| t >= start) {
+                slot.retained = true;
+            }
+            slot.latest = slot.latest.max(release);
+        }
         let released = |a: &Assignment| -> Option<Timestamp> {
             if !a.cancelled {
                 return None;
@@ -135,12 +126,8 @@ pub(super) async fn read(db: &mut PgConnection, p: Input) -> Result<Value> {
     let mut items = vec![];
     let mut seen = 0;
     loop {
-        let rows = sqlx::query(CANDIDATES)
-            .bind(&cursor.at)
-            .bind(&cursor.key)
-            .bind(&filter)
-            .fetch_all(&mut *db)
-            .await?;
+        let rows =
+            dao::candidates(db, cursor.at.as_deref(), cursor.key.as_deref(), &filter).await?;
         seen += rows.len();
         if seen > MAX_PAYMENTS {
             return Err(ReadError::TooLarge);

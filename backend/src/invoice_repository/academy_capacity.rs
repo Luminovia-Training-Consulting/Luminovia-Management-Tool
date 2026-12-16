@@ -2,7 +2,8 @@
 //! READ COMMITTED statement sees the winner when two writers want the last
 //! seat. Keep the reservation locked through the enrolment and its effects.
 use super::ReadError;
-use sqlx::{PgConnection, Row};
+use sqlx::PgConnection;
+mod dao;
 
 #[derive(Clone, Copy)]
 pub(super) enum Writer {
@@ -11,39 +12,15 @@ pub(super) enum Writer {
 }
 
 impl Writer {
-    fn facts(self) -> &'static str {
-        match self {
-            Self::Command => {
-                "select run_id::text,learner_id::text,edition,published,draft,learner_capacity from private.command_course_capacity"
-            }
-            Self::Integration => {
-                "select run_id::text,learner_id::text,edition,published,draft,learner_capacity from private.ciw_course_capacity"
-            }
-        }
-    }
-
-    fn others(self) -> &'static str {
-        match self {
-            Self::Command => "select occupied from private.command_course_others limit 1 offset $1",
-            Self::Integration => "select occupied from private.ciw_course_others limit 1 offset $1",
-        }
-    }
-
     pub(super) async fn check(self, db: &mut PgConnection, status: &str) -> Result<(), ReadError> {
-        let row = sqlx::query(self.facts())
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(ReadError::Denied)?;
-        if row.try_get::<&str, _>("edition")? != "internal" && row.try_get::<bool, _>("draft")? {
-            let capacity =
-                published_capacity(row.try_get("published")?, row.try_get("learner_capacity")?)?;
-            if super::quota::reached(db, sqlx::query(self.others()), i64::from(capacity)).await? {
+        let facts = self.facts(db).await?.ok_or(ReadError::Denied)?;
+        if facts.edition != "internal" && facts.draft {
+            let capacity = published_capacity(facts.published, facts.capacity)?;
+            if self.reached(db, capacity).await? {
                 return Err(ReadError::AcademyCourseCapacityReached);
             }
         }
-        let run: &str = row.try_get("run_id")?;
-        let learner: &str = row.try_get("learner_id")?;
-        local_context!(db, "capacity_checked" => format!("v1/{run}/{learner}/{status}")).await?;
+        dao::checked(db, &format!("v1/{}/{}/{status}", facts.run, facts.learner)).await?;
         Ok(())
     }
 }
@@ -57,6 +34,5 @@ fn published_capacity(published: bool, capacity: Option<i32>) -> Result<i32, Rea
 }
 
 pub(super) async fn finish(db: &mut PgConnection) -> Result<(), sqlx::Error> {
-    local_context!(db, "capacity_checked" => "").await?;
-    Ok(())
+    dao::checked(db, "").await
 }

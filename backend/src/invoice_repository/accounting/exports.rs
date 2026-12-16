@@ -95,8 +95,8 @@ pub(super) async fn create(db: &mut PgConnection, p: Create) -> Result<Value> {
     }
     let source = p.p_source;
     let gross = source.bind(db).await?;
-    sqlx::query("select id from private.register_write_account for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::register_write_account()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     crate::invoice_repository::context_dao::Lock::actor("accounting-actor:", "")

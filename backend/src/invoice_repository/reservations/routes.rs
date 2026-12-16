@@ -190,16 +190,16 @@ pub(super) async fn contract(db: &mut PgConnection, form: Contract) -> Result<Va
         .await?;
     lock(
         db,
-        "select id from private.reservation_write_actor for share",
+        crate::invoice_repository::row_dao::reservation_write_actor(),
     )
     .await?;
-    sqlx::query("select role from private.reservation_write_roles order by role for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::reservation_write_roles()
+        .drain(&mut *db)
         .await?;
     if shared {
         lock(
             db,
-            "select organisation_id from private.reservation_contract_membership for share",
+            crate::invoice_repository::row_dao::reservation_contract_membership(),
         )
         .await?;
     }
@@ -224,7 +224,7 @@ pub(super) async fn contract(db: &mut PgConnection, form: Contract) -> Result<Va
         }
         lock(
             db,
-            "select id from private.reservation_contract_company for share",
+            crate::invoice_repository::row_dao::reservation_contract_company(),
         )
         .await?;
         if !binding.try_get::<bool, _>("document_ok")? {
@@ -234,7 +234,7 @@ pub(super) async fn contract(db: &mut PgConnection, form: Contract) -> Result<Va
     }
     lock(
         db,
-        "select id from private.reservation_contract_company for share",
+        crate::invoice_repository::row_dao::reservation_contract_company(),
     )
     .await?;
     let reservation = allocation::reserve(db, input, &actor, true).await?;
@@ -275,13 +275,13 @@ pub(super) async fn portfolio(db: &mut PgConnection, form: Evidence) -> Result<V
     if !actor.internal {
         lock(
             db,
-            "select installation_id from private.reservation_write_installation for share",
+            crate::invoice_repository::row_dao::reservation_write_installation(),
         )
         .await?;
     }
     lock(
         db,
-        "select id from private.reservation_write_actor for share",
+        crate::invoice_repository::row_dao::reservation_write_actor(),
     )
     .await?;
     let reservation = allocation::reserve(

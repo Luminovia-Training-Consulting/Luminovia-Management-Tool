@@ -84,8 +84,11 @@ async fn context(db: &mut PgConnection, run: &str, version: &str, client: &str) 
     .await?;
     Ok(())
 }
-async fn require(db: &mut PgConnection, query: &'static str) -> Result<()> {
-    sqlx::query(query).fetch_optional(db).await?.ok_or(DENIED)?;
+async fn require(
+    db: &mut PgConnection,
+    query: crate::invoice_repository::row_dao::Rows,
+) -> Result<()> {
+    query.optional(db).await?.ok_or(DENIED)?;
     Ok(())
 }
 async fn lock(db: &mut PgConnection, run: &str, client: &str, submission: bool) -> Result<()> {
@@ -97,52 +100,64 @@ async fn lock(db: &mut PgConnection, run: &str, client: &str, submission: bool) 
     if !internal {
         require(
             db,
-            "select singleton from private.upload_lock_installation for share",
+            crate::invoice_repository::row_dao::upload_lock_installation(),
         )
         .await?
     }
+    require(db, crate::invoice_repository::row_dao::upload_lock_run()).await?;
     require(
         db,
-        "select id from private.upload_lock_run for no key update",
+        crate::invoice_repository::row_dao::upload_lock_company(),
     )
     .await?;
-    require(db, "select id from private.upload_lock_company for share").await?;
     if internal {
         require(
             db,
-            "select enabled from private.upload_lock_platform for share",
+            crate::invoice_repository::row_dao::upload_lock_platform(),
         )
         .await?;
         if submission {
             require(
                 db,
-                "select organisation_id from private.upload_lock_premium for share",
+                crate::invoice_repository::row_dao::upload_lock_premium(),
             )
             .await?
         }
     }
-    require(db,if submission{"select id from private.upload_lock_account where email_confirmed_at is not null for share"}else{"select id from private.upload_lock_account for share"}).await?;
-    require(db, "select id from private.upload_lock_profile for share").await?;
-    sqlx::query("select user_id from private.upload_lock_roles order by role for share")
-        .execute(&mut *db)
+    require(
+        db,
+        if submission {
+            crate::invoice_repository::row_dao::upload_lock_account_email_confirmed_at()
+        } else {
+            crate::invoice_repository::row_dao::upload_lock_account()
+        },
+    )
+    .await?;
+    require(
+        db,
+        crate::invoice_repository::row_dao::upload_lock_profile(),
+    )
+    .await?;
+    crate::invoice_repository::row_dao::upload_lock_roles()
+        .drain(&mut *db)
         .await?;
     if submission {
         require(
             db,
-            "select user_id from private.upload_lock_members for share",
+            crate::invoice_repository::row_dao::upload_lock_members(),
         )
         .await?;
         require(
             db,
-            "select user_id from private.upload_lock_enrolled for share",
+            crate::invoice_repository::row_dao::upload_lock_enrolled(),
         )
         .await?;
     } else {
-        sqlx::query("select user_id from private.upload_lock_client for share")
-            .execute(&mut *db)
+        crate::invoice_repository::row_dao::upload_lock_client()
+            .drain(&mut *db)
             .await?;
     }
-    require(db, "select id from private.upload_scope").await
+    require(db, crate::invoice_repository::row_dao::upload_scope()).await
 }
 async fn h5p(db: &mut PgConnection, p: Package) -> Result<Value> {
     reserve(db, p, true).await
@@ -200,7 +215,7 @@ async fn reserve(db: &mut PgConnection, p: Package, h5p: bool) -> Result<Value> 
 }
 async fn status(db: &mut PgConnection, p: Status) -> Result<Value> {
     context(db, &id(&p.p_run_id)?, &id(&p.p_version_id)?, "").await?;
-    require(db, "select id from private.upload_scope").await?;
+    require(db, crate::invoice_repository::row_dao::upload_scope()).await?;
     let Some(row) = sqlx::query(
         "select id::text,owner_id::text,uploaded_by::text,scope,kind,room_id::text,job_id::text,
          original_name,mime_type,size_bytes,status,client_id::text,current_version_id::text,

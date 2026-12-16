@@ -111,8 +111,8 @@ async fn scope(
         "TimeZone" => @fixed: "UTC",
     )
     .await?;
-    sqlx::query("select 1 from private.lw_identity for share")
-        .fetch_optional(db)
+    crate::invoice_repository::row_dao::lw_identity()
+        .optional(db)
         .await?
         .ok_or(DENIED)?;
     Ok(jiff::Timestamp::now())

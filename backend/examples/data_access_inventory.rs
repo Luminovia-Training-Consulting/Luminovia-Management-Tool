@@ -225,6 +225,12 @@ mod tests {
                 return Ok(());
             }
             files += 1;
+            assert_eq!(
+                statement_candidates(source),
+                0,
+                "embedded statement in {}",
+                path.display()
+            );
             for token in [
                 "sqlx::query",
                 "query(",
@@ -258,6 +264,15 @@ mod tests {
         visit(&root.join("readiness"), &root, &mut inspect)?;
         for module in [
             "academy",
+            "academy_capacity",
+            "academy_profile",
+            "academy_upload",
+            "access",
+            "access_files",
+            "accounting",
+            "accounting/approval",
+            "accounting/browser",
+            "accounting/claims",
             "notice_policy",
             "consent_effects",
             "orders/recorded",
@@ -270,7 +285,18 @@ mod tests {
             inspect(&file, &fs::read_to_string(root.join(&file))?)?;
             if matches!(
                 module,
-                "academy" | "notice_policy" | "consent_effects" | "notification_create"
+                "academy_capacity"
+                    | "academy_profile"
+                    | "academy_upload"
+                    | "access"
+                    | "access_files"
+                    | "accounting/approval"
+                    | "accounting/browser"
+                    | "accounting/claims"
+                    | "academy"
+                    | "notice_policy"
+                    | "consent_effects"
+                    | "notification_create"
             ) && root.join(module).is_dir()
             {
                 visit(&root.join(module), &root, &mut inspect)?;
@@ -323,6 +349,23 @@ mod tests {
             ("jobs/handoffs/dao.rs", 0),
             ("jobs/views/dao.rs", 0),
             ("jobs/publish/dao.rs", 2),
+            ("academy_capacity/dao.rs", 0),
+            ("academy_profile/branding/dao.rs", 1),
+            ("academy_profile/customer/dao.rs", 3),
+            ("academy_profile/dao.rs", 0),
+            ("academy_profile/exams/dao.rs", 0),
+            ("academy_profile/personal/dao.rs", 2),
+            ("academy_profile/support/dao.rs", 2),
+            ("academy_upload/allocation/dao.rs", 0),
+            ("academy_upload/dao.rs", 0),
+            ("academy_upload/status/dao.rs", 0),
+            ("access/dao.rs", 0),
+            ("access_files/dao.rs", 0),
+            ("accounting/dao.rs", 0),
+            ("accounting/approval/dao.rs", 0),
+            ("accounting/browser/dao.rs", 0),
+            ("accounting/claims/dao.rs", 0),
+            ("row_dao.rs", 0),
             ("session_dao.rs", 1),
             ("context_dao.rs", 0),
             ("academy/chat/dao.rs", 4),
@@ -384,6 +427,13 @@ mod tests {
                     path.display()
                 );
             }
+            // Imported constants are tracked by the execution cap. Detect
+            // SQL literals even when a helper or alias hides the SQLx call.
+            let inline_budget = usize::from(file == "academy/chat/dao.rs");
+            assert!(
+                statement_candidates(&source) <= inline_budget,
+                "embedded statement in {file}"
+            );
             for tail in source.split("Func::cust(").skip(1) {
                 let function = tail.split(')').next().unwrap();
                 assert!(
@@ -399,6 +449,7 @@ mod tests {
                             | r#""pg_catalog.pg_advisory_xact_lock_shared""#
                             | r#""pg_catalog.pg_trigger_depth""#
                             | r#""pg_catalog.pg_has_role""#
+                            | r#""pg_catalog.row_security_active""#
                             | r#""pg_catalog.pg_try_advisory_xact_lock""#
                             | r#""pg_catalog.session_user""#
                             | r#""pg_catalog.starts_with""#
@@ -455,7 +506,7 @@ mod tests {
             legacy += counts.queries - counts.bound_statements;
             Ok(())
         })?;
-        assert!(legacy <= 3740, "legacy SQLx markers increased to {legacy}");
+        assert!(legacy <= 3251, "legacy SQLx markers increased to {legacy}");
         Ok(())
     }
 

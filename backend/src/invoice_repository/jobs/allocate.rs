@@ -137,8 +137,8 @@ impl Command {
             "teacher_id" => &self.person,
         )
         .await?;
-        if sqlx::query("select id from private.allocate_profile for share")
-            .fetch_optional(&mut *db)
+        if crate::invoice_repository::row_dao::allocate_profile()
+            .optional(&mut *db)
             .await?
             .is_none()
         {
@@ -158,8 +158,8 @@ impl Command {
  if job!=self.key||self.review.is_some()&&exception!=self.override_missing{return Ok(status("idempotency_conflict"))}
  return Ok(json!({"claim_id":claim,"status":state}))
  }
-        if sqlx::query("select id from private.allocate_jobs for update")
-            .fetch_optional(&mut *db)
+        if crate::invoice_repository::row_dao::allocate_jobs()
+            .optional(&mut *db)
             .await?
             .is_none()
         {

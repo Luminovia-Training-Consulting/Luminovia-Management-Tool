@@ -8,7 +8,9 @@ fn decode(s: &str) -> Result<Value> {
     serde_json::from_str(s).map_err(|_| INVALID)
 }
 async fn brand(db: &mut PgConnection) -> Result<Value> {
-    let Some(row)=sqlx::query("select name,short_name,theme_color,release_name,release_short_name,release_color from private.access_file_brand").fetch_optional(db).await? else{return Ok(Value::Null)};
+    let Some(row) = dao::brand(db).await? else {
+        return Ok(Value::Null);
+    };
     let field = |key: &str, fallback: &str, default: &str| -> Result<String> {
         Ok(row
             .try_get::<Option<String>, _>(key)?
@@ -21,7 +23,7 @@ async fn brand(db: &mut PgConnection) -> Result<Value> {
     )
 }
 pub(super) async fn completion(db: &mut PgConnection, internal: bool) -> Result<Value> {
-    let row=sqlx::query("select id::text,snapshot::text,created_at::text,academy_pdf_brand::text from private.access_file_completion").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let row = dao::completion(db).await?.ok_or(DENIED)?;
     let mut result = decode(text(&row, "snapshot")?)?;
     let fields = result.as_object_mut().ok_or(INVALID)?;
     fields.insert("id".into(), json!(text(&row, "id")?));
@@ -39,12 +41,7 @@ pub(super) async fn completion(db: &mut PgConnection, internal: bool) -> Result<
     Ok(result)
 }
 pub(super) async fn attendance(db: &mut PgConnection, internal: bool, csv: bool) -> Result<Value> {
-    let (run, title, session) = sqlx::query_as::<_, (String, String, Option<String>)>(
-        "select id::text,title,session_id::text from private.access_file_report",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let (run, title, session) = dao::report(db).await?.ok_or(DENIED)?;
     let Some(session) = session else {
         if !internal {
             return Err(DENIED);
@@ -66,15 +63,9 @@ pub(super) async fn attendance(db: &mut PgConnection, internal: bool, csv: bool)
         json!({"p_run_id":run,"p_session_id":session}),
     )
     .await?;
-    let marks = bounded(
-        sqlx::query_as::<_, (String, Option<i32>)>(
-            "select user_id::text,minutes::int from private.access_file_minutes limit 50001",
-        )
-        .fetch_all(&mut *db)
-        .await?,
-    )?
-    .into_iter()
-    .collect::<BTreeMap<_, _>>();
+    let marks = bounded(dao::minutes(db).await?)?
+        .into_iter()
+        .collect::<BTreeMap<_, _>>();
     let members = register["rows"].as_array().ok_or(INVALID)?;
     let mut roster = Vec::with_capacity(members.len());
     for member in members {

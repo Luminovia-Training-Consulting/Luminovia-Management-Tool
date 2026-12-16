@@ -87,8 +87,8 @@ async fn scope(db: &mut PgConnection, org: &str, user: Option<&str>) -> Result<(
 }
 async fn target(db: &mut PgConnection, org: &str, user: &str) -> Result<()> {
     scope(db, org, Some(user)).await?;
-    sqlx::query("select id from private.participant_target")
-        .fetch_optional(db)
+    crate::invoice_repository::row_dao::participant_target()
+        .optional(db)
         .await?
         .ok_or(DENIED)?;
     Ok(())

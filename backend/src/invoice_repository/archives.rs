@@ -120,13 +120,13 @@ impl Scope {
                     .ok_or(DENIED)?;
             }
         }
-        sqlx::query("select id from private.archives_lock_actor for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::archives_lock_actor()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
         if drafts {
-            sqlx::query("select user_id from private.archives_lock_role order by role for share")
-                .fetch_all(&mut *db)
+            crate::invoice_repository::row_dao::archives_lock_role()
+                .drain(&mut *db)
                 .await?;
         }
         let scope = if drafts {

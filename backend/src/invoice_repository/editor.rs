@@ -81,9 +81,8 @@ async fn manager(db: &mut PgConnection, company: Option<&str>) -> Result<bool> {
         .await?
         .ok_or(DENIED)?;
     if let Some(org) = company {
-        sqlx::query("select id from private.editor_companies where id=$1::text::uuid")
-            .bind(org)
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::editor_companies(org)
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
         if !manager && !framework::ready(db, &[org.to_owned()]).await?.contains(org) {

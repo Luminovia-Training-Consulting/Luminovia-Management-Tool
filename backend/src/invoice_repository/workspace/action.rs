@@ -74,17 +74,17 @@ async fn audit(db: &mut PgConnection, event: &str, target: &str, data: Value) ->
         .await?;
     Ok(())
 }
-async fn lock(db: &mut PgConnection, q: &'static str) -> Result<()> {
-    sqlx::query(q).fetch_optional(db).await?.ok_or(DENIED)?;
+async fn lock(db: &mut PgConnection, q: crate::invoice_repository::row_dao::Rows) -> Result<()> {
+    q.optional(db).await?.ok_or(DENIED)?;
     Ok(())
 }
 async fn authority(db: &mut PgConnection) -> Result<()> {
-    lock(db, "select id from private.ws_lock_account for share").await?;
-    sqlx::query("select role from private.ws_lock_roles order by role for share")
-        .fetch_all(&mut *db)
+    lock(db, crate::invoice_repository::row_dao::ws_lock_account()).await?;
+    crate::invoice_repository::row_dao::ws_lock_roles()
+        .drain(&mut *db)
         .await?;
-    sqlx::query("select id from private.ws_lock_claims order by id for share")
-        .fetch_all(db)
+    crate::invoice_repository::row_dao::ws_lock_claims()
+        .drain(db)
         .await?;
     Ok(())
 }
@@ -101,19 +101,11 @@ pub(super) async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
         "workspace_run" => &run,
     )
     .await?;
-    lock(db, "select id from private.ws_lock_run for no key update").await?;
-    lock(
-        db,
-        "select singleton from private.ws_lock_platform for share",
-    )
-    .await?;
-    lock(db, "select id from private.ws_lock_company for share").await?;
+    lock(db, crate::invoice_repository::row_dao::ws_lock_run()).await?;
+    lock(db, crate::invoice_repository::row_dao::ws_lock_platform()).await?;
+    lock(db, crate::invoice_repository::row_dao::ws_lock_company()).await?;
     if !matches!(kind, "resource_share" | "resource_remove") || super::premium(db).await? {
-        lock(
-            db,
-            "select organisation_id from private.ws_lock_premium for share",
-        )
-        .await?;
+        lock(db, crate::invoice_repository::row_dao::ws_lock_premium()).await?;
     }
     authority(db).await?;
     let scope = context(db, &run).await?;
@@ -204,9 +196,8 @@ pub(in crate::invoice_repository) async fn apply(
                 x => Some(key(x)?),
             };
             if let Some(k) = &target {
-                sqlx::query("select id from private.ws_contact_facts where id=$1::text::uuid")
-                    .bind(k)
-                    .fetch_optional(&mut *db)
+                crate::invoice_repository::row_dao::ws_contact_facts(k)
+                    .optional(&mut *db)
                     .await?
                     .ok_or(DENIED)?;
             }

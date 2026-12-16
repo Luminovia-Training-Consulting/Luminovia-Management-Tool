@@ -37,20 +37,18 @@ impl Mentions {
             &format!("{{{}}}", self.sorted.join(",")),
         )
         .await?;
-        sqlx::query("select id from private.chat_write_lock_profiles order by id for share")
-            .fetch_all(&mut *db)
+        crate::invoice_repository::row_dao::chat_write_lock_profiles()
+            .drain(&mut *db)
             .await?;
         sqlx::query("select user_id,role from private.chat_write_lock_roles order by user_id,role for share")
             .fetch_all(&mut *db).await?;
-        sqlx::query("select id from private.chat_write_lock_room for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::chat_write_lock_room()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query(
-            "select user_id from private.chat_write_lock_members order by user_id for share",
-        )
-        .fetch_all(&mut *db)
-        .await?;
+        crate::invoice_repository::row_dao::chat_write_lock_members()
+            .drain(&mut *db)
+            .await?;
         // A single false row is an authorized room with no mentions.
         // An empty result means the room or route is no longer authorized.
         let targets = sqlx::query_scalar::<_, bool>(

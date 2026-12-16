@@ -124,7 +124,7 @@ async fn change(db: &mut PgConnection, p: Accept, user: String, accepting: bool)
     let org = uuid(&p.p_organisation_id)?;
     let req = uuid(&p.p_request_id)?;
     scope(db, &org, Some(&user)).await?;
-    changes::require(db, "select id from private.participant_writer").await?;
+    changes::require(db, crate::invoice_repository::row_dao::participant_writer()).await?;
     membership_lock(db, &user).await?;
     local_context!(&mut *db, "participant_request" => &req).await?;
     let prior:Option<(String,String,String,String)>=sqlx::query_as("select organisation_id::text,user_id::text,command,result::text from private.participant_change_receipt")

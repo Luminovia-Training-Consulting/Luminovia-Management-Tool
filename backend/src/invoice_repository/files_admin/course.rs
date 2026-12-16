@@ -1,8 +1,12 @@
 use super::*;
 
 async fn file(db: &mut PgConnection) -> Result<()> {
-    require(db, "select id from private.filing_document for share").await?;
-    require(db, "select id from private.filing_version for share").await
+    require(
+        db,
+        crate::invoice_repository::row_dao::filing_document_share(),
+    )
+    .await?;
+    require(db, crate::invoice_repository::row_dao::filing_version()).await
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -19,9 +23,9 @@ pub(super) async fn outline(db: &mut PgConnection, p: Outline) -> Result<Value> 
     crate::invoice_repository::context_dao::Lock::actor("", "")
         .acquire(&mut *db)
         .await?;
-    require(db, "select id from private.filing_outline_run for share").await?;
+    require(db, crate::invoice_repository::row_dao::filing_outline_run()).await?;
     file(db).await?;
-    require(db, "select run_id from private.filing_outline").await?;
+    require(db, crate::invoice_repository::row_dao::filing_outline()).await?;
     let previous: Option<(String, i32)> =
         sqlx::query_as("select version_id::text,revision from private.filing_outlines for update")
             .fetch_optional(&mut *db)
@@ -70,48 +74,36 @@ async fn lock_course(db: &mut PgConnection) -> Result<bool> {
         .await?
         .ok_or(DENIED)?;
     if !internal {
-        require(
-            db,
-            "select singleton from private.filing_identity for share",
-        )
-        .await?;
+        require(db, crate::invoice_repository::row_dao::filing_identity()).await?;
         actor(db).await?;
-        require(
-            db,
-            "select role from private.filing_roles order by role for share",
-        )
-        .await?;
+        require(db, crate::invoice_repository::row_dao::filing_roles()).await?;
     }
-    require(db, "select id from private.filing_run for no key update").await?;
+    require(db, crate::invoice_repository::row_dao::filing_run()).await?;
     if internal {
-        require(
-            db,
-            "select singleton from private.filing_platform for share",
-        )
-        .await?;
+        require(db, crate::invoice_repository::row_dao::filing_platform()).await?;
     }
-    require(db, "select id from private.filing_company for share").await?;
+    require(db, crate::invoice_repository::row_dao::filing_company()).await?;
     if internal {
-        require(
-            db,
-            "select organisation_id from private.filing_premium for share",
-        )
-        .await?;
+        require(db, crate::invoice_repository::row_dao::filing_premium()).await?;
     } else {
-        sqlx::query("select organisation_id from private.filing_clients for share")
-            .fetch_all(&mut *db)
+        crate::invoice_repository::row_dao::filing_clients()
+            .drain(&mut *db)
             .await?;
     }
-    require(db, "select id from private.filing_session for share").await?;
+    require(db, crate::invoice_repository::row_dao::filing_session()).await?;
     if internal {
         // The internal action publishes a share. Serialize against every
         // other document registry before taking the version lock.
-        require(db, "select id from private.filing_document for update").await?;
-        require(db, "select id from private.filing_version for share").await?;
+        require(
+            db,
+            crate::invoice_repository::row_dao::filing_document_update(),
+        )
+        .await?;
+        require(db, crate::invoice_repository::row_dao::filing_version()).await?;
     } else {
         file(db).await?;
     }
-    require(db, "select version_id from private.filing_evidence").await?;
+    require(db, crate::invoice_repository::row_dao::filing_evidence()).await?;
     Ok(internal)
 }
 async fn share(db: &mut PgConnection, run: &str, version: &str) -> Result<String> {

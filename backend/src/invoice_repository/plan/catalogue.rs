@@ -18,8 +18,8 @@ fn uuid(v: &Value) -> Result<String> {
 async fn company(db: &mut PgConnection, value: &Value) -> Result<String> {
     let dest = uuid(value)?;
     local_context!(&mut *db, "plan_company" => &dest).await?;
-    sqlx::query("select id from private.plan_cat_company for share")
-        .fetch_optional(db)
+    crate::invoice_repository::row_dao::plan_cat_company()
+        .optional(db)
         .await?
         .ok_or(BAD)?;
     Ok(dest)
@@ -33,8 +33,8 @@ async fn template(db: &mut PgConnection, value: &Value) -> Result<()> {
     Ok(())
 }
 async fn create(db: &mut PgConnection, mut v: Value, kind: &str, key: &str) -> Result<String> {
-    sqlx::query("select id from private.plan_cat_account for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::plan_cat_account()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let a = sqlx::query("select * from private.plan_cat_actor")
@@ -157,8 +157,8 @@ async fn job(db: &mut PgConnection, target: &str) -> Result<Value> {
     )
 }
 pub(super) async fn apply(db: &mut PgConnection, op: Operation<'_>) -> Result<Value> {
-    sqlx::query("select actor from private.plan_cat_actor")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::plan_cat_actor()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let mut v = op.values;

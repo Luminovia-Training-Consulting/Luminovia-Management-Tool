@@ -71,14 +71,12 @@ async fn locks(
             .acquire(&mut *db)
             .await?;
     }
-    sqlx::query("select id from private.handoff_write_jobs where id=$1::text::uuid for update")
-        .bind(job)
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::handoff_write_jobs(job)
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select id from private.handoff_write_claims where id=$1::text::uuid for update")
-        .bind(claim)
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::handoff_write_claims(claim)
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     Ok(())

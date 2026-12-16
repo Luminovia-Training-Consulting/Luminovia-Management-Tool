@@ -198,9 +198,8 @@ async fn previous(
         }
         return Ok(Some(json!({"course_run_id":target})));
     }
-    sqlx::query("select id from private.calendar_lock_runs where id=$1::text::uuid for share")
-        .bind(source)
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::calendar_lock_runs(source)
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     crate::invoice_repository::context_dao::Lock::key(format!("training-delivery:{}", source))
@@ -265,9 +264,8 @@ pub(super) async fn copy(db: &mut PgConnection, p: Input) -> Result<Value> {
     let key = run.try_get::<&str, _>(1)?;
     let zone = run.try_get::<&str, _>(2)?;
     let language = run.try_get::<Option<&str>, _>(3)?;
-    sqlx::query("select id from private.calendar_templates where id=$1::text::uuid for share")
-        .bind(key)
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::calendar_templates(key)
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let original = facts::template(db).await?;

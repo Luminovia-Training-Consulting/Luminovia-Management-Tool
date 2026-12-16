@@ -91,9 +91,8 @@ pub(in crate::invoice_repository) async fn run(
     }
     let expected: Value = serde_json::from_str(&raw).map_err(|_| INVALID)?;
     authorize(db).await?;
-    if sqlx::query("select id from private.deletion_operations where plan_id=$1::text::uuid")
-        .bind(&plan)
-        .fetch_optional(&mut *db)
+    if crate::invoice_repository::row_dao::deletion_operations(&plan)
+        .optional(&mut *db)
         .await?
         .is_some()
     {

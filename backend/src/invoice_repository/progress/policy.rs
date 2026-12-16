@@ -152,9 +152,8 @@ async fn publish(db: &mut PgConnection, run: &str, p: &Value, revision: i32) -> 
     let competency = optional_id(&p["competency_id"])?;
     let level = optional_id(&p["minimum_level_id"])?;
     if let Some(key) = &assignment {
-        sqlx::query("select id from private.progress_assignments where id=$1::text::uuid")
-            .bind(key)
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::progress_assignments(key)
+            .optional(&mut *db)
             .await?
             .ok_or(BAD)?;
     }
@@ -252,8 +251,8 @@ pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value
             return Err(DENIED);
         }
         local_context!(&mut *db, "progress_user" => &user).await?;
-        sqlx::query("select user_id from private.progress_set_member for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::progress_set_member()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
         let current = sqlx::query_scalar::<_, Option<i32>>(

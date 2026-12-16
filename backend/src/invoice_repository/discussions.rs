@@ -40,33 +40,29 @@ fn optional(v: Value) -> Result<Option<String>> {
 fn text<'a>(r: &'a PgRow, k: &str) -> Result<&'a str> {
     Ok(r.try_get(k)?)
 }
-async fn require(db: &mut PgConnection, q: &'static str) -> Result<()> {
-    sqlx::query(q).fetch_optional(db).await?.ok_or(DENIED)?;
+async fn require(db: &mut PgConnection, q: crate::invoice_repository::row_dao::Rows) -> Result<()> {
+    q.optional(db).await?.ok_or(DENIED)?;
     Ok(())
 }
 async fn actor(db: &mut PgConnection) -> Result<()> {
-    require(db, "select id from private.discussion_actor_lock for share").await?;
     require(
         db,
-        "select role from private.discussion_roles order by role for share",
+        crate::invoice_repository::row_dao::discussion_actor_lock(),
     )
-    .await
+    .await?;
+    require(db, crate::invoice_repository::row_dao::discussion_roles()).await
 }
 async fn company(db: &mut PgConnection, internal: bool) -> Result<()> {
     if internal {
         require(
             db,
-            "select singleton from private.discussion_platform for share",
+            crate::invoice_repository::row_dao::discussion_platform(),
         )
         .await?;
     }
-    require(db, "select id from private.discussion_company for share").await?;
+    require(db, crate::invoice_repository::row_dao::discussion_company()).await?;
     if internal {
-        require(
-            db,
-            "select organisation_id from private.discussion_premium for share",
-        )
-        .await?;
+        require(db, crate::invoice_repository::row_dao::discussion_premium()).await?;
     }
     Ok(())
 }

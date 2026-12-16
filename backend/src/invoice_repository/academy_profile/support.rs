@@ -1,5 +1,5 @@
 //! Support grants deliberately expose only an installation or course diagnostic.
-use super::{BAD, CONFLICT, DENIED, INVALID, Result, context, lock, uuid};
+use super::{BAD, CONFLICT, DENIED, Gate, INVALID, Result, context, lock, uuid};
 use crate::invoice_repository::period::{stamp, utc};
 use jiff::Timestamp;
 use serde::Deserialize;
@@ -13,6 +13,8 @@ pub(super) struct Command {
     #[serde(default = "empty")]
     p_payload: Value,
 }
+
+mod dao;
 
 fn empty() -> Value {
     json!({})
@@ -31,18 +33,7 @@ struct Subject {
 
 impl Subject {
     async fn read(db: &mut PgConnection) -> Result<Self> {
-        let row = sqlx::query("select id::text,installation_id::text,edition,email,release,local_admin,recipient,licensed from private.academy_support_actor")
-            .fetch_optional(db).await?.ok_or(DENIED)?;
-        Ok(Self {
-            id: row.try_get("id")?,
-            installation: row.try_get("installation_id")?,
-            edition: row.try_get("edition")?,
-            email: row.try_get("email")?,
-            release: row.try_get("release")?,
-            admin: row.try_get("local_admin")?,
-            recipient: row.try_get("recipient")?,
-            licensed: row.try_get("licensed")?,
-        })
+        dao::subject(db).await?.ok_or(DENIED)
     }
 
     fn decision(&self, action: &str, grant: &str) -> Value {
@@ -131,14 +122,7 @@ pub(super) async fn execute(db: &mut PgConnection, input: Command) -> Result<Val
     if action == "read" {
         lock_licence(db).await?;
     }
-    let row = sqlx::query(
-        "select id::text,grantee_id::text,grantee_email,granted_by::text,scope,course_id::text,
-        purpose,duration_minutes,granted_at::text,expires_at::text,revoked_at::text,revoked_by::text
-        from private.academy_support_lock_grant for share",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let row = dao::lock_grant(db).await?.ok_or(DENIED)?;
     let grant = Grant::from_row(&row)?;
     let now = Timestamp::now();
     if action == "audit" {
@@ -150,10 +134,9 @@ pub(super) async fn execute(db: &mut PgConnection, input: Command) -> Result<Val
 
 async fn list(db: &mut PgConnection, subject: Subject) -> Result<Value> {
     let now = jiff::Timestamp::now();
-    let grants = sqlx::query("select g.id::text,g.grantee_id::text,g.grantee_email,g.granted_by::text,g.scope,g.course_id::text,
-        g.purpose,g.duration_minutes,g.granted_at::text,g.expires_at::text,g.revoked_at::text,g.revoked_by::text
-        from private.academy_support_visible g order by g.granted_at desc,g.id limit 100")
-        .fetch_all(db).await?.iter()
+    let grants = dao::grants(db)
+        .await?
+        .iter()
         .map(|row| Grant::from_row(row).map(|grant| grant.summary(now)))
         .collect::<Result<Vec<_>>>()?;
     Ok(json!({
@@ -164,22 +147,12 @@ async fn list(db: &mut PgConnection, subject: Subject) -> Result<Value> {
 }
 
 async fn lock_licence(db: &mut PgConnection) -> Result<()> {
-    lock(
-        db,
-        "select installation_id from private.academy_support_lock_installation for share",
-    )
-    .await
+    lock(db, Gate::SupportInstallation).await
 }
 
 async fn lock_admin(db: &mut PgConnection) -> Result<Subject> {
-    lock(
-        db,
-        "select id from private.academy_support_lock_profile for share",
-    )
-    .await?;
-    sqlx::query("select role from private.academy_support_lock_roles order by role for share")
-        .fetch_all(&mut *db)
-        .await?;
+    lock(db, Gate::SupportProfile).await?;
+    dao::lock_roles(db).await?;
     let subject = Subject::read(db).await?;
     subject.admin.then_some(subject).ok_or(DENIED)
 }
@@ -222,43 +195,33 @@ async fn grant(db: &mut PgConnection, id: &str, payload: Value) -> Result<Value>
     }
     if let Some(course) = course.as_deref() {
         context(db, "luminovia.support_course", course).await?;
-        sqlx::query("select id from private.academy_support_course_facts")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(BAD)?;
+        if !dao::course_exists(db).await? {
+            return Err(BAD);
+        }
     }
     context(db, "luminovia.support_recipient", &email).await?;
-    let recipient: String =
-        sqlx::query_scalar("select id::text from private.academy_support_recipient_lookup")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(BAD)?;
+    let recipient = dao::recipient(db).await?.ok_or(BAD)?;
     let moment = Timestamp::now();
     let expires = moment
         .checked_add(jiff::SignedDuration::from_secs(i64::from(minutes) * 60))
         .map_err(|_| INVALID)?;
-    sqlx::query(crate::admin_activity::ISSUE)
-        .bind(id)
-        .bind(&subject.installation)
-        .bind(&recipient)
-        .bind(&email)
-        .bind(&subject.id)
-        .bind(scope)
-        .bind(&course)
-        .bind(purpose)
-        .bind(minutes)
-        .bind(utc(moment))
-        .bind(utc(expires))
-        .execute(&mut *db)
-        .await?;
-    let row = sqlx::query(
-        "select id::text,grantee_id::text,grantee_email,granted_by::text,scope,course_id::text,
-        purpose,duration_minutes,granted_at::text,expires_at::text,revoked_at::text,revoked_by::text
-        from private.academy_support_visible",
+    dao::issue(
+        db,
+        dao::Issue {
+            id,
+            subject: &subject,
+            recipient: &recipient,
+            email: &email,
+            scope,
+            course: course.as_deref(),
+            purpose,
+            minutes,
+            now: utc(moment),
+            expires: utc(expires),
+        },
     )
-    .fetch_optional(db)
-    .await?
-    .ok_or(CONFLICT)?;
+    .await?;
+    let row = dao::prior(db).await?.ok_or(CONFLICT)?;
     let existing = Grant::from_row(&row)?;
     if (
         existing.recipient.as_str(),
@@ -284,15 +247,8 @@ async fn grant(db: &mut PgConnection, id: &str, payload: Value) -> Result<Value>
 
 async fn revoke(db: &mut PgConnection, id: &str) -> Result<Value> {
     let subject = lock_admin(db).await?;
-    lock(
-        db,
-        "select id from private.academy_support_mutate_revoke for update",
-    )
-    .await?;
-    sqlx::query(crate::admin_activity::REVOKE)
-        .bind(crate::invoice_repository::period::write_time())
-        .execute(db)
-        .await?;
+    lock(db, Gate::SupportRevocation).await?;
+    dao::revoke(db, crate::invoice_repository::period::write_time()).await?;
     Ok(subject.decision("revoke", id))
 }
 
@@ -309,19 +265,8 @@ async fn audit(
     if grant.expires <= now && grant.revoked.is_none_or(|at| grant.expires <= at) {
         events.push((grant.expires, 0, "expired", None));
     }
-    let reads = sqlx::query(
-        "select id,actor_id::text,accessed_at::text from private.academy_support_audit_reads
-          order by accessed_at desc,id desc limit 100",
-    )
-    .fetch_all(db)
-    .await?;
-    for row in reads {
-        events.push((
-            stamp(row.try_get("accessed_at")?)?,
-            row.try_get("id")?,
-            "read",
-            Some(row.try_get("actor_id")?),
-        ));
+    for (id, actor, at) in dao::reads(db).await? {
+        events.push((stamp(&at)?, id, "read", Some(actor)));
     }
     events.sort_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)));
     let mut reply = subject.decision("audit", &grant.id);
@@ -356,24 +301,14 @@ async fn read(
         "course" => {
             let course = grant.course.as_deref().ok_or(DENIED)?;
             context(db, "luminovia.support_course", course).await?;
-            let row = sqlx::query("select published from private.academy_support_course_facts")
-                .fetch_optional(&mut *db)
-                .await?
-                .ok_or(DENIED)?;
+            let published = dao::published(db).await?.ok_or(DENIED)?;
             let session_count = crate::invoice_repository::academy::session_count(db).await?;
-            json!({"scope":"course","course_id":course,"published":row.try_get::<bool,_>("published")?,
+            json!({"scope":"course","course_id":course,"published":published,
                 "session_count":session_count})
         }
         _ => return Err(DENIED),
     };
-    sqlx::query(
-        "insert into private.academy_support_record_read(grant_id,actor_id,accessed_at)
-        values($1::text::uuid,auth.uid(),$2::text::timestamptz)",
-    )
-    .bind(&grant.id)
-    .bind(utc(now))
-    .execute(db)
-    .await?;
+    dao::record_read(db, &grant.id, utc(now)).await?;
     let mut reply = subject.decision("read", &grant.id);
     reply["expires_at"] = json!(utc(grant.expires));
     reply["diagnostic"] = diagnostic;

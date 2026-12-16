@@ -67,51 +67,51 @@ async fn context(db: &mut PgConnection, run: &str, user: Option<&str>) -> Result
 }
 async fn lock(db: &mut PgConnection, internal: bool, confirm: bool) -> Result<()> {
     if !internal {
-        sqlx::query("select singleton from private.progress_lock_install for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::progress_lock_install()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
     if confirm {
-        sqlx::query("select id from private.progress_lock_actor for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::progress_lock_actor()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
-    sqlx::query("select id from private.progress_lock_run for no key update")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::progress_lock_run()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if internal {
-        sqlx::query("select singleton from private.progress_lock_platform for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::progress_lock_platform()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
-    sqlx::query("select id from private.progress_lock_company for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::progress_lock_company()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if internal {
-        sqlx::query("select organisation_id from private.progress_lock_premium for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::progress_lock_premium()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
     if !confirm {
-        sqlx::query("select id from private.progress_lock_auth for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::progress_lock_auth()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query("select id from private.progress_lock_actor for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::progress_lock_actor()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query("select role from private.progress_lock_roles order by role for share")
-            .fetch_all(&mut *db)
+        crate::invoice_repository::row_dao::progress_lock_roles()
+            .drain(&mut *db)
             .await?;
-        sqlx::query("select user_id from private.progress_lock_client for share")
-            .fetch_all(db)
+        crate::invoice_repository::row_dao::progress_lock_client()
+            .drain(db)
             .await?;
     }
     Ok(())

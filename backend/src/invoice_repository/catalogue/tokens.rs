@@ -53,8 +53,8 @@ async fn load(db: &mut PgConnection, key: &str, write: bool) -> Result<Access> {
         return Err(DENIED);
     }
     if write {
-        sqlx::query("select id from private.api_access_write_target for no key update")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::api_access_write_target()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }

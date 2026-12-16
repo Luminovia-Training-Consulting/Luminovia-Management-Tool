@@ -73,13 +73,10 @@ pub(super) async fn before_grant(db: &mut PgConnection, user: &str) -> Result<()
         .bind(user)
         .execute(&mut *db)
         .await?;
-        sqlx::query(
-            "select user_id from private.identity_password_gate where user_id=$1::text::uuid",
-        )
-        .bind(user)
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+        crate::invoice_repository::row_dao::identity_password_gate(user)
+            .optional(db)
+            .await?
+            .ok_or(DENIED)?;
     }
     Ok(())
 }

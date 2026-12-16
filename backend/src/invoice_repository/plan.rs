@@ -306,8 +306,8 @@ async fn execute_steps(db: &mut PgConnection, p: Input) -> Result<Value> {
             .fetch_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-    if sqlx::query("select role from private.plan_batch_roles for share")
-        .fetch_all(&mut *db)
+    if crate::invoice_repository::row_dao::plan_batch_roles()
+        .all(&mut *db)
         .await?
         .is_empty()
     {

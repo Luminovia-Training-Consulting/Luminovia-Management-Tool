@@ -3,19 +3,16 @@ use crate::invoice_repository::period as clock;
 
 pub(super) async fn check(db: &mut PgConnection, org: &str, class: Option<&str>) -> Result<()> {
     scope(db, org).await?;
-    sqlx::query("select enabled from private.invite_lock_platform for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::invite_lock_platform()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     organisation(db, org).await?;
     if let Some(id) = class {
-        sqlx::query(
-            "select id from private.invite_lock_class where id=$1::text::uuid for key share",
-        )
-        .bind(id)
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+        crate::invoice_repository::row_dao::invite_lock_class(id)
+            .optional(db)
+            .await?
+            .ok_or(DENIED)?;
     }
     Ok(())
 }
@@ -44,8 +41,8 @@ pub(super) async fn class(db: &mut PgConnection, p: Participant) -> Result<Value
 pub(super) async fn retry(db: &mut PgConnection, req: &Request, t: &Target) -> Result<Value> {
     let org = t.org.as_deref().ok_or(DENIED)?;
     scope(db, org).await?;
-    sqlx::query("select organisation_id from private.invite_lock_premium for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::invite_lock_premium()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let rs = sqlx::query(

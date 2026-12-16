@@ -184,9 +184,8 @@ async fn submit(db: &mut PgConnection, args: Input, brief: Option<Brief>) -> Res
     crate::invoice_repository::context_dao::Lock::actor("client-request:", "")
         .acquire(&mut *db)
         .await?;
-    sqlx::query("select id from private.request_write_companies where id=$1::text::uuid for share")
-        .bind(&company)
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::request_write_companies(&company)
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let prior: Option<String> = sqlx::query_scalar(
@@ -197,13 +196,10 @@ async fn submit(db: &mut PgConnection, args: Input, brief: Option<Brief>) -> Res
     .await?;
     if let Some(key) = prior {
         let mut request = Request::select(db, &key, true).await?;
-        let same = sqlx::query(
-            "select id from private.request_selection where organisation_id=$1::text::uuid",
-        )
-        .bind(&company)
-        .fetch_optional(&mut *db)
-        .await?
-        .is_some();
+        let same = crate::invoice_repository::row_dao::request_selection(&company)
+            .optional(&mut *db)
+            .await?
+            .is_some();
         if !same {
             return Err(STALE);
         }

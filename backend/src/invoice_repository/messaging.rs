@@ -223,17 +223,14 @@ async fn archives(db: &mut PgConnection, _: Empty) -> Result<Value> {
 
 async fn archive(db: &mut PgConnection, p: Archive) -> Result<Value> {
     let room = id(&p.p_room_id)?;
-    sqlx::query("select id from private.messaging_write_profile for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::messaging_write_profile()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query(
-        "select room_id from private.messaging_write_archives where room_id=$1::text::uuid for update",
-    )
-    .bind(&room)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    crate::invoice_repository::row_dao::messaging_write_archives(&room)
+        .optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     if !matches!(kind(db, &room).await?.as_str(), "dm" | "topic") {
         return Err(BAD);
     }

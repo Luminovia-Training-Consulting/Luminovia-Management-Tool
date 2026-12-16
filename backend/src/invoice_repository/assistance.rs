@@ -69,12 +69,12 @@ async fn actor(db: &mut PgConnection) -> Result<(bool, bool)> {
         .ok_or(DENIED)
 }
 async fn lock(db: &mut PgConnection) -> Result<(bool, bool)> {
-    sqlx::query("select id from private.assist_lock_account for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::assist_lock_account()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select role from private.assist_lock_roles order by role for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::assist_lock_roles()
+        .drain(&mut *db)
         .await?;
     actor(db).await
 }

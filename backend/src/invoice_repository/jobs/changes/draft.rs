@@ -11,8 +11,8 @@ pub(in crate::invoice_repository::jobs) struct Save {
     p_expected_version: i32,
 }
 pub(super) async fn lock(db: &mut PgConnection, claim: &str) -> Result<Actor> {
-    sqlx::query("select id from private.amend_profile for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::amend_profile()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     local_context!(&mut *db, "amend_claim" => claim).await?;
@@ -27,8 +27,8 @@ pub(super) async fn lock(db: &mut PgConnection, claim: &str) -> Result<Actor> {
         crate::invoice_repository::context_dao::Lock::actor("client-membership:", "")
             .acquire(&mut *db)
             .await?;
-        sqlx::query("select id from private.amend_company for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::amend_company()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
@@ -258,8 +258,8 @@ pub(in crate::invoice_repository::jobs) async fn save(
     if let Some(result) = retry(db, &req, &payload).await? {
         return Ok(result);
     }
-    sqlx::query("select id from private.amend_claims for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::amend_claims()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let s = source::load(db, std::slice::from_ref(&claim))

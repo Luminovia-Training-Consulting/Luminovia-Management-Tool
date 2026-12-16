@@ -188,9 +188,8 @@ async fn inspect(
 pub(super) async fn preview(db: &mut PgConnection, p: Preview) -> Result<Value> {
     manager(db).await?;
     let org = id(&p.p_organisation_id)?;
-    sqlx::query("select id from private.block_companies where id=$1::text::uuid")
-        .bind(&org)
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::block_companies(&org)
+        .optional(&mut *db)
         .await?
         .ok_or(BAD)?;
     let times = validation::package(&p.p_package)?;
@@ -206,9 +205,8 @@ pub(super) async fn import(db: &mut PgConnection, p: Import) -> Result<Value> {
     crate::invoice_repository::context_dao::Lock::key(format!("training-block-import:{}", &org))
         .acquire(&mut *db)
         .await?;
-    sqlx::query("select id from private.block_load_company where id=$1::text::uuid for share")
-        .bind(&org)
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::block_load_company(&org)
+        .optional(&mut *db)
         .await?
         .ok_or(BAD)?;
     let package = &p.p_package;

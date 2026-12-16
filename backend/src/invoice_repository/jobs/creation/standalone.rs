@@ -153,9 +153,8 @@ async fn create(
  if serde_json::from_str::<Value>(&prior.ok_or(STALE)?).map_err(|_|INVALID)?!=options{return Err(STALE)}
  return Ok(json!(job.ok_or(STALE)?))
  }
-        if sqlx::query("select job_id from private.create_job_links where client_id=$1::text::uuid")
-            .bind(req)
-            .fetch_optional(&mut *db)
+        if crate::invoice_repository::row_dao::create_job_links(req)
+            .optional(&mut *db)
             .await?
             .is_some()
         {

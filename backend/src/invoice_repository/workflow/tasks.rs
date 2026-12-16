@@ -45,7 +45,7 @@ async fn visible(db: &mut PgConnection, key: &str) -> Result<Option<Value>> {
 }
 
 pub(super) async fn detail(db: &mut PgConnection, input: Key) -> Result<Value> {
-    lock(db, "select id from private.workflow_actor").await?;
+    lock(db, crate::invoice_repository::row_dao::workflow_actor()).await?;
     let key = id(input.p_id.as_deref().ok_or(BAD)?)?;
     Ok(visible(db, &key).await?.unwrap_or(Value::Null))
 }
@@ -53,7 +53,11 @@ pub(super) async fn detail(db: &mut PgConnection, input: Key) -> Result<Value> {
 pub(super) async fn history(db: &mut PgConnection, input: Key) -> Result<Value> {
     let key = id(input.p_id.as_deref().ok_or(DENIED)?)?;
     context(db, "luminovia.workflow_task", &key).await?;
-    lock(db, "select id from private.workflow_task_scope").await?;
+    lock(
+        db,
+        crate::invoice_repository::row_dao::workflow_task_scope(),
+    )
+    .await?;
     let rows = sqlx::query(
         "select h.id,h.created_at::text,h.before_state::text,h.after_state::text
         from private.workflow_history h order by h.id desc limit 100",
@@ -97,33 +101,37 @@ async fn related(db: &mut PgConnection, task: &Value, closeout: bool) -> Result<
 async fn closeout_locks(db: &mut PgConnection) -> Result<()> {
     lock(
         db,
-        "select id from private.workflow_closeout_profile for share",
+        crate::invoice_repository::row_dao::workflow_closeout_profile(),
     )
     .await?;
     lock(
         db,
-        "select id from private.workflow_closeout_run for no key update",
+        crate::invoice_repository::row_dao::workflow_closeout_run(),
     )
     .await?;
     lock(
         db,
-        "select enabled from private.workflow_closeout_platform for share",
+        crate::invoice_repository::row_dao::workflow_closeout_platform(),
     )
     .await?;
     lock(
         db,
-        "select id from private.workflow_closeout_company for share",
+        crate::invoice_repository::row_dao::workflow_closeout_company(),
     )
     .await?;
     lock(
         db,
-        "select organisation_id from private.workflow_closeout_premium for share",
+        crate::invoice_repository::row_dao::workflow_closeout_premium(),
     )
     .await
 }
 
 async fn locked_task(db: &mut PgConnection, key: &str) -> Result<Value> {
-    lock(db, "select id from private.workflow_update_task for update").await?;
+    lock(
+        db,
+        crate::invoice_repository::row_dao::workflow_update_task(),
+    )
+    .await?;
     visible(db, key).await?.ok_or(DENIED)
 }
 
@@ -151,7 +159,7 @@ async fn state(db: &mut PgConnection, input: State, closeout: bool) -> Result<Va
     }
     lock(
         db,
-        "select id from private.workflow_task_scope where can_update",
+        crate::invoice_repository::row_dao::workflow_task_scope_can_update(),
     )
     .await?;
     let desired = input
@@ -199,7 +207,7 @@ fn batch_version(value: &Value) -> Result<i32> {
 }
 
 pub(super) async fn bulk(db: &mut PgConnection, input: Bulk) -> Result<Value> {
-    lock(db, "select id from private.workflow_actor").await?;
+    lock(db, crate::invoice_repository::row_dao::workflow_actor()).await?;
     let desired = input
         .p_state
         .as_deref()

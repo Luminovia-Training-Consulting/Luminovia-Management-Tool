@@ -23,8 +23,8 @@ pub(super) async fn require(db: &mut PgConnection, input: &Input<'_>, actor: &Ac
     }
     // Only a replacement can be a previously uploaded course message.
     if input.replace.is_some()
-        && sqlx::query("select 1 from private.reservation_course_message_replacement")
-            .fetch_optional(&mut *db)
+        && crate::invoice_repository::row_dao::reservation_course_message_replacement()
+            .optional(&mut *db)
             .await?
             .is_some()
     {

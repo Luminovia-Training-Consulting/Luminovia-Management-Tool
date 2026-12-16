@@ -344,9 +344,8 @@ pub(super) async fn set_status(db: &mut PgConnection, p: Status) -> Result<Value
     }
     let (version,deadline,old_status)=sqlx::query_as::<_,(i32,Option<String>,String)>("select lifecycle_version,claim_deadline::text,status from private.lifecycle_offer where id=$1::text::uuid for update")
  .bind(&key).fetch_optional(&mut *db).await?.ok_or(BAD)?;
-    if sqlx::query("select id from private.lifecycle_claims where job_id=$1::text::uuid")
-        .bind(&key)
-        .fetch_optional(&mut *db)
+    if crate::invoice_repository::row_dao::lifecycle_claims(&key)
+        .optional(&mut *db)
         .await?
         .is_some()
     {

@@ -66,8 +66,8 @@ async fn portfolio(db: &mut PgConnection, v: Version) -> Result<Value> {
 async fn contract(db: &mut PgConnection, c: Contract) -> Result<Value> {
     select(db, &c.p_document_id, &c.p_version_id).await?;
     local_context!(&mut *db, "scan_company" => id(&c.p_organisation_id)?).await?;
-    sqlx::query("select organisation_id from private.scan_company")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::scan_company()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let Some(r) = sqlx::query(

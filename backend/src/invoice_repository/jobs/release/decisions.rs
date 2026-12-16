@@ -57,8 +57,8 @@ impl Decision {
     async fn lock(db: &mut PgConnection, key: &str) -> Result<Self> {
         let claim = id(key)?;
         local_context!(&mut *db, "release_id" => &claim).await?;
-        sqlx::query("select id from private.decision_write_profiles for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::decision_write_profiles()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
         let t=sqlx::query("select job_id::text,lecturer_id::text,own,billed,emergency from private.decision_target").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
@@ -229,8 +229,8 @@ pub(in crate::invoice_repository::jobs) async fn resolve(
     let d = Decision::lock(db, &p.p_claim).await?;
     if d.previous.as_deref() == Some("rejected")
         && d.status == "cancelled"
-        && sqlx::query("select claim_id from private.decision_write_reviews")
-            .fetch_optional(&mut *db)
+        && crate::invoice_repository::row_dao::decision_write_reviews()
+            .optional(&mut *db)
             .await?
             .is_some()
     {

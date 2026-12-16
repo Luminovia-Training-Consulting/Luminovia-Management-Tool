@@ -106,20 +106,20 @@ async fn checked_exam(db: &mut PgConnection, data: &Value) -> Result<Value> {
 }
 async fn subject(db: &mut PgConnection, person: &str) -> Result<()> {
     scope(db, "", "", person).await?;
-    sqlx::query("select id from private.path_skill_profile for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::path_skill_profile()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select user_id from private.path_skill_role for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::path_skill_role()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select user_id from private.path_skill_placement for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::path_skill_placement()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select user_id from private.path_skill_enrol for share")
-        .fetch_optional(db)
+    crate::invoice_repository::row_dao::path_skill_enrol()
+        .optional(db)
         .await?
         .ok_or(DENIED)?;
     Ok(())

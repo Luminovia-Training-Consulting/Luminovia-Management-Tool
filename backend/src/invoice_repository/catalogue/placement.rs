@@ -84,19 +84,19 @@ async fn lock(db: &mut PgConnection, key: &str) -> Result<Placement> {
             .await?
             .ok_or(DENIED)?;
     }
-    sqlx::query("select role from private.placement_write_roles order by role for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::placement_write_roles()
+        .drain(&mut *db)
         .await?;
-    sqlx::query("select organisation_id from private.placement_write_member for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::placement_write_member()
+        .drain(&mut *db)
         .await?;
     let s = load(db, key).await?;
     if !s.editable {
         return Err(DENIED);
     }
     if s.internal {
-        sqlx::query("select enabled from private.placement_write_platform for share")
-            .fetch_optional(db)
+        crate::invoice_repository::row_dao::placement_write_platform()
+            .optional(db)
             .await?
             .ok_or(DENIED)?;
     }
@@ -133,13 +133,10 @@ pub(super) async fn set(db: &mut PgConnection, p: Set) -> Result<Value> {
             .and_then(|r| r["id"].as_str().map(String::from));
     }
     if let Some(class) = &target {
-        sqlx::query(
-            "select id from private.placement_write_classes where id=$1::text::uuid for share",
-        )
-        .bind(class)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+        crate::invoice_repository::row_dao::placement_write_classes(class)
+            .optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     }
     if (name.is_none() || target.is_some()) && s.current == target {
         return render(db, s).await;

@@ -102,14 +102,17 @@ async fn context(db: &mut PgConnection, run: &str) -> Result<()> {
     local_context!(db, "timed_run" => run).await?;
     Ok(())
 }
-async fn require(db: &mut PgConnection, query: &'static str) -> Result<()> {
-    sqlx::query(query).fetch_optional(db).await?.ok_or(DENIED)?;
+async fn require(
+    db: &mut PgConnection,
+    query: crate::invoice_repository::row_dao::Rows,
+) -> Result<()> {
+    query.optional(db).await?.ok_or(DENIED)?;
     Ok(())
 }
 async fn actor_locks(db: &mut PgConnection) -> Result<()> {
-    require(db, "select id from private.timed_lock_actor for share").await?;
-    sqlx::query("select role from private.timed_lock_roles order by role for share")
-        .fetch_all(db)
+    require(db, crate::invoice_repository::row_dao::timed_lock_actor()).await?;
+    crate::invoice_repository::row_dao::timed_lock_roles()
+        .drain(db)
         .await?;
     Ok(())
 }
@@ -131,42 +134,30 @@ async fn lock(db: &mut PgConnection, run: &str, paper: bool) -> Result<Editor> {
             .await?
             .ok_or(DENIED)?;
     if !internal {
-        require(
-            db,
-            "select singleton from private.timed_lock_install for share",
-        )
-        .await?;
+        require(db, crate::invoice_repository::row_dao::timed_lock_install()).await?;
         if paper {
             actor_locks(db).await?
         }
     }
-    require(
-        db,
-        "select id from private.timed_lock_run for no key update",
-    )
-    .await?;
+    require(db, crate::invoice_repository::row_dao::timed_lock_run()).await?;
     if internal {
         require(
             db,
-            "select singleton from private.timed_lock_platform for share",
+            crate::invoice_repository::row_dao::timed_lock_platform(),
         )
         .await?
     }
-    require(db, "select id from private.timed_lock_org for share").await?;
+    require(db, crate::invoice_repository::row_dao::timed_lock_org()).await?;
     if internal {
-        require(
-            db,
-            "select organisation_id from private.timed_lock_premium for share",
-        )
-        .await?
+        require(db, crate::invoice_repository::row_dao::timed_lock_premium()).await?
     }
     if !paper {
-        require(db, "select id from private.timed_lock_auth for share").await?;
+        require(db, crate::invoice_repository::row_dao::timed_lock_auth()).await?;
         actor_locks(db).await?;
     }
     if !paper || !internal {
-        sqlx::query("select user_id from private.timed_lock_client for share")
-            .fetch_all(&mut *db)
+        crate::invoice_repository::row_dao::timed_lock_client()
+            .drain(&mut *db)
             .await?;
     }
     Ok(Editor {

@@ -97,9 +97,8 @@ async fn empty(db: &mut PgConnection, kind: &str, patch: &Value) -> Result<Recor
             json!({}),
         )),
         "training_operational_preset" => {
-            sqlx::query("select id from private.work_clients where id=$1::text::uuid")
-                .bind(&org)
-                .fetch_optional(db)
+            crate::invoice_repository::row_dao::work_clients(&org)
+                .optional(db)
                 .await?
                 .ok_or(DENIED)?;
             let config = json!({"time_zone":null,"delivery":null,"contact_id":null,"starts_at":null,"ends_at":null});
@@ -127,7 +126,10 @@ async fn load(db: &mut PgConnection, kind: &str, key: &str, update: bool) -> Res
         }
         "training_delivery" => {
             if update {
-                sqlx::query("select id from private.plan_ops_course_lock where id=$1::text::uuid for no key update").bind(key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+                crate::invoice_repository::row_dao::plan_ops_course_lock(key)
+                    .optional(&mut *db)
+                    .await?
+                    .ok_or(DENIED)?;
             }
             let native = call(db, "training_delivery_view", json!({"p_course_run_id":key})).await?;
             if !native["defaults"].is_object() {
@@ -155,7 +157,10 @@ async fn load(db: &mut PgConnection, kind: &str, key: &str, update: bool) -> Res
         }
         "company_dispatch_settings" => {
             if update {
-                sqlx::query("select id from private.plan_ops_company_lock where id=$1::text::uuid for update").bind(key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+                crate::invoice_repository::row_dao::plan_ops_company_lock(key)
+                    .optional(&mut *db)
+                    .await?
+                    .ok_or(DENIED)?;
             }
             let contact: Option<String> = sqlx::query_scalar(
                 "select contact_id::text from private.plan_ops_dispatch where id=$1::text::uuid",

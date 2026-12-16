@@ -47,9 +47,8 @@ pub(super) async fn save(db: &mut PgConnection, s: Save) -> Result<Value> {
         .fetch_optional(&mut *db)
         .await?;
     let next: i32 = if let Some(row) = previous {
-        sqlx::query("select id from private.placement_visible where id=$1::text::uuid")
-            .bind(&reg)
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::placement_visible(&reg)
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
         if text(&row, "client_id")? != s.p_client_id {

@@ -226,8 +226,8 @@ pub(in crate::invoice_repository::jobs) async fn act(
         "amend_group" => if applying{group.unwrap_or_default()}else{""},
     )
     .await?;
-    sqlx::query("select id from private.consent_profiles order by id for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::consent_profiles()
+        .drain(&mut *db)
         .await?;
     let a = draft::lock(db, claim).await?;
     if (applying || action == "coordinate") && !a.manager {

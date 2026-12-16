@@ -99,46 +99,46 @@ async fn lock(db: &mut PgConnection, run: &str, runtime: bool) -> Result<Access>
         return Err(DENIED);
     }
     if a.edition != "internal" {
-        sqlx::query("select singleton from private.materials_lock_installation for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::materials_lock_installation()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
-    sqlx::query("select id from private.materials_lock_run for no key update")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::materials_lock_run()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if a.edition == "internal" {
-        sqlx::query("select enabled from private.materials_lock_platform for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::materials_lock_platform()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
-    sqlx::query("select id from private.materials_lock_company for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::materials_lock_company()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if runtime && a.edition == "internal" {
-        sqlx::query("select organisation_id from private.materials_lock_premium for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::materials_lock_premium()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
-    sqlx::query("select id from private.materials_lock_account for share")
-        .execute(&mut *db)
+    crate::invoice_repository::row_dao::materials_lock_account()
+        .drain(&mut *db)
         .await?;
-    sqlx::query("select id from private.materials_lock_profile for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::materials_lock_profile()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select user_id from private.materials_lock_roles order by role for share")
-        .execute(&mut *db)
+    crate::invoice_repository::row_dao::materials_lock_roles()
+        .drain(&mut *db)
         .await?;
-    sqlx::query("select user_id from private.materials_lock_client for share")
-        .execute(&mut *db)
+    crate::invoice_repository::row_dao::materials_lock_client()
+        .drain(&mut *db)
         .await?;
-    sqlx::query("select id from private.materials_lock_claims order by id for share")
-        .execute(&mut *db)
+    crate::invoice_repository::row_dao::materials_lock_claims()
+        .drain(&mut *db)
         .await?;
     let a = access(db, run).await?;
     if !a.writable || (runtime && !a.premium) {
@@ -147,8 +147,8 @@ async fn lock(db: &mut PgConnection, run: &str, runtime: bool) -> Result<Access>
     Ok(a)
 }
 async fn learner(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select user_id from private.materials_lock_learner for share")
-        .fetch_optional(db)
+    crate::invoice_repository::row_dao::materials_lock_learner()
+        .optional(db)
         .await?
         .ok_or(DENIED)?;
     Ok(())

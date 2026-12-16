@@ -58,11 +58,11 @@ pub(super) async fn group(
     submit: bool,
 ) -> Result<Group> {
     local_context!(&mut *db, "bill_selected" => format!("{{{}}}", bill.ids.join(","))).await?;
-    sqlx::query("select id from private.receivable_jobs order by id for update")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::receivable_jobs()
+        .drain(&mut *db)
         .await?;
-    sqlx::query("select id from private.receivable_claims order by id for update")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::receivable_claims()
+        .drain(&mut *db)
         .await?;
     let rows=sqlx::query("select claim_id::text,job_id::text,title,organisation_id::text,currency,gross_total_amount::text,accepted_at::text,billed,reserved::text from private.receivable_ledger order by claim_id").fetch_all(&mut *db).await?;
     let invalid = if submit { DENIED } else { BAD };

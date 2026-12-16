@@ -27,9 +27,9 @@ async fn share(db: &mut PgConnection, c: &Change<'_>) -> Result<(String, String,
     require(category == "material" || c.has("premium"))?;
     let version = key(&c.data["version_id"])?;
     local_context!(&mut *db, "ws_version" => &version).await?;
-    lock(db, "select id from private.ws_lock_document for update").await?;
-    lock(db, "select id from private.ws_lock_version for share").await?;
-    lock(db, "select id from private.ws_share_source").await?;
+    lock(db, crate::invoice_repository::row_dao::ws_lock_document()).await?;
+    lock(db, crate::invoice_repository::row_dao::ws_lock_version()).await?;
+    lock(db, crate::invoice_repository::row_dao::ws_share_source()).await?;
     let scope = context(db, c.run).await?;
     let owner = if flag(&scope, "manager") {
         "staff"
@@ -93,8 +93,8 @@ async fn remove(db: &mut PgConnection, c: &Change<'_>) -> Result<(String, String
     let target = key(&c.data["id"])?;
     local_context!(&mut *db, "ws_resource" => &target).await?;
     let (owner,version):(String,String)=sqlx::query_as("select ownership_kind::text,version_id::text from private.ws_lock_resource where removed_at is null for update").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    sqlx::query("select organisation_id from private.ws_lock_membership for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::ws_lock_membership()
+        .drain(&mut *db)
         .await?;
     sqlx::query("select id from private.ws_files where id=$1::text::uuid and can_remove")
         .bind(&target)

@@ -91,8 +91,11 @@ async fn setting(db: &mut PgConnection, key: &str, value: &str) -> Result<()> {
     super::context_dao::named(db, &format!("luminovia.material_{key}"), value).await?;
     Ok(())
 }
-async fn require(db: &mut PgConnection, sql: &'static str) -> Result<()> {
-    sqlx::query(sql).fetch_optional(db).await?.ok_or(DENIED)?;
+async fn require(
+    db: &mut PgConnection,
+    sql: crate::invoice_repository::row_dao::Rows,
+) -> Result<()> {
+    sql.optional(db).await?.ok_or(DENIED)?;
     Ok(())
 }
 async fn audit(

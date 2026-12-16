@@ -98,9 +98,8 @@ pub(super) async fn respond(db: &mut PgConnection, p: Response) -> Result<Value>
     crate::invoice_repository::context_dao::Lock::key(person)
         .acquire(&mut *db)
         .await?;
-    sqlx::query("select id from private.block_respond_job where id=$1::text::uuid for update")
-        .bind(&key)
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::block_respond_job(&key)
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let access = eligibility(db, &key).await?;

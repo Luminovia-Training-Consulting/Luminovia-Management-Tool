@@ -39,7 +39,7 @@ async fn context(db: &mut PgConnection, name: &'static str, value: &str) -> Resu
     Ok(())
 }
 
-async fn lock(db: &mut PgConnection, sql: &'static str) -> Result<()> {
-    sqlx::query(sql).fetch_optional(db).await?.ok_or(DENIED)?;
+async fn lock(db: &mut PgConnection, sql: crate::invoice_repository::row_dao::Rows) -> Result<()> {
+    sql.optional(db).await?.ok_or(DENIED)?;
     Ok(())
 }

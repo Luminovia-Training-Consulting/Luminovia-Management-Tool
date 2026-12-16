@@ -1,0 +1,85 @@
+//! Caller, installation and grants must be read from one snapshot. Both
+//! invoice relations must have RLS enabled for the effective role.
+use super::PgConnection;
+use crate::invoice_repository::{
+    MAX_PAYMENTS,
+    builder::{statement, text, uuid},
+};
+use sea_query::{Expr, ExprTrait, Func, Query, SelectStatement};
+use sqlx::{Error, postgres::PgRow};
+
+fn actor(q: &mut SelectStatement, id: &str) {
+    q.and_where(
+        Expr::from(Func::cust("pg_catalog.current_user"))
+            .cast_as("text")
+            .eq("authenticated"),
+    )
+    .and_where(Expr::col(("a", "id")).eq(uuid(id)))
+    .and_where(Expr::col(("a", "id")).eq(Func::cust("auth.uid")));
+}
+
+pub(super) async fn support(db: &mut PgConnection, id: &str) -> Result<bool, Error> {
+    let mut q = Query::select();
+    q.column("id")
+        .from_as(("private", "academy_support_actor"), "a");
+    actor(&mut q, id);
+    let (sql, args) = statement(&q);
+    Ok(sqlx::query_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .is_some())
+}
+
+fn grant(permission: &'static str) -> Expr {
+    Expr::exists(
+        Query::select()
+            .column("permission")
+            .from(("private", "reader_grants"))
+            .and_where(text("permission").eq(permission))
+            .take(),
+    )
+}
+
+pub(super) async fn identity(db: &mut PgConnection, id: &str) -> Result<Option<PgRow>, Error> {
+    let mut q = Query::select();
+    q.columns([("a", "operational"), ("a", "participant"), ("a", "guest")]);
+    let installation = "reader_installation";
+    q.columns([(installation, "edition"), (installation, "enabled")]);
+    for name in ["modules", "starts_at", "expires_at", "grace_until"] {
+        q.expr_as(Expr::col((installation, name)).cast_as("text"), name);
+    }
+    let staff = Query::select()
+        .column("role")
+        .from(("private", "reader_roles"))
+        .and_where(text("role").is_in(["lecturer", "senior_lecturer"]))
+        .take();
+    q.columns([
+        (installation, "licensed_release"),
+        (installation, "installed_release"),
+    ])
+    .expr_as(Expr::exists(staff), "teacher")
+    .expr_as(grant("jobs.manage"), "jobs")
+    .expr_as(grant("finance.manage"), "finance")
+    .from_as(("private", "reader_identity"), "a")
+    .cross_join(("private", installation));
+    actor(&mut q, id);
+    for target in ["public.invoices", "public.payment_records"] {
+        q.and_where(Expr::from(
+            Func::cust("pg_catalog.row_security_active")
+                .arg(Expr::val(target).cast_as("text").cast_as("regclass")),
+        ));
+    }
+    let (sql, args) = statement(&q);
+    sqlx::query_with(sql, args).fetch_optional(db).await
+}
+
+pub(super) async fn release_inputs(db: &mut PgConnection) -> Result<Vec<PgRow>, Error> {
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(text("id"), "id")
+            .columns(["default_mode", "default_hours", "mode", "lead_hours"])
+            .from(("private", "reader_release_inputs_v2"))
+            .limit(MAX_PAYMENTS as u64 + 1),
+    );
+    sqlx::query_with(sql, args).fetch_all(db).await
+}

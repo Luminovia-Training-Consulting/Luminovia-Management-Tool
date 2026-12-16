@@ -15,11 +15,11 @@ pub(super) async fn submit(
     {
         return Err(STALE);
     }
-    sqlx::query("select id from private.replan_jobs order by id for update")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::replan_jobs()
+        .drain(&mut *db)
         .await?;
-    sqlx::query("select id from private.replan_runs for update")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::replan_runs()
+        .optional(&mut *db)
         .await?
         .ok_or(STALE)?;
     let hash = course.token().ok_or(STALE)?;

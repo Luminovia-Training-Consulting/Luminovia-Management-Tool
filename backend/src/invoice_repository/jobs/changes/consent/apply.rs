@@ -16,30 +16,30 @@ pub(super) async fn lock(db: &mut PgConnection, run: Option<&str>) -> Result<()>
     sqlx::query("select user_id from private.replan_topics order by user_id,topic_id for share")
         .fetch_all(&mut *db)
         .await?;
-    sqlx::query("select id from private.replan_jobs order by id for update")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::replan_jobs()
+        .drain(&mut *db)
         .await?;
     if let Some(run) = run {
-        sqlx::query("select id from private.replan_runs for update")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::replan_runs()
+            .optional(&mut *db)
             .await?
             .ok_or(STALE)?;
         advisory(db, &format!("course-readiness:{run}")).await?;
         advisory(db, &format!("training-delivery:{run}")).await?;
     }
-    sqlx::query("select id from private.replan_claims order by id for update")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::replan_claims()
+        .drain(&mut *db)
         .await?;
     sqlx::query(
         "select id from private.replan_slots where released_at is null order by id for update",
     )
     .fetch_all(&mut *db)
     .await?;
-    sqlx::query("select id from private.replan_courses order by id for update")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::replan_courses()
+        .drain(&mut *db)
         .await?;
-    sqlx::query("select id from private.replan_offers order by id for update")
-        .fetch_all(db)
+    crate::invoice_repository::row_dao::replan_offers()
+        .drain(db)
         .await?;
     Ok(())
 }

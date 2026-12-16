@@ -35,8 +35,8 @@ async fn scope(db: &mut PgConnection, value: &str) -> Result<()> {
         return Err(BAD);
     }
     local_context!(&mut *db, "att_lesson_scope" => value).await?;
-    sqlx::query("select id from private.att_lesson_actor")
-        .fetch_optional(db)
+    crate::invoice_repository::row_dao::att_lesson_actor()
+        .optional(db)
         .await?
         .ok_or(DENIED)?;
     Ok(())
@@ -137,12 +137,12 @@ pub(super) async fn sign(db: &mut PgConnection, input: Sign) -> Result<Value> {
     let (actor, name) = profile(db).await?;
     advisory(db, &actor).await?;
     advisory(db, &format!("course-lesson-log:{actor}:{req}")).await?;
-    sqlx::query("select id from private.att_sign_claim for update")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::att_sign_claim()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select id from private.att_sign_session for update")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::att_sign_session()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let current = sqlx::query(

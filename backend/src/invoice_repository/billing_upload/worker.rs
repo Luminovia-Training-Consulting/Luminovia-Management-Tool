@@ -80,18 +80,14 @@ async fn complete(
     if profiles.len() != if owner == actor { 1 } else { 2 } {
         return Err(DENIED);
     }
-    sqlx::query("select id from private.billing_worker_lease where id=$1::text::uuid for share")
-        .bind(&lease)
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::billing_worker_lease(&lease)
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query(
-        "select document_id from private.billing_worker_authorized where owner_id=$1::text::uuid",
-    )
-    .bind(&owner)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    crate::invoice_repository::row_dao::billing_worker_authorized(&owner)
+        .optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let doc:String=sqlx::query_scalar("select status::text from private.billing_worker_document where id=$1::text::uuid and owner_id=$2::text::uuid for update")
  .bind(&document).bind(&owner).fetch_optional(&mut *db).await?.ok_or(STALE)?;
     let state:Option<String>=sqlx::query_scalar("select status::text from private.billing_worker_version where id=$1::text::uuid for update")

@@ -100,8 +100,8 @@ async fn begin(db: &mut PgConnection, installation: &str, op: &str, key: &str) -
         "identity_course" => "",
     )
     .await?;
-    sqlx::query("select installation_id from private.identity_pin for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::identity_pin()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if matches!(op, "academy" | "reserve") {
@@ -134,8 +134,8 @@ async fn context(
     Ok(())
 }
 async fn company(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select id from private.identity_org for share")
-        .fetch_optional(db)
+    crate::invoice_repository::row_dao::identity_org()
+        .optional(db)
         .await?
         .ok_or(DENIED)?;
     Ok(())
@@ -149,9 +149,8 @@ async fn platform(db: &mut PgConnection) -> Result<()> {
 }
 async fn class(db: &mut PgConnection, id: Option<&str>) -> Result<()> {
     if let Some(id) = id {
-        sqlx::query("select id from private.identity_class where id=$1::text::uuid for key share")
-            .bind(id)
-            .fetch_optional(db)
+        crate::invoice_repository::row_dao::identity_class(id)
+            .optional(db)
             .await?
             .ok_or(DENIED)?;
     }

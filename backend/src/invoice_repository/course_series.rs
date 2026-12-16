@@ -66,12 +66,12 @@ async fn actor(db: &mut PgConnection, write: bool) -> Result<(bool, bool, bool)>
         if !active {
             return Err(DENIED);
         }
-        sqlx::query("select id from private.calendar_profile for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::calendar_profile()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query("select role from private.calendar_roles order by role for share")
-            .execute(db)
+        crate::invoice_repository::row_dao::calendar_roles()
+            .drain(db)
             .await?;
     }
     Ok((manager, internal, active))
@@ -82,13 +82,13 @@ async fn company(db: &mut PgConnection, org: &str) -> Result<()> {
         .fetch_one(&mut *db)
         .await?
     {
-        sqlx::query("select user_id from private.calendar_membership for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::calendar_membership()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
-    sqlx::query("select id from private.calendar_company for share")
-        .fetch_optional(db)
+    crate::invoice_repository::row_dao::calendar_company()
+        .optional(db)
         .await?
         .ok_or(DENIED)?;
     Ok(())

@@ -85,7 +85,10 @@ impl InvoiceRepository {
             "/rpc/installation_capabilities",
         )
         .await?;
-        sqlx::query("select installation_id from private.portal_installation where installation_id=$1::text::uuid").bind(tenant).fetch_optional(&mut *tx).await?.ok_or(ReadError::Denied)?;
+        crate::invoice_repository::row_dao::portal_installation(tenant)
+            .optional(&mut *tx)
+            .await?
+            .ok_or(ReadError::Denied)?;
         crate::invoice_repository::session_dao::request(&mut *tx, "{}", PATH).await?;
         let result = process(&mut tx, p).await?;
         tx.commit().await?;

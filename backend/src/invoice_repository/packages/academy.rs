@@ -18,16 +18,16 @@ pub(super) struct ActionInput {
     p_expected_version: i32,
 }
 async fn actor(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select singleton from private.package_academy_installation for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::package_academy_installation()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select id from private.package_academy_profile for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::package_academy_profile()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select role from private.package_academy_roles order by role for share")
-        .execute(db)
+    crate::invoice_repository::row_dao::package_academy_roles()
+        .drain(db)
         .await?;
     Ok(())
 }
@@ -77,13 +77,10 @@ pub(super) async fn draft(db: &mut PgConnection, p: Draft) -> Result<Value> {
         let current:String=sqlx::query_scalar("select template_id::text from private.editor_runs where id=$1::text::uuid and archived_at is null and organisation_id in(select id from private.editor_companies)").bind(&course).fetch_optional(db).await?.ok_or(CONFLICT)?;
         return Ok(json!({"course_run_id":course,"template_id":current}));
     }
-    sqlx::query(
-        "select id from private.package_academy_companies where id=$1::text::uuid for share",
-    )
-    .bind(&org)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(BAD)?;
+    crate::invoice_repository::row_dao::package_academy_companies(&org)
+        .optional(&mut *db)
+        .await?
+        .ok_or(BAD)?;
     let selected = match template {
         Some(id) => id,
         None => editor::create_record(db, true, json!({"title":title})).await?,
@@ -123,25 +120,25 @@ pub(super) async fn action(db: &mut PgConnection, p: ActionInput) -> Result<Valu
         "ws_action" => kind,
     )
     .await?;
-    sqlx::query("select id from private.ws_lock_run for no key update")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::ws_lock_run()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select id from private.ws_lock_company for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::ws_lock_company()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select user_id from private.package_academy_members for share")
-        .execute(&mut *db)
+    crate::invoice_repository::row_dao::package_academy_members()
+        .drain(&mut *db)
         .await?;
-    sqlx::query("select user_id from private.package_academy_enrolled for share")
-        .execute(&mut *db)
+    crate::invoice_repository::row_dao::package_academy_enrolled()
+        .drain(&mut *db)
         .await?;
-    sqlx::query("select organisation_id from private.ws_lock_membership for share")
-        .execute(&mut *db)
+    crate::invoice_repository::row_dao::ws_lock_membership()
+        .drain(&mut *db)
         .await?;
-    sqlx::query("select id from private.ws_lock_claims order by id for share")
-        .execute(&mut *db)
+    crate::invoice_repository::row_dao::ws_lock_claims()
+        .drain(&mut *db)
         .await?;
     let scope = workspace::facts::course(db, true).await?;
     if scope["premium"] != true

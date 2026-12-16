@@ -106,8 +106,8 @@ async fn setting(db: &mut PgConnection, k: &str, value: &str) -> Result<()> {
     super::context_dao::named(db, &format!("luminovia.work_{k}"), value).await?;
     Ok(())
 }
-async fn require(db: &mut PgConnection, q: &'static str) -> Result<()> {
-    sqlx::query(q).fetch_optional(db).await?.ok_or(DENIED)?;
+async fn require(db: &mut PgConnection, q: crate::invoice_repository::row_dao::Rows) -> Result<()> {
+    q.optional(db).await?.ok_or(DENIED)?;
     Ok(())
 }
 async fn audit(
@@ -155,30 +155,26 @@ impl Scope {
             if edition != "internal" {
                 require(
                     db,
-                    "select singleton from private.cw_lock_installation for share",
+                    crate::invoice_repository::row_dao::cw_lock_installation(),
                 )
                 .await?;
             }
-            require(db, "select id from private.cw_lock_run for no key update").await?;
-            require(db, "select id from private.cw_lock_company for share").await?;
+            require(db, crate::invoice_repository::row_dao::cw_lock_run()).await?;
+            require(db, crate::invoice_repository::row_dao::cw_lock_company()).await?;
             if edition == "internal" {
-                require(db, "select enabled from private.cw_lock_platform for share").await?;
-                require(
-                    db,
-                    "select organisation_id from private.cw_lock_premium for share",
-                )
-                .await?;
+                require(db, crate::invoice_repository::row_dao::cw_lock_platform()).await?;
+                require(db, crate::invoice_repository::row_dao::cw_lock_premium()).await?;
             }
-            require(db, "select id from private.cw_lock_account for share").await?;
-            require(db, "select id from private.cw_lock_actor for share").await?;
-            sqlx::query("select role from private.cw_lock_roles order by role for share")
-                .fetch_all(&mut *db)
+            require(db, crate::invoice_repository::row_dao::cw_lock_account()).await?;
+            require(db, crate::invoice_repository::row_dao::cw_lock_actor()).await?;
+            crate::invoice_repository::row_dao::cw_lock_roles()
+                .drain(&mut *db)
                 .await?;
-            sqlx::query("select organisation_id from private.cw_lock_client for share")
-                .fetch_all(&mut *db)
+            crate::invoice_repository::row_dao::cw_lock_client()
+                .drain(&mut *db)
                 .await?;
-            sqlx::query("select id from private.cw_lock_claims order by id for share")
-                .fetch_all(&mut *db)
+            crate::invoice_repository::row_dao::cw_lock_claims()
+                .drain(&mut *db)
                 .await?;
         }
         let r=sqlx::query("select actor::text,staff,manager,client,learner,editor,status,intake,writable from private.coursework_actor")
@@ -202,7 +198,7 @@ impl Scope {
         }
         require(
             db,
-            "select id from private.cw_lock_account where email_confirmed_at is not null for share",
+            crate::invoice_repository::row_dao::cw_lock_account_email_confirmed_at(),
         )
         .await?;
         subject(db, &self.actor).await

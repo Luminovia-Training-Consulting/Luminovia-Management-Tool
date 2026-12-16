@@ -145,7 +145,7 @@ pub(super) async fn scan(
         {
             present(
                 db,
-                "select singleton from private.file_worker_lock_installation for share",
+                crate::invoice_repository::row_dao::file_worker_lock_installation(),
             )
             .await?;
             let current = licence::load(db).await?;
@@ -157,8 +157,12 @@ pub(super) async fn scan(
             contract(db, hash, edition).await?;
         }
     }
-    present(db, "select id from private.file_worker_profile for share").await?;
-    present(db, "select id from private.file_worker_lease for share").await?;
+    present(
+        db,
+        crate::invoice_repository::row_dao::file_worker_profile(),
+    )
+    .await?;
+    present(db, crate::invoice_repository::row_dao::file_worker_lease()).await?;
     let document_state: Option<String> =
         sqlx::query_scalar("select status from private.file_worker_scan_document for update")
             .fetch_optional(&mut *db)
@@ -282,7 +286,11 @@ async fn contract(db: &mut PgConnection, hash: &str, edition: &str) -> Result<()
     if binding.try_get::<Option<&str>, _>("retained_at")?.is_some() {
         return Ok(());
     }
-    present(db, "select id from private.file_worker_profile for share").await?;
+    present(
+        db,
+        crate::invoice_repository::row_dao::file_worker_profile(),
+    )
+    .await?;
     if edition != "internal" {
         return Err(DENIED);
     }
@@ -298,7 +306,7 @@ async fn contract(db: &mut PgConnection, hash: &str, edition: &str) -> Result<()
         }
         present(
             db,
-            "select user_id from private.file_worker_contract_membership for share",
+            crate::invoice_repository::row_dao::file_worker_contract_membership(),
         )
         .await?;
     } else {
@@ -327,7 +335,7 @@ async fn contract(db: &mut PgConnection, hash: &str, edition: &str) -> Result<()
     }
     present(
         db,
-        "select id from private.file_worker_contract_company for share",
+        crate::invoice_repository::row_dao::file_worker_contract_company(),
     )
     .await
 }

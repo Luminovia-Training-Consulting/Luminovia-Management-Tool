@@ -109,13 +109,10 @@ async fn duplicate(
             continue;
         }
         let id = text(&r, "id")?;
-        let count = sqlx::query(
-            "select position from private.archives_entries where archive_id=$1::text::uuid",
-        )
-        .bind(&id)
-        .fetch_all(db)
-        .await?
-        .len();
+        let count = crate::invoice_repository::row_dao::archives_entries(&id)
+            .all(db)
+            .await?
+            .len();
         return Ok(Some(receipt(
             Some(&id),
             apply,

@@ -75,11 +75,11 @@ comments and tests, miss aliases and generated code, and do not count
 queries executed in production. Review the reader's view definitions
 separately. A count of zero raw batch calls does not mean zero embedded SQL.
 
-The current inventory has 4,052 explicit SQLx query prefixes in 564
-source files. Of these, 377 occur in 58 files named `dao.rs` or ending in
+The current inventory has 3,634 explicit SQLx query prefixes in 557
+source files. Of these, 456 occur in 75 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 312 builder call
-sites in the reviewed DAOs. The remaining 3,740 SQLx markers form the
+markers alone cannot prove use of a builder. There are 383 builder call
+sites in the reviewed DAOs. The remaining 3,251 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
@@ -95,6 +95,24 @@ upper bound checked by the regression test.
 | Commerce queue and recorded orders | 4 | 0 |
 | Submission and payment locking | 7 | 0 |
 | Notification creation and outbox batch | 10 | 0 |
+| Single-column projections and locks | 4 | 0 |
+| Identity, installation and access files | 14 | 0 |
+| Academy capacity, profile and uploads | 40 | 8 |
+| Accounting access, search, notes, approval, invoice browser and claims | 13 | 0 |
+
+The row DAO provides 505 fixed projections for 563 call sites. Its four
+execution methods cover optional, required and multi-row reads plus
+draining lock queries without allocating a row vector. Each projection
+fixes its source, predicate, order and lock mode. A scoped lookup takes
+a UUID argument, with no public constructor for an unfiltered variant.
+The claim-rule job lock still has a separate exact-text gate in the reader.
+The eight remaining Academy profile calls use existing activity or audit
+statements. Change these together with their installer grants.
+
+The access DAO checks the authenticated role and actor, then reads roles,
+permissions and installation metadata in one snapshot. Both invoice and
+payment tables must have active row security. The separate Academy support
+probe retains its own scoped identity check.
 
 The two notification DAOs cover 23 producer variants and queue email
 and push from the same materialized occurrence set. A refresh uses
@@ -158,7 +176,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,230 files for review. Comments, documentation
+The current scan flagged 1,210 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.
@@ -185,8 +203,11 @@ the market views and a fixed authenticated actor. The confirmation test
 needs the same actor and writable day and access relations for the
 fixture run ending in `0001`. These tests roll back their transactions.
 The notice test needs writable chat notices, one device per recipient
-and both outbox relations with unique occurrence keys. Run the three ignored tests explicitly with the Rust backend feature set
-above and `--lib -- --ignored saved_filter_round_trip confirmation_retries_preserve_newer_access notice_refresh_does_not_duplicate_delivery`.
+and both outbox relations with unique occurrence keys. The context test needs two connections,
+a stable authenticated actor and a non-service fixture login. It checks
+lock contention, UUID normalization, role restrictions and transaction
+cleanup. Run the four ignored tests explicitly with the Rust backend feature set
+above and `--lib -- --ignored saved_filter_round_trip confirmation_retries_preserve_newer_access notice_refresh_does_not_duplicate_delivery context_lock_scope`.
 
 ## Release boundaries
 

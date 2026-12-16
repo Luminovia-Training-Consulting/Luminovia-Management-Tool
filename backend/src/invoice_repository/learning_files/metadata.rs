@@ -252,7 +252,7 @@ pub(super) async fn edit(db: &mut PgConnection, p: Edit) -> Result<Value> {
     if internal(&row)? && !(flag(&row, "standard_file")? && text(&row, "category")? == "material") {
         require(
             db,
-            "select organisation_id from private.material_lock_premium for share",
+            crate::invoice_repository::row_dao::material_lock_premium(),
         )
         .await?;
     }
@@ -293,7 +293,11 @@ async fn save(
     copy: bool,
 ) -> Result<Value> {
     setting(db, "resource", key).await?;
-    require(db, "select id from private.material_lock_source for update").await?;
+    require(
+        db,
+        crate::invoice_repository::row_dao::material_lock_source_update(),
+    )
+    .await?;
     let row = source(db, key).await?;
     if !editable(&row)? {
         return Err(DENIED);

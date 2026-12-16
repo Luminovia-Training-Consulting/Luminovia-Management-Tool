@@ -22,7 +22,7 @@ pub(super) struct Search {
     p_limit: i64,
 }
 pub(super) async fn discover(db: &mut PgConnection, p: Search) -> Result<Value> {
-    require(db, "select id from private.filing_actor").await?;
+    require(db, crate::invoice_repository::row_dao::filing_actor()).await?;
     let page = Cursor::new(p.p_before_at, p.p_before_id, p.p_limit, 100)?;
     if p.p_search.chars().count() > 160
         || p.p_tag.chars().count() > 60
@@ -129,8 +129,8 @@ pub(super) struct Rename {
 // Run after the document lock. A name-only update is allowed even on a
 // commercial document. Organisation contracts never enter filing_visible.
 async fn deletable(db: &mut PgConnection) -> Result<()> {
-    if sqlx::query("select id from private.filing_protected")
-        .fetch_optional(db)
+    if crate::invoice_repository::row_dao::filing_protected()
+        .optional(db)
         .await?
         .is_some()
     {
@@ -145,8 +145,8 @@ pub(super) async fn rename(db: &mut PgConnection, p: Rename) -> Result<Value> {
     let delete = p.p_delete.unwrap_or_default();
     target(db, &key, None, None).await?;
     actor(db).await?;
-    let own = sqlx::query("select id from private.filing_owned for update")
-        .fetch_optional(&mut *db)
+    let own = crate::invoice_repository::row_dao::filing_owned()
+        .optional(&mut *db)
         .await?
         .is_some();
     let change = if own {
@@ -176,7 +176,7 @@ pub(super) async fn rename(db: &mut PgConnection, p: Rename) -> Result<Value> {
         if !delete {
             return Err(DENIED);
         }
-        require(db, "select id from private.filing_archive for update").await?;
+        require(db, crate::invoice_repository::row_dao::filing_archive()).await?;
         deletable(db).await?;
         sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_FILING_ARCHIVE)
             .bind(crate::invoice_repository::period::write_time())
@@ -241,7 +241,7 @@ pub(super) async fn organise(db: &mut PgConnection, p: Organise) -> Result<Value
     }
     target(db, &key, None, None).await?;
     actor(db).await?;
-    require(db, "select id from private.filing_label_lock for share").await?;
+    require(db, crate::invoice_repository::row_dao::filing_label_lock()).await?;
     crate::invoice_repository::context_dao::Lock::actor("document-organisation:", &key)
         .acquire(&mut *db)
         .await?;

@@ -39,8 +39,8 @@ struct Person {
 async fn select_person(db: &mut PgConnection, q: Person) -> Result<()> {
     parse_uuid_bytes(&q.p_user_id).map_err(|_| BAD)?;
     local_context!(&mut *db, "profile_user" => q.p_user_id).await?;
-    sqlx::query("select id from private.profiles_target")
-        .fetch_optional(db)
+    crate::invoice_repository::row_dao::profiles_target()
+        .optional(db)
         .await?
         .ok_or(DENIED)?;
     Ok(())

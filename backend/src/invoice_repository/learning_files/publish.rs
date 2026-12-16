@@ -11,44 +11,49 @@ pub(super) async fn lock(db: &mut PgConnection, runs: &[&str]) -> Result<()> {
     if edition != "internal" {
         require(
             db,
-            "select singleton from private.material_lock_identity for share",
+            crate::invoice_repository::row_dao::material_lock_identity(),
         )
         .await?;
         actor(db).await?;
     }
-    let rows =
-        sqlx::query("select id from private.material_lock_runs order by id for no key update")
-            .fetch_all(&mut *db)
-            .await?;
+    let rows = crate::invoice_repository::row_dao::material_lock_runs()
+        .all(&mut *db)
+        .await?;
     if rows.len() != runs.len() {
         return Err(DENIED);
     }
     if edition == "internal" {
         require(
             db,
-            "select enabled from private.material_lock_platform for share",
+            crate::invoice_repository::row_dao::material_lock_platform(),
         )
         .await?;
     }
     require(
         db,
-        "select id from private.material_lock_companies order by id for share",
+        crate::invoice_repository::row_dao::material_lock_companies(),
     )
     .await?;
     if edition == "internal" {
         actor(db).await?;
     }
-    sqlx::query("select organisation_id from private.material_lock_clients order by organisation_id for share").fetch_all(&mut *db).await?;
-    sqlx::query("select id from private.material_lock_claims order by id for share")
-        .fetch_all(db)
+    crate::invoice_repository::row_dao::material_lock_clients()
+        .drain(&mut *db)
+        .await?;
+    crate::invoice_repository::row_dao::material_lock_claims()
+        .drain(db)
         .await?;
     Ok(())
 }
 async fn actor(db: &mut PgConnection) -> Result<()> {
-    require(db, "select id from private.material_lock_actor for share").await?;
     require(
         db,
-        "select role from private.material_lock_roles order by role for share",
+        crate::invoice_repository::row_dao::material_lock_actor(),
+    )
+    .await?;
+    require(
+        db,
+        crate::invoice_repository::row_dao::material_lock_roles(),
     )
     .await
 }
@@ -57,13 +62,17 @@ pub(super) async fn document(db: &mut PgConnection, version: &str, write: bool) 
     require(
         db,
         if write {
-            "select id from private.material_lock_document for update"
+            crate::invoice_repository::row_dao::material_lock_document_update()
         } else {
-            "select id from private.material_lock_document for share"
+            crate::invoice_repository::row_dao::material_lock_document_share()
         },
     )
     .await?;
-    require(db, "select id from private.material_lock_version for share").await
+    require(
+        db,
+        crate::invoice_repository::row_dao::material_lock_version(),
+    )
+    .await
 }
 async fn publisher(db: &mut PgConnection, run: &str) -> Result<PgRow> {
     sqlx::query("select organisation_id::text org,edition,manager,client,teacher,premium from private.learning_file_writer where id=$1::text::uuid")
@@ -95,7 +104,11 @@ pub(in crate::invoice_repository) async fn reuse(db: &mut PgConnection, p: Reuse
     let version = text(&original, "file")?;
     document(db, version, true).await?;
     setting(db, "resource", &key).await?;
-    require(db, "select id from private.material_lock_source for share").await?;
+    require(
+        db,
+        crate::invoice_repository::row_dao::material_lock_source_share(),
+    )
+    .await?;
     let checked = source(db, &key).await?;
     if !reusable(&checked)? {
         return Err(DENIED);
@@ -167,8 +180,10 @@ pub(super) async fn academy(db: &mut PgConnection, p: Action) -> Result<Value> {
                 return Err(DENIED);
             }
             if !flag(&scope, "premium")? {
-                sqlx::query("select id from private.learning_file_withdraw_standard where id=$1::text::uuid")
-                    .bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+                crate::invoice_repository::row_dao::learning_file_withdraw_standard(&key)
+                    .optional(&mut *db)
+                    .await?
+                    .ok_or(DENIED)?;
             }
             let change = sqlx::query(crate::activity_facts_sql::WITHDRAW)
                 .bind(crate::invoice_repository::period::write_time())
@@ -253,7 +268,7 @@ async fn share(db: &mut PgConnection, scope: &PgRow, p: Share<'_>) -> Result<(St
         }
         require(
             db,
-            "select id from private.learning_file_version where standard_file",
+            crate::invoice_repository::row_dao::learning_file_version_standard_file(),
         )
         .await?;
     }

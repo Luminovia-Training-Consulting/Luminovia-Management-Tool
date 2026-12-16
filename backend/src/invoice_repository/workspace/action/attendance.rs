@@ -36,7 +36,7 @@ pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option
         return Ok(None);
     }
     require(end <= now)?;
-    lock(db, "select user_id from private.ws_lock_enrolled for share").await?;
+    lock(db, crate::invoice_repository::row_dao::ws_lock_enrolled()).await?;
     let state = string(&c.data["state"])?;
     let reason = line(&c.data["reason"], 3, 500)?;
     let minutes = integer(&c.data["minutes"])?;

@@ -263,9 +263,8 @@ async fn write(
         return Err(BAD);
     }
     if let Some(key) = link.as_deref().filter(|l| *l != deployment) {
-        sqlx::query("select id from private.lw_links where id=$1::text::uuid for share")
-            .bind(key)
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::lw_links(key)
+            .optional(&mut *db)
             .await?
             .ok_or(MISSING)?;
     }

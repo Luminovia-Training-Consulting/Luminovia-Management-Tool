@@ -122,8 +122,8 @@ struct Input {
     jwks: String,
     scopes: Vec<String>,
 }
-async fn lock(db: &mut PgConnection, sql: &'static str) -> Result<()> {
-    sqlx::query(sql).fetch_optional(db).await?.ok_or(DENIED)?;
+async fn lock(db: &mut PgConnection, sql: crate::invoice_repository::row_dao::Rows) -> Result<()> {
+    sql.optional(db).await?.ok_or(DENIED)?;
     Ok(())
 }
 pub async fn lti_complete_dynamic_registration(
@@ -153,26 +153,22 @@ pub async fn register(
         .await?
         .ok_or(DENIED)?;
     let internal = edition == "internal";
-    lock(db, "select id from private.lw_run for no key update").await?;
+    lock(db, crate::invoice_repository::row_dao::lw_run()).await?;
     if internal {
-        lock(db, "select singleton from private.lw_platform for share").await?;
+        lock(db, crate::invoice_repository::row_dao::lw_platform()).await?;
     }
-    lock(db, "select id from private.lw_org for share").await?;
+    lock(db, crate::invoice_repository::row_dao::lw_org()).await?;
     if internal {
-        lock(
-            db,
-            "select organisation_id from private.lw_premium for share",
-        )
-        .await?;
+        lock(db, crate::invoice_repository::row_dao::lw_premium()).await?;
     }
     let grant=sqlx::query("select provider_origin,jwks_uri,allow_roster,allow_grades from private.lw_grant for update")
         .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    lock(db, "select id from private.lw_session for share").await?;
-    lock(db, "select id from private.lw_profile for share").await?;
-    sqlx::query("select role from private.lw_roles order by role for share")
-        .fetch_all(&mut *db)
+    lock(db, crate::invoice_repository::row_dao::lw_session()).await?;
+    lock(db, crate::invoice_repository::row_dao::lw_profile()).await?;
+    crate::invoice_repository::row_dao::lw_roles()
+        .drain(&mut *db)
         .await?;
-    lock(db, "select run_id from private.lw_manager").await?;
+    lock(db, crate::invoice_repository::row_dao::lw_manager()).await?;
     let provider = text(&grant, "provider_origin")?;
     if input.jwks != text(&grant, "jwks_uri")?
         || [&input.login, &input.redirect, &input.target]

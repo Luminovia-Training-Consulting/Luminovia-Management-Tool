@@ -51,8 +51,11 @@ fn expires(minutes: i64) -> Result<String> {
 fn provider(s: &str) -> Result<String> {
     origin(s).map(|host| format!("https://{host}")).ok_or(BAD)
 }
-async fn require(db: &mut PgConnection, sql: &'static str) -> Result<()> {
-    sqlx::query(sql).fetch_optional(db).await?.ok_or(DENIED)?;
+async fn require(
+    db: &mut PgConnection,
+    sql: crate::invoice_repository::row_dao::Rows,
+) -> Result<()> {
+    sql.optional(db).await?.ok_or(DENIED)?;
     Ok(())
 }
 async fn lock(db: &mut PgConnection, dynamic: bool) -> Result<()> {
@@ -65,42 +68,50 @@ async fn lock(db: &mut PgConnection, dynamic: bool) -> Result<()> {
     if !internal {
         require(
             db,
-            "select singleton from private.launch_lock_identity for share",
+            crate::invoice_repository::row_dao::launch_lock_identity(),
+        )
+        .await?;
+    }
+    require(db, crate::invoice_repository::row_dao::launch_lock_run()).await?;
+    if internal {
+        require(
+            db,
+            crate::invoice_repository::row_dao::launch_lock_platform(),
         )
         .await?;
     }
     require(
         db,
-        "select id from private.launch_lock_run for no key update",
+        crate::invoice_repository::row_dao::launch_lock_company(),
     )
     .await?;
-    if internal {
-        require(
-            db,
-            "select singleton from private.launch_lock_platform for share",
-        )
-        .await?;
-    }
-    require(db, "select id from private.launch_lock_company for share").await?;
     if internal && dynamic {
         require(
             db,
-            "select organisation_id from private.launch_lock_premium for share",
+            crate::invoice_repository::row_dao::launch_lock_premium(),
         )
         .await?;
     }
     if !dynamic {
-        require(db, "select id from private.launch_lock_account for share").await?;
+        require(
+            db,
+            crate::invoice_repository::row_dao::launch_lock_account(),
+        )
+        .await?;
     }
-    require(db, "select id from private.launch_lock_profile for share").await?;
-    sqlx::query("select role from private.launch_lock_roles order by role for share")
-        .fetch_all(&mut *db)
+    require(
+        db,
+        crate::invoice_repository::row_dao::launch_lock_profile(),
+    )
+    .await?;
+    crate::invoice_repository::row_dao::launch_lock_roles()
+        .drain(&mut *db)
         .await?;
     if !dynamic {
-        sqlx::query("select organisation_id from private.launch_lock_client for share")
-            .fetch_all(&mut *db)
+        crate::invoice_repository::row_dao::launch_lock_client()
+            .drain(&mut *db)
             .await?;
-        require(db, "select id from private.launch_lock_tool for share").await?;
+        require(db, crate::invoice_repository::row_dao::launch_lock_tool()).await?;
     }
     Ok(())
 }

@@ -40,8 +40,8 @@ async fn eligible(db: &mut PgConnection, explicit: bool) -> Result<()> {
             .map_err(|_| BAD)?
             .to_string();
         if sqlx::query("select 1 from private.plan_cat_events e join private.plan_cat_sessions s on s.ends_at>e.starts_at and s.starts_at<e.ends_at where e.ends_at>$1::text::timestamptz and s.ends_at>$1::text::timestamptz limit 1").bind(now).fetch_optional(&mut *db).await?.is_some(){return Err(BAD)}
-        if sqlx::query("select lecturer_id from private.plan_cat_exempt")
-            .fetch_optional(&mut *db)
+        if crate::invoice_repository::row_dao::plan_cat_exempt()
+            .optional(&mut *db)
             .await?
             .is_none()
         {

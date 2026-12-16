@@ -101,8 +101,8 @@ impl Context {
             return Err(DENIED);
         }
         if !self.internal {
-            sqlx::query("select singleton from private.path_lock_identity for share")
-                .fetch_optional(db)
+            crate::invoice_repository::row_dao::path_lock_identity()
+                .optional(db)
                 .await?
                 .ok_or(DENIED)?;
         }

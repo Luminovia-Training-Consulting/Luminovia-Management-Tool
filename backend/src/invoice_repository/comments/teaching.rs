@@ -84,16 +84,16 @@ pub(super) async fn outline(db: &mut PgConnection, input: Outline) -> Result<Val
 pub(super) async fn prepare_exam(db: &mut PgConnection, input: Exam) -> Result<Value> {
     let course = uuid(input.p_run_id.as_deref().ok_or(DENIED)?)?;
     context(db, "luminovia.comment_teaching_run", &course).await?;
-    sqlx::query("select id from private.comment_teaching_write_actor for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::comment_teaching_write_actor()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     crate::invoice_repository::context_dao::Lock::actor("", "")
         .acquire(&mut *db)
         .await?;
     authorize_day(db).await?;
-    sqlx::query("select id from private.comment_teaching_staff where lecturer_id=auth.uid()")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::comment_teaching_staff()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let version: i32 =

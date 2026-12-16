@@ -98,9 +98,8 @@ pub(super) async fn options(db: &mut PgConnection, p: Options) -> Result<Value> 
     let org = id(&p.p_organisation_id)?;
     let s = scope(db, &key).await?;
     if !editable(&s)?
-        || sqlx::query("select id from private.dispatch_companies where id=$1::text::uuid")
-            .bind(&org)
-            .fetch_optional(&mut *db)
+        || crate::invoice_repository::row_dao::dispatch_companies(&org)
+            .optional(&mut *db)
             .await?
             .is_none()
     {
@@ -178,13 +177,10 @@ pub(super) async fn attach(db: &mut PgConnection, key: &str, class_id: Option<&s
         Value::Null
     };
     let snapshot = contact(db, key, &s, Some(org), true).await?;
-    let exists = sqlx::query(
-        "select job_id from private.dispatch_write_details where job_id=$1::text::uuid for update",
-    )
-    .bind(key)
-    .fetch_optional(&mut *db)
-    .await?
-    .is_some();
+    let exists = crate::invoice_repository::row_dao::dispatch_write_details(key)
+        .optional(&mut *db)
+        .await?
+        .is_some();
     let stmt = if exists {
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_DISPATCH_WRITE_DETAILS
     } else {

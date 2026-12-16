@@ -18,22 +18,22 @@ pub(super) async fn reference(db: &mut PgConnection, p: Reference) -> Result<Val
     )
     .await?;
     if let Some(company) = &org {
-        sqlx::query("select id from private.package_wiki_profile for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::package_wiki_profile()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query("select user_id from private.package_wiki_roles for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::package_wiki_roles()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query("select organisation_id from private.package_wiki_members where organisation_id=$1::text::uuid for share").bind(company).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-        sqlx::query(
-            "select id from private.package_wiki_companies where id=$1::text::uuid for share",
-        )
-        .bind(company)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+        crate::invoice_repository::row_dao::package_wiki_members(company)
+            .optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+        crate::invoice_repository::row_dao::package_wiki_companies(company)
+            .optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     }
     let (current, published): (i32, Option<i32>) = sqlx::query_as(
         "select current_version,published_version from private.package_wiki_pages for update",

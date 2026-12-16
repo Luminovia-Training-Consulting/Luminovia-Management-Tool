@@ -42,8 +42,8 @@ pub(super) async fn patch(db: &mut PgConnection, p: Patch) -> Result<Value> {
     {
         return Err(BAD);
     }
-    sqlx::query("select id from private.settings_profile for update")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::settings_profile()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     sqlx::query(

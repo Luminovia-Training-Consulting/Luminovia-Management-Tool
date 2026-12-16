@@ -301,9 +301,8 @@ async fn restrict(db: &mut PgConnection, input: Restriction) -> Result<Value> {
     Ok(person.render())
 }
 async fn decisions(db: &mut PgConnection, id: &str, rejected: bool) -> Result<Value> {
-    sqlx::query("select id from private.roster_jobs where id=$1::text::uuid")
-        .bind(id)
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::roster_jobs(id)
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if rejected {

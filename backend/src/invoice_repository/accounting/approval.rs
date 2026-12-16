@@ -1,6 +1,7 @@
 //! Recheck the original authority for every active item. Approving again
 //! must never revive a rejected series or a subsequently revoked exception.
 use super::*;
+mod dao;
 use crate::invoice_repository::invoice_item::{Activation, Authority};
 const STALE: ReadError = ReadError::Conflict;
 
@@ -8,32 +9,11 @@ const STALE: ReadError = ReadError::Conflict;
 /// An inner join dropping an orphan or an incomplete projection must fail
 /// the entire review, not just remove that item from validation.
 pub(super) async fn validate(db: &mut PgConnection, key: &str) -> Result<usize> {
-    let locked = bounded(
-        sqlx::query_scalar::<_, String>(
-            "select claim_id::text from private.billing_lines l where l.invoice_id=$1::text::uuid
-             order by l.claim_id limit $2 for update",
-        )
-        .bind(key)
-        .bind(LIMIT)
-        .fetch_all(&mut *db)
-        .await?,
-    )?;
+    let locked = dao::lock_claims(db, key).await?;
     if locked.is_empty() {
         return Err(STALE);
     }
-    local_context!(&mut *db, "review_invoice" => key).await?;
-    let rows = bounded(
-        sqlx::query(
-            "select claim_id::text,active,interim,claim_status,total_amount::text,
-            currency,due_on::text,series_approval_id::text,exception_approval_id::text,
-            kind,gross_amount::text,credit_amount::text,series_currency,series_due::text,
-            exception_amount::text,exception_currency,exception_due::text,reserved
-            from private.invoice_review_terms t order by t.claim_id limit $1",
-        )
-        .bind(LIMIT)
-        .fetch_all(&mut *db)
-        .await?,
-    )?;
+    let rows = dao::terms(db, key).await?;
     if rows.len() != locked.len() {
         return Err(STALE);
     }

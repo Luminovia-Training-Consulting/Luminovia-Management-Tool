@@ -45,12 +45,12 @@ async fn lock(db: &mut PgConnection, user: &str) -> Result<Actor> {
         .acquire(&mut *db)
         .await?;
     catalogue::context(db, user).await?;
-    sqlx::query("select id from private.catalogue_lock_profile for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::catalogue_lock_profile()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select role from private.catalogue_lock_roles order by role for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::catalogue_lock_roles()
+        .drain(&mut *db)
         .await?;
     Actor::load(db).await
 }

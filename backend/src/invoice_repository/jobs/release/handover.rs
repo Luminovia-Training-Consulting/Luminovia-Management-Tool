@@ -153,8 +153,8 @@ pub(in crate::invoice_repository::jobs) async fn replace(
         "teacher_id" => &target,
     )
     .await?;
-    if sqlx::query("select id from private.allocate_profile for share")
-        .fetch_optional(&mut *db)
+    if crate::invoice_repository::row_dao::allocate_profile()
+        .optional(&mut *db)
         .await?
         .is_none()
     {
@@ -178,9 +178,8 @@ pub(in crate::invoice_repository::jobs) async fn replace(
     if allowed.as_ref().is_some_and(|ids| !ids.contains(&target)) {
         return Ok(status("not_eligible"));
     }
-    if sqlx::query("select id from private.allocation_history where idempotency_key=$1::text::uuid")
-        .bind(&request)
-        .fetch_optional(&mut *db)
+    if crate::invoice_repository::row_dao::allocation_history(&request)
+        .optional(&mut *db)
         .await?
         .is_some()
     {

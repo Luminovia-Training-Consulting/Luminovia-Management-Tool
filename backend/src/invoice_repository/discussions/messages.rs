@@ -27,7 +27,7 @@ pub(super) struct Inspect {
 }
 pub(super) async fn rooms(db: &mut PgConnection, p: Rooms) -> Result<Value> {
     local_context!(&mut *db, "discussion_run" => id(&p.p_run_id)?).await?;
-    require(db, "select id from private.discussion_course").await?;
+    require(db, crate::invoice_repository::row_dao::discussion_course()).await?;
     let rooms = sqlx::query_as::<_, (String, String, bool)>(
         "select id::text,title,can_post from private.discussion_rooms r order by r.title,r.id",
     )
@@ -42,7 +42,7 @@ pub(super) async fn rooms(db: &mut PgConnection, p: Rooms) -> Result<Value> {
 }
 pub(super) async fn messages(db: &mut PgConnection, p: Messages) -> Result<Value> {
     local_context!(&mut *db, "discussion_room" => id(&p.p_room_id)?).await?;
-    require(db, "select id from private.discussion_rooms").await?;
+    require(db, crate::invoice_repository::row_dao::discussion_rooms()).await?;
     let cursor = Cursor::new(p.p_before_at, p.p_before_id, p.p_limit, 100)?;
     let mut items = page(db, cursor, false).await?;
     items.reverse();

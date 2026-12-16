@@ -95,8 +95,8 @@ async fn subscribe(
         None => grant(db, &s, alias).await?,
     };
     setting(db, "key", &key).await?;
-    sqlx::query("select id from private.integration_subscribe_key for update")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::integration_subscribe_key()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let candidate=sqlx::query("select version,purpose,issuer_authorized,revoked,expires_at::text from private.integration_candidates")

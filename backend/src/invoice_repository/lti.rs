@@ -66,16 +66,16 @@ async fn writer(
     intent: &str,
 ) -> Result<String> {
     let r = scope(db, run, Some(key), intent).await?;
-    sqlx::query("select id from private.placement_lock_course for no key update")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::placement_lock_course()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select id from private.placement_lock_actor for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::placement_lock_actor()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select role from private.placement_lock_roles order by role for share")
-        .fetch_all(db)
+    crate::invoice_repository::row_dao::placement_lock_roles()
+        .drain(db)
         .await?;
     Ok(text(&r, "id")?.to_owned())
 }

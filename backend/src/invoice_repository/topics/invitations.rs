@@ -129,9 +129,8 @@ pub(super) async fn respond(db: &mut PgConnection, p: Response) -> Result<Value>
  .bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     let me = actor(db).await?.0;
     people(db, &[me, inviter.clone()]).await?;
-    sqlx::query("select id from private.topics_write_offered where id=$1::text::uuid for update")
-        .bind(&room)
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::topics_write_offered(&room)
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let status: String = sqlx::query_scalar(

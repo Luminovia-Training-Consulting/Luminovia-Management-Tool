@@ -167,9 +167,8 @@ pub(super) async fn company(db: &mut PgConnection, q: Query) -> Result<Value> {
 pub(super) async fn reviews(db: &mut PgConnection, profile: Profile) -> Result<Value> {
     let id = profile.p_user_id;
     parse_uuid_bytes(&id).map_err(|_| BAD)?;
-    sqlx::query("select id from private.profile_people where id=$1::text::uuid")
-        .bind(&id)
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::profile_people(&id)
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let rows=sqlx::query("select id::text,course_run_id::text,created_at::text,updated_at::text,rating::int,comment,version::int,

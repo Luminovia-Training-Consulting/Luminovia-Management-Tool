@@ -99,20 +99,20 @@ impl CompanyScope {
             }
             locked_edition = Some(internal);
             if !internal {
-                sqlx::query("select singleton from private.integration_lock_academy for share")
-                    .fetch_optional(&mut *db)
+                crate::invoice_repository::row_dao::integration_lock_academy()
+                    .optional(&mut *db)
                     .await?
                     .ok_or(DENIED)?;
             }
-            sqlx::query("select id from private.integration_lock_actor for share")
-                .fetch_optional(&mut *db)
+            crate::invoice_repository::row_dao::integration_lock_actor()
+                .optional(&mut *db)
                 .await?
                 .ok_or(DENIED)?;
-            sqlx::query("select role from private.integration_lock_roles order by role for share")
-                .fetch_all(&mut *db)
+            crate::invoice_repository::row_dao::integration_lock_roles()
+                .drain(&mut *db)
                 .await?;
-            sqlx::query("select id from private.integration_lock_company for update")
-                .fetch_optional(&mut *db)
+            crate::invoice_repository::row_dao::integration_lock_company()
+                .optional(&mut *db)
                 .await?
                 .ok_or(DENIED)?;
         }

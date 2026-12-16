@@ -210,11 +210,11 @@ pub(super) async fn transfer(db: &mut PgConnection, key: &str, directed: bool) -
     close_assignment(db, &old.claim).await?;
     // A replacement transfers ownership even when the previous instructor
     // remains a room member through an independent enrolment.
-    sqlx::query("select id from private.release_write_runs for update")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::release_write_runs()
+        .optional(&mut *db)
         .await?;
-    sqlx::query("select id from private.release_write_rooms order by id for update")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::release_write_rooms()
+        .drain(&mut *db)
         .await?;
     sqlx::query(
         "update private.release_write_rooms set owner_id=auth.uid() where owner_id=$1::text::uuid",

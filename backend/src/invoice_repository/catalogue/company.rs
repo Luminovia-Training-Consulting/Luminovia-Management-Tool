@@ -85,8 +85,8 @@ pub(super) async fn policy(
     Ok(json!({"mode":mode,"lead_hours":hours,"revision":next}))
 }
 pub(super) async fn lock(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select id from private.catalogue_org_company for update")
-        .fetch_optional(db)
+    crate::invoice_repository::row_dao::catalogue_org_company_on_id_update()
+        .optional(db)
         .await?
         .ok_or(DENIED)?;
     Ok(())
@@ -259,8 +259,8 @@ pub(super) async fn save_contact(
         .transpose()?
         .unwrap_or(false);
     context(db, company).await?;
-    sqlx::query("select id from private.catalogue_org_company for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::catalogue_org_company_on_id_share()
+        .optional(&mut *db)
         .await?
         .ok_or(BAD)?;
     let old = if let Some(k) = key {

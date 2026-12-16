@@ -22,8 +22,8 @@ pub(super) async fn read(db: &mut PgConnection, p: Search) -> Result<Value> {
     if p.p_search.chars().count() > 100 || p.p_search.contains('\0') {
         return Err(BAD);
     }
-    if sqlx::query("select id from private.favourite_actor")
-        .fetch_optional(&mut *db)
+    if crate::invoice_repository::row_dao::favourite_actor()
+        .optional(&mut *db)
         .await?
         .is_none()
     {

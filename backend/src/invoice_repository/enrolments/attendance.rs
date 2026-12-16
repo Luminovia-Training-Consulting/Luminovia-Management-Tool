@@ -87,34 +87,36 @@ async fn lock(
     local_context!(&mut *db, "path_person" => person).await?;
     c.lock_access(db).await?;
     if cancel && !c.internal {
-        sqlx::query("select id from private.enrol_lock_profile for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::enrol_lock_profile_on_id_share()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query("select user_id from private.path_lock_role where user_id=auth.uid() order by role for share").fetch_all(&mut *db).await?;
+        crate::invoice_repository::row_dao::path_lock_role()
+            .drain(&mut *db)
+            .await?;
     }
-    sqlx::query("select id from private.enrol_lock_course for update")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::enrol_lock_course()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if c.internal {
-        sqlx::query("select singleton from private.path_lock_platform for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::path_lock_platform()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
-    sqlx::query("select id from private.enrol_lock_company for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::enrol_lock_company()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if !cancel {
-        sqlx::query("select id from private.enrol_lock_profile for key share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::enrol_lock_profile_on_id_key_share()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
-    sqlx::query("select user_id from private.enrol_lock_member for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::enrol_lock_member()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if cancel {

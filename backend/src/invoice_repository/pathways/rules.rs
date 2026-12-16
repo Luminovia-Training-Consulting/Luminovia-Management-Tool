@@ -189,8 +189,8 @@ pub(super) async fn exception(db: &mut PgConnection, q: Exception) -> Result<Val
     let course:String=sqlx::query_scalar("select id::text from private.path_lock_run where id=(select course_id from private.paths_steps where position=$1) for share")
  .bind(q.p_position).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     lock_scope(db, true).await?;
-    sqlx::query("select user_id from private.path_write_member for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::path_write_member()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let current=super::super::ordered_rows::latest(db,sqlx::query("select revision::int,active,reason from private.path_write_exceptions where position=$1").bind(q.p_position),"revision").await?;

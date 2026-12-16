@@ -5,8 +5,8 @@ struct Course {
     id: Option<String>,
 }
 async fn admin(db: &mut PgConnection) -> Result<bool> {
-    sqlx::query("select installation_id from private.invite_academy_pin for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::invite_academy_pin()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     super::super::academy::seat_revision::SeatWriter::Invitation

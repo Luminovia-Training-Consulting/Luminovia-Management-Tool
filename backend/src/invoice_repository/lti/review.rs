@@ -53,8 +53,8 @@ pub(super) async fn review(db: &mut PgConnection, p: Request) -> Result<Value> {
         }
         return Ok(json!({"run_id":run}));
     }
-    sqlx::query("select id from private.placement_pin for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::placement_pin()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let stage = sqlx::query(

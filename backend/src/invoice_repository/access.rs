@@ -3,15 +3,7 @@
 use super::{ReadError, period::stamp};
 use sqlx::{PgConnection, Row};
 
-const ACCESS:&str="select a.operational,a.participant,a.guest,i.edition,i.enabled,i.modules::text,i.starts_at::text,i.expires_at::text,
-    i.grace_until::text,i.licensed_release,i.installed_release,
-    exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) as teacher,
-    exists(select from private.reader_grants where permission='jobs.manage') as jobs,
-    exists(select from private.reader_grants where permission='finance.manage') as finance
-    from private.reader_identity a cross join private.reader_installation i
-    where current_user='authenticated' and a.id=$1::text::uuid and a.id=auth.uid()
-    and row_security_active('public.invoices'::regclass)
-    and row_security_active('public.payment_records'::regclass)";
+mod dao;
 
 pub(super) async fn authorize(
     db: &mut PgConnection,
@@ -31,17 +23,15 @@ pub(super) async fn authorize(
             .ok_or(denied);
     }
     if !all && path == "/rpc/academy_support_access" {
-        if sqlx::query("select id from private.academy_support_actor where id=$1::text::uuid and id=auth.uid() and current_user='authenticated'").bind(id).fetch_optional(&mut *db).await?.is_some(){return Ok(())}
+        if dao::support(db, id).await? {
+            return Ok(());
+        }
         super::portal::authorize(db, id, path, all).await?;
         return Err(denied);
     }
     // A row already proves password and authenticator clearance. Only a
     // missing identity needs a second read to expose the precise challenge.
-    let Some(r) = sqlx::query(ACCESS)
-        .bind(id)
-        .fetch_optional(&mut *db)
-        .await?
-    else {
+    let Some(r) = dao::identity(db, id).await? else {
         super::portal::authorize(db, id, path, all).await?;
         return Err(denied);
     };
@@ -490,8 +480,7 @@ fn check_edition(
 // delayed disclosures to this transaction, never to the physical connection.
 async fn disclose(db: &mut PgConnection, observed: jiff::Timestamp) -> Result<(), ReadError> {
     let now = observed.as_microsecond();
-    let rows=super::period::bounded(sqlx::query("select id::text,default_mode,default_hours,mode,lead_hours from private.reader_release_inputs_v2 limit $1")
-        .bind(super::MAX_PAYMENTS as i64+1).fetch_all(&mut *db).await?)?;
+    let rows = super::period::bounded(dao::release_inputs(db).await?)?;
     let mut ids = Vec::new();
     let mut scheduled = Vec::new();
     for row in &rows {

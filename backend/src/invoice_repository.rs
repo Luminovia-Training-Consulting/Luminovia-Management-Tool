@@ -3,6 +3,7 @@
 #[macro_use]
 mod context_dao;
 mod pricing;
+mod row_dao;
 pub use pricing::{PRICING_ROUTES, PricingRequest};
 mod academy;
 mod builder;

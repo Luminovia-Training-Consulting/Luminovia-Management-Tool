@@ -124,8 +124,8 @@ pub(super) async fn reply(db: &mut PgConnection, input: Reply) -> Result<Value> 
     if already_recorded || in_use(db).await? {
         return Err(BAD);
     }
-    sqlx::query("select id from private.chat_write_lock_parent for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::chat_write_lock_parent()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let body = active_body(input.p_body.as_deref(), send.document.is_some())?;

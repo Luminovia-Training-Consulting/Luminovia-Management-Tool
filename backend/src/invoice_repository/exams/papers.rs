@@ -23,12 +23,12 @@ async fn keys(db: &mut PgConnection, version: &str, exam: &str) -> Result<()> {
 }
 async fn files(db: &mut PgConnection, share: bool) -> Result<()> {
     let sql = if share {
-        "select id from private.timed_pdf_document for update"
+        crate::invoice_repository::row_dao::timed_pdf_document_update()
     } else {
-        "select id from private.timed_pdf_document for share"
+        crate::invoice_repository::row_dao::timed_pdf_document_share()
     };
     require(db, sql).await?;
-    require(db, "select id from private.timed_pdf_version for share").await
+    require(db, crate::invoice_repository::row_dao::timed_pdf_version()).await
 }
 pub(super) async fn share(db: &mut PgConnection, input: Share) -> Result<Value> {
     let run = id(&input.p_run_id)?;

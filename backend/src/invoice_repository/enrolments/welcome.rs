@@ -213,23 +213,23 @@ pub(super) async fn publish(db: &mut PgConnection, q: Publish) -> Result<Value> 
         return Err(DENIED);
     }
     ctx.lock_access(db).await?;
-    sqlx::query("select id from private.enrol_publish_course for no key update")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::enrol_publish_course()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if ctx.internal {
-        sqlx::query("select singleton from private.path_lock_platform for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::path_lock_platform()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
-    sqlx::query("select id from private.enrol_publish_company for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::enrol_publish_company()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if ctx.internal {
-        sqlx::query("select organisation_id from private.enrol_publish_settings for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::enrol_publish_settings()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }

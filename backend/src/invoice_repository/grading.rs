@@ -84,8 +84,8 @@ impl Context {
             return Err(DENIED);
         }
         local_context!(&mut *db, "path_person" => user).await?;
-        sqlx::query("select user_id from private.grading_subject")
-            .fetch_optional(db)
+        crate::invoice_repository::row_dao::grading_subject()
+            .optional(db)
             .await?
             .ok_or(DENIED)?;
         Ok(())

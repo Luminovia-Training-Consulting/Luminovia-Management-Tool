@@ -12,8 +12,8 @@ pub(super) async fn begin(
         return Err(DENIED);
     }
     if text(&a, "edition")? != "internal" {
-        sqlx::query("select singleton from private.path_lock_identity for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::path_lock_identity()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
@@ -22,8 +22,8 @@ pub(super) async fn begin(
             .acquire(&mut *db)
             .await?;
     }
-    let existing = sqlx::query("select id from private.path_write_program for update")
-        .fetch_optional(&mut *db)
+    let existing = crate::invoice_repository::row_dao::path_write_program_on_id_update()
+        .optional(&mut *db)
         .await?;
     if existing.is_none() {
         if org.is_empty() {
@@ -42,30 +42,30 @@ pub(super) async fn begin(
 
 pub(super) async fn lock_scope(db: &mut PgConnection, participant: bool) -> Result<()> {
     if text(&actor(db).await?, "edition")? == "internal" {
-        sqlx::query("select singleton from private.path_lock_platform for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::path_lock_platform()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
-    sqlx::query("select id from private.path_lock_org for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::path_lock_org()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select id from private.path_lock_profile order by id for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::path_lock_profile_on_id_sorted_share()
+        .drain(&mut *db)
         .await?;
     sqlx::query("select user_id from private.path_lock_role order by user_id,role for share")
         .fetch_all(&mut *db)
         .await?;
     if participant {
-        sqlx::query("select user_id from private.path_lock_placement for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::path_lock_placement()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
         sqlx::query("select user_id from private.paths_members where user_id=(select person from private.paths_actor) and active").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     }
-    sqlx::query("select organisation_id from private.path_lock_client for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::path_lock_client()
+        .drain(&mut *db)
         .await?;
     sqlx::query("select id from private.paths_orgs where manager and id=(select org from private.paths_actor where writable)").fetch_optional(db).await?.ok_or(DENIED)?;
     Ok(())

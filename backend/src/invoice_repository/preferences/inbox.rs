@@ -215,8 +215,8 @@ pub(super) async fn mark(db: &mut PgConnection, p: Mark) -> Result<Value> {
         return Err(BAD);
     }
     if scope.dedicated {
-        sqlx::query("select singleton from private.notice_write_identity for share")
-            .fetch_one(&mut *db)
+        crate::invoice_repository::row_dao::notice_write_identity()
+            .required(&mut *db)
             .await?;
     }
     let mut scan = Scan {

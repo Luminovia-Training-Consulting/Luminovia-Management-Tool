@@ -57,13 +57,10 @@ async fn budget(db: &mut PgConnection, template: &str, raw: &Value) -> Result<()
     {
         return Err(BAD);
     }
-    let exists = sqlx::query(
-        "select template_id from private.edit_budget where template_id=$1::text::uuid for update",
-    )
-    .bind(template)
-    .fetch_optional(&mut *db)
-    .await?
-    .is_some();
+    let exists = crate::invoice_repository::row_dao::edit_budget(template)
+        .optional(&mut *db)
+        .await?
+        .is_some();
     let sql = if exists {
         "update private.edit_budget set amount=$2::text::numeric,currency=$3,rate_unit=$4 where template_id=$1::text::uuid"
     } else {

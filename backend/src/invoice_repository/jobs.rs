@@ -136,8 +136,8 @@ enum Scope {
 }
 async fn authorize(db: &mut PgConnection, scope: Scope, write: bool) -> Result<()> {
     if write {
-        sqlx::query("select id from private.market_lock_profile for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::market_lock_profile()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }

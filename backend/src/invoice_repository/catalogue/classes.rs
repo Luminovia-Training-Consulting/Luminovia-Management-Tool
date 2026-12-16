@@ -62,9 +62,8 @@ pub(super) async fn directory(db: &mut PgConnection, p: Organisation) -> Result<
 }
 async fn read(db: &mut PgConnection, key: &str) -> Result<Value> {
     let selected:Option<Option<String>>=sqlx::query_scalar("select s.contact_id::text from private.class_defaults s where s.organisation_id=$1::text::uuid").bind(key).fetch_optional(&mut *db).await?;
-    sqlx::query("select id from private.class_directory where id=$1::text::uuid")
-        .bind(key)
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::class_directory(key)
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let class_rows=bounded(sqlx::query("select id::text,name,meeting_url from private.class_entries where organisation_id=$1::text::uuid limit 50001")
@@ -113,8 +112,8 @@ async fn lock(db: &mut PgConnection, key: &str, lms: bool) -> Result<()> {
         .await?
         .ok_or(DENIED)?;
     if !flag(&a, "jobs")? && !flag(&a, "companies")? {
-        sqlx::query("select organisation_id from private.catalogue_lms_membership for share")
-            .fetch_optional(db)
+        crate::invoice_repository::row_dao::catalogue_lms_membership()
+            .optional(db)
             .await?
             .ok_or(DENIED)?;
     }
@@ -261,13 +260,10 @@ pub(super) async fn contact(db: &mut PgConnection, p: Selection) -> Result<Value
         }
         (None, Some(target)) => {
             let target = id(&target)?;
-            sqlx::query(
-                "select id from private.class_write_contacts where id=$1::text::uuid for share",
-            )
-            .bind(&target)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+            crate::invoice_repository::row_dao::class_write_contacts(&target)
+                .optional(&mut *db)
+                .await?
+                .ok_or(DENIED)?;
             Some(target)
         }
         (None, None) => None,

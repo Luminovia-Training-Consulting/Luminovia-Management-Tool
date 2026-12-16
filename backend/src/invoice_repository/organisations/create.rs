@@ -14,7 +14,7 @@ pub(super) struct Company {
 pub(super) async fn company(db: &mut PgConnection, input: Company) -> Result<Value> {
     lock(
         db,
-        "select id from private.organisation_action_actor where companies",
+        crate::invoice_repository::row_dao::organisation_action_actor_companies(),
     )
     .await?;
     let request = uuid(input.p_request_id.as_deref().ok_or(BAD)?)?;

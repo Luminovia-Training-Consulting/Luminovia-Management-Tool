@@ -190,12 +190,12 @@ pub(in crate::invoice_repository) async fn exchange_item(
     };
     let mut run = check(p, linked)?;
     let digest = CourseDigest::management(dest, publish, p, false)?;
-    sqlx::query("select id from private.plan_cat_account for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::plan_cat_account()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select user_id from private.plan_cat_roles order by role for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::plan_cat_roles()
+        .drain(&mut *db)
         .await?;
     sqlx::query(
         "select actor from private.plan_cat_actor where management and courses and ($1 or jobs)",

@@ -73,9 +73,8 @@ pub(super) async fn apply(db: &mut PgConnection, p: Change) -> Result<Value> {
  select $1::text::uuid,organisation_id,auth.uid(),1 from private.assessment_course on conflict do nothing")
  .bind(&key).execute(&mut *db).await?;
     }
-    sqlx::query("select id from private.assess_bank_head where id=$1::text::uuid for update")
-        .bind(&key)
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::assess_bank_head(&key)
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let current:Option<(i32,String,String,String,bool)>=sqlx::query_as("select revision,content::text,topic,difficulty,archived from private.assessment_bank where id=$1::text::uuid")

@@ -85,8 +85,8 @@ pub(super) async fn run(db: &mut PgConnection, a: &PgRow, key: &str) -> Result<R
         if !archived
             && !flag(&r, "published")?
             && future
-            && sqlx::query("select id from private.catalogue_dependencies")
-                .fetch_optional(&mut *db)
+            && crate::invoice_repository::row_dao::catalogue_dependencies()
+                .optional(&mut *db)
                 .await?
                 .is_none()
         {
@@ -124,8 +124,8 @@ pub(super) async fn lock(
     native: &str,
 ) -> Result<()> {
     if kind == "course_template" {
-        sqlx::query("select id from private.catalogue_course_templates for update")
-            .fetch_optional(db)
+        crate::invoice_repository::row_dao::catalogue_course_templates()
+            .optional(db)
             .await?
             .ok_or(DENIED)?;
     } else {
@@ -137,11 +137,11 @@ pub(super) async fn lock(
     Ok(())
 }
 pub(in crate::invoice_repository) async fn lock_run(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select id from private.catalogue_course_offers order by id for update")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::catalogue_course_offers()
+        .drain(&mut *db)
         .await?;
-    sqlx::query("select id from private.catalogue_course_runs for update")
-        .fetch_optional(db)
+    crate::invoice_repository::row_dao::catalogue_course_runs()
+        .optional(db)
         .await?
         .ok_or(DENIED)?;
     Ok(())
@@ -288,32 +288,32 @@ pub(super) async fn exam(db: &mut PgConnection, p: Exam) -> Result<Value> {
     .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
-    sqlx::query("select id from private.exam_lock_profile for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::exam_lock_profile()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select role from private.exam_lock_roles order by role for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::exam_lock_roles()
+        .drain(&mut *db)
         .await?;
-    sqlx::query("select id from private.exam_lock_course for no key update")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::exam_lock_course()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if edition == "internal" {
         premium::platform(db).await?;
     }
-    sqlx::query("select id from private.exam_lock_company for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::exam_lock_company()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if edition == "internal" {
-        sqlx::query("select organisation_id from private.exam_lock_premium for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::exam_lock_premium()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     } else {
-        sqlx::query("select organisation_id from private.exam_lock_membership for share")
-            .fetch_all(&mut *db)
+        crate::invoice_repository::row_dao::exam_lock_membership()
+            .drain(&mut *db)
             .await?;
     }
     let expires = sqlx::query_scalar::<_, Option<String>>(

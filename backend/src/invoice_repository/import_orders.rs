@@ -107,8 +107,8 @@ impl Input {
             "order_import_key" => &key,
         )
         .await?;
-        sqlx::query("select actor from private.order_import_scope")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::order_import_scope()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
         let digest = CourseDigest::company(&company, &payload)?;

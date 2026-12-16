@@ -207,7 +207,7 @@ pub(super) async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
                     .fetch_optional(&mut *db)
                     .await?
                     .ok_or(DENIED)?;
-            require(db, "select id from private.cw_submit_document for share").await?;
+            require(db, crate::invoice_repository::row_dao::cw_submit_document()).await?;
             result=sqlx::query_scalar("insert into private.cw_submit_attempt(assignment_id,assignment_version,user_id,attempt_no,file_version_id,file_name,team_id,team_rubric)
                 values($1::text::uuid,$2,auth.uid(),$3,$4::text::uuid,$5,$6::text::uuid,$7::text::jsonb) returning id::text")
                 .bind(&key).bind(publication).bind(state.attempt+1).bind(file).bind(name).bind(state.team).bind(state.rubric).fetch_one(&mut *db).await?;

@@ -45,17 +45,14 @@ impl Command {
             return Err(BAD);
         }
         context(db, &self.user).await?;
-        sqlx::query("select id from private.skill_write_profiles where id=auth.uid() for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::skill_write_profiles_on_id_by_id_actor_share()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query(
-            "select id from private.skill_write_profiles where id=$1::text::uuid for share",
-        )
-        .bind(&self.user)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+        crate::invoice_repository::row_dao::skill_write_profiles_on_id_by_id_share(&self.user)
+            .optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
         crate::invoice_repository::context_dao::Lock::actor("qualification-request:", "")
             .acquire(&mut *db)
             .await?;

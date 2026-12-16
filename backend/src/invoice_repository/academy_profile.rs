@@ -6,7 +6,9 @@ use sqlx::PgConnection;
 
 mod branding;
 mod customer;
+mod dao;
 mod exams;
+use dao::{Gate, lock};
 mod personal;
 mod support;
 
@@ -40,10 +42,5 @@ fn uuid(value: &str) -> Result<String> {
 
 async fn context(db: &mut PgConnection, key: &'static str, value: &str) -> Result<()> {
     super::context_dao::named(db, key, value).await?;
-    Ok(())
-}
-
-async fn lock(db: &mut PgConnection, query: &'static str) -> Result<()> {
-    sqlx::query(query).fetch_optional(db).await?.ok_or(DENIED)?;
     Ok(())
 }

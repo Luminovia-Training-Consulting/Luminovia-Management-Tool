@@ -150,12 +150,12 @@ impl Target {
     }
 }
 async fn actor(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select id from private.invite_lock_actor for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::invite_lock_actor()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select role from private.invite_lock_roles order by role for share")
-        .fetch_all(db)
+    crate::invoice_repository::row_dao::invite_lock_roles()
+        .drain(db)
         .await?;
     Ok(())
 }
@@ -171,8 +171,8 @@ async fn scope(db: &mut PgConnection, org: &str) -> Result<()> {
 }
 async fn organisation(db: &mut PgConnection, org: &str) -> Result<()> {
     scope(db, org).await?;
-    sqlx::query("select id from private.invite_lock_company for share")
-        .fetch_optional(db)
+    crate::invoice_repository::row_dao::invite_lock_company()
+        .optional(db)
         .await?
         .ok_or(DENIED)?;
     Ok(())

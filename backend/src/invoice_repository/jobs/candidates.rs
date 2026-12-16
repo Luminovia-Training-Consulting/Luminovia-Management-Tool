@@ -225,9 +225,8 @@ async fn search(
     };
     let replacement = source.is_some();
     if reopen {
-        sqlx::query("select id from private.release_target where job_id=$1::text::uuid")
-            .bind(&key)
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::release_target_on_id_by_job_id(&key)
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     } else {

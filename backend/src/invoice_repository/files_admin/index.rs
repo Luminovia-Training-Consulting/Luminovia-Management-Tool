@@ -81,7 +81,7 @@ macro_rules! columns { ($filter:literal)=>{concat!("select id::text,owner_id::te
     original_name,mime_type,size_bytes,status,current_version_id::text,created_at::text from private.filing_catalog d",$filter)}; }
 
 pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
-    require(db, "select id from private.filing_actor").await?;
+    require(db, crate::invoice_repository::row_dao::filing_actor()).await?;
     let rows = match q {
         Query::Page {
             owner,

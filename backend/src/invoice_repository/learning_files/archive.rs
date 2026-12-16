@@ -36,7 +36,7 @@ pub(super) async fn restore(db: &mut PgConnection, p: Restore) -> Result<Value> 
     }
     require(
         db,
-        "select id from private.material_restore_actor for share",
+        crate::invoice_repository::row_dao::material_restore_actor(),
     )
     .await?;
     let archived: bool = sqlx::query_scalar(
@@ -57,7 +57,7 @@ pub(super) async fn restore(db: &mut PgConnection, p: Restore) -> Result<Value> 
     }
     require(
         db,
-        "select id from private.material_restore_file where deleted_at is null",
+        crate::invoice_repository::row_dao::material_restore_file_deleted_at(),
     )
     .await?;
     if archived {
@@ -87,10 +87,10 @@ pub(super) async fn inspect(db: &mut PgConnection, p: Inspect) -> Result<Value> 
     setting(db, "org", &org).await?;
     setting(db, "run", &run).await?;
     for sql in [
-        "select id from private.material_inspect_actor for share",
-        "select role from private.material_inspect_role for share",
-        "select id from private.material_inspect_company for share",
-        "select id from private.material_inspect_run for share",
+        crate::invoice_repository::row_dao::material_inspect_actor(),
+        crate::invoice_repository::row_dao::material_inspect_role(),
+        crate::invoice_repository::row_dao::material_inspect_company(),
+        crate::invoice_repository::row_dao::material_inspect_run(),
     ] {
         require(db, sql).await?;
     }

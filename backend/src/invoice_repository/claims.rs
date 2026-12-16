@@ -81,8 +81,8 @@ fn date(s: &str) -> Result<Date> {
     }
     Ok(d)
 }
-async fn require(db: &mut PgConnection, q: &'static str) -> Result<()> {
-    sqlx::query(q).fetch_optional(db).await?.ok_or(DENIED)?;
+async fn require(db: &mut PgConnection, q: crate::invoice_repository::row_dao::Rows) -> Result<()> {
+    q.optional(db).await?.ok_or(DENIED)?;
     Ok(())
 }
 async fn scope(
@@ -99,9 +99,9 @@ async fn scope(
     require(
         db,
         if write {
-            "select id from private.receivable_actor_lock for share"
+            crate::invoice_repository::row_dao::receivable_actor_lock_share()
         } else {
-            "select id from private.receivable_actor"
+            crate::invoice_repository::row_dao::receivable_actor()
         },
     )
     .await

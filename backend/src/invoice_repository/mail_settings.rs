@@ -50,17 +50,17 @@ async fn admin(db: &mut PgConnection) -> Result<bool> {
     .ok_or(DENIED)?
         == "internal";
     if !internal {
-        sqlx::query("select singleton from private.mail_admin_installation for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::mail_admin_installation()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
-    sqlx::query("select id from private.mail_admin_profile for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::mail_admin_profile()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select role from private.mail_admin_roles order by role for share")
-        .execute(&mut *db)
+    crate::invoice_repository::row_dao::mail_admin_roles()
+        .drain(&mut *db)
         .await?;
     sqlx::query("select id from private.oversight_actor where mail and writable")
         .fetch_optional(db)

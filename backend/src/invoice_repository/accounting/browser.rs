@@ -1,6 +1,7 @@
 //! Complete, bounded inputs for local invoice reports. Larger selections
 //! use the paginated Rust report. Never send partial sums or document IDs.
 use super::*;
+mod dao;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -25,14 +26,8 @@ pub(super) async fn snapshot(db: &mut PgConnection, p: Request) -> Result<Value>
         return Err(BAD);
     }
     let actor = id(&p.p_actor)?;
-    sqlx::query("select id from private.reader_identity where operational and id=$1::text::uuid
-        and (not $2 or exists(select from private.reader_grants where permission='finance.manage'))")
-        .bind(&actor).bind(p.p_all).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let rows=sqlx::query("select i.id::text,i.user_id::text,i.issued_on::text,i.currency,i.status::text,i.labels,
-        i.total_amount::text,i.number,i.due_on::text,i.display_name,i.note from private.book_invoices i
-        where ($1 or i.user_id=$2::text::uuid) and ($3::text is null or i.status::text=$3)
-        and ($4::text is null or i.currency=$4) order by i.created_at desc,i.id limit 1001")
-        .bind(p.p_all).bind(actor).bind(p.p_status).bind(p.p_currency).fetch_all(&mut *db).await?;
+    dao::authorize(db, &actor, p.p_all).await?;
+    let rows = dao::invoices(db, &actor, p.p_all, p.p_status, p.p_currency).await?;
     if rows.len() > 1000 {
         return Ok(Value::Null);
     }
@@ -40,10 +35,7 @@ pub(super) async fn snapshot(db: &mut PgConnection, p: Request) -> Result<Value>
         .iter()
         .map(|r| r.try_get::<String, _>("id"))
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    let receipts=sqlx::query_as::<_,(String,String,String)>("select invoice_id::text,id::text,amount::text
-        from private.book_receipts p where p.invoice_id=any($1::text[]::uuid[]) and p.voided_at is null
-        order by p.invoice_id,p.id limit 8193")
-        .bind(ids).fetch_all(db).await?;
+    let receipts = dao::receipts(db, &ids).await?;
     if receipts.len() > 8192 {
         return Ok(Value::Null);
     }

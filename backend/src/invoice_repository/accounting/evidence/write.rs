@@ -123,8 +123,8 @@ fn validate(payload: &Value, correcting: bool) -> Result<Value> {
 }
 async fn acquire(db: &mut PgConnection, key: &str, request: &str, action: &str) -> Result<PgRow> {
     local_context!(&mut *db, "evidence_id" => key).await?;
-    sqlx::query("select id from private.evidence_write_actor for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::evidence_write_actor()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     crate::invoice_repository::context_dao::Lock::actor(

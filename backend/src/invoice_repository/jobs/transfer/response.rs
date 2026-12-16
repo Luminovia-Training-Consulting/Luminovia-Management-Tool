@@ -167,9 +167,8 @@ pub(in crate::invoice_repository::jobs) async fn respond(
     if !source.reconciles(&quote)? {
         return Ok(status("financial_review"));
     }
-    if sqlx::query("select id from private.allocation_history where idempotency_key=$1::text::uuid")
-        .bind(&req)
-        .fetch_optional(&mut *db)
+    if crate::invoice_repository::row_dao::allocation_history(&req)
+        .optional(&mut *db)
         .await?
         .is_some()
     {

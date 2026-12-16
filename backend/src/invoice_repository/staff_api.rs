@@ -83,16 +83,16 @@ async fn mail(db: &mut PgConnection, p: Mail) -> Result<Value> {
     .await?
     .ok_or(DENIED)?;
     if edition != "internal" {
-        sqlx::query("select singleton from private.staff_mail_installation for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::staff_mail_installation()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query("select id from private.staff_mail_profile for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::staff_mail_profile()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query("select role from private.staff_mail_roles order by role for share")
-            .execute(&mut *db)
+        crate::invoice_repository::row_dao::staff_mail_roles()
+            .drain(&mut *db)
             .await?;
         if p.p_protocol != "smtp" {
             return Err(DENIED);

@@ -34,8 +34,11 @@ enum Access {
     Denied,
     Limited,
 }
-async fn lock(db: &mut PgConnection, query: &'static str) -> Result<bool> {
-    Ok(sqlx::query(query).fetch_optional(db).await?.is_some())
+async fn lock(
+    db: &mut PgConnection,
+    query: crate::invoice_repository::row_dao::Rows,
+) -> Result<bool> {
+    Ok(query.optional(db).await?.is_some())
 }
 async fn authorize(db: &mut PgConnection, installation: &str, k: Key<'_>) -> Result<Access> {
     if !is_uuid(installation)
@@ -69,7 +72,7 @@ async fn authorize(db: &mut PgConnection, installation: &str, k: Key<'_>) -> Res
     };
     let internal = edition == "internal";
     // Rotation locks the organisation first. Take the key lock in the same order.
-    if !lock(db, "select id from private.ciw_company for share").await? {
+    if !lock(db, crate::invoice_repository::row_dao::ciw_company()).await? {
         return Ok(Access::Denied);
     }
     let Some(row) = sqlx::query(
@@ -119,7 +122,7 @@ async fn course_index(
     }
     let rows=sqlx::query("select id::text,title,time_zone from private.ciw_index c where ($1::text is null or c.id>$1::text::uuid) order by c.id limit $2")
         .bind(after).bind(i32::from(limit)+1).fetch_all(&mut **tx).await?;
-    if !lock(tx, "select id from private.ciw_scope").await? {
+    if !lock(tx, crate::invoice_repository::row_dao::ciw_scope()).await? {
         return Ok(status("denied"));
     }
     let more = rows.len() > limit as usize;
@@ -162,14 +165,10 @@ async fn course_operation(
         Access::Limited => return Ok(status("rate_limited")),
         Access::Granted { internal } => internal,
     };
-    if !lock(db, "select id from private.ciw_run for update").await?
+    if !lock(db, crate::invoice_repository::row_dao::ciw_run()).await?
         || (internal
-            && (!lock(db, "select singleton from private.ciw_platform for share").await?
-                || !lock(
-                    db,
-                    "select organisation_id from private.ciw_premium for share",
-                )
-                .await?))
+            && (!lock(db, crate::invoice_repository::row_dao::ciw_platform()).await?
+                || !lock(db, crate::invoice_repository::row_dao::ciw_premium()).await?))
     {
         return Ok(status("not_found"));
     }
@@ -182,7 +181,7 @@ async fn report(db: &mut PgConnection, course: &str) -> Result<Value> {
     // Read one snapshot and count in Rust without fetching participant IDs.
     let rows:Vec<String>=sqlx::query_scalar("select 'session'::text from private.ciw_sessions union all select status::text from private.ciw_report")
         .fetch_all(&mut *db).await?;
-    if !lock(db, "select course from private.ciw_access").await? {
+    if !lock(db, crate::invoice_repository::row_dao::ciw_access()).await? {
         return Ok(status("denied"));
     }
     let (mut sessions, mut enrolled, mut completed) = (0usize, 0usize, 0usize);
@@ -200,9 +199,9 @@ async fn report(db: &mut PgConnection, course: &str) -> Result<Value> {
 }
 async fn enrol(db: &mut PgConnection, course: &str, person: &str, key: &str) -> Result<Value> {
     for query in [
-        "select id from private.ciw_profile for share",
-        "select user_id from private.ciw_role for share",
-        "select user_id from private.ciw_membership for share",
+        crate::invoice_repository::row_dao::ciw_profile(),
+        crate::invoice_repository::row_dao::ciw_role(),
+        crate::invoice_repository::row_dao::ciw_membership(),
     ] {
         if !lock(db, query).await? {
             return Ok(status("not_found"));
@@ -285,8 +284,8 @@ async fn create(db: &mut PgConnection, key: &str) -> WriteResult {
         grant(db, &room, &user).await?;
     }
     // Expiration during room synchronisation must roll back the registration.
-    sqlx::query("select course_run_id from private.ciw_enrol")
-        .fetch_one(db)
+    crate::invoice_repository::row_dao::ciw_enrol()
+        .required(db)
         .await?;
     Ok(())
 }

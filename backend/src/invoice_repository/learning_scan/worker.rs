@@ -165,18 +165,18 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: Scope) -> R
         })
         .transpose()?;
     let lease = if let Some(token) = lease {
-        sqlx::query("select id from private.learning_worker_lease for update")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::learning_worker_lease_on_id_update()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
         token
     } else {
-        sqlx::query("select id from private.learning_worker_document for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::learning_worker_document()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        if sqlx::query("select id from private.learning_worker_lease")
-            .fetch_optional(&mut *db)
+        if crate::invoice_repository::row_dao::learning_worker_lease_on_id()
+            .optional(&mut *db)
             .await?
             .is_some()
         {

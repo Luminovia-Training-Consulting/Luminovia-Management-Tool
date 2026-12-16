@@ -92,12 +92,12 @@ async fn apply(
             .fetch_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-    sqlx::query("select id from private.exam_lock_profile for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::exam_lock_profile()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select role from private.exam_lock_roles order by role for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::exam_lock_roles()
+        .drain(&mut *db)
         .await?;
     sqlx::query("select permission from private.reader_grants where permission='courses.manage'")
         .fetch_optional(&mut *db)

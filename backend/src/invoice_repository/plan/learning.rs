@@ -16,8 +16,8 @@ pub(super) async fn apply(db: &mut PgConnection, op: Operation<'_>) -> Result<Va
     }
     let target = op.id.map(id).transpose()?;
     set_target(db, target.as_deref().unwrap_or("")).await?;
-    sqlx::query("select id from private.plan_learning_scope")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::plan_learning_scope()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let mut changes = op.values;
@@ -180,8 +180,8 @@ async fn lock(
             }
         }
         "company_contact" => {
-            sqlx::query("select id from private.path_lock_profile where id=auth.uid() for share")
-                .fetch_optional(&mut *db)
+            crate::invoice_repository::row_dao::path_lock_profile_on_id_by_id_actor_share()
+                .optional(&mut *db)
                 .await?
                 .ok_or(DENIED)?;
             sqlx::query("select id from private.plan_learning_scope where contacts")
@@ -206,8 +206,7 @@ async fn lock(
                 ))
                 .acquire(&mut *db)
                 .await?;
-                sqlx::query("select id from private.path_write_program where organisation_id=$1::text::uuid for update")
- .bind(org).fetch_optional(db).await?.ok_or(DENIED)?;
+                crate::invoice_repository::row_dao::path_write_program_on_id_by_organisation_id_update(org).optional(db).await?.ok_or(DENIED)?;
             }
         }
         _ => return Err(BAD),

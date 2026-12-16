@@ -13,8 +13,8 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
     let req = id(&input.p_request_id)?;
     context(db, &run, "").await?;
     profile(db).await?;
-    sqlx::query("select id from private.att_ready_run for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::att_ready_run()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     advisory(db, &format!("course-readiness:{run}")).await?;

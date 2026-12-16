@@ -145,61 +145,61 @@ pub(super) async fn lock(db: &mut PgConnection, run: &str, staff: bool) -> Resul
         return Err(DENIED);
     }
     if !a.internal {
-        sqlx::query("select singleton from private.assess_lock_installation for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::assess_lock_installation()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     } else if staff {
-        sqlx::query("select id from private.assess_lock_jobs order by id for share")
-            .execute(&mut *db)
+        crate::invoice_repository::row_dao::assess_lock_jobs()
+            .drain(&mut *db)
             .await?;
     }
-    sqlx::query("select id from private.assess_lock_run for no key update")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::assess_lock_run()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if a.internal {
-        sqlx::query("select enabled from private.assess_lock_platform for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::assess_lock_platform()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
-    sqlx::query("select id from private.assess_lock_company for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::assess_lock_company()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if a.internal {
-        sqlx::query("select organisation_id from private.assess_lock_premium for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::assess_lock_premium()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
-    sqlx::query("select id from private.assess_lock_profile for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::assess_lock_profile()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select user_id from private.assess_lock_roles order by role for share")
-        .execute(&mut *db)
+    crate::invoice_repository::row_dao::assess_lock_roles()
+        .drain(&mut *db)
         .await?;
     if staff {
         if !a.internal {
-            sqlx::query("select id from private.assess_lock_jobs order by id for share")
-                .execute(&mut *db)
+            crate::invoice_repository::row_dao::assess_lock_jobs()
+                .drain(&mut *db)
                 .await?;
         }
-        let claims = sqlx::query("select id from private.assess_lock_claims order by id for share")
-            .fetch_all(&mut *db)
+        let claims = crate::invoice_repository::row_dao::assess_lock_claims()
+            .all(&mut *db)
             .await?;
         if !a.manager && claims.is_empty() {
             return Err(DENIED);
         }
     } else {
-        sqlx::query("select user_id from private.assess_lock_learners for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::assess_lock_learners()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query("select user_id from private.assess_lock_enrolled for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::row_dao::assess_lock_enrolled()
+            .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     }
@@ -264,8 +264,8 @@ async fn submit(db: &mut PgConnection, p: Submission) -> Result<Value> {
         }
         return Ok(json!(instant(&at)?));
     }
-    sqlx::query("select id from private.assess_lock_account for share")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::assess_lock_account()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     sqlx::query(
@@ -284,9 +284,8 @@ async fn submit(db: &mut PgConnection, p: Submission) -> Result<Value> {
     }
     sqlx::query("select id from private.assess_exam_doc where id in(select document_id from private.assessment_upload where id=$1::text::uuid) for share")
  .bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    sqlx::query("select id from private.assess_exam_file where id=$1::text::uuid for share")
-        .bind(&key)
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::assess_exam_file(&key)
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let at = jiff::Timestamp::now();

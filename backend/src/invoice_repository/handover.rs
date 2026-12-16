@@ -113,8 +113,8 @@ async fn download(db: &mut PgConnection, p: Document) -> Result<Value> {
         "handover_doc" => &p.p_document_id,
     )
     .await?;
-    sqlx::query("select id from private.handover_contract_access")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::row_dao::handover_contract_access()
+        .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let Some((id,version,hash,name))=sqlx::query_as::<_,(String,String,String,String)>("select id::text,version_id::text,sha256::text,original_name from private.handover_download").fetch_optional(db).await? else{return Ok(Value::Null)};

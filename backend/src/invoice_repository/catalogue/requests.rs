@@ -60,13 +60,10 @@ impl Request {
         let key = id(key)?;
         local_context!(&mut *db, "request_id" => &key).await?;
         if lock {
-            sqlx::query(
-                "select id from private.request_write_requests where id=$1::text::uuid for update",
-            )
-            .bind(&key)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+            crate::invoice_repository::row_dao::request_write_requests(&key)
+                .optional(&mut *db)
+                .await?
+                .ok_or(DENIED)?;
         }
         let r=sqlx::query("select status::text,job_id::text,payload::text,portable_offer::text,version,content::text from private.request_selection").fetch_optional(db).await?.ok_or(DENIED)?;
         Ok(Self {

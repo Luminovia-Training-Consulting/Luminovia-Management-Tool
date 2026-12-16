@@ -30,29 +30,25 @@ pub(in crate::invoice_repository) async fn lock_course_poster(
     if !internal {
         require(
             db,
-            "select singleton from private.discussion_identity for share",
+            crate::invoice_repository::row_dao::discussion_identity(),
         )
         .await?;
         actor(db).await?;
     }
     require(
         db,
-        "select id from private.discussion_run for no key update",
+        crate::invoice_repository::row_dao::discussion_run_no_key_update(),
     )
     .await?;
     company(db, internal).await?;
-    sqlx::query("select user_id from private.discussion_learner for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::discussion_learner()
+        .drain(&mut *db)
         .await?;
-    sqlx::query("select user_id from private.discussion_enrolment for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::row_dao::discussion_enrolment()
+        .drain(&mut *db)
         .await?;
-    require(db, "select id from private.discussion_room for share").await?;
-    require(
-        db,
-        "select room_id from private.discussion_member for share",
-    )
-    .await
+    require(db, crate::invoice_repository::row_dao::discussion_room()).await?;
+    require(db, crate::invoice_repository::row_dao::discussion_member()).await
 }
 pub(super) async fn message(db: &mut PgConnection, p: Message) -> Result<Value> {
     let room = id(&p.p_room_id)?;
@@ -70,8 +66,12 @@ pub(super) async fn attachment(db: &mut PgConnection, p: Attachment) -> Result<V
         "discussion_version" => version,
     )
     .await?;
-    require(db, "select id from private.discussion_document for share").await?;
-    require(db, "select id from private.discussion_version for share").await?;
+    require(
+        db,
+        crate::invoice_repository::row_dao::discussion_document(),
+    )
+    .await?;
+    require(db, crate::invoice_repository::row_dao::discussion_version()).await?;
     let sent =
         chat_write::send_message(db, &room, &p.p_body, &id(&p.p_client_id)?, Some(&doc)).await?;
     Ok(Value::String(sent))

@@ -12,13 +12,10 @@ pub(super) async fn capture(db: &mut PgConnection, op: &Operation) -> Result<Opt
     }
     let id = &op.result.id;
     let expected = op.expected.as_ref().ok_or(CHANGED)?;
-    sqlx::query(
-        "select target_id from private.removal_dependent_target where target_id=$1::text::uuid",
-    )
-    .bind(id)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    crate::invoice_repository::row_dao::removal_dependent_target(id)
+        .optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let jobs=checked(sqlx::query_scalar::<_,String>(
         "select id::text from private.removal_dependent_jobs order by id limit 50001 for update")
         .fetch_all(&mut *db).await?)?;

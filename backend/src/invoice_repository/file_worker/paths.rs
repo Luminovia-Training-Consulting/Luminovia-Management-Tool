@@ -74,7 +74,11 @@ pub(super) async fn audit(db: &mut PgConnection, input: Download) -> Result<Valu
         "file_worker_document" => &resource,
     )
     .await?;
-    present(db, "select id from private.file_worker_audit_profile").await?;
+    present(
+        db,
+        crate::invoice_repository::row_dao::file_worker_audit_profile(),
+    )
+    .await?;
     let receipt = sqlx::query(
         "insert into private.file_worker_admin_audit(actor_id,action,resource_id)
         values($1::text::uuid,'document.file_downloaded',$2::text::uuid)",

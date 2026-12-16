@@ -51,13 +51,10 @@ async fn validate(db: &mut PgConnection, org: &str, config: &Value) -> Result<Op
     }
     let contact = fields[3].map(id).transpose()?;
     if let Some(key) = &contact {
-        sqlx::query(
-            "select id from private.operational_contacts where id=$1::text::uuid for share",
-        )
-        .bind(key)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+        crate::invoice_repository::row_dao::operational_contacts(key)
+            .optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     }
     let delivery = config.get("delivery").ok_or(BAD)?;
     if !delivery.is_null() {
