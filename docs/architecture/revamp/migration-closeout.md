@@ -47,3 +47,10 @@ Sieben Datenbankdateien sind direkt in `deploy/hostinger/supabase/upstream/docke
 ## Abschlussbeleg
 
 Für jeden Punkt einen datierten Beleg mit Commit, Umgebung, Prüfbefehl, Ergebnis, Abweichungen und zuständiger Freigabe hinterlegen. Ausschließlich bereinigte Summen, Prüfsummen und Fehlerklassen veröffentlichen. Fehlende Livebelege und fachlich ungeklärte Unterschiede halten die Aufgabe offen.
+
+### Lokale Teilprüfung am 16.12.2026
+
+- Finanzänderungen aus `8d83c4d`. Die Tests für die Rust-Bibliothek mit `--features calendar-api --lib -- --include-ignored` bestanden nach Korrektur des Testdatums im Datenbankformat. Die übrigen Targets aus dem lokalen Gesamtlauf und die separate Kalenderprüfung bestanden ebenfalls. Für die Standalone-PR-Paketierung liefen drei Rust-Tests und die Integration mit dem lokalen Launcher.
+- Neun Frontend-Testsuiten für Analysen, Finanzen, Prognose und Umsatz mit 193 erfolgreichen Tests. TypeScript, ESLint der geänderten Finanzmodule und der lokale Vite-Build mit fiktiver CI-Konfiguration bestanden. Das Swagger-Modul überschreitet die Warnschwelle von 1.000 kB.
+- Nach Integration von `c0b0cbe` in `79f4e15` wurden die elf DAO-Prüfungen erneut ausgeführt. Die Gesamtzahl der SQL-Dateien beträgt 15. Die 747 Treffer im repositoryweiten Textscan schließen auch Beispiele und Dokumentation im Code ein.
+- Die lokalen Prüfungen belegen weder einen Datenabgleich mit KVM 1 noch die dort aktive Version. Vor dem Einsatz des neuen Prognosepfads die zugehörigen Reader-Definitionen aktualisieren.
