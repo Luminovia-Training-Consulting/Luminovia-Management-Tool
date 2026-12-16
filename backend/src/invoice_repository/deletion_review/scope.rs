@@ -214,7 +214,10 @@ impl Scope {
                 format!("x.run_id in (select x.id from public.course_runs x where {p})"),
             );
             s.add("private.course_evaluations", Key::Run.one(&id));
-            s.add("private.course_evaluation_revisions",format!("x.evaluation_id in (select id from private.course_evaluations where run_id='{id}'::uuid)"));
+            s.add(
+                "private.course_evaluation_revisions",
+                selector_dao::course::Link::Evaluation.fingerprint(&id),
+            );
             let pred = s.from("public.course_runs", "run_id").ok_or(INVALID)?;
             s.add("private.course_timed_exams", &pred);
             s.add("private.course_exam_results", pred);

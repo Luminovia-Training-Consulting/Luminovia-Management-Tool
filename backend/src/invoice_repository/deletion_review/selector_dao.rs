@@ -2,6 +2,9 @@
 //! review fingerprints. Only rebuilt Scope expressions reach this module.
 //! Never pass plan JSON, SQL supplied by a caller or database row data here.
 use super::*;
+pub(super) mod course;
+#[cfg(test)]
+mod course_test_dao;
 use sea_query::{Expr, ExprTrait};
 use std::fmt::Write as _;
 
@@ -59,6 +62,9 @@ pub(super) fn predicate(input: &str) -> Result<Expr> {
     }
     if let Some(keys) = key_filter::lower(input)? {
         return Ok(keys);
+    }
+    if let Some(condition) = course::lower(input)? {
+        return Ok(condition);
     }
     compatibility(input)
 }

@@ -1,4 +1,5 @@
 use super::super::key_filter::Keys;
+use super::super::selector_dao::course::Link as CourseLink;
 use super::*;
 pub(super) async fn run(db: &mut PgConnection, c: &Catalog, a: &Actor, id: &str) -> Result<Scope> {
     let mut s = Scope::base(c, "course_run", id)?;
@@ -72,15 +73,16 @@ pub(super) async fn run(db: &mut PgConnection, c: &Catalog, a: &Actor, id: &str)
     s.add("public.course_sessions", sessions);
     s.add(
         "private.course_resources",
-        format!("x.run_id='{id}'::uuid and x.category='material'"),
+        CourseLink::Material.fingerprint(id),
     );
-    s.add("private.course_material_metadata_revisions",format!("x.resource_id in (select id from private.course_resources where run_id='{id}'::uuid and category='material')"));
+    s.add(
+        "private.course_material_metadata_revisions",
+        CourseLink::Revision.fingerprint(id),
+    );
     for &(table, relation) in relations::OWNED {
         let filter = match relation {
             relations::Link::Direct(key) => key.one(id),
-            relations::Link::Session => format!(
-                "x.course_session_id in (select id from public.course_sessions where course_run_id='{id}'::uuid)"
-            ),
+            relations::Link::Session => CourseLink::Session.fingerprint(id),
         };
         s.add(table, filter);
     }

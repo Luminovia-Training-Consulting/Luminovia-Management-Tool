@@ -66,9 +66,18 @@ pub(super) async fn begin() -> Fixture {
     }
 }
 
+// Only the public session relation is needed by the course ownership
+// subquery. The same mapping must govern creation and insertion.
+fn relation(name: Name) -> (Name, Name) {
+    match name {
+        "course_sessions" => ("public", name),
+        _ => ("private", name),
+    }
+}
+
 pub(super) async fn table(db: &mut Fixture, name: Name, columns: &[(Name, Kind)]) {
     let mut create = Table::create();
-    create.table(("private", name));
+    create.table(relation(name));
     for &(column, kind) in columns {
         let (ty, cast) = match kind {
             Kind::Uuid => (ColumnType::Uuid, "uuid"),
@@ -91,7 +100,7 @@ pub(super) async fn table(db: &mut Fixture, name: Name, columns: &[(Name, Kind)]
 pub(super) async fn row(db: &mut Fixture, name: Name, fields: &[(Name, &str)]) {
     let mut insert = Query::insert();
     insert
-        .into_table(("private", name))
+        .into_table(relation(name))
         .columns(fields.iter().map(|&(column, _)| column))
         .values_panic(fields.iter().map(|&(column, value)| {
             let kind = db.types[&(name, column)];
