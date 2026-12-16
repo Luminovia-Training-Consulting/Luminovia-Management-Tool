@@ -4,6 +4,7 @@ use super::*;
 mod wire_read_dao;
 use crate::invoice_repository::records::instant;
 use crate::invoice_repository::write_limits::Capacity;
+pub use wire_read_dao::creator_copy_hooks;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Template {
@@ -60,8 +61,8 @@ pub(super) async fn copy(db: &mut PgConnection, p: Copy) -> Result<Value> {
         .optional(&mut *db)
         .await?
         .ok_or(BAD)?;
-    let target = catalogue_activity_dao::copy_template(
-        db,
+    let target = wire_read_dao::copy_template(
+        &mut *db,
         &source,
         title,
         &crate::invoice_repository::request_keys::fresh()?,

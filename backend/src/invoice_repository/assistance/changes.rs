@@ -376,15 +376,15 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
         "attach" => internal = attach(db, &key, v, manager).await?,
         _ => return Err(BAD),
     }
-    let updated =
-        sqlx::query(crate::invoice_repository::business_activity::UPDATED_ASSIST_UPDATE_TICKET)
-            .bind(&key)
-            .bind(next_version)
-            .bind(version)
-            .bind(jiff::Timestamp::now().to_string())
-            .execute(&mut *db)
-            .await?;
-    if updated.rows_affected() != 1 {
+    let updated = wire_read_dao::update(
+        db,
+        &key,
+        next_version,
+        version,
+        &jiff::Timestamp::now().to_string(),
+    )
+    .await?;
+    if updated != 1 {
         return Err(ReadError::Conflict);
     }
     dao::event(db, &key, action, reason, previous, target, internal).await?;

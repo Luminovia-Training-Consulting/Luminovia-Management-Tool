@@ -144,7 +144,7 @@ pub use accounting::{ACCOUNTING_ROUTES, AccountingRequest};
 pub use registry::PortalRequest;
 mod catalogue;
 pub use catalogue::catalogue_hooks;
-pub use catalogue::{CATALOGUE_ROUTES, CatalogueRequest};
+pub use catalogue::{CATALOGUE_ROUTES, CatalogueRequest, class_activity_hooks, creator_copy_hooks};
 mod amendments;
 mod jobs;
 mod orders;

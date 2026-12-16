@@ -5,6 +5,7 @@ use super::*;
 mod note_dao;
 mod wire_read_dao;
 use crate::invoice_repository::{links::reachable, period::bounded, records::instant};
+pub use wire_read_dao::class_activity_hooks;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Save {
@@ -205,7 +206,7 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         if wire_read_dao::at_capacity(db, 100).await? {
             return Err(STALE);
         }
-        catalogue_activity_dao::create_class(db, &key, name, url).await?;
+        wire_read_dao::create_class(db, &key, name, url).await?;
     }
     read(db, &key).await
 }

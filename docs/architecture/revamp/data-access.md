@@ -183,11 +183,11 @@ another. Individual files are also checked against their original baseline. Newl
 legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
-The current inventory has 2,617 explicit SQLx query prefixes in 666
-source files. Of these, 1,415 occur in 287 files named `dao.rs` or ending in
+The current inventory has 2,586 explicit SQLx query prefixes in 667
+source files. Of these, 1,545 occur in 315 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 1,359 bound statement calls,
-including 1,347 in DAOs. The remaining 1,258 SQLx markers form the
+markers alone cannot prove use of a builder. There are 1,498 bound statement calls,
+including 1,477 in DAOs. The remaining 1,088 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
@@ -334,7 +334,10 @@ same atomic journal pattern for template creation and the transition from
 published to filled. The reader retains both statement versions. Its
 single-position capacity gate also registers both import job statements. New
 support tickets also insert their journal event atomically. The reader
-retains both ticket statements for a reader-first rollout.
+also retains the previous ticket creation and version update statements. The
+version update and journal reject stale versions together. Class creation
+and catalogue template copies also record their journal entries in the same
+statement, with both signatures in the reader plan for rollout.
 
 The remaining four jobs calls write matching, briefing and publication
 changes and audit events. The installer fingerprints the activity statements.
@@ -388,7 +391,33 @@ The activity and its optional journal event use the caller’s transaction.
 Runtime and installer derive the exact signed statement from the same
 builder. A change to its generated text requires refreshing the grants.
 
+### Staff reporting and public access
+
+Staff reports use one permission-checked transaction. The staff DAO filters by
+lecturer and period, including payments linked to period invoices. Rust selects
+the applicable fee and platform revisions separately. The DAO binds a batch
+of claim IDs and the two corresponding revision lists. Missing revisions are
+distinct from revision zero. A missing selected term fails the report through
+the expected row-count check. The installer uses the same builders for its
+four revision allowlists.
+
+Public installation, branding and PWA reads share the read-only session
+setup and verify the anonymous identity inside that transaction. Only the
+branding GET route switches the request method. The icon query selects one
+of three fixed columns. Favourites resolve labels only through currently
+visible targets and check the full account limit under an actor lock.
+
+Course imports, releases, catalogue changes, planner blocks and notification
+preferences use additional bound DAOs. The inventory still counts older
+journal and taxonomy statements tied to installed statement signatures.
+Replacing these requires upgrading the corresponding reader hooks together.
+
 ### Reader upgrade requirement
+
+Coordinate the staff report allowlists with the new API. Drain requests
+using the old report queries during the switch. Refresh the catalogue
+activity hooks before enabling the new catalogue writes.
+
 
 Refresh the writer grants on both confirmation views for this release.
 The DAO supplies the preparation and confirmation timestamps on first
@@ -407,7 +436,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,066 files for review. Comments, documentation
+The current scan flagged 1,025 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

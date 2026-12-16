@@ -20,6 +20,7 @@ mod publication_dao;
 pub use intake::{filled_job_activity_hooks, filled_job_statement, import_template_activity_hooks};
 pub(super) mod portable;
 pub(super) mod publication;
+mod wire_read_dao;
 const PUBLICATION: &str = "/rest/v1/rpc/course_offer_publication_preview";
 const EXPORT: &str = "/rest/v1/rpc/course_json_export";
 const MARKET: &str = "/rest/v1/rpc/course_json_marketplace_lecturer_candidates";
@@ -111,7 +112,7 @@ async fn people(db: &mut PgConnection, p: People) -> Result<Value> {
             blocked.extend(bounded(crate::invoice_repository::projection_dao::exchange_blocks_bounded_by_organisation_id(&market.iter().cloned().collect::<Vec<_>>()).scalar_all::<String>(&mut *db).await?)?);
         }
     }
-    let mut rows = bounded(dao::teachers(db).await?)?;
+    let mut rows = bounded(wire_read_dao::teachers(db, LIMIT).await?)?;
     rows.retain(|(id, name)| {
         let name = name.trim();
         (1..=200).contains(&name.chars().count())
@@ -357,7 +358,7 @@ impl Review {
         let needed_ids = need.keys().cloned().collect::<Vec<_>>();
         if kind == "client_request" {
             // Do not transfer submitted lesson plans for unrelated requests.
-            let mut pending = dao::pending(db, &needed_ids);
+            let mut pending = wire_read_dao::request_sessions(db, &needed_ids);
             while let Some(row) = std::future::poll_fn(|cx| pending.as_mut().poll_next(cx)).await {
                 let (id, raw) = row?;
                 let (key, label) = need.get(&id).ok_or(ReadError::Invalid)?;
@@ -554,7 +555,7 @@ pub(super) async fn check_candidates(
         .as_str()
         .ok_or(BAD)?
         .trim_matches(' ');
-    if dao::assigned(db, &jobs, &runs, account, name).await? {
+    if wire_read_dao::assigned(db, &jobs, &runs, account, name).await? {
         return Err(duplicate);
     }
     Ok(())

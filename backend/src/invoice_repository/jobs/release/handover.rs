@@ -4,6 +4,8 @@ use super::*;
 use sqlx::Connection;
 use std::collections::BTreeSet;
 
+mod wire_read_dao;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::invoice_repository::jobs) struct Search {
@@ -48,11 +50,11 @@ pub(in crate::invoice_repository::jobs) async fn replaceable(
     {
         return Ok(false);
     }
-    let actual = bounded(dao::actual(db, key).await?)?;
+    let actual = bounded(wire_read_dao::sessions(db, key).await?)?;
     if actual.is_empty() || actual.iter().any(|r| r.2) || stamp(&actual[0].0)? <= Timestamp::now() {
         return Ok(false);
     }
-    let expected = bounded(dao::expected(db, text(row, "job_id")?).await?)?;
+    let expected = bounded(wire_read_dao::slots(db, text(row, "job_id")?).await?)?;
     Ok(actual.into_iter().map(|(a, b, _)| (a, b)).eq(expected))
 }
 
@@ -61,7 +63,7 @@ pub(in crate::invoice_repository::jobs) async fn allowed(
     key: &str,
     now: Timestamp,
 ) -> Result<Option<BTreeSet<String>>> {
-    let Some((provisional, approved, deadline)) = dao::approval(db, key).await? else {
+    let Some((provisional, approved, deadline)) = wire_read_dao::block(db, key).await? else {
         return Ok(None);
     };
     let mut ids = BTreeSet::new();

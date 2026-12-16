@@ -122,3 +122,71 @@ pub(super) async fn at_capacity(
         .await?
         .is_some())
 }
+
+fn create_class_statement(key: &str, name: &str, url: Option<&str>) -> sea_query::WithQuery {
+    use crate::invoice_repository::activity_dao::{business, business_write};
+
+    let write = Query::insert()
+        .into_table(("private", "class_write_classes"))
+        .columns(["organisation_id", "name", "meeting_url"])
+        .values_panic([
+            uuid(key).into(),
+            Expr::val(name.to_owned()).into(),
+            Expr::val(url.map(str::to_owned)).into(),
+        ])
+        .returning(Query::returning().exprs([Expr::col("id")]))
+        .take();
+    let events = business("course_classes", "created", Expr::col(("c", "id")));
+    business_write(write, events, None)
+}
+
+type ActivityHook = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+);
+
+pub fn class_activity_hooks() -> &'static [ActivityHook] {
+    use std::sync::LazyLock;
+
+    static SQL: LazyLock<String> = LazyLock::new(|| {
+        crate::invoice_repository::activity_dao::wire(create_class_statement("", "", None))
+    });
+    static COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
+    static HOOKS: LazyLock<[ActivityHook; 1]> =
+        LazyLock::new(|| [("private.course_classes", "id", "all", &*COMMANDS)]);
+    &*HOOKS
+}
+
+pub(super) async fn create_class(
+    db: &mut PgConnection,
+    key: &str,
+    name: &str,
+    url: Option<&str>,
+) -> Result<(), Error> {
+    let (sql, args) = statement(&create_class_statement(key, name, url));
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod create_tests {
+    use super::*;
+
+    #[test]
+    fn class_creation_binds_inputs_and_journals_returned_id() {
+        let (sql, _) = statement(&create_class_statement(
+            "key",
+            "secret name",
+            Some("secret url"),
+        ));
+        let sql = sql.0;
+        assert!(!sql.contains("secret name") && !sql.contains("secret url"));
+        assert!(sql.contains("RETURNING"));
+        assert!(sql.contains("activity.course_classes.created"));
+        assert_eq!(sql, class_activity_hooks()[0].3[0]);
+        let (nullable, _) = statement(&create_class_statement("key", "name", None));
+        assert_eq!(sql, nullable.0);
+    }
+}

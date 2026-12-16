@@ -1,22 +1,10 @@
 //! Scope and stream only records visible to the active import session.
 use super::{BAD, LIMIT, PgConnection, Result};
-use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
+use crate::invoice_repository::builder::{statement, text, uuid_set};
 use futures_core::stream::BoxStream;
 use sea_query::{Expr, ExprTrait, Func, Order, Query, extension::postgres::PgFunc};
 type Rows<'a, T> = BoxStream<'a, std::result::Result<T, sqlx::Error>>;
 type Candidate = (String, String, Option<String>);
-
-pub(super) async fn teachers(db: &mut PgConnection) -> Result<Vec<(String, String)>> {
-    let (sql, args) = statement(
-        Query::select()
-            .expr(text("id"))
-            .column("display_name")
-            .from(("private", "exchange_teachers"))
-            .and_where(Expr::col("display_name").is_not_null())
-            .limit(LIMIT as u64),
-    );
-    Ok(sqlx::query_as_with(sql, args).fetch_all(db).await?)
-}
 
 pub(super) fn candidates<'a>(
     db: &'a mut PgConnection,
@@ -57,20 +45,6 @@ pub(super) fn candidates<'a>(
     }
     let (sql, args) = statement(&q);
     Ok(sqlx::query_as_with(sql, args).fetch(db))
-}
-pub(super) fn pending<'a>(
-    db: &'a mut PgConnection,
-    ids: &[String],
-) -> Rows<'a, (String, Option<String>)> {
-    let (sql, args) = statement(
-        Query::select()
-            .expr(text("id"))
-            .expr(text("sessions"))
-            .from(("private", "exchange_requests"))
-            .and_where(uuid_set("id", ids))
-            .order_by("id", Order::Asc),
-    );
-    sqlx::query_as_with(sql, args).fetch(db)
 }
 pub(super) async fn slots(
     db: &mut PgConnection,
@@ -116,28 +90,4 @@ pub(super) async fn lock_keys(db: &mut PgConnection, keys: Vec<String>) -> Resul
             .from_subquery(unpack, "keys"),
     );
     Ok(sqlx::query_scalar_with(sql, args).fetch_all(db).await?)
-}
-pub(super) async fn assigned(
-    db: &mut PgConnection,
-    jobs: &[&str],
-    runs: &[&str],
-    account: Option<&str>,
-    name: &str,
-) -> Result<bool> {
-    let lecturer = match account {
-        Some(id) => Expr::col("lecturer_id").eq(uuid(id)),
-        None => Expr::from(Func::cust("btrim").arg(Expr::col("display_name"))).eq(name.to_owned()),
-    };
-    let (sql, args) = statement(
-        Query::select()
-            .column("id")
-            .from(("private", "plan_cat_assigned"))
-            .and_where(uuid_set("id", jobs).or(uuid_set("course_run_id", runs)))
-            .and_where(lecturer)
-            .limit(1),
-    );
-    Ok(sqlx::query_with(sql, args)
-        .fetch_optional(db)
-        .await?
-        .is_some())
 }

@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 
 async fn replay(db: &mut PgConnection, req: &str, payload: &Value) -> Result<Option<Value>> {
     request_lock(db, req).await?;
@@ -44,7 +45,7 @@ impl Locked {
         )
         .await?;
         let mut ids = if managers {
-            bounded(dao::managers(db).await?)?
+            bounded(wire_read_dao::managers(db).await?)?
         } else {
             Vec::new()
         };
@@ -78,7 +79,7 @@ pub(in crate::invoice_repository::jobs) async fn withdraw(
     if review && why.chars().count() < 5 {
         return Err(BAD);
     }
-    if let Some((key, existing)) = dao::pending_item(db).await? {
+    if let Some((key, existing)) = wire_read_dao::pending(db).await? {
         if existing != why {
             return Err(BAD);
         }
@@ -115,7 +116,7 @@ pub(in crate::invoice_repository::jobs) async fn review(
     if let Some(response) = replay(db, &req, &payload).await? {
         return Ok(response);
     }
-    let claim = dao::review_claim(db, &key).await?.ok_or(DENIED)?;
+    let claim = wire_read_dao::claim(db, &key).await?.ok_or(DENIED)?;
     let source = Locked::load(db, claim).await?;
     if source.own {
         return Err(DENIED);

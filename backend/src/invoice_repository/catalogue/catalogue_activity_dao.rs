@@ -56,51 +56,6 @@ fn revision(mut write: UpdateStatement, table: &'static str, view: &'static str)
         .and_where(business_fields("c").ne(business_fields("previous")));
     business_write(write, events, Some(Query::select().expr(text("id")).take()))
 }
-fn copy_query(source: &str, title: &str, target: &str) -> WithQuery {
-    let mut write = Query::insert();
-    write
-        .into_table(("private", "creator_copy_templates"))
-        .columns([
-            "id",
-            "title",
-            "description",
-            "syllabus",
-            "prerequisites",
-            "building_block_id",
-            "building_block_source_id",
-            "owner_organisation_id",
-            "exam_required",
-        ])
-        .select_from(
-            Query::select()
-                .expr(uuid(target))
-                .expr(value(title))
-                .columns([
-                    "description",
-                    "syllabus",
-                    "prerequisites",
-                    "building_block_id",
-                    "building_block_source_id",
-                    "owner_organisation_id",
-                    "exam_required",
-                ])
-                .from(("private", "creator_copy_templates"))
-                .and_where(Expr::col("id").eq(uuid(source)))
-                .take(),
-        )
-        .expect("template columns")
-        .returning_col("id");
-    return_id(write, "course_templates")
-}
-pub(super) async fn copy_template(
-    db: &mut PgConnection,
-    source: &str,
-    title: &str,
-    target: &str,
-) -> Result<String, sqlx::Error> {
-    let (sql, args) = statement(&copy_query(source, title, target));
-    sqlx::query_scalar_with(sql, args).fetch_one(db).await
-}
 fn category_query(
     id: Option<&str>,
     slug: &str,
@@ -152,28 +107,16 @@ pub(super) async fn category(
     let (sql, args) = statement(&category_query(id, slug, de, en, archived, kind));
     sqlx::query_scalar_with(sql, args).fetch_optional(db).await
 }
-fn class_query(key: &str, name: &str, url: Option<&str>, edit: bool) -> WithQuery {
-    if edit {
-        return revision(
-            Query::update()
-                .table(("private", "class_write_classes"))
-                .value("name", value(name))
-                .value("meeting_url", optional(url))
-                .and_where(Expr::col("id").eq(uuid(key)))
-                .take(),
-            "course_classes",
-            "class_write_classes",
-        );
-    }
-    create(
-        Query::insert()
-            .into_table(("private", "class_write_classes"))
-            .columns(["organisation_id", "name", "meeting_url"])
-            .values_panic([uuid(key), value(name), optional(url)])
-            .returning_col("id")
+fn class_query(key: &str, name: &str, url: Option<&str>) -> WithQuery {
+    revision(
+        Query::update()
+            .table(("private", "class_write_classes"))
+            .value("name", value(name))
+            .value("meeting_url", optional(url))
+            .and_where(Expr::col("id").eq(uuid(key)))
             .take(),
         "course_classes",
-        "id",
+        "class_write_classes",
     )
 }
 pub(super) async fn edit_class(
@@ -182,21 +125,11 @@ pub(super) async fn edit_class(
     name: &str,
     url: Option<&str>,
 ) -> Result<bool, sqlx::Error> {
-    let (sql, args) = statement(&class_query(key, name, url, true));
+    let (sql, args) = statement(&class_query(key, name, url));
     Ok(sqlx::query_with(sql, args)
         .fetch_optional(db)
         .await?
         .is_some())
-}
-pub(super) async fn create_class(
-    db: &mut PgConnection,
-    key: &str,
-    name: &str,
-    url: Option<&str>,
-) -> Result<(), sqlx::Error> {
-    let (sql, args) = statement(&class_query(key, name, url, false));
-    sqlx::query_with(sql, args).execute(db).await?;
-    Ok(())
 }
 fn contact_query(key: &str, name: &str, email: &str, phone: &str) -> WithQuery {
     return_id(
@@ -343,13 +276,11 @@ type Hook = (
     &'static [&'static str],
 );
 pub fn catalogue_hooks() -> &'static [Hook] {
-    static SQL: LazyLock<[String; 10]> = LazyLock::new(|| {
+    static SQL: LazyLock<[String; 8]> = LazyLock::new(|| {
         [
-            wire(copy_query("", "", "")),
             wire(category_query(None, "", "", "", false, "")),
             wire(category_query(Some(""), "", "", "", false, "")),
-            wire(class_query("", "", None, false)),
-            wire(class_query("", "", None, true)),
+            wire(class_query("", "", None)),
             wire(contact_query("", "", "", "")),
             wire(membership_query("", "")),
             wire(restore_query("")),
@@ -357,24 +288,23 @@ pub fn catalogue_hooks() -> &'static [Hook] {
             wire(placement_query("", "", "", None)),
         ]
     });
-    static TEXT: LazyLock<[&str; 10]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
-    static HOOKS: LazyLock<[Hook; 6]> = LazyLock::new(|| {
+    static TEXT: LazyLock<[&str; 8]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
+    static HOOKS: LazyLock<[Hook; 5]> = LazyLock::new(|| {
         [
-            ("public.course_templates", "id", "all", &TEXT[0..1]),
-            ("public.knowledge_categories", "id", "all", &TEXT[1..3]),
-            ("private.course_classes", "id", "all", &TEXT[3..5]),
-            ("public.organisation_contacts", "id", "all", &TEXT[5..6]),
+            ("public.knowledge_categories", "id", "all", &TEXT[0..2]),
+            ("private.course_classes", "id", "all", &TEXT[2..3]),
+            ("public.organisation_contacts", "id", "all", &TEXT[3..4]),
             (
                 "public.client_organisation_memberships",
                 "organisation_id",
                 "all",
-                &TEXT[6..9],
+                &TEXT[4..7],
             ),
             (
                 "private.company_participant_memberships",
                 "organisation_id",
                 "all",
-                &TEXT[9..10],
+                &TEXT[7..8],
             ),
         ]
     });
@@ -383,7 +313,6 @@ pub fn catalogue_hooks() -> &'static [Hook] {
 #[test]
 fn signed_shapes_bind_all_data() {
     let hooks = catalogue_hooks();
-    assert_eq!(wire(copy_query("src", "O'Brien", "dst")), hooks[0].3[0]);
     assert_eq!(
         wire(category_query(
             Some("key"),
@@ -393,14 +322,11 @@ fn signed_shapes_bind_all_data() {
             true,
             "wiki"
         )),
-        hooks[1].3[1]
+        hooks[0].3[1]
     );
-    assert_eq!(
-        wire(class_query("key", "name", Some("url"), true)),
-        hooks[2].3[1]
-    );
+    assert_eq!(wire(class_query("key", "name", Some("url"))), hooks[1].3[0]);
     assert_eq!(
         wire(placement_query("org", "user", "link", Some("class"))),
-        hooks[5].3[0]
+        hooks[4].3[0]
     );
 }

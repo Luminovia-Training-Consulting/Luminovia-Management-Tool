@@ -207,20 +207,18 @@ impl Price {
         let Some(o) = &self.offer else {
             return Ok((key, 0));
         };
-        let applied = dao::sick_offer(
+        let applied = wire_read_dao::offer(
             db,
             &key,
-            [
-                money(o.gross.rate)?,
-                money(o.gross.total)?,
-                money(o.platform)?,
-                money(o.gross.total - o.net.total)?,
-                money(o.net.rate)?,
-                money(o.net.total)?,
-            ],
+            money(o.gross.rate)?,
+            money(o.gross.total)?,
+            money(o.platform)?,
+            money(o.gross.total - o.net.total)?,
+            money(o.net.rate)?,
+            money(o.net.total)?,
         )
         .await?;
-        if applied != 1 {
+        if applied.rows_affected() != 1 {
             return Err(STALE);
         }
         Ok((key, o.gross.total))

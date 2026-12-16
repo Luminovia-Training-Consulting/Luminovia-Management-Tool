@@ -126,38 +126,6 @@ pub(super) async fn replay(
     );
     sqlx::query_as_with(sql, args).fetch_optional(db).await
 }
-pub(super) async fn managers(db: &mut PgConnection) -> Result<Vec<String>> {
-    let (sql, args) = statement(
-        Query::select()
-            .expr(text("id"))
-            .from(("private", "release_managers"))
-            .and_where(Expr::col("id").ne(actor()))
-            .limit(50001),
-    );
-    sqlx::query_scalar_with(sql, args).fetch_all(db).await
-}
-pub(super) async fn pending_item(db: &mut PgConnection) -> Result<Option<(String, String)>> {
-    let (sql, args) = statement(
-        Query::select()
-            .expr(text("id"))
-            .column("reason")
-            .from(("private", "release_write_items"))
-            .and_where(Expr::col("status").eq(pending()))
-            .lock_exclusive(),
-    );
-    sqlx::query_as_with(sql, args).fetch_optional(db).await
-}
-pub(super) async fn review_claim(db: &mut PgConnection, item: &str) -> Result<Option<String>> {
-    let (sql, args) = statement(
-        Query::select()
-            .expr(text("claim_id"))
-            .from(("private", "release_items_v2"))
-            .and_where(Expr::col("id").eq(uuid(item)))
-            .and_where(Expr::col("own").not()),
-    );
-    sqlx::query_scalar_with(sql, args).fetch_optional(db).await
-}
-
 pub(super) async fn reopen_notices(
     db: &mut PgConnection,
     job: &str,
@@ -231,50 +199,6 @@ pub(super) async fn successor(db: &mut PgConnection, room: &str) -> super::Resul
         sqlx::query_with(sql, args.into_arguments()),
     )
     .await
-}
-fn session_range(source: &'static str, column: &'static str, key: &str) -> SelectStatement {
-    Query::select()
-        .expr(text("starts_at"))
-        .expr(text("ends_at"))
-        .from_as(("private", source), "s")
-        .and_where(Expr::col(column).eq(uuid(key)))
-        .order_by(("s", "starts_at"), Order::Asc)
-        .order_by(("s", "ends_at"), Order::Asc)
-        .limit(50001)
-        .to_owned()
-}
-pub(super) async fn actual(
-    db: &mut PgConnection,
-    key: &str,
-) -> Result<Vec<(String, String, bool)>> {
-    let (sql, args) = statement(
-        session_range("handover_sessions", "id", key).expr(Expr::col("released_at").is_not_null()),
-    );
-    sqlx::query_as_with(sql, args).fetch_all(db).await
-}
-pub(super) async fn expected(db: &mut PgConnection, key: &str) -> Result<Vec<(String, String)>> {
-    let (sql, args) = statement(&session_range("publication_slots", "job_id", key));
-    sqlx::query_as_with(sql, args).fetch_all(db).await
-}
-pub(super) async fn approval(
-    db: &mut PgConnection,
-    job: &str,
-) -> Result<Option<(bool, bool, Option<String>)>> {
-    let (sql, args) = statement(
-        Query::select()
-            .column(("b", "provisional"))
-            .column(("b", "authorized_publication"))
-            .expr(Expr::col(("j", "claim_deadline")).cast_as("text"))
-            .from_as(("private", "handover_blocks"), "b")
-            .join_as(
-                JoinType::InnerJoin,
-                ("private", "publication_jobs"),
-                "j",
-                Expr::col(("j", "id")).equals(("b", "job_id")),
-            )
-            .and_where(Expr::col(("b", "job_id")).eq(uuid(job))),
-    );
-    sqlx::query_as_with(sql, args).fetch_optional(db).await
 }
 pub(super) async fn open_offers(db: &mut PgConnection) -> Result<Vec<(String, i32)>> {
     let (sql, args) = statement(
@@ -354,52 +278,6 @@ pub(super) async fn reject(db: &mut PgConnection) -> Result<()> {
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
 }
-pub(super) async fn sick_offer(
-    db: &mut PgConnection,
-    job: &str,
-    amounts: [String; 6],
-) -> Result<u64> {
-    let mut source = Query::select();
-    source.expr(uuid(job)).column("organisation_id");
-    for value in amounts {
-        source.expr(Expr::val(value).cast_as("text").cast_as("numeric"));
-    }
-    source
-        .columns([
-            "currency",
-            "pricing_mode",
-            "regular_percent",
-            "senior_percent",
-            "policy_version",
-        ])
-        .from(("private", "sick_pricing"));
-    let (sql, args) = statement(
-        Query::insert()
-            .into_table(("private", "sick_offer"))
-            .columns([
-                "job_id",
-                "organisation_id",
-                "gross_amount",
-                "gross_total_amount",
-                "platform_percent",
-                "platform_total_amount",
-                "lecturer_net_amount",
-                "lecturer_net_total_amount",
-                "currency",
-                "pricing_mode",
-                "regular_percent",
-                "senior_percent",
-                "policy_version",
-            ])
-            .select_from(source)
-            .expect("thirteen sick offer columns"),
-    );
-    Ok(sqlx::query_with(sql, args)
-        .execute(db)
-        .await?
-        .rows_affected())
-}
-
 #[test]
 fn status_pages_keep_separate_bounds_and_bind_both_filters() {
     fn page(job: Option<&str>) -> (String, usize) {
