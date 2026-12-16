@@ -272,6 +272,42 @@ class ArchiveTests(unittest.TestCase):
 
 # Check exact historical source, SQL quoting and conservative automatic migration limits.
 class MigrationTests(unittest.TestCase):
+    def test_native_probes_require_exact_batch_and_cannot_use_legacy_queries(self):
+        release = SimpleNamespace(verification_stage="stage", verify_storage_facts=lambda *_: b"altered")
+        with self.assertRaisesRegex(u.UpdateError, "unverified_database_probes"):
+            u.DatabaseProbes(release)
+        with tempfile.TemporaryDirectory() as directory:
+            host = u.Updater(instance(directory))
+            host.native_only = SimpleNamespace(storage_only=True)
+            with patch.object(host, "sql") as sql:
+                for check in [host.database_bytes, host.collation_changes]:
+                    with self.assertRaisesRegex(u.UpdateError, "missing_database_probes"):
+                        check()
+                sql.assert_not_called()
+
+    def test_collation_approval_and_recheck(self):
+        runtime = {"collationReindexApproved": True, "collationDatabases": ["postgres"]}
+        with tempfile.TemporaryDirectory() as directory:
+            host = u.Updater(instance(directory))
+            for bad in ["postgres://remote", "host=elsewhere", "wrong", "db\n"]:
+                with patch.object(host, "collation_changes", return_value=[bad]), patch.object(host, "sql") as sql:
+                    with self.assertRaisesRegex(u.UpdateError, "collation_rebuild_requires"):
+                        host.collation_guard({"runtime": dict(runtime, collationDatabases=["postgres", bad] if bad != "wrong" else ["postgres"])})
+                    sql.assert_not_called()
+            for remaining in [[], ["postgres"]]:
+                with patch.object(host, "collation_changes", side_effect=[["postgres"], remaining]), patch.object(host, "sql") as sql:
+                    if remaining:
+                        with self.assertRaisesRegex(u.UpdateError, "collation_rebuild_not_confirmed"):
+                            host.collation_guard({"runtime": runtime})
+                    else:
+                        host.collation_guard({"runtime": runtime})
+                    self.assertEqual(sql.call_count, 2)
+                    first, second = sql.call_args_list
+                    self.assertEqual(first.args, ('REINDEX DATABASE "postgres";',))
+                    self.assertEqual(first.kwargs, {"database": "postgres", "user": "supabase_admin"})
+                    self.assertEqual(second.args, ('ALTER DATABASE "postgres" REFRESH COLLATION VERSION;',))
+                    self.assertEqual(second.kwargs, {"user": "supabase_admin"})
+
     def test_schedules_reject_unverified_queries_and_invalid_identity_before_database_access(self):
         installation = "76e94c94-b3fb-45b7-84c1-faf3ee7f52a1"
         candidate = SimpleNamespace(

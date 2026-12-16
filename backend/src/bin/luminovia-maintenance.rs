@@ -73,6 +73,8 @@ async fn main() -> std::process::ExitCode {
         [arg] if arg == "--verify-storage-routes" => maintenance::ingress::verify(),
         [arg] if arg == "--emit-storage-history" => maintenance::baseline::emit(),
         [arg] if arg == "--verify-storage-history" => maintenance::baseline::verify(),
+        [arg] if arg == "--emit-database-probes" => maintenance::database_dao::emit(),
+        [arg] if arg == "--check-database-collations" => maintenance::database_dao::check(),
         [arg] if arg == "--emit-schedule-facts" => maintenance::ownership::emit(),
         [arg, id] if arg == "--verify-schedule-sources" => id
             .to_str()

@@ -5,6 +5,7 @@ pub(crate) mod auth_events;
 pub(crate) mod baseline;
 mod chat;
 mod dao;
+pub(crate) mod database_dao;
 use dao::Batch;
 pub(crate) mod edge_groups;
 mod history_dao;

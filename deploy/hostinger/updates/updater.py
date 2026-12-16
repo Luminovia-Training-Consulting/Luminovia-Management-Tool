@@ -265,6 +265,7 @@ def allowed_path(name):
 
 
 # Pin the Rust storage journal DAO output before crossing the sandbox boundary.
+DATABASE_PROBES_SHA256 = "c51a919c05470702089d193dbbe8c450810d1f6002eea536d0faf88abc4a055d"
 SCHEDULE_QUERY_SHA256 = "c3022275025ec656c57c6943bd4cdebfe8e2462781a12e32cb10876253e55319"
 STORAGE_HISTORY_QUERY_SHA256 = "f9a603ae3c4789f6b0a55fc871d821553ba909c0949c865e4207b2a9263266cd"
 
@@ -2735,6 +2736,28 @@ class NativeRelease:
         self.require_active()
 
 
+class DatabaseProbes:
+    """Bind the two read-only queries to the verified storage release."""
+    def __init__(self, release):
+        self.release = release
+        batch = self.verify("", "--emit-database-probes")
+        if not isinstance(batch, bytes) or hashlib.sha256(batch).hexdigest() != DATABASE_PROBES_SHA256:
+            raise UpdateError("unverified_database_probes")
+        self.size, self.inventory = batch.decode("ascii").splitlines()
+
+    def verify(self, facts, command):
+        return self.release.verify_storage_facts(self.release.verification_stage, facts, command)
+
+    def changes(self, sql):
+        facts = sql(self.inventory, user="supabase_admin")
+        names = json.loads(self.verify(facts, "--check-database-collations"))
+        if (not isinstance(names, list) or len(names) > 4096
+                or any(not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,63}", name) for name in names)
+                or len(set(names)) != len(names)):
+            raise UpdateError("invalid_database_inventory")
+        return names
+
+
 # Own only state, processes and source under the explicit installation root; mutate them under maintenance locking.
 class Updater:
     # Bind instance paths and private operational files to the supplied installation root.
@@ -2748,6 +2771,7 @@ class Updater:
         self.state = json.loads(self.state_file.read_text()) if self.state_file.exists() else {}
         self.opener = urllib.request.build_opener(SafeRedirect())
         self.maintenance = self.www / "maintenance.enabled"
+        self.database_probes = None
         self.native_only = None
         self.verify_relay = False
 
@@ -3473,7 +3497,7 @@ class Updater:
                 raise UpdateError("unsafe_storage_symlink")
             if path.is_file():
                 object_bytes += path.stat().st_size
-        db_bytes = int(self.sql("SELECT pg_database_size(current_database());"))
+        db_bytes = self.database_bytes()
         stage_bytes = sum(path.stat().st_size for path in Path(tree).rglob("*") if path.is_file())
         required = object_bytes + 2 * db_bytes + 2 * stage_bytes + MIN_FREE
         if shutil.disk_usage(self.root).free < required:
@@ -3487,11 +3511,17 @@ class Updater:
         postgres_data = self.root / "data/postgres"
         if postgres_data.is_symlink() or not postgres_data.is_dir():
             raise UpdateError("unexpected_migration_data_directory")
-        size = self.sql("SELECT pg_database_size(current_database());")
+        if shutil.disk_usage(postgres_data).free < MIN_FREE + self.database_bytes():
+            raise UpdateError("insufficient_database_migration_headroom")
+
+    def database_bytes(self):
+        if self.native_only and self.native_only.storage_only and self.database_probes is None:
+            raise UpdateError("missing_database_probes")
+        query = self.database_probes.size if self.database_probes else "SELECT pg_database_size(current_database());"
+        size = self.sql(query)
         if not re.fullmatch(r"[1-9][0-9]{0,18}", size):
             raise UpdateError("migration_database_size_unavailable")
-        if shutil.disk_usage(postgres_data).free < MIN_FREE + int(size):
-            raise UpdateError("insufficient_database_migration_headroom")
+        return int(size)
 
     # Start the batch clock immediately before pending SQL. The database-side
     # timeout also bounds a statement already executing at the end of the batch.
@@ -3547,20 +3577,32 @@ class Updater:
             raise
 
     # Reject unreviewed collation changes; confirm explicitly approved reindexing in the actual catalog.
-    def collation_guard(self, manifest):
+    def collation_changes(self):
+        if self.database_probes:
+            return self.database_probes.changes(self.sql)
+        if self.native_only and self.native_only.storage_only:
+            raise UpdateError("missing_database_probes")
+        # Compatibility profiles have no verified native maintenance binary.
         rows = json.loads(self.sql("SELECT coalesce(json_agg(json_build_object('name',datname,'allow',datallowconn,'template',datistemplate)),'[]'::json)::text FROM pg_database WHERE datcollversion IS NOT NULL AND datcollversion IS DISTINCT FROM pg_database_collation_actual_version(oid);", user="supabase_admin"))
-        if not rows:
+        if not isinstance(rows, list) or any(not isinstance(row, dict) or row.get("allow") is not True
+                or not isinstance(row.get("name"), str) for row in rows):
+            raise UpdateError("collation_rebuild_requires_operator_review")
+        return [row["name"] for row in rows]
+
+    def collation_guard(self, manifest):
+        names = self.collation_changes()
+        if not names:
             return
         runtime = manifest["runtime"]
-        approved = runtime.get("collationReindexApproved") is True
         permitted = runtime.get("collationDatabases", [])
-        if not approved or any(not row["allow"] or row["name"] not in permitted for row in rows):
+        if (runtime.get("collationReindexApproved") is not True or not isinstance(permitted, list)
+                or any(name not in permitted or not re.fullmatch(r"[a-zA-Z0-9_-]{1,63}", name) for name in names)):
             raise UpdateError("collation_rebuild_requires_operator_review")
-        for row in rows:
-            identifier = '"' + row["name"].replace('"', '""') + '"'
-            self.sql("REINDEX DATABASE " + identifier + ";", database=row["name"], user="supabase_admin")
+        for name in names:
+            identifier = '"' + name + '"'
+            self.sql("REINDEX DATABASE " + identifier + ";", database=name, user="supabase_admin")
             self.sql("ALTER DATABASE " + identifier + " REFRESH COLLATION VERSION;", user="supabase_admin")
-        if self.sql("SELECT count(*) FROM pg_database WHERE datcollversion IS NOT NULL AND datcollversion IS DISTINCT FROM pg_database_collation_actual_version(oid);", user="supabase_admin") != "0":
+        if self.collation_changes():
             raise UpdateError("collation_rebuild_not_confirmed")
 
     def legacy_pdf_assets(self, installed, incoming):
@@ -3838,6 +3880,7 @@ class Updater:
             raise UpdateError("unsafe_previous_release_target")
         try:
             unpack_verified(archive, manifest, stage)
+            self.database_probes = None
             native = NativeRelease.prepare(self, env, stage, manifest, recovering)
             if self.native_only and self.native_only.storage_only:
                 if not native or reviewed_migration_plan is not None:
@@ -3861,6 +3904,8 @@ class Updater:
             mode, controller_changed, recreate_web, runtime_files = self.activation_plan(
                 stage, native, facts, recovering, pending, runtime_changed, old_target)
             if mode == "full":
+                if self.native_only and self.native_only.storage_only:
+                    self.database_probes = DatabaseProbes(native)
                 self.preflight_space(stage)
                 self.pull_runtime_images(stage)
                 self.preflight_space(stage)
