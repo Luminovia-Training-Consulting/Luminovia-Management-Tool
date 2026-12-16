@@ -35,54 +35,30 @@ macro_rules! guarded {
 
 include!("participant_activity_sql.rs");
 
-macro_rules! more_commands {
-    ($(($schema:literal,$kind:literal,$column:literal,$mode:literal) {
-        $($name:ident: $operation:literal, $query:literal, $key:literal $(,$args:literal)*;)+
-    })+) => {
-        $($(pub(crate) const $name: &str = participant_statement!($name,$kind,$operation,$query,$key $(,$args)*);)+)+
-        #[allow(dead_code)]
-        pub(crate) const ADDITIONAL: &[Hook] = &[
-            $((concat!($schema,".",$kind),$column,$mode,&[$($name),+]),)+
-        ];
-    };
-}
-
-more_commands! {
+commands! { ADDITIONAL;
     ("private", "academy_course_instructors", "course_id", "all") {
-        REVIEWED_UPDATED_ACADEMY_STAFF_ALLOCATION: "updated",
-            "update private.academy_staff_allocation set released_at=$1::text::timestamptz where released_at is null", "course_id";
+        REVIEWED_UPDATED_ACADEMY_STAFF_ALLOCATION: "2833c6623d57badfdd8b78a892829119e67b8589332b8e022586b3dbcc3a8cd9";
     }
     ("private", "academy_customer_settings", "", "all") {
-        REVIEWED_UPDATED_ACADEMY_CUSTOMER_MUTATE_SETTINGS: "'updated'",
-            "update private.academy_customer_mutate_settings set revision=$1,settings=$2::text::jsonb returning *", "null::uuid", "academy_customer_mutate_settings", "organisation_id", "1", "";
+        REVIEWED_UPDATED_ACADEMY_CUSTOMER_MUTATE_SETTINGS: "57ed26f7e6dc054078a9bfb4b54cf05170c551d3fab543b6ea01833d08d7d90b";
     }
     ("private", "assignment_change_requests", "id", "all") {
-        REVIEWED_UPDATED_PROPOSAL_REVIEW: "'updated'",
-            "update private.proposal_review set status=$1,manager_approved_by=$2::text::uuid,manager_approved_at=$3::text::timestamptz,applied_at=$3::text::timestamptz,updated_at=$4::text::timestamptz,version=$5 where version=$6 and status='submitted' and id=$7::text::uuid returning *", "c.id", "proposal_review", "id", "1", "";
-        REVIEWED_UPDATED_CONSENT_REQUESTS: "'updated'",
-            "update private.consent_requests set shared_schedule_group_id=id,shared_schedule_offer_hash=$2 where id=$1::text::uuid and shared_schedule_group_id is null returning *", "c.id", "consent_requests", "id", "1", "";
-        REVIEWED_UPDATED_CONSENT_REQUESTS_2: "updated",
-            "update private.consent_requests set status=$2,version=$3,updated_at=$4::text::timestamptz,manager_approved_by=$5::text::uuid,
- manager_approved_at=$6::text::timestamptz,lecturer_approved_at=$7::text::timestamptz,applied_at=$8::text::timestamptz where id=$1::text::uuid and version=$9", "id";
-        REVIEWED_UPDATED_AMEND_REQUESTS: "updated",
-            "update private.amend_requests set reason=$2,proposed=$3::text::jsonb,requires_coordination=$4,version=$5,updated_at=$6::text::timestamptz where id=$1::text::uuid and version=$7", "id";
-        REVIEWED_UPDATED_CORRECT_CHANGES: "updated",
-            "update private.correct_changes set status='applied',applied_at=$2::text::timestamptz,updated_at=$2::text::timestamptz,version=2 where id=$1::text::uuid and version=1 and status='draft'", "id";
+        REVIEWED_UPDATED_PROPOSAL_REVIEW: "6c8a586de19d522034346b4fa20a214f29866c8bdf80353ef1d7e9945094d10b";
+        REVIEWED_UPDATED_CONSENT_REQUESTS: "610978b1a3860ba932f1c591cb6c90fa42fa0adf9667c9421fbe7b600170a310";
+        REVIEWED_UPDATED_CONSENT_REQUESTS_2: "238a0bc907e655b40bd1f3dc932a8637277b43dcb4fa2ef195f1e50807135135";
+        REVIEWED_UPDATED_AMEND_REQUESTS: "b405d5a95f772e4e1eb13c6fec38ace4b9d727f059e6e519ef064af983887a21";
+        REVIEWED_UPDATED_CORRECT_CHANGES: "555c3f0b90d1b3e7f107b2fe14d350f3f1a284f00f449b8a29ec014330e6622c";
     }
     ("private", "assignment_withdrawals", "id", "all") {
-        REVIEWED_UPDATED_RELEASE_WRITE_ITEMS: "updated",
-            "update private.release_write_items set status=$2,review_reason=$3,reviewed_by=auth.uid(),resolved_at=$4::text::timestamptz
- where id=$1::text::uuid and status='pending' and lecturer_id<>auth.uid()", "id";
-        REVIEWED_UPDATED_RELEASE_WRITE_ITEMS_2: "updated",
-            "update private.release_write_items set status='superseded',resolved_at=$1::text::timestamptz where status='pending'", "id";
+        REVIEWED_UPDATED_RELEASE_WRITE_ITEMS: "51c116c8532469c163d17fe00177dec51c69fec97e9466c6e6ed23ddea7106a7";
+        REVIEWED_UPDATED_RELEASE_WRITE_ITEMS_2: "6100d295c871e2f690b6b26e0f1dff0c8f02290cf67e20aca9bb0c48a90234e2";
     }
     ("private", "client_course_requests", "id", "all") {
         REVIEWED_UPDATED_REQUEST_WRITE_REQUESTS: "updated",
             "update private.request_write_requests set status='cancelled' where id=$1::text::uuid and status='submitted' and job_id is null", "id";
         REVIEWED_UPDATED_REQUEST_WRITE_PUBLICATION: "updated",
             "update private.request_write_publication set status='published',job_id=$1::text::uuid,published_platform_percent=$2::text::numeric,publication_options=$3::text::jsonb where id=$4::text::uuid and status='submitted' and job_id is null", "id";
-        REVIEWED_UPDATED_ORDER_IMPORT_OFFER: "'updated'",
-            "update private.order_import_offer set portable_offer=$1::text::jsonb where id=$2::text::uuid returning *", "c.id", "order_import_offer", "id", "id", "";
+        REVIEWED_UPDATED_ORDER_IMPORT_OFFER: "e0cd4b0459a978bf48807162089e13d9fd6842952e2c2e59a61d115572b8cbd7";
         REVIEWED_UPDATED_CREATE_JOB_REQUESTS: "updated",
             "update private.create_job_requests set job_id=$2::text::uuid,status='published',published_platform_percent=$3::text::numeric,publication_options=$4::text::jsonb where id=$1::text::uuid and status='submitted'", "id";
     }
@@ -91,46 +67,30 @@ more_commands! {
             "update private.class_write_defaults set contact_id=$1::text::uuid where organisation_id=$2::text::uuid returning *", "c.organisation_id", "class_write_defaults", "organisation_id", "organisation_id", "";
     }
     ("private", "company_lecturers", "organisation_id", "all") {
-        REVIEWED_DELETED_ROSTER_REMOVE: "deleted",
-            "delete from private.roster_remove where organisation_id=$1::text::uuid and lecturer_id=$2::text::uuid", "organisation_id";
-        REVIEWED_CREATED_ROSTER_ADD: "created",
-            "insert into private.roster_add(organisation_id,lecturer_id) select $1::text::uuid,$2::text::uuid
-            where not exists(select from private.roster_members where organisation_id=$1::text::uuid and lecturer_id=$2::text::uuid)", "$1::text::uuid";
+        REVIEWED_DELETED_ROSTER_REMOVE: "437dae15e85c02d7d8ee77ed6cb04ebc6b0dafe90627e43cc507fb125d90f4cf";
+        REVIEWED_CREATED_ROSTER_ADD: "8daa44d3e138163be4f841f98a556d1e066c36cdab6b8b94bd95ffcefb49f8d4";
     }
     ("private", "company_participant_memberships", "organisation_id", "all") {
-        REVIEWED_UPDATED_GRANT_PLACE_MEMBERSHIP: "'updated'",
-            "update private.grant_place_membership set class_id=$1::text::uuid,version=$2 returning *", "c.organisation_id", "grant_place_membership", "organisation_id,user_id", "user_id", "";
-        REVIEWED_UPDATED_GRANT_PLACE_MEMBERSHIP_2: "'updated'",
-            "update private.grant_place_membership set version=$1,invited_by=auth.uid(),status='pending',invitation_id=null,joined_at=null,removed_at=null,
- class_id=$2::text::uuid,link_request_id=$3::text::uuid returning *", "c.organisation_id", "grant_place_membership", "organisation_id,user_id", "user_id", "";
+        REVIEWED_UPDATED_GRANT_PLACE_MEMBERSHIP: "5e992e398bdf881868ac56e71c762fa32ed6209e0130e471b711836de9f58afb";
+        REVIEWED_UPDATED_GRANT_PLACE_MEMBERSHIP_2: "a8518f3eeb68af5be19d838793fdef03b766412b48e89376daa2d0ca471971f3";
         REVIEWED_UPDATED_PARTICIPANT_CLASS_MEMBERSHIP: "updated",
             "update private.act_participant_class_membership set version=$1,class_id=$2::text::uuid where version=$3", "organisation_id";
-        REVIEWED_UPDATED_PARTICIPANT_INVITE_MEMBERSHIP: "updated",
-            "update private.participant_invite_membership set status='pending',invitation_id=null,link_request_id=$1::text::uuid,
-                    invited_by=auth.uid(),joined_at=null,removed_at=null,version=$2 where status='removed' and version=$3", "organisation_id";
-        REVIEWED_UPDATED_PARTICIPANT_CHANGE_MEMBERSHIP: "updated",
-            "update private.participant_change_membership set status='active',joined_at=$3::text::timestamptz,removed_at=null,version=$1 where version=$2", "organisation_id";
+        REVIEWED_UPDATED_PARTICIPANT_INVITE_MEMBERSHIP: "bf16589c1d63f10d458df47bec0a3a67140b2ec306ae2a9a3bc3b2803ac2083c";
+        REVIEWED_UPDATED_PARTICIPANT_CHANGE_MEMBERSHIP: "d2222baefb6f2e2cfd16f7929866c97d81361ffd9ce1da58e8b59f3ab8f1169f";
         REVIEWED_UPDATED_PARTICIPANT_CHANGE_MEMBERSHIP_2: "updated",
             "update private.participant_change_membership set status='removed',removed_at=$3::text::timestamptz,version=$1 where version=$2", "organisation_id";
-        REVIEWED_UPDATED_PARTICIPANT_EDIT_MEMBERSHIP: "updated",
-            "update private.participant_edit_membership set company_reference=$1,version=$2,
-        company_reference_written_by=$3::text::uuid,company_reference_written_version=$2 where version=$4", "organisation_id";
+        REVIEWED_UPDATED_PARTICIPANT_EDIT_MEMBERSHIP: "f8ffde9d0f277386ae9750914ad17604e737f0176da45c768fcd7a258bb14e65";
     }
     ("private", "company_premium_settings", "organisation_id", "all") {
-        REVIEWED_UPDATED_CATALOGUE_LMS_ENTITLED: "updated",
-            "update private.catalogue_lms_entitled set self_service=$1,version=$2,updated_by=auth.uid(),updated_at=$3::text::timestamptz,webhook_access_epoch=$5 where version=$4", "organisation_id";
-        REVIEWED_UPDATED_CATALOGUE_LMS_SETTINGS: "updated",
-            "update private.catalogue_lms_settings set activation=$1,version=$2,updated_by=auth.uid(),updated_at=$3::text::timestamptz,webhook_access_epoch=$5 where version=$4", "organisation_id";
-        REVIEWED_UPDATED_CATALOGUE_LMS_ENTITLED_2: "updated",
-            "update private.catalogue_lms_entitled set enabled=$1,version=$2,updated_by=auth.uid(),updated_at=$3::text::timestamptz,webhook_access_epoch=$5 where version=$4", "organisation_id";
+        REVIEWED_UPDATED_CATALOGUE_LMS_ENTITLED: "d2ade5ff362b3a55ec5b26f9d50b36d5c3d2768d8c39daaa7a358fea8fe50b6d";
+        REVIEWED_UPDATED_CATALOGUE_LMS_SETTINGS: "ee90b8e9fd8a4444c8652a3f99016a5237c126a3043b7e73bdcc2c4e8cea99f2";
+        REVIEWED_UPDATED_CATALOGUE_LMS_ENTITLED_2: "ae6a359e61e9d7422e35bfe0fd1fcf7cd764f62280f25e89bcd987d84ca33574";
     }
     ("private", "course_class_assignments", "course_id", "all") {
-        REVIEWED_UPDATED_PLACEMENT_WRITE_ASSIGNMENT: "'updated'",
-            "update private.placement_write_assignment set class_id=$2::text::uuid,version=$3 where course_id=$1::text::uuid and version=$4 returning *", "c.course_id", "placement_write_assignment", "course_id", "version", "";
+        REVIEWED_UPDATED_PLACEMENT_WRITE_ASSIGNMENT: "3462e42f1e13af2aa3b80b77a5d26414331a61d5910fd32ef6a4067660aab90d";
     }
     ("private", "course_classes", "id", "all") {
-        REVIEWED_UPDATED_CLASS_WRITE_CLASSES: "'updated'",
-            "update private.class_write_classes set name=$2,meeting_url=$3 where id=$1::text::uuid returning *", "c.id", "class_write_classes", "id", "id", "";
+        REVIEWED_UPDATED_CLASS_WRITE_CLASSES: "800d2134781a80c872bc5ca4b51933dfb8e8b3eeb47d4423c6951a4c32083dc9";
     }
     ("private", "course_exam_settings", "run_id", "all") {
         REVIEWED_UPDATED_EXAM_LOCK_SETTINGS: "'updated'",
@@ -138,112 +98,71 @@ more_commands! {
         REVIEWED_UPDATED_TIMED_SCHEDULE_SETTINGS: "'updated'",
             "update private.timed_schedule_settings set required=true,version=$1,updated_by=auth.uid(),
  updated_at=$2::text::timestamptz,allow_untimed_papers=false returning *", "c.run_id", "timed_schedule_settings", "run_id", "1", "";
-        REVIEWED_UPDATED_TIMED_WITHOUT_SETTINGS: "'updated'",
-            "update private.timed_without_settings set without_exam_version=$1,version=$1,updated_by=auth.uid(),updated_at=$2::text::timestamptz returning *", "c.run_id", "timed_without_settings", "run_id", "1", "";
+        REVIEWED_UPDATED_TIMED_WITHOUT_SETTINGS: "7192f90fcf1a6ff5f88464ce7c56101e8c324062a05d167e4f5901727684a828";
     }
     ("private", "course_submission_settings", "run_id", "all") {
-        REVIEWED_UPDATED_CW_SETTINGS_INTAKE: "'updated'",
-            "update private.cw_settings_intake set enabled=$1 returning *", "c.run_id", "cw_settings_intake", "run_id", "1", "";
+        REVIEWED_UPDATED_CW_SETTINGS_INTAKE: "4be95b9464d16b83c2d19b1d209a8d924f7fb09febbcfb2b1d31f671722a1280";
     }
     ("private", "course_submissions", "run_id", "all") {
         REVIEWED_UPDATED_CW_REMOVE_FILE: "'updated'",
             "update private.act_cw_remove_file set withdrawn_at=$1::text::timestamptz where withdrawn_at is null returning *", "c.run_id", "act_cw_remove_file", "version_id", "1", "";
     }
     ("private", "course_timed_exams", "run_id", "all") {
-        REVIEWED_UPDATED_TIMED_GRADE_EXAM: "updated",
-            "update private.timed_grade_exam set version=$1 where version=$2 and published_at is null", "run_id";
-        REVIEWED_UPDATED_TIMED_SCHEDULE_EXAM: "'updated'",
-            "update private.timed_schedule_exam set title=$1,visible_from=$2::text::timestamptz,
- starts_at=$3::text::timestamptz,ends_at=$4::text::timestamptz,pass_percent=$5,version=$6 returning *", "c.run_id", "timed_schedule_exam", "run_id", "1", "";
+        REVIEWED_UPDATED_TIMED_GRADE_EXAM: "3349dfb10647d40204ba2247e23f71a3f4690d9986efeb1ad200d83ea66102aa";
+        REVIEWED_UPDATED_TIMED_SCHEDULE_EXAM: "e3965efd79b59493551663b38f07b7d4c561869a4ae31a8bad7ab051f3465ec0";
     }
     ("private", "global_event_invitations", "event_id", "all") {
-        REVIEWED_UPDATED_INVITE_EDIT: "updated",
-            "update private.invite_edit set withdrawn=false,response='pending',invited_by=auth.uid(),revision=$4
-             where event_id=$1::text::uuid and event_version=$2 and recipient_id=$3::text::uuid and revision=$5", "event_id";
-        REVIEWED_UPDATED_INVITE_EDIT_2: "updated",
-            "update private.invite_edit set withdrawn=true,revision=$4
-             where event_id=$1::text::uuid and event_version=$2 and recipient_id=$3::text::uuid and revision=$5", "event_id";
-        REVIEWED_CREATED_INVITE_EDIT: "created",
-            "insert into private.invite_edit(event_id,event_version,recipient_id,invited_by)
-            values($1::text::uuid,$2,$3::text::uuid,auth.uid())", "event_id";
-        REVIEWED_UPDATED_INVITE_REPLY: "updated",
-            "update private.invite_reply set response=$3,revision=$4 where event_id=$1::text::uuid and event_version=$2 and revision=$5", "event_id";
+        REVIEWED_UPDATED_INVITE_EDIT: "5404553377282936d3bdf9b6cc1afeb96c0d475f0106c7f8a4b725ea8be1f616";
+        REVIEWED_UPDATED_INVITE_EDIT_2: "87f05230b3ae8000c50ae0bbda78fcc1793deb195d6736301a96a3128d5300c2";
+        REVIEWED_CREATED_INVITE_EDIT: "57904a976bb468ee02b9d34ce17194d9db92f8b68abb58c05d52c93ce0d31473";
+        REVIEWED_UPDATED_INVITE_REPLY: "20e5fa5c2b08afbd23cc56091ff2db3d69ac01870faf40a2467cca31db0afbc1";
     }
     ("private", "job_briefings", "job_id", "all") {
-        REVIEWED_UPDATED_DISPATCH_WRITE_BRIEF: "'updated'",
-            "update private.dispatch_write_brief set reference_url=$2,reference_label=$3,reference_description=$4,contact_name=$5,contact_email=$6,contact_phone=$7,contact_description=$8,contact_visibility=$9,version=$10,updated_by=auth.uid(),updated_at=$11::text::timestamptz where job_id=$1::text::uuid returning *", "c.job_id", "dispatch_write_brief", "job_id", "1", "";
+        REVIEWED_UPDATED_DISPATCH_WRITE_BRIEF: "bc00e3a3e08f337f46000b3546b900bcb6b94b00c77b056ff9152370053c9822";
     }
     ("private", "job_dispatch", "job_id", "all") {
-        REVIEWED_UPDATED_DISPATCH_WRITE_DETAILS: "'updated'",
-            "update private.dispatch_write_details set organisation_id=$2::text::uuid,class_id=$3::text::uuid,class_name=$4,meeting_url=$5,contact=$6::text::jsonb where job_id=$1::text::uuid returning *", "c.job_id", "dispatch_write_details", "job_id", "1", "";
+        REVIEWED_UPDATED_DISPATCH_WRITE_DETAILS: "892dacfa174f60a11bb4b74c152b8781de391a8398619fdc25f92a88f2744dc0";
     }
     ("private", "job_substitutions", "id", "all") {
-        REVIEWED_UPDATED_HANDOFF_CLOSE_PENDING: "updated",
-            "update private.handoff_close_pending set status='superseded',resolved_at=$1::text::timestamptz where status='pending'", "id";
-        REVIEWED_UPDATED_HANDOFF_CLOSE_PENDING_2: "updated",
-            "update private.handoff_close_pending set status='superseded',resolved_at=$1::text::timestamptz where status='pending' returning id::text,target_user_id::text", "id::uuid", "", "*";
-        REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS: "'updated'",
-            "update private.handoff_write_offers set status=$2,resolved_at=$3::text::timestamptz where id=$1::text::uuid and status='pending' returning *", "c.id", "handoff_write_offers", "id", "1", "";
-        REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS_2: "'updated'",
-            "update private.handoff_write_offers set status='expired',resolved_at=$2::text::timestamptz where id=$1::text::uuid returning *", "c.id", "handoff_write_offers", "id", "1", "";
-        REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS_3: "updated",
-            "update private.handoff_write_offers set status='accepting' where id=$1::text::uuid and status='pending' and expires_at>$2::text::timestamptz", "id";
+        REVIEWED_UPDATED_HANDOFF_CLOSE_PENDING: "fd71d05e8f325f0c8109ceed342dc73c2d1b9dac1b7b508332d1af49e33ce076";
+        REVIEWED_UPDATED_HANDOFF_CLOSE_PENDING_2: "c84d905a53cd296112a4591fd611560ce060366dc37dd5e4d962dbb92852dbed";
+        REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS: "020f7b3e27114eebd04752289c5a3102ab0b5fea891b7eec97aae3cc7d27ecea";
+        REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS_2: "df69204bfb644c0019bde44a77afd6dc1355d47955f39a36f30ae6584b7ecdda";
+        REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS_3: "f83538b00a02636389f0947429e57135cc993e04105327972f5cdb20073dd724";
         REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS_4: "updated",
             "update private.handoff_write_offers set status='accepted',accepted_claim_id=$2::text::uuid,accept_request_id=$3::text::uuid,resolved_at=$4::text::timestamptz where id=$1::text::uuid and status='accepting'", "id";
-        REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS_5: "updated",
-            "update private.handoff_write_offers set status='expired',resolved_at=$2::text::timestamptz where original_claim_id=$1::text::uuid and status='pending' and expires_at<=$2::text::timestamptz", "id";
+        REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS_5: "647b2e0f13e9cf6c7f8b57a7ba52fb8e836ee22edf239ae38fe50cafc14d4dee";
     }
     ("private", "portal_announcements", "id", "all") {
-        REVIEWED_UPDATED_ASSIST_EDIT_NOTICES: "'updated'",
-            "update private.assist_edit_notices set draft_revision_id=$1::text::uuid,version=$2,updated_at=$4::text::timestamptz where id=$3::text::uuid returning *", "c.id", "assist_edit_notices", "id", "1", "";
-        REVIEWED_UPDATED_ASSIST_EDIT_NOTICES_2: "'updated'",
-            "update private.assist_edit_notices set archived_at=$3::text::timestamptz,updated_at=$3::text::timestamptz,version=$2 where id=$1::text::uuid returning *", "c.id", "assist_edit_notices", "id", "1", "";
-        REVIEWED_UPDATED_ASSIST_EDIT_NOTICES_3: "'updated'",
-            "update private.assist_edit_notices set archived_at=null,updated_at=$3::text::timestamptz,version=$2 where id=$1::text::uuid returning *", "c.id", "assist_edit_notices", "id", "1", "";
+        REVIEWED_UPDATED_ASSIST_EDIT_NOTICES: "c11cd8ee1f1ffbd41707bd5b8214e54f638415e023957c74b9bfff69351bd969";
+        REVIEWED_UPDATED_ASSIST_EDIT_NOTICES_2: "b647a2255d899dce82e70321fc169e7b476653bf219f854f8d4a2662e1c658fe";
+        REVIEWED_UPDATED_ASSIST_EDIT_NOTICES_3: "288217c22e4c1847b1ec8969573f1fbfcf3a39997714d91392705eee355acada";
     }
     ("private", "qualification_states", "user_id", "all") {
-        REVIEWED_UPDATED_DESELECT_STATE: "'updated'",
-            "update private.deselect_state set version=$3,evidence_id=null where user_id=$1::text::uuid and topic_id=$2::text::uuid and version=$4 returning *", "c.user_id", "deselect_state", "user_id,topic_id", "version", "";
-        REVIEWED_UPDATED_SKILL_WRITE_STATE: "'updated'",
-            "update private.skill_write_state set version=$3,evidence_id=$4::text::uuid where user_id=$1::text::uuid and topic_id=$2::text::uuid returning *", "c.user_id", "skill_write_state", "user_id,topic_id", "version", "";
+        REVIEWED_UPDATED_DESELECT_STATE: "f5fd15d4b8dc807de29d3245fd0124cacb2a9ea9177e6eb22d235badba46a1fa";
+        REVIEWED_UPDATED_SKILL_WRITE_STATE: "ba66e8ad7e411a702ea3f2734fbd323b2f61cb0558f8e0fc4276f4aa3dbbc557";
     }
     ("private", "replacement_offers", "id", "all") {
-        REVIEWED_UPDATED_HANDOFF_CLOSE_MARKET: "updated",
-            "update private.handoff_close_market set status='cancelled',version=$2
-             where id=$1::text::uuid and version=$3 and status='open'", "id";
+        REVIEWED_UPDATED_HANDOFF_CLOSE_MARKET: "f9e95031cbaaa33d246be70bc81c86af6a3aa03433460e44324c90f95e40f85b";
     }
     ("private", "support_tickets", "id", "all") {
-        REVIEWED_UPDATED_ASSIST_UPDATE_STATUS: "'updated'",
-            "update private.assist_update_status set status=$2,resolved_at=null,closed_at=null where id=$1::text::uuid returning *", "c.id", "assist_update_status", "id", "1", "";
-        REVIEWED_UPDATED_ASSIST_UPDATE_STATUS_2: "'updated'",
-            "update private.assist_update_status set status=$2 where id=$1::text::uuid returning *", "c.id", "assist_update_status", "id", "1", "";
-        REVIEWED_UPDATED_ASSIST_UPDATE_STATUS_3: "'updated'",
-            "update private.assist_update_status set status=$2,resolved_at=$3::text::timestamptz where id=$1::text::uuid returning *", "c.id", "assist_update_status", "id", "1", "";
-        REVIEWED_UPDATED_ASSIST_UPDATE_STATUS_4: "'updated'",
-            "update private.assist_update_status set status=$2,closed_at=$3::text::timestamptz where id=$1::text::uuid returning *", "c.id", "assist_update_status", "id", "1", "";
-        REVIEWED_UPDATED_ASSIST_UPDATE_MANAGER: "'updated'",
-            "update private.assist_update_manager set assigned_to=$1::text::uuid where id=$2::text::uuid returning *", "c.id", "assist_update_manager", "id", "1", "";
-        REVIEWED_UPDATED_ASSIST_UPDATE_MANAGER_2: "'updated'",
-            "update private.assist_update_manager set priority=$1 where id=$2::text::uuid returning *", "c.id", "assist_update_manager", "id", "1", "";
-        REVIEWED_UPDATED_ASSIST_UPDATE_MANAGER_3: "'updated'",
-            "update private.assist_update_manager set course_run_id=$1::text::uuid,claim_id=$2::text::uuid,organisation_id=$3::text::uuid where id=$4::text::uuid returning *", "c.id", "assist_update_manager", "id", "1", "";
+        REVIEWED_UPDATED_ASSIST_UPDATE_STATUS: "537b43867445058462225a56646f11a2f252a0a2b5a1cf43a5b7c163f647ccc2";
+        REVIEWED_UPDATED_ASSIST_UPDATE_STATUS_2: "2ee18a46b798358e996b9b8e2686838c10db04fec0c9bf55b2cd430e5f4c3b06";
+        REVIEWED_UPDATED_ASSIST_UPDATE_STATUS_3: "df061b9faad90d3a5bb32ea4b74c888f44a3e0cf45a1f4aba9c44bfb5b1be326";
+        REVIEWED_UPDATED_ASSIST_UPDATE_STATUS_4: "979d017267892b58b43b56899a0645bfead18b0706dac6139c2cbab794d6ac36";
+        REVIEWED_UPDATED_ASSIST_UPDATE_MANAGER: "0ea49bfa3e259039c091107377216f478aa7bb9dfe353c498dcbbeb45602100a";
+        REVIEWED_UPDATED_ASSIST_UPDATE_MANAGER_2: "e5103aff81adcf01a5f5984d9e9d6e4659889ea3dd5356984a6248e1c1b1ceeb";
+        REVIEWED_UPDATED_ASSIST_UPDATE_MANAGER_3: "1e4edf9b99e1d5433f47566e386f8c3c205a2dcaa25b6608873c6e3031a10bf8";
     }
     ("private", "website_enquiries", "id", "all") {
-        REVIEWED_UPDATED_INTAKE_WRITE_ROWS: "updated",
-            "update private.intake_write_rows set status=$1,responsible_id=$2::text::uuid,organisation_id=$3::text::uuid,course_run_id=$4::text::uuid,
- version=$5,updated_at=$6::text::timestamptz where version=$7 returning id", "id::uuid", "", "*";
+        REVIEWED_UPDATED_INTAKE_WRITE_ROWS: "8a195d2204fc22cf60f90729ae716889102efa4f9d0ac0073a7766b1eac6a4f2";
     }
     ("public", "client_organisation_memberships", "organisation_id", "all") {
-        REVIEWED_UPDATED_ACADEMY_ROLE_CLIENT: "'updated'",
-            "update private.academy_role_client set removed_at=null returning *", "c.organisation_id", "academy_role_client", "user_id,organisation_id", "1", "";
-        REVIEWED_UPDATED_ACADEMY_ROLE_CLIENT_2: "updated",
-            "update private.academy_role_client set removed_at=$1::text::timestamptz where removed_at is null", "organisation_id";
-        REVOKE_CLIENT_MEMBERSHIPS: "updated",
-            "update private.grant_edit_memberships set removed_at=$1::text::timestamptz where removed_at is null", "organisation_id";
-        REVIEWED_UPDATED_GRANT_EDIT_MEMBERSHIPS: "'updated'",
-            "update private.grant_edit_memberships set removed_at=null where organisation_id=$1::text::uuid returning *", "c.organisation_id", "grant_edit_memberships", "user_id,organisation_id", "user_id", "";
-        REVIEWED_UPDATED_STAFF_ACCOUNTS_MEMBERSHIPS: "'updated'",
-            "update private.staff_accounts_memberships set removed_at=$1::text::timestamptz where user_id=$2::text::uuid and organisation_id=$3::text::uuid returning *", "c.organisation_id", "staff_accounts_memberships", "user_id,organisation_id", "1", "";
+        REVIEWED_UPDATED_ACADEMY_ROLE_CLIENT: "56db886dd5c7241a48087b488a90b94e69400a723ea2b0b8144bf7028f28dfe8";
+        REVIEWED_UPDATED_ACADEMY_ROLE_CLIENT_2: "767e5cf74838cd119d14ed1c8395a0a5240d4587d2b036eb2732fe6fa91fedfb";
+        REVOKE_CLIENT_MEMBERSHIPS: "0f8390237c534c5146acc526ff309d67c3d3d1660c97a553453cdd22ae4b44e8";
+        REVIEWED_UPDATED_GRANT_EDIT_MEMBERSHIPS: "159dbc18a6ac3ebc5f4044685c4dff790520b72c00b8ca46f2832667b1dd3ca8";
+        REVIEWED_UPDATED_STAFF_ACCOUNTS_MEMBERSHIPS: "178ca4895bc77984df625dab813992c7c2558a12d35617dfa02a2c123602c4bc";
     }
     ("public", "course_enrolments", "course_run_id", "all") {
         REVIEWED_UPDATED_ACADEMY_ROLE_ENROLMENTS: "updated",
@@ -279,10 +198,8 @@ more_commands! {
             "update private.catalogue_course_move set organisation_id=$2::text::uuid where id=$1::text::uuid returning *", "c.id", "catalogue_course_move", "id", "1", "";
         REVIEWED_UPDATED_CATALOGUE_COURSE_RUNS_2: "'updated'",
             "update private.catalogue_course_runs set venue=$2 where id=$1::text::uuid returning *", "c.id", "catalogue_course_runs", "id", "1", "";
-        REVIEWED_UPDATED_REPLAN_RUNS: "'updated'",
-            "update private.replan_runs set venue=$1 where id=$2::text::uuid returning *", "c.id", "replan_runs", "id", "1", "";
-        REVIEWED_UPDATED_CORRECT_RUNS: "updated",
-            "update private.correct_runs set venue=$1 where venue is distinct from $1", "id";
+        REVIEWED_UPDATED_REPLAN_RUNS: "d279bd6ad0f1277fed4fc3646feee26331347dc4e65cd82f92825ad0a4e015bb";
+        REVIEWED_UPDATED_CORRECT_RUNS: "74a68fa63f45c703306d250cffa6ed672a60231d2fb3903fd5572c47d6fc87ae";
         REVIEWED_CREATED_CREATE_JOB_RUNS: "created",
             "insert into private.create_job_runs(template_id,organisation_id,time_zone,delivery_type,venue,published,own_lecturers_only,creation_origin) values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,$7,$8) returning id::text", "id::uuid", "", "*";
         REVIEWED_CREATED_DUPLICATE_TARGET: "created",
@@ -296,8 +213,7 @@ more_commands! {
             "update private.plan_cat_runs set published=true where id=$1::text::uuid returning *", "c.id", "plan_cat_runs", "id", "1", "";
         REVIEWED_CREATED_BLOCK_LOAD_RUNS: "created",
             "insert into private.block_load_runs(template_id,organisation_id,time_zone,creation_origin) values($1::text::uuid,$2::text::uuid,'Europe/Berlin',$3) returning id::text", "id::uuid", "", "*";
-        REVIEWED_UPDATED_BLOCK_EDIT_RUNS: "'updated'",
-            "update private.block_edit_runs set delivery_type=$1,venue=$2 returning *", "c.id", "block_edit_runs", "id", "1", "";
+        REVIEWED_UPDATED_BLOCK_EDIT_RUNS: "d14b0742533db28aec67c333c35c88fad285388a8b375ba5f0e2efce1fd0cff6";
         REVIEWED_UPDATED_EDIT_RUN: "'updated'",
             "update private.edit_run set template_id=$1::text::uuid,time_zone=$2,delivery_type=$3,venue=$4,
                 teaching_language=$5,published=false,archived_at=$6::text::timestamptz where id=$7::text::uuid returning *", "c.id", "edit_run", "id", "1", "";
@@ -315,18 +231,14 @@ more_commands! {
             "update private.import_runs set published=true where id=$1::text::uuid and not published", "id";
     }
     ("public", "course_sessions", "id", "all") {
-        REVIEWED_UPDATED_ACADEMY_SCHEDULE_SLOTS: "'updated'",
-            "update private.academy_schedule_slots s set starts_at=c.starts::timestamptz,ends_at=c.ends::timestamptz
-        from unnest($1::text[],$2::text[],$3::text[]) c(id,starts,ends) where s.id=c.id::uuid returning s.*", "c.id", "academy_schedule_slots", "id", "1", "";
-        REVIEWED_UPDATED_REPLAN_COURSES: "'updated'",
-            "update private.replan_courses set starts_at=$1::text::timestamptz,ends_at=$2::text::timestamptz where id=$3::text::uuid returning *", "c.id", "replan_courses", "id", "1", "";
+        REVIEWED_UPDATED_ACADEMY_SCHEDULE_SLOTS: "b7b07861934fb799e7764394dc2a1c37fed5eda3b7e6cb602e847c838ca7c98e";
+        REVIEWED_UPDATED_REPLAN_COURSES: "c18ff197f7ade827601cb250e78bdaaeac9782bc66aa1acf303fa20202902bd7";
         REVIEWED_CREATED_DUPLICATE_TIMES: "created",
             "insert into private.act_duplicate_times(course_run_id,starts_at,ends_at)
  select $2::text::uuid,starts_at,ends_at from private.duplicate_times where course_run_id=$1::text::uuid", "id";
     }
     ("public", "course_templates", "id", "all") {
-        REVIEWED_UPDATED_BLOCK_EDIT_TEMPLATES: "'updated'",
-            "update private.block_edit_templates set title=$1,description=$2 returning *", "c.id", "block_edit_templates", "id", "1", "";
+        REVIEWED_UPDATED_BLOCK_EDIT_TEMPLATES: "f2ecd4331ea1482f42cb509b9cc4dd9bf865732b481453eb373282a36a0a627e";
         REVIEWED_UPDATED_EDIT_TEMPLATE: "'updated'",
             "update private.edit_template set title=$1,description=$2,syllabus=$3,prerequisites=$4,
             owner_organisation_id=$5::text::uuid,exam_required=$6,archived_at=$7::text::timestamptz where id=$8::text::uuid returning *", "c.id", "edit_template", "id", "id::text", "";
@@ -347,8 +259,7 @@ more_commands! {
                         where id=$3::text::uuid and current_version_id=$4::text::uuid and scope='personal' returning *", "c.id", "act_plan_cat_uploads", "id", "1", "and c.kind='material' and c.scope in ('job_before','job_after')";
         REVIEWED_UPDATED_RESERVATION_WRITE_DOCUMENT: "'updated'",
             "update private.reservation_write_document set status='quarantined',original_name=$1,mime_type=$2,size_bytes=$3 returning *", "c.id", "reservation_write_document", "id", "1", "and c.kind='material' and c.scope in ('job_before','job_after')";
-        REVIEWED_UPDATED_RESERVATION_WRITE_DOCUMENT_2: "'updated'",
-            "update private.reservation_write_document set current_version_id=$1::text::uuid returning *", "c.id", "reservation_write_document", "id", "1", "and c.kind='material' and c.scope in ('job_before','job_after')";
+        REVIEWED_UPDATED_RESERVATION_WRITE_DOCUMENT_2: "5929139d7f92ad365773ed5e5bf03894df4926a926c964ff1a4dd820831c41eb";
         REVIEWED_UPDATED_IMPORT_UPLOADS: "'updated'",
             "update private.act_import_uploads set scope=$1,job_id=$2::text::uuid
                         where id=$3::text::uuid and current_version_id=$4::text::uuid and scope='personal' returning *", "c.id", "act_import_uploads", "id", "1", "and c.kind='material' and c.scope in ('job_before','job_after')";
@@ -365,16 +276,11 @@ more_commands! {
         accepted_post_id=$1::text::uuid,updated_at=$2::text::timestamptz returning *", "c.id", "act_forum_select_answer", "id", "1", "";
     }
     ("public", "global_events", "id", "all") {
-        REVIEWED_UPDATED_PLANNER_WRITE_GLOBAL: "updated",
-            "update private.planner_write_global set title=$1,description=$2,link_url=$3,starts_at=$4::text::timestamptz,
- ends_at=$5::text::timestamptz,time_zone=$6,published=false,version=$7,updated_at=$8::text::timestamptz where id=$9::text::uuid and version=$10", "id";
-        REVIEWED_UPDATED_PLANNER_WRITE_GLOBAL_2: "updated",
-            "update private.planner_write_global set published=$1,archived_at=$2::text::timestamptz,
- version=$3,updated_at=$4::text::timestamptz where id=$5::text::uuid and version=$6", "id";
+        REVIEWED_UPDATED_PLANNER_WRITE_GLOBAL: "2ead73528899352a462981407f7e43755ac39f6de6d613177877f84fab480ff8";
+        REVIEWED_UPDATED_PLANNER_WRITE_GLOBAL_2: "e9309c90fc7a587a9bc5ec47a8429925f84af1c81975c949b94773e1737948f7";
     }
     ("public", "job_claims", "id", "all") {
-        REVIEWED_UPDATED_ACADEMY_STAFF_CLAIM: "'updated'",
-            "update private.academy_staff_claim set status='cancelled' returning *", "c.id", "academy_staff_claim", "id", "1", "";
+        REVIEWED_UPDATED_ACADEMY_STAFF_CLAIM: "f3ecf011b2b56914b50e7abd9a13e331f9de10aac9cecb98d56fae05247aab3a";
         REVIEWED_UPDATED_RELEASE_WRITE_CLAIMS: "updated",
             "update private.release_write_claims set status='cancelled' where status='confirmed'", "id";
     }
@@ -382,8 +288,7 @@ more_commands! {
         REVIEWED_CREATED_ACADEMY_ASSIGN_JOB_SESSIONS: "created",
             "insert into private.act_academy_assign_job_sessions(job_id,starts_at,ends_at)
         select $1::text::uuid,starts_at,ends_at from private.academy_staff_slots order by starts_at,id", "id";
-        REVIEWED_UPDATED_REPLAN_OFFERS: "'updated'",
-            "update private.replan_offers set starts_at=$1::text::timestamptz,ends_at=$2::text::timestamptz where course_session_id=$3::text::uuid returning *", "c.id", "replan_offers", "id", "1", "";
+        REVIEWED_UPDATED_REPLAN_OFFERS: "127eb541a3c1d821190cb16b3582fd86d65f891403279e213042adca9524ac0b";
         REVIEWED_CREATED_CREATE_JOB_SESSIONS: "created",
             "insert into private.act_create_job_sessions(job_id,course_session_id,starts_at,ends_at) select $1::text::uuid,id,starts_at,ends_at from private.create_job_courses where course_run_id=$2::text::uuid", "id";
         REVIEWED_CREATED_SICK_TIMES: "created",
@@ -444,46 +349,32 @@ more_commands! {
             "update private.import_jobs set status='filled' where id=$1::text::uuid and status='published'", "id";
     }
     ("public", "knowledge_categories", "id", "all") {
-        REVIEWED_UPDATED_KNOWLEDGE_WRITE_CATEGORIES: "'updated'",
-            "update private.knowledge_write_categories set slug=$1,label_de=$2,label_en=$3,archived=$4 where kind=$5 and id=$6::text::uuid returning *", "c.id", "knowledge_write_categories", "id", "id::text", "";
+        REVIEWED_UPDATED_KNOWLEDGE_WRITE_CATEGORIES: "020b6a84ef544d54d18e3591d6fee0091d529ab308e0b58cbd8d532536340b9b";
     }
     ("public", "organisation_contacts", "id", "all") {
-        REVIEWED_UPDATED_CATALOGUE_ORG_CONTACTS: "'updated'",
-            "update private.catalogue_org_contacts set name=$2,position=$3,email=$4,phone=$5,notes=$6,archived_at=$7::text::timestamptz where id=$1::text::uuid returning *", "c.id", "catalogue_org_contacts", "id", "id::text", "";
+        REVIEWED_UPDATED_CATALOGUE_ORG_CONTACTS: "c3e6c95639757b125303995727957d4a34d2ad150f21bafbfdd844b4c0f64435";
     }
     ("public", "organisation_private_details", "organisation_id", "all") {
-        REVIEWED_UPDATED_CATALOGUE_ORG_NOTES: "'updated'",
-            "update private.catalogue_org_notes set private_notes=$1 returning *", "c.organisation_id", "catalogue_org_notes", "organisation_id", "1", "";
-        REVIEWED_UPDATED_ORGANISATION_CREATE_DETAILS: "'updated'",
-            "update private.organisation_create_details set private_notes='' returning *", "c.organisation_id", "organisation_create_details", "organisation_id", "1", "";
+        REVIEWED_UPDATED_CATALOGUE_ORG_NOTES: "0bfe2bd915f3d4714473865adbabb2ee638bed403944da1ab632d31fb34d7264";
+        REVIEWED_UPDATED_ORGANISATION_CREATE_DETAILS: "21a90004ff2c678d2d41fdce5d4ab9c02dd01c627cad5bf3e7227dab341c73a6";
     }
     ("public", "organisations", "id", "all") {
         REVIEWED_UPDATED_CATALOGUE_ORG_COMPANY: "'updated'",
             "update private.catalogue_org_company set name=$2,country=$3,time_zone=$4,industry=$5,city=$6,tags=$7,archived_at=$8::text::timestamptz where id=$1::text::uuid returning *", "c.id", "catalogue_org_company", "id", "1", "";
     }
     ("public", "profile_details", "user_id", "all") {
-        CREATED_PROFILES_WRITE_DETAILS: "created",
-            "insert into private.profiles_write_details(user_id,country,languages,teaching_experience,labels)
- values(auth.uid(),$1,$2,$3,$4) on conflict(user_id) do nothing", "user_id";
-        UPDATED_PROFILES_WRITE_DETAILS: "'updated'",
-            "update private.profiles_write_details set country=$1,languages=$2,teaching_experience=$3,labels=$4,updated_at=$5::text::timestamptz
- where user_id=auth.uid() returning *", "c.user_id", "profiles_write_details", "user_id", "1", "";
+        CREATED_PROFILES_WRITE_DETAILS: "646bfa27ca68865ac1114911a4789fcd119a54a134211c75269da9131936d18e";
+        UPDATED_PROFILES_WRITE_DETAILS: "aa298d23158a8cb33806adf253ed30097e80fae783a7ccd491728d79e6fbefc8";
     }
     ("public", "profiles", "id", "all") {
-        REVIEWED_UPDATED_ACADEMY_ACTIVATION_MEMBER: "'updated'",
-            "update private.academy_activation_member set active=$1 returning *", "c.id", "academy_activation_member", "id", "1", "";
-        REVIEWED_UPDATED_ACADEMY_PERSONAL_WRITE_ACCOUNT: "'updated'",
-            "update private.academy_personal_write_account set display_name=$1 returning *", "c.id", "academy_personal_write_account", "id", "display_name", "";
-        REVIEWED_UPDATED_ACADEMY_PERSONAL_WRITE_ACCOUNT_2: "'updated'",
-            "update private.academy_personal_write_account set locale=$1 returning *", "c.id", "academy_personal_write_account", "id", "1", "";
-        REVIEWED_UPDATED_ACCOUNT_WRITE_NAME: "'updated'",
-            "update private.account_write_name set display_name=$1 where id=auth.uid() returning *", "c.id", "account_write_name", "id", "display_name", "";
-        REVIEWED_UPDATED_ACTIVATION_PROFILE: "'updated'",
-            "update private.activation_profile set active=$1 where id=$2::text::uuid returning *", "c.id", "activation_profile", "id", "id", "";
+        REVIEWED_UPDATED_ACADEMY_ACTIVATION_MEMBER: "601d91ea857778ff1040c971fc699c76cadbc4c205f9f82659753579282bb559";
+        REVIEWED_UPDATED_ACADEMY_PERSONAL_WRITE_ACCOUNT: "77fa8eb57224826d536d1d6c093516400cc0d7ec785c934b0acf83366d5181e4";
+        REVIEWED_UPDATED_ACADEMY_PERSONAL_WRITE_ACCOUNT_2: "050ede39ac6d560560f8c9ace6ceb8b72b138c97055c8f27fd8c88c763067e33";
+        REVIEWED_UPDATED_ACCOUNT_WRITE_NAME: "7a98971b6df9e6871621513a2821a4307e0cb82b0f3a315035cb29ee366fb4ca";
+        REVIEWED_UPDATED_ACTIVATION_PROFILE: "a2ce32321522235e22edc549642e0c67bfea76b4268929949cd9d547ebb0c125";
         REVIEWED_UPDATED_CATALOGUE_EDIT_PROFILES: "'updated'",
             "update private.catalogue_edit_profiles set display_name=$2,locale=$3,time_zone=$4 where id=$1::text::uuid returning *", "c.id", "catalogue_edit_profiles", "id", "1", "";
-        REVIEWED_UPDATED_SETTINGS_PROFILE: "'updated'",
-            "update private.settings_profile set locale=$1 where id=auth.uid() returning *", "c.id", "settings_profile", "id", "id", "";
+        REVIEWED_UPDATED_SETTINGS_PROFILE: "fe5d514afb945d361910e5d9ff9c0f69fa7e18f16edb4bea1ec311fb0d997b6f";
         REVIEWED_UPDATED_PARTICIPANT_PROFILE_WRITE: "'updated'",
             "update private.participant_profile_write set display_name=$1,locale=$2,time_zone=$3 returning *", "c.id", "participant_profile_write", "id", "1", "";
         REVIEWED_UPDATED_PROFILES_WRITE_ACCOUNT: "'updated'",
@@ -497,8 +388,7 @@ more_commands! {
             "update private.knowledge_write_topics set archived_at=$2::text::timestamptz,version=$3 where id=$1::text::uuid returning *", "c.id", "knowledge_write_topics", "id", "id", "";
     }
     ("public", "wiki_pages", "id", "all") {
-        REVIEWED_UPDATED_WIKI_AUTHOR_PAGE: "'updated'",
-            "update private.wiki_author_page set current_version=$1,published_version=$2,archived=$3,updated_at=$5::text::timestamptz where id=$4::text::uuid returning *", "c.id", "wiki_author_page", "id", "1", "";
+        REVIEWED_UPDATED_WIKI_AUTHOR_PAGE: "005507f126e9c785680493d8bdbca1677e39c0b2ba7e198d8244c31d0af9bea1";
     }
     ("public", "wiki_revisions", "id", "all") {
         REVIEWED_CREATED_WIKI_AUTHOR_REVISION: "created",
@@ -511,13 +401,8 @@ pub(crate) const REVIEWED_REPLACE_ROLES: &str = "with removed as (delete from pr
  select auth.uid(),'activity.user_roles.deleted',user_id,'user_roles' from removed union all
  select auth.uid(),'activity.user_roles.created',user_id,'user_roles' from added)
  select 1 from added";
-pub(crate) const REVIEWED_LINKED_SESSIONS: &str = "with added as (insert into private.lifecycle_course_slots(course_run_id,starts_at,ends_at)
- select $4::text::uuid,a,b from unnest($2::text[]::timestamptz[],$3::text[]::timestamptz[]) as slots(a,b) returning id,starts_at,ends_at), linked as (
- insert into private.lifecycle_slots(job_id,course_session_id,starts_at,ends_at) select $1::text::uuid,id,starts_at,ends_at from added returning id), recorded as (
- insert into private.command_business_activity(actor_id,action,resource_id,resource_kind)
- select auth.uid(),'activity.course_sessions.created',id,'course_sessions' from added union all
- select auth.uid(),'activity.job_sessions.created',id,'job_sessions' from linked)
- select 1 from linked";
+const LINKED_SESSIONS_PIN: &str =
+    "be0825db6a67b58a7fdab7e3bf28907a7774e1ae7ea7b7ece9b370acd68085ee";
 
 #[allow(dead_code)]
 pub(crate) const COMPOUND: &[Hook] = &[
@@ -525,18 +410,18 @@ pub(crate) const COMPOUND: &[Hook] = &[
         "public.user_roles",
         "user_id",
         "all",
-        &[REVIEWED_REPLACE_ROLES],
+        &[Signature::Statement(REVIEWED_REPLACE_ROLES)],
     ),
     (
         "public.course_sessions",
         "id",
         "all",
-        &[REVIEWED_LINKED_SESSIONS],
+        &[Signature::Prior(LINKED_SESSIONS_PIN)],
     ),
     (
         "public.job_sessions",
         "id",
         "all",
-        &[REVIEWED_LINKED_SESSIONS],
+        &[Signature::Prior(LINKED_SESSIONS_PIN)],
     ),
 ];

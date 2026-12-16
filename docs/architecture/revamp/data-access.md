@@ -633,6 +633,26 @@ preferences use additional bound DAOs. The inventory still counts older
 journal and taxonomy statements tied to installed statement signatures.
 Replacing these requires upgrading the corresponding reader hooks together.
 
+### Business activity compatibility
+
+The reader stores 164 retired commands as SHA-256 fingerprints of their
+fully expanded bytes from `beacef5`. One command covered both course and
+job sessions. The registry therefore contains 165 prior entries and 126
+entries that still reference statement text. The prior entries have no
+callable write path. `registered_signatures_keep_original_table_scope_and_order`
+binds all 291 entries to their original table, key, filter and order.
+Do not regenerate this snapshot from modified SQL without checking the
+previous release. The reader must still recognize an earlier writer during
+a rolling update.
+
+The complete reader output for `reader_login writer_login` and the trigger
+inventory matched the preceding build byte for byte. An isolated PostgreSQL
+17 fixture used the emitted job-session trigger and journal view with a
+minimal fallback trigger function. The earlier and current bound deletion
+commands each produced one journal event. A changed statement and an
+unapproved login were rejected, leaving the row intact. This fixture does
+not verify the deployed trigger function or production grants.
+
 ### Deletion review and graph locking
 
 The connection DAO checks the dedicated login, role membership, plan

@@ -19,21 +19,30 @@ pub(super) type Hook = (
 fn submission_and_import_hooks() -> &'static [Hook] {
     use luminovia_backend::invoice_repository as repo;
     use std::sync::LazyLock;
-    static SQL: LazyLock<[[&str; 1]; 5]> = LazyLock::new(|| [
-        [repo::import_offer_statement()],
-        [repo::upload_submission_statement()],
-        [repo::invoice_create_statement()],
-        [repo::invoice_item_statement()],
-        [repo::material_restore_statement()],
-    ]);
-    static HOOKS: LazyLock<[Hook; 6]> = LazyLock::new(|| [
-        ("private.client_course_requests", "id", "all", &SQL[0]),
-        ("private.course_submissions", "run_id", "all", &SQL[1]),
-        ("public.invoices", "id", "all", &SQL[2]),
-        ("public.invoice_items", "invoice_id", "all", &SQL[3]),
-        ("public.documents", "id", "job_material", &SQL[4]),
-        ("public.course_enrolments", "course_run_id", "all", repo::registration_statements()),
-    ]);
+    static SQL: LazyLock<[[&str; 1]; 5]> = LazyLock::new(|| {
+        [
+            [repo::import_offer_statement()],
+            [repo::upload_submission_statement()],
+            [repo::invoice_create_statement()],
+            [repo::invoice_item_statement()],
+            [repo::material_restore_statement()],
+        ]
+    });
+    static HOOKS: LazyLock<[Hook; 6]> = LazyLock::new(|| {
+        [
+            ("private.client_course_requests", "id", "all", &SQL[0]),
+            ("private.course_submissions", "run_id", "all", &SQL[1]),
+            ("public.invoices", "id", "all", &SQL[2]),
+            ("public.invoice_items", "invoice_id", "all", &SQL[3]),
+            ("public.documents", "id", "job_material", &SQL[4]),
+            (
+                "public.course_enrolments",
+                "course_run_id",
+                "all",
+                repo::registration_statements(),
+            ),
+        ]
+    });
     &*HOOKS
 }
 
@@ -41,9 +50,6 @@ fn hooks() -> impl Iterator<Item = &'static Hook> {
     use luminovia_backend::invoice_repository as repo;
     // Keep the iterator type independent of the number of writer groups.
     let groups = [
-        sql::HOOKS,
-        sql::ADDITIONAL,
-        sql::COMPOUND,
         submission_and_import_hooks(),
         repo::academy_write_hooks(),
         repo::academy_role_hooks(),
@@ -126,9 +132,48 @@ pub(super) fn statement_for(hooks: &[Hook], table: &str) -> io::Result<&'static 
     Ok(statement)
 }
 
+type Registered = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [sql::Signature],
+);
+
+fn registered() -> impl Iterator<Item = &'static Registered> {
+    sql::HOOKS
+        .iter()
+        .chain(sql::ADDITIONAL)
+        .chain(sql::COMPOUND)
+}
+
+fn digest(signature: sql::Signature) -> std::borrow::Cow<'static, str> {
+    match signature {
+        sql::Signature::Prior(pin) => pin.into(),
+        sql::Signature::Statement(text) => format!("{:x}", Sha256::digest(text.as_bytes())).into(),
+    }
+}
+
+#[test]
+fn registered_signatures_keep_original_table_scope_and_order() {
+    // Snapshot of the fully expanded beacef5 writer commands, before pinning.
+    let mut snapshot = Sha256::new();
+    let mut count = 0;
+    for &(table, key, filter, commands) in registered() {
+        for &command in commands {
+            snapshot.update(format!("{table}|{key}|{filter}|{}\n", digest(command)));
+            count += 1;
+        }
+    }
+    assert_eq!(count, 291);
+    assert_eq!(
+        format!("{:x}", snapshot.finalize()),
+        "007fab8458feaa3819014c76e4fd149b187531dee5c037efc7e18a608e38f11d"
+    );
+}
+
 pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
     let mut tables = std::collections::BTreeSet::new();
-    for &(table, _, _, _) in hooks() {
+    for table in registered().map(|h| h.0).chain(hooks().map(|h| h.0)) {
         tables.insert(table);
     }
     tables
@@ -146,22 +191,23 @@ pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
 
 // Exact writer fingerprints from 5690dec. During a rolling update the previous
 // API may still emit its own activity events after the installer has run.
-pub(super) const PREVIOUS_STEP_INSERT: &str = "b8be7fbd42e137a4ebaed1519bd9cb9a7573d5227ec8c74cfeb88b6ac0a8446f";
+pub(super) const PREVIOUS_STEP_INSERT: &str =
+    "b8be7fbd42e137a4ebaed1519bd9cb9a7573d5227ec8c74cfeb88b6ac0a8446f";
 fn prior_activity(table: &str) -> &'static [&'static str] {
     match table {
-        "private.course_class_assignments" => &[
-            "610c52cadebac74f0c0b8ed3bbab4ba7cc52ce027daa8721ed8e435715808b7e",
-        ],
-        "private.course_exam_settings" => &[
-            "a850c791eb0f58f366f953a9d207fc6ddbe5bf2c5895e71bd4123f64c759bc9e",
-        ],
+        "private.course_class_assignments" => {
+            &["610c52cadebac74f0c0b8ed3bbab4ba7cc52ce027daa8721ed8e435715808b7e"]
+        }
+        "private.course_exam_settings" => {
+            &["a850c791eb0f58f366f953a9d207fc6ddbe5bf2c5895e71bd4123f64c759bc9e"]
+        }
         "private.learning_program_courses" => &[
             "06bf556f0e49e136b08adeb8f937e1cdcb475ef8ea6945624e604475ca0d2ef9",
             PREVIOUS_STEP_INSERT,
         ],
-        "private.learning_program_members" => &[
-            "18fdbf1293a54d3a73ab4138696aa7789672efc38136abc7289f0ec5cbabe6da",
-        ],
+        "private.learning_program_members" => {
+            &["18fdbf1293a54d3a73ab4138696aa7789672efc38136abc7289f0ec5cbabe6da"]
+        }
         "private.learning_programs" => &[
             "b0c15d84753e46f6c48e50cc6fdacd43468f7eecbb3b6658da18249486f46ce4",
             "018085350f6d942dda9e99b0a084a4a3076c8f1dd8d9079712e6cbc8d904df17",
@@ -179,19 +225,36 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let fingerprint = "encode(sha256(convert_to(current_query(),'UTF8')),'hex')";
     let mut allowed = Vec::new();
     let mut by_table = std::collections::BTreeMap::new();
-    for &(table, key, filter, commands) in hooks() {
+    // Keep each group's replacements after its original commands. The
+    // generated trigger definition is sealed, so order is significant.
+    let legacy =
+        registered().map(|&(table, key, filter, items)| (table, key, filter, items, &[][..]));
+    let current = hooks().map(|&(table, key, filter, items)| (table, key, filter, &[][..], items));
+    for (table, key, filter, registered, generated) in legacy.chain(current) {
         let (original_key, original_filter, queries) =
             by_table.entry(table).or_insert((key, filter, Vec::new()));
         if *original_key != key || *original_filter != filter {
             return Err(io::Error::other("conflicting activity metadata"));
         }
-        queries.extend_from_slice(commands);
-        queries.extend(commands.iter().filter_map(|s| luminovia_backend::invoice_repository::CourseWrite::replacement(s)));
+        let commands = registered
+            .iter()
+            .copied()
+            .chain(generated.iter().copied().map(sql::Signature::Statement));
+        queries.extend(commands.clone());
+        queries.extend(commands.filter_map(|s| {
+            match s {
+                sql::Signature::Prior(_) => None,
+                sql::Signature::Statement(text) => {
+                    luminovia_backend::invoice_repository::CourseWrite::replacement(text)
+                        .map(sql::Signature::Statement)
+                }
+            }
+        }));
     }
     for (table, (key, filter, commands)) in by_table {
         let hashes = commands
             .iter()
-            .map(|q| format!("'{:x}'", Sha256::digest(q.as_bytes())))
+            .map(|&q| format!("'{}'", digest(q)))
             .chain(prior_activity(table).iter().map(|hash| format!("'{hash}'")))
             .collect::<Vec<_>>()
             .join(",");
@@ -431,13 +494,20 @@ fn previous_writer_signatures_are_limited_to_their_own_resources() {
         ("private.learning_programs", 4),
     ] {
         let kind = table.strip_prefix("private.").unwrap();
-        let line = output.lines()
+        let line = output
+            .lines()
             .find(|l| l.contains(&format!("resource_kind='{kind}' and")))
             .expect("missing activity rule");
         assert_eq!(prior_activity(table).len(), count);
         for hash in prior_activity(table) {
             assert!(line.contains(hash));
-            assert_eq!(output.lines().filter(|l| l.contains("resource_kind='") && l.contains(hash)).count(), 1);
+            assert_eq!(
+                output
+                    .lines()
+                    .filter(|l| l.contains("resource_kind='") && l.contains(hash))
+                    .count(),
+                1
+            );
         }
         for query in hooks().filter(|h| h.0 == table).flat_map(|h| h.3) {
             assert!(line.contains(&format!("'{:x}'", Sha256::digest(query.as_bytes()))));
