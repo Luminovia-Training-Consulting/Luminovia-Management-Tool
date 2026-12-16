@@ -44,3 +44,19 @@ fn id(s: &str) -> Result<String> {
 pub(super) async fn configuration(db: &mut PgConnection) -> Result<Value> {
     mail::configuration(db, Empty {}).await
 }
+
+impl InvoiceRepository {
+    /// Status needs the same authorization as configuration, but should
+    /// never read hosts, addresses or the protocol check history.
+    pub async fn authorize_mail_status(&self, session: InvoiceSession) -> Result<()> {
+        let mut tx = self
+            .request_transaction(&session, false, "/rpc/get_mail_configuration", false, false)
+            .await?;
+        sqlx::query("select 1 from private.oversight_transport limit 1")
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(DENIED)?;
+        tx.commit().await?;
+        Ok(())
+    }
+}

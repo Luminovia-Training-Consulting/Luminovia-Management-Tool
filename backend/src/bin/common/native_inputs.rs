@@ -41,6 +41,22 @@ pub(super) const BOOTSTRAP: &[(&str, &str)] = &[
 
 pub(super) const NOTICES: &str = "deploy/hostinger/licenses/DejaVu/";
 
+// Host lifecycle tools are not application workers. A new Python file
+// must never silently become part of a native application release.
+fn host_tool(path: &str) -> bool {
+    matches!(
+        path.strip_prefix("deploy/hostinger/"),
+        Some(
+            "updates/updater.py"
+                | "maintenance/pg_preflight.py"
+                | "maintenance/atomic_recovery.py"
+                | "backups/complete_backup.py"
+                | "reset-live.py"
+                | "maintenance/deployment_monitor.py"
+        )
+    )
+}
+
 pub(super) fn validate<'a>(
     paths: impl Iterator<Item = &'a str>,
     standalone: Option<bool>,
@@ -77,6 +93,7 @@ pub(super) fn storage_paths<'a>(
             || !files.insert(path)
             || path.split('/').any(|p| matches!(p, "" | "." | ".."))
             || path.contains(['\\', '\0'])
+            || (extension.as_deref() == Some("py") && !host_tool(path))
             || path.starts_with("deploy/hostinger/selfhost/runtime/")
             || path.starts_with("deploy/hostinger/supabase/upstream/volumes/functions/")
             || delivery_inputs::DELIVERY
@@ -89,7 +106,12 @@ pub(super) fn storage_paths<'a>(
                         && matches!(
                             extension.as_deref(),
                             Some(
-                                "js" | "cjs"
+                                "pyc"
+                                    | "pyo"
+                                    | "pyz"
+                                    | "pyw"
+                                    | "js"
+                                    | "cjs"
                                     | "mjs"
                                     | "jsx"
                                     | "ts"

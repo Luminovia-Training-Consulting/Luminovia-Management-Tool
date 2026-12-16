@@ -2026,3 +2026,22 @@ reservation does not send again. A successful Auth response still requires
 a recorded completion. Worker tests cover the HTTP boundary, callback URL,
 reservation replay, ambiguous delivery, and failed completion. Mixed releases
 still use their own invitation handler and tests until the gateway switches.
+
+### Native release boundaries and mail administration
+
+The release workflow checks the cumulative package, storage, delivery,
+no-Edge and native Compose switches before building. Profile 5 renders
+Supabase services with the Rust relay, a readiness-only database probe and
+no Edge service. The real Compose input is exercised in the Rust planner
+tests. The native package takes only the entrypoint and Envoy bootstrap
+from upstream. The listener and cluster definitions come from selfhost.
+The installed monitoring service invokes luminovia-maintenance directly.
+Older systemd units can still use the fixed launcher at the original path.
+Host administration tools remain separate from application workers.
+
+Native mail status checks the same authorized transport view as settings
+without fetching addresses or test history. HTTP and worker IPC share one
+typed mail command parser. The SMTP recipient comes solely from confirmed
+Auth data. Unknown relay diagnostics and ambiguous signatures are rejected
+or redacted. The transitional Edge tests remain until mixed installations
+have switched. Building this profile does not switch the live host.

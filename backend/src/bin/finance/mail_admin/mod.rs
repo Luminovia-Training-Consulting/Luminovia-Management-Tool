@@ -11,6 +11,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::any,
 };
+use luminovia_backend::invoice_repository::identity_worker::MailCheck;
 use luminovia_backend::invoice_repository::{InvoiceRepository, PortalRequest, ReadError};
 use request::Command;
 use serde_json::{Value, json};
@@ -73,9 +74,26 @@ async fn handle(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    respond(
+        &admin.origin,
+        &method,
+        &headers,
+        &body,
+        async |bearer, command| admin.dispatch(&reader, bearer, command).await,
+    )
+    .await
+}
+
+async fn respond(
+    allowed: &HeaderValue,
+    method: &Method,
+    headers: &HeaderMap,
+    body: &[u8],
+    dispatch: impl AsyncFnOnce(HeaderValue, Command) -> Result<Value, Failure>,
+) -> Response {
     let mut origins = headers.get_all(header::ORIGIN).iter();
     let origin = origins.next();
-    if origin.is_some_and(|value| value != admin.origin) || origins.next().is_some() {
+    if origin.is_some_and(|value| value != allowed) || origins.next().is_some() {
         return (
             StatusCode::FORBIDDEN,
             [
@@ -86,10 +104,14 @@ async fn handle(
         )
             .into_response();
     }
-    let mut response = if method == Method::OPTIONS {
+    let mut response = if *method == Method::OPTIONS {
         StatusCode::NO_CONTENT.into_response()
     } else {
-        match admin.dispatch(&reader, &method, &headers, &body).await {
+        let result = match admission(method, headers, body) {
+            Ok((bearer, command)) => dispatch(bearer, command).await,
+            Err(error) => Err(error),
+        };
+        match result {
             Ok(data) => Json(data).into_response(),
             Err((status, error)) => (status, Json(json!({"error":error}))).into_response(),
         }
@@ -99,7 +121,7 @@ async fn handle(
     output.insert(header::VARY, HeaderValue::from_static("Origin"));
     if let Some(origin) = origin {
         output.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin.clone());
-        if method == Method::OPTIONS {
+        if *method == Method::OPTIONS {
             output.insert(
                 header::ACCESS_CONTROL_ALLOW_METHODS,
                 HeaderValue::from_static("GET, POST, OPTIONS"),
@@ -117,22 +139,29 @@ async fn handle(
     response
 }
 
+fn admission(
+    method: &Method,
+    headers: &HeaderMap,
+    body: &[u8],
+) -> Result<(HeaderValue, Command), Failure> {
+    if !matches!(*method, Method::GET | Method::POST) {
+        return Err((StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed"));
+    }
+    let bearer = super::bearer(headers)
+        .filter(|v| v.as_bytes().starts_with(b"Bearer ") && v.as_bytes().len() >= 27)
+        .ok_or(UNAUTHORIZED)?;
+    let command = request::parse(method, headers, body)
+        .ok_or((StatusCode::BAD_REQUEST, "invalid_request"))?;
+    Ok((bearer, command))
+}
+
 impl Admin {
     async fn dispatch(
         &self,
         reader: &InvoiceRepository,
-        method: &Method,
-        headers: &HeaderMap,
-        body: &[u8],
+        bearer: HeaderValue,
+        command: Command,
     ) -> Result<Value, Failure> {
-        if !matches!(*method, Method::GET | Method::POST) {
-            return Err((StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed"));
-        }
-        let bearer = super::bearer(headers)
-            .filter(|v| v.as_bytes().starts_with(b"Bearer ") && v.as_bytes().len() >= 27)
-            .ok_or(UNAUTHORIZED)?;
-        let command = request::parse(method, headers, body)
-            .ok_or((StatusCode::BAD_REQUEST, "invalid_request"))?;
         let _permit = self.capacity.try_acquire().map_err(|_| UNAVAILABLE)?;
         let (session, email) = self.auth.session_with_email(bearer).await.map_err(|s| {
             if matches!(s, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
@@ -141,62 +170,60 @@ impl Admin {
                 UNAVAILABLE
             }
         })?;
-        let (query, recipient) = match command {
-            Command::Status => (
-                PortalRequest::parse("/rest/v1/rpc/get_mail_configuration", b"{}"),
-                None,
-            ),
-            Command::Check {
-                protocol,
-                send_to_self,
-            } => {
-                if self.relay.is_none() {
-                    return Err(UNAVAILABLE);
-                }
-                let recipient = if send_to_self {
-                    Some(
-                        email
-                            .as_deref()
-                            .filter(|v| request::valid_email(v))
-                            .ok_or((StatusCode::BAD_REQUEST, "confirmed_email_required"))?,
-                    )
-                } else {
-                    None
-                };
-                (
-                    PortalRequest::parse(
-                        "/rest/v1/rpc/queue_mail_connection_test",
-                        json!({"p_protocol":protocol}).to_string().as_bytes(),
-                    ),
-                    recipient,
+        match command {
+            Command::Status => {
+                reader
+                    .authorize_mail_status(session)
+                    .await
+                    .map_err(database_error)?;
+                Ok(status_flags(self.relay.is_some(), self.invitations))
+            }
+            Command::Check(check) => {
+                let relay = self.relay.as_ref().ok_or(UNAVAILABLE)?;
+                let recipient = recipient(check, email.as_deref())?;
+                let query = PortalRequest::parse(
+                    "/rest/v1/rpc/queue_mail_connection_test",
+                    match check {
+                        MailCheck::Imap => br#"{"p_protocol":"imap"}"#,
+                        _ => br#"{"p_protocol":"smtp"}"#,
+                    },
                 )
+                .ok_or(UNAVAILABLE)?;
+                let result = query
+                    .execute(reader, session)
+                    .await
+                    .map_err(database_error)?;
+                let ticket: &str = serde_json::from_slice(&result).map_err(|_| UNAVAILABLE)?;
+                relay
+                    .execute(ticket, recipient)
+                    .await
+                    .map_err(|_| UNAVAILABLE)
             }
-        };
-        let result = query
-            .ok_or(UNAVAILABLE)?
-            .execute(reader, session)
-            .await
-            .map_err(|e| {
-                if matches!(e, ReadError::Denied) {
-                    DENIED
-                } else {
-                    UNAVAILABLE
-                }
-            })?;
-        if method == Method::GET {
-            if !serde_json::from_slice::<Value>(&result).is_ok_and(|v| v.is_object()) {
-                return Err(DENIED);
-            }
-            return Ok(
-                json!({"relay_configured":self.relay.is_some(),"invitations_enabled":self.invitations}),
-            );
         }
-        let ticket: String = serde_json::from_slice(&result).map_err(|_| UNAVAILABLE)?;
-        self.relay
-            .as_ref()
-            .ok_or(UNAVAILABLE)?
-            .execute(&ticket, recipient)
-            .await
-            .map_err(|_| UNAVAILABLE)
     }
 }
+
+fn database_error(error: ReadError) -> Failure {
+    if matches!(error, ReadError::Denied) {
+        DENIED
+    } else {
+        UNAVAILABLE
+    }
+}
+
+fn status_flags(relay: bool, invitations: bool) -> Value {
+    json!({"relay_configured":relay,"invitations_enabled":invitations})
+}
+
+fn recipient(check: MailCheck, confirmed: Option<&str>) -> Result<Option<&str>, Failure> {
+    if check != MailCheck::SmtpToSelf {
+        return Ok(None);
+    }
+    confirmed
+        .filter(|v| request::valid_email(v))
+        .map(Some)
+        .ok_or((StatusCode::BAD_REQUEST, "confirmed_email_required"))
+}
+
+#[cfg(test)]
+mod tests;

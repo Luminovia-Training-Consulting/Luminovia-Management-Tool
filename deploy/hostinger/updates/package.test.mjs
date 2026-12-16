@@ -225,8 +225,13 @@ test("Edge-free releases require the Rust monitor even when legacy monitor input
     const unit = dir + "luminovia-deployment-monitor-native.service";
     const monitor = dir + "deployment_monitor.py";
     const service = dir + "luminovia-deployment-monitor.service";
+    const upstream = "deploy/hostinger/supabase/upstream/volumes/api/envoy/";
+    put(upstream + "envoy.yaml", "dynamic_resources: {}");
+    put(upstream + "cds.yaml", "legacy functions cluster");
+    put(upstream + "lds.template.yaml", "legacy functions listener");
     const files = new Map();
     collectRuntimeFiles(root, files, false);
+    assert(files.has(upstream + "cds.yaml"));
     assert.equal(files.get(monitor), join(root, monitor));
     assert.equal(files.get(service), join(root, service));
     assert.throws(() => collectRuntimeFiles(root, new Map(), true), /native-monitor-launcher/);
@@ -237,6 +242,10 @@ test("Edge-free releases require the Rust monitor even when legacy monitor input
     }
     const native = new Map();
     collectRuntimeFiles(root, native, true);
+    assert(native.has(upstream + "docker-entrypoint.sh"));
+    assert(native.has(upstream + "envoy.yaml"));
+    assert(!native.has(upstream + "cds.yaml"));
+    assert(!native.has(upstream + "lds.template.yaml"));
     assert.equal(native.get(monitor), join(root, launcher));
     assert.equal(native.get(service), join(root, unit));
     assert.match(readFileSync(native.get(service), "utf8"), /ExecStart=.*rust\/luminovia-maintenance --deployment-monitor/);

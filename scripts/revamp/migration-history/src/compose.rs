@@ -33,9 +33,89 @@ pub(super) fn render(profile: &OsStr, input: &[String]) -> io::Result<String> {
         (Some("4"), [source, service]) => relay::render(source, service)?,
         (Some("5"), [source, service, check]) => {
             let rendered = relay::render(source, service)?;
-            health::render(&edge::remove(&rendered)?, check)?
+            let native = health::render(&edge::remove(&rendered)?, check)?;
+            // Inspect the final plan as well as the removed service blocks.
+            // A stray mount or command on another service can reintroduce
+            // an adapter despite a correct native service inventory.
+            if native
+                .lines()
+                .filter(|line| !line.trim_start().starts_with('#'))
+                .any(|line| {
+                    let lower = line.to_ascii_lowercase();
+                    [
+                        "python",
+                        "node_modules",
+                        "/home/deno",
+                        "/supabase/functions/",
+                        "deno.json",
+                        "mail-relay.py",
+                    ]
+                    .iter()
+                    .any(|needle| lower.contains(needle))
+                        || lower
+                            .split(|c: char| c.is_whitespace() || "'\",[]:".contains(c))
+                            .any(|token| {
+                                matches!(
+                                    token.rsplit_once('.'),
+                                    Some((_, "py" | "js" | "mjs" | "cjs" | "ts" | "mts" | "cts"))
+                                )
+                            })
+                })
+            {
+                return Err(io::Error::other("legacy runtime in native Compose"));
+            }
+            native
         }
         _ => return Err(io::Error::other("unexpected compose profile or inputs")),
     };
     Ok(plan)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const BASE: &str = include_str!("../../../../deploy/hostinger/selfhost/compose.yml");
+    const RELAY: &str = include_str!("../../../../backend/src/bin/maintenance/native-relay.yml");
+    const HEALTH: &str = include_str!("../../../../backend/src/bin/maintenance/native-health.yml");
+
+    #[test]
+    fn native_profile_renders_real_supabase_services_without_edge_or_scheduler() {
+        let inputs = [BASE.to_owned(), RELAY.to_owned(), HEALTH.to_owned()];
+        let native = render(OsStr::new("5"), &inputs).unwrap();
+        for service in [
+            "mail-relay",
+            "auth",
+            "db",
+            "storage",
+            "realtime",
+            "api-gw",
+            "rest",
+        ] {
+            assert!(native.contains(&format!("\n  {service}:\n")), "{service}");
+        }
+        assert!(native.contains("/app/luminovia-worker"));
+        assert!(native.contains("pg_isready"));
+        for legacy in [
+            "  functions:",
+            "supabase/edge-runtime",
+            "psql",
+            "maintenance.schedule",
+            "deno-cache",
+            "mail-relay.py",
+        ] {
+            assert!(!native.contains(legacy), "{legacy}");
+        }
+        for command in [
+            "node /app/worker.mjs",
+            "python3 /app/relay.py",
+            "deno run /app/index.ts",
+        ] {
+            let mut altered = inputs.clone();
+            altered[0] = BASE.replace(
+                "\n  api-gw:\n",
+                &format!("\n  api-gw:\n    command: {command}\n"),
+            );
+            assert!(render(OsStr::new("5"), &altered).is_err(), "{command}");
+        }
+    }
 }

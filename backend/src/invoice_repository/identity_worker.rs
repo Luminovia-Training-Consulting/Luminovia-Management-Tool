@@ -29,7 +29,7 @@ pub use invitation_input::{
     normalize_invitation_value,
 };
 pub use invitation_rejection::{definite_rejection, invitation_rejection};
-pub use mail_test_input::mail_test_input;
+pub use mail_test_input::{MailCheck, mail_test_input};
 pub use reserve::reserve_academy_company_invitation;
 pub use roles_input::role_command;
 

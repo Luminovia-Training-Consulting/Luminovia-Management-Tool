@@ -121,3 +121,41 @@ pub(super) fn storage_paths<'a>(paths: impl Iterator<Item = &'a str>) -> io::Res
         .map(|_| ())
         .map_err(io::Error::other)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn native_bundle_accepts_host_tools_but_not_legacy_application_workers() {
+        let mut files: Vec<_> = BOOTSTRAP
+            .iter()
+            .map(|(name, _)| format!("deploy/hostinger/supabase/upstream/volumes/db/{name}"))
+            .collect();
+        files.extend(
+            [
+                "deploy/hostinger/backups/database-summary.sql",
+                "deploy/hostinger/Caddyfile",
+                "deploy/hostinger/compose.yml",
+                "deploy/hostinger/updates/updater.py",
+                "deploy/hostinger/maintenance/deployment_monitor.py",
+            ]
+            .map(String::from),
+        );
+        let paths = files.iter().map(String::as_str);
+        assert!(storage_paths(paths.clone()).is_ok());
+        for retired in [
+            "supabase/functions/files/index.ts",
+            "deploy/hostinger/selfhost/runtime/index.ts",
+            "deploy/hostinger/legacy/worker.py",
+            "deploy/hostinger/legacy/worker.PYC",
+            "deploy/hostinger/legacy/worker.mjs",
+            "deploy/hostinger/legacy/worker.sql",
+            "deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc",
+        ] {
+            assert!(
+                storage_paths(paths.clone().chain([retired])).is_err(),
+                "{retired}"
+            );
+        }
+    }
+}

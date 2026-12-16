@@ -67,6 +67,19 @@ const NATIVE_MONITOR = new Map([
 ]);
 
 export function collectRuntimeFiles(sourceRoot, collected, noEdge) {
+    const upstreamGateway = "deploy/hostinger/supabase/upstream/volumes/api/envoy";
+    if (noEdge) {
+        // The listener and cluster definitions come from selfhost/envoy.
+        // Never ship the unused upstream bindings to the functions service.
+        for (const name of ["docker-entrypoint.sh", "envoy.yaml"]) {
+            const file = upstreamGateway + "/" + name;
+            const source = join(sourceRoot, file);
+            plainFile(source, sourceRoot);
+            collected.set(file, source);
+        }
+    } else {
+        collectTree(sourceRoot, upstreamGateway, upstreamGateway, collected);
+    }
     const required = noEdge ? REQUIRED_FILES : [...REQUIRED_FILES, ...LEGACY_RUNTIME_INPUTS];
     for (const file of [...required, ...OPTIONAL_FILES]) {
         const replacement = noEdge && NATIVE_MONITOR.get(file);
@@ -969,12 +982,6 @@ export function createRelease(options) {
         "deploy/hostinger/supabase/upstream/volumes/db",
         collected,
         true,
-    );
-    collectTree(
-        sourceRoot,
-        "deploy/hostinger/supabase/upstream/volumes/api/envoy",
-        "deploy/hostinger/supabase/upstream/volumes/api/envoy",
-        collected,
     );
     collectRuntimeFiles(sourceRoot, collected, noEdge);
     for (const kind of [

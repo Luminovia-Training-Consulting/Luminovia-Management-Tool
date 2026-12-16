@@ -1,11 +1,11 @@
 use axum::http::{HeaderMap, Method, header};
 
+use luminovia_backend::invoice_repository::identity_worker::MailCheck;
+
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum Command {
     Status,
-    Check {
-        protocol: String,
-        send_to_self: bool,
-    },
+    Check(MailCheck),
 }
 
 pub(super) fn parse(method: &Method, headers: &HeaderMap, body: &[u8]) -> Option<Command> {
@@ -28,18 +28,7 @@ pub(super) fn parse(method: &Method, headers: &HeaderMap, body: &[u8]) -> Option
     if body.len() > 2048 {
         return None;
     }
-    let mut envelope = Vec::with_capacity(body.len() + 10);
-    envelope.extend_from_slice(br#"{"input":"#);
-    envelope.extend_from_slice(body);
-    envelope.push(b'}');
-    let value = luminovia_backend::invoice_repository::identity_worker::mail_test_input(&envelope);
-    let input = value.as_object()?;
-    Some(Command::Check {
-        protocol: input.get("protocol")?.as_str()?.to_owned(),
-        send_to_self: input
-            .get("send_to_self")
-            .is_some_and(|v| v.as_bool() == Some(true)),
-    })
+    MailCheck::parse(body).map(Command::Check)
 }
 
 pub(super) fn valid_email(value: &str) -> bool {

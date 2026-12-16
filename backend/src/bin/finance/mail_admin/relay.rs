@@ -120,7 +120,11 @@ impl Relay {
         if !response.status().is_success() {
             return Err(());
         }
-        let signature = response.headers().get("X-Mail-Result").ok_or(())?.clone();
+        let mut signatures = response.headers().get_all("X-Mail-Result").iter();
+        let signature = signatures.next().ok_or(())?.clone();
+        if signatures.next().is_some() {
+            return Err(());
+        }
         let mut response = response;
         if response
             .content_length()
@@ -148,20 +152,24 @@ impl Relay {
             *byte = u8::from_str_radix(&encoded[i * 2..i * 2 + 2], 16).map_err(|_| ())?;
         }
         mac.verify_slice(&signature).map_err(|_| ())?;
-        let reply: RelayReply = serde_json::from_slice(&bytes).map_err(|_| ())?;
-        if !matches!(reply.status.as_str(), "succeeded" | "failed") {
-            return Err(());
-        }
-        let error_code = if reply.status == "failed" {
-            reply
-                .error_code
-                .as_deref()
-                .filter(|code| SAFE_ERRORS.contains(code))
-        } else {
-            None
-        };
-        Ok(json!({"status":reply.status,"error_code":error_code}))
+        safe_reply(&bytes)
     }
+}
+
+pub(super) fn safe_reply(bytes: &[u8]) -> Result<Value, ()> {
+    let reply: RelayReply = serde_json::from_slice(bytes).map_err(|_| ())?;
+    if !matches!(reply.status.as_str(), "succeeded" | "failed") {
+        return Err(());
+    }
+    let error_code = if reply.status == "failed" {
+        reply
+            .error_code
+            .as_deref()
+            .filter(|code| SAFE_ERRORS.contains(code))
+    } else {
+        None
+    };
+    Ok(json!({"status":reply.status,"error_code":error_code}))
 }
 
 #[derive(Deserialize)]
