@@ -5,19 +5,19 @@
 The closed projection DAO shares 400 fixed statement shapes across 407
 read sites. Each shape fixes the view, field order, casts, sort order,
 limit and lock mode. Only immutable statement text and fixed limits
-are cached. Another 268 shapes serve 274 keyed reads. UUIDs and UUID
+are cached. Another 266 shapes serve 272 keyed reads. UUIDs and UUID
 arrays are bound per request. Execution takes ownership of the parameters
 to avoid copying large arrays. Session claims, rows and transactions stay
 request scoped.
 
-The 51 reads that formerly bound the shared overflow limit directly use
+The 49 reads that formerly bound the shared overflow limit directly use
 `ROW_BOUND`. It includes one extra row so callers can reject oversized results
 instead of reporting a partial total. The limit follows the key, if any, and
 precedes the row lock. Request-specific pagination stays separate.
 
 ## Transaction-scoped writes
 
-The shared insert DAO defines 36 single-row operations used at 39 sites.
+The shared insert DAO defines 35 single-row operations used at 38 sites.
 Each declaration pairs a column with its value expression. The macro derives
 both lists from those pairs. The function name identifies a static view.
 A request can supply only the declared parameters. The actor comes from
@@ -25,7 +25,8 @@ the current database session. Course copies can omit a retry ID and job
 drafts can omit a course run. Both cases bind a typed null. The caller
 owns the transaction and decides how to handle a conflict.
 
-
+- Recorded catalogue offers use the same transaction identity for temporary
+  staffing. Cleanup checks the current transaction without allocating a new ID.
 - Direct assignment imports use `exchange/intake/staffing_dao.rs`.
   PostgreSQL supplies the transaction identity through `pg_current_xact_id`.
   This binds the temporary staffing record to the same transaction that
@@ -121,15 +122,16 @@ another. Individual files are also checked against their original baseline. Newl
 legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
-The current inventory has 2,807 explicit SQLx query prefixes in 568
-source files. Of these, 860 occur in 151 files named `dao.rs` or ending in
+The current inventory has 2,810 explicit SQLx query prefixes in 583
+source files. Of these, 933 occur in 167 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 808 builder call
-sites in the reviewed DAOs. The remaining 1,999 SQLx markers form the
+markers alone cannot prove use of a builder. There are 881 builder call
+sites in the reviewed DAOs. The remaining 1,929 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
 | --- | ---: | ---: |
+| Sixteen additional scoped domain DAOs for catalogue, messaging, planner, materials and assignments | 73 | 0 |
 | Shared single-row inserts | 1 | 0 |
 | Catalogue directory, enquiries, availability and subscription reads | 8 | 0 |
 | Subject, expertise, assignment release, staffing, wiki link and material draft DAOs | 10 | 0 |
@@ -321,7 +323,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,131 files for review. Comments, documentation
+The current scan flagged 1,126 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

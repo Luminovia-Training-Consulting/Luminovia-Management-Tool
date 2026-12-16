@@ -253,7 +253,7 @@ mod tests {
         let mut out = Vec::new();
         worklists(&mut out)?;
         // Independent ceilings prevent progress in one area masking regressions elsewhere.
-        let ceilings = [288, 325, 366, 308, 379, 333];
+        let ceilings = [287, 310, 356, 301, 370, 305];
         let mut totals = [0usize; 6];
         let mut remaining = [0usize; 6];
         for line in std::str::from_utf8(&out).unwrap().lines().skip(1) {
@@ -469,6 +469,22 @@ mod tests {
             ("academy_upload/status/dao.rs", 0),
             ("access/dao.rs", 0),
             ("access_files/dao.rs", 0),
+            ("invitations_admin/internal/wire_read_dao.rs", 0),
+            ("assistance/publish/wire_read_dao.rs", 0),
+            ("catalogue/grants/wire_read_dao.rs", 0),
+            ("catalogue/qualifications/command/wire_read_dao.rs", 0),
+            ("catalogue/requests/wire_read_dao.rs", 0),
+            ("course_series/copy/wire_read_dao.rs", 0),
+            ("exchange/intake/write/wire_read_dao.rs", 0),
+            ("forum/posts/wire_read_dao.rs", 0),
+            ("jobs/release/cancel/wire_read_dao.rs", 0),
+            ("materials/curriculum/wire_read_dao.rs", 0),
+            ("messaging/changes/wire_read_dao.rs", 0),
+            ("participants/assignment/wire_read_dao.rs", 0),
+            ("participants/links/wire_read_dao.rs", 0),
+            ("plan/catalogue/offer/recorded/wire_read_dao.rs", 0),
+            ("planner_blocks/review/wire_read_dao.rs", 0),
+            ("workspace/action/wire_read_dao.rs", 0),
             ("catalogue/directory/wire_read_dao.rs", 0),
             ("catalogue/enquiries/wire_read_dao.rs", 0),
             ("preferences/availability/wire_read_dao.rs", 0),
@@ -631,6 +647,8 @@ mod tests {
                             | r#""pg_catalog.current_user""#
                             | r#""pg_catalog.hashtextextended""#
                             | r#""pg_catalog.pg_advisory_xact_lock""#
+                            | r#""pg_catalog.pg_current_xact_id""#
+                            | r#""pg_catalog.pg_current_xact_id_if_assigned""#
                             | r#""current_setting""#
                             | r#""pg_catalog.clock_timestamp""#
                             | r#""pg_catalog.current_database""#

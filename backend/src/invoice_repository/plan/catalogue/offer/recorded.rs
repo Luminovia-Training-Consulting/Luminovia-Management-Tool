@@ -1,16 +1,17 @@
 use super::*;
 use crate::invoice_repository::{contracts, period::stamp};
+mod wire_read_dao;
 pub(super) async fn staff(db: &mut PgConnection, run: &str, person: &str) -> Result<()> {
     local_context!(&mut *db, "plan_lecturer" => person).await?;
-    sqlx::query("insert into private.plan_cat_staffing(transaction_id,course_run_id,lecturer_id) values(pg_current_xact_id(),$1::text::uuid,$2::text::uuid)").bind(run).bind(person).execute(db).await?;
+    wire_read_dao::staff(db, run, person).await?;
     Ok(())
 }
 pub(super) async fn clear(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("delete from private.plan_cat_staffing where transaction_id=pg_current_xact_id_if_assigned()").execute(db).await?;
+    wire_read_dao::clear(db).await?;
     Ok(())
 }
 async fn eligible(db: &mut PgConnection, explicit: bool) -> Result<()> {
-    let q=sqlx::query("select blocked, exists(select from private.plan_cat_roster) roster from private.plan_cat_quote").fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    let q = wire_read_dao::eligibility(db).await?.ok_or(BAD)?;
     if q.try_get::<bool, _>("blocked")? || !explicit && !q.try_get::<bool, _>("roster")? {
         return Err(BAD);
     }
@@ -41,7 +42,9 @@ async fn eligible(db: &mut PgConnection, explicit: bool) -> Result<()> {
         let now = Timestamp::from_microsecond(now)
             .map_err(|_| BAD)?
             .to_string();
-        if sqlx::query("select 1 from private.plan_cat_events e join private.plan_cat_sessions s on s.ends_at>e.starts_at and s.starts_at<e.ends_at where e.ends_at>$1::text::timestamptz and s.ends_at>$1::text::timestamptz limit 1").bind(now).fetch_optional(&mut *db).await?.is_some(){return Err(BAD)}
+        if wire_read_dao::overlap(db, &now).await?.is_some() {
+            return Err(BAD);
+        }
         if crate::invoice_repository::row_dao::plan_cat_exempt()
             .optional(&mut *db)
             .await?
@@ -82,10 +85,7 @@ pub(super) async fn save(db: &mut PgConnection, input: Offer<'_>) -> Result<Stri
     {
         return Err(BAD);
     }
-    sqlx::query("select actor from private.plan_cat_actor where management and jobs and courses")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    wire_read_dao::actor(db).await?.ok_or(DENIED)?;
     let r=sqlx::query("select r.delivery_type,r.time_zone,r.venue,r.published,t.title,t.description,c.name from private.plan_cat_runs r join private.plan_cat_templates t on t.id=r.template_id cross join private.plan_cat_company c where r.id=$1::text::uuid for update of r for share of t,c").bind(run).fetch_optional(&mut *db).await?.ok_or(BAD)?;
     let person = finish::assignee(db, v, true).await?.ok_or(BAD)?;
     let direct = v["assignee"].get("account_id").is_some();

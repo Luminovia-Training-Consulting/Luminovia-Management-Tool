@@ -1,5 +1,6 @@
 //! Role edits bind the reviewed set, optional client membership and learner
 //! placement to one transaction. Never accept a caller-supplied actor.
+mod wire_read_dao;
 use super::*;
 use crate::invoice_repository::{participants, period::stamp, role_admission};
 use jiff::SignedDuration;
@@ -91,7 +92,9 @@ async fn membership(
         if !active {
             return Err(BAD);
         }
-        if !flag(a,"companies")?&&sqlx::query("select permission from private.reader_grants where permission='finance.gross.read'").fetch_optional(&mut *db).await?.is_none(){return Err(DENIED)}
+        if !flag(a, "companies")? && !wire_read_dao::finance_permission(&mut *db).await? {
+            return Err(DENIED);
+        }
         crate::invoice_repository::row_dao::grant_edit_companies(key)
             .optional(&mut *db)
             .await?
@@ -159,8 +162,13 @@ pub(super) async fn apply(db: &mut PgConnection, p: Apply) -> Result<Value> {
         if !admin(&before) || fixed(&roles) != fixed(&before) {
             return Err(DENIED);
         }
-        if contains(&before,"lecturer")&&!contains(&roles,"lecturer")&&!contains(&roles,"senior_lecturer")&&
- sqlx::query("select claim_id from private.grant_edit_slots where ends_at>$1::text::timestamptz limit 1").bind(utc(Timestamp::now())).fetch_optional(&mut *db).await?.is_some(){return Err(BAD)}
+        if contains(&before, "lecturer")
+            && !contains(&roles, "lecturer")
+            && !contains(&roles, "senior_lecturer")
+            && wire_read_dao::future_slot(&mut *db, &utc(Timestamp::now())).await?
+        {
+            return Err(BAD);
+        }
     } else if !flag(&actor, "admin")?
         && (!flag(&actor, "management")? || privileged(&before) || privileged(&roles))
     {
@@ -227,11 +235,12 @@ pub(super) async fn apply(db: &mut PgConnection, p: Apply) -> Result<Value> {
 }
 const WINDOW: SignedDuration = SignedDuration::from_hours(14 * 24);
 async fn is_pending(db: &mut PgConnection, at: Timestamp) -> Result<bool> {
-    if let Some(sent)=sqlx::query_scalar::<_,String>("select created_at::text from private.grant_place_pending where status='sent' and requested_role='participant'").fetch_optional(&mut *db).await?{
- if stamp(&sent)?>at.checked_sub(WINDOW).map_err(|_|INVALID)?{return Ok(true)}
- }
-    let expiry=sqlx::query_scalar::<_,String>("select expires_at::text from private.grant_place_links where id in(select link_request_id from private.grant_place_membership) and status='pending'")
- .fetch_optional(db).await?;
+    if let Some(sent) = wire_read_dao::sent(&mut *db).await? {
+        if stamp(&sent)? > at.checked_sub(WINDOW).map_err(|_| INVALID)? {
+            return Ok(true);
+        }
+    }
+    let expiry = wire_read_dao::expiry(db).await?;
     Ok(expiry
         .as_deref()
         .map(stamp)

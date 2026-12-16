@@ -7,6 +7,8 @@ use super::{
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod wire_read_dao;
+
 pub(super) async fn audit(
     db: &mut PgConnection,
     action: &str,
@@ -31,13 +33,7 @@ async fn topics(
         .chain(offers.unwrap_or_default())
         .map(|t| t.kind.trim())
         .collect::<BTreeSet<_>>();
-    let rows = sqlx::query_as::<_, (String, String, String, String)>(
-        "select id::text,kind,label_de,label_en from private.import_topics
-        where kind=any($1::text[]) limit 50001",
-    )
-    .bind(kinds.into_iter().collect::<Vec<_>>())
-    .fetch_all(db)
-    .await?;
+    let rows = wire_read_dao::topics(db, kinds.into_iter().collect()).await?;
     if rows.len() > 50000 {
         return Err(BAD);
     }
@@ -120,9 +116,14 @@ impl Import {
             .await?;
         }
         if let Some(b) = &course.planning_budget {
-            sqlx::query("insert into private.import_budget(template_id,amount,currency,rate_unit) values($1::text::uuid,$2::text::numeric,$3,$4)")
-                .bind(&template).bind(b.amount.to_string()).bind(&b.currency).bind(b.rate_unit.as_deref().unwrap_or("fixed_total"))
-                .execute(&mut *db).await?;
+            wire_read_dao::budget(
+                db,
+                &template,
+                b.amount.to_string(),
+                &b.currency,
+                b.rate_unit.as_deref().unwrap_or("fixed_total"),
+            )
+            .await?;
         }
         audit(
             db,

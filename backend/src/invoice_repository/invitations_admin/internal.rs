@@ -1,15 +1,11 @@
 use super::*;
 use crate::invoice_repository::period as clock;
 use sqlx::Connection;
+mod wire_read_dao;
 
 async fn authorize(db: &mut PgConnection, t: &Target, retry: bool) -> Result<()> {
     actor(db).await?;
-    let a = sqlx::query(
-        "select admin,management,finance,mail from private.account_invite_actor where manage",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let a = wire_read_dao::actor(&mut *db).await?.ok_or(DENIED)?;
     let valid = match t.role.as_str() {
         "owner" => false,
         "admin" | "management" => a.try_get("admin")?,
@@ -161,30 +157,13 @@ pub(super) async fn insert(
 ).bind(&req.key).bind(&req.email).bind(&t.name).bind(&t.role).bind(&t.org).bind(&req.source).fetch_optional(db).await?)
 }
 async fn reserve(db: &mut PgConnection, req: &Request, t: &Target) -> Result<Value> {
-    if let Some(r) = sqlx::query(
-        "select id::text,email,display_name,requested_role,organisation_id::text,status
-      from private.invite_previous
-      where own
-      and same_key",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    {
+    if let Some(r) = wire_read_dao::previous_key(&mut *db).await? {
         if r.try_get::<&str, _>("email")? != req.email || !t.matches(&r, true)? {
             return Ok(json!({"status":"idempotency_conflict"}));
         }
         return existing(&r, false);
     }
-    if let Some(r) = sqlx::query(
-        "select id::text,requested_role,organisation_id::text,status
-      from private.invite_previous
-      where email=$1
-      and superseded_at is null",
-    )
-    .bind(&req.email)
-    .fetch_optional(&mut *db)
-    .await?
-    {
+    if let Some(r) = wire_read_dao::previous_email(&mut *db, &req.email).await? {
         return existing(
             &r,
             r.try_get::<&str, _>("requested_role")? != t.role
@@ -223,12 +202,7 @@ pub(super) async fn retry(db: &mut PgConnection, p: Retry) -> Result<Value> {
         true,
     )?;
     authorize(db, &t, true).await?;
-    if let Some(replacement) = sqlx::query(
-        "select id::text,status,own,same_key,email from private.invite_previous where replacement",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    {
+    if let Some(replacement) = wire_read_dao::replacement(&mut *db).await? {
         if !replacement.try_get::<bool, _>("own")?
             || !replacement.try_get::<bool, _>("same_key")?
             || replacement.try_get::<&str, _>("email")? != req.email
@@ -242,16 +216,7 @@ pub(super) async fn retry(db: &mut PgConnection, p: Retry) -> Result<Value> {
     }
     // Restoring the previous address on non-success is part of the retry contract.
     let mut tx = db.begin().await?;
-    if sqlx::query(
-        "update private.invite_source set superseded_at=$1::text::timestamptz
-      where superseded_at is null",
-    )
-    .bind(jiff::Timestamp::now().to_string())
-    .execute(&mut *tx)
-    .await?
-    .rows_affected()
-        != 1
-    {
+    if wire_read_dao::supersede(&mut tx, jiff::Timestamp::now().to_string()).await? != 1 {
         return Err(CONFLICT);
     }
     let mut result = if t.role == "participant" && t.org.is_some() {

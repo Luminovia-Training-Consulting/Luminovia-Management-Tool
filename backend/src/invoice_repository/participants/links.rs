@@ -1,3 +1,4 @@
+mod wire_read_dao;
 use super::{
     changes::{CONFLICT, company_lock, membership_lock},
     *,
@@ -39,8 +40,7 @@ pub(super) async fn link(db: &mut PgConnection, p: Link) -> Result<Value> {
     let cutoff = at
         .checked_sub(SignedDuration::from_hours(1))
         .map_err(|_| INVALID)?;
-    let recent=sqlx::query("select request_id from private.participant_invite_prior where created_at>$1::text::timestamptz limit 10")
-        .bind(utc(cutoff)).fetch_all(&mut *db).await?;
+    let recent = wire_read_dao::recent(utc(cutoff)).all(&mut *db).await?;
     if recent.len() == 10 {
         return Ok(submitted);
     }
@@ -209,8 +209,10 @@ async fn verify(db: &mut PgConnection, email: bool, link: bool) -> Result<()> {
         }
     }
     if link {
-        let expires:String=sqlx::query_scalar("select expires_at::text from private.participant_change_link where status='pending' for update")
-            .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let expires: String = wire_read_dao::pending_expiry()
+            .scalar_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
         if stamp(&expires)? <= at {
             return Err(DENIED);
         }

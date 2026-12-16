@@ -176,10 +176,6 @@ inserts! {
         notification_id: uuid(notification_id),
         occurrence_at: timestamptz(occurrence_at)
     };
-    participant_assign_members(room_id: &str, user_id: &str) {
-        room_id: uuid(room_id),
-        user_id: uuid(user_id)
-    };
     path_enrol_chat(room_id: &str, user_id: &str) {
         room_id: uuid(room_id),
         user_id: uuid(user_id)

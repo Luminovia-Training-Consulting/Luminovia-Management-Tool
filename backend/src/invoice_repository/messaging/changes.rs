@@ -1,5 +1,6 @@
 use super::*;
 mod dao;
+mod wire_read_dao;
 use crate::invoice_repository::chat_effects::Hide as ArchiveHide;
 
 #[derive(Deserialize)]
@@ -10,9 +11,7 @@ pub(super) struct Direct {
 
 pub(super) async fn direct(db: &mut PgConnection, p: Direct) -> Result<Value> {
     let peer = id(&p.p_user_id)?;
-    let actor: String = sqlx::query_scalar(
-        "select auth.uid()::text where exists(select from private.messaging_contacts where id=$1::text::uuid)",
-    ).bind(&peer).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let actor = wire_read_dao::actor(&mut *db, &peer).await?.ok_or(DENIED)?;
     let pair = if actor < peer {
         format!("{actor}:{peer}")
     } else {
@@ -30,35 +29,16 @@ pub(super) async fn direct(db: &mut PgConnection, p: Direct) -> Result<Value> {
             )
             .await?;
     }
-    let existing: Option<String> =
-        sqlx::query_scalar("select id::text from private.messaging_write_dm where dm_key=$1")
-            .bind(&pair)
-            .fetch_optional(&mut *db)
-            .await?;
-    if let Some(room) = existing {
+    if let Some(room) = wire_read_dao::existing(&mut *db, &pair).await? {
         return Ok(json!(room));
     }
-    let room: String = sqlx::query_scalar(
-        "insert into private.messaging_write_dm(kind,dm_key) values('dm',$1) returning id::text",
-    )
-    .bind(pair)
-    .fetch_one(&mut *db)
-    .await?;
-    sqlx::query(
-        "insert into private.messaging_write_pair(room_id,user_id)
-        values($1::text::uuid,auth.uid()),($1::text::uuid,$2::text::uuid)",
-    )
-    .bind(&room)
-    .bind(peer)
-    .execute(db)
-    .await?;
+    let room = wire_read_dao::direct_room(&mut *db, &pair).await?;
+    wire_read_dao::pair_members(db, &room, &peer).await?;
     Ok(json!(room))
 }
 
 pub(super) async fn general(db: &mut PgConnection, _: Empty) -> Result<Value> {
-    let allowed: bool = sqlx::query_scalar(
-        "select exists(select from private.reader_roles where role in ('owner','admin','lecturer','senior_lecturer'))",
-    ).fetch_one(&mut *db).await?;
+    let allowed = wire_read_dao::general_allowed(&mut *db).await?;
     if !allowed {
         return Err(DENIED);
     }
@@ -71,22 +51,9 @@ pub(super) async fn general(db: &mut PgConnection, _: Empty) -> Result<Value> {
             .await?;
     let room: String = match existing {
         Some(id) => id,
-        None => {
-            sqlx::query_scalar(
-                "insert into private.messaging_write_general(kind,title)
-            values('general',$1) returning id::text",
-            )
-            .bind("Luminovia · Dozierende / Lecturers")
-            .fetch_one(&mut *db)
-            .await?
-        }
+        None => wire_read_dao::general_room(&mut *db).await?,
     };
-    let member = sqlx::query(
-        "update private.messaging_write_lounge set removed_at=null where room_id=$1::text::uuid",
-    )
-    .bind(&room)
-    .execute(&mut *db)
-    .await?;
+    let member = wire_read_dao::restore_member(&mut *db, &room).await?;
     if member.rows_affected() == 0 {
         crate::invoice_repository::insert_dao::messaging_write_lounge(db, &room).await?;
     }
@@ -125,18 +92,18 @@ pub(super) async fn settings(db: &mut PgConnection, p: Settings) -> Result<Value
         return Err(ReadError::Conflict);
     }
     let next = current.checked_add(1).ok_or(INVALID)?;
-    sqlx::query(
-        "update private.messaging_write_settings set title=$2,description=$3,settings_version=$4
-        where id=$1::text::uuid and settings_version=$5 returning id",
+    if !wire_read_dao::settings(
+        &mut *db,
+        &room,
+        title,
+        p.p_description.trim_matches(' '),
+        next,
+        current,
     )
-    .bind(&room)
-    .bind(title)
-    .bind(p.p_description.trim_matches(' '))
-    .bind(next)
-    .bind(current)
-    .fetch_optional(&mut *db)
     .await?
-    .ok_or(ReadError::Conflict)?;
+    {
+        return Err(ReadError::Conflict);
+    }
     crate::invoice_repository::journal_dao::messaging_write_settings_log(
         db,
         &room,
@@ -186,31 +153,14 @@ pub(super) async fn retention(db: &mut PgConnection, p: Retention) -> Result<Val
     crate::invoice_repository::context_dao::Lock::key("chat-retention")
         .acquire(&mut *db)
         .await?;
-    let result = if let Some(key) = &room {
+    if let Some(key) = &room {
         crate::invoice_repository::row_dao::messaging_write_retention(key)
             .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query(
-            "update private.messaging_write_retention set retention_hours=$1,retention_version=$2
-            where id=$3::text::uuid and retention_version=$4",
-        )
-        .bind(p.p_hours)
-        .bind(next)
-        .bind(key)
-        .bind(version)
-        .execute(&mut *db)
-        .await?
-    } else {
-        sqlx::query(
-            "update private.messaging_write_default set hours=$1,version=$2 where version=$3",
-        )
-        .bind(p.p_hours)
-        .bind(next)
-        .bind(version)
-        .execute(&mut *db)
-        .await?
-    };
+    }
+    let result =
+        wire_read_dao::retention(&mut *db, room.as_deref(), p.p_hours, next, version).await?;
     if result.rows_affected() != 1 {
         return Err(ReadError::Conflict);
     }

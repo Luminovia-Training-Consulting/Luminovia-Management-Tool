@@ -6,6 +6,7 @@ use super::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 pub(super) mod entry;
+mod wire_read_dao;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -140,7 +141,7 @@ impl Request {
         }
         if !ids.is_empty() {
             let keys: Vec<_> = ids.into_iter().collect();
-            let hashes:Vec<Option<String>>=sqlx::query_scalar("select sha256 from private.request_materials where id=any($1::text[]::uuid[]) and scope='personal'").bind(&keys).fetch_all(db).await?;
+            let hashes = wire_read_dao::material_hashes(db, &keys).await?;
             if hashes.len() != keys.len()
                 || hashes.iter().any(|h| !h.as_deref().is_some_and(valid_hash))
             {
@@ -238,9 +239,9 @@ pub(super) async fn read(db: &mut PgConnection, args: Key) -> Result<Value> {
 pub(super) async fn history(db: &mut PgConnection, args: Page) -> Result<Value> {
     Request::select(db, &args.p_request_id, false).await?;
     let mut data = vec![];
-    for r in sqlx::query("select id,event,snapshot::text,created_at::text from private.request_history where ($1::bigint is null or id<$1) order by id desc limit 25").bind(args.p_before).fetch_all(db).await?{
-  data.push(json!({"id":r.try_get::<i64,_>(0)?,"event":r.try_get::<&str,_>(1)?,"snapshot":parse(r.try_get(2)?)?,"created_at":utc(stamp(r.try_get(3)?)?)}));
- }
+    for r in wire_read_dao::history(db, args.p_before).await? {
+        data.push(json!({"id":r.try_get::<i64,_>(0)?,"event":r.try_get::<&str,_>(1)?,"snapshot":parse(r.try_get(2)?)?,"created_at":utc(stamp(r.try_get(3)?)?)}));
+    }
     Ok(Value::Array(data))
 }
 fn valid_hash(s: &str) -> bool {
@@ -333,7 +334,7 @@ pub(super) async fn publish(db: &mut PgConnection, mut p: Publish) -> Result<Val
                 return Err(STALE);
             }
         } else {
-            let previous=sqlx::query("select j.terms,j.requires_contract,j.claim_deadline::text,c.pricing_mode::text from private.request_write_posted j left join private.request_write_commissions c on c.job_id=j.id").fetch_optional(db).await?.ok_or(STALE)?;
+            let previous = wire_read_dao::previous(db).await?.ok_or(STALE)?;
             let prior = r
                 .try_get::<Option<&str>, _>(3)?
                 .map(parse)

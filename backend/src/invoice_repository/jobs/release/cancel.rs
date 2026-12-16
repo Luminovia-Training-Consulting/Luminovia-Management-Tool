@@ -1,5 +1,7 @@
 use super::*;
 
+mod wire_read_dao;
+
 pub(in crate::invoice_repository::jobs) async fn cancel(
     db: &mut PgConnection,
     p: Request,
@@ -138,8 +140,7 @@ impl Locked {
  where kind='job_reopened' and resource_id=$1::text::uuid and user_id=any($2::text[]::uuid[]) and created_at<transaction_timestamp()")
  .bind(&self.job).bind(&recipients).bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
             notify(db, "job_reopened", &self.job, &recipients).await?;
-            let occupied=sqlx::query("select id from private.publication_claims where job_id=$1::text::uuid and status='confirmed' limit 50001")
- .bind(&self.job).fetch_all(&mut *db).await?.len();
+            let occupied = wire_read_dao::occupied(&mut *db, &self.job).await?;
             audit(
                 db,
                 "job.reopened_after_assignment_release",

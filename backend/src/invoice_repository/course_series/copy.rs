@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Input {
@@ -75,7 +76,7 @@ async fn schedule(
     if o.schedule == "none" {
         return Ok(vec![]);
     }
-    let rows=sqlx::query("select starts_at::text,ends_at::text,config::text from private.copy_slots order by starts_at::timestamptz,id limit 61").fetch_all(db).await?;
+    let rows = wire_read_dao::slots(db).await?;
     if rows.len() > 60 {
         return Err(BAD);
     }

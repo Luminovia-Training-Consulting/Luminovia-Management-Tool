@@ -777,7 +777,6 @@ keyed! {single, &str;
     materials_resources_bounded_by_run_id => "materials_resources" ("run_id") [Text("id")] limit ROW_BOUND;
     messaging_members_bounded_by_room_id => "messaging_members" ("room_id") [Text("user_id"), Col("display_name"),
         Text("joined_at")] order ["display_name": Asc, "user_id": Asc] limit ROW_BOUND;
-    participant_assign_rooms_bounded_by_course_run_id => "participant_assign_rooms" ("course_run_id") [Text("id")] order ["id": Asc] limit ROW_BOUND lock Update;
     pricing_accepted_bounded_by_job_id => "pricing_accepted" ("job_id") [Text("claim_id"), Text("training_snapshot")] order ["claim_id": Asc] limit ROW_BOUND;
     pricing_policy_slots_bounded_by_job_id => "pricing_policy_slots" ("job_id") [Text("starts_at"), Text("ends_at")] limit ROW_BOUND;
     pricing_policy_slots_bounded_by_job_id_details => "pricing_policy_slots" ("job_id") [Text("starts_at"), Text("ends_at")] limit ROW_BOUND;
@@ -1140,8 +1139,6 @@ keyed! {batch, &[impl AsRef<str>];
     exchange_roster_bounded_by_organisation_id => "exchange_roster" ("organisation_id") [Text("lecturer_id"),
         Text("organisation_id")] limit ROW_BOUND;
     feedback_sessions_bounded_by_course_run_id => "feedback_sessions" ("course_run_id") [Text("course_run_id"), Text("ends_at")] limit ROW_BOUND;
-    participant_sessions_bounded_by_course_run_id => "participant_sessions" ("course_run_id") [Text("course_run_id"),
-        Text("starts_at")] limit ROW_BOUND;
     participant_sessions_bounded_by_course_run_id_details => "participant_sessions" ("course_run_id") [Text("course_run_id"),
         Text("starts_at"), Text("ends_at"), Text("register_status"), Text("state")] limit ROW_BOUND;
     people_scores_bounded_by_lecturer_id => "people_scores" ("lecturer_id") [Text("lecturer_id"), Int("rating")] limit ROW_BOUND;
@@ -1249,13 +1246,19 @@ fn keyed_reads_bind_values_and_preserve_scope() {
 
 #[test]
 fn bounded_reads_keep_the_overflow_row_and_lock_after_the_limit() {
-    let rooms = participant_assign_rooms_bounded_by_course_run_id("opaque-key");
-    assert_eq!(rooms.1.0.0.len(), 2);
+    let prices = pricing_accepted_bounded_by_job_id("opaque-key");
+    assert_eq!(prices.1.0.0.len(), 2);
     assert_eq!(
-        rooms.1.0.0[1],
+        prices.1.0.0[1],
         sea_query::Value::from(super::MAX_PAYMENTS as u64 + 1)
     );
-    assert!(rooms.0.as_ref().ends_with("LIMIT $2 FOR UPDATE"));
+    assert!(prices.0.as_ref().ends_with("LIMIT $2"));
+    assert!(
+        correct_offer_links()
+            .0
+            .as_ref()
+            .ends_with("LIMIT $1 FOR UPDATE")
+    );
     let scores = people_instructor_scores_bounded();
     assert_eq!(scores.1.0.0, vec![sea_query::Value::from(ROW_BOUND)]);
     assert!(scores.0.as_ref().ends_with("LIMIT $1"));

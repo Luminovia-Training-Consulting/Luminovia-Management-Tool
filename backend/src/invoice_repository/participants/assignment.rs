@@ -6,6 +6,7 @@ use crate::invoice_repository::{
     course_hooks::Milestone, enrolment_pins, learning_notices::Notice,
 };
 use std::collections::BTreeMap;
+mod wire_read_dao;
 
 pub(crate) enum MembershipSource {
     ParticipantAssignment,
@@ -96,12 +97,7 @@ pub(super) async fn assign(db: &mut PgConnection, p: Selection) -> Result<Value>
     }
     // A retry can include completed courses or courses which have since begun.
     // Validate the entire selection before writing any enrolment.
-    let rows = sqlx::query(
-        "select c.id::text,c.status::text,c.published,c.offered from private.participant_courses c
-        join private.participant_assign_runs r on r.id=c.id order by c.id",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let rows = wire_read_dao::read_courses(db).await?;
     if rows.len() != ids.len() {
         return Err(CONFLICT);
     }
@@ -120,13 +116,7 @@ pub(super) async fn assign(db: &mut PgConnection, p: Selection) -> Result<Value>
             return Err(CONFLICT);
         }
     }
-    let slots: Vec<(String, String)> = bounded(
-        crate::invoice_repository::projection_dao::participant_sessions_bounded_by_course_run_id(
-            &enrolled,
-        )
-        .record_all(&mut *db)
-        .await?,
-    )?;
+    let slots = bounded(wire_read_dao::read_slots(db, &enrolled).await?)?;
     let mut starts = BTreeMap::new();
     for (run, time) in slots {
         let start = stamp(&time)?;
@@ -181,7 +171,7 @@ async fn store(db: &mut PgConnection, user: &str, run: &str, action_at: &str) ->
     }
     crate::invoice_repository::journal_dao::participant_assign_audit(&mut *db,&run,&(json!({"user_id":user,"previous":prior.as_ref().map(|(status,_)|status),"status":"enrolled"}).to_string()))
     .await?;
-    let rooms:Vec<String>=bounded(crate::invoice_repository::projection_dao::participant_assign_rooms_bounded_by_course_run_id(&run).scalar_all(&mut *db).await?)?;
+    let rooms = bounded(wire_read_dao::lock_rooms(db, run).await?)?;
     for room in rooms {
         grant(db, &room, user, action_at).await?;
     }
@@ -195,16 +185,14 @@ async fn grant(db: &mut PgConnection, room: &str, user: &str, action_at: &str) -
     let origin = preserve_origin(active, state.origin);
     // Memberships predating origin tracking must survive a later assignment release.
     if let Some((manual, unknown)) = origin {
-        sqlx::query("update private.participant_assign_origins set assignment=true,manual=$2,unknown=$3 where room_id=$1::text::uuid")
-            .bind(room).bind(manual).bind(unknown).execute(&mut *db).await?;
+        wire_read_dao::save_origin(db, room, manual, unknown).await?;
     } else {
-        sqlx::query("insert into private.participant_assign_origins(room_id,user_id,assignment,unknown) values($1::text::uuid,$2::text::uuid,true,$3)")
-            .bind(room).bind(user).bind(active).execute(&mut *db).await?;
+        wire_read_dao::create_origin(db, room, user, active).await?;
     }
     if previous.is_some() {
-        sqlx::query("update private.participant_assign_members set removed_at=null,joined_at=$2::text::timestamptz where room_id=$1::text::uuid").bind(room).bind(action_at).execute(db).await?;
+        wire_read_dao::save_member(db, room, action_at).await?;
     } else {
-        crate::invoice_repository::insert_dao::participant_assign_members(db, &room, &user).await?;
+        wire_read_dao::create_member(db, room, user).await?;
     }
     Ok(())
 }

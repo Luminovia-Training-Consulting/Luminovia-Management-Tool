@@ -5,6 +5,8 @@ use super::*;
 mod draft_dao;
 #[path = "review_dao.rs"]
 mod review_dao;
+#[path = "curriculum/wire_read_dao.rs"]
+mod wire_read_dao;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -74,12 +76,7 @@ pub(super) async fn apply(db: &mut PgConnection, p: Change) -> Result<Value> {
                     | "schedule_publish"
             ),
     )?;
-    let published = super::super::ordered_rows::number(
-        db,
-        sqlx::query("select version::int from private.materials_revisions"),
-    )
-    .await?
-    .unwrap_or_default();
+    let published = wire_read_dao::published(db).await?.unwrap_or_default();
     if action == "migrate" {
         if !a.manager {
             return Err(DENIED);
@@ -102,11 +99,9 @@ async fn migrate(db: &mut PgConnection, run: &str, v: &Value, published: i32) ->
     if target > published {
         return Err(DENIED);
     }
-    sqlx::query("select version from private.materials_revisions where version=$1")
-        .bind(target)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    if !wire_read_dao::revision_exists(db, target).await? {
+        return Err(DENIED);
+    }
     let current: Option<i32> =
         crate::invoice_repository::projection_dao::materials_edit_enrolled_for_user_id(&user)
             .scalar_optional(&mut *db)
@@ -141,9 +136,7 @@ async fn save(db: &mut PgConnection, run: &str, d: &Draft, v: &Value, restore: b
     }
     let text = if restore {
         let source = number(v, "source_version", 1)?;
-        sqlx::query_scalar("select content::text from private.materials_revisions where version=$1")
-            .bind(source)
-            .fetch_optional(&mut *db)
+        wire_read_dao::revision_content(db, source)
             .await?
             .ok_or(DENIED)?
     } else {
@@ -178,15 +171,7 @@ async fn publish(db: &mut PgConnection, run: &str, d: &Draft) -> Result<()> {
     }
     validate::curriculum(&decode(content)?)?;
     let next = d.published.checked_add(1).ok_or(INVALID)?;
-    sqlx::query(
-        "insert into private.materials_edit_versions(course_run_id,version,content,published_by)
- values($1::text::uuid,$2,$3::text::jsonb,auth.uid())",
-    )
-    .bind(run)
-    .bind(next)
-    .bind(content)
-    .execute(&mut *db)
-    .await?;
+    wire_read_dao::insert_version(db, run, next, content).await?;
     draft_dao::delete(db, d.version).await?.ok_or(CONFLICT)?;
     sqlx::query(
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_MATERIALS_EDIT_ENROLLED_2,
@@ -196,8 +181,7 @@ async fn publish(db: &mut PgConnection, run: &str, d: &Draft) -> Result<()> {
     .await?;
     audit(db, run, "course.content.published", json!({})).await?;
     if d.review.as_deref() == Some("approved") {
-        sqlx::query("update private.materials_edit_reviews set state='published' where published_version=$1 and draft_version=$2 and state='approved'")
- .bind(d.published).bind(d.version).execute(db).await?;
+        wire_read_dao::publish_review(db, d.published, d.version).await?;
     }
     Ok(())
 }
@@ -261,13 +245,27 @@ async fn review(
     };
     let scheduler = planned.as_ref().map(|_| a.actor.as_str());
     if prior.is_none() {
-        sqlx::query("insert into private.materials_edit_reviews(run_id,published_version,draft_version,state,publish_at,scheduler_id)
- values($1::text::uuid,$2,$3,$4,$5::text::timestamptz,$6::text::uuid)")
- .bind(&a.run).bind(d.published).bind(d.version).bind(state).bind(&planned).bind(scheduler).execute(&mut *db).await?;
-    } else {
-        sqlx::query("update private.materials_edit_reviews set state=$3,publish_at=$4::text::timestamptz,scheduler_id=$5::text::uuid
- where published_version=$1 and draft_version=$2 returning state")
- .bind(d.published).bind(d.version).bind(state).bind(&planned).bind(scheduler).fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
+        wire_read_dao::insert_review(
+            db,
+            &a.run,
+            d.published,
+            d.version,
+            state,
+            planned.as_deref(),
+            scheduler,
+        )
+        .await?;
+    } else if !wire_read_dao::update_review(
+        db,
+        d.published,
+        d.version,
+        state,
+        planned.as_deref(),
+        scheduler,
+    )
+    .await?
+    {
+        return Err(CONFLICT);
     }
     audit(
         db,
