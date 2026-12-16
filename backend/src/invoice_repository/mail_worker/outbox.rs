@@ -1,7 +1,6 @@
 pub(super) mod dao;
 mod signed_dao;
 use super::*;
-pub use signed_dao::DISABLE_GONE;
 pub use signed_dao::disable_signature;
 
 pub struct Lease {

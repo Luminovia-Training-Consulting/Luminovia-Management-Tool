@@ -1095,9 +1095,6 @@ mod tests {
                 let (_, tests) = source.split_once("#[cfg(test)]").unwrap();
                 assert!(tests.contains(r##".contains(r#"SELECT 1 FROM "private"."chat_search_rows" LIMIT $1 OFFSET $2"#)"##));
                 1
-            } else if file == "mail_worker/outbox/signed_dao.rs" {
-                assert!(!source.contains("sqlx::query(DISABLE_GONE)"));
-                usize::from(source.contains("pub const DISABLE_GONE: &str"))
             } else {
                 0
             };

@@ -219,15 +219,6 @@ impl AssignmentExport {
             .then_some(Self { from, through })
     }
 }
-pub(in crate::invoice_repository) const VERSIONS: &str = "select id::text,version from private.reconcile_versions where id=any($1::text[]::uuid[]) limit 50001";
-pub(in crate::invoice_repository) const PRICES: &str = "select id::text,created_at::text,amendment_id::text from private.reconcile_prices where id=any($1::text[]::uuid[]) limit $2";
-pub(in crate::invoice_repository) const CLAIMS:&str="select c.currency,c.status::text,c.total_amount::text,m.revised,c.gross_total_amount::text,p.gross_total_amount::text as revised_gross,c.compensation::text,c.gross,
- c.id::text,c.job_id::text,c.title,c.customer_name,c.display_name from private.reconcile_base c
- join unnest($1::text[]::uuid[],$2::integer[],$3::text[]::uuid[]) picked(claim_key,revision_number,price_id) on c.id=picked.claim_key
- left join private.reconcile_terms m on c.id=m.id and m.version=picked.revision_number
- left join private.reconcile_gross p on c.id=p.id and p.amendment_id=picked.price_id
- where (picked.revision_number is null or m.id is not null) and (picked.price_id is null or p.id is not null)
- order by c.title,c.id limit $4";
 
 // Financial changes and lecturer terms have independent histories.
 // For equal financial timestamps the lowest UUID wins, as before.
@@ -245,15 +236,15 @@ async fn claims(db: &mut PgConnection, ids: &[String]) -> Result<Vec<PgRow>, Rea
             *current = key
         }
     }
-    let (keys, numbers): (Vec<_>, Vec<_>) = versions.into_iter().unzip();
-    let price_ids: Vec<Option<String>> = keys
-        .iter()
-        .map(|id| prices.remove(id).map(|(_, std::cmp::Reverse(id))| id))
-        .collect();
+    let mut selected = dao::Selection::with_capacity(versions.len());
+    for (id, version) in versions {
+        let price = prices.remove(&id).map(|(_, std::cmp::Reverse(id))| id);
+        selected.push(id, version, price);
+    }
     if !prices.is_empty() {
         return Err(ReadError::Invalid);
     }
-    dao::claims(db, keys, numbers, price_ids).await
+    dao::claims(db, selected).await
 }
 fn target<'a>(
     facts: &'a mut HashMap<String, Facts>,

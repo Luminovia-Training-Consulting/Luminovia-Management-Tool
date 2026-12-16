@@ -124,13 +124,8 @@ pub(super) async fn visit(
 }
 pub(in crate::invoice_repository) fn intake_signatures() -> &'static [&'static str] {
     static WIRE: LazyLock<String> = LazyLock::new(|| statement(&detachment_query("", "")).0.0);
-    static BOTH: LazyLock<[&str; 2]> = LazyLock::new(|| {
-        [
-            crate::invoice_repository::amendments::INTAKE_DETACHMENT,
-            &WIRE,
-        ]
-    });
-    &*BOTH
+    static CURRENT: LazyLock<[&str; 1]> = LazyLock::new(|| [&WIRE]);
+    &*CURRENT
 }
 pub(super) async fn lock(db: &mut PgConnection, exclusive: bool) -> Result<Option<PgRow>> {
     let (sql, args) = statement(
@@ -206,10 +201,8 @@ pub fn enquiry_hooks() -> &'static [Hook] {
 }
 #[test]
 fn command_fingerprints_are_independent_of_assignment_and_scope() {
-    assert_eq!(
-        intake_signatures()[1],
-        statement(&detachment_query("run", "company")).0.0
-    );
+    let (query, _) = statement(&detachment_query("run", "company"));
+    assert_eq!(intake_signatures(), &[query.0.as_str()]);
     let write = Change {
         assignee: Some("person".into()),
         version: 9,

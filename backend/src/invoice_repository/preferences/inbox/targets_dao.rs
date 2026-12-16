@@ -103,13 +103,10 @@ pub(super) fn keys<'a>(
     );
     sqlx::query_with(sql, args).fetch(db)
 }
-// The exact query is also registered in the reader, so only the current
-// cancellation can supply a reason. Never transfer historical audit payloads.
-const LEGACY_REMOVALS: &str =
-    "select r.claim_id::text,r.reason,r.appealable from private.notice_removal_details r
-     join unnest($1::text[]::uuid[],$2::text[]::uuid[]) chosen(claim_id,id) using(claim_id,id)";
-
-fn details(claims: Vec<String>, events: Vec<String>) -> SelectStatement {
+// Keep claim and event IDs paired until binding. PostgreSQL expands the
+// two arrays in lockstep; independent ID sets would expose unrelated events.
+fn details(selected: impl IntoIterator<Item = (String, String)>) -> SelectStatement {
+    let (claims, events): (Vec<_>, Vec<_>) = selected.into_iter().unzip();
     let unpack = |ids: Vec<String>| {
         Func::cust("unnest").arg(Expr::val(ids).cast_as("text[]").cast_as("uuid[]"))
     };
@@ -126,16 +123,15 @@ fn details(claims: Vec<String>, events: Vec<String>) -> SelectStatement {
 }
 pub(in crate::invoice_repository) fn signatures() -> &'static [&'static str] {
     use std::sync::LazyLock;
-    static SQL: LazyLock<String> = LazyLock::new(|| statement(&details(vec![], vec![])).0.0);
-    static ALLOWED: LazyLock<[&str; 2]> = LazyLock::new(|| [LEGACY_REMOVALS, SQL.as_str()]);
-    &*ALLOWED
+    static SQL: LazyLock<String> = LazyLock::new(|| statement(&details([])).0.0);
+    static ALLOWED: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
+    &ALLOWED[..]
 }
 pub(super) async fn removals(
     db: &mut PgConnection,
-    claims: &[String],
-    events: Vec<String>,
+    selected: impl IntoIterator<Item = (String, String)>,
 ) -> Result<Vec<PgRow>, Error> {
-    let (sql, args) = statement(&details(claims.to_vec(), events));
+    let (sql, args) = statement(&details(selected));
     sqlx::query_with(sql, args).fetch_all(db).await
 }
 
@@ -176,4 +172,28 @@ pub(super) fn releases(
             .order_by(("g", "review_revision"), Order::Desc),
     );
     sqlx::query_with(sql, args).fetch(db)
+}
+
+#[cfg(test)]
+#[test]
+fn removal_reader_only_accepts_the_bound_pair_lookup() {
+    let selected = [
+        ("claim-b".to_owned(), "event-a".to_owned()),
+        ("claim-a".to_owned(), "event-b".to_owned()),
+    ];
+    let (sql, args) = statement(&details(selected));
+    let allowed = crate::invoice_repository::revision_statements("notice_removal_details");
+    assert_eq!(allowed, [sql.0.as_str()]);
+    assert_eq!(sql.0.matches("unnest(").count(), 2);
+    assert!(sql.0.contains(r#"("claim_id", "id") IN"#));
+    assert!(!sql.0.contains("claim-b") && !sql.0.contains("event-a"));
+    assert_eq!(args.0.0.len(), 2);
+    assert_eq!(
+        args.0.0[0],
+        sea_query::Value::from(vec!["claim-b".to_owned(), "claim-a".to_owned()])
+    );
+    assert_eq!(
+        args.0.0[1],
+        sea_query::Value::from(vec!["event-a".to_owned(), "event-b".to_owned()])
+    );
 }

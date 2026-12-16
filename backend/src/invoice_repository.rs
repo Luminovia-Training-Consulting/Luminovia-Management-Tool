@@ -56,7 +56,7 @@ mod chat_effects;
 mod chat_history;
 mod chat_write;
 mod claim_rules;
-pub use claim_rules::{CLAIM_WINDOWS, job_lock_statement, windows_statement};
+pub use claim_rules::{job_lock_statement, windows_statement};
 mod claims;
 pub use claims::commerce_signature;
 mod comments;

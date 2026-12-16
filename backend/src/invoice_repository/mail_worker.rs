@@ -20,9 +20,8 @@ mod reminders;
 pub use execute::execute;
 pub use reminders::reminder_signature;
 mod outbox;
-pub use outbox::disable_signature;
 pub use outbox::{
-    DISABLE_GONE, Lease, finish_notification_email, finish_notification_push,
+    Lease, disable_signature, finish_notification_email, finish_notification_push,
     lease_notification_emails, lease_notification_push,
 };
 type Tx<'a> = Transaction<'a, Postgres>;

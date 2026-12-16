@@ -5,17 +5,6 @@ const MIN: usize = 3;
 mod dao;
 mod wire_read_dao;
 pub(in crate::invoice_repository) use dao::allowed;
-// Legacy projection signatures are also accepted during rolling upgrades.
-pub(in crate::invoice_repository) const GRADE_VERSIONS: &str = "select run_id::text,user_id::text,revision from private.learning_grade_history where run_id=any($1::text[]::uuid[])";
-pub(in crate::invoice_repository) const REVIEW_VERSIONS: &str = "select run_id::text,attempt_id::text,version from private.learning_submission_history where run_id=any($1::text[]::uuid[])";
-pub(in crate::invoice_repository) const GRADES: &str =
-    "select g.run_id::text,g.grade_percent from private.learning_grade_history g
- join unnest($1::text[]::uuid[],$2::text[]::uuid[],$3::integer[]) picked(course,person,rev)
- on g.run_id=picked.course and g.user_id=picked.person and g.revision=picked.rev limit $4";
-pub(in crate::invoice_repository) const SUBMISSIONS:&str="select s.run_id::text,s.user_id::text,s.state::text from private.learning_submission_history s
- join unnest($1::text[]::uuid[],$2::text[]::uuid[],$3::integer[]) picked(course,attempt,rev)
- on s.run_id=picked.course and s.attempt_id=picked.attempt and s.version is not distinct from picked.rev limit $4";
-
 // Bound distinct grades or attempts, not raw revisions. No historical
 // grade or review text enters the metadata stream. A NULL review keeps
 // attempts which have no non-draft review in the submission denominator.
@@ -37,9 +26,6 @@ async fn latest(
     let ((runs, keys), versions): ((Vec<_>, Vec<_>), Vec<_>) = current.into_iter().unzip();
     Ok((runs, keys, versions))
 }
-pub(in crate::invoice_repository) const PINS: &str = "select run_id::text,revision from private.learning_pin_numbers where run_id=any($1::text[]::uuid[]) limit 50001";
-pub(in crate::invoice_repository) const DECISIONS:&str="select run_id::text,user_id::text,competency_id::text from private.learning_pinned_decisions d
- join unnest($1::text[]::uuid[],$3::integer[]) picked(course,rev) on d.run_id=picked.course and d.revision=picked.rev limit $2";
 
 #[derive(Default)]
 struct Scores {

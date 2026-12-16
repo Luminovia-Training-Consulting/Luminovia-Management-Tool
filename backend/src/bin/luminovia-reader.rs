@@ -985,14 +985,12 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
             identity::factors(&mut out, &login)?;
         }
         if view.name == "academy_staff_boundaries" {
-            let query = luminovia_backend::invoice_repository::slot_write::ACADEMY_BOUNDARIES;
             view.emit_rows(
                 &mut out,
                 &login,
-                &view.rows.replace("__ORDERED_BOUNDARIES__", query).replace(
-                    "__TYPED_BOUNDARIES__",
-                    &luminovia_backend::invoice_repository::slot_write::academy_signature(),
-                ),
+                &view
+                    .rows
+                    .replace("__BOUNDARY_PREDICATE__", &slot_write::academy_predicate()?),
             )?;
             continue;
         }

@@ -113,22 +113,32 @@ pub(in crate::invoice_repository) fn signatures(view: &str) -> &'static [&'stati
         ]
         .map(|q| statement(&q).0.0)
     });
-    static LIST: LazyLock<[&str; 9]> = LazyLock::new(|| {
-        [
-            super::GRADE_KEYS,
-            super::GRADES,
-            &SQL[0],
-            &SQL[1],
-            super::PATH_KEYS,
-            super::PATHS,
-            &SQL[2],
-            &SQL[3],
-            &SQL[4],
-        ]
-    });
+    static LIST: LazyLock<[&str; 5]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
     match view {
-        "grading_attempt_history" => &LIST[..4],
-        "paths_attempt_history" => &LIST[4..],
+        "grading_attempt_history" => &LIST[..2],
+        "paths_attempt_history" => &LIST[2..],
         _ => &[],
+    }
+}
+
+#[test]
+fn reader_accepts_only_bound_queries_for_its_attempt_scope() {
+    use crate::invoice_repository::revision_statements;
+    let grades = revision_statements("grading_attempt_history");
+    let paths = revision_statements("paths_attempt_history");
+    assert_eq!((grades.len(), paths.len()), (2, 3));
+    let attempt = "00000000-0000-4000-8000-000000000001";
+    let ids = vec![attempt.to_owned()];
+    for (grading, query) in [
+        (true, metadata(Scope::Grade(&ids))),
+        (true, selected(true, ids.clone(), vec![None])),
+        (false, metadata(Scope::Path(None))),
+        (false, metadata(Scope::Path(Some(attempt)))),
+        (false, selected(false, ids.clone(), vec![Some(3)])),
+    ] {
+        let sql = statement(&query).0.0;
+        assert!(!sql.contains(attempt));
+        assert_eq!(grades.contains(&sql.as_str()), grading);
+        assert_eq!(paths.contains(&sql.as_str()), !grading);
     }
 }

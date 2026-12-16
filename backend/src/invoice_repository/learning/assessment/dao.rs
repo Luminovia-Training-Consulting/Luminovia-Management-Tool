@@ -169,27 +169,13 @@ pub(in crate::invoice_repository) fn allowed(name: &str) -> &'static [&'static s
         ]
         .map(|q| statement(&q).0.0)
     });
-    static LIST: LazyLock<[&str; 12]> = LazyLock::new(|| {
-        [
-            super::GRADE_VERSIONS,
-            super::GRADES,
-            &SQL[0],
-            &SQL[1],
-            super::REVIEW_VERSIONS,
-            super::SUBMISSIONS,
-            &SQL[2],
-            &SQL[3],
-            super::PINS,
-            &SQL[4],
-            super::DECISIONS,
-            &SQL[5],
-        ]
-    });
+    static LIST: LazyLock<[&str; 6]> =
+        LazyLock::new(|| [&SQL[0], &SQL[1], &SQL[2], &SQL[3], &SQL[4], &SQL[5]]);
     match name {
-        "learning_grade_history" => &LIST[0..4],
-        "learning_submission_history" => &LIST[4..8],
-        "learning_pin_numbers" => &LIST[8..10],
-        "learning_pinned_decisions" => &LIST[10..12],
+        "learning_grade_history" => &LIST[0..2],
+        "learning_submission_history" => &LIST[2..4],
+        "learning_pin_numbers" => &LIST[4..5],
+        "learning_pinned_decisions" => &LIST[5..6],
         _ => &[],
     }
 }

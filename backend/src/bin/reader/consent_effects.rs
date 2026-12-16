@@ -1,5 +1,9 @@
 use std::io::{self, Write};
 
+// Preserve the previous worker's exact fingerprint during rolling updates.
+const PRIOR_RELAY_DISABLE: &str =
+    "ea902866f86d3c5f5a37c1544327ff3c5a4bf866e93868586a6667cc13cd2b93";
+
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     writeln!(
         out,
@@ -27,12 +31,15 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let writer = format!(
         "session_user='{login}'::name and current_user='authenticated' and current_setting('request.method',true)='POST'"
     );
-    let rotation = super::participant_hooks::fingerprint(&[luminovia_backend::PUSH_KEY_ROTATION, luminovia_backend::invoice_repository::worker_receipts_dao::rotation_signature()]);
-    use luminovia_backend::invoice_repository::mail_worker::{RelayChannel, disable_signature};
-    let relay = super::participant_hooks::fingerprint(&[
-        disable_signature(),
-        luminovia_backend::invoice_repository::mail_worker::DISABLE_GONE,
+    let rotation = super::participant_hooks::fingerprint(&[
+        luminovia_backend::PUSH_KEY_ROTATION,
+        luminovia_backend::invoice_repository::worker_receipts_dao::rotation_signature(),
     ]);
+    use luminovia_backend::invoice_repository::mail_worker::{RelayChannel, disable_signature};
+    let relay = super::participant_hooks::rolling_fingerprint(
+        &[disable_signature()],
+        &[PRIOR_RELAY_DISABLE],
+    );
     let email = super::notification_create::relay_gate(
         luminovia_backend::reminder_sql::EMAIL,
         RelayChannel::Email.signature(),
@@ -90,4 +97,25 @@ create or replace trigger {name} {event} on {table} for each row
 comment on trigger {name} on {table} is 'Luminovia Rust consent effects v1';"#)?;
     }
     Ok(())
+}
+
+#[test]
+fn relay_gate_retains_only_the_prior_and_bound_disable_commands() {
+    use luminovia_backend::invoice_repository::mail_worker::disable_signature;
+    let mut buffer = Vec::new();
+    install(&mut buffer, "fixture_login").unwrap();
+    let ddl = String::from_utf8(buffer).unwrap();
+    let gate = super::participant_hooks::rolling_fingerprint(
+        &[disable_signature()],
+        &[PRIOR_RELAY_DISABLE],
+    );
+    assert_eq!(ddl.matches(&gate).count(), 1);
+    assert_eq!(ddl.matches(PRIOR_RELAY_DISABLE).count(), 1);
+    assert!(!ddl.contains(disable_signature()));
+    assert!(ddl.contains("current_setting('luminovia.relay_operation',true)='finish_push'"));
+    assert!(
+        ddl.contains(
+            "new.consent_generation::text=current_setting('luminovia.relay_advance',true)"
+        )
+    );
 }

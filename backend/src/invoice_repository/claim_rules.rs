@@ -83,11 +83,6 @@ fn admission(
     Ok(until)
 }
 
-pub const CLAIM_WINDOWS: &str = "select occupied,rejected,blocked,accepted,internal_course,own_lecturers_only,direct_staffing,roster,
-        status,state,audience,selection_ends_at::text,invited,training,authorized_publication,provisional,
-        claim_deadline::text,qualification,self_teacher,manager,approved,
-        commissioned,starts_at::text,prior_end::text from private.claim_rule_windows";
-
 pub fn windows_statement() -> String {
     projection_dao::claim_rule_windows().sql().to_owned()
 }

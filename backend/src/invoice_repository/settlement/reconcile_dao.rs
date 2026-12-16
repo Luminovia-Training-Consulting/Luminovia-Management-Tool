@@ -174,40 +174,44 @@ pub(super) async fn prices(db: &mut PgConnection, ids: &[String]) -> Result<Vec<
     let (sql, args) = statement(&prices_query(ids));
     bounded(sqlx::query_with(sql, args).fetch_all(db).await?)
 }
-fn claims_query(
+/// Build the three bound arrays together. A missing amendment occupies the
+/// same slot as its claim, so later terms and prices cannot shift to another id.
+#[derive(Default)]
+pub(super) struct Selection {
     ids: Vec<String>,
-    versions: Vec<Option<i32>>,
-    prices: Vec<Option<String>>,
-) -> SelectStatement {
-    // Keep the three arrays positional even when a claim lacks one amendment.
-    // Decode the optional values after unnesting, before joining either history.
+    revisions: Vec<String>,
+    prices: Vec<String>,
+}
+
+impl Selection {
+    pub(super) fn with_capacity(size: usize) -> Self {
+        Self {
+            ids: Vec::with_capacity(size),
+            revisions: Vec::with_capacity(size),
+            prices: Vec::with_capacity(size),
+        }
+    }
+
+    pub(super) fn push(&mut self, id: String, version: Option<i32>, price: Option<String>) {
+        self.ids.push(id);
+        self.revisions
+            .push(version.map(|n| n.to_string()).unwrap_or_default());
+        self.prices.push(price.unwrap_or_default());
+    }
+}
+
+fn claims_query(selected: Selection) -> SelectStatement {
     let raw = Query::select()
         .expr_as(
-            Func::cust("unnest").arg(Expr::val(ids).cast_as("text[]").cast_as("uuid[]")),
+            Func::cust("unnest").arg(Expr::val(selected.ids).cast_as("text[]").cast_as("uuid[]")),
             "claim_key",
         )
         .expr_as(
-            Func::cust("unnest").arg(
-                Expr::val(
-                    versions
-                        .into_iter()
-                        .map(|n| n.map(|v| v.to_string()).unwrap_or_default())
-                        .collect::<Vec<_>>(),
-                )
-                .cast_as("text[]"),
-            ),
+            Func::cust("unnest").arg(Expr::val(selected.revisions).cast_as("text[]")),
             "number",
         )
         .expr_as(
-            Func::cust("unnest").arg(
-                Expr::val(
-                    prices
-                        .into_iter()
-                        .map(Option::unwrap_or_default)
-                        .collect::<Vec<_>>(),
-                )
-                .cast_as("text[]"),
-            ),
+            Func::cust("unnest").arg(Expr::val(selected.prices).cast_as("text[]")),
             "price",
         )
         .take();
@@ -283,36 +287,68 @@ fn claims_query(
 }
 pub(super) async fn claims(
     db: &mut PgConnection,
-    ids: Vec<String>,
-    versions: Vec<Option<i32>>,
-    prices: Vec<Option<String>>,
+    selected: Selection,
 ) -> Result<Vec<PgRow>, ReadError> {
-    let (sql, args) = statement(&claims_query(ids, versions, prices));
+    let (sql, args) = statement(&claims_query(selected));
     bounded(sqlx::query_with(sql, args).fetch_all(db).await?)
 }
+
+// The installer keeps historical compatibility pins separately. Only the
+// builders used above may supply current reader signatures.
 pub(in crate::invoice_repository) fn signatures(view: &str) -> &'static [&'static str] {
     static SQL: LazyLock<[String; 3]> = LazyLock::new(|| {
         [
             heads(&[]),
             prices_query(&[]),
-            claims_query(vec![], vec![], vec![]),
+            claims_query(Selection::default()),
         ]
         .map(|q| statement(&q).0.0)
     });
-    static LIST: LazyLock<[&str; 6]> = LazyLock::new(|| {
-        [
-            super::VERSIONS,
-            &SQL[0],
-            super::PRICES,
-            &SQL[1],
-            super::CLAIMS,
-            &SQL[2],
-        ]
-    });
+    static LIST: LazyLock<[&str; 3]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
     match view {
-        "reconcile_versions" => &LIST[..2],
-        "reconcile_prices" => &LIST[2..4],
-        "reconcile_terms" | "reconcile_gross" => &LIST[4..],
+        "reconcile_versions" => &LIST[..1],
+        "reconcile_prices" => &LIST[1..2],
+        "reconcile_terms" | "reconcile_gross" => &LIST[2..],
         _ => &[],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reader_signatures_match_bound_reconciliation_queries() {
+        let ids = [
+            "d766c460-21b8-4fb9-805e-74603ea897ad".to_owned(),
+            "a33fc7ef-77a3-4f96-8e17-edf42132aebb".to_owned(),
+        ];
+        let price = "123e4567-e89b-12d3-a456-426614174000";
+        let mut selected = Selection::with_capacity(ids.len());
+        selected.push(ids[0].clone(), None, Some(price.into()));
+        selected.push(ids[1].clone(), Some(77), None);
+        assert_eq!(selected.ids, ids);
+        assert_eq!(selected.revisions, ["", "77"]);
+        assert_eq!(selected.prices, [price, ""]);
+        let (versions, _) = statement(&heads(&ids));
+        let (prices, _) = statement(&prices_query(&ids));
+        let (claims, _) = statement(&claims_query(selected));
+        assert_eq!(signatures("reconcile_versions"), [versions.0.as_str()]);
+        assert_eq!(signatures("reconcile_prices"), [prices.0.as_str()]);
+        for view in ["reconcile_terms", "reconcile_gross"] {
+            assert_eq!(signatures(view), [claims.0.as_str()]);
+        }
+        assert!(signatures("reconcile_base").is_empty());
+        for sql in [&versions.0, &prices.0, &claims.0] {
+            assert!(sql.contains("$1"));
+            assert!(ids.iter().all(|id| !sql.contains(id.as_str())));
+            assert!(!sql.contains(price));
+        }
+        assert!(
+            claims
+                .0
+                .contains(r#""m"."version" = "k"."revision_number""#)
+        );
+        assert!(claims.0.contains(r#""p"."amendment_id" = "k"."price_id""#));
     }
 }

@@ -11,17 +11,21 @@ pub(super) enum Scope<'a> {
     Grade(&'a [String]),
     Path(Option<&'a str>),
 }
-pub(super) const GRADE_KEYS: &str = "select id::text,attempt_no,attempt_id::text,version from private.grading_attempt_history where id=any($1::text[]::uuid[])";
-pub(super) const PATH_KEYS: &str =
-    "select id::text,attempt_no,attempt_id::text,version from private.paths_attempt_history
- where ($1::text is null and published_version is not null) or id=$1::text::uuid";
-pub(super) const GRADES:&str="select id::text,attempt_id::text,assignment_version::int,team_rubric::text,rubric::text,version::int,state::text,scores::text
- from private.grading_attempt_history a join unnest($1::text[]::uuid[],$2::integer[]) picked(attempt,rev)
- on a.attempt_id=picked.attempt and a.version is not distinct from picked.rev limit 50001";
-pub(super) const PATHS:&str="select id::text,title,attempt_id::text,version::int,scores::text,team_rubric::text,rubric::text
- from private.paths_attempt_history a join unnest($1::text[]::uuid[],$2::integer[]) picked(attempt,rev)
- on a.attempt_id=picked.attempt and a.version=picked.rev
- where state='released' order by title,a.id limit 50001";
+
+type Attempt = (i32, String, Option<i32>);
+
+fn retain_latest(current: &mut BTreeMap<String, Attempt>, assignment: String, next: Attempt) {
+    use std::collections::btree_map::Entry;
+    match current.entry(assignment) {
+        Entry::Vacant(slot) => {
+            slot.insert(next);
+        }
+        Entry::Occupied(mut slot) if next > *slot.get() => {
+            slot.insert(next);
+        }
+        Entry::Occupied(_) => {}
+    }
+}
 
 pub(super) async fn load(db: &mut PgConnection, scope: Scope<'_>) -> Result<Vec<PgRow>, ReadError> {
     let require_all = matches!(scope, Scope::Grade(_));
@@ -30,11 +34,7 @@ pub(super) async fn load(db: &mut PgConnection, scope: Scope<'_>) -> Result<Vec<
         let mut rows = dao::records(db, scope);
         while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
             let (assignment, number, attempt, version) = row?;
-            let next = (number, attempt, version);
-            let head = current.entry(assignment).or_insert_with(|| next.clone());
-            if next > *head {
-                *head = next
-            }
+            retain_latest(&mut current, assignment, (number, attempt, version));
             if current.len() > MAX_PAYMENTS {
                 return Err(ReadError::TooLarge);
             }
@@ -51,4 +51,29 @@ pub(super) async fn load(db: &mut PgConnection, scope: Scope<'_>) -> Result<Vec<
         return Err(ReadError::Invalid);
     }
     Ok(rows)
+}
+
+#[test]
+fn pending_attempt_supersedes_released_reviews_regardless_of_fetch_order() {
+    let rows = [
+        ("one", 1, "old", Some(7)),
+        ("one", 2, "new", None),
+        ("two", 1, "other", None),
+        ("two", 1, "other", Some(2)),
+        ("two", 1, "other", Some(1)),
+    ];
+    let mut reversed = rows;
+    reversed.reverse();
+    for records in [rows, reversed] {
+        let mut current = BTreeMap::new();
+        for (key, number, attempt, review) in records {
+            retain_latest(
+                &mut current,
+                key.to_owned(),
+                (number, attempt.to_owned(), review),
+            );
+        }
+        assert_eq!(current["one"], (2, "new".into(), None));
+        assert_eq!(current["two"], (1, "other".into(), Some(2)));
+    }
 }

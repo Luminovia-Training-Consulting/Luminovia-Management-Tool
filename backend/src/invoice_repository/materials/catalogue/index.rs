@@ -76,8 +76,8 @@ impl Results {
         }
     }
 
-    fn add(&mut self, source: &sqlx::postgres::PgRow, search: &str, policy: Case) -> Result<bool> {
-        let course: &str = source.try_get("title")?;
+    fn add(&mut self, source: &dao::Payload, search: &str, policy: Case) -> Result<bool> {
+        let course = source.title.as_str();
         if self.course != course {
             self.finish_group();
             if self.items.len() > PAGE {
@@ -86,16 +86,10 @@ impl Results {
             self.course = course.to_owned();
         }
 
-        let raw: &str = source.try_get("content")?;
-        if raw.len() > validate::CONTENT_BYTES {
-            return Err(ReadError::TooLarge);
-        }
-        let content: Content = serde_json::from_str(raw).map_err(|_| INVALID)?;
+        let content: Content = serde_json::from_str(source.body()?).map_err(|_| INVALID)?;
         if content.modules.len() > validate::MODULES {
             return Err(INVALID);
         }
-        let source_id: &str = source.try_get("id")?;
-        let version: i32 = source.try_get("version")?;
         let course_matches = search.is_empty() || policy.lower(course).contains(search);
         let capacity = self.skip + PAGE + 1 - self.items.len();
         for module in content.modules {
@@ -116,9 +110,9 @@ impl Results {
                 let hit = Hit {
                     module_title: Arc::clone(&module_title),
                     title: lesson.title,
-                    source_run_id: source_id.to_owned(),
+                    source_run_id: source.id.clone(),
                     lesson_id: lesson.id,
-                    source_version: version,
+                    source_version: source.version,
                 };
                 self.retained += hit.bytes();
                 self.group.push(hit);
@@ -158,13 +152,13 @@ pub(super) async fn list(db: &mut PgConnection, search: &str, offset: i32) -> Re
         let last = batch.len() < limit;
         after = batch.last().cloned();
         let ids = batch.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>();
-        let mut selected = versions(db, &ids).await?;
-        for chunk in ids.chunks(8) {
+        let mut selected = dao::versions(db, &ids).await?;
+        for chunk in ids.chunks(dao::BATCH) {
             let numbers = chunk
                 .iter()
                 .map(|id| selected.remove(*id).flatten().ok_or(CONFLICT))
                 .collect::<Result<Vec<_>>>()?;
-            for source in payloads(db, chunk, &numbers).await? {
+            for source in dao::payloads(db, chunk, &numbers).await? {
                 scanned += 1;
                 if scanned > MAX_PAYMENTS {
                     return Err(ReadError::TooLarge);
@@ -182,4 +176,47 @@ pub(super) async fn list(db: &mut PgConnection, search: &str, offset: i32) -> Re
     let next = (results.items.len() > PAGE && offset <= 9980).then_some(offset + 20);
     results.items.truncate(PAGE);
     Ok(json!({"items":results.items,"next_offset":next}))
+}
+
+#[test]
+fn same_title_courses_interleave_visible_lessons_and_keep_their_revisions() {
+    let mut results = Results::default();
+    for (id, version, title) in [("one", 4, "Zulu"), ("two", 7, "Alpha")] {
+        let source = dao::Payload {
+            id: id.into(),
+            version,
+            title: "Shared course".into(),
+            content: Some(
+                json!({"modules":[{"title":"Topic","lessons":[
+                    {"id":"archived", "title":"Hidden", "archived":true},
+                    {"id":"visible", "title":title}
+                ]}]})
+                .to_string(),
+            ),
+        };
+        assert!(matches!(results.add(&source, "", Case::Ascii), Ok(true)));
+    }
+    results.finish_group();
+    assert_eq!(results.items.len(), 2);
+    assert_eq!(results.items[0]["source_run_id"], "two");
+    assert_eq!(results.items[0]["source_version"], 7);
+    assert_eq!(results.items[1]["source_run_id"], "one");
+    assert_eq!(results.items[1]["source_version"], 4);
+}
+
+#[test]
+fn oversized_prefetch_only_fails_if_the_page_reaches_it() {
+    let source = dao::Payload {
+        id: "next".into(),
+        title: "Next course".into(),
+        version: 1,
+        content: None,
+    };
+    let mut results = Results::default();
+    results.items.resize(PAGE + 1, Value::Null);
+    assert!(matches!(results.add(&source, "", Case::Ascii), Ok(false)));
+    assert!(matches!(
+        Results::default().add(&source, "", Case::Ascii),
+        Err(ReadError::TooLarge)
+    ));
 }

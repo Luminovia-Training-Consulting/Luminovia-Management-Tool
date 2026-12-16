@@ -123,8 +123,8 @@ pub(in crate::invoice_repository) fn signatures(view: &str) -> &'static [&'stati
     static OFFER: LazyLock<String> = LazyLock::new(|| statement(&windows("", None)).0.0);
     static PRIOR: LazyLock<String> =
         LazyLock::new(|| statement(&windows("", Some(String::new()))).0.0);
-    static OFFERS: LazyLock<[&str; 2]> = LazyLock::new(|| [super::OFFER, &OFFER]);
-    static PRIORS: LazyLock<[&str; 2]> = LazyLock::new(|| [super::PRIOR, &PRIOR]);
+    static OFFERS: LazyLock<[&str; 1]> = LazyLock::new(|| [&OFFER]);
+    static PRIORS: LazyLock<[&str; 1]> = LazyLock::new(|| [&PRIOR]);
     match view {
         "block_offer_slots" => &*OFFERS,
         "block_prior_windows" => &*PRIORS,

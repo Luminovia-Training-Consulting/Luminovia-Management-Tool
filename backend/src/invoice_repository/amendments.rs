@@ -51,11 +51,6 @@ pub(super) use super::period::Starts::{
 };
 pub(super) mod dao;
 
-pub(super) const INTAKE_DETACHMENT: &str = "select published,kind,starts_at::text,status from private.intake_detachment where id=$1::text::uuid and organisation_id=$2::text::uuid limit $3";
-
-pub(super) const ORG_CLAIMS: &str = "select job_id::text,claim_id::text,company_match,actor_claim from private.organisation_course_claims limit $1";
-pub(super) const ORG_STARTS: &str = "select claim_id::text,starts_at::text from private.organisation_course_claim_times where claim_id=any($1::text[]::uuid[])";
-pub(super) const CORRECTION_STARTS: &str = "select claim_id::text,starts_at::text from private.correction_active_assignment_sessions where claim_id=$1::text::uuid";
 pub(super) async fn selected_terms(
     db: &mut PgConnection,
     edit: TermsFor<'_>,
@@ -156,8 +151,10 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
         "release_session_times" => super::period::starts_dao::signatures(view),
         "swap_job_times" => super::period::starts_dao::signatures(view),
         "correction_active_assignment_sessions" => {
- static STARTS: std::sync::LazyLock<[&str;2]>=std::sync::LazyLock::new(||[CORRECTION_STARTS,super::JobCommand::Starts.signature()]); &*STARTS
- },
+            static STARTS: std::sync::LazyLock<[&str; 1]> =
+                std::sync::LazyLock::new(|| [super::JobCommand::Starts.signature()]);
+            &*STARTS
+        }
         "correction_terms_v2" => terms_dao::allowed(view),
         "change_versions" => terms_dao::allowed(view),
         "change_source_v4" => terms_dao::allowed(view),

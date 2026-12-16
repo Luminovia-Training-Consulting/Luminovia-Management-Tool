@@ -146,11 +146,6 @@ struct Total {
     invoiced: i128,
     paid: i128,
 }
-pub(in crate::invoice_repository) const VERSIONS: &str = "select claim_id::text,version from private.earning_versions where claim_id=any($1::text[]::uuid[]) and ($2 or lecturer_id=auth.uid()) limit 50001";
-pub(in crate::invoice_repository) const CLAIMS: &str = "select claim_id::text,lecturer_id::text,lecturer_name,title,customer_name,status::text,amount::text,rate_unit::text,total_amount::text,currency,revised_amount,revised_unit,revised_total,created_at::text from private.earning_base
- join unnest($1::text[]::uuid[],$3::integer[]) picked(k,rev) on claim_id=picked.k
- left join private.earning_terms m on claim_id=m.amended_claim and m.version=picked.rev
- where (picked.rev is null or m.version is not null) and ($2 or lecturer_id=auth.uid()) limit 1001";
 pub(super) async fn read(db: &mut PgConnection, args: Input) -> Result<Value> {
     let me = wire_read_dao::actor(db).await?.ok_or(ReadError::Denied)?;
     if args.p_all && !me.try_get::<bool, _>(0)? {

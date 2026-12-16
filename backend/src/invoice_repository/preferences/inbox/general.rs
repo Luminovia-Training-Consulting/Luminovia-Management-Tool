@@ -32,11 +32,9 @@ async fn removals(
     if latest.is_empty() {
         return Ok(result);
     }
-    let (claims, events): (Vec<_>, Vec<_>) = latest
-        .into_iter()
-        .map(|(claim, (_, event))| (claim, event))
-        .unzip();
-    for row in targets_dao::removals(db, &claims, events).await? {
+    let expected = latest.len();
+    let selected = latest.into_iter().map(|(claim, (_, event))| (claim, event));
+    for row in targets_dao::removals(db, selected).await? {
         let detail = (
             row.try_get("reason")?,
             row.try_get::<Option<bool>, _>("appealable")?
@@ -46,7 +44,7 @@ async fn removals(
             return Err(ReadError::Invalid);
         }
     }
-    if result.len() != claims.len() {
+    if result.len() != expected {
         return Err(ReadError::Conflict);
     }
     Ok(result)

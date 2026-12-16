@@ -16,12 +16,6 @@ pub(super) struct Confirm {
     p_request_id: String,
     p_reason: String,
 }
-pub(crate) const OFFER: &str = "select status,authorized_publication,claim_deadline::text,starts_at::text,allowed,provisional,qualification
- from private.block_offer_slots where job_id=$1::text::uuid";
-pub(crate) const PRIOR: &str =
-    "select status,authorized_publication,claim_deadline::text,assigned,boundary::text
- from private.block_prior_windows where job_id=$1::text::uuid and boundary>$2::text::timestamptz";
-
 pub(super) async fn eligibility(db: &mut PgConnection, key: &str) -> Result<&'static str> {
     let now = Timestamp::now();
     let mut slots = wire_read_dao::eligibility(db, key, None);

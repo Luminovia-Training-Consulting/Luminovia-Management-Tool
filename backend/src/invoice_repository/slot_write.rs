@@ -30,30 +30,15 @@ impl Target {
         Self::Consent,
         Self::Academy,
     ];
-    // The reader compares the statement byte for byte with current_query().
-    // Compile both the scoped view names and its command from the same literals.
-    fn binding(self) -> (&'static str, &'static str, &'static str) {
-        macro_rules! target {
-            ($claims:literal, $slots:literal) => {
-                ($claims, $slots, concat!("insert into private.", $slots, "(claim_id,lecturer_id,starts_at,ends_at)
- select $1::text::uuid,$2::text::uuid,a::timestamptz,b::timestamptz from unnest($3::text[],$4::text[]) as x(a,b) /* reserved-session-v1 */"))
-            };
-        }
-        match self {
-            Self::Allocate => target!("allocate_claims", "allocate_slots"),
-            Self::Import => target!("import_claims", "import_assignments"),
-            Self::Recorded => target!("plan_cat_claims", "plan_cat_assignments"),
-            Self::Correction => target!("correct_claims", "correct_slots"),
-            Self::Consent => target!("replan_claims", "replan_slots"),
-            Self::Academy => target!("academy_staff_claim", "academy_staff_sessions"),
-        }
-    }
     pub fn views(self) -> (&'static str, &'static str) {
-        let (source, slots, _) = self.binding();
-        (source, slots)
-    }
-    pub fn statement(self) -> &'static str {
-        self.binding().2
+        match self {
+            Self::Allocate => ("allocate_claims", "allocate_slots"),
+            Self::Import => ("import_claims", "import_assignments"),
+            Self::Recorded => ("plan_cat_claims", "plan_cat_assignments"),
+            Self::Correction => ("correct_claims", "correct_slots"),
+            Self::Consent => ("replan_claims", "replan_slots"),
+            Self::Academy => ("academy_staff_claim", "academy_staff_sessions"),
+        }
     }
     pub(super) async fn write(
         self,
@@ -133,22 +118,6 @@ impl Target {
         Ok(done.rows_affected())
     }
 }
-pub const LOCK: &str = "select id from private.slot_writer_profile for share";
-pub const BUSY: &str = "select starts_at::text,ends_at::text from private.slot_writer_busy b where b.ends_at>$1::text::timestamptz and b.starts_at<$2::text::timestamptz limit 50001";
-
-// The exact query is pinned in the reader. Only course openings have a
-// visible timestamp. Personal edges reveal their ordering, never their times.
-// Close before opening at equal instants to allow back-to-back bookings.
-pub const ACADEMY_BOUNDARIES: &str = "with staff as materialized (
-    select p.teacher,p.blocked,t.time_zone,
-    exists(select from private.academy_staff_link where released_at is null) assigned,
-    exists(select from private.academy_assignment_other_request) prior_claim
-    from private.academy_staff_target t cross join private.academy_staff_profile p
- )
- select s.teacher,s.blocked,s.time_zone,s.assigned,s.prior_claim,b.course_slot,b.opening,
- case when b.course_slot and b.opening then b.boundary_at::text end lesson_start
- from staff s left join private.academy_staff_boundaries b on s.teacher and not s.blocked and not s.assigned
- order by b.boundary_at,b.opening";
 
 pub(super) struct AcademyCheck {
     pub teacher: bool,
