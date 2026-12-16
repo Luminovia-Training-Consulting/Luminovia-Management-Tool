@@ -5,7 +5,7 @@ use super::{
         MAX_PAYMENTS,
         canonical::canonical,
         ordered_rows::InvoiceRank,
-        period::{bounded, date, elapsed, midnight, stamp},
+        period::{date, elapsed, midnight, stamp},
         pricing::money,
         records::cents,
         settlement::Bill,
@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256};
 use sqlx::postgres::PgRow;
 
 mod wire_read_dao;
+pub(in crate::invoice_repository) use wire_read_dao::signatures;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -36,11 +37,7 @@ async fn window(
     all: bool,
 ) -> Result<Dates> {
     let mut dates = Dates::new();
-    let slots=bounded(sqlx::query("select s.claim_id::text,s.starts_at::text,s.ends_at::text from private.earning_session_inputs s
- where s.superseded is null and s.claim_id in (
- select x.claim_id from private.earning_session_inputs x join private.earning_base c on c.claim_id=x.claim_id
- where x.superseded is null and x.starts_at >= $1::text::timestamptz and x.starts_at < $2::text::timestamptz and ($3 or c.lecturer_id=auth.uid())) limit $4")
- .bind(utc(from)).bind(utc(until)).bind(all).bind(LIMIT).fetch_all(db).await?)?;
+    let slots = wire_read_dao::sessions(db, utc(from), utc(until), all, LIMIT as u64).await?;
     for row in slots {
         let begin = stamp(row.try_get(1)?)?;
         let end = stamp(row.try_get(2)?)?;
@@ -132,7 +129,9 @@ async fn minutes(db: &mut PgConnection, ids: &[String], all: bool) -> Result<Vec
             stamp(entry.start.as_deref().ok_or(ReadError::Unavailable)?)?,
             stamp(entry.end.as_deref().ok_or(ReadError::Unavailable)?)?,
         );
-        *minutes.entry(entry.claim.ok_or(ReadError::Unavailable)?).or_default() +=
+        *minutes
+            .entry(entry.claim.ok_or(ReadError::Unavailable)?)
+            .or_default() +=
             duration.div_euclid(60_000_000) - entry.breaks.ok_or(ReadError::Unavailable)?;
     }
     Ok(minutes
@@ -176,22 +175,11 @@ pub(super) async fn read(db: &mut PgConnection, args: Input) -> Result<Value> {
     let mut ledger = payments(db, &keys).await?;
     let mut entries = BTreeMap::new();
     let mut totals = BTreeMap::<String, Total>::new();
-    let heads = super::super::amendments::reduce(
-        db,
-        sqlx::query(VERSIONS).bind(&keys).bind(args.p_all),
-        keys.len(),
-    )
-    .await?;
+    let heads = wire_read_dao::versions(db, &keys, args.p_all).await?;
     if heads.len() != keys.len() {
         return Err(INVALID);
     }
-    let (ids, versions): (Vec<_>, Vec<_>) = heads.into_iter().unzip();
-    let claims = sqlx::query(CLAIMS)
-        .bind(ids)
-        .bind(args.p_all)
-        .bind(versions)
-        .fetch_all(&mut *db)
-        .await?;
+    let claims = wire_read_dao::claims(db, heads, args.p_all).await?;
     if claims.len() != keys.len() {
         return Err(INVALID);
     }

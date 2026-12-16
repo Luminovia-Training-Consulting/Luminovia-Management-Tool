@@ -42,27 +42,14 @@ pub(super) async fn review(
 ) -> Result<String> {
     let key = value_id(v, "attempt_id")?;
     let denied = || if imported.is_some() { STALE } else { DENIED };
-    let head = super::super::ordered_rows::number(
-        db,
-        sqlx::query(
-            "select version::int from private.coursework_reviews where attempt_id=$1::text::uuid",
-        )
-        .bind(&key),
-    )
-    .await?;
-    let r=sqlx::query("select a.user_id::text,a.team_id::text,a.mine,a.assignment_version,a.current_member,a.team_rubric::text,a.rubric::text,
-        r.version,r.scores::text,r.state,r.feedback,r.private_note,exists(select from private.coursework_attempts later where later.attempt_no>a.attempt_no
-        and (later.team_id=a.team_id or (a.team_id is null and later.team_id is null and later.user_id=a.user_id))) later
-        from private.coursework_attempts a left join private.coursework_reviews r on r.attempt_id=a.id and r.version=$2
-        where a.id=$1::text::uuid").bind(&key).bind(head).fetch_optional(&mut *db).await?.ok_or_else(denied)?;
+    let r = review_dao::review(db, &key).await?.ok_or_else(denied)?;
     let user = text(&r, "user_id")?;
     if user == s.actor || (flag(&r, "mine")? && (imported.is_some() || s.learner)) {
         return Err(denied());
     }
     let team = optional(&r, "team_id")?;
     let subjects: Vec<String> = if let Some(team) = team {
-        sqlx::query_scalar("select user_id::text from private.coursework_members where team_id=$1::text::uuid and status is not null order by user_id")
-            .bind(team).fetch_all(&mut *db).await?
+        review_dao::subjects(db, team).await?
     } else {
         vec![user.to_owned()]
     };
@@ -127,20 +114,7 @@ pub(super) async fn review(
         let action_time = jiff::Timestamp::now().to_string();
         // Refresh all existing recipient notices in one bounded statement,
         // then let Rust choose which recipients still need initial creation.
-        let changed: Vec<String> = sqlx::query_scalar(
-            "with recipients as materialized (
-                select id from private.cw_assign_notifications
-                where user_id=any($2::text[]::uuid[]) and resource_id=$3::text::uuid
-                order by user_id,id for update
-             )
-             update private.cw_assign_notifications n set created_at=$1::text::timestamptz,read_at=null
-             from recipients r where n.id=r.id returning n.user_id::text",
-        )
-        .bind(&action_time)
-        .bind(&subjects)
-        .bind(&key)
-        .fetch_all(&mut *db)
-        .await?;
+        let changed = review_dao::refresh(db, &key, &subjects, action_time).await?;
         let existing: std::collections::BTreeSet<_> = changed.into_iter().collect();
         for recipient in subjects
             .iter()

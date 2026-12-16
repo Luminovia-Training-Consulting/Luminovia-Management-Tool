@@ -28,7 +28,16 @@ pub(super) fn terms_commands() -> String {
 
 pub(crate) fn activity_guard(guard: &str) -> String {
     let mut guarded = guard.to_owned();
+    let (remove, add) = luminovia_backend::invoice_repository::replanned_course_signatures();
     let alternatives: &[(&str, &[&str])] = &[
+        (
+            r#"starts_with(current_query(),'with changed as (delete from private.replan_courses ')"#,
+            &[remove],
+        ),
+        (
+            r#"starts_with(current_query(),'with changed as (insert into private.replan_courses(')"#,
+            &[add],
+        ),
         (
             r#"starts_with(current_query(),'with changed as (delete from private.correct_courses ')"#,
             &[JobWrite::RemoveCourse.signature()],
@@ -228,7 +237,10 @@ pub(crate) fn activity_view(
             ),
             "id",
             "insert(job_id,starts_at,ends_at),select(id)",
-            &[sql::REVIEWED_CREATED_ACADEMY_ASSIGN_JOB_SESSIONS],
+            &[
+                sql::REVIEWED_CREATED_ACADEMY_ASSIGN_JOB_SESSIONS,
+                luminovia_backend::invoice_repository::AcademyWrite::Sessions.signature(),
+            ],
         ),
         "block_load_slots" => (
             (
@@ -238,7 +250,10 @@ pub(crate) fn activity_view(
             ),
             "id",
             "insert(job_id,course_session_id,starts_at,ends_at),select(id)",
-            &[sql::REVIEWED_CREATED_BLOCK_LOAD_SLOTS],
+            &[
+                sql::REVIEWED_CREATED_BLOCK_LOAD_SLOTS,
+                luminovia_backend::invoice_repository::slot_write::JobSlots::Block.signature(),
+            ],
         ),
         "create_job_sessions" => (
             (
@@ -337,7 +352,10 @@ pub(crate) fn activity_view(
             ),
             "id",
             "insert(job_id,course_session_id,starts_at,ends_at),select(id)",
-            &[sql::REVIEWED_CREATED_IMPORT_SLOTS],
+            &[
+                sql::REVIEWED_CREATED_IMPORT_SLOTS,
+                luminovia_backend::invoice_repository::slot_write::JobSlots::Import.signature(),
+            ],
         ),
         "import_uploads" => (
             (
@@ -390,7 +408,7 @@ pub(crate) fn activity_view(
             ),
             "id",
             "insert(job_id,course_session_id,starts_at,ends_at),select(id)",
-            &[sql::REVIEWED_CREATED_PLAN_CAT_SLOTS],
+            luminovia_backend::invoice_repository::plan_activity_signatures(name),
         ),
         "plan_cat_uploads" => (
             (
@@ -400,7 +418,7 @@ pub(crate) fn activity_view(
             ),
             "kind",
             "select,update(scope,job_id)",
-            &[sql::REVIEWED_UPDATED_PLAN_CAT_UPLOADS],
+            luminovia_backend::invoice_repository::plan_activity_signatures(name),
         ),
         "progress_set_pin" => (
             (

@@ -18,11 +18,15 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row};
 mod calendar;
 mod copy;
+mod dao;
 pub use copy::copy_template_hooks;
 mod facts;
 mod offer;
 mod plan;
 mod revise;
+mod slots_dao;
+pub use slots_dao::course_slot_hooks;
+pub(super) use slots_dao::edit as edit_slots;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;
@@ -149,13 +153,8 @@ async fn insert_slots(
     if slots.is_empty() {
         return Ok(Vec::new());
     }
-    let (starts, ends): (Vec<_>, Vec<_>) = slots.iter().map(|&(a, b)| (utc(a), utc(b))).unzip();
-    let rows = sqlx::query_as(crate::invoice_repository::business_activity::CREATED_CALENDAR_SLOTS)
-        .bind(run)
-        .bind(starts)
-        .bind(ends)
-        .fetch_all(db)
-        .await?;
+    let batch = slots.iter().map(|&(a, b)| (utc(a), utc(b))).collect();
+    let rows = slots_dao::add(db, run, batch).await?;
     if rows.len() != slots.len() {
         return Err(CONFLICT);
     }

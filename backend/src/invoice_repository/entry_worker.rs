@@ -6,6 +6,7 @@ use super::{arguments, parse_uuid_bytes, period::stamp};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Postgres, Row, Transaction};
+mod dao;
 mod enquiry;
 mod login;
 pub use enquiry::{receive_website_enquiry, receive_website_form};
@@ -69,14 +70,10 @@ async fn scope(
     )
     .await?
     .ok_or(Denied)?;
-    sqlx::query_scalar::<_, String>(
-        "select edition::text from private.entry_worker_scope where operation=$1",
-    )
-    .bind(op)
-    .fetch_optional(db)
-    .await?
-    .map(|edition| edition == "internal")
-    .ok_or(Denied)
+    dao::edition(db, op)
+        .await?
+        .map(|edition| edition == "internal")
+        .ok_or(Denied)
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -149,13 +146,12 @@ async fn reserve_login_attempt_hash(
     let observed =
         super::period::calendar_precision(jiff::Timestamp::now()).map_err(|_| Unavailable)?;
     let now = super::period::utc(observed);
-    let inserted=sqlx::query("insert into private.entry_worker_budget(identifier_hash,window_start,attempts) values($1,$2::text::timestamptz,1) on conflict do nothing")
-        .bind(digest).bind(&now).execute(&mut *db).await?;
-    if inserted.rows_affected() == 1 {
+    if dao::start_window(db, digest, &now).await? {
         return Ok(Value::Bool(true));
     }
-    let (start,attempts):(String,i32)=sqlx::query_as("select window_start::text,attempts::int from private.entry_worker_budget where identifier_hash=$1 for update")
-        .bind(digest).fetch_optional(&mut *db).await?.ok_or(WorkerError::Conflict)?;
+    let (start, attempts) = dao::lock_window(db, digest)
+        .await?
+        .ok_or(WorkerError::Conflict)?;
     let elapsed =
         observed.as_nanosecond() - stamp(&start).map_err(|_| Unavailable)?.as_nanosecond();
     let reset = elapsed > 600_000_000_000;
@@ -201,10 +197,17 @@ pub async fn _record_account_access_mail(
     } else {
         "account.access_mail_failed"
     };
-    let result=sqlx::query("insert into private.entry_worker_activity(id,actor_id,action,resource_id,created_at)
-        select $4::text::uuid,actor_id,$1,auth_user_id,$3::text::timestamptz from private.entry_worker_creation where id=$2::text::uuid")
-        .bind(event).bind(&p.p_creation_id).bind(jiff::Timestamp::now().to_string()).bind(crate::invoice_repository::request_keys::fresh().map_err(|_| WorkerError::Unavailable)?).execute(&mut **tx).await?;
-    if result.rows_affected() != 1 {
+    let key =
+        crate::invoice_repository::request_keys::fresh().map_err(|_| WorkerError::Unavailable)?;
+    if !dao::record_mail(
+        &mut **tx,
+        &key,
+        &p.p_creation_id,
+        event,
+        jiff::Timestamp::now().to_string(),
+    )
+    .await?
+    {
         return Err(WorkerError::Missing);
     }
     Ok(Value::Null)

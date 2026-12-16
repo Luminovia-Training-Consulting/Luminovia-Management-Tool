@@ -75,17 +75,7 @@ pub(super) async fn offer(
     key: &str,
     include_requirements: bool,
 ) -> Result<(Value, Value)> {
-    let row = sqlx::query(
-        "select title,currency,gross_amount::text,gross_total_amount::text,rate_unit,
-         platform_percent::text,capacity,requires_contract,components::text,
-         platform_share_per_teaching_day::text,qualification_topics::text[],
-         teaching_languages,document_evidence_required
-         from private.copy_offers where id=$1::text::uuid",
-    )
-    .bind(key)
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)?;
+    let row = dao::offer(db, key).await?.ok_or(DENIED)?;
     let offer = Offer {
         title: row.try_get("title")?,
         currency: row.try_get("currency")?,

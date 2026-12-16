@@ -58,19 +58,10 @@ pub async fn academy_reject_invitation_delivery(
     if wire_read_dao::email_exists(&mut *db, &email).await? {
         return Ok(false);
     }
-    Ok(sqlx::query(crate::worker_transitions::REJECTED)
-        .execute(db)
-        .await?
-        .rows_affected()
-        == 1)
+    transition_dao::apply(db, transition_dao::Action::Reject).await
 }
 async fn fail(db: &mut PgConnection) -> Result<Value> {
-    if sqlx::query(crate::worker_transitions::FAILED)
-        .execute(db)
-        .await?
-        .rows_affected()
-        != 1
-    {
+    if !transition_dao::apply(db, transition_dao::Action::Fail).await? {
         return Err(CONFLICT);
     }
     Ok(json!({"status":"failed"}))
@@ -179,13 +170,7 @@ pub async fn finish_academy_account(
     if role == "participant" {
         placement::academy(db, actor, id, org.ok_or(DENIED)?, &creation).await?;
     }
-    if sqlx::query(crate::worker_transitions::CREATED)
-        .bind(id)
-        .execute(&mut *db)
-        .await?
-        .rows_affected()
-        != 1
-    {
+    if !transition_dao::apply(db, transition_dao::Action::Create(id)).await? {
         return Err(CONFLICT);
     }
     audit(

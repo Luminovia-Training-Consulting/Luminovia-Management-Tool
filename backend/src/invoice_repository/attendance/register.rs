@@ -142,22 +142,7 @@ pub(super) async fn summary(db: &mut PgConnection, input: Page) -> Result<Value>
     // One snapshot for the class size, roster and visible marks. The extra
     // person is only a cursor sentinel. Never download their attendance.
     let observed = Timestamp::now();
-    let mut rows = sqlx::query(
-        "with roster as materialized (
-           select distinct user_id::text uid,name from private.att_members
-           where $1::text is null or user_id>$1::text::uuid order by uid limit 51
-         )
-         select 'person' kind,uid,name,null::text state,null::text register_status,
-                null::bigint minutes,null::text starts_at,null::text ends_at,
-                null::text arrival_at,null::text departure_at from roster
-         union all select 'run',null,null,null,null,null,null,null,null,null from private.att_runs
-         union all select 'mark',m.user_id::text,null,m.state::text,m.register_status::text,
-                m.minutes::bigint,m.starts_at::text,m.ends_at::text,m.arrival_at::text,m.departure_at::text
-         from private.att_marks m join (select uid from roster order by uid limit 50) p
-           on m.user_id=p.uid::uuid",
-    )
-    .bind(after)
-    .fetch(db);
+    let mut rows = dao::roster(db, after);
     let mut count = 0_usize;
     let mut page = Vec::with_capacity(51);
     let mut totals = HashMap::<String, Counts>::with_capacity(50);
@@ -200,10 +185,7 @@ pub(super) async fn inspect(db: &mut PgConnection, input: Inspection) -> Result<
     if cursor.at.is_some() != user.is_some() {
         return Err(BAD);
     }
-    let rows=sqlx::query("select session_id::text,starts_at::text,ends_at::text,user_id::text,name,state,register_status,arrival_at::text,departure_at::text,note
- from private.att_retained_marks m where $1::text is null or (m.starts_at,m.session_id,m.user_id)>($1::text::timestamptz,$2::text::uuid,$3::text::uuid)
- order by m.starts_at,m.session_id,m.user_id limit 51")
- .bind(cursor.at).bind(cursor.key).bind(user).fetch_all(&mut *db).await?;
+    let rows = dao::inspected(db, &cursor, user).await?;
     let more = rows.len() > 50;
     let items = rows
         .iter()

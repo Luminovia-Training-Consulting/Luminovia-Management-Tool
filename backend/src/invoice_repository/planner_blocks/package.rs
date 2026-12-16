@@ -290,10 +290,8 @@ async fn insert(
             .bind(title)
             .fetch_one(&mut *db)
             .await?;
-    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_CREATED_BLOCK_LOAD_SLOTS)
-        .bind(&key)
-        .bind(&run)
-        .execute(&mut *db)
+    crate::invoice_repository::slot_write::JobSlots::Block
+        .create(db, &key, &run)
         .await?;
     dao::record(
         db,

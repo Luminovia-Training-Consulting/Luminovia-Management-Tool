@@ -8,17 +8,7 @@ pub(super) async fn children(
     rooms: &[String],
     admin_job: bool,
 ) -> Result<()> {
-    let docs = checked(
-        sqlx::query_scalar::<_, String>(
-            "select id::text from public.documents where
- (scope in ('job_before','job_after') and job_id=any($1::text[]::uuid[]) and room_id is null)
- or (scope='room' and room_id=any($2::text[]::uuid[]) and job_id is null) order by id limit 50001",
-        )
-        .bind(jobs)
-        .bind(rooms)
-        .fetch_all(&mut *db)
-        .await?,
-    )?;
+    let docs = links_dao::documents(db, jobs, rooms).await?;
     let comments = checked(
         crate::invoice_repository::projection_dao::resource_comments_for_many_job_id(&jobs)
             .scalar_all::<String>(&mut *db)
@@ -81,8 +71,8 @@ pub(super) async fn run(db: &mut PgConnection, c: &Catalog, a: &Actor, id: &str)
     let mut notice = format!("x.kind='course_offer_published' and x.resource_id='{id}'::uuid");
     let mut claims = vec![];
     if a.admin {
-        claims=ids(db,"select id::text from public.job_claims where job_id=$1::text::uuid order by id limit 50001",&id).await?;
-        let rooms=ids(db,"select r.id::text from public.chat_rooms r join public.jobs j on j.id=r.job_id where j.id=$1::text::uuid and r.kind='lecturer_course' and (r.course_run_id is null or r.course_run_id=j.course_run_id) order by r.id limit 50001",&id).await?;
+        claims = links_dao::claims(db, &id).await?;
+        let rooms = links_dao::rooms(db, &id).await?;
         children(
             db,
             c,
@@ -93,23 +83,8 @@ pub(super) async fn run(db: &mut PgConnection, c: &Catalog, a: &Actor, id: &str)
             true,
         )
         .await?;
-        let query = "(select 0 kind,id::text id from public.assignment_sessions where claim_id=any($1::text[]::uuid[]) limit 50001)
-          union all (select 1,id::text from public.messages where room_id=any($2::text[]::uuid[]) limit 50001)
-          union all (select 2,id::text from private.assignment_withdrawals where claim_id=any($1::text[]::uuid[]) limit 50001)
-          union all (select 3,id::text from private.job_substitutions where job_id=$3::text::uuid and original_claim_id in(select id from public.job_claims where job_id=$3::text::uuid) and (accepted_claim_id is null or accepted_claim_id in(select id from public.job_claims where job_id=$3::text::uuid)) limit 50001)
-          union all (select 4,id::text from private.replacement_offers where original_claim_id=any($1::text[]::uuid[]) and (replacement_claim_id is null or replacement_claim_id=any($1::text[]::uuid[])) limit 50001)
-        ";
-        let mut rows = sqlx::query_as::<_, (i32, String)>(query)
-            .bind(&claims)
-            .bind(&rooms)
-            .bind(&id)
-            .fetch(&mut *db);
-        let mut groups = KeyGroups::<5>::new();
-        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-            groups.push(row?)?;
-        }
-        drop(rows);
-        let [sessions, messages, w, subs, repl] = groups.sorted();
+        let [sessions, messages, w, subs, repl] =
+            links_dao::job_links(db, &id, &claims, &rooms).await?;
         let sessions = array(&sessions);
         let messages = array(&messages);
         let w = array(&w);
@@ -193,36 +168,14 @@ pub(super) async fn run(db: &mut PgConnection, c: &Catalog, a: &Actor, id: &str)
     s.receipts();
     Ok(s)
 }
-async fn group(db: &mut PgConnection, sql: &'static str, keys: &[String]) -> Result<Vec<String>> {
-    checked(
-        sqlx::query_scalar::<_, String>(sql)
-            .bind(keys)
-            .fetch_all(db)
-            .await?,
-    )?
-    .iter()
-    .map(|s| uuid(s))
-    .collect()
-}
+
 async fn invoices(db: &mut PgConnection, s: &mut Scope, claims: &[String]) -> Result<()> {
     if claims.is_empty() {
         return Ok(());
     }
     // Read only references for invoices touching this deletion. Retain one
     // snapshot for all blockers and apply the bound to eligible IDs only.
-    let mut candidates = sqlx::query(
-        "select i.id::text,i.status::text,i.reviewed_at is not null reviewed,
-         i.reviewed_by is not null reviewer,i.series_approval_id is not null series,
-         exists(select from public.invoice_items t where t.invoice_id=i.id
-             and not(t.claim_id=any($1::text[]::uuid[]))) outside_scope,
-         exists(select from public.payment_records p where p.invoice_id=i.id) paid,
-         exists(select from public.audit_events a where a.resource_id=i.id
-             and a.action='invoice.reviewed') audited
-         from public.invoices i where exists(select from public.invoice_items t
-             where t.invoice_id=i.id and t.claim_id=any($1::text[]::uuid[]))",
-    )
-    .bind(claims)
-    .fetch(&mut *db);
+    let mut candidates = links_dao::invoice_candidates(db, claims);
     let mut invoices = Vec::new();
     while let Some(row) = std::future::poll_fn(|cx| candidates.as_mut().poll_next(cx)).await {
         let row = row?;
@@ -247,9 +200,7 @@ async fn invoices(db: &mut PgConnection, s: &mut Scope, claims: &[String]) -> Re
     if invoices.is_empty() {
         return Ok(());
     }
-    let docs=group(db,"select distinct d.id::text from public.invoices i join public.document_versions v on v.id=i.document_version_id join public.documents d on d.id=v.document_id
- where i.id=any($1::text[]::uuid[]) and d.scope='personal' and d.kind='invoice' and d.owner_id=i.user_id and d.job_id is null and d.room_id is null
- and not exists(select from public.document_versions v2 join public.invoices i2 on i2.document_version_id=v2.id where v2.document_id=d.id and not(i2.id=any($1::text[]::uuid[]))) order by 1 limit 50001",&invoices).await?;
+    let docs = links_dao::invoice_docs(db, &invoices).await?;
     let inv = array(&invoices);
     s.add("public.invoices", format!("x.id=any({inv})"));
     s.add("public.invoice_items", format!("x.invoice_id=any({inv})"));

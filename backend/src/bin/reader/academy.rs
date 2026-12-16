@@ -292,7 +292,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  )
  select w.course_slot,e.opening,e.boundary_at from windows w
  cross join lateral (values (true,w.starts_at),(false,w.ends_at)) e(opening,boundary_at)
- where w.starts_at<>w.ends_at and current_query() collate "C"=$boundary$__ORDERED_BOUNDARIES__$boundary$"#,
+ where w.starts_at<>w.ends_at and current_query() collate "C" in ($boundary$__ORDERED_BOUNDARIES__$boundary$,$boundary$__TYPED_BOUNDARIES__$boundary$)"#,
     ),
     Projection::new(
         "academy_assignment_previous",

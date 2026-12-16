@@ -1,5 +1,6 @@
 mod wire_read_dao;
 use super::*;
+pub(in crate::invoice_repository) use wire_read_dao::start_signatures;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Query {
@@ -53,26 +54,14 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
     }
     let mut courses = Vec::new();
     if manager && writable {
-        use crate::invoice_repository::{amendments, period};
+        use crate::invoice_repository::period;
         // Include all ties at the page boundary before ordering by start.
-        let runs = period::bounded(
-            sqlx::query(
-                "select id::text,title from (
-            select r.id,r.title from private.paths_runs_v2 r
-            where organisation_id=$1::text::uuid and strpos(lower(title),$2)>0
-            order by title fetch first 100 rows with ties
-        ) page order by title,page.id limit 50001",
-            )
-            .bind(company)
-            .bind(term)
-            .fetch_all(&mut *db)
-            .await?,
-        )?;
+        let runs = period::bounded(wire_read_dao::courses(db, company.as_deref(), &term).await?)?;
         let ids = runs
             .iter()
             .map(|r| r.try_get::<&str, _>("id"))
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        let first = period::earliest(db, amendments::PATH_STARTS, ids).await?;
+        let first = wire_read_dao::starts(db, &ids).await?;
         let mut ranked = Vec::with_capacity(runs.len());
         let mut group = 0;
         for row in &runs {

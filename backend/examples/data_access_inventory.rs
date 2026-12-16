@@ -253,7 +253,7 @@ mod tests {
         let mut out = Vec::new();
         worklists(&mut out)?;
         // Independent ceilings prevent progress in one area masking regressions elsewhere.
-        let ceilings = [128, 92, 112, 77, 100, 76];
+        let ceilings = [100, 71, 72, 62, 71, 57];
         let mut totals = [0usize; 6];
         let mut remaining = [0usize; 6];
         for line in std::str::from_utf8(&out).unwrap().lines().skip(1) {
@@ -408,6 +408,7 @@ mod tests {
             "forecast",
             "summary",
             "chat_effects",
+            "deletion_review/removal/apply",
             "deletion_review/authority",
             "deletion_review/entities",
             "deletion_review/platform",
@@ -495,6 +496,7 @@ mod tests {
         // Fixed transaction commands, plus three signed auth-event statements.
         for (file, ceiling) in [
             ("calendar/dao.rs", 0),
+            ("academy_operator/session_dao.rs", 4),
             ("maintenance/dao.rs", 2),
             ("maintenance/auth_events/dao.rs", 4),
         ] {
@@ -525,10 +527,10 @@ mod tests {
             ("jobs/publish/dao.rs", 2),
             ("academy_capacity/dao.rs", 0),
             ("academy_profile/branding/dao.rs", 0),
-            ("academy_profile/customer/dao.rs", 2),
+            ("academy_profile/customer/dao.rs", 0),
             ("academy_profile/dao.rs", 0),
             ("academy_profile/exams/dao.rs", 0),
-            ("academy_profile/personal/dao.rs", 2),
+            ("academy_profile/personal/dao.rs", 0),
             ("academy_profile/support/dao.rs", 2),
             ("academy_upload/allocation/dao.rs", 0),
             ("academy_upload/dao.rs", 0),
@@ -551,6 +553,29 @@ mod tests {
             ("plan/dao.rs", 0),
             ("plan/learning/dao.rs", 0),
             ("preferences/planner/batch/batch_dao.rs", 0),
+            ("academy_activity_dao.rs", 0),
+            ("attendance/dao.rs", 0),
+            ("course_series/dao.rs", 0),
+            ("course_series/slots_dao.rs", 0),
+            ("coursework/review_dao.rs", 0),
+            ("deletion_review/catalog_dao.rs", 0),
+            ("deletion_review/removal/apply_dao.rs", 0),
+            ("deletion_review/scope/links_dao.rs", 0),
+            ("edge_users/dao.rs", 0),
+            ("entry_worker/dao.rs", 0),
+            ("files_admin/catalogue_dao.rs", 0),
+            ("identity_worker/transition_dao.rs", 0),
+            ("jobs/change_activity_dao.rs", 0),
+            ("jobs/changes/consent/apply/write_dao.rs", 4),
+            ("jobs/changes/consent/calendar/write_dao.rs", 1),
+            ("jobs/changes/consent/group/write_dao.rs", 1),
+            ("learning/assessment/dao.rs", 0),
+            ("pathways/competency/wire_read_dao.rs", 0),
+            ("pathways/report_dao.rs", 0),
+            ("plan/activity_dao.rs", 0),
+            ("reservations/allocation_dao.rs", 0),
+            ("slot_write/dao.rs", 0),
+            ("staff_api/time_dao.rs", 0),
             ("chat_effects/dao.rs", 0),
             ("chat_write/dao.rs", 0),
             ("deletion_review/other/dao.rs", 0),
@@ -802,8 +827,8 @@ mod tests {
             ("deletion_review/removal/policy_dao.rs", 1),
             ("activity_dao.rs", 0),
             ("context_dao.rs", 0),
-            ("academy/chat/dao.rs", 3),
-            ("academy/course_write/dao.rs", 5),
+            ("academy/chat/dao.rs", 0),
+            ("academy/course_write/dao.rs", 0),
             ("academy/courses/dao.rs", 0),
             ("academy/member_roles/dao.rs", 0),
             ("academy/reporting/dao.rs", 0),
@@ -824,12 +849,12 @@ mod tests {
             ("orders/recorded/dao.rs", 0),
             ("submission/dao.rs", 0),
             ("academy/dao.rs", 0),
-            ("academy/administration/manage_dao.rs", 3),
-            ("academy/administration/setup_dao.rs", 1),
-            ("academy/instructors/assignment_dao.rs", 4),
+            ("academy/administration/manage_dao.rs", 0),
+            ("academy/administration/setup_dao.rs", 0),
+            ("academy/instructors/assignment_dao.rs", 0),
             ("academy/instructors/chat_dao.rs", 0),
             ("academy/instructors/dao.rs", 0),
-            ("academy/instructors/release_dao.rs", 3),
+            ("academy/instructors/release_dao.rs", 0),
             ("notification_create/dao.rs", 0),
             ("notification_create/batch_dao.rs", 0),
             ("journal_dao.rs", 0),
@@ -870,7 +895,7 @@ mod tests {
             }
             // Imported constants are tracked by the execution cap. Detect
             // SQL literals even when a helper or alias hides the SQLx call.
-            let inline_budget = usize::from(file == "academy/chat/dao.rs");
+            let inline_budget = 0;
             assert!(
                 statement_candidates(&source) <= inline_budget,
                 "embedded statement in {file}"
@@ -925,8 +950,12 @@ mod tests {
                             | r#""concat""#
                             | r#""hashtextextended""#
                             | r#""pg_advisory_xact_lock""#
-                    ) || (file == "mail_settings/transport_dao.rs"
-                        && function == r#""vault.create_secret""#),
+                    ) || (file == "deletion_review/catalog_dao.rs"
+                        && function == r#""pg_catalog.generate_subscripts""#)
+                        || (file == "deletion_review/removal/apply_dao.rs"
+                            && function == r#""row""#)
+                        || (file == "mail_settings/transport_dao.rs"
+                            && function == r#""vault.create_secret""#),
                     "unreviewed function in {}",
                     path.display()
                 );
@@ -987,7 +1016,12 @@ mod tests {
                 }
                 "deletion_review/removal/manifest.rs" => 3,
                 "deletion_review/removal/account.rs" | "mail_worker/recipient/snapshot_dao.rs" => 1,
-                "deletion_review/removal/apply.rs" => 5,
+                "deletion_review/removal/scope_dao.rs" => {
+                    let calls = markers(source);
+                    assert_eq!((calls.queries, calls.asserted), (2, 2));
+                    assert!(!source.contains(".execute("));
+                    2
+                }
                 _ => 0,
             };
             let counts = markers(source);

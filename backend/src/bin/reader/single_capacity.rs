@@ -43,6 +43,7 @@ grant select on private.retained_{name} to authenticated;"#
     }
 
     let one = matches(&[
+        luminovia_backend::invoice_repository::AcademyWrite::Position.signature(),
         sql::CREATED_ACADEMY_STAFF_POSITION,
         sql::CREATED_CREATE_JOB_JOBS,
         sql::CREATED_LIFECYCLE_NEW_OFFER,
@@ -58,6 +59,7 @@ grant select on private.retained_{name} to authenticated;"#
         queries::DEFAULTS,
     ]);
     let legacy = matches(&[
+        luminovia_backend::invoice_repository::AcademyWrite::Archive.signature(),
         sql::REVIEWED_UPDATED_ACADEMY_STAFF_POSITION,
         sql::REVIEWED_UPDATED_ALLOCATE_JOBS,
         sql::REVIEWED_UPDATED_REPLAN_JOBS,

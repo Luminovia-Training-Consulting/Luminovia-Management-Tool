@@ -80,10 +80,7 @@ pub async fn reserve_academy_company_invitation(
     if super::super::academy::seats::worker(db).await?.full() {
         return Ok(requested);
     }
-    let id: Option<String> = sqlx::query_scalar(crate::worker_transitions::RESERVE)
-        .bind(name)
-        .fetch_optional(db)
-        .await?;
+    let id = transition_dao::reserve(db, name).await?;
     Ok(match id {
         Some(id) => json!({"creation_id":id,"status":"reserved"}),
         None => requested,

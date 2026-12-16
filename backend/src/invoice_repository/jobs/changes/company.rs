@@ -170,7 +170,7 @@ pub(in crate::invoice_repository::jobs) async fn submit(
     .bind(price.to_string())
     .fetch_one(&mut *db)
     .await?;
-    sqlx::query("insert into private.proposal_events(change_id,actor_id,action,previous_version,note) values($1::text::uuid,auth.uid(),'submitted',0,$2)").bind(&key).bind(reason).execute(&mut *db).await?;
+    dao::submitted(db, &key, reason).await?;
     audit(
         db,
         &key,
@@ -305,8 +305,10 @@ pub(in crate::invoice_repository::jobs) async fn decide(
         json!({"claim_id":claim,"organisation_id":company,"amendment_id":applied["amendment_id"]}),
     )
     .await?;
-    if sqlx::query("update private.proposal_notifications set created_at=$1::text::timestamptz,read_at=null where resource_id=$2::text::uuid and user_id in(select user_id from private.proposal_client)").bind(now).bind(&key).execute(&mut *db).await?.rows_affected()==0{
- crate::invoice_repository::notification_create::Notice::Client(notice).insert(db,&key).await?;
- }
+    if !dao::refreshed(db, &key, now).await? {
+        crate::invoice_repository::notification_create::Notice::Client(notice)
+            .insert(db, &key)
+            .await?;
+    }
     draft::receipt(db, &req, &payload, &key).await
 }

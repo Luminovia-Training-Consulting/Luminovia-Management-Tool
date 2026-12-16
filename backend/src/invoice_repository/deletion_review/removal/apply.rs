@@ -20,43 +20,7 @@ pub(super) async fn check_before_release(
             return Err(CHANGED);
         }
     }
-    check_references(db, c, s, account).await
-}
-
-async fn check_references(
-    db: &mut PgConnection,
-    c: &Catalog,
-    s: &Scope,
-    before_handover: bool,
-) -> Result<()> {
-    s.preserve_payments(c)?;
-    for (parent, predicate) in &s.0 {
-        catalog::table(parent)?;
-        for fk in c.references(parent) {
-            // Only the reviewed account's ownership edge can be released.
-            // Every other room reference blocks, even during preflight.
-            if before_handover && parent == "public.profiles" && fk.chat_owner() {
-                continue;
-            }
-            catalog::table(&fk.child)?;
-            let covered = s.selector(&fk.child).unwrap_or_else(|| "false".into());
-            let sql = format!(
-                "select 1 from {} x where ({covered}) is not true and exists(select from {parent} y where ({}) and {}) limit 1",
-                fk.child,
-                predicate.replace("x.", "y."),
-                fk.join("y")
-            );
-            if sqlx::query(AssertSqlSafe(sql))
-                .persistent(false)
-                .fetch_optional(&mut *db)
-                .await?
-                .is_some()
-            {
-                return Err(CHANGED);
-            }
-        }
-    }
-    Ok(())
+    scope_dao::check_references(db, c, s, account).await
 }
 
 pub(super) async fn run(mut state: Verified, p: &Permit<'_>) -> Result<()> {
@@ -96,15 +60,7 @@ pub(super) async fn run(mut state: Verified, p: &Permit<'_>) -> Result<()> {
         if expected == 0 {
             continue;
         }
-        let keys = state.catalog.primary_key(table)?;
-        let select =
-            format!("select row({keys})::text from {table} x where {predicate} limit 50001");
-        let ids = checked(
-            sqlx::query_scalar::<_, String>(AssertSqlSafe(select))
-                .persistent(false)
-                .fetch_all(&mut *db)
-                .await?,
-        )?;
+        let ids = scope_dao::capture(db, &state.catalog, table, predicate).await?;
         total += ids.len();
         if total > LIMIT {
             return Err(ReadError::TooLarge);
@@ -113,62 +69,41 @@ pub(super) async fn run(mut state: Verified, p: &Permit<'_>) -> Result<()> {
             return Err(CHANGED);
         }
         if !ids.is_empty() {
-            pending.push((table, keys, ids, views.remove(table).ok_or(DENIED)?))
+            pending.push((
+                table,
+                apply_dao::Target::new(
+                    &state.catalog,
+                    table,
+                    views.remove(table).ok_or(DENIED)?,
+                    ids,
+                )?,
+            ))
         }
     }
     let target = root(&op.result.kind)?;
-    if !pending.iter().any(|(t, _, _, _)| t.as_str() == target) {
+    if !pending.iter().any(|(t, _)| t.as_str() == target) {
         return Err(CHANGED);
     }
-    for (table, keys, ids, relation) in &pending {
+    for (table, target) in &pending {
         if table.as_str() == "public.documents" {
-            bind_keys(db, ids).await?;
-            let sql = format!(
-                "update {relation} x set current_version_id=null where row({keys})::text=any($1::text[]) and current_version_id is not null"
-            );
-            sqlx::query(AssertSqlSafe(sql))
-                .persistent(false)
-                .bind(ids)
-                .execute(&mut *db)
-                .await?;
+            bind_keys(db, target.keys()).await?;
+            target.unlink(db).await?;
         }
     }
     // A write trigger may have changed a reference when breaking a version
     // cycle. Recheck all dependencies before the first physical deletion.
-    check_references(db, &state.catalog, s, false).await?;
+    scope_dao::check_references(db, &state.catalog, s, false).await?;
     let cleanup = cleanup::Cleanup::begin(db, s, op, p).await?;
     let mut remaining: Vec<_> = pending.iter().collect();
     while !remaining.is_empty() {
         let n = remaining.len();
         let mut retry = Vec::new();
         for entry in remaining.into_iter().rev() {
-            let (_, keys, ids, relation) = entry;
-            bind_keys(db, ids).await?;
-            let sql = format!("delete from {relation} x where row({keys})::text=any($1::text[])");
-            sqlx::query("savepoint removal_relation")
-                .execute(&mut *db)
-                .await?;
-            match sqlx::query(AssertSqlSafe(sql))
-                .persistent(false)
-                .bind(ids)
-                .execute(&mut *db)
-                .await
-            {
-                Ok(r) if r.rows_affected() <= ids.len() as u64 => {}
-                Ok(_) => return Err(CHANGED),
-                Err(e)
-                    if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("23503") =>
-                {
-                    sqlx::query("rollback to savepoint removal_relation")
-                        .execute(&mut *db)
-                        .await?;
-                    retry.push(entry);
-                }
-                Err(e) => return Err(e.into()),
+            let (_, target) = entry;
+            bind_keys(db, target.keys()).await?;
+            if !target.remove(db).await? {
+                retry.push(entry);
             }
-            sqlx::query("release savepoint removal_relation")
-                .execute(&mut *db)
-                .await?;
         }
         if retry.len() == n {
             return Err(CHANGED);
@@ -176,18 +111,8 @@ pub(super) async fn run(mut state: Verified, p: &Permit<'_>) -> Result<()> {
         remaining = retry;
     }
     cleanup.finish(db).await?;
-    for (table, keys, ids, _) in pending {
-        let sql =
-            format!("select 1 from {table} x where row({keys})::text=any($1::text[]) limit 1");
-        if sqlx::query(AssertSqlSafe(sql))
-            .persistent(false)
-            .bind(ids)
-            .fetch_optional(&mut *db)
-            .await?
-            .is_some()
-        {
-            return Err(CHANGED);
-        }
+    for (_, target) in pending {
+        target.ensure_absent(db).await?;
     }
     manifest::target_absent(db, op).await?;
     if op.result.kind == "account" {

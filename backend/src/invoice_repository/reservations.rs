@@ -5,6 +5,8 @@ use crate::identifiers::parse_uuid_bytes;
 use sqlx::PgConnection;
 
 mod allocation;
+mod allocation_dao;
+pub use allocation_dao::{reservation_hooks, reservation_signatures};
 mod binding_dao;
 mod eligibility;
 mod routes;

@@ -21,9 +21,7 @@ pub(super) async fn read(db: &mut PgConnection, p: Read) -> Result<Value> {
     } else {
         None
     };
-    let rows=sqlx::query("select id::text,original_name,size_bytes::bigint,created_at::text,participant,own from private.coursework_files f
-        where status='clean' and ($1::text is null or (f.created_at,f.id)<($1::text::timestamptz,$2::text::uuid))
-        order by f.created_at desc,f.id desc limit 51").bind(before).bind(key).fetch_all(db).await?;
+    let rows = review_dao::files(db, before.zip(key)).await?;
     let mut entries = Vec::new();
     for r in rows.iter().take(50) {
         entries.push(json!({"version_id":text(r,"id")?,"name":text(r,"original_name")?,"size_bytes":r.try_get::<i64,_>("size_bytes")?,

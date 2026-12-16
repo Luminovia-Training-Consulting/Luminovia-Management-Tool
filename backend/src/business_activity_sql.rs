@@ -301,12 +301,6 @@ commands! {
             "insert into private.academy_schedule_slots(course_run_id,starts_at,ends_at)
         select $1::text::uuid,c.starts::timestamptz,c.ends::timestamptz
         from unnest($2::text[],$3::text[]) c(starts,ends)", "id";
-        DELETED_CALENDAR_SLOTS: "deleted",
-            "delete from private.calendar_slots where id=any($1::text[]::uuid[])", "id";
-        CREATED_CALENDAR_SLOTS: "created",
-            "insert into private.calendar_slots(course_run_id,starts_at,ends_at)
-        select $1::text::uuid,c.starts::timestamptz,c.ends::timestamptz
-        from unnest($2::text[],$3::text[]) c(starts,ends) returning id::text,starts_at::text", "id::uuid", "", "*";
         DELETED_REPLAN_COURSES: "deleted",
             "delete from private.replan_courses where id=any($1::text[]::uuid[])", "id";
         CREATED_REPLAN_COURSES: "created",
@@ -321,11 +315,6 @@ commands! {
             "delete from private.lifecycle_course_slots where course_run_id=$1::text::uuid and id=any($2::text[]::uuid[])", "id";
         CREATED_BLOCK_LOAD_TIMES: "created",
             "insert into private.block_load_times(course_run_id,starts_at,ends_at) select $1::text::uuid,x.a::timestamptz,x.b::timestamptz from unnest($2::text[],$3::text[]) x(a,b)", "id";
-        DELETED_EDIT_SLOT: "deleted",
-            "delete from private.edit_slot where course_run_id=$1::text::uuid and id=any($2::text[]::uuid[])", "id";
-        CREATED_EDIT_SLOT: "created",
-            "insert into private.edit_slot(course_run_id,starts_at,ends_at)
-            select $1::text::uuid,a::timestamptz,b::timestamptz from unnest($2::text[],$3::text[]) as x(a,b)", "id";
         CREATED_IMPORT_SESSIONS: "created",
             "insert into private.import_sessions(course_run_id,starts_at,ends_at)
             select $1::text::uuid,a::timestamptz,b::timestamptz from unnest($2::text[],$3::text[]) as t(a,b)", "id";

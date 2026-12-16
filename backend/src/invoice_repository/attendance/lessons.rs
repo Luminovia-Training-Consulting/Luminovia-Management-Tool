@@ -53,14 +53,7 @@ async fn load(
     // the detail decision, even if a session ends while fetching history.
     let now =
         Timestamp::from_microsecond(Timestamp::now().as_microsecond()).map_err(|_| INVALID)?;
-    let slots=sqlx::query("select s.id::text,s.course_run_id::text,s.title,s.lecturer_name,
- s.starts_at::text,s.ends_at::text,s.time_zone,s.signable
- from private.att_lesson_scope_rows s where ($1::text is null or (s.starts_at,s.id)<($1::text::timestamptz,$2::text::uuid))
- and ($3::text is null or s.course_run_id=$3::text::uuid) and ($4::text is null or s.id=$4::text::uuid)
- and ($4::text is not null or s.ends_at<=$6::text::timestamptz)
- and (s.signable or exists(select from private.att_lesson_versions v where v.session_id=s.id))
- order by s.starts_at desc,s.id desc limit $5")
- .bind(&cursor.at).bind(&cursor.key).bind(run).bind(key).bind(cursor.limit+1).bind(utc(now)).fetch_all(&mut *db).await?;
+    let slots = dao::slots(db, cursor, run, key, utc(now)).await?;
     let keys = slots
         .iter()
         .map(|r| text(r, "id").map(str::to_owned))
@@ -69,10 +62,7 @@ async fn load(
         return Ok(Vec::new());
     }
     let heads = wire_read_dao::latest_revisions(db, &keys).await?;
-    let versions=sqlx::query("select k.id::text,item.revision,item.lecturer_name,item.scheduled_start::text,item.scheduled_end::text,item.time_zone,item.topic,item.description,item.signed_at::text from unnest($1::text[]::uuid[]) k(id)
- cross join lateral (select revision,lecturer_name,scheduled_start,scheduled_end,time_zone,topic,description,signed_at
- from private.att_lesson_versions v where v.session_id=k.id order by v.revision desc limit $2) item
- order by k.id,item.revision desc").bind(&keys).bind(if detail{25_i64}else{1}).fetch_all(db).await?;
+    let versions = dao::versions(db, keys, if detail { 25 } else { 1 }).await?;
     let mut grouped = std::collections::BTreeMap::<String, Vec<Value>>::new();
     for r in versions {
         grouped
@@ -185,12 +175,23 @@ pub(super) async fn sign(db: &mut PgConnection, input: Sign) -> Result<Value> {
     if end > jiff::Timestamp::now() {
         return Err(BAD);
     }
-    let signed=sqlx::query("insert into private.att_sign_entry
- (session_id,revision,course_run_id,organisation_id,lecturer_id,lecturer_name,scheduled_start,scheduled_end,time_zone,topic,description,request_id)
- values($1::text::uuid,$2,$3::text::uuid,$4::text::uuid,auth.uid(),$5,$6::text::timestamptz,$7::text::timestamptz,$8,$9,$10,$11::text::uuid)
- returning revision,lecturer_name,scheduled_start::text,scheduled_end::text,time_zone,topic,description,signed_at::text")
- .bind(&key).bind(rev).bind(run).bind(org).bind(name).bind(utc(start)).bind(utc(end)).bind(text(&current,"time_zone")?)
- .bind(topic).bind(description).bind(req).fetch_one(&mut *db).await?;
+    let signed = dao::sign(
+        db,
+        dao::Signature {
+            session: &key,
+            revision: rev,
+            run,
+            org,
+            lecturer: name,
+            start: utc(start),
+            end: utc(end),
+            zone: text(&current, "time_zone")?,
+            topic,
+            description,
+            request: &req,
+        },
+    )
+    .await?;
     audit(
         db,
         "course_lesson_log.signed",

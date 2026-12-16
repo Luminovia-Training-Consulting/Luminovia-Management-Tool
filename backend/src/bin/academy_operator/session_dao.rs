@@ -17,17 +17,27 @@ pub(super) async fn configure(
             .execute(&mut *db)
             .await?;
     }
-    for sql in [
-        "set local search_path=''",
-        "set local time zone 'UTC'",
-        "set local datestyle='ISO, YMD'",
-        "set local lock_timeout='5s'",
-        "set local statement_timeout='15s'",
-        "set local idle_in_transaction_session_timeout='15s'",
-        "set local row_security=off",
+    // Configure the transaction locally in one round trip. Keep admission in a
+    // separate statement to guarantee it runs with the selected search path.
+    let mut settings = Query::select();
+    for (key, value) in [
+        ("search_path", ""),
+        ("TimeZone", "UTC"),
+        ("DateStyle", "ISO, YMD"),
+        ("lock_timeout", "5s"),
+        ("statement_timeout", "15s"),
+        ("idle_in_transaction_session_timeout", "15s"),
+        ("row_security", "off"),
     ] {
-        sqlx::query(sql).execute(&mut *db).await?;
+        settings.expr(
+            Func::cust("pg_catalog.set_config")
+                .arg(key)
+                .arg(value)
+                .arg(true),
+        );
     }
+    let (sql, args) = statement(&settings);
+    sqlx::query_with(sql, args).execute(&mut *db).await?;
     let login = Expr::from(Func::cust("pg_catalog.session_user"));
     let (sql, args) = statement(
         Query::select()

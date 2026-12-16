@@ -35,7 +35,7 @@ pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option
         if !facts::check_in_window(now, start, end) {
             return Err(BAD);
         }
-        sqlx::query("insert into private.ws_edit_attendance(session_id,user_id,state) select $1::text::uuid,auth.uid(),'reported' where not exists(select from private.ws_edit_attendance where session_id=$1::text::uuid and user_id=auth.uid())").bind(&session).execute(db).await?;
+        wire_read_dao::report(db, &session).await?;
         return Ok(None);
     }
     require(end <= now)?;

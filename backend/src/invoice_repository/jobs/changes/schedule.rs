@@ -185,11 +185,7 @@ pub(super) async fn load(
         c.slots.insert(text(&r, "id")?.to_owned(), t);
     }
     let mut owners = HashMap::new();
-    let rows = sqlx::query(
-        "select run_id::text,id::text,status::text,capacity::integer,lifecycle_version,terms_version,
-         issued,requested,request_kind_matches,request_run_matches
-         from private.change_offer_facts where run_id=any($1::text[]::uuid[]) limit 50001",
-    ).bind(&ids).fetch_all(&mut *db).await?;
+    let rows = dao::facts(db, &ids).await?;
     for row in bounded(rows)? {
         let course = text(&row, "run_id")?;
         let key = text(&row, "id")?;

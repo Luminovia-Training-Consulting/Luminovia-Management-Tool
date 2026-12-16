@@ -156,7 +156,7 @@ lane	baseline	file
 3	10	invoice_repository/comments/discussion.rs
 3	9	invoice_repository/integrations/hooks.rs
 3	9	invoice_repository/identity_worker/placement.rs
-3	9	invoice_repository/deletion_review/removal/apply.rs
+3	9	invoice_repository/deletion_review/removal/scope_dao.rs
 3	9	invoice_repository/coursework/peer.rs
 3	9	invoice_repository/amendments.rs
 3	8	invoice_repository/enrolments/attendance.rs

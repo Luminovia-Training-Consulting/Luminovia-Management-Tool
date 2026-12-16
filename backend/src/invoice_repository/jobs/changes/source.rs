@@ -11,7 +11,7 @@ pub(super) struct Actor {
 }
 impl Actor {
     pub async fn load(db: &mut PgConnection) -> Result<Self> {
-        let r=sqlx::query("select id::text,manager,gross,finance,owner,correction,exists(select from private.reader_roles where role='management') management from private.change_actor").fetch_optional(db).await?.ok_or(DENIED)?;
+        let r = dao::actor(db).await?.ok_or(DENIED)?;
         let manager = flag(&r, "manager")?;
         let correction = manager && flag(&r, "correction")?;
         Ok(Self {
@@ -241,21 +241,26 @@ pub(super) async fn load(
             return Err(INVALID);
         }
     }
-    for r in bounded(sqlx::query("select id::text,claim_id::text,lecturer_id::text,starts_at::text,ends_at::text,protected from private.change_allocations s where claim_id=any($1::text[]::uuid[]) order by s.starts_at,s.id limit 50001").bind(claims).fetch_all(&mut *db).await?)?{
- let key=text(&r,"claim_id")?;
- let source=sources.get_mut(key).ok_or(STALE)?;
- let start=instant(text(&r,"starts_at")?)?;
- let end=instant(text(&r,"ends_at")?)?;
- let uid=text(&r,"id")?;
- if flag(&r,"protected")?{source.protected.insert(uid.into());}
- source.snapshot["sessions"].as_array_mut().ok_or(INVALID)?.push(json!({"starts_at":start,"ends_at":end}));
- source.snapshot["session_evidence"].as_array_mut().ok_or(INVALID)?.push(json!({"id":uid,"claim_id":key,"lecturer_id":text(&r,"lecturer_id")?,"starts_at":start,"ends_at":end,"released_at":null}));
- }
+    for r in bounded(dao::allocations(db, claims).await?)? {
+        let key = text(&r, "claim_id")?;
+        let source = sources.get_mut(key).ok_or(STALE)?;
+        let start = instant(text(&r, "starts_at")?)?;
+        let end = instant(text(&r, "ends_at")?)?;
+        let uid = text(&r, "id")?;
+        if flag(&r, "protected")? {
+            source.protected.insert(uid.into());
+        }
+        source.snapshot["sessions"]
+            .as_array_mut()
+            .ok_or(INVALID)?
+            .push(json!({"starts_at":start,"ends_at":end}));
+        source.snapshot["session_evidence"].as_array_mut().ok_or(INVALID)?.push(json!({"id":uid,"claim_id":key,"lecturer_id":text(&r,"lecturer_id")?,"starts_at":start,"ends_at":end,"released_at":null}));
+    }
     let mut offers = HashMap::<String, Vec<Value>>::new();
-    for r in bounded(sqlx::query("select id::text,job_id::text,course_session_id::text,starts_at::text,ends_at::text from private.change_source_times s where job_id=any($1::text[]::uuid[]) order by s.starts_at,s.id limit 50001").bind(jobs.into_iter().collect::<Vec<_>>()).fetch_all(db).await?)?{
- let job=text(&r,"job_id")?;
- offers.entry(job.into()).or_default().push(json!({"id":text(&r,"id")?,"job_id":job,"course_session_id":optional(&r,"course_session_id")?,"starts_at":instant(text(&r,"starts_at")?)?,"ends_at":instant(text(&r,"ends_at")?)?}));
- }
+    for r in bounded(dao::offers(db, &jobs.into_iter().collect::<Vec<_>>()).await?)? {
+        let job = text(&r, "job_id")?;
+        offers.entry(job.into()).or_default().push(json!({"id":text(&r,"id")?,"job_id":job,"course_session_id":optional(&r,"course_session_id")?,"starts_at":instant(text(&r,"starts_at")?)?,"ends_at":instant(text(&r,"ends_at")?)?}));
+    }
     for source in sources.values_mut() {
         let r = &source.row;
         if let Some(times) = offers.get(text(r, "job_id")?) {

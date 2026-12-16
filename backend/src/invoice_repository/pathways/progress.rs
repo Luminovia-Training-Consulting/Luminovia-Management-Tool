@@ -28,7 +28,7 @@ pub(super) async fn read(
     }
     let mut exceptions = HashMap::<(String, i32), (i32, bool)>::new();
     {
-        let mut history=sqlx::query_as::<_,(String,i32,i32,bool)>("select user_id::text,position::int,revision::int,active from private.paths_exceptions where user_id=any($1::text[]::uuid[])").bind(users).fetch(&mut *db);
+        let mut history = report_dao::exceptions(db, users);
         while let Some(row) = std::future::poll_fn(|cx| history.as_mut().poll_next(cx)).await {
             let (user, position, revision, active) = row?;
             let current = exceptions
@@ -39,12 +39,7 @@ pub(super) async fn read(
             }
         }
     }
-    let rows=sqlx::query("select m.user_id::text,s.position::int,s.course_id::text,s.title,s.curriculum_course_id::text,
- s.published,s.archived_at is not null archived,e.status::text,e.updated_at::text,r.id::text receipt,r.created_at::text,
- exists(select from private.paths_receipts h where h.run_id=s.run and h.user_id=m.user_id) history from private.paths_members m cross join private.paths_steps s
- left join private.paths_enrolments e on e.course_run_id=s.run and e.user_id=m.user_id
- left join private.paths_receipts r on r.run_id=s.run and r.user_id=m.user_id and r.revoked_at is null
- where m.user_id=any($1::text[]::uuid[]) order by s.position").bind(users).fetch_all(db).await?;
+    let rows = report_dao::receipts(db, users, report_dao::Scope::Progress).await?;
     for row in rows {
         let status = optional(&row, "status")?;
         let enrolled = matches!(status.as_deref(), Some("enrolled" | "completed"));

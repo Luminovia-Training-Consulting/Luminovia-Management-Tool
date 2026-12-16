@@ -7,11 +7,14 @@ use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
+    let [create, edit, _, insert] = luminovia_backend::invoice_repository::reservation_signatures();
     let document_writes = [
         sql::CREATED_RESERVATION_WRITE_DOCUMENT,
         sql::REVIEWED_UPDATED_RESERVATION_WRITE_DOCUMENT,
+        create,
+        edit,
     ];
-    let version_writes = [version::INSERT_VERSION];
+    let version_writes = [version::INSERT_VERSION, insert];
     for (table, event, name, function, digest, statements, identity) in [
         (
             "public.documents",

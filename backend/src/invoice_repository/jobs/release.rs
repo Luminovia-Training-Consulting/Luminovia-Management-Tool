@@ -3,6 +3,7 @@ use super::{
     super::period::{bounded, stamp},
     *,
 };
+use crate::invoice_repository::jobs::change_activity_dao as changes_dao;
 use jiff::Timestamp;
 use sqlx::postgres::PgRow;
 pub(super) mod appeals;
@@ -224,29 +225,14 @@ pub(super) async fn transfer(db: &mut PgConnection, key: &str, directed: bool) -
 
 async fn retire_pending(db: &mut PgConnection, cancelled: bool) -> Result<()> {
     let resolved_at = crate::invoice_repository::period::write_time();
-    sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_RELEASE_WRITE_ITEMS_2,
-    )
-    .bind(&resolved_at)
-    .execute(&mut *db)
-    .await?;
+    changes_dao::supersede(&resolved_at).apply(db).await?;
     if !cancelled {
         // A partial sick day keeps the assignment. The emergency hook
         // retires pending handovers silently in this case.
-        sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_HANDOFF_CLOSE_PENDING,
-        )
-        .bind(&resolved_at)
-        .execute(db)
-        .await?;
+        changes_dao::silent(&resolved_at).apply(db).await?;
         return Ok(());
     }
-    let pending = sqlx::query_as::<_, (String, String)>(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_HANDOFF_CLOSE_PENDING_2,
-    )
-    .bind(&resolved_at)
-    .fetch_all(&mut *db)
-    .await?;
+    let pending = changes_dao::recipients(db, &resolved_at).await?;
     for (offer, recipient) in bounded(pending)? {
         crate::invoice_repository::notification_create::Notice::Closed { user: &recipient }
             .insert(db, &offer)

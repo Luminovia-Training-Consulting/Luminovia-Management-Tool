@@ -38,11 +38,7 @@ pub(super) async fn classes(db: &mut PgConnection, q: Key) -> Result<Value> {
         }
         cursor = page.last().map(|(id, _)| id.clone());
         let users: Vec<_> = page.iter().map(|(id, _)| id.clone()).collect();
-        let rows=sqlx::query("select m.user_id::text,s.curriculum_course_id::text,r.id::text receipt
-        from private.paths_members m cross join private.paths_steps s
-        left join private.paths_enrolments e on e.course_run_id=s.run and e.user_id=m.user_id and e.status in ('enrolled','completed')
-        left join private.paths_receipts r on r.run_id=s.run and r.user_id=e.user_id and r.revoked_at is null
-        where m.user_id=any($1::text[]::uuid[])").bind(&users).fetch_all(&mut *db).await?;
+        let rows = report_dao::receipts(db, &users, report_dao::Scope::Class).await?;
         let mut learners: HashMap<String, Credits> = HashMap::new();
         for row in rows {
             let learner = learners.entry(text(&row, "user_id")?).or_default();
@@ -138,9 +134,7 @@ pub(super) async fn cohort(db: &mut PgConnection, q: Page) -> Result<Value> {
 async fn grades(db: &mut PgConnection, users: &[String]) -> Result<HashMap<String, Value>> {
     // Keep the access-filtered grade facts and choose the current release here.
     // The ordering puts the latest revision first for each learner/step pair.
-    let mut rows=sqlx::query("select g.user_id::text,s.position::int,s.title,g.run_id::text,g.revision::int,g.released_at::text,g.policy_version::int,g.percent,g.passed
- from private.paths_grades g join private.paths_steps s on s.run=g.run_id where g.user_id=any($1::text[]::uuid[]) order by g.user_id,s.position,g.revision desc")
- .bind(users).fetch(db);
+    let mut rows = report_dao::grades(db, users);
     #[derive(Default)]
     struct Grades {
         items: Vec<Value>,

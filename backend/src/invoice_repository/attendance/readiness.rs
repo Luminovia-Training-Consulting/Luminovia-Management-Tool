@@ -60,14 +60,7 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
         &run,
     )
     .await?;
-    sqlx::query(
-        "insert into private.att_ready_events(course_run_id,actor_id,action,details)
- values($1::text::uuid,auth.uid(),'sessions_confirmed',$2::text::jsonb)",
-    )
-    .bind(&run)
-    .bind(json!({"schedule":schedule}).to_string())
-    .execute(&mut *db)
-    .await?;
+    dao::confirmed(db, &run, json!({"schedule":schedule}).to_string()).await?;
     crate::invoice_repository::journal_dao::att_lock_events_course_preparation_sessions_confirmed(
         db, &run,
     )

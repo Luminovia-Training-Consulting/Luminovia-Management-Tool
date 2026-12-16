@@ -81,9 +81,6 @@ pub(super) fn document(row: &PgRow) -> Result<Value> {
     Ok(out)
 }
 
-macro_rules! columns { ($filter:literal)=>{concat!("select id::text,owner_id::text,uploaded_by::text,scope,kind,room_id::text,job_id::text,
-    original_name,mime_type,size_bytes,status,current_version_id::text,created_at::text from private.filing_catalog d",$filter)}; }
-
 pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
     require(db, crate::invoice_repository::row_dao::filing_actor()).await?;
     let rows = match q {
@@ -101,21 +98,19 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             {
                 return Err(BAD);
             }
-            sqlx::query(columns!(" where ($1::text is null or d.owner_id=$1::text::uuid)
-                 and ($2::text is null or d.kind=$2) and ($3::text is null or d.job_id=$3::text::uuid)
-                 and ($4::text is null or (d.created_at,d.id)<($4::text::timestamptz,$5::text::uuid))
-                 order by d.created_at desc,d.id desc limit 250"))
-                .bind(owner.as_deref().map(id).transpose()?).bind(kind).bind(job.as_deref().map(id).transpose()?)
-                .bind(page.at).bind(page.key).fetch_all(db).await?
-        }
-        Query::Documents { ids } => {
-            sqlx::query(columns!(
-                " where d.id=any($1::text[]::uuid[]) order by d.id"
-            ))
-            .bind(keys(ids)?)
-            .fetch_all(db)
+            catalogue_dao::page(
+                db,
+                &page,
+                catalogue_dao::Filters {
+                    owner: owner.as_deref().map(id).transpose()?,
+                    kind,
+                    job: job.as_deref().map(id).transpose()?,
+                },
+                None,
+            )
             .await?
         }
+        Query::Documents { ids } => catalogue_dao::documents(db, &keys(ids)?).await?,
         Query::Versions {
             document,
             version,
@@ -178,16 +173,7 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             if !matches!(scope.as_str(), "job_before" | "job_after") {
                 return Err(BAD);
             }
-            let versions = sqlx::query_scalar::<_, Option<String>>(
-                "select current_version_id::text from private.filing_catalog
-                where owner_id=auth.uid() and owner_id=$1::text::uuid and client_id=$2::text::uuid
-                and scope=$3 and kind='material' and status='clean' limit 2",
-            )
-            .bind(id(&owner)?)
-            .bind(id(&client)?)
-            .bind(scope)
-            .fetch_all(db)
-            .await?;
+            let versions = catalogue_dao::retry(db, &id(&owner)?, &id(&client)?, &scope).await?;
             if versions.len() > 1 {
                 return Err(STALE);
             }

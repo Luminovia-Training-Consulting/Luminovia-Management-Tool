@@ -87,31 +87,76 @@ pub(super) async fn rotate(
         .ok_or(DENIED)?;
     Ok(())
 }
-fn audit_query(version: i32, details: String) -> WithQuery {
+
+enum Audit {
+    Saved,
+    Smtp,
+    Imap,
+}
+fn audit_query(event: Audit, version: i32, details: String) -> WithQuery {
+    let (table, action, label) = match event {
+        Audit::Saved => ("mail_save_audit", "saved", "mail.saved"),
+        Audit::Smtp => ("staff_mail_log", "smtp_tested", "mail.smtp_tested"),
+        Audit::Imap => ("staff_mail_log", "imap_tested", "mail.imap_tested"),
+    };
+
     let mut q = Query::insert();
-    q.into_table(("private", "mail_save_audit"))
+    q.into_table(("private", table))
         .columns(["actor_id", "settings_version", "action", "details"])
         .values_panic([
             Func::cust("auth.uid").into(),
             version.into(),
-            Expr::Constant("saved".into()),
+            Expr::Constant(action.into()),
             Expr::val(details).cast_as("text").cast_as("jsonb"),
         ])
         .returning(Query::returning().expr(Expr::val(1)));
     state_write_for(
         q,
-        "mail.saved",
+        label,
         Expr::Constant(Option::<String>::None.into()).cast_as("uuid"),
         None,
     )
 }
 pub(super) async fn audit(db: &mut PgConnection, version: i32, details: String) -> Result<()> {
-    let (s, a) = statement(&audit_query(version, details));
+    let (s, a) = statement(&audit_query(Audit::Saved, version, details));
     sqlx::query_with(s, a).execute(db).await?;
     Ok(())
 }
+pub(in crate::invoice_repository) async fn request_test(
+    db: &mut PgConnection,
+    protocol: &str,
+    version: i32,
+) -> Result<String> {
+    let event = match protocol {
+        "smtp" => Audit::Smtp,
+        "imap" => Audit::Imap,
+        _ => return Err(DENIED),
+    };
+    let (s, a) = statement(
+        Query::insert()
+            .into_table(("private", "staff_mail_tests"))
+            .columns(["protocol", "settings_version", "requested_by"])
+            .values_panic([
+                Expr::val(protocol.to_owned()),
+                version.into(),
+                Func::cust("auth.uid").into(),
+            ])
+            .returning(Query::returning().expr(crate::invoice_repository::builder::text("id"))),
+    );
+    let ticket = sqlx::query_scalar_with(s, a).fetch_one(&mut *db).await?;
+    let (s, a) = statement(&audit_query(
+        event,
+        version,
+        serde_json::json!({"status":"requested"}).to_string(),
+    ));
+    sqlx::query_with(s, a).execute(db).await?;
+    Ok(ticket)
+}
 pub fn mail_state_statements() -> &'static [&'static str] {
-    static SQL: LazyLock<String> = LazyLock::new(|| wire(audit_query(0, String::new())));
-    static LIST: LazyLock<[&str; 1]> = LazyLock::new(|| [&SQL]);
+    static SQL: LazyLock<[String; 3]> = LazyLock::new(|| {
+        [Audit::Smtp, Audit::Imap, Audit::Saved]
+            .map(|event| wire(audit_query(event, 0, String::new())))
+    });
+    static LIST: LazyLock<[&str; 3]> = LazyLock::new(|| [&SQL[0], &SQL[1], &SQL[2]]);
     &*LIST
 }

@@ -183,11 +183,11 @@ another. Individual files are also checked against their original baseline. Newl
 legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
-The current inventory has 2,517 explicit SQLx query prefixes in 608
-source files. Of these, 1,972 occur in 382 files named `dao.rs` or ending in
+The current inventory has 2,466 explicit SQLx query prefixes in 592
+source files. Of these, 2,053 occur in 402 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 1,932 bound statement calls,
-including 1,911 in DAOs. The remaining 585 SQLx markers form the
+markers alone cannot prove use of a builder. There are 2,033 bound statement calls,
+including 2,012 in DAOs. The remaining 433 SQLx markers form the
 upper bound checked by the regression test.
 
 Install the reader rules before enabling the new DAO statements. The installer
@@ -367,6 +367,21 @@ in a single statement. The document selector uses the login-scoped target,
 the uploading owner and the acknowledgement check even in nested scopes.
 Other deletion adapters and the policy fingerprint still need migration.
 
+The removal DAO validates the numeric view suffix and binds an array of
+reviewed keys. It breaks document version cycles, retries only foreign key
+violations in SQLx savepoints and checks the base relation afterwards.
+The catalogue DAO pairs foreign key columns by their declared array
+position. Its PostgreSQL array expansion and the removal DAO's record key
+representation are storage metadata operations. Neither determines which
+resources the caller can delete. Two dynamic reads in removal/scope_dao.rs
+still assemble predicates from the reviewed graph. Their regression guard
+limits those reads and rejects execution of writes through this adapter.
+
+Refresh both reader rules and identity worker together for the new event
+signatures. The course series, slot, attendance, Academy and reservation
+adapters share their statement definitions with their corresponding guards.
+The prior signatures remain recognized for in-flight operations.
+
 The plan preview runs in a nested SQLx transaction. Rollback discards all
 writes and queued publication events. Only the apply path can flush an
 announcement. Operation replay rechecks the actor, request, resource kind,
@@ -495,7 +510,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 862 files for review. Comments, documentation
+The current scan flagged 831 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.
@@ -507,8 +522,8 @@ not covered by the SQLx marker count. The repository also contains
 inline statements in installer, maintenance and test tools. Check the
 deployment profile and consumers separately before retiring them.
 
-There are zero explicit SQLx raw batch calls and 20 SQL safety assertions.
-One handles SeaQuery output, 18 concern deletion scope, identifiers and
+There are zero explicit SQLx raw batch calls and 17 SQL safety assertions.
+One handles SeaQuery output, 15 concern deletion scope, identifiers and
 locking, and one imports a validated mail snapshot. PostgreSQL
 does not accept a bound value in every identifier or utility statement
 position. Review the origin of each fragment before changing those paths.

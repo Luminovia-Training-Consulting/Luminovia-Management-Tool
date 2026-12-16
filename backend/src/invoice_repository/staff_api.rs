@@ -11,6 +11,7 @@ use sqlx::{PgConnection, Row};
 mod favourites;
 mod service;
 mod time_actions;
+mod time_dao;
 mod timesheets;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
@@ -76,12 +77,7 @@ struct Mail {
     p_protocol: String,
 }
 async fn mail(db: &mut PgConnection, p: Mail) -> Result<Value> {
-    let edition: String = sqlx::query_scalar(
-        "select edition::text from private.oversight_actor where mail and writable",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let edition = super::mail_settings::edition(db).await?;
     if edition != "internal" {
         crate::invoice_repository::row_dao::staff_mail_installation()
             .optional(&mut *db)
@@ -115,16 +111,7 @@ async fn mail(db: &mut PgConnection, p: Mail) -> Result<Value> {
         return Err(BAD);
     }
     let version = row.try_get::<i32, _>("version")?;
-    let ticket:String=sqlx::query_scalar("insert into private.staff_mail_tests(protocol,settings_version,requested_by) values($1,$2,auth.uid()) returning id::text").bind(&p.p_protocol).bind(version).fetch_one(&mut *db).await?;
-    sqlx::query(if p.p_protocol == "smtp" {
-        crate::activity_facts_sql::SMTP
-    } else {
-        crate::activity_facts_sql::IMAP
-    })
-    .bind(version)
-    .bind(json!({"status":"requested"}).to_string())
-    .execute(db)
-    .await?;
+    let ticket = super::mail_settings::request_test(db, &p.p_protocol, version).await?;
     Ok(json!(ticket))
 }
 

@@ -80,6 +80,8 @@ impl Hook {
         );
         let allowed = statements
             .iter()
+            .copied()
+            .chain((*table == "public.course_runs").then(|| luminovia_backend::invoice_repository::AcademyWrite::Publish.signature()))
             .map(|s| format!("'{:x}'", Sha256::digest(s.as_bytes())))
             .collect::<Vec<_>>()
             .join(",");

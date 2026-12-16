@@ -149,7 +149,7 @@ pub(super) const INTAKE_DETACHMENT: &str = "select published,kind,starts_at::tex
 pub(super) const LIBRARY_OFFER_SLOTS: &str = "select job_id::text as claim_id,starts_at::text from private.library_offer_slots where job_id=any($1::text[]::uuid[])";
 pub(super) const QUIZ_SLOTS: &str =
     "select starts_at::text from private.assessment_quiz_slots limit $1";
-pub(super) const PATH_STARTS: &str = "select run_id::text as claim_id,starts_at::text from private.paths_run_sessions where run_id=any($1::text[]::uuid[])";
+
 pub(super) const ARCHIVE_STARTS: &str = "select id::text as claim_id,starts_at::text from private.academy_archive_sessions where id=any($1::text[]::uuid[])";
 pub(super) const TARGET_STARTS: &str = "select course_run_id::text as claim_id,starts_at::text from private.target_course_times where course_run_id=any($1::text[]::uuid[])";
 pub(super) const REVEAL_STARTS: &str = "select claim_id::text as claim_id,starts_at::text from private.reader_release_session_times where claim_id=any($1::text[]::uuid[])";
@@ -255,8 +255,9 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
         | "assessment_paper_versions"
         | "timed_paper_versions" => super::exam_papers::dao::allowed(view),
         "evidence_invoice_items" => super::accounting::evidence::invoice_signatures(),
-        "block_offer_slots" => &[super::planner_blocks::assignment::OFFER],
-        "block_prior_windows" => &[super::planner_blocks::assignment::PRIOR],
+        "block_offer_slots" | "block_prior_windows" => {
+            super::planner_blocks::assignment::signatures(view)
+        }
         "notice_removal_details" => super::preferences::inbox::removal_signatures(),
         "learning_file_pin_versions"
         | "learning_file_pinned_framework"
@@ -265,8 +266,8 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
         "assessment_own_allowances" => super::exams::dao::allowed(view),
         "assessment_time_history" => super::exams::dao::allowed(view),
         "progress_review_facts" => progress::signatures(),
-        "learning_pin_numbers" => &[assessment::PINS],
-        "learning_pinned_decisions" => &[assessment::DECISIONS],
+        "learning_pin_numbers" => assessment::allowed(view),
+        "learning_pinned_decisions" => assessment::allowed(view),
         "timed_own_versions" => super::exams::dao::allowed(view),
         "timed_allowance_versions" => super::exams::dao::allowed(view),
         "commission_versions" | "commission_terms" | "commission_prices" => {
@@ -275,15 +276,16 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
         "earning_versions" | "earning_terms" | "earning_reviews" => earnings::allowed(view),
         "grading_attempt_history" => &[attempt_history::GRADE_KEYS, attempt_history::GRADES],
         "paths_attempt_history" => &[attempt_history::PATH_KEYS, attempt_history::PATHS],
-        "learning_grade_history" => &[assessment::GRADE_VERSIONS, assessment::GRADES],
-        "learning_submission_history" => &[assessment::REVIEW_VERSIONS, assessment::SUBMISSIONS],
+        "learning_grade_history" => assessment::allowed(view),
+        "learning_submission_history" => assessment::allowed(view),
         "materials_source_versions" => &[catalogue::SOURCE_VERSIONS],
         "materials_source_payload" => &[catalogue::SOURCE_PAYLOAD],
-        "passport_versions" => &[super::edge_users::PASSPORT_VERSIONS],
-        "passport_attestations" => &[super::edge_users::PASSPORT_EVENTS],
+        "passport_versions" | "passport_attestations" => super::edge_users::dao::signatures(view),
         "analytics_job_times" => &[super::analytics::JOBS, super::vacancies::ANALYTICS_TIMES],
         "control_job_times" => &[super::control::JOBS, super::vacancies::CONTROL_TIMES],
-        "ws_repeat_candidates" | "ws_pending_draws" | "ws_prompt_facts_v2" => super::workspace::allowed(view),
+        "ws_repeat_candidates" | "ws_pending_draws" | "ws_prompt_facts_v2" => {
+            super::workspace::allowed(view)
+        }
         "forecast_active_sessions" => forecast::dao::session_signatures(),
         "forecast_versions_v2"
         | "forecast_terms"
@@ -300,7 +302,7 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
         "intake_detachment" => &[INTAKE_DETACHMENT],
         "assessment_quiz_slots" => &[QUIZ_SLOTS],
         "library_offer_slots" => &[LIBRARY_OFFER_SLOTS],
-        "paths_run_sessions" => &[PATH_STARTS],
+        "paths_run_sessions" => super::pathways::start_signatures(),
         "academy_archive_sessions" => &[ARCHIVE_STARTS],
         "target_course_times" => &[TARGET_STARTS],
         "reader_release_session_times" => &[REVEAL_STARTS],

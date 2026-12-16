@@ -41,13 +41,7 @@ async fn load(
         lock(db, &org).await?;
     }
     local_context!(&mut *db, "series_anchor" => key).await?;
-    let Some(saved) = sqlx::query(
-        "select actor_id::text,request_id::text,organisation_id::text,time_zone,patterns::text,
-         run_ids::text[],auth.uid()::text as caller from private.calendar_receipt",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    else {
+    let Some(saved) = dao::receipt(db).await? else {
         return Ok(None);
     };
     let owner: String = saved.try_get("actor_id")?;
@@ -64,16 +58,8 @@ async fn load(
     let request: String = saved.try_get("request_id")?;
     let patterns = decode(saved.try_get("patterns")?)?;
     let ids: Vec<String> = saved.try_get("run_ids")?;
-    if confirm {
-        sqlx::query("select request_id from private.calendar_change where actor_id=$1::text::uuid and request_id=$2::text::uuid for update")
-            .bind(&owner).bind(&request).fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
-        for statement in [
-            "select id from private.calendar_lock_runs where id=any($1::text[]::uuid[]) order by id for update",
-            "select id from private.calendar_templates where id in(select template_id from private.calendar_lock_runs where id=any($1::text[]::uuid[])) order by id for share",
-            "select id from private.calendar_lock_slots where course_run_id=any($1::text[]::uuid[]) order by id for update",
-        ] {
-            sqlx::query(statement).bind(&ids).execute(&mut *db).await?;
-        }
+    if confirm && !dao::lock_revision(db, &owner, &request, &ids).await? {
+        return Err(CONFLICT);
     }
     let runs = history::runs(db, ids, &org, &zone, &patterns, active, manager).await?;
     let revision = revision(json!([org, zone, runs]));
@@ -164,12 +150,7 @@ pub(super) async fn revise(db: &mut PgConnection, p: Input) -> Result<Value> {
             }
         }
         if !removals.is_empty() {
-            let count =
-                sqlx::query(crate::invoice_repository::business_activity::DELETED_CALENDAR_SLOTS)
-                    .bind(&removals)
-                    .execute(&mut *db)
-                    .await?
-                    .rows_affected();
+            let count = slots_dao::remove(db, &removals).await?;
             if count != removals.len() as u64 {
                 return Err(CONFLICT);
             }

@@ -71,6 +71,12 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         };
         let hashes = commands
             .iter()
+            .chain(match table {
+                "organisations" => Some(luminovia_backend::invoice_repository::AcademyWrite::Organisation.signature()),
+                "jobs" => Some(luminovia_backend::invoice_repository::AcademyWrite::Position.signature()),
+                "course_runs" => Some(luminovia_backend::invoice_repository::AcademyWrite::Schedule.signature()),
+                _ => None,
+            }.iter())
             .chain(typed)
             .copied()
             .chain(

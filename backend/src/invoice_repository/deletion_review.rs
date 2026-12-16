@@ -12,6 +12,7 @@ mod authority;
 mod receipt_dao;
 pub use receipt_dao::deletion_audit_statements;
 mod catalog;
+mod catalog_dao;
 mod confirm;
 mod confirm_dao;
 mod connection;

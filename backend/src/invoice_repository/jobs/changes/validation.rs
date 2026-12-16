@@ -165,7 +165,7 @@ async fn shared(
     {
         return Err(STALE);
     }
-    let times=sqlx::query("select starts_at::text,ends_at::text,attendance,history,evidence from private.change_slots s where course_run_id=$1::text::uuid order by s.starts_at,s.id limit 61").bind(run).fetch_all(db).await?;
+    let times = dao::evidence(db, run).await?;
     for (i, t) in times.iter().enumerate() {
         if flag(t, "attendance")? || flag(t, "history")? || flag(t, "evidence")? {
             let target = span(t)?;
@@ -252,10 +252,14 @@ pub(super) async fn validate(
             return Err(BAD);
         }
     }
-    for r in bounded(sqlx::query("select starts_at::text,ends_at::text from (select starts_at,ends_at from private.amend_other union all select starts_at,ends_at from private.amend_calendar union all select starts_at,ends_at from private.amend_blocked) busy where starts_at<$1::text::timestamptz and ends_at>$2::text::timestamptz limit 50001")
- .bind(time(last)?).bind(time(first)?).fetch_all(db).await?)?{
- let (a,b)=span(&r)?;
- if desired.get(desired.partition_point(|(_,end)|*end<=a)).is_some_and(|(start,_)|*start<b){return Err(STALE)}
- }
+    for r in bounded(dao::busy(db, time(first)?, time(last)?).await?)? {
+        let (a, b) = span(&r)?;
+        if desired
+            .get(desired.partition_point(|(_, end)| *end <= a))
+            .is_some_and(|(start, _)| *start < b)
+        {
+            return Err(STALE);
+        }
+    }
     Ok(())
 }

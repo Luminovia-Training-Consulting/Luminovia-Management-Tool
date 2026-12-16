@@ -218,13 +218,7 @@ pub async fn claim_company_participant_invitation(
     let org = d.try_get::<&str, _>("organisation_id")?;
     local_context!(&mut *db, "identity_invite" => invitation).await?;
     let r = wire_read_dao::participant_invitation(&mut *db, org).await?;
-    if sqlx::query(crate::worker_transitions::DISPATCH)
-        .bind(if r.is_some() { "sending" } else { "failed" })
-        .execute(db)
-        .await?
-        .rows_affected()
-        != 1
-    {
+    if !transition_dao::apply(db, transition_dao::Action::Claim(r.is_some())).await? {
         return Err(CONFLICT);
     }
     let Some(r) = r else {
@@ -243,13 +237,7 @@ pub async fn finish_company_participant_invitation(
 ) -> Result<()> {
     let db = &mut **tx;
     begin(db, installation, "dispatch", request).await?;
-    if sqlx::query(crate::worker_transitions::DELIVERED)
-        .bind(if success { "sent" } else { "failed" })
-        .execute(db)
-        .await?
-        .rows_affected()
-        != 1
-    {
+    if !transition_dao::apply(db, transition_dao::Action::Delivered(success)).await? {
         return Err(CONFLICT);
     }
     Ok(())

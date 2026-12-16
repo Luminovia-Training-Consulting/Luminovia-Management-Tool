@@ -1,5 +1,6 @@
 //! Schedule mutations. Preserve the installer-reviewed activity signatures
 //! for edits of live courses and offers. Evidence uses bound array columns.
+use crate::invoice_repository::jobs::change_activity_dao as changes_dao;
 use crate::invoice_repository::{
     builder::{statement, uuid},
     business_activity as activity,
@@ -38,17 +39,8 @@ pub(super) async fn replace_offers(
     starts: Vec<String>,
     ends: Vec<String>,
 ) -> Result<u64> {
-    sqlx::query(activity::DELETED_REPLAN_OFFERS)
-        .bind(job)
-        .execute(&mut *db)
-        .await?;
-    Ok(sqlx::query(activity::CREATED_REPLAN_OFFERS)
-        .bind(job)
-        .bind(starts)
-        .bind(ends)
-        .execute(db)
-        .await?
-        .rows_affected())
+    changes_dao::clear(job).apply(db).await?;
+    changes_dao::replace(job, starts, ends).apply(db).await
 }
 fn unpack(values: Vec<String>, cast: &'static str) -> Expr {
     Expr::from(Func::cust("unnest").arg(Expr::val(values).cast_as("text[]"))).cast_as(cast)
@@ -88,21 +80,10 @@ pub(super) async fn delete_sessions(
     ids: &[&str],
     jobs: usize,
 ) -> Result<bool> {
-    for (sql, n) in [
-        (activity::DELETED_REPLAN_OFFERS_2, jobs),
-        (activity::DELETED_REPLAN_COURSES, 1),
-    ] {
-        if sqlx::query(sql)
-            .bind(ids)
-            .execute(&mut *db)
-            .await?
-            .rows_affected()
-            != (n * ids.len()) as u64
-        {
-            return Ok(false);
-        }
+    if changes_dao::remove_offers(ids).apply(db).await? != (jobs * ids.len()) as u64 {
+        return Ok(false);
     }
-    Ok(true)
+    Ok(changes_dao::remove_courses(ids).apply(db).await? == ids.len() as u64)
 }
 pub(super) async fn append(
     db: &mut PgConnection,
@@ -110,19 +91,8 @@ pub(super) async fn append(
     start: String,
     end: String,
 ) -> Result<u64> {
-    let id: String = sqlx::query_scalar(activity::CREATED_REPLAN_COURSES)
-        .bind(run)
-        .bind(&start)
-        .bind(&end)
-        .fetch_one(&mut *db)
-        .await?;
-    Ok(sqlx::query(activity::CREATED_REPLAN_OFFERS_2)
-        .bind(id)
-        .bind(start)
-        .bind(end)
-        .execute(db)
-        .await?
-        .rows_affected())
+    let id = changes_dao::course(run, &start, &end).save(db).await?;
+    changes_dao::offers(&id, &start, &end).apply(db).await
 }
 pub(super) async fn supersede(
     db: &mut PgConnection,

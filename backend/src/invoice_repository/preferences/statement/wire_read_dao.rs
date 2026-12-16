@@ -156,3 +156,150 @@ fn invoices_query(keys: &[String], by_claim: bool, limit: u64) -> SelectStatemen
         .limit(limit);
     query
 }
+
+fn scope(all: bool) -> Condition {
+    Condition::any()
+        .add(Expr::val(all))
+        .add(Expr::col("lecturer_id").eq(Func::cust("auth.uid")))
+}
+
+pub(super) async fn sessions(
+    db: &mut PgConnection,
+    from: String,
+    until: String,
+    all: bool,
+    limit: u64,
+) -> Result<Vec<PgRow>> {
+    let at = |s: String| Expr::val(s).cast_as("text").cast_as("timestamptz");
+    let selected = Query::select()
+        .column(("x", "claim_id"))
+        .from_as(("private", "earning_session_inputs"), "x")
+        .join_as(
+            sea_query::JoinType::InnerJoin,
+            ("private", "earning_base"),
+            "c",
+            Expr::col(("c", "claim_id")).equals(("x", "claim_id")),
+        )
+        .and_where(Expr::col(("x", "superseded")).is_null())
+        .and_where(Expr::col(("x", "starts_at")).gte(at(from)))
+        .and_where(Expr::col(("x", "starts_at")).lt(at(until)))
+        .and_where(Expr::val(all).or(Expr::col(("c", "lecturer_id")).eq(Func::cust("auth.uid"))))
+        .take();
+    rows(
+        db,
+        Query::select()
+            .expr(text("claim_id"))
+            .expr(text("starts_at"))
+            .expr(text("ends_at"))
+            .from(("private", "earning_session_inputs"))
+            .and_where(Expr::col("superseded").is_null())
+            .and_where(Expr::col("claim_id").in_subquery(selected))
+            .limit(limit),
+    )
+    .await
+}
+
+fn revisions(ids: &[String], all: bool) -> SelectStatement {
+    Query::select()
+        .expr(text("claim_id"))
+        .column("version")
+        .from(("private", "earning_versions"))
+        .and_where(uuid_set("claim_id", ids))
+        .cond_where(scope(all))
+        .limit(super::LIMIT as u64)
+        .take()
+}
+
+pub(super) async fn versions(
+    db: &mut PgConnection,
+    ids: &[String],
+    all: bool,
+) -> Result<crate::invoice_repository::amendments::Versions> {
+    use sqlx::IntoArguments;
+    let (sql, args) = statement(&revisions(ids, all));
+    crate::invoice_repository::amendments::reduce(
+        db,
+        sqlx::query_with(sql, args.into_arguments()),
+        ids.len(),
+    )
+    .await
+}
+
+fn terms(ids: Vec<String>, versions: Vec<Option<i32>>, all: bool) -> SelectStatement {
+    // Preserve absent revisions without relying on nullable SQLx array elements.
+    let numbers = versions
+        .into_iter()
+        .map(|n| n.map(|v| v.to_string()).unwrap_or_default())
+        .collect::<Vec<_>>();
+    let paired = Query::select()
+        .expr_as(
+            Func::cust("unnest").arg(Expr::val(ids).cast_as("text[]").cast_as("uuid[]")),
+            "k",
+        )
+        .expr_as(
+            Func::cust("unnest").arg(Expr::val(numbers).cast_as("text[]")),
+            "v",
+        )
+        .take();
+    let picked = Query::select()
+        .column("k")
+        .expr_as(
+            Expr::from(Func::cust("nullif").arg(Expr::col("v")).arg("")).cast_as("integer"),
+            "rev",
+        )
+        .from_subquery(paired, "pairs")
+        .take();
+    Query::select()
+        .expr(text("claim_id"))
+        .expr(text("lecturer_id"))
+        .columns(["lecturer_name", "title", "customer_name"])
+        .expr(text("status"))
+        .expr(text("amount"))
+        .expr(text("rate_unit"))
+        .expr(text("total_amount"))
+        .columns([
+            "currency",
+            "revised_amount",
+            "revised_unit",
+            "revised_total",
+        ])
+        .expr(text("created_at"))
+        .from_as(("private", "earning_base"), "c")
+        .join_subquery(
+            sea_query::JoinType::InnerJoin,
+            picked,
+            "picked",
+            Expr::col(("c", "claim_id")).equals(("picked", "k")),
+        )
+        .join_as(
+            sea_query::JoinType::LeftJoin,
+            ("private", "earning_terms"),
+            "m",
+            Expr::col(("c", "claim_id"))
+                .equals(("m", "amended_claim"))
+                .and(Expr::col(("m", "version")).equals(("picked", "rev"))),
+        )
+        .and_where(
+            Expr::col(("picked", "rev"))
+                .is_null()
+                .or(Expr::col(("m", "version")).is_not_null()),
+        )
+        .cond_where(scope(all))
+        .limit(1001)
+        .take()
+}
+
+pub(super) async fn claims(
+    db: &mut PgConnection,
+    heads: crate::invoice_repository::amendments::Versions,
+    all: bool,
+) -> Result<Vec<PgRow>> {
+    let (ids, versions) = heads.into_iter().unzip();
+    rows(db, &terms(ids, versions, all)).await
+}
+pub(in crate::invoice_repository) fn signatures() -> [String; 2] {
+    [
+        statement(&revisions(&[], false)).0.0,
+        statement(&terms(vec![], vec![], false)).0.0,
+    ]
+}

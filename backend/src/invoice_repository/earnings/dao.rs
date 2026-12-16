@@ -244,10 +244,11 @@ pub(in crate::invoice_repository) fn allowed(view: &str) -> &'static [&'static s
             review_projection(&[]).build(PostgresQueryBuilder).0,
         ]
     });
-    static VERSIONS: LazyLock<[&'static str; 2]> =
-        LazyLock::new(|| [&SQL[0], statement_report::VERSIONS]);
-    static TERMS: LazyLock<[&'static str; 2]> =
-        LazyLock::new(|| [&SQL[1], statement_report::CLAIMS]);
+    static REPORT: LazyLock<[String; 2]> = LazyLock::new(statement_report::signatures);
+    static VERSIONS: LazyLock<[&'static str; 3]> =
+        LazyLock::new(|| [&SQL[0], statement_report::VERSIONS, &REPORT[0]]);
+    static TERMS: LazyLock<[&'static str; 3]> =
+        LazyLock::new(|| [&SQL[1], statement_report::CLAIMS, &REPORT[1]]);
     static REVIEWS: LazyLock<[&'static str; 2]> = LazyLock::new(|| [&SQL[2], &SQL[1]]);
     match view {
         "earning_versions" => &*VERSIONS,

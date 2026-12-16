@@ -89,3 +89,45 @@ pub(super) async fn respond(
         .rows_affected()
         != 0)
 }
+
+fn windows(key: &str, now: Option<String>) -> sea_query::SelectStatement {
+    use crate::invoice_repository::builder::text;
+    let mut q = Query::select();
+    q.columns(["status", "authorized_publication"])
+        .expr_as(text("claim_deadline"), "claim_deadline")
+        .and_where(Expr::col("job_id").eq(uuid(key)));
+    if let Some(now) = now {
+        q.column("assigned")
+            .expr_as(text("boundary"), "boundary")
+            .from(("private", "block_prior_windows"))
+            .and_where(
+                Expr::col("boundary").gt(Expr::val(now).cast_as("text").cast_as("timestamptz")),
+            );
+    } else {
+        q.expr_as(text("starts_at"), "starts_at")
+            .columns(["allowed", "provisional", "qualification"])
+            .from(("private", "block_offer_slots"));
+    }
+    q
+}
+pub(super) fn eligibility<'a>(
+    db: &'a mut PgConnection,
+    key: &str,
+    now: Option<String>,
+) -> futures_core::stream::BoxStream<'a, Result<PgRow, sqlx::Error>> {
+    let (sql, args) = statement(&windows(key, now));
+    sqlx::query_with(sql, args).fetch(db)
+}
+pub(in crate::invoice_repository) fn signatures(view: &str) -> &'static [&'static str] {
+    use std::sync::LazyLock;
+    static OFFER: LazyLock<String> = LazyLock::new(|| statement(&windows("", None)).0.0);
+    static PRIOR: LazyLock<String> =
+        LazyLock::new(|| statement(&windows("", Some(String::new()))).0.0);
+    static OFFERS: LazyLock<[&str; 2]> = LazyLock::new(|| [super::OFFER, &OFFER]);
+    static PRIORS: LazyLock<[&str; 2]> = LazyLock::new(|| [super::PRIOR, &PRIOR]);
+    match view {
+        "block_offer_slots" => &*OFFERS,
+        "block_prior_windows" => &*PRIORS,
+        _ => &[],
+    }
+}

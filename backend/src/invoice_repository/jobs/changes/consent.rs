@@ -92,21 +92,17 @@ impl Case {
     ) -> Result<()> {
         let now = utc(Timestamp::now());
         let next = self.version.checked_add(1).ok_or(STALE)?;
-        let n = sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_CONSENT_REQUESTS_2,
-        )
-        .bind(&self.key)
-        .bind(status)
-        .bind(next)
-        .bind(&now)
-        .bind(&self.manager)
-        .bind(&self.manager_at)
-        .bind(&self.teacher_at)
-        .bind((status == "applied").then_some(&now))
-        .bind(self.version)
-        .execute(&mut *db)
-        .await?;
-        if n.rows_affected() != 1 {
+        let write = crate::invoice_repository::jobs::change_activity_dao::Consent {
+            key: &self.key,
+            status,
+            next,
+            now: &now,
+            manager: self.manager.as_deref(),
+            manager_at: self.manager_at.as_deref(),
+            teacher_at: self.teacher_at.as_deref(),
+            version: self.version,
+        };
+        if write.update().apply(db).await? != 1 {
             return Err(STALE);
         }
         let event = if self.staff_direct {
@@ -151,30 +147,14 @@ async fn notify(
     if users.is_empty() {
         return Ok(());
     }
-    macro_rules! statements {
-        ($table:literal,$kind:literal)=>{(
-            concat!("update ",$table," set read_at=null,created_at=$3::text::timestamptz where resource_id=$1::text::uuid and user_id=any($2::text[]::uuid[])"),
-            concat!("insert into ",$table,"(user_id,kind,resource_id) select uid,'",$kind,"',$1::text::uuid from unnest($2::text[]::uuid[]) as input(uid) where not exists(select from ",$table," t where t.user_id=uid and t.resource_id=$1::text::uuid)")
-        )}
-    }
-    let (refresh, insert) = if students {
-        statements!("private.replan_notify", "course_schedule_changed")
-    } else {
-        statements!("private.consent_notify", "assignment_change")
-    };
-    let users = users.into_iter().collect::<Vec<_>>();
-    sqlx::query(refresh)
-        .bind(key)
-        .bind(&users)
-        .bind(utc(Timestamp::now()))
-        .execute(&mut *db)
-        .await?;
-    sqlx::query(insert)
-        .bind(key)
-        .bind(users)
-        .execute(db)
-        .await?;
-    Ok(())
+    dao::notify(
+        db,
+        key,
+        users.into_iter().collect(),
+        students,
+        utc(Timestamp::now()),
+    )
+    .await
 }
 async fn advisory(db: &mut PgConnection, name: &str) -> Result<()> {
     crate::invoice_repository::context_dao::Lock::key(name)

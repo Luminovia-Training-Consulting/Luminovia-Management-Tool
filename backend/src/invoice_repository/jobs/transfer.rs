@@ -12,6 +12,7 @@ use super::{
     },
     *,
 };
+use crate::invoice_repository::jobs::change_activity_dao as changes_dao;
 use crate::platform_split::Budget;
 use jiff::{SignedDuration, Timestamp};
 use sha2::{Digest, Sha256};
@@ -265,19 +266,20 @@ pub(super) async fn propose(db: &mut PgConnection, p: Proposal) -> Result<Value>
     .execute(&mut *db)
     .await?;
     let hash = format!("{:x}", Sha256::digest(canonical(&quote.terms).as_bytes()));
-    let key: String =
-        sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_HANDOFF_WRITE_NEW)
-            .bind(&claim)
-            .bind(job)
-            .bind(&target)
-            .bind(req)
-            .bind(reason)
-            .bind(quote.terms.to_string())
-            .bind(hash)
-            .bind(quote.context.to_string())
-            .bind(utc(until))
-            .fetch_one(&mut *db)
-            .await?;
+    let key = changes_dao::Transfer {
+        claim: &claim,
+        job: &job,
+        target: &target,
+        req: &req,
+        reason,
+        terms: quote.terms.to_string(),
+        hash,
+        context: quote.context.to_string(),
+        until: utc(until),
+    }
+    .insert()
+    .save(db)
+    .await?;
     notice(db, &key, "substitution_proposed", &[&target]).await?;
     audit(
         db,

@@ -32,17 +32,45 @@ pub(super) async fn save(
     wire: String,
     exists: bool,
 ) -> Result<()> {
-    if exists {
-        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_CUSTOMER_MUTATE_SETTINGS)
-            .bind(revision).bind(wire).execute(&mut *db).await?;
+    let query = if exists {
+        update(revision, &wire)
     } else {
-        let (sql, args) = statement(&create(org, revision, &wire));
-        sqlx::query_with(sql, args).execute(&mut *db).await?;
+        create(org, revision, &wire)
+    };
+    let (sql, args) = statement(&query);
+    if sqlx::query_with(sql, args)
+        .execute(&mut *db)
+        .await?
+        .rows_affected()
+        != 1
+    {
+        return Err(super::super::CONFLICT);
     }
     crate::invoice_repository::journal_dao::academy_customer_mutate_audit(db, &org).await?;
     Ok(())
 }
 
+fn update(revision: i32, settings: &str) -> WithQuery {
+    let query = Query::update()
+        .table(("private", "academy_customer_mutate_settings"))
+        .value("revision", revision)
+        .value(
+            "settings",
+            Expr::val(settings.to_owned())
+                .cast_as("text")
+                .cast_as("jsonb"),
+        )
+        // Save is reached only for a changed document with a checked next revision.
+        .and_where(Expr::col("revision").eq(revision - 1))
+        .returning(Query::returning().expr(Expr::Constant(1.into())))
+        .take();
+    let event = business(
+        "academy_customer_settings",
+        "updated",
+        Expr::Keyword(Keyword::Null).cast_as("uuid"),
+    );
+    business_write(query, event, None)
+}
 fn create(org: &str, revision: i32, settings: &str) -> WithQuery {
     let mut insert = Query::insert();
     insert
@@ -73,8 +101,9 @@ pub fn academy_customer_settings_hooks() -> &'static [(
     &'static str,
     &'static [&'static str],
 )] {
-    static SQL: LazyLock<String> = LazyLock::new(|| wire(create("", 0, "")));
-    static STATEMENTS: LazyLock<[&str; 1]> = LazyLock::new(|| [&SQL]);
+    static SQL: LazyLock<[String; 2]> =
+        LazyLock::new(|| [wire(create("", 0, "")), wire(update(0, ""))]);
+    static STATEMENTS: LazyLock<[&str; 2]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
     static HOOKS: LazyLock<[(&str, &str, &str, &[&str]); 1]> =
         LazyLock::new(|| [("private.academy_customer_settings", "", "all", &*STATEMENTS)]);
     &*HOOKS

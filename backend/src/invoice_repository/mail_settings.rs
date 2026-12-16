@@ -12,6 +12,10 @@ mod retry;
 mod transport;
 mod transport_dao;
 pub use transport_dao::mail_state_statements;
+pub(super) use transport_dao::request_test;
+pub(super) async fn edition(db: &mut PgConnection) -> Result<String> {
+    dao::edition(db).await?.ok_or(DENIED)
+}
 
 // Both the failure list and the locked write use the same course-mail policy.
 // The write additionally checks live preferences, visibility and the release.
@@ -45,7 +49,7 @@ super::api_routes::api_routes! {
 }
 
 async fn admin(db: &mut PgConnection) -> Result<bool> {
-    let internal = dao::edition(db).await?.ok_or(DENIED)? == "internal";
+    let internal = edition(db).await? == "internal";
     if !internal {
         crate::invoice_repository::row_dao::mail_admin_installation()
             .optional(&mut *db)
@@ -59,6 +63,6 @@ async fn admin(db: &mut PgConnection) -> Result<bool> {
     crate::invoice_repository::row_dao::mail_admin_roles()
         .drain(&mut *db)
         .await?;
-    dao::edition(db).await?.ok_or(DENIED)?;
+    edition(db).await?;
     Ok(internal)
 }

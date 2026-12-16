@@ -14,9 +14,14 @@ pub(super) async fn options(db: &mut PgConnection) -> Result<Value> {
 pub(super) use super::facts::offer as selected;
 pub(super) async fn materials(db: &mut PgConnection, source: &str) -> Result<Vec<String>> {
     let mut ids = vec![];
-    for row in bounded(sqlx::query("select r.*,r.id::text resource,r.deleted_at::text deleted from private.learning_file_visible r where r.run_id=$1::text::uuid and r.category='material' order by r.id limit $2").bind(source).bind(LIMIT).fetch_all(db).await?)?{
- if learning_files::reusable(&row)?{ids.push(row.try_get("resource")?);if ids.len()>50{return Err(BAD)}}
- }
+    for row in bounded(dao::materials(db, source).await?)? {
+        if learning_files::reusable(&row)? {
+            ids.push(row.try_get("resource")?);
+            if ids.len() > 50 {
+                return Err(BAD);
+            }
+        }
+    }
     Ok(ids)
 }
 // Only fixed internal routes are supplied here. Each nested command uses its

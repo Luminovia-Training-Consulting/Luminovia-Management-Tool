@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeMap, BTreeSet};
+mod activity_dao;
+pub use activity_dao::{plan_activity_hooks, plan_activity_signatures};
 mod calendar;
 mod catalogue;
 mod dao;

@@ -1,5 +1,6 @@
 //! Bound persistence operations for academy course publication and schedules.
 use super::{PgConnection, Result, Value};
+use crate::invoice_repository::academy_activity_dao as commands;
 use crate::invoice_repository::builder::{statement, text, uuid_set};
 use sea_query::{Expr, ExprTrait, Order, Query};
 
@@ -142,9 +143,7 @@ pub(super) async fn delete_slots(
     db: &mut PgConnection,
     retained: &[String],
 ) -> std::result::Result<(), sqlx::Error> {
-    sqlx::query(crate::invoice_repository::business_activity::DELETED_ACADEMY_SCHEDULE_SLOTS)
-        .bind(retained)
-        .execute(db)
+    commands::execute(db, commands::remove_slots(retained))
         .await
         .map(|_| ())
 }
@@ -154,15 +153,9 @@ pub(super) async fn update_slots(
     starts: Vec<String>,
     ends: Vec<String>,
 ) -> std::result::Result<(), sqlx::Error> {
-    sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_SCHEDULE_SLOTS,
-    )
-    .bind(retained)
-    .bind(starts)
-    .bind(ends)
-    .execute(db)
-    .await
-    .map(|_| ())
+    commands::execute(db, commands::change_slots(retained, starts, ends))
+        .await
+        .map(|_| ())
 }
 pub(super) async fn insert_slots(
     db: &mut PgConnection,
@@ -170,11 +163,7 @@ pub(super) async fn insert_slots(
     starts: Vec<String>,
     ends: Vec<String>,
 ) -> std::result::Result<(), sqlx::Error> {
-    sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_SCHEDULE_SLOTS)
-        .bind(course)
-        .bind(starts)
-        .bind(ends)
-        .execute(db)
+    commands::execute(db, commands::add_slots(course, starts, ends))
         .await
         .map(|_| ())
 }
@@ -184,22 +173,15 @@ pub(super) async fn update_schedule(
     kind: String,
     venue: String,
 ) -> std::result::Result<(), sqlx::Error> {
-    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_SCHEDULE_RUN)
-        .bind(zone)
-        .bind(kind)
-        .bind(venue)
-        .execute(db)
+    commands::execute(db, commands::schedule(zone, kind, venue))
         .await
         .map(|_| ())
 }
 
 pub(super) async fn publish(db: &mut PgConnection) -> Result<bool> {
-    let statement = crate::invoice_repository::taxonomy::arm(
-        db,
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_PUBLISH_RUN,
-    )
-    .await?;
-    Ok(sqlx::query(statement).execute(db).await?.rows_affected() == 1)
+    crate::invoice_repository::taxonomy::arm(db, commands::AcademyWrite::Publish.signature())
+        .await?;
+    Ok(commands::execute(db, commands::publish()).await? == 1)
 }
 
 pub(super) async fn audit(

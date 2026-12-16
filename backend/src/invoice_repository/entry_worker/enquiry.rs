@@ -114,8 +114,7 @@ async fn persist_enquiry(
     let minute = now
         .checked_sub(jiff::SignedDuration::from_mins(1))
         .map_err(|_| Unavailable)?;
-    let history=sqlx::query_scalar::<_,String>("select received_at::text from private.entry_worker_recent e where received_at>$1::text::timestamptz order by e.received_at desc limit 100")
-        .bind(day.to_string()).fetch_all(&mut *db).await?;
+    let history = dao::recent(db, day.to_string()).await?;
     if history.len() >= 100
         || history
             .get(9)
@@ -132,8 +131,6 @@ async fn persist_enquiry(
         .bind(payload.to_string())
         .fetch_one(&mut *db)
         .await?;
-    sqlx::query("insert into private.entry_worker_events(enquiry_id,action) values($1::text::uuid,'received')").bind(&id).execute(&mut *db).await?;
-    sqlx::query("insert into private.entry_worker_notice(user_id,kind,resource_id) select id,'website_enquiry',$1::text::uuid from private.entry_worker_recipients on conflict do nothing")
-        .bind(&id).execute(db).await?;
+    dao::received(db, &id).await?;
     Ok(json!(id))
 }

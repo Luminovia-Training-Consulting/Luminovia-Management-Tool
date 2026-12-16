@@ -4,6 +4,7 @@ use super::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
+mod catalogue_dao;
 mod course;
 mod delivery;
 mod index;

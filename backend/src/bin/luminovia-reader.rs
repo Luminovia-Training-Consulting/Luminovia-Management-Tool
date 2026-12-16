@@ -990,7 +990,10 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
             view.emit_rows(
                 &mut out,
                 &login,
-                &view.rows.replace("__ORDERED_BOUNDARIES__", query),
+                &view.rows.replace("__ORDERED_BOUNDARIES__", query).replace(
+                    "__TYPED_BOUNDARIES__",
+                    &luminovia_backend::invoice_repository::slot_write::academy_signature(),
+                ),
             )?;
             continue;
         }

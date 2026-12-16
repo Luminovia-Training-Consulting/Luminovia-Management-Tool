@@ -144,16 +144,9 @@ pub(super) async fn insert(
         return Err(INVALID);
     }
     if !invoice.credits.is_empty() {
-        let rows = sqlx::query(
-            "insert into private.submission_write_credits(invoice_id,payment_id)
- select $1::text::uuid,payment::uuid from unnest($2::text[]) as x(payment)",
-        )
-        .bind(&key)
-        .bind(&invoice.credits)
-        .execute(&mut *db)
-        .await
-        .map_err(failure)?
-        .rows_affected();
+        let rows = dao::credits(db, &key, &invoice.credits)
+            .await
+            .map_err(failure)?;
         if rows != invoice.credits.len() as u64 {
             return Err(INVALID);
         }

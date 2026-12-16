@@ -62,14 +62,7 @@ pub(super) fn table(s: &str) -> Result<()> {
 impl Catalog {
     pub(super) async fn load(db: &mut PgConnection) -> Result<Self> {
         let mut out = Self::default();
-        let rows=checked(sqlx::query("select c.confrelid::regclass::text parent,c.conrelid::regclass::text child,c.conname::text name,
- c.confdeltype='c' cascade_delete,a.attname::text local_col,b.attname::text remote_col
- from pg_catalog.pg_constraint c cross join lateral unnest(c.conkey,c.confkey) with ordinality k(a,b,n)
- join pg_catalog.pg_attribute a on a.attrelid=c.conrelid and a.attnum=k.a
- join pg_catalog.pg_attribute b on b.attrelid=c.confrelid and b.attnum=k.b
- where c.contype='f' and c.confrelid in(select oid from pg_catalog.pg_class where relnamespace in ('public'::regnamespace,'private'::regnamespace))
- and not(c.conrelid='public.audit_events'::regclass and c.conname='audit_events_actor_id_fkey')
- order by c.confrelid,c.conrelid,c.conname,k.n limit 50001").fetch_all(&mut *db).await?)?;
+        let rows = catalog_dao::foreign(db).await?;
         for row in rows {
             let refs = out.refs.entry(row.try_get("parent")?).or_default();
             let child: String = row.try_get("child")?;
@@ -90,10 +83,7 @@ impl Catalog {
             ident(&pair.1)?;
             refs.last_mut().ok_or(INVALID)?.columns.push(pair);
         }
-        let keys=checked(sqlx::query_as::<_,(String,String,bool)>("select c.conrelid::regclass::text,a.attname::text,a.atttypid='uuid'::regtype
- from pg_catalog.pg_constraint c cross join lateral unnest(c.conkey) with ordinality k(att,n)
- join pg_catalog.pg_attribute a on a.attrelid=c.conrelid and a.attnum=k.att
- where c.contype='p' and c.connamespace in ('public'::regnamespace,'private'::regnamespace) order by c.conrelid,k.n limit 50001").fetch_all(db).await?)?;
+        let keys = catalog_dao::primary(db).await?;
         for (t, k, u) in keys {
             ident(&k)?;
             out.keys.entry(t).or_default().push((k, u));
@@ -101,13 +91,16 @@ impl Catalog {
         Ok(out)
     }
     /// Reuse the ordered, validated key columns read for this transaction.
-    pub(super) fn primary_key(&self, name: &str) -> Result<String> {
+    pub(super) fn key_columns(&self, name: &str) -> Result<&[(String, bool)]> {
         table(name)?;
-        let columns = self
-            .keys
+        self.keys
             .get(name)
-            .filter(|cols| !cols.is_empty())
-            .ok_or(INVALID)?;
+            .filter(|keys| !keys.is_empty())
+            .map(Vec::as_slice)
+            .ok_or(INVALID)
+    }
+    pub(super) fn primary_key(&self, name: &str) -> Result<String> {
+        let columns = self.key_columns(name)?;
         Ok(columns
             .iter()
             .map(|(key, _)| format!("x.{key}"))

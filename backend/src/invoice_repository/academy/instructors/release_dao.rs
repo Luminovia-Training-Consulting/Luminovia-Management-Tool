@@ -1,4 +1,5 @@
 use super::{PgConnection, Result};
+use crate::invoice_repository::academy_activity_dao as commands;
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{Expr, ExprTrait, Query};
 use sqlx::IntoArguments;
@@ -74,9 +75,7 @@ pub(super) async fn check_future(db: &mut PgConnection) -> Result<()> {
 }
 
 pub(super) async fn release_claim(db: &mut PgConnection) -> Result<()> {
-    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_STAFF_CLAIM)
-        .execute(db)
-        .await?;
+    commands::execute(db, commands::cancel()).await?;
     Ok(())
 }
 
@@ -97,22 +96,12 @@ pub(super) async fn release_sessions(db: &mut PgConnection, at: &str) -> Result<
 }
 
 pub(super) async fn release_position(db: &mut PgConnection, capacity: i32) -> Result<()> {
-    sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_STAFF_POSITION,
-    )
-    .bind(capacity)
-    .execute(db)
-    .await?;
+    commands::execute(db, commands::archive(capacity)).await?;
     Ok(())
 }
 
 pub(super) async fn release_allocation(db: &mut PgConnection, at: &str) -> Result<()> {
-    sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_STAFF_ALLOCATION,
-    )
-    .bind(at)
-    .execute(db)
-    .await?;
+    commands::execute(db, commands::release(at)).await?;
     Ok(())
 }
 

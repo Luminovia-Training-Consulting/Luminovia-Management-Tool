@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::jobs::change_activity_dao as changes_dao;
 mod wire_read_dao;
 
 async fn replay(db: &mut PgConnection, req: &str, payload: &Value) -> Result<Option<Value>> {
@@ -87,15 +88,9 @@ pub(in crate::invoice_repository::jobs) async fn withdraw(
     }
     let state = if review { "pending" } else { "withdrawn" };
     let resolved = (!review).then(|| Timestamp::now().to_string());
-    let key: String = sqlx::query_scalar(
-        crate::invoice_repository::business_activity::CREATED_RELEASE_WRITE_ITEMS,
-    )
-    .bind(&source.claim)
-    .bind(state)
-    .bind(why)
-    .bind(resolved)
-    .fetch_one(&mut *db)
-    .await?;
+    let key = changes_dao::withdrawal(&source.claim, state, why, resolved.as_deref())
+        .save(db)
+        .await?;
     if !review {
         source
             .release(db, &req, &format!("Lecturer withdrawal: {key}"), true)
@@ -124,16 +119,16 @@ pub(in crate::invoice_repository::jobs) async fn review(
     let state = if p.p_approve { "approved" } else { "rejected" };
     // Mark the decision under the same lock before cancelling. A cancellation
     // only supersedes pending requests, so this decision stays authoritative.
-    let n = sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_RELEASE_WRITE_ITEMS,
+    if changes_dao::review(
+        &key,
+        state,
+        why,
+        &crate::invoice_repository::period::write_time(),
     )
-    .bind(&key)
-    .bind(state)
-    .bind(why)
-    .bind(crate::invoice_repository::period::write_time())
-    .execute(&mut *db)
-    .await?;
-    if n.rows_affected() != 1 {
+    .apply(db)
+    .await?
+        != 1
+    {
         return Err(STALE);
     }
     if p.p_approve {

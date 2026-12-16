@@ -2,7 +2,10 @@
 //! disclosure eligibility from the overall enrolment count.
 use super::{HashMap, HashSet, MAX_PAYMENTS, PgConnection, ReadError, Value, bounded, json};
 const MIN: usize = 3;
+mod dao;
 mod wire_read_dao;
+pub(in crate::invoice_repository) use dao::allowed;
+// Legacy projection signatures are also accepted during rolling upgrades.
 pub(in crate::invoice_repository) const GRADE_VERSIONS: &str = "select run_id::text,user_id::text,revision from private.learning_grade_history where run_id=any($1::text[]::uuid[])";
 pub(in crate::invoice_repository) const REVIEW_VERSIONS: &str = "select run_id::text,attempt_id::text,version from private.learning_submission_history where run_id=any($1::text[]::uuid[])";
 pub(in crate::invoice_repository) const GRADES: &str =
@@ -18,12 +21,10 @@ pub(in crate::invoice_repository) const SUBMISSIONS:&str="select s.run_id::text,
 // attempts which have no non-draft review in the submission denominator.
 async fn latest(
     db: &mut PgConnection,
-    statement: &'static str,
+    history: dao::History,
     ids: &[String],
 ) -> Result<(Vec<String>, Vec<String>, Vec<Option<i32>>), ReadError> {
-    let mut rows = sqlx::query_as::<_, (String, String, Option<i32>)>(statement)
-        .bind(ids)
-        .fetch(db);
+    let mut rows = history.versions(db, ids);
     let mut current = HashMap::<_, Option<i32>>::new();
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
         let (run, key, version) = row?;
@@ -107,17 +108,10 @@ pub(super) async fn load(db: &mut PgConnection, ids: &[String]) -> Result<Value,
             row.0 = row.0.max(score);
             row.1 |= passed;
         }
-        let (runs, keys, versions) = latest(db, GRADE_VERSIONS, ids).await?;
+        let (runs, keys, versions) = latest(db, dao::History::Grade, ids).await?;
         let expected = runs.len();
-        let grades: Vec<(String, Option<i32>)> = bounded(
-            sqlx::query_as(GRADES)
-                .bind(runs)
-                .bind(keys)
-                .bind(versions)
-                .bind(limit)
-                .fetch_all(&mut *db)
-                .await?,
-        )?;
+        let grades: Vec<(String, Option<i32>)> =
+            bounded(dao::grades(db, runs, keys, versions).await?)?;
         if grades.len() != expected {
             return Err(ReadError::Invalid);
         }
@@ -128,17 +122,10 @@ pub(super) async fn load(db: &mut PgConnection, ids: &[String]) -> Result<Value,
                 a.numeric.add(s)?;
             }
         }
-        let (runs, keys, versions) = latest(db, REVIEW_VERSIONS, ids).await?;
+        let (runs, keys, versions) = latest(db, dao::History::Review, ids).await?;
         let expected = runs.len();
-        let submissions: Vec<(String, String, Option<String>)> = bounded(
-            sqlx::query_as(SUBMISSIONS)
-                .bind(runs)
-                .bind(keys)
-                .bind(versions)
-                .bind(limit)
-                .fetch_all(&mut *db)
-                .await?,
-        )?;
+        let submissions: Vec<(String, String, Option<String>)> =
+            bounded(dao::submissions(db, runs, keys, versions).await?)?;
         if submissions.len() != expected {
             return Err(ReadError::Invalid);
         }
@@ -151,17 +138,10 @@ pub(super) async fn load(db: &mut PgConnection, ids: &[String]) -> Result<Value,
                 a.reviewed.insert(user);
             }
         }
-        let pins =
-            super::super::amendments::reduce(db, sqlx::query(PINS).bind(ids), ids.len()).await?;
+        let pins = dao::pins(db, ids).await?;
         let (runs, revisions): (Vec<_>, Vec<_>) = pins.into_iter().unzip();
-        let decisions: Vec<(String, String, String)> = bounded(
-            sqlx::query_as(DECISIONS)
-                .bind(runs)
-                .bind(limit)
-                .bind(revisions)
-                .fetch_all(&mut *db)
-                .await?,
-        )?;
+        let decisions: Vec<(String, String, String)> =
+            bounded(dao::decisions(db, runs, revisions).await?)?;
         for (id, user, competency) in decisions {
             let a = data.get_mut(&id).ok_or(ReadError::Invalid)?;
             a.assessed.insert(user.clone());

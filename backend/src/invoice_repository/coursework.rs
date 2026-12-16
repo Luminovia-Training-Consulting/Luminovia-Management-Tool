@@ -14,6 +14,7 @@ mod actions;
 mod assignments;
 mod moderation;
 mod peer;
+mod review_dao;
 mod reviews;
 mod submissions;
 mod teams;

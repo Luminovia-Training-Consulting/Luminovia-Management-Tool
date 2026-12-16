@@ -3,6 +3,7 @@
 //! statement and its normal source and destination permissions must pass.
 use super::{ACCOUNT, ACCOUNT_HASH, HOOKS, Hook, STATE, STATE_HASH, gate};
 use crate::participant_hooks::{Trigger, fingerprint};
+use luminovia_backend::invoice_repository::identity_worker::identity_transition_signatures;
 use luminovia_backend::worker_transitions as sql;
 use std::io::{self, Write};
 
@@ -43,8 +44,14 @@ pub(super) fn paired(out: &mut impl Write, login: &str, h: &Hook) -> io::Result<
     let original_gate = gate(statements.iter().copied());
     let active = super::active(h).collect::<Vec<_>>();
     let api = fingerprint(&active);
-    let worker_queries = fingerprint(queries);
-    let render = |api: String| {
+    let old_worker = fingerprint(queries);
+    let next = identity_transition_signatures(table);
+    let new_worker = if next.is_empty() {
+        old_worker.clone()
+    } else {
+        fingerprint(next)
+    };
+    let render = |api: String, worker_queries: &str| {
         format!("after {event} on private.{table} for each row when ((pg_trigger_depth()=0 and case
  when current_user='authenticated'::name and {api} then
  obj_description(to_regclass('private.journal_event'),'pg_class') collate \"C\"='Luminovia Rust audit producer v1 '||session_user::text
@@ -52,24 +59,36 @@ pub(super) fn paired(out: &mut impl Write, login: &str, h: &Hook) -> io::Result<
  obj_description(to_regclass('{worker}'),'pg_class') collate \"C\"='Luminovia Rust audit producer v1 '||session_user::text
  else false end) is not true) execute function private.{routine}()")
     };
-    let handler = render(api);
-    let prior = render(fingerprint(statements));
+    let handler = render(api.clone(), &new_worker);
+    let prior = render(fingerprint(statements), &old_worker);
+    // The previous mail release already used the bound settings receipt,
+    // with the original SMTP/IMAP signatures for test requests.
+    let mixed = if *table == "mail_configuration_audit" {
+        render(
+            fingerprint(&[statements[0], statements[1], active[2]]),
+            &old_worker,
+        )
+    } else {
+        render(api, &old_worker)
+    };
     writeln!(
         out,
         r#"select coalesce(substring(obj_description(to_regclass('private.journal_event'),'pg_class')
  from '^Luminovia Rust audit producer v1 ([a-z_][a-z0-9_]{{0,62}})$'),'{login}') as state_api \gset
 create trigger luminovia_state_v1 after {event} on private.{table} for each row
  when ((session_user=:'state_api'::name and {original_gate}) is not true) execute function private.{routine}();
+create trigger luminovia_state_mixed {mixed};
 create trigger luminovia_state_prior {prior};
 create trigger luminovia_state_next {handler};
 select (case when exists(select from pg_trigger t where t.tgrelid='private.{table}'::regclass and t.tgname='{name}'
  and t.tgenabled='O' and not t.tgisinternal and t.tgfoid='private.{routine}()'::regprocedure
  and encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex')='{digest}'
  and (pg_get_triggerdef(t.oid)=$original$CREATE TRIGGER {name} AFTER {event} ON private.{table} FOR EACH ROW EXECUTE FUNCTION private.{routine}()$original$
- or exists(select from pg_trigger p where p.tgrelid=t.tgrelid and p.tgname in('luminovia_state_v1','luminovia_state_prior','luminovia_state_next')
+ or exists(select from pg_trigger p where p.tgrelid=t.tgrelid and p.tgname in('luminovia_state_v1','luminovia_state_mixed','luminovia_state_prior','luminovia_state_next')
  and pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(p.oid),'CREATE TRIGGER '||p.tgname||' ','CREATE TRIGGER {name} '))))
  then '{login}' else '' end)::regrole;
 drop trigger luminovia_state_v1 on private.{table};
+drop trigger luminovia_state_mixed on private.{table};
 drop trigger luminovia_state_prior on private.{table};
 drop trigger luminovia_state_next on private.{table};
 create or replace trigger {name} {handler};
@@ -100,19 +119,17 @@ pub(crate) fn install(out: &mut impl Write, login: &str, mail: bool) -> io::Resu
             format!(r#""{login}""#),
             "identity_scope",
             "('account.creation_failed','account.invitation.reserved','account.invitation.sent','account.invitation.failed','invitation.delivery_rejected')",
-            &[
-                sql::CREATE_FAILED,
-                sql::INVITED,
-                sql::DISPATCH,
-                sql::DELIVERED,
-                sql::RESERVE,
-                sql::FAILED,
-                sql::REJECTED,
-                sql::CREATED,
-            ][..],
+            &[sql::CREATE_FAILED, sql::INVITED][..],
         )
     };
-    let signature = fingerprint(queries);
+    let mut signed = queries.to_vec();
+    if !mail {
+        signed.extend_from_slice(identity_transition_signatures("academy_account_requests"));
+        signed.extend_from_slice(identity_transition_signatures(
+            "company_participant_invitation_dispatches",
+        ));
+    }
+    let signature = fingerprint(&signed);
     crate::delivery_events::verify_activity(out, login)?;
     writeln!(
         out,
@@ -131,7 +148,9 @@ pub(crate) fn install(out: &mut impl Write, login: &str, mail: bool) -> io::Resu
         paired(out, login, h)?;
     }
     if !mail {
-        let dispatch = fingerprint(&[sql::DISPATCH, sql::DELIVERED]);
+        let dispatch = fingerprint(identity_transition_signatures(
+            "company_participant_invitation_dispatches",
+        ));
         writeln!(
             out,
             r#"create or replace view private.identity_dispatch_origin with(security_barrier=true) as

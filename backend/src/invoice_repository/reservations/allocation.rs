@@ -4,9 +4,7 @@ use crate::invoice_repository::write_limits::Rate;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 
-#[path = "../../avatar_sql.rs"]
-mod version_writer;
-
+use super::allocation_dao;
 pub(super) struct Input<'a> {
     pub name: &'a str,
     pub mime: &'a str,
@@ -234,46 +232,13 @@ pub(super) async fn reserve(
         if bound {
             return Err(CONFLICT);
         }
-        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_RESERVATION_WRITE_DOCUMENT)
-            .bind(input.name).bind(input.mime).bind(input.size).execute(&mut *db).await?;
         previous.checked_add(1).ok_or(INVALID)?
     } else {
-        sqlx::query(
-            crate::invoice_repository::business_activity::CREATED_RESERVATION_WRITE_DOCUMENT,
-        )
-        .bind(&document)
-        .bind(owner)
-        .bind(input.scope)
-        .bind(input.kind)
-        .bind(input.room)
-        .bind(input.job)
-        .bind(input.name)
-        .bind(input.mime)
-        .bind(input.size)
-        .bind(input.request)
-        .bind(input.message_only)
-        .execute(&mut *db)
-        .await?;
         1
     };
+    allocation_dao::save(db, &document, owner, &input).await?;
     let path = format!("{}/{document}/{version_id}", actor.id);
-    sqlx::query(version_writer::INSERT_VERSION)
-        .bind(&version_id)
-        .bind(&document)
-        .bind(version)
-        .bind(&path)
-        .bind(input.name)
-        .bind(input.mime)
-        .bind(input.size)
-        .bind(input.request)
-        .execute(&mut *db)
-        .await?;
-    sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_RESERVATION_WRITE_DOCUMENT_2,
-    )
-    .bind(&version_id)
-    .execute(&mut *db)
-    .await?;
+    allocation_dao::record(db, &document, &version_id, version, &path, &input).await?;
     crate::invoice_repository::journal_dao::reservation_write_audit(
         db,
         &document,

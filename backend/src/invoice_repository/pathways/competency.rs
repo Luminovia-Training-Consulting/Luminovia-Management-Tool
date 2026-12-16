@@ -28,8 +28,7 @@ pub(super) async fn pin(db: &mut PgConnection) -> Result<(i32, Value)> {
     let Some(pin) = wire_read_dao::pin_revision(db).await? else {
         return Ok((0, Value::Null));
     };
-    let r=sqlx::query("select p.revision::int,p.framework_id::text,p.framework_revision::int,d.content::text from private.paths_pins p left join private.paths_definitions d on d.framework_id=p.framework_id and d.revision=p.framework_revision where p.revision=$1")
- .bind(pin).fetch_optional(db).await?;
+    let r = wire_read_dao::pin(db, pin).await?;
     let Some(row) = r else {
         return Ok((0, Value::Null));
     };
@@ -75,9 +74,9 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
     let (revision, pinned) = pin(db).await?;
     let mut options = Vec::new();
     if manager {
-        for row in sqlx::query("select h.id::text,h.revision::int,h.archived,d.content::text from private.paths_frameworks h join private.paths_definitions d on d.framework_id=h.id and d.revision=h.revision order by d.content->>'title',h.id").fetch_all(&mut *db).await?{
- options.push(json!({"id":text(&row,"id")?,"revision":row.try_get::<i32,_>("revision")?,"archived":flag(&row,"archived")?,"content":parse(&text(&row,"content")?)?}));
- }
+        for row in wire_read_dao::options(db).await? {
+            options.push(json!({"id":text(&row,"id")?,"revision":row.try_get::<i32,_>("revision")?,"archived":flag(&row,"archived")?,"content":parse(&text(&row,"content")?)?}));
+        }
     }
     let mut current = json!({});
     let mut decisions = Vec::new();
@@ -94,10 +93,7 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
                 exam = assessments::exam(db).await?;
             }
         }
-        let rows=sqlx::query("select x.pin_revision::int,x.revision::int,x.competency_id::text,x.level_id::text,x.evidence_note,x.created_at::text,x.assignment_evidence::text,x.text_exam_evidence::text,x.quiz_id::text,x.quiz_version::int,x.score::text,p.framework_id::text,p.framework_revision::int
- from private.paths_decisions x join private.paths_pins p on p.revision=x.pin_revision
- join private.paths_definitions d on d.framework_id=p.framework_id and d.revision=p.framework_revision
- order by x.created_at desc,x.pin_revision desc,x.competency_id,x.revision desc limit 51 offset $1").bind(q.p_offset).fetch_all(&mut *db).await?;
+        let rows = wire_read_dao::decisions(db, q.p_offset as u64).await?;
         // The page is bounded to 51 decisions. Load each referenced immutable
         // framework revision once, under this read transaction's snapshot.
         let mut keys = HashSet::new();
@@ -109,18 +105,8 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
         }
         let mut frameworks = HashMap::with_capacity(keys.len());
         if !keys.is_empty() {
-            let (framework_ids, framework_revisions): (Vec<_>, Vec<_>) = keys.into_iter().unzip();
             for (framework_id, framework_revision, body) in
-                sqlx::query_as::<_, (String, i32, String)>(
-                    "select d.framework_id::text,d.revision::int,d.content::text
-                 from private.paths_definitions d
-                 join unnest($1::text[]::uuid[],$2::int[]) as wanted(framework_id,revision)
-                   on wanted.framework_id=d.framework_id and wanted.revision=d.revision",
-                )
-                .bind(&framework_ids)
-                .bind(&framework_revisions)
-                .fetch_all(&mut *db)
-                .await?
+                wire_read_dao::definitions(db, keys).await?
             {
                 frameworks.insert((framework_id, framework_revision), parse(&body)?);
             }

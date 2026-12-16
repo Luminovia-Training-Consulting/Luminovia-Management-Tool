@@ -10,8 +10,8 @@ use sea_query::{
 use sqlx::{PgConnection, Result};
 use std::sync::LazyLock;
 
-pub(super) struct New(WithQuery);
-pub(super) struct Mutation(WithQuery);
+pub(super) struct New(pub(super) WithQuery);
+pub(super) struct Mutation(pub(super) WithQuery);
 impl New {
     pub(super) async fn save(self, db: &mut PgConnection) -> Result<String> {
         let (s, a) = statement(&self.0);
@@ -24,7 +24,7 @@ impl Mutation {
         Ok(sqlx::query_with(s, a).execute(db).await?.rows_affected())
     }
 }
-fn created(mut write: InsertStatement, kind: &'static str) -> New {
+pub(super) fn created(mut write: InsertStatement, kind: &'static str) -> New {
     write.returning_col("id");
     New(business_write(
         write,
@@ -32,7 +32,7 @@ fn created(mut write: InsertStatement, kind: &'static str) -> New {
         Some(Query::select().expr(text("id")).take()),
     ))
 }
-fn changed(
+pub(super) fn changed(
     write: impl Into<SubQueryStatement>,
     kind: &'static str,
     action: &'static str,
@@ -43,16 +43,16 @@ fn changed(
         None,
     ))
 }
-fn actor() -> Expr {
+pub(super) fn actor() -> Expr {
     Func::cust("auth.uid").into()
 }
-fn cast(s: Option<&str>, ty: &'static str) -> Expr {
+pub(super) fn cast(s: Option<&str>, ty: &'static str) -> Expr {
     Expr::val(s.map(str::to_owned)).cast_as("text").cast_as(ty)
 }
-fn stamp(s: &str) -> Expr {
+pub(super) fn stamp(s: &str) -> Expr {
     cast(Some(s), "timestamptz")
 }
-fn val(s: &str) -> Expr {
+pub(super) fn val(s: &str) -> Expr {
     Expr::val(s.to_owned())
 }
 

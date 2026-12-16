@@ -1,21 +1,14 @@
 //! Both commands lock the source job and claim first. Only directed
 //! acceptance records a reconciliation event for each open market offer.
 use super::{PgConnection, Result, STALE, bounded, dao, json};
+use crate::invoice_repository::jobs::change_activity_dao as changes_dao;
 
 async fn cancel_open(db: &mut PgConnection) -> Result<Vec<String>> {
     let offers = bounded(dao::open_offers(db).await?)?;
     let mut closed = Vec::with_capacity(offers.len());
     for (id, version) in offers {
         let next = version.checked_add(1).ok_or(STALE)?;
-        let changed = sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_HANDOFF_CLOSE_MARKET,
-        )
-        .bind(&id)
-        .bind(next)
-        .bind(version)
-        .execute(&mut *db)
-        .await?;
-        if changed.rows_affected() != 1 {
+        if changes_dao::cancel(&id, version, next).apply(db).await? != 1 {
             return Err(STALE);
         }
         closed.push(id);

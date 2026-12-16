@@ -9,6 +9,8 @@ use crate::deletion_worker::{
 use sqlx::{PgPool, Postgres, Transaction};
 pub(super) mod account;
 mod apply;
+mod apply_dao;
+mod scope_dao;
 mod auth;
 pub(super) mod cleanup;
 mod dao;

@@ -121,10 +121,7 @@ pub(super) async fn save(db: &mut PgConnection, input: Offer<'_>) -> Result<Stri
             .fetch_one(&mut *db)
             .await?;
     local_context!(&mut *db, "plan_job" => &job).await?;
-    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_CREATED_PLAN_CAT_SLOTS)
-        .bind(&job)
-        .execute(&mut *db)
-        .await?;
+    crate::invoice_repository::plan::activity_dao::slots(db, &job).await?;
     sqlx::query(
         crate::invoice_repository::taxonomy::topics(
             db,

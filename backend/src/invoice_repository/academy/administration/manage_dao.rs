@@ -1,4 +1,5 @@
 use super::{DENIED, PgConnection, Result, Value};
+use crate::invoice_repository::academy_activity_dao as commands;
 use crate::invoice_repository::activity_dao::{business, business_write};
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{Expr, ExprTrait, Order, Query, WithQuery};
@@ -37,13 +38,8 @@ async fn lock_roles(db: &mut PgConnection, view: &'static str) -> Result<()> {
 }
 
 pub(super) async fn change_role(db: &mut PgConnection, member: &str, enable: bool) -> Result<bool> {
-    let sql = if enable {
-        crate::invoice_repository::business_activity::CREATED_ACADEMY_MANAGE_MANAGEMENT_ROLE
-    } else {
-        crate::invoice_repository::business_activity::DELETED_ACADEMY_MANAGE_MANAGEMENT_ROLE
-    };
-    let changed = sqlx::query(sql).bind(member).execute(db).await?;
-    Ok(enable || changed.rows_affected() == 1)
+    let changed = commands::execute(db, commands::management(member, enable)).await?;
+    Ok(enable || changed == 1)
 }
 
 pub(super) async fn update_delegation(
@@ -122,12 +118,7 @@ pub(super) async fn lock_activation(db: &mut PgConnection) -> Result<bool> {
 }
 
 pub(super) async fn set_active(db: &mut PgConnection, active: bool) -> Result<()> {
-    sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_ACTIVATION_MEMBER,
-    )
-    .bind(active)
-    .execute(db)
-    .await?;
+    commands::execute(db, commands::activate(active)).await?;
     Ok(())
 }
 

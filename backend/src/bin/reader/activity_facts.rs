@@ -180,6 +180,8 @@ fn active(hook: &Hook) -> impl Iterator<Item = &'static str> + '_ {
                     | INVITE
                     | DISPATCH
                     | DUPLICATE
+                    | SMTP
+                    | IMAP
                     | SAVE_MAIL
             )
         })

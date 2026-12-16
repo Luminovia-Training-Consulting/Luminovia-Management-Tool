@@ -1,5 +1,6 @@
 use super::*;
 mod wire_read_dao;
+pub(in crate::invoice_repository) use wire_read_dao::signatures;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Response {
@@ -23,7 +24,7 @@ pub(crate) const PRIOR: &str =
 
 pub(super) async fn eligibility(db: &mut PgConnection, key: &str) -> Result<&'static str> {
     let now = Timestamp::now();
-    let mut slots = sqlx::query(OFFER).bind(key).fetch(db);
+    let mut slots = wire_read_dao::eligibility(db, key, None);
     let mut offer = None;
     while let Some(row) = std::future::poll_fn(|cx| slots.as_mut().poll_next(cx)).await {
         let row = row?;
@@ -67,7 +68,7 @@ async fn in_progress(db: &mut PgConnection, key: &str) -> Result<bool> {
     let now = Timestamp::now();
     // Two independent streams of boundaries avoid multiplying job and
     // assignment sessions. A single future match prevents a reservation.
-    let mut windows = sqlx::query(PRIOR).bind(key).bind(utc(now)).fetch(db);
+    let mut windows = wire_read_dao::eligibility(db, key, Some(utc(now)));
     while let Some(row) = std::future::poll_fn(|cx| windows.as_mut().poll_next(cx)).await {
         let row = row?;
         if row.try_get::<bool, _>("assigned")?

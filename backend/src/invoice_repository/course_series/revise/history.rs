@@ -20,11 +20,7 @@ pub(super) async fn runs(
     active: bool,
     manager: bool,
 ) -> Result<Vec<Value>> {
-    let details = bounded(sqlx::query(
-        "select id::text,published,archived,allocated,enrolled,owned,class_id::text,
-         delivery_type,venue,defaults::text from private.calendar_details
-         where id=any($1::text[]::uuid[]) and organisation_id=$2::text::uuid and time_zone=$3 limit $4"
-    ).bind(&ids).bind(org).bind(zone).bind(LIMIT).fetch_all(&mut *db).await?)?;
+    let details = bounded(dao::details(db, &ids, org, zone).await?)?;
     let mut runs = BTreeMap::new();
     for row in details {
         let key: String = row.try_get("id")?;
@@ -55,13 +51,7 @@ pub(super) async fn runs(
     if runs.len() != ids.len() || ids.iter().any(|id| !runs.contains_key(id)) {
         return Err(DENIED);
     }
-    let mut history = sqlx::query(
-        "select course_run_id::text,id::text,starts_at::text,ends_at::text,linked
-         from private.calendar_history h where course_run_id=any($1::text[]::uuid[])
-         order by h.course_run_id,h.starts_at,h.ends_at,h.id",
-    )
-    .bind(&ids)
-    .fetch(db);
+    let mut history = dao::history(db, &ids);
     let now = Timestamp::now();
     while let Some(row) = std::future::poll_fn(|cx| history.as_mut().poll_next(cx)).await {
         let row = row?;

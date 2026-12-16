@@ -1,4 +1,5 @@
 use super::{DENIED, PgConnection, Result};
+use crate::invoice_repository::academy_activity_dao as commands;
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{Expr, ExprTrait, Func, Order, Query, SelectStatement};
 
@@ -181,13 +182,8 @@ pub(super) async fn duplicate(db: &mut PgConnection, name: &str) -> Result<bool>
 }
 
 pub(super) async fn create(db: &mut PgConnection, name: &str, zone: &str) -> Result<Organisation> {
-    Ok(sqlx::query_as(
-        crate::invoice_repository::business_activity::CREATED_ACADEMY_CREATE_ORGANISATION,
-    )
-    .bind(name)
-    .bind(zone)
-    .fetch_one(db)
-    .await?)
+    let (sql, args) = statement(&commands::organisation(name, zone));
+    Ok(sqlx::query_as_with(sql, args).fetch_one(db).await?)
 }
 
 pub(super) async fn record_request(

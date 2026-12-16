@@ -196,10 +196,8 @@ impl Import {
                 .bind(offer.claim_deadline.as_deref())
                 .fetch_one(&mut *db)
                 .await?;
-        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_CREATED_IMPORT_SLOTS)
-            .bind(&job)
-            .bind(&run_id)
-            .execute(&mut *db)
+        crate::invoice_repository::slot_write::JobSlots::Import
+            .create(db, &job, &run_id)
             .await?;
         if !job_topics.is_empty() {
             sqlx::query(

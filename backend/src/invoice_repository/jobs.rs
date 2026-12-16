@@ -11,6 +11,8 @@ mod allocate;
 use super::amendments;
 mod briefing;
 mod candidates;
+mod change_activity_dao;
+pub use change_activity_dao::{job_change_hooks, replanned_course_signatures};
 pub(super) mod changes;
 mod correction;
 pub(super) mod creation;

@@ -5,6 +5,11 @@ use super::{
     period::{stamp, utc},
 };
 use sqlx::PgConnection;
+mod dao;
+pub use dao::{
+    JobSlots, academy_signature, busy_signature, insert_signature, job_slot_hooks,
+    profile_signature,
+};
 
 type Result<T> = std::result::Result<T, ReadError>;
 #[derive(Clone, Copy)]
@@ -88,18 +93,13 @@ impl Target {
             "slot_source" => self.views().0,
         )
         .await?;
-        sqlx::query(LOCK)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(ReadError::Denied)?;
+        if !dao::lock(db).await? {
+            return Err(ReadError::Denied);
+        }
         crate::invoice_repository::context_dao::Lock::identifier("", teacher)
             .acquire(&mut *db)
             .await?;
-        let windows = sqlx::query_as::<_, (String, String)>(BUSY)
-            .bind(utc(first))
-            .bind(utc(last))
-            .fetch_all(&mut *db)
-            .await?;
+        let windows = dao::windows(db, utc(first), utc(last)).await?;
         if windows.len() > 50000 {
             return Err(ReadError::TooLarge);
         }
@@ -112,13 +112,7 @@ impl Target {
         }
         let (starts, ends): (Vec<_>, Vec<_>) =
             spans.into_iter().map(|(a, b)| (utc(a), utc(b))).unzip();
-        let done = sqlx::query(self.statement())
-            .persistent(false)
-            .bind(claim)
-            .bind(teacher)
-            .bind(starts)
-            .bind(ends)
-            .execute(&mut *db)
+        let done = dao::reserve(db, self, claim, teacher, starts, ends)
             .await
             .map_err(|e| {
                 if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("23P01") {
@@ -168,7 +162,7 @@ pub(super) struct AcademyCheck {
 
 pub(super) async fn academy_check(db: &mut PgConnection) -> Result<Option<AcademyCheck>> {
     use sqlx::Row;
-    let mut rows = sqlx::query(ACADEMY_BOUNDARIES).fetch(db);
+    let mut rows = dao::boundaries(db);
     let mut course = 0_u64;
     let mut busy = 0_u64;
     let mut check = None;

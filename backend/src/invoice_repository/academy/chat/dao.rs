@@ -117,32 +117,21 @@ pub(super) async fn audit(db: &mut PgConnection, room: &str, details: String) ->
     Ok(())
 }
 
-pub(super) async fn open_seed(db: &mut PgConnection) -> Result<()> {
-    sqlx::query(
-        "declare academy_chat_seed_cursor no scroll cursor for
-        select user_id::text from private.academy_chat_seed order by user_id",
-    )
-    .persistent(false)
-    .execute(db)
-    .await?;
-    Ok(())
-}
-
-pub(super) async fn seed_batch(db: &mut PgConnection) -> Result<Vec<String>> {
-    Ok(
-        sqlx::query_scalar("fetch forward 256 from academy_chat_seed_cursor")
-            .persistent(false)
-            .fetch_all(db)
-            .await?,
-    )
-}
-
-pub(super) async fn close_seed(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("close academy_chat_seed_cursor")
-        .persistent(false)
-        .execute(db)
-        .await?;
-    Ok(())
+pub(super) const SEED_BATCH: usize = 256;
+pub(super) async fn seed_batch(db: &mut PgConnection, after: Option<&str>) -> Result<Vec<String>> {
+    let mut query = Query::select();
+    query
+        .expr(text("user_id"))
+        .from_as(("private", "academy_chat_seed"), "s");
+    if let Some(previous) = after {
+        query.and_where(Expr::col(("s", "user_id")).gt(uuid(previous)));
+    }
+    let (sql, args) = statement(
+        query
+            .order_by(("s", "user_id"), sea_query::Order::Asc)
+            .limit(SEED_BATCH as u64),
+    );
+    Ok(sqlx::query_scalar_with(sql, args).fetch_all(db).await?)
 }
 
 pub(super) async fn add_members(

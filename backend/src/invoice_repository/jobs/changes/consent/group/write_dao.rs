@@ -1,4 +1,4 @@
-//! Shared-schedule reads, gates and consent events. The two activity writes
+//! Shared-schedule reads, gates and consent events. The activity writes
 //! must retain the exact statement signatures installed by the reader.
 use crate::invoice_repository::{
     builder::{statement, text, uuid},
@@ -39,26 +39,9 @@ pub(super) async fn siblings(db: &mut PgConnection, claim: &str) -> Result<Vec<S
     );
     sqlx::query_scalar_with(sql, args).fetch_all(db).await
 }
-pub(super) struct Sibling<'a> {
-    pub claim: &'a str,
-    pub teacher: &'a str,
-    pub reason: &'a str,
-    pub original: &'a str,
-    pub proposed: String,
-    pub fingerprint: String,
-    pub group: &'a str,
-}
+pub(super) use crate::invoice_repository::jobs::change_activity_dao::Sibling;
 pub(super) async fn insert(db: &mut PgConnection, s: Sibling<'_>) -> Result<String> {
-    sqlx::query_scalar(activity::CREATED_REPLAN_SIBLINGS)
-        .bind(s.claim)
-        .bind(s.teacher)
-        .bind(s.reason)
-        .bind(s.original)
-        .bind(s.proposed)
-        .bind(s.fingerprint)
-        .bind(s.group)
-        .fetch_one(db)
-        .await
+    s.create().save(db).await
 }
 pub(super) async fn submitted(db: &mut PgConnection, key: &str, snapshot: String) -> Result<()> {
     let (sql, args) = statement(

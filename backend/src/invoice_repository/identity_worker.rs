@@ -16,6 +16,8 @@ mod password;
 mod placement;
 mod provision;
 mod reserve;
+mod transition_dao;
+pub use transition_dao::identity_transition_signatures;
 mod roles_input;
 pub use academy::{academy_reject_invitation_delivery, finish_academy_account};
 pub use execute::{IDENTITY_WORKER_ROUTES, execute};

@@ -230,11 +230,7 @@ pub(super) async fn conflicts(
             }
         }
         let last = merged.last().ok_or(BAD)?.1;
-        let mut rows = sqlx::query(
-            "select class_id::text,delivery_type,venue,defaults::text,config::text,starts_at::text,ends_at::text
-             from private.calendar_recorded where not(id=any($1::text[]::uuid[]))
-             and starts_at<$2::text::timestamptz and ends_at>$3::text::timestamptz limit $4")
-            .bind(replaced).bind(utc(last)).bind(utc(first)).bind(LIMIT).fetch(db);
+        let mut rows = dao::recorded(db, replaced, utc(first), utc(last));
         let mut count = 0usize;
         while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
             let row = row?;

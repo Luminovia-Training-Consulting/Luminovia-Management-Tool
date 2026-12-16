@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::jobs::change_activity_dao as writes;
 use crate::invoice_repository::training::receipts::fingerprint;
 use validation::normalize;
 #[derive(Deserialize)]
@@ -297,19 +298,17 @@ pub(in crate::invoice_repository::jobs) async fn save(
             return Err(STALE);
         }
         let previous = previous_draft(&row)?;
-        if sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_AMEND_REQUESTS,
+        if writes::revise(
+            &key,
+            reason,
+            next.to_string(),
+            coordination,
+            version,
+            version.checked_add(1).ok_or(STALE)?,
+            &utc(Timestamp::now()),
         )
-        .bind(&key)
-        .bind(reason)
-        .bind(next.to_string())
-        .bind(coordination)
-        .bind(version.checked_add(1).ok_or(STALE)?)
-        .bind(utc(Timestamp::now()))
-        .bind(version)
-        .execute(&mut *db)
+        .apply(db)
         .await?
-        .rows_affected()
             != 1
         {
             return Err(STALE);
@@ -319,22 +318,22 @@ pub(in crate::invoice_repository::jobs) async fn save(
         if version != 0 {
             return Err(STALE);
         }
-        let key = sqlx::query_scalar::<_, String>(
-            crate::invoice_repository::business_activity::CREATED_AMEND_REQUESTS,
-        )
-        .bind(claim)
-        .bind(text(&s.row, "lecturer_id")?)
-        .bind(reason)
-        .bind(encoded)
-        .bind(next.to_string())
-        .bind(digest)
-        .bind(!s.staff)
-        .bind(coordination)
-        .fetch_one(&mut *db)
+        let key = writes::Draft {
+            claim: &claim,
+            teacher: text(&s.row, "lecturer_id")?,
+            reason,
+            encoded,
+            proposed: next.to_string(),
+            digest,
+            customer: !s.staff,
+            coordination,
+        }
+        .create()
+        .save(db)
         .await?;
         (key, Value::Null)
     };
     let snapshot = json!({"before":before,"reason":reason,"proposed":next});
-    sqlx::query("insert into private.amend_events(change_id,actor_id,action,previous_version,snapshot) values($1::text::uuid,auth.uid(),'saved',$2,$3::text::jsonb)").bind(&result).bind(version).bind(snapshot.to_string()).execute(&mut *db).await?;
+    dao::saved(db, &result, version, snapshot.to_string()).await?;
     receipt(db, &req, &payload, &result).await
 }

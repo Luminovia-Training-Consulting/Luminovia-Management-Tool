@@ -302,11 +302,20 @@ impl Mark {
             notice.arm(db, &session.run).await?;
         }
         let version: i32 = if previous == 0 {
-            sqlx::query_scalar("insert into private.att_write_mark
- (session_id,user_id,state,minutes,register_status,arrival_at,departure_at,staff_note)
- values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6::text::timestamptz,$7::text::timestamptz,$8) returning version")
- .bind(&session.key).bind(&self.user_id).bind(state).bind(duration).bind(&self.status)
- .bind(arrival).bind(departure).bind(note).fetch_one(&mut *db).await?
+            dao::initial(
+                db,
+                dao::Mark {
+                    session: &session.key,
+                    user: &self.user_id,
+                    state,
+                    minutes: duration,
+                    status: &self.status,
+                    arrival,
+                    departure,
+                    note,
+                },
+            )
+            .await?
         } else {
             sqlx::query_scalar(
                 "update private.att_write_mark set state=$1,minutes=$2,register_status=$3,

@@ -1,4 +1,5 @@
 use crate::invoice_repository::ReadError;
+use crate::invoice_repository::academy_activity_dao as commands;
 use sea_query::{Expr, ExprTrait, Func, LockType, Query};
 use sqlx::PgConnection;
 
@@ -50,27 +51,14 @@ pub(super) async fn create_position(
     position: &str,
     claim: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_STAFF_POSITION)
-        .bind(position)
-        .execute(&mut *db)
-        .await?;
-    sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_CREATED_ACADEMY_ASSIGN_JOB_SESSIONS,
-    )
-    .bind(position)
-    .execute(&mut *db)
-    .await?;
-    sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_STAFF_CLAIM)
-        .bind(claim)
-        .execute(&mut *db)
-        .await?;
+    commands::execute(db, commands::position(position)).await?;
+    commands::execute(db, commands::sessions(position)).await?;
+    commands::execute(db, commands::claim(claim)).await?;
     Ok(())
 }
 
 pub(super) async fn create_allocation(db: &mut PgConnection) -> Result<(), sqlx::Error> {
-    sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_STAFF_ALLOCATION)
-        .execute(db)
-        .await?;
+    commands::execute(db, commands::allocation()).await?;
     Ok(())
 }
 

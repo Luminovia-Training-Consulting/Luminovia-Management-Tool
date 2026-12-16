@@ -22,6 +22,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
             "INSERT",
             "claim.confirmed",
             &[
+                luminovia_backend::invoice_repository::AcademyWrite::Claim.signature(),
                 sql::CREATED_ACADEMY_STAFF_CLAIM,
                 sql::CREATED_ALLOCATE_CLAIMS,
                 sql::CREATED_IMPORT_CLAIMS,

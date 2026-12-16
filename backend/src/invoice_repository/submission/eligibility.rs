@@ -24,14 +24,7 @@ pub(super) async fn ordinary(db: &mut PgConnection, ids: &[String], due: &str) -
             _ => return Err(DENIED),
         }
     }
-    let reserved = sqlx::query(
-        "select 1 from private.series_approvals
-         where mine and claim_id=any($1::text[]::uuid[]) and revoked_at is null limit 1",
-    )
-    .bind(ids)
-    .fetch_optional(&mut *db)
-    .await?
-    .is_some();
+    let reserved = dao::reserved(db, ids).await?;
     if reserved {
         return Err(STALE);
     }
@@ -97,29 +90,7 @@ pub(super) async fn approved(
     approval: &str,
     is_series: bool,
 ) -> Result<Invoice> {
-    let lock = if is_series {
-        "select c.id::text from private.submission_lock_claim c join private.submission_lock_series a on a.claim_id=c.id for update of c,a"
-    } else {
-        "select c.id::text from private.submission_lock_claim c join private.submission_lock_exception a on a.claim_id=c.id for update of c,a"
-    };
-    let claim: String = sqlx::query_scalar(lock)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
-    let query = if is_series {
-        "select id::text,currency::text,due_on::text,gross_amount::text,credit_amount::text,kind,basis::text,
- basis->>'amendment' as amendment,credited_payment_ids::text[] as credits,revoked_at is not null as revoked
- from private.series_approvals where id=$1::text::uuid and claim_id=$2::text::uuid and mine"
-    } else {
-        "select id::text,currency::text,due_on::text,amount::text,basis::text,basis->>'amendment' as amendment,
- revoked_at is not null as revoked from private.series_exceptions where id=$1::text::uuid and claim_id=$2::text::uuid and mine"
-    };
-    let row = sqlx::query(query)
-        .bind(approval)
-        .bind(&claim)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    let (claim, row) = dao::approval(db, approval, is_series).await?;
     let facts = series::facts::load(db, &[&claim])
         .await?
         .remove(&claim)
@@ -184,7 +155,7 @@ pub(super) async fn approved(
         due,
         items: vec![Item {
             claim,
-            amendment: row.try_get("amendment")?,
+            amendment: facts.amendment_id(),
             interim,
             authority,
         }],

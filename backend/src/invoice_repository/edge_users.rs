@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::HashMap;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+pub(super) mod dao;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;
@@ -64,7 +65,7 @@ async fn invite(db: &mut PgConnection, p: Invite) -> Result<Value> {
     .map_err(|_| INVALID)?;
     let request = InvitationsAdminRequest::parse("/rest/v1/rpc/reserve_account_invitation", &input)
         .ok_or(INVALID)?;
-    let actor:String=sqlx::query_scalar("select auth.uid()::text where current_setting('request.path',true)='/rpc/reserve_invitation'").fetch_optional(&mut *db).await?.ok_or(ReadError::Denied)?;
+    let actor = dao::actor(db).await?;
     local_context!(&mut *db,
         "request.path" => @fixed: "/rpc/reserve_account_invitation",
     )
@@ -123,32 +124,15 @@ async fn passport(db: &mut PgConnection, p: Passport) -> Result<Value> {
     );
     // Keep the database collation used by signed passports and the UUID
     // tie-breaker. Only a verified locale can select a column.
-    macro_rules! entries {
-        ($label:literal)=>{concat!(
-            "select id::text,label_de,label_en,archived,verified,valid_until::text,record_version::bigint,
-                    bound,withdrawn,original_name,version::bigint,sha256,bound_at::text
-             from private.passport_topics order by lower(", $label, "),passport_topics.id limit 251"
-        )};
-    }
-    let query = match p.p_locale.as_str() {
-        "de" => entries!("label_de"),
-        "en" => entries!("label_en"),
-        _ => return Err(BAD),
-    };
-    let rows = sqlx::query(query).fetch_all(&mut *db).await?;
+    let rows = dao::entries(db, &p.p_locale).await?;
     if rows.len() > 250 {
         return Err(ReadError::TooLarge);
     }
-    let versions = super::amendments::reduce(db, sqlx::query(PASSPORT_VERSIONS), 250).await?;
+    let versions = dao::versions(db).await?;
     let (topics, numbers): (Vec<_>, Vec<_>) = versions.into_iter().unzip();
     let mut attestations = HashMap::<String, PgRow>::new();
     if !topics.is_empty() {
-        for event in sqlx::query(PASSPORT_EVENTS)
-            .bind(&topics)
-            .bind(numbers)
-            .fetch_all(db)
-            .await?
-        {
+        for event in dao::events(db, &topics, numbers).await? {
             if attestations
                 .insert(event.try_get("topic_id")?, event)
                 .is_some()
@@ -299,11 +283,3 @@ fn render_passport(data: &Value, hash: &str) -> Result<Vec<String>> {
     })
     .map_err(|_| INVALID)
 }
-
-pub(super) const PASSPORT_VERSIONS: &str =
-    "select topic_id::text,version from private.passport_versions limit 50001";
-pub(super) const PASSPORT_EVENTS: &str =
-    "select topic_id::text,created_at::text,basis::text,verified,valid_until::text,
- evidence_sha256,evidence_withdrawn from private.passport_attestations a
- join unnest($1::text[]::uuid[],$2::integer[]) picked(topic,revision)
- on a.topic_id=picked.topic and a.version=picked.revision limit 251";

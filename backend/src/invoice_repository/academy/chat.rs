@@ -40,22 +40,22 @@ pub(super) async fn open(db: &mut PgConnection, input: CourseRoom) -> Result<Val
     Ok(json!(room))
 }
 
-// Keep one snapshot across all batches. The scoped seed view returns distinct
-// IDs. The creator can also be enrolled and must then retain both origins.
+// This serializable writer keeps one snapshot across pages. User IDs are
+// distinct in the actor-scoped seed view. Preserve both creator origins.
 async fn seed_room(db: &mut PgConnection, room: &str, actor: &str) -> Result<()> {
-    dao::open_seed(db).await?;
+    let mut after = None;
     let mut creator_enrolled = false;
     loop {
-        let batch = dao::seed_batch(db).await?;
+        let batch = dao::seed_batch(db, after.as_deref()).await?;
         if !batch.is_empty() {
             creator_enrolled |= batch.iter().any(|id| id == actor);
             dao::add_members(db, room, actor, &batch, true).await?;
         }
-        if batch.len() < 256 {
+        if batch.len() < dao::SEED_BATCH {
             break;
         }
+        after = batch.into_iter().last();
     }
-    dao::close_seed(db).await?;
     if !creator_enrolled {
         dao::add_members(db, room, actor, &[actor.to_owned()], false).await?;
     }

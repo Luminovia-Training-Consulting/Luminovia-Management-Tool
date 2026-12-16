@@ -1,6 +1,6 @@
-//! Changes to audited course assignments use the exact activity journal
-//! statements shared with the installer. Keep all bind order local to this DAO.
+//! Audited course assignments share their signatures with the installer.
 use crate::activity_facts_sql as facts;
+use crate::invoice_repository::jobs::change_activity_dao as changes_dao;
 use crate::invoice_repository::{
     builder::{statement, uuid},
     business_activity as activity,
@@ -8,32 +8,9 @@ use crate::invoice_repository::{
 use sea_query::{Expr, ExprTrait, Func, Query};
 use sqlx::{PgConnection, Result};
 
-pub(super) struct Amendment<'a> {
-    pub claim: &'a str,
-    pub change: &'a str,
-    pub version: i32,
-    pub original: String,
-    pub proposed: String,
-    pub manager: &'a str,
-    pub teacher: &'a str,
-    pub direct: bool,
-}
+pub(super) use changes_dao::Amendment;
 pub(super) async fn amend(db: &mut PgConnection, a: Amendment<'_>) -> Result<String> {
-    sqlx::query_scalar(activity::CREATED_REPLAN_AMENDMENTS)
-        .bind(a.claim)
-        .bind(a.change)
-        .bind(a.version)
-        .bind(a.original)
-        .bind(a.proposed)
-        .bind(a.manager)
-        .bind(a.teacher)
-        .bind(if a.direct {
-            "staff_correction"
-        } else {
-            "consented"
-        })
-        .fetch_one(db)
-        .await
+    a.insert().save(db).await
 }
 pub(super) struct Price<'a> {
     pub unit: &'a str,

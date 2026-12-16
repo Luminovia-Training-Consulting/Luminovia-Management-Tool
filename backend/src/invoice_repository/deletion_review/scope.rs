@@ -1,4 +1,5 @@
 use super::*;
+mod links_dao;
 use authority::Actor;
 mod course;
 mod job;
@@ -255,13 +256,7 @@ impl Scope {
             return Ok(groups);
         }
         // Keep the independent per-document limit while fetching all submission keys together.
-        let mut rows = sqlx::query_as::<_, (String, String)>(
-            "select v.document_id::text, s.version_id::text
-             from private.course_submissions s join public.document_versions v on v.id=s.version_id
-             where v.document_id=any($1::text[]::uuid[])",
-        )
-        .bind(docs)
-        .fetch(db);
+        let mut rows = links_dao::versions(db, docs);
         while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
             let (document, version) = row?;
             let versions = groups.entry(uuid(&document)?).or_default();
@@ -387,17 +382,7 @@ impl Scope {
 }
 mod edges;
 mod relations;
-async fn ids(db: &mut PgConnection, sql: &'static str, id: &str) -> Result<Vec<String>> {
-    checked(
-        sqlx::query_scalar::<_, String>(sql)
-            .bind(id)
-            .fetch_all(db)
-            .await?,
-    )?
-    .iter()
-    .map(|s| uuid(s))
-    .collect()
-}
+
 fn array(ids: &[String]) -> String {
     format!("'{{{}}}'::uuid[]", ids.join(","))
 }

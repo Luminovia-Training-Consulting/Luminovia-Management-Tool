@@ -49,31 +49,21 @@ async fn update_slots(db: &mut PgConnection, run: &str, slots: &[(i64, i64)]) ->
             return Err(EditError::Locked);
         }
     }
-    let mut starts = Vec::new();
-    let mut ends = Vec::new();
+    let mut additions = Vec::new();
     for &(a, b) in slots {
         if existing.remove(&(a, b)).is_none() {
-            starts.push(iso(a)?);
-            ends.push(iso(b)?);
+            additions.push((iso(a)?, iso(b)?));
         }
     }
     // Preserve row identities, attendance links and per-session overrides
     // for every retained interval, even if the form reordered its rows.
-    if !existing.is_empty() {
-        sqlx::query(crate::invoice_repository::business_activity::DELETED_EDIT_SLOT)
-            .bind(run)
-            .bind(existing.into_values().collect::<Vec<_>>())
-            .execute(&mut *db)
-            .await?;
-    }
-    if !starts.is_empty() {
-        sqlx::query(crate::invoice_repository::business_activity::CREATED_EDIT_SLOT)
-            .bind(run)
-            .bind(starts)
-            .bind(ends)
-            .execute(&mut *db)
-            .await?;
-    }
+    crate::invoice_repository::course_series::edit_slots(
+        db,
+        run,
+        existing.into_values().collect(),
+        additions,
+    )
+    .await?;
     Ok(())
 }
 pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value) -> Result<Value> {

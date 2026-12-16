@@ -133,3 +133,28 @@ pub fn certificate_activity_hooks() -> &'static [(
     });
     &*HOOKS
 }
+
+pub(super) async fn report(db: &mut PgConnection, session: &str) -> Result<()> {
+    use sea_query::Func;
+    let previous = Query::select()
+        .column("user_id")
+        .from(("private", "ws_edit_attendance"))
+        .and_where(Expr::col("session_id").eq(uuid(session)))
+        .and_where(Expr::col("user_id").eq(Func::cust("auth.uid")))
+        .take();
+    let row = Query::select()
+        .expr(uuid(session))
+        .expr(Func::cust("auth.uid"))
+        .expr(Expr::Constant("reported".into()))
+        .and_where(Expr::exists(previous).not())
+        .take();
+    let (sql, args) = statement(
+        Query::insert()
+            .into_table(("private", "ws_edit_attendance"))
+            .columns(["session_id", "user_id", "state"])
+            .select_from(row)
+            .expect("fixed attendance fields"),
+    );
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}

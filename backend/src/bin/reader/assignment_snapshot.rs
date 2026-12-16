@@ -9,6 +9,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         claims::CREATED_ALLOCATE_CLAIMS,
         claims::CREATED_PLAN_CAT_CLAIMS,
         claims::CREATED_IMPORT_CLAIMS,
+        luminovia_backend::invoice_repository::AcademyWrite::Claim.signature(),
         claims::CREATED_ACADEMY_STAFF_CLAIM,
     ]);
     let read = fingerprint(&[sql::CHECK]);

@@ -1,4 +1,5 @@
 use super::super::{DENIED, Result};
+use crate::invoice_repository::academy_activity_dao as commands;
 use crate::invoice_repository::builder::statement;
 use sea_query::{Expr, ExprTrait, Func, OnConflict, Query};
 use sqlx::PgConnection;
@@ -70,9 +71,12 @@ pub(super) async fn update_ui(
 }
 
 pub(super) async fn save_name(db: &mut PgConnection, value: &str) -> Result<Option<String>> {
-    Ok(sqlx::query_scalar(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_PERSONAL_WRITE_ACCOUNT).bind(value).fetch_optional(db).await?)
+    let (sql, args) = statement(&commands::profile(value, true));
+    Ok(sqlx::query_scalar_with(sql, args)
+        .fetch_optional(db)
+        .await?)
 }
 pub(super) async fn save_language(db: &mut PgConnection, language: &str) -> Result<()> {
-    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_PERSONAL_WRITE_ACCOUNT_2).bind(language).execute(db).await?;
+    commands::execute(db, commands::profile(language, false)).await?;
     Ok(())
 }

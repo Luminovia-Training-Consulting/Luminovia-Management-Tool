@@ -121,16 +121,15 @@ pub(super) async fn attach(
                 {
                     return Err(DENIED);
                 }
-                let changed = sqlx::query(
-                    crate::invoice_repository::business_activity::REVIEWED_UPDATED_PLAN_CAT_UPLOADS,
+                let changed = crate::invoice_repository::plan::activity_dao::attach(
+                    db,
+                    &file.audience,
+                    job.ok_or(BAD)?,
+                    row.try_get("id")?,
+                    version,
                 )
-                .bind(&file.audience)
-                .bind(job.ok_or(BAD)?)
-                .bind(row.try_get::<&str, _>("id")?)
-                .bind(version)
-                .execute(&mut *db)
                 .await?;
-                if changed.rows_affected() != 1 {
+                if changed != 1 {
                     return Err(DENIED);
                 }
             } else {

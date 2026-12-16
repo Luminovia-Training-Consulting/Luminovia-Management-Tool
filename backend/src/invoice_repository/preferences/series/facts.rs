@@ -31,6 +31,11 @@ pub(in crate::invoice_repository) struct Facts {
     payments: Vec<Value>,
 }
 impl Facts {
+    /// Call after checking the stored approval basis against the current facts.
+    pub(in crate::invoice_repository) fn amendment_id(&self) -> Option<String> {
+        self.amendment.clone()
+    }
+
     pub fn basis(&self) -> Result<Value> {
         Ok(
             json!({"status":self.status,"contract_id":self.contract,"amendment":self.amendment,"maximum_amount":money(self.ceiling)?,"currency":self.currency,"sessions":self.sessions}),
