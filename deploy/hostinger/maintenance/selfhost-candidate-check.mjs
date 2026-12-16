@@ -13,7 +13,7 @@ import {fileURLToPath} from "node:url";
 import {createConfiguration} from "../../../scripts/testing/fixtures/native-selfhost-env.mjs";
 import {assertLocalDocker, cleanEnvironment,} from "../../../scripts/runtime-lib.mjs";
 import {requireReplayMode} from "../../../scripts/migration-history.mjs";
-import {maintenanceInventory} from "./daily-updates.mjs";
+import {maintenanceInventory, maintenanceJournalQuery, verifiedJournalCount} from "./daily-updates.mjs";
 import {migrationTransaction} from "../../../scripts/migration-transaction.mjs";
 
 export const ownershipLabel = "org.luminovia.candidate";
@@ -748,8 +748,16 @@ export async function checkCandidate({
             if (!cleanupMode) activeChild = child;
             let output = "",
                 errors = "";
-            child.stdout.on("data", (data) => {
-                output = (output + data).slice(-8 * 1024 ** 2);
+            child.stdout.setEncoding("utf8").on("data", (data) => {
+                if (options.journal) {
+                    // A ledger may exceed the diagnostic tail. Never parse truncated evidence.
+                    if (output.length + data.length > 80 * 1024 ** 2) {
+                        child.kill("SIGKILL");
+                        fail(new Error("Oversized migration journal."));
+                        return;
+                    }
+                    output += data;
+                } else output = (output + data).slice(-8 * 1024 ** 2);
             });
             child.stderr.on("data", (data) => {
                 errors = (errors + data).slice(-8 * 1024 ** 2);
@@ -775,7 +783,7 @@ export async function checkCandidate({
                     );
                 else
                     fail(
-                        new Error(candidateCommandFailure(file, errors, output, secrets)),
+                        new Error(options.journal ? "Migration journal read failed." : candidateCommandFailure(file, errors, output, secrets)),
                     );
             });
             child.stdin.end(options.input);
@@ -807,7 +815,7 @@ export async function checkCandidate({
         );
         return value;
     };
-    const sql = (source, timeout = 180000) =>
+    const sql = (source, timeout = 180000, journal = false) =>
         docker(
             [
                 "exec",
@@ -823,7 +831,7 @@ export async function checkCandidate({
                 "-v",
                 "ON_ERROR_STOP=1",
             ],
-            {input: source, timeout},
+            {input: source, timeout, journal},
         );
     let failure, cleanupFailure;
     try {
@@ -1082,78 +1090,66 @@ export async function checkCandidate({
             );
             return expected;
         };
+        const journalQuery = maintenanceJournalQuery();
         let upgradeMigrationBatch;
         const replay = async (expected, migrations, {upgrade = false} = {}) => {
             assert(
                 migrations.length >= 14,
                 "Complete application history is required.",
             );
-            const applied = JSON.parse(
-                await sql(
-                    "SELECT coalesce(json_agg(json_build_object('version',version,'name',name,'source',statements[1])),'[]'::json)::text FROM supabase_migrations.schema_migrations;",
-                ),
-            );
-            const sources = new Map(
-                migrations.map((name) => {
-                    const source = readFileSync(join(scratch, "supabase/migrations", name), "utf8");
-                    assert.equal(hash(source), expected.get(name), "Staged migration contents changed.");
-                    return [name, source];
-                }),
-            );
-            const checkRecord = ({version, name, source}) => {
-                const filename = version + "_" + name + ".sql";
-                assert(
-                    /^\d{14}$/.test(version) && typeof name === "string" &&
-                    sources.has(filename) && sources.get(filename) === source,
-                    "An applied baseline migration was changed or removed.",
-                );
-            };
-            for (const record of applied) checkRecord(record);
-            const versions = new Set(applied.map((record) => record.version));
-            const lastApplied = [...versions].sort().at(-1);
-            const batchStartedAt = performance.now();
-            let pendingCount = 0;
-            for (const filename of migrations)
-                if (!versions.has(filename.slice(0, 14))) {
-                    assert(
-                        !lastApplied || filename.slice(0, 14) > lastApplied,
-                        "Out-of-order candidate migration.",
-                    );
-                    let transactionTimeoutMs = migrationTransactionTimeoutMs;
-                    if (upgrade) {
-                        // This bound uses only the owned candidate's fixed PGDATA bind mount.
-                        const databaseBytes = await sql("SELECT pg_database_size(current_database());");
-                        assert.match(databaseBytes, /^[1-9][0-9]{0,18}$/);
-                        const filesystem = statfsSync(join(scratch, "runtime-data/postgres"), {bigint: true});
-                        assert(
-                            filesystem.bavail * filesystem.bsize >= BigInt(databaseBytes) + migrationReserveBytes,
-                            "Insufficient candidate database migration headroom.",
-                        );
-                        transactionTimeoutMs = Math.min(
-                            migrationTransactionTimeoutMs,
-                            Math.floor(migrationBatchTimeoutMs - (performance.now() - batchStartedAt)),
-                        );
-                        assert(transactionTimeoutMs > 0, "Candidate migration batch deadline exceeded.");
-                    }
-                    await sql(
-                        migrationWithHistory(filename, sources.get(filename), transactionTimeoutMs),
-                        transactionTimeoutMs + 30_000,
-                    );
-                    pendingCount++;
+            const inventory = migrations.map(name => ({
+                path: "supabase/migrations/" + name,
+                sha256: expected.get(name),
+            }));
+            const verifyJournal = async complete => {
+                const output = await sql(journalQuery, 180000, true);
+                let records;
+                try {
+                    records = JSON.parse(output);
+                } catch {
+                    // JSON parser diagnostics can contain fragments of private SQL.
+                    throw new Error("Invalid migration journal response.");
                 }
+                return verifiedJournalCount(inventory, records, complete);
+            };
+            const appliedCount = await verifyJournal(false);
+            // Validate every staged file before any writes. Keep only the pending sources.
+            const pending = new Map();
+            for (const [index, name] of migrations.entries()) {
+                const source = readFileSync(join(scratch, "supabase/migrations", name), "utf8");
+                assert.equal(hash(source), expected.get(name), "Staged migration contents changed.");
+                if (index >= appliedCount) pending.set(name, source);
+            }
+            const batchStartedAt = performance.now();
+            for (const [filename, source] of pending) {
+                let transactionTimeoutMs = migrationTransactionTimeoutMs;
+                if (upgrade) {
+                    // This bound uses only the owned candidate's fixed PGDATA bind mount.
+                    const databaseBytes = await sql("SELECT pg_database_size(current_database());");
+                    assert.match(databaseBytes, /^[1-9][0-9]{0,18}$/);
+                    const filesystem = statfsSync(join(scratch, "runtime-data/postgres"), {bigint: true});
+                    assert(
+                        filesystem.bavail * filesystem.bsize >= BigInt(databaseBytes) + migrationReserveBytes,
+                        "Insufficient candidate database migration headroom.",
+                    );
+                    transactionTimeoutMs = Math.min(
+                        migrationTransactionTimeoutMs,
+                        Math.floor(migrationBatchTimeoutMs - (performance.now() - batchStartedAt)),
+                    );
+                    assert(transactionTimeoutMs > 0, "Candidate migration batch deadline exceeded.");
+                }
+                await sql(
+                    migrationWithHistory(filename, source, transactionTimeoutMs),
+                    transactionTimeoutMs + 30_000,
+                );
+            }
             if (upgrade) {
                 upgradeMigrationBatch = {
-                    pendingMigrations: pendingCount,
+                    pendingMigrations: pending.size,
                     durationMs: Math.round(performance.now() - batchStartedAt),
                 };
             }
-            const recorded = JSON.parse(
-                await sql(
-                    "SELECT json_agg(json_build_object('version',version,'name',name,'source',statements[1]) ORDER BY version)::text FROM supabase_migrations.schema_migrations;",
-                ),
-            );
-            assert.equal(recorded.length, migrations.length);
-            for (const record of recorded) checkRecord(record);
+            await verifyJournal(true);
         };
         const baselineSources = stagedMigrations(baselineInventory);
         const baselineMigrations = acceptedBaselineMigrations([...baselineSources.keys()]);

@@ -768,6 +768,29 @@ function proofVerifier() {
     return localVerifier;
 }
 
+// The query has no caller-supplied SQL fragments. Keep the full journal
+// private, including on failure, and require an acknowledgement for this phase.
+export function maintenanceJournalQuery() {
+    requireReplayMode();
+    return execFileSync(proofVerifier(), ["journal-query"], {
+        cwd: ROOT, env: {}, timeout: 30000, maxBuffer: 4096, encoding: "utf8",
+    });
+}
+
+export function verifiedJournalCount(expected, records, complete) {
+    requireReplayMode();
+    assert(typeof complete === "boolean" && Array.isArray(records), "Invalid migration journal.");
+    const mode = complete ? "complete" : "prefix";
+    const input = JSON.stringify({expected, records});
+    assert(Buffer.byteLength(input) <= 80 * 1024 ** 2, "Invalid migration journal size.");
+    const result = spawnSync(proofVerifier(), ["verify-journal", mode], {
+        cwd: ROOT, env: {}, input, encoding: "utf8", timeout: 30000, maxBuffer: 4096,
+    });
+    assert(!result.error && result.status === 0 && result.stdout === "verified:" + mode + ":" + records.length + "\n",
+        "Invalid migration journal.");
+    return records.length;
+}
+
 function checkProof(proof, scope, expected) {
     const input = JSON.stringify({
         proof,

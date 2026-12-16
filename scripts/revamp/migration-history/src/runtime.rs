@@ -4,6 +4,7 @@ pub(super) mod candidate;
 mod gateway;
 mod images;
 mod inventory;
+pub(super) mod journal;
 pub(super) use inventory::release_prefix;
 pub(crate) mod owners;
 mod proof;

@@ -8,7 +8,7 @@ use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, Query, SelectStatem
 fn scalar(query: SelectStatement) -> Expr {
     Expr::SubQuery(None, Box::new(query.into()))
 }
-fn array(query: SelectStatement) -> Expr {
+pub(crate) fn array(query: SelectStatement) -> Expr {
     let rows = Func::cust("pg_catalog.json_agg")
         .arg(Func::cust("pg_catalog.row_to_json").arg(Expr::col("item")));
     scalar(

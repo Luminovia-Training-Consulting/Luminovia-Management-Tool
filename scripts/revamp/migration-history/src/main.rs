@@ -1,5 +1,6 @@
 mod artifacts;
 mod compose;
+mod journal_dao;
 mod runtime;
 mod summary;
 use migration_history::{History, sha256, write_new};
@@ -70,6 +71,13 @@ fn main() -> io::Result<()> {
         return Ok(());
     }
     let (history, pin) = match args.as_slice() {
+        [cmd] if cmd == "journal-query" => {
+            print!("{}", journal_dao::render());
+            return Ok(());
+        }
+        [cmd, mode] if cmd == "verify-journal" => {
+            return runtime::journal::check(mode.to_str().unwrap_or_default());
+        }
         [cmd] if cmd == "database-summary" => {
             print!("{}", summary::render());
             return Ok(());
@@ -132,7 +140,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             return Err(io::Error::other(
-                "usage: verify-pg-proof structure|installed|candidate | database-summary | release-summary | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
+                "usage: journal-query | verify-journal prefix|complete | verify-pg-proof structure|installed|candidate | database-summary | release-summary | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
             ));
         }
     };

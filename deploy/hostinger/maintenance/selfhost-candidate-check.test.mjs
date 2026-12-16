@@ -14,7 +14,7 @@ import {pathToFileURL} from "node:url";
 import test from "node:test";
 import {packedHistory} from "../../../scripts/testing/packed-history.mjs";
 import {archivePath, migrationSources} from "../../../scripts/migration-history.mjs";
-import {maintenanceInventory, migrationInventory} from "./daily-updates.mjs";
+import {maintenanceInventory, maintenanceJournalQuery, migrationInventory, verifiedJournalCount} from "./daily-updates.mjs";
 import {acceptedBaselineMigrations, adaptCandidateApiFixture, adaptStagedCandidateApiFixture, allocateCandidatePorts, assertCandidateConfiguration, baselineFixtureMigrations, candidateApiSuites, candidateCommandFailure, candidateContainerHealthDiagnostics, candidateDatabaseCommand, candidateDatabaseMemoryDiagnostics, candidateDatabaseOptions, candidateServiceDiagnostics, changedRuntimeServices, checkCandidate, financialProbeReceipt, migrationWithHistory, ownershipLabel, stageCandidateSource,} from "./selfhost-candidate-check.mjs";
 
 // The local verifier build and fixture subprocesses must never inherit real credentials.
@@ -708,6 +708,43 @@ test("the remaining batch duration can shorten a migration and a spent budget is
     const result = migrationWithHistory(filename, source, 450);
     assert.match(result, /SET LOCAL statement_timeout = 450;\nSET LOCAL transaction_timeout = 450;/);
     assert.throws(() => migrationWithHistory(filename, source, 0), /Invalid migration transaction budget/);
+});
+
+test("the maintenance journal reads all statements in version order", () => {
+    const query = maintenanceJournalQuery().replaceAll('"', "");
+    assert.match(query, /\bsupabase_migrations\.schema_migrations\b/i);
+    assert.match(query, /\border\s+by\s+(?:\w+\.)?version\b/i);
+    assert.match(query, /\bstatements\b/i);
+    assert.doesNotMatch(query, /\bstatements\s*\[/i);
+});
+
+test("only an exact contiguous journal prefix is resumable and completion requires every entry", () => {
+    const records = ["first", "second", "third"].map((name, index) => ({
+        version: "2026111511113" + index, name,
+        statements: ["BEGIN;\n-- Prüfung " + name + " $1\nCOMMIT;\n"],
+    }));
+    const expected = records.map(({version, name, statements}) => ({
+        path: "supabase/migrations/" + version + "_" + name + ".sql",
+        sha256: createHash("sha256").update(statements[0]).digest("hex"),
+    }));
+    const [first, second, third] = records;
+    const verify = (rows, complete) => verifiedJournalCount(expected, rows, complete);
+    for (let count = 0; count <= records.length; count++) {
+        const prefix = records.slice(0, count);
+        assert.equal(verify(prefix, false), count);
+        if (count < records.length)
+            assert.throws(() => verify(prefix, true), /Invalid migration journal/);
+        else assert.equal(verify(prefix, true), count);
+    }
+    for (const invalid of [
+        [second], [first, third], [first, first], [second, first, third],
+        [...records, third], [{...first, name: "changed"}],
+        [{...first, statements: []}], [{...first, statements: null}],
+        [{...first, statements: [first.statements[0].trimEnd()]}],
+        [{...first, statements: [...first.statements, "unexpected"]}],
+    ]) assert.throws(() => verify(invalid, false), /Invalid migration journal/);
+    assert.throws(() => verify([first, {...second, statements: [...second.statements, ""]}, third], true),
+        /Invalid migration journal/);
 });
 
 test("every actual application migration can be atomically replayed with its exact history source", (t) => {
