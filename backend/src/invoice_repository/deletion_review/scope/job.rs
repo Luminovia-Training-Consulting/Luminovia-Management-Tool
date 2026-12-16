@@ -150,7 +150,7 @@ pub(super) async fn run(db: &mut PgConnection, c: &Catalog, a: &Actor, id: &str)
         s.add("private.training_assignment_delivery", Key::Claim.many(&cl));
         s.add(
             "private.partial_teaching_replacements",
-            format!("x.source_claim_id=any({cl}) and x.replacement_claim_id=any({cl})"),
+            key_filter::replacements(&cl),
         );
         if a.has("finance.manage") {
             invoices(db, &mut s, &claims).await?;

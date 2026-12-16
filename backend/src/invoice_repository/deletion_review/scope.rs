@@ -158,17 +158,14 @@ impl Scope {
                 );
             }
             "chat_room" => {
-                s.add("public.chat_members", format!("x.room_id='{id}'::uuid"));
-                s.add("public.messages", format!("x.room_id='{id}'::uuid"));
+                s.add("public.chat_members", Key::Room.one(&id));
+                s.add("public.messages", Key::Room.one(&id));
                 for t in ["public.message_reactions", "public.chat_message_revisions"] {
                     s.add(t,format!("x.message_id in(select id from public.messages where room_id='{id}'::uuid)"));
                 }
             }
             "resource_comment" => {
-                s.add(
-                    "private.resource_comment_revisions",
-                    format!("x.comment_id='{id}'::uuid"),
-                );
+                s.add("private.resource_comment_revisions", Key::Comment.one(&id));
             }
             _ => {}
         }
@@ -195,7 +192,7 @@ impl Scope {
             }
         }
         if kind == "chat_room" {
-            let by_room = format!("x.room_id='{id}'::uuid");
+            let by_room = Key::Room.one(&id);
             let m = format!("in(select id from public.messages where room_id='{id}'::uuid)");
             s.add("private.chat_hidden_messages", format!("x.message_id {m}"));
             s.add("private.participant_chat_origins", &by_room);
@@ -216,10 +213,7 @@ impl Scope {
                 "private.course_submission_settings",
                 format!("x.run_id in (select x.id from public.course_runs x where {p})"),
             );
-            s.add(
-                "private.course_evaluations",
-                format!("x.run_id='{id}'::uuid"),
-            );
+            s.add("private.course_evaluations", Key::Run.one(&id));
             s.add("private.course_evaluation_revisions",format!("x.evaluation_id in (select id from private.course_evaluations where run_id='{id}'::uuid)"));
             let pred = s.from("public.course_runs", "run_id").ok_or(INVALID)?;
             s.add("private.course_timed_exams", &pred);

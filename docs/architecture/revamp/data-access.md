@@ -473,7 +473,10 @@ complete UUID equalities and UUID sets on a closed list of columns.
 The same representation covers the child alias and the parent alias used
 in foreign-key checks. Repeated alternatives on one column use one bound
 array. The revenue ledger requires both job identity and membership of
-the claim in the reviewed set. Empty sets match no rows. The caller still
+the claim in the reviewed set. Course-wide rules check both sets independently.
+When multiple jobs are merged, each job retains its own claim set. A balanced
+OR tree keeps the expression depth logarithmic. A replacement must have both
+endpoints in scope. Empty sets match no rows. The caller still
 applies its own role, retention and coverage conditions.
 
 One transitional selector adapter remains in `deletion_review/selector_dao.rs`
@@ -686,7 +689,8 @@ to its absolute Unix socket directory. In `backend/` run
 when both disposable databases described above are present. For the new
 contracts alone, add the test name filters `payload_dao_reads`,
 `pending_path_attempt`, `grading_keeps`, `selected_financial`,
-`removal_details_preserve` `slot_dao_locks` and `deletion_key_filters` after the test options.
+`removal_details_preserve`, `slot_dao_locks`, `deletion_key_filters` and
+`endpoint_arrays_keep` after the test options.
 
 The test-only fixture builds tables with SeaQuery and binds row values
 through the regular SQLx adapter. A collision with an existing table fails

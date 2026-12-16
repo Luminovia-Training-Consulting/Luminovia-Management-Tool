@@ -12,6 +12,14 @@ pub(super) enum Key {
     Withdrawal,
     Invoice,
     Document,
+    CourseRun,
+    Room,
+    Comment,
+    Run,
+    Course,
+    TargetRun,
+    SourceClaim,
+    ReplacementClaim,
 }
 
 // Render a frozen key set once even if multiple projections refer to it.
@@ -38,6 +46,14 @@ impl Key {
             Self::Withdrawal => "withdrawal_id",
             Self::Invoice => "invoice_id",
             Self::Document => "document_id",
+            Self::CourseRun => "course_run_id",
+            Self::Room => "room_id",
+            Self::Comment => "comment_id",
+            Self::Run => "run_id",
+            Self::Course => "course_id",
+            Self::TargetRun => "target_run_id",
+            Self::SourceClaim => "source_claim_id",
+            Self::ReplacementClaim => "replacement_claim_id",
         }
     }
 
@@ -48,6 +64,18 @@ impl Key {
     pub(super) fn many(self, ids: &Keys) -> String {
         format!("x.{}=any({ids})", self.column())
     }
+}
+
+pub(super) fn course_ledger(claims: &Keys, jobs: &Keys) -> String {
+    format!("{} and {}", Key::Claim.many(claims), Key::Job.many(jobs))
+}
+
+pub(super) fn replacements(claims: &Keys) -> String {
+    format!(
+        "{} and {}",
+        Key::SourceClaim.many(claims),
+        Key::ReplacementClaim.many(claims)
+    )
 }
 
 pub(super) fn ledger(job: &str, claims: &Keys) -> String {
@@ -69,6 +97,11 @@ impl Column {
             _ => return None,
         };
         let (field, rest) = rest.split_once('=')?;
+        // Course policy fingerprints historically include spaces around '='.
+        let (field, rest) = match (field, rest.strip_prefix(' ')) {
+            ("run_id ", Some(rhs)) => ("run_id", rhs),
+            _ => (field, rest),
+        };
         let key = [
             Key::Id,
             Key::Job,
@@ -76,6 +109,14 @@ impl Column {
             Key::Withdrawal,
             Key::Invoice,
             Key::Document,
+            Key::CourseRun,
+            Key::Room,
+            Key::Comment,
+            Key::Run,
+            Key::Course,
+            Key::TargetRun,
+            Key::SourceClaim,
+            Key::ReplacementClaim,
         ]
         .into_iter()
         .find(|k| k.column() == field)?;
@@ -112,6 +153,9 @@ fn many(input: &str) -> Option<(&str, &str)> {
 // Scope::merge and Scope::selector can each add parentheses. Walk them
 // iteratively so large batches do not create a recursive expression tree.
 pub(super) fn lower(input: &str) -> Result<Option<Expr>> {
+    if input.contains(" and ") {
+        return paired(input);
+    }
     let mut ids = Vec::new();
     let mut column = None;
     let mut depth = 0usize;
@@ -130,33 +174,6 @@ pub(super) fn lower(input: &str) -> Result<Option<Expr>> {
             return Err(ReadError::TooLarge);
         }
         let tail = if let Some((id, tail)) = one(value) {
-            // The ledger requires both ownership checks. Never combine
-            // claim sets belonging to different jobs.
-            if let Some(rhs) = tail.strip_prefix(" and ") {
-                if index != 0 || field.key != Key::Job || arm.len() != input.len() {
-                    return Ok(None);
-                }
-                let Some((claim, rhs)) = Column::parse(rhs) else {
-                    return Ok(None);
-                };
-                let Some((values, suffix)) = many(rhs) else {
-                    return Ok(None);
-                };
-                if claim.alias != field.alias
-                    || claim.key != Key::Claim
-                    || suffix.len() != depth
-                    || !suffix.bytes().all(|c| c == b')')
-                {
-                    return Ok(None);
-                }
-                let job = crate::invoice_repository::builder::uuid(&uuid(id)?);
-                return Ok(Some(
-                    field
-                        .expr()
-                        .eq(job)
-                        .and(claim.matches(uuid_values(values)?)),
-                ));
-            }
             if !tail.bytes().all(|c| c == b')') {
                 return Ok(None);
             }
@@ -190,6 +207,74 @@ pub(super) fn lower(input: &str) -> Result<Option<Expr>> {
             field.matches(ids)
         }
     }))
+}
+
+// Course deletion can merge a course-wide ledger scope with several
+// job-specific ones. Preserve each conjunction as a unit. Combining their
+// key lists across OR branches could admit an unrelated job/claim pair.
+fn paired(input: &str) -> Result<Option<Expr>> {
+    let mut arms = Vec::new();
+    let mut depth = 0usize;
+    let mut source = None;
+    for arm in input.split(" or ") {
+        let body = arm.trim_start_matches('(');
+        depth += arm.len() - body.len();
+        let Some((lhs, rhs)) = body.split_once(" and ") else {
+            return Ok(None);
+        };
+        let (Some((left, first)), Some((right, second))) = (Column::parse(lhs), Column::parse(rhs))
+        else {
+            return Ok(None);
+        };
+        if left.alias != right.alias || source.is_some_and(|alias| alias != left.alias) {
+            return Ok(None);
+        }
+        source = Some(left.alias);
+        let Some((values, suffix)) = many(second) else {
+            return Ok(None);
+        };
+        if !suffix.bytes().all(|c| c == b')') || suffix.len() > depth {
+            return Ok(None);
+        }
+        depth -= suffix.len();
+        if arms.len() >= LIMIT / 2 {
+            return Err(ReadError::TooLarge);
+        }
+        let condition = match (left.key, right.key) {
+            (Key::Job, Key::Claim) => {
+                let Some((id, "")) = one(first) else {
+                    return Ok(None);
+                };
+                left.expr()
+                    .eq(crate::invoice_repository::builder::uuid(&uuid(id)?))
+            }
+            (Key::Claim, Key::Job) | (Key::SourceClaim, Key::ReplacementClaim) => {
+                let Some((ids, "")) = many(first) else {
+                    return Ok(None);
+                };
+                left.matches(uuid_values(ids)?)
+            }
+            _ => return Ok(None),
+        };
+        arms.push(condition.and(right.matches(uuid_values(values)?)));
+    }
+    if depth != 0 {
+        return Ok(None);
+    }
+    // A flat left fold would recurse once per job during rendering and drop.
+    let mut level = arms;
+    while level.len() > 1 {
+        let mut next = Vec::with_capacity(level.len().div_ceil(2));
+        let mut it = level.into_iter();
+        while let Some(left) = it.next() {
+            next.push(match it.next() {
+                Some(right) => left.or(right),
+                None => left,
+            });
+        }
+        level = next;
+    }
+    Ok(level.pop())
 }
 
 #[cfg(test)]
@@ -256,5 +341,51 @@ mod tests {
         }
         assert!(lower("x.job_id='broken'::uuid").is_err());
         assert!(lower("x.id=any('{broken}'::uuid[])").is_err());
+    }
+
+    #[test]
+    fn course_scope_keeps_exact_keys_and_pair_order() {
+        let claims = Keys::new(&[B.into(), A.into(), B.into()]);
+        let jobs = Keys::new(&[A.into()]);
+        assert_eq!(
+            Key::CourseRun.one(A),
+            format!("x.course_run_id='{A}'::uuid")
+        );
+        for filter in [Key::Run.one(A), format!("x.run_id = '{A}'::uuid")] {
+            assert_eq!(compiled(&filter).1, 1);
+        }
+        let course = course_ledger(&claims, &jobs);
+        let pair = replacements(&claims);
+        assert_eq!(
+            course,
+            format!(
+                "x.claim_id=any('{{{B},{A},{B}}}'::uuid[]) and x.job_id=any('{{{A}}}'::uuid[])"
+            )
+        );
+        assert_eq!(
+            pair,
+            format!("x.source_claim_id=any({claims}) and x.replacement_claim_id=any({claims})")
+        );
+        assert_eq!(compiled(&pair).1, 2);
+        let job = ledger(B, &claims);
+        let combined = format!("(({course})) or (({job}))");
+        assert_eq!(compiled(&combined.replace("x.", "y.")).1, 4);
+        assert!(
+            lower(&format!("{combined} and x.enabled"))
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            lower(&format!("{course} or {}", job.replace("x.", "y.")))
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn large_job_scopes_keep_one_pair_per_branch() {
+        let branch = format!("({})", ledger(A, &Keys::new(&[B.into()])));
+        let input = vec![branch; 2048].join(" or ");
+        assert_eq!(compiled(&input).1, 4096);
     }
 }
