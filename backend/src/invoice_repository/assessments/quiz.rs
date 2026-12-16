@@ -1,4 +1,6 @@
 use super::*;
+#[path = "quiz/wire_read_dao.rs"]
+mod dao;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -53,15 +55,7 @@ async fn attempt(db: &mut PgConnection, run: &str, version: i32) -> Result<Attem
     .await?;
     // No option text or answer key crosses this boundary. A malformed
     // shape or oversized bank cannot create a partial draw.
-    let shape = sqlx::query(
-        "select max_attempts::int,draw_count::int,
-         question_ordinal,option_ordinal from private.assessment_quiz_shape_v2
-         where version=$1 order by question_ordinal,option_ordinal limit $2",
-    )
-    .bind(version)
-    .bind((layout::MAX_QUESTIONS * layout::MAX_OPTIONS + 1) as i64)
-    .fetch_all(&mut *db)
-    .await?;
+    let shape = dao::shape(db, version).await?;
     let first = shape.first().ok_or(CONFLICT)?;
     let max: i32 = first.try_get("max_attempts")?;
     let draw: Option<i32> = first.try_get("draw_count")?;
@@ -92,18 +86,12 @@ async fn attempt(db: &mut PgConnection, run: &str, version: i32) -> Result<Attem
     if draw.is_some_and(|n| n < 1 || n as usize >= counts.len()) {
         return Err(INVALID);
     }
-    let past: Vec<bool> = sqlx::query_scalar(
-        "select passed from private.assessment_accepted where quiz_version=$1 limit 11",
-    )
-    .bind(version)
-    .fetch_all(&mut *db)
-    .await?;
+    let past = dao::accepted(db, version).await?;
     if past.len() >= max as usize || past.contains(&true) {
         return Err(CONFLICT);
     }
     let number = past.len() as i32 + 1;
-    let selection=sqlx::query_as::<_,(String,Vec<i32>)>("select request_id::text,positions::int[] from private.assess_own_draw where quiz_version=$1 and attempt_number=$2")
- .bind(version).bind(number).fetch_optional(db).await?;
+    let selection = dao::selection(db, version, number).await?;
     if let Some((_, positions)) = &selection {
         layout::selection(positions, draw.ok_or(INVALID)?, counts.len())?;
     }
@@ -125,9 +113,7 @@ pub(super) async fn start(db: &mut PgConnection, p: Draw) -> Result<Value> {
         let mut positions: Vec<i32> = (0..a.counts.len() as i32).collect();
         shuffle(&mut positions)?;
         positions.truncate(count as usize);
-        sqlx::query_scalar("insert into private.assess_own_draw(run_id,quiz_version,user_id,attempt_number,positions)
- values($1::text::uuid,$2,auth.uid(),$3,$4::int[]) returning request_id::text")
- .bind(a.run).bind(p.p_quiz_version).bind(a.number).bind(positions).fetch_one(db).await?
+        dao::draw(db, &a.run, p.p_quiz_version, a.number, positions).await?
     };
     Ok(json!({"request_id":request,"attempt_number":a.number}))
 }
@@ -158,13 +144,7 @@ pub(super) async fn draft(db: &mut PgConnection, p: Draft) -> Result<Value> {
             number(value, 0, (count - 1).min(5))?;
         }
     }
-    let prior: Option<(i32, String, i32, String)> = sqlx::query_as(
-        "select attempt_number::int,request_id::text,revision,answers::text
- from private.assess_own_draft where quiz_version=$1 for update",
-    )
-    .bind(p.p_quiz_version)
-    .fetch_optional(&mut *db)
-    .await?;
+    let prior = dao::prior(db, p.p_quiz_version).await?;
     let expected = p.p_expected_revision;
     let next = expected.checked_add(1).ok_or(BAD)?;
     if let Some((attempt, key, revision, saved)) = prior {
@@ -177,8 +157,7 @@ pub(super) async fn draft(db: &mut PgConnection, p: Draft) -> Result<Value> {
         if revision != expected {
             return Err(CONFLICT);
         }
-        sqlx::query("update private.assess_own_draft set revision=$2,answers=$3::text::jsonb where quiz_version=$1")
- .bind(p.p_quiz_version).bind(next).bind(p.p_answers.to_string()).execute(db).await?;
+        dao::update(db, p.p_quiz_version, next, p.p_answers.to_string()).await?;
     } else {
         if expected != 0 {
             return Err(CONFLICT);

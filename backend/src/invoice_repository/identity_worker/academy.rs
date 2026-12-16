@@ -1,5 +1,6 @@
 use super::*;
 use crate::invoice_repository::period as clock;
+mod wire_read_dao;
 
 pub(super) async fn authorize(
     db: &mut PgConnection,
@@ -23,7 +24,9 @@ pub(super) async fn authorize(
         company(db).await?;
     }
     let a = Authority::lock(db, actor).await?;
-    sqlx::query("select id from private.identity_users where id=$1::text::uuid and email_confirmed_at is not null for share").bind(actor).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    wire_read_dao::confirmed_actor(&mut *db, actor)
+        .await?
+        .ok_or(DENIED)?;
     if company_invitation {
         if role != "participant"
             || !a.client(db, actor).await?
@@ -49,15 +52,10 @@ pub async fn academy_reject_invitation_delivery(
 ) -> Result<bool> {
     let db = &mut **tx;
     begin(db, installation, "reject", creation).await?;
-    let email:Option<String>=sqlx::query_scalar("select email from private.identity_academy where mode='invite' and status='reserved' and user_id is null for update").fetch_optional(&mut *db).await?;
+    let email = wire_read_dao::reserved_invitation(&mut *db).await?;
     let Some(email) = email else { return Ok(false) };
     local_context!(&mut *db, "identity_mail" => &email).await?;
-    if sqlx::query("select 1 from private.identity_users where lower(email)=$1")
-        .bind(&email)
-        .fetch_optional(&mut *db)
-        .await?
-        .is_some()
-    {
+    if wire_read_dao::email_exists(&mut *db, &email).await? {
         return Ok(false);
     }
     Ok(sqlx::query(crate::worker_transitions::REJECTED)
@@ -163,15 +161,7 @@ pub async fn finish_academy_account(
         return Err(DENIED);
     }
     if decision == "cleanup" {
-        if sqlx::query(
-            "update private.identity_academy set status='cleanup',user_id=$1::text::uuid",
-        )
-        .bind(id)
-        .execute(db)
-        .await?
-        .rows_affected()
-            != 1
-        {
+        if wire_read_dao::cleanup(db, id).await? != 1 {
             return Err(CONFLICT);
         }
         return Ok(json!({"status":"cleanup","user_id":id}));

@@ -131,17 +131,18 @@ another. Individual files are also checked against their original baseline. Newl
 legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
-The current inventory has 2,740 explicit SQLx query prefixes in 610
-source files. Of these, 1,033 occur in 198 files named `dao.rs` or ending in
+The current inventory has 2,739 explicit SQLx query prefixes in 620
+source files. Of these, 1,079 occur in 209 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 982 builder call
-sites in the reviewed DAOs. The remaining 1,758 SQLx markers form the
+markers alone cannot prove use of a builder. There are 1,028 builder call
+sites in the reviewed DAOs. The remaining 1,711 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
 | --- | ---: | ---: |
 | Fourteen additional DAOs for analytics, integration, planning, learning files, jobs and wiki links | 45 | 0 |
 | Sixteen additional scoped domain DAOs for catalogue, messaging, planner, materials and assignments | 73 | 0 |
+| Catalogue, assessments, attendance, mail, planner and staff service changes | 46 | 0 |
 | Identity, coursework, deletion, calendar corrections, file lifecycle, releases and worker changes | 47 | 0 |
 | Takeover exemptions, transfer waiting list, handover plans, planner series, budgets and launch expiry | 10 | 0 |
 | Shared single-row inserts | 1 | 0 |
@@ -335,7 +336,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,114 files for review. Comments, documentation
+The current scan flagged 1,108 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

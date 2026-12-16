@@ -247,10 +247,9 @@ pub(super) async fn apply(
         }
     }
     let explicit = has("organisation_id") || has("class_id");
-    if explicit||sqlx::query_scalar::<_,bool>("select exists(select from private.dispatch_scope a join private.lifecycle_defaults d using(organisation_id) where a.id=$1::text::uuid and a.active and not exists(select from private.dispatch_write_details where job_id=a.id))")
- .bind(key).fetch_one(&mut *db).await?{
- dispatch::attach(db,key,patch["class_id"].as_str()).await?;
- }
+    if explicit || wire_read_dao::needs_defaults(db, key).await? {
+        dispatch::attach(db, key, patch["class_id"].as_str()).await?;
+    }
     let revision =
         linked || has("topic_ids") || value("terms")? != row.try_get::<&str, _>("terms")?;
     let terms = row

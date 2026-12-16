@@ -1,5 +1,6 @@
 //! Course-to-class placement, including the read-only Academy grace period.
 use super::*;
+mod wire_read_dao;
 use crate::invoice_repository::period::{bounded, stamp};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -24,9 +25,7 @@ struct Placement {
     name: Option<String>,
 }
 async fn load(db: &mut PgConnection, key: &str) -> Result<Placement> {
-    let r=sqlx::query("select s.organisation_id::text,s.manager,s.client,s.edition,s.expires_at::text,c.version,c.class_id::text,c.name
- from private.placement_scope s left join private.placement_current c using(id) where s.id=$1::text::uuid")
- .bind(key).fetch_optional(db).await?.ok_or(DENIED)?;
+    let r = wire_read_dao::scope(db, key).await?.ok_or(DENIED)?;
     let manager = flag(&r, "manager")? || flag(&r, "client")?;
     let internal = text(&r, "edition")? == "internal";
     Ok(Placement {
@@ -40,8 +39,7 @@ async fn load(db: &mut PgConnection, key: &str) -> Result<Placement> {
     })
 }
 async fn list(db: &mut PgConnection, org: &str) -> Result<Vec<Value>> {
-    let rows=bounded(sqlx::query("select c.id::text,c.name from private.placement_classes c where organisation_id=$1::text::uuid limit 50001")
- .bind(org).fetch_all(&mut *db).await?)?;
+    let rows = bounded(wire_read_dao::classes(&mut *db, org).await?)?;
     let rows = crate::invoice_repository::text_case::named(rows)?;
     rows.iter()
         .map(|r| Ok(json!({"id":text(r,"id")?,"name":text(r,"name")?})))
@@ -57,7 +55,7 @@ async fn render(db: &mut PgConnection, state: Placement) -> Result<Value> {
     if state.manager
         && let Some(class) = &state.current
     {
-        let rows=sqlx::query("select p.id::text,title from private.placement_peers p where class_id=$1::text::uuid and organisation_id=$2::text::uuid order by title,p.id limit 100").bind(class).bind(&state.org).fetch_all(db).await?;
+        let rows = wire_read_dao::peers(db, class, &state.org).await?;
         for r in &rows {
             courses.push(json!({"id":text(r,"id")?,"title":text(r,"title")?}));
         }
@@ -73,16 +71,13 @@ pub(super) async fn options(db: &mut PgConnection, p: Key) -> Result<Value> {
 }
 async fn lock(db: &mut PgConnection, key: &str) -> Result<Placement> {
     local_context!(&mut *db, "placement_id" => key).await?;
-    for q in [
-        "select singleton from private.placement_write_identity for share",
-        "select id from private.placement_write_run for update",
-        "select id from private.placement_write_company for share",
-        "select id from private.placement_write_actor for share",
+    for gate in [
+        wire_read_dao::Gate::Identity,
+        wire_read_dao::Gate::Run,
+        wire_read_dao::Gate::Company,
+        wire_read_dao::Gate::Actor,
     ] {
-        sqlx::query(q)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+        wire_read_dao::lock(&mut *db, gate).await?.ok_or(DENIED)?;
     }
     crate::invoice_repository::row_dao::placement_write_roles()
         .drain(&mut *db)

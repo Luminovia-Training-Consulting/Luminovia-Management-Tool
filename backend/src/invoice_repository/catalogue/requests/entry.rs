@@ -3,6 +3,7 @@
 use super::*;
 use crate::invoice_repository::pricing::money;
 use jiff::SignedDuration;
+mod wire_read_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::invoice_repository::catalogue) struct Input {
@@ -168,12 +169,12 @@ impl Request {
             .into_iter()
             .flatten()
             .filter(|v| v["category"] == "material")
-            .filter_map(|v| v["version_id"].as_str())
+            .filter_map(|v| v["version_id"].as_str().map(str::to_owned))
             .collect();
         if keys.is_empty() {
             return Ok(false);
         }
-        let hashes:Vec<Option<String>>=sqlx::query_scalar("select sha256 from private.request_materials where id=any($1::text[]::uuid[]) and scope='personal'").bind(keys).fetch_all(db).await?;
+        let hashes = super::wire_read_dao::material_hashes(db, &keys).await?;
         Ok(hashes.iter().flatten().any(|s| valid_hash(s)))
     }
 }
@@ -213,21 +214,10 @@ async fn submit(db: &mut PgConnection, args: Input, brief: Option<Brief>) -> Res
             if request.version == 0 {
                 request.store(db, value).await?;
             } else {
-                let mut history =
-                    sqlx::query("select id from private.request_history where event='brief_saved'")
-                        .fetch(&mut *db);
-                let mut earliest: Option<i64> = None;
-                while let Some(row) =
-                    std::future::poll_fn(|cx| history.as_mut().poll_next(cx)).await
-                {
-                    let id: i64 = row?.try_get("id")?;
-                    if earliest.as_ref().is_none_or(|old| id < *old) {
-                        earliest = Some(id);
-                    }
-                }
-                drop(history);
-                let first:String=sqlx::query_scalar("select snapshot::text from private.request_history where event='brief_saved' and id=$1")
-                    .bind(earliest.ok_or(STALE)?).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+                let earliest = wire_read_dao::earliest_brief(&mut *db).await?;
+                let first = wire_read_dao::brief_snapshot(&mut *db, earliest.ok_or(STALE)?)
+                    .await?
+                    .ok_or(STALE)?;
                 let revision = parse(&first)?;
                 if revision["brief_version"] != 1 || revision["brief"] != value {
                     return Err(STALE);
@@ -262,12 +252,7 @@ async fn submit(db: &mut PgConnection, args: Input, brief: Option<Brief>) -> Res
     {
         return Err(BAD);
     }
-    let high = sqlx::query(
-        "select id from private.catalogue_actor where (admin or management) and jobs and courses",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .is_some();
+    let high = wire_read_dao::elevated(&mut *db).await?;
     let limit = if high { 120 } else { 20 };
     let since = Timestamp::now()
         .checked_sub(SignedDuration::from_secs(3600))
@@ -321,7 +306,7 @@ pub(in crate::invoice_repository::catalogue) async fn repeat(
     a: Repeat,
 ) -> Result<Value> {
     let source = Request::select(db, &a.p_request_id, false).await?;
-    let company=sqlx::query_scalar("select organisation_id::text from private.request_selection where member and job_id is not null").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let company = wire_read_dao::company(&mut *db).await?.ok_or(DENIED)?;
     let last = crate::invoice_repository::period::final_end(
         db,
         sqlx::query("select ends_at::text from private.request_write_slots"),
