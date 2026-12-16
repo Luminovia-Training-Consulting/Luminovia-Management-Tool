@@ -1,6 +1,7 @@
 //! The queue writer sees only notices inserted by the source command, in
 //! the same transaction. Device endpoints and auth secrets are never projected.
 use super::commands::Commands;
+use luminovia_backend::invoice_repository::mail_worker::{RelayChannel, reminder_signature};
 use std::io::{self, Write};
 
 pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
@@ -66,27 +67,49 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     ])
 }
 
-// The relay installer owns the view marker. A custom setting alone cannot
-// claim a reminder handoff, even when a caller assumes the service role.
-pub(super) fn relay_gate(statement: &str, typed: &str) -> String {
-    let fingerprint = super::participant_hooks::fingerprint(&[statement, typed]);
-    format!(
-        r#"(case when current_user='service_role'::name
+// Keep each c01753d fingerprint paired with its own typed writer.
+pub(super) enum ReminderWrite {
+    Insert,
+    Deliver(RelayChannel),
+}
+
+impl ReminderWrite {
+    // The relay installer owns the view marker. A setting alone cannot
+    // claim a reminder handoff, even when a caller assumes the service role.
+    pub(super) fn gate(self) -> String {
+        let (prior, current) = match self {
+            Self::Insert => (
+                "e75821d406b5d8ab32a366400dd0da2ae20afacb30610989c9c0789f47735533",
+                reminder_signature(),
+            ),
+            Self::Deliver(channel) => {
+                let prior = match channel {
+                    RelayChannel::Email => {
+                        "550c36a4a4810dc5e2566ca85016292e7b859c735857238bc577c1bd2576da55"
+                    }
+                    RelayChannel::Push => {
+                        "bdd69587175863427262ece95a955270d876df35841becbea588705ffe35bf38"
+                    }
+                };
+                (prior, channel.signature())
+            }
+        };
+        let fingerprint = super::participant_hooks::worker_fingerprint(&[prior], &[current]);
+        format!(
+            r#"(case when current_user='service_role'::name
       and current_setting('role',true)='service_role' and pg_trigger_depth()=0
       and current_setting('luminovia.relay_operation',true) in ('refresh_email','refresh_push')
       then obj_description(to_regclass('private.relay_reminder_insert'),'pg_class') collate "C"
          ='Luminovia Rust reminders v1 '||session_user::text and {fingerprint}
       else false end)"#
-    )
+        )
+    }
 }
 
 pub(super) fn relay_insert() -> String {
     format!(
         "({} and new.kind in ('task_due','session_reminder','qualification_expiring','contract_expiring'))",
-        relay_gate(
-            luminovia_backend::reminder_sql::INSERT,
-            luminovia_backend::invoice_repository::mail_worker::reminder_signature()
-        )
+        ReminderWrite::Insert.gate()
     )
 }
 
@@ -162,4 +185,30 @@ comment on trigger {name} on public.notifications is 'Luminovia Rust notificatio
         )?;
     }
     Ok(())
+}
+
+#[test]
+fn reminder_gates_keep_their_own_prior_and_dao_signatures() {
+    use sha2::{Digest, Sha256};
+    for (write, expected) in [
+        (
+            ReminderWrite::Insert,
+            "161fb46fb93b0f0ce93c18bec08b6e4fd5dd5ded660d63df32216e4a148a397b",
+        ),
+        (
+            ReminderWrite::Deliver(RelayChannel::Email),
+            "3e3ffda14618a2925d617e897b91f09b94fee10f2428520ef30e22ad2ebfa245",
+        ),
+        (
+            ReminderWrite::Deliver(RelayChannel::Push),
+            "b7af211d5f1afac49e94535629f26998fdbce6cae9450033afc313ae2bf6adf6",
+        ),
+    ] {
+        let gate = write.gate();
+        let (_, condition) = gate.split_once("||session_user::text and ").unwrap();
+        assert_eq!(
+            format!("{:x}", Sha256::digest(condition.lines().next().unwrap())),
+            expected
+        );
+    }
 }

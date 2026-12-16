@@ -5,7 +5,7 @@
 use super::commands::Commands;
 #[path = "worker_transitions.rs"]
 pub(super) mod worker_transitions;
-use luminovia_backend::activity_facts_sql::*;
+use crate::activity_wire::*;
 use std::io::{self, Write};
 
 struct Hook {

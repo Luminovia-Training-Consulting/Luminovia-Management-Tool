@@ -3,8 +3,6 @@
 
 pub mod account_scopes;
 #[cfg(feature = "finance-db")]
-pub mod activity_facts_sql;
-#[cfg(feature = "finance-db")]
 pub mod admin_activity;
 pub mod attendance_csv;
 #[cfg(feature = "finance-db")]
@@ -65,8 +63,6 @@ pub mod platform_split;
 pub mod portal_route;
 pub mod qualification_passport;
 #[cfg(feature = "finance-db")]
-pub mod reminder_sql;
-#[cfg(feature = "finance-db")]
 pub mod removal_identity;
 pub mod teaching_price;
 pub mod upload_lease;
@@ -82,13 +78,3 @@ pub mod website_enquiry_listener;
 pub mod website_enquiry_worker;
 #[cfg(all(feature = "finance-db", target_os = "linux"))]
 mod worker_ipc;
-#[cfg(feature = "finance-db")]
-#[path = "activity_tail/worker.rs"]
-pub mod worker_transitions;
-
-/// The operator and the offline consent installer bind the same statement.
-#[cfg(feature = "finance-db")]
-pub const PUSH_KEY_ROTATION: &str = "update portal_push.devices d set active=false,
- updated_at=transaction_timestamp(),consent_generation=b.next_generation
- from unnest($1::text[]::uuid[],$2::bigint[],$3::bigint[]) as b(id,prior,next_generation)
- where d.id=b.id and d.active and d.consent_generation=b.prior";

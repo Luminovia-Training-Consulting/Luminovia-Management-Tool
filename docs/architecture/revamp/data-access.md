@@ -644,6 +644,16 @@ the writer DAOs. The installer uses a previously computed digest only for
 an exact registry member and hashes all other inputs. Recheck the older
 writer before changing the registry or its snapshot.
 
+The reader also pins 12 identity and delivery transitions, three reminder
+writes and one push key rotation from `c01753d`. These pins precede the
+corresponding DAO fingerprints in the worker gates. Changing the order
+can invalidate existing trigger definitions. The installer alone retains
+the activity wire text in `backend/src/bin/reader/activity_wire.rs` to
+reproduce historical and current trigger predicates. Removing that text
+requires a verified replacement for every accepted trigger shape, including
+the mixed API and mail worker versions. The application library no longer
+exports those statements.
+
 The previous invoice item insert is now compared by SHA-256 of the UTF-8
 query. The current insert and review still require exact statement matches.
 The session, request, transaction, trigger-depth and invoice checks remain
@@ -705,7 +715,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 734 files for review. Thirteen of these files contain
+The current scan flagged 731 files for review. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
 flagged because its variable name and SeaQuery table builder form a pair

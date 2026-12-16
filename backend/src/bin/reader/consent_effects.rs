@@ -1,6 +1,7 @@
 use std::io::{self, Write};
 
 // Preserve the previous worker's exact fingerprint during rolling updates.
+const PRIOR_ROTATION: &str = "549e014ef43296f25517a09afc982e7c69eea382be6bf01a7311fff01256e159";
 const PRIOR_RELAY_DISABLE: &str =
     "ea902866f86d3c5f5a37c1544327ff3c5a4bf866e93868586a6667cc13cd2b93";
 
@@ -31,23 +32,18 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let writer = format!(
         "session_user='{login}'::name and current_user='authenticated' and current_setting('request.method',true)='POST'"
     );
-    let rotation = super::participant_hooks::fingerprint(&[
-        luminovia_backend::PUSH_KEY_ROTATION,
-        luminovia_backend::invoice_repository::worker_receipts_dao::rotation_signature(),
-    ]);
+    let rotation = super::participant_hooks::worker_fingerprint(
+        &[PRIOR_ROTATION],
+        &[luminovia_backend::invoice_repository::worker_receipts_dao::rotation_signature()],
+    );
     use luminovia_backend::invoice_repository::mail_worker::{RelayChannel, disable_signature};
     let relay = super::participant_hooks::rolling_fingerprint(
         &[disable_signature()],
         &[PRIOR_RELAY_DISABLE],
     );
-    let email = super::notification_create::relay_gate(
-        luminovia_backend::reminder_sql::EMAIL,
-        RelayChannel::Email.signature(),
-    );
-    let push = super::notification_create::relay_gate(
-        luminovia_backend::reminder_sql::PUSH,
-        RelayChannel::Push.signature(),
-    );
+    use super::notification_create::ReminderWrite;
+    let email = ReminderWrite::Deliver(RelayChannel::Email).gate();
+    let push = ReminderWrite::Deliver(RelayChannel::Push).gate();
     let epoch = "((old.version IS DISTINCT FROM new.version) OR ((old.enabled AND old.activation) IS DISTINCT FROM (new.enabled AND new.activation)))";
     let downgrade = r#"(((old.terms -> 'modules'::text) = '["lms"]'::jsonb) AND ((new.terms -> 'modules'::text) = '["lms-standard"]'::jsonb))"#;
     for (name,event,table,func,args,predicate,skip) in [
@@ -110,6 +106,7 @@ fn relay_gate_retains_only_the_prior_and_bound_disable_commands() {
         &[PRIOR_RELAY_DISABLE],
     );
     assert_eq!(ddl.matches(&gate).count(), 1);
+    assert_eq!(ddl.matches(PRIOR_ROTATION).count(), 1);
     assert_eq!(ddl.matches(PRIOR_RELAY_DISABLE).count(), 1);
     assert!(!ddl.contains(disable_signature()));
     assert!(ddl.contains("current_setting('luminovia.relay_operation',true)='finish_push'"));

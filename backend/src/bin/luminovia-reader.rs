@@ -19,6 +19,8 @@ mod account;
 mod accounting;
 #[path = "reader/activity_facts.rs"]
 mod activity_facts;
+#[path = "reader/activity_wire.rs"]
+mod activity_wire;
 #[path = "reader/admin_activity.rs"]
 mod admin_activity;
 #[path = "reader/allocation.rs"]

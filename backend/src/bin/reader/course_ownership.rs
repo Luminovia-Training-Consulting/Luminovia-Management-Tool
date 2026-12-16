@@ -1,7 +1,7 @@
 //! Verify the original hooks and helpers before handing exact native writes
 //! to Rust. Direct SQL, nested writes and unrelated RPCs retain every guard.
 use super::job_effects::Effect;
-use luminovia_backend::activity_facts_sql as sql;
+use crate::activity_wire as sql;
 use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 

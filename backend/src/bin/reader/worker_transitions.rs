@@ -2,11 +2,40 @@
 //! sources. An owner marker never grants access by itself. Both the exact
 //! statement and its normal source and destination permissions must pass.
 use super::{ACCOUNT, ACCOUNT_HASH, HOOKS, Hook, STATE, STATE_HASH, gate};
-use crate::participant_hooks::{Trigger, fingerprint};
+use crate::participant_hooks::{Trigger, fingerprint, worker_fingerprint};
 use luminovia_backend::invoice_repository::identity_worker::identity_transition_signatures;
 use luminovia_backend::invoice_repository::mail_worker::relay_signatures;
-use luminovia_backend::worker_transitions as sql;
+
 use std::io::{self, Write};
+
+// SHA-256 of the exact pre-DAO wire statements from c01753d. Scope these
+// to the installer so a worker can never execute a retired command.
+mod prior {
+    pub(super) const CREATE_FAILED: &str =
+        "cf6e239c065fb09935eacbbb97bf0a20a8afbb1f54f4f6da48e6479a165ba69e";
+    pub(super) const RESERVE: &str =
+        "fda73b585a2a269bab521049372095d20fe80805702ab39fd0045fae8f83363a";
+    pub(super) const FAILED: &str =
+        "6cc36ccb1e82ba5555c6c73dca0ed39d2c919aff31ed74fbe999333857a5419d";
+    pub(super) const REJECTED: &str =
+        "f0560d91a8a0b14f5fbf48f175f127594d7d7b576e5740b908be2adab57ff6ea";
+    pub(super) const CREATED: &str =
+        "53cee5e3a036d57a7285a7c0513d08495342896884190b5d6fd5a5fb86a167e0";
+    pub(super) const INVITED: &str =
+        "b425d4a5569867965053f5f680e9fd8d0da40d09bac5b257830035f056720838";
+    pub(super) const DISPATCH: &str =
+        "f6b1e7bca115e65ff3ad4cb0553732a5ae6e7494410fbf8862e8ff30d68ff515";
+    pub(super) const DELIVERED: &str =
+        "07a43f4a01aeca4e3cb1ba382bf1e1ff0a0dbd898486a3887839f7944d58ac92";
+    pub(super) const EXPIRED: &str =
+        "a6086cc1ac2f2978c268c53a09b2a355017cbba21bc8b34960ebef881703cc7d";
+    pub(super) const SUPPRESSED: &str =
+        "338388cf177a22b70d08ce81a88e71c0fda1faba1cf531686da0fd3618ac595f";
+    pub(super) const FINISHED: &str =
+        "a2af4e831bb960ccc9546794ac0e03fdc33de51b33861782296af25f4620d782";
+    pub(super) const CONNECTION: &str =
+        "08c690af50ead98e7129d014e0704f4f8cdb8e06d036737b70fb9934cadb999d";
+}
 
 const LOGIN: &str = "current_user=session_user";
 const SERVICE: &str =
@@ -19,12 +48,17 @@ fn pair(table: &str) -> Option<(&'static str, &'static str, &'static [&'static s
         "academy_account_requests" => Some((
             IDENTITY,
             LOGIN,
-            &[sql::RESERVE, sql::FAILED, sql::REJECTED, sql::CREATED],
+            &[
+                prior::RESERVE,
+                prior::FAILED,
+                prior::REJECTED,
+                prior::CREATED,
+            ],
         )),
         "company_participant_invitation_dispatches" => {
-            Some((IDENTITY, LOGIN, &[sql::DISPATCH, sql::DELIVERED]))
+            Some((IDENTITY, LOGIN, &[prior::DISPATCH, prior::DELIVERED]))
         }
-        "mail_configuration_audit" => Some((RELAY, SERVICE, &[sql::CONNECTION])),
+        "mail_configuration_audit" => Some((RELAY, SERVICE, &[prior::CONNECTION])),
         _ => None,
     }
 }
@@ -45,10 +79,10 @@ pub(super) fn paired(out: &mut impl Write, login: &str, h: &Hook) -> io::Result<
     let original_gate = gate(statements.iter().copied());
     let active = super::active(h).collect::<Vec<_>>();
     let api = fingerprint(&active);
-    let old_worker = fingerprint(queries);
+    let old_worker = worker_fingerprint(queries, &[]);
     let next = identity_transition_signatures(table);
     let new_worker = if *table == "mail_configuration_audit" {
-        fingerprint(&[sql::CONNECTION, relay_signatures().connection])
+        worker_fingerprint(queries, &[relay_signatures().connection])
     } else if next.is_empty() {
         old_worker.clone()
     } else {
@@ -113,10 +147,10 @@ pub(crate) fn install(out: &mut impl Write, login: &str, mail: bool) -> io::Resu
             "relay_scope",
             "('mail.delivery_accepted','mail.delivery_failed','mail.delivery_suppressed','mail.delivery_uncertain','mail.smtp_tested','mail.imap_tested')",
             &[
-                sql::FINISHED,
-                sql::SUPPRESSED,
-                sql::EXPIRED,
-                sql::CONNECTION,
+                prior::FINISHED,
+                prior::SUPPRESSED,
+                prior::EXPIRED,
+                prior::CONNECTION,
             ][..],
         )
     } else {
@@ -126,10 +160,10 @@ pub(crate) fn install(out: &mut impl Write, login: &str, mail: bool) -> io::Resu
             format!(r#""{login}""#),
             "identity_scope",
             "('account.creation_failed','account.invitation.reserved','account.invitation.sent','account.invitation.failed','invitation.delivery_rejected')",
-            &[sql::CREATE_FAILED, sql::INVITED][..],
+            &[prior::CREATE_FAILED, prior::INVITED][..],
         )
     };
-    let mut signed = queries.to_vec();
+    let mut signed = Vec::new();
     if mail {
         signed.extend(relay_signatures().email);
         signed.push(relay_signatures().connection);
@@ -141,7 +175,7 @@ pub(crate) fn install(out: &mut impl Write, login: &str, mail: bool) -> io::Resu
             "company_participant_invitation_dispatches",
         ));
     }
-    let signature = fingerprint(&signed);
+    let signature = worker_fingerprint(queries, &signed);
     crate::delivery_events::verify_activity(out, login)?;
     writeln!(
         out,
@@ -181,14 +215,10 @@ pub(crate) fn install(out: &mut impl Write, login: &str, mail: bool) -> io::Resu
             "administration_activity_mail_outcome",
             STATE,
             STATE_HASH,
-            fingerprint(&[
-                sql::FINISHED,
-                sql::SUPPRESSED,
-                sql::EXPIRED,
-                relay_signatures().email[0],
-                relay_signatures().email[1],
-                relay_signatures().email[2],
-            ]),
+            worker_fingerprint(
+                &[prior::FINISHED, prior::SUPPRESSED, prior::EXPIRED],
+                &relay_signatures().email,
+            ),
         ));
     } else {
         triggers.push((
@@ -197,7 +227,10 @@ pub(crate) fn install(out: &mut impl Write, login: &str, mail: bool) -> io::Resu
             "administration_activity_failed_account",
             STATE,
             STATE_HASH,
-            fingerprint(&[sql::CREATE_FAILED,identity_transition_signatures("account_creation_requests")[0]]),
+            worker_fingerprint(
+                &[prior::CREATE_FAILED],
+                &[identity_transition_signatures("account_creation_requests")[0]],
+            ),
         ));
         triggers.push((
             "public.invitation_requests",
@@ -205,7 +238,10 @@ pub(crate) fn install(out: &mut impl Write, login: &str, mail: bool) -> io::Resu
             ACCOUNT,
             ACCOUNT,
             ACCOUNT_HASH,
-            fingerprint(&[sql::INVITED,identity_transition_signatures("invitation_requests")[0]]),
+            worker_fingerprint(
+                &[prior::INVITED],
+                &[identity_transition_signatures("invitation_requests")[0]],
+            ),
         ));
     }
     for (table, event, name, function, digest, signed) in triggers {
@@ -221,4 +257,32 @@ pub(crate) fn install(out: &mut impl Write, login: &str, mail: bool) -> io::Resu
         .install(out, login, &format!("{role} and {signed}"))?;
     }
     Ok(())
+}
+
+#[test]
+fn transition_views_keep_the_exact_c01753d_writer_lists() {
+    use sha2::{Digest, Sha256};
+    for (mail, expected) in [
+        (
+            false,
+            "57abbc75373f432c2f7165721eb75e3015528d1798596ebbebd15cb7331823d6",
+        ),
+        (
+            true,
+            "7a32d68a958fd54c6e0cc103cdd5fc270940ef7d9f4f439b7177396f30a08e22",
+        ),
+    ] {
+        let mut out = Vec::new();
+        install(&mut out, "worker_login", mail).unwrap();
+        let ddl = String::from_utf8(out).unwrap();
+        let view = if mail { RELAY } else { IDENTITY };
+        let (_, definition) = ddl
+            .split_once(&format!("create or replace view {view} with"))
+            .unwrap();
+        let (prefix, _) = definition.split_once(" and action in ").unwrap();
+        let gate = &prefix[prefix
+            .find("encode(sha256(convert_to(current_query()")
+            .unwrap()..];
+        assert_eq!(format!("{:x}", Sha256::digest(gate)), expected, "{view}");
+    }
 }
