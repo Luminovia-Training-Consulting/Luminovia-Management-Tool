@@ -301,11 +301,27 @@
   box-shadow: var(--shadow);
 }
 
+/* Anchor to the trigger while keeping the panel inside the toolbar. */
+.job-related-actions {
+  position: relative;
+}
+
+.job-export-menu {
+  position: static;
+}
+
+.job-export-menu > summary {
+  anchor-name: --job-export-trigger;
+}
+
 .job-export-menu > .job-export-options {
-  inline-size: min(21rem, calc(100vw - 3rem));
-  max-inline-size: none;
+  inline-size: min(21rem, 100%);
   gap: 0.25rem;
   padding: 0.5rem;
+  position-anchor: --job-export-trigger;
+  inset-block-start: anchor(bottom, 100%);
+  inset-inline-start: clamp(0px, anchor(start, 0px), 100% - 21rem);
+  max-inline-size: 100%;
 }
 
 .job-export-options .button {
@@ -344,13 +360,11 @@
   gap: 0.875rem;
 }
 
-.job-detail-disclosures,
-section.job-data-tools {
+.job-detail-disclosures {
   padding: clamp(1rem, 2vw, 1.5rem);
 }
 .job-detail-disclosures h2,
-.job-personal-assignment > h2,
-.job-data-tools > h2 {
+.job-personal-assignment > h2 {
   margin-block: 0 0.875rem;
 }
 .job-detail-disclosures .job-disclosure-content {
@@ -379,11 +393,6 @@ section.job-data-tools {
 .job-data-tools {
   min-inline-size: 0;
   padding: 0 clamp(0.875rem, 2vw, 1.25rem);
-}
-
-.job-data-tools > .page-actions {
-  margin: 0;
-  gap: 0.75rem;
 }
 
 .job-offer-discussion > .resource-comments {
@@ -446,6 +455,10 @@ section.job-data-tools {
     > :is(.job-detail-edit, .job-related-menu)
     > :is(.button, summary) {
     inline-size: 100%;
+  }
+
+  .job-related-actions > .job-export-menu[open] {
+    flex-basis: 100%;
   }
 
   .job-export-menu > .job-export-options {
