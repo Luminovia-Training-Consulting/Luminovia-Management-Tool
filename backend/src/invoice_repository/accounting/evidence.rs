@@ -1,5 +1,6 @@
 //! Delivery state, intervals and decisions for the retained session record.
 use super::*;
+mod dao;
 use crate::invoice_repository::ordered_rows::InvoiceRank;
 use crate::invoice_repository::period::{elapsed, stamp};
 #[derive(Deserialize)]
@@ -23,15 +24,6 @@ pub(super) struct List {
     #[serde(default = "limit")]
     p_limit: i64,
 }
-macro_rules! projection{($filter:literal)=>{concat!("select r.id::text session_id,r.claim_id::text,r.job_id::text,r.course_run_id::text,r.title,r.display_name,r.starts_at::text,r.ends_at::text,
- r.time_zone,r.status,r.version,r.own,r.manager,r.teacher,r.member,r.claim_status,r.released_at is null active,r.draft::text,r.lecturer_id::text,
- v.id::text,v.revision,v.outcome,v.actual_start::text,v.actual_end::text,v.time_zone submission_zone,v.created_at::text,v.notes,v.correction_reason,
- exists(select from private.evidence_events e where e.submission_id=v.id and e.action='customer_confirmed') customer_confirmed,
- exists(select from private.evidence_events e where e.submission_id=v.id and e.action in ('disputed','correction_requested')) reopened
- from private.evidence_sessions r left join private.evidence_submissions v on v.id=r.latest_submission_id and v.session_id=r.id ",$filter)}}
-const ITEM: &str = projection!("where r.id=$1::text::uuid");
-const LIST:&str=projection!("where ($1='management' or ($1='own' and r.own) or ($1='customer' and r.member and r.status='confirmed')) and
- ($2::text is null or (r.starts_at,r.id)<($2::text::timestamptz,$3::text::uuid)) order by r.starts_at desc,r.id desc limit $4");
 fn text<'a>(r: &'a PgRow, k: &str) -> Result<&'a str> {
     Ok(r.try_get(k)?)
 }
@@ -58,8 +50,7 @@ fn can_edit(r: &PgRow) -> Result<bool> {
         && ((text(r, "claim_status")? == "confirmed" && flag(r, "active")?)
             || flag(r, "reopened")?))
 }
-pub(crate) const INVOICES: &str = "select claim_id::text,id::text,interim,created_at::text
- from private.evidence_invoice_items where claim_id=any($1::text[]::uuid[])";
+pub(crate) use dao::invoice_signatures;
 
 // Resolve each claim once per page, even when it covers many sessions.
 // Do not fetch invoice history on edit checks or delivery history reads.
@@ -77,15 +68,15 @@ async fn invoices(
     }
     keys.sort_unstable();
     keys.dedup();
-    let mut rows = sqlx::query(INVOICES).bind(keys).fetch(db);
-    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        let row = row?;
+    dao::visit_invoices(db, &keys, |row| {
         let key = text(&row, "claim_id")?;
         let rank = InvoiceRank::read(&row)?;
         if selected.get(key).is_none_or(|best| rank < *best) {
             selected.insert(key.to_owned(), rank);
         }
-    }
+        Ok(())
+    })
+    .await?;
     Ok(selected)
 }
 fn render(r: &PgRow, selected: &BTreeMap<String, InvoiceRank>) -> Result<Value> {
@@ -120,11 +111,7 @@ fn render(r: &PgRow, selected: &BTreeMap<String, InvoiceRank>) -> Result<Value> 
     )
 }
 async fn load(db: &mut PgConnection, key: &str) -> Result<PgRow> {
-    sqlx::query(ITEM)
-        .bind(key)
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)
+    dao::item(db, key).await?.ok_or(DENIED)
 }
 pub(super) async fn one(db: &mut PgConnection, p: Key) -> Result<Value> {
     detail(db, &id(&p.p_session_id)?).await
@@ -136,24 +123,15 @@ async fn detail(db: &mut PgConnection, key: &str) -> Result<Value> {
 }
 pub(super) async fn list(db: &mut PgConnection, p: List) -> Result<Value> {
     let cursor = Cursor::new(p.p_before_at, p.p_before_id, p.p_limit, 100)?;
-    let (manager, client): (bool, bool) =
-        sqlx::query_as("select manager,client from private.evidence_actor")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
-    match p.p_scope.as_str() {
-        "management" if !manager => return Err(DENIED),
-        "customer" if !client => return Err(DENIED),
-        "own" | "management" | "customer" => {}
+    let (manager, client) = dao::actor(db).await?.ok_or(DENIED)?;
+    let scope = match p.p_scope.as_str() {
+        "own" => dao::Scope::Own,
+        "management" if manager => dao::Scope::Management,
+        "customer" if client => dao::Scope::Customer,
+        "customer" | "management" => return Err(DENIED),
         _ => return Err(BAD),
-    }
-    let mut rows = sqlx::query(LIST)
-        .bind(p.p_scope)
-        .bind(cursor.at)
-        .bind(cursor.key)
-        .bind(cursor.limit + 1)
-        .fetch_all(&mut *db)
-        .await?;
+    };
+    let mut rows = dao::list(db, scope, &cursor).await?;
     let more = rows.len() > cursor.limit as usize;
     rows.truncate(cursor.limit as usize);
     let selected = invoices(db, &rows).await?;
@@ -165,7 +143,7 @@ pub(super) mod write;
 pub(super) async fn history(db: &mut PgConnection, p: Key) -> Result<Value> {
     let key = id(&p.p_session_id)?;
     load(db, &key).await?;
-    let rows=bounded(sqlx::query("select id::text,revision,outcome,actual_start::text,actual_end::text,time_zone submission_zone,scheduled_start::text,scheduled_end::text,created_at::text,notes,correction_reason from private.evidence_submissions where session_id=$1::text::uuid order by revision desc limit $2").bind(&key).bind(LIMIT).fetch_all(&mut *db).await?)?;
+    let rows = dao::submissions(db, &key).await?;
     let mut submissions = Vec::with_capacity(rows.len());
     for r in &rows {
         let mut entry = submission(r)?;
@@ -174,6 +152,6 @@ pub(super) async fn history(db: &mut PgConnection, p: Key) -> Result<Value> {
         }
         submissions.push(entry);
     }
-    let events=bounded(sqlx::query("select id::text,submission_id::text,action,created_at::text,note from private.evidence_events where session_id=$1::text::uuid order by created_at,id limit $2").bind(key).bind(LIMIT).fetch_all(db).await?)?.iter().map(|r|->Result<Value>{Ok(json!({"id":text(r,"id")?,"submission_id":text(r,"submission_id")?,"action":text(r,"action")?,"created_at":instant(text(r,"created_at")?)?,"note":r.try_get::<Option<&str>,_>("note")?}))}).collect::<Result<Vec<_>>>()?;
+    let events=dao::events(db,&key).await?.iter().map(|r|->Result<Value>{Ok(json!({"id":text(r,"id")?,"submission_id":text(r,"submission_id")?,"action":text(r,"action")?,"created_at":instant(text(r,"created_at")?)?,"note":r.try_get::<Option<&str>,_>("note")?}))}).collect::<Result<Vec<_>>>()?;
     Ok(json!({"submissions":submissions,"events":events}))
 }

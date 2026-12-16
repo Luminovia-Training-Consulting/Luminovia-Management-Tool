@@ -1,6 +1,7 @@
 //! Commands use the authenticated actor's local date, never the device date.
 //! Revisions, audit records, command receipts and receipt ownership are atomic.
 use super::*;
+mod dao;
 const STALE: ReadError = ReadError::Conflict;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -110,7 +111,7 @@ impl Input {
         }
         let mut previous = None;
         if let Some(key) = &self.p_expense_id {
-            let row=sqlx::query("select revision,state,claim_id::text,session_id::text,session_starts_at::text from private.expense_write_own where id=$1::text::uuid for update").bind(key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+            let row = dao::own_for_update(db, key).await?.ok_or(DENIED)?;
             if row.try_get::<i32, _>(0)? != self.p_expected_revision {
                 return Err(STALE);
             }
@@ -121,26 +122,50 @@ impl Input {
                 previous = row.try_get::<Option<String>, _>(4)?;
             }
         }
-        sqlx::query("select id from private.expense_write_claims where id=$1::text::uuid and (status='confirmed' or $2) for share")
-    .bind(&claim).bind(self.p_expense_id.is_some()).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        if !dao::claim_lock(db, &claim, self.p_expense_id.is_some()).await? {
+            return Err(DENIED);
+        }
         let start = if let Some(key) = &slot {
-            Some(sqlx::query_scalar::<_,String>("select starts_at::text from private.expense_write_slots where id=$1::text::uuid and claim_id=$2::text::uuid for share").bind(key).bind(&claim).fetch_optional(&mut *db).await?.or(previous).ok_or(DENIED)?)
+            Some(
+                dao::slot_start(db, key, &claim)
+                    .await?
+                    .or(previous)
+                    .ok_or(DENIED)?,
+            )
         } else {
             None
         };
-        let bound:Option<String>=sqlx::query_scalar("select expense_id::text from private.expense_write_reservations where version_id=$1::text::uuid for update").bind(&receipt).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let bound = dao::reservation(db, &receipt).await?.ok_or(DENIED)?;
         if bound.is_some() && bound != self.p_expense_id {
             return Err(DENIED);
         }
-        let key: String = if let Some(key) = &self.p_expense_id {
-            sqlx::query_scalar("update private.expense_write_own set session_id=$1::text::uuid,session_starts_at=$2::text::timestamptz,category=$3,spent_on=$4::text::date,description=$5,currency=$6,requested_amount=$7::text::numeric,receipt_version_id=$8::text::uuid,state='submitted',review_note='',revision=$9,updated_at=$12::text::timestamptz where id=$10::text::uuid and revision=$11 returning id::text")
-    .bind(slot).bind(start).bind(category).bind(spent).bind(note).bind(unit).bind(cost).bind(&receipt).bind(revision).bind(key).bind(self.p_expected_revision).bind(jiff::Timestamp::now().to_string()).fetch_optional(&mut *db).await?.ok_or(STALE)?
-        } else {
-            sqlx::query_scalar("insert into private.expense_write_own(session_id,session_starts_at,category,spent_on,description,currency,requested_amount,receipt_version_id,claim_id,lecturer_id,state,revision) values($1::text::uuid,$2::text::timestamptz,$3,$4::text::date,$5,$6,$7::text::numeric,$8::text::uuid,$9::text::uuid,auth.uid(),'submitted',1) returning id::text")
-     .bind(slot).bind(start).bind(category).bind(spent).bind(note).bind(unit).bind(cost).bind(&receipt).bind(claim).fetch_one(&mut *db).await?
+        let submission = dao::Submit {
+            slot,
+            starts: start,
+            category,
+            spent,
+            note,
+            currency: unit,
+            amount: cost,
+            receipt: &receipt,
         };
-        if sqlx::query("update private.expense_write_reservations set expense_id=$1::text::uuid where version_id=$2::text::uuid")
-   .bind(&key).bind(receipt).execute(db).await?.rows_affected()!=1{return Err(STALE);}
+        let key = if let Some(key) = &self.p_expense_id {
+            dao::update_submission(
+                db,
+                key,
+                submission,
+                revision,
+                self.p_expected_revision,
+                jiff::Timestamp::now().to_string(),
+            )
+            .await?
+            .ok_or(STALE)?
+        } else {
+            dao::insert_submission(db, &claim, submission).await?
+        };
+        if !dao::bind_receipt(db, &key, &receipt).await? {
+            return Err(STALE);
+        }
         Ok((key, "submitted".into()))
     }
     async fn review(
@@ -150,8 +175,7 @@ impl Input {
         revision: i32,
     ) -> Result<(String, String)> {
         let key = self.p_expense_id.as_deref().ok_or(BAD)?;
-        let row=sqlx::query("select revision,state,claim_id::text,requested_amount::text,spent_on::text,approved_amount::text,review_note,invoice_id::text,paid_on::text,payment_reference from private.expense_write_staff where id=$1::text::uuid for update")
-   .bind(key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let row = dao::staff_for_update(db, key).await?.ok_or(DENIED)?;
         if row.try_get::<i32, _>(0)? != self.p_expected_revision {
             return Err(STALE);
         }
@@ -212,12 +236,24 @@ impl Input {
         if matches!(action, "link" | "approve")
             && let Some(bill) = invoice.as_deref()
         {
-            sqlx::query("select i.id from private.expense_write_invoices i join private.expense_write_items x on x.invoice_id=i.id
-     where i.id=$1::text::uuid and x.claim_id=$2::text::uuid and i.id in(select id from private.expense_invoices where expense_id=$3::text::uuid) for share of i,x")
-     .bind(bill).bind(row.try_get::<&str,_>(2)?).bind(key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+            if !dao::validate_invoice(db, bill, row.try_get(2)?, key).await? {
+                return Err(DENIED);
+            }
         }
-        if sqlx::query("update private.expense_write_staff set revision=$1,state=$2,approved_amount=$3::text::numeric,review_note=$4,invoice_id=$5::text::uuid,paid_on=$6::text::date,payment_reference=$7,updated_at=$10::text::timestamptz where id=$8::text::uuid and revision=$9")
-   .bind(revision).bind(next).bind(approved).bind(note).bind(invoice).bind(paid).bind(reference).bind(key).bind(self.p_expected_revision).bind(jiff::Timestamp::now().to_string()).execute(db).await?.rows_affected()!=1{return Err(STALE);}
+        let review = dao::Review {
+            revision,
+            next,
+            approved,
+            note,
+            invoice,
+            paid,
+            reference,
+            prior: self.p_expected_revision,
+            now: jiff::Timestamp::now().to_string(),
+        };
+        if !dao::review(db, key, review).await? {
+            return Err(STALE);
+        }
         Ok((key.to_owned(), next.to_owned()))
     }
 }
@@ -253,10 +289,12 @@ pub(in crate::invoice_repository::accounting) async fn execute(
     )
     .acquire(&mut *db)
     .await?;
-    if let Some((old,result))=sqlx::query_as::<_,(String,String)>("select command::text,result::text from private.expense_write_commands where request_id=$1::text::uuid").bind(&request).fetch_optional(&mut *db).await?{
-  if serde_json::from_str::<Value>(&old).map_err(|_|INVALID)?!=command{return Err(STALE);}
-  return serde_json::from_str(&result).map_err(|_|INVALID);
- }
+    if let Some((old, result)) = dao::command(db, &request).await? {
+        if serde_json::from_str::<Value>(&old).map_err(|_| INVALID)? != command {
+            return Err(STALE);
+        }
+        return serde_json::from_str(&result).map_err(|_| INVALID);
+    }
     let revision = p.p_expected_revision.checked_add(1).ok_or(BAD)?;
     let (key, state) = if staff {
         p.review(db, &today, revision).await?
@@ -264,8 +302,7 @@ pub(in crate::invoice_repository::accounting) async fn execute(
         p.submit(db, &today, revision).await?
     };
     let result = json!({"id":key,"revision":revision,"state":state});
-    sqlx::query("insert into private.expense_write_commands(actor_id,request_id,expense_id,revision,command,result) values(auth.uid(),$1::text::uuid,$2::text::uuid,$3,$4::text::jsonb,$5::text::jsonb)")
-  .bind(request).bind(&key).bind(revision).bind(command.to_string()).bind(result.to_string()).execute(&mut *db).await?;
+    dao::save_command(db, &request, &key, revision, &command, &result).await?;
     crate::invoice_repository::journal_dao::EXPENSE_WRITE_AUDIT
         .record(
             db,

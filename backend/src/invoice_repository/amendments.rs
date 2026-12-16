@@ -212,7 +212,7 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
         | "timed_student_versions"
         | "assessment_paper_versions"
         | "timed_paper_versions" => super::exam_papers::dao::allowed(view),
-        "evidence_invoice_items" => &[super::accounting::evidence::INVOICES],
+        "evidence_invoice_items" => super::accounting::evidence::invoice_signatures(),
         "block_offer_slots" => &[super::planner_blocks::assignment::OFFER],
         "block_prior_windows" => &[super::planner_blocks::assignment::PRIOR],
         "notice_removal_details" => &[super::preferences::inbox::REMOVALS],

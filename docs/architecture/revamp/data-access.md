@@ -75,11 +75,11 @@ comments and tests, miss aliases and generated code, and do not count
 queries executed in production. Review the reader's view definitions
 separately. A count of zero raw batch calls does not mean zero embedded SQL.
 
-The current inventory has 3,634 explicit SQLx query prefixes in 557
-source files. Of these, 456 occur in 75 files named `dao.rs` or ending in
+The current inventory has 3,636 explicit SQLx query prefixes in 556
+source files. Of these, 516 occur in 82 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 383 builder call
-sites in the reviewed DAOs. The remaining 3,251 SQLx markers form the
+markers alone cannot prove use of a builder. There are 434 builder call
+sites in the reviewed DAOs. The remaining 3,202 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
@@ -99,6 +99,20 @@ upper bound checked by the regression test.
 | Identity, installation and access files | 14 | 0 |
 | Academy capacity, profile and uploads | 40 | 8 |
 | Accounting access, search, notes, approval, invoice browser and claims | 13 | 0 |
+| Accounting evidence, expenses, exports, journal, payments and register (excluding three payment calls above) | 51 | 9 |
+
+The accounting module now executes queries only inside DAOs. The remaining
+nine calls are activity statements for evidence (three), billing (five) and
+the export audit (one). Their signed text and bind order remain unchanged.
+The journal reads only authorized ledgers in one bounded statement. Rust
+applies the 5,000-entry cap, handles reversal dates and aggregates exact
+minor units. Register evidence is restricted to page keys and the shared
+link budget includes references from already issued invoices.
+
+The delivery evidence DAO generates the reader signature for
+`evidence_invoice_items` from the exact same bound projection as the
+runtime. Refresh this grant before updating the service. Keeping the old
+signature can make links appear missing even when an invoice exists.
 
 The row DAO provides 505 fixed projections for 563 call sites. Its four
 execution methods cover optional, required and multi-row reads plus
@@ -176,7 +190,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,210 files for review. Comments, documentation
+The current scan flagged 1,202 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

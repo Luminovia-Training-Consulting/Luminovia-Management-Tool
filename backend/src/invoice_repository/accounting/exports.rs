@@ -1,6 +1,7 @@
 //! Immutable export receipts. Re-authorise every source row on replay and
 //! keep the original snapshot when a payment has changed since export.
 use super::*;
+mod dao;
 use crate::invoice_repository::canonical::canonical;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -35,8 +36,7 @@ fn verified(keys: &[String], records: &Value) -> Result<()> {
 }
 pub(super) async fn read(db: &mut PgConnection, p: Read) -> Result<Value> {
     let key = id(&p.p_id)?;
-    let row=sqlx::query("select source,invoice_ids::text[],records::text,created_at::text,sha256,requires_gross from private.register_snapshots where id=$1::text::uuid")
- .bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let row = dao::snapshot(db, &key).await?.ok_or(DENIED)?;
     let source: Source =
         serde_json::from_value(json!(row.try_get::<&str, _>(0)?)).map_err(|_| INVALID)?;
     if !source.bind(db).await? && row.try_get::<bool, _>(5)? {
@@ -95,61 +95,38 @@ pub(super) async fn create(db: &mut PgConnection, p: Create) -> Result<Value> {
     }
     let source = p.p_source;
     let gross = source.bind(db).await?;
-    crate::invoice_repository::row_dao::register_write_account()
-        .optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
-    crate::invoice_repository::context_dao::Lock::actor("accounting-actor:", "")
-        .acquire(&mut *db)
-        .await?;
+    dao::lock_writer(db).await?;
     let operation = json!({"action":"export","source":source.name(),"invoice_ids":keys});
-    if let Some((payload,result))=sqlx::query_as::<_,(String,String)>("select payload::text,result::text from private.register_write_operations where request_id=$1::text::uuid").bind(&token).fetch_optional(&mut *db).await?{
-  if decode(&payload)?!=operation{return Err(STALE);}
-  return read(db,Read{p_id:decode(&result)?["id"].as_str().ok_or(INVALID)?.to_string()}).await;
- }
-    let lock = if source.customer() {
-        "select id from private.register_write_customer where id=any($1::text[]::uuid[]) order by id for update"
-    } else {
-        "select id from private.register_write_lecturer where id=any($1::text[]::uuid[]) order by id for update"
-    };
-    if sqlx::query(lock)
-        .bind(&keys)
-        .fetch_all(&mut *db)
-        .await?
-        .len()
-        != keys.len()
-    {
+    if let Some((payload, result)) = dao::prior(db, &token).await? {
+        if decode(&payload)? != operation {
+            return Err(STALE);
+        }
+        return read(
+            db,
+            Read {
+                p_id: decode(&result)?["id"].as_str().ok_or(INVALID)?.to_string(),
+            },
+        )
+        .await;
+    }
+    if !dao::lock_invoices(db, source, &keys).await? {
         return Err(DENIED);
     }
     let records = Value::Array(register::load(db, source, &keys, false).await?);
     verified(&keys, &records)?;
     let checksum = digest(&records);
-    let existing: Option<String> = sqlx::query_scalar(
-        "select id::text from private.register_snapshots where source=$1 and sha256=$2",
+    let key = match dao::existing(db, source, &checksum).await? {
+        Some(key) => key,
+        None => dao::insert(db, source, gross, &keys, &records, &checksum).await?,
+    };
+    dao::record_operation(db, &token, &operation, &json!({"id":key})).await?;
+    dao::audit(
+        db,
+        &key,
+        &json!({"count":keys.len(),"source":source.name()}),
     )
-    .bind(source.name())
-    .bind(&checksum)
-    .fetch_optional(&mut *db)
     .await?;
-    let key:String=match existing{
-  Some(k)=>k,
-  None=>sqlx::query_scalar("insert into private.register_write_snapshots(actor_id,source,requires_gross,invoice_ids,records,sha256)
-   values(auth.uid(),$1,$2,$3::text[]::uuid[],$4::text::jsonb,$5) returning id::text")
-    .bind(source.name()).bind(gross).bind(&keys).bind(records.to_string()).bind(&checksum).fetch_one(&mut *db).await?
- };
-    sqlx::query("insert into private.register_write_operations(actor_id,request_id,payload,result) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::jsonb)")
- .bind(token).bind(operation.to_string()).bind(json!({"id":key}).to_string()).execute(&mut *db).await?;
-    sqlx::query(crate::admin_activity::REGISTER_WRITE_AUDIT)
-        .bind(&key)
-        .bind(json!({"count":keys.len(),"source":source.name()}).to_string())
-        .execute(&mut *db)
-        .await?;
-    let created: String = sqlx::query_scalar(
-        "select created_at::text from private.register_snapshots where id=$1::text::uuid",
-    )
-    .bind(&key)
-    .fetch_one(db)
-    .await?;
+    let created = dao::created(db, &key).await?;
     Ok(
         json!({"schema_version":"luminovia.accounting/1","id":key,"source":if source.customer(){"customer"}else{source.name()},"created_at":instant(&created)?,"sha256":checksum,"invoices":records}),
     )

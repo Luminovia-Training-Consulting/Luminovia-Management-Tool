@@ -1,3 +1,4 @@
+mod dao;
 pub(super) mod write;
 use super::*;
 use crate::invoice_repository::{records::day, settlement::decimal};
@@ -24,13 +25,7 @@ pub(super) struct Key {
 }
 
 async fn authorize(db: &mut PgConnection, staff: bool) -> Result<(String, bool)> {
-    let (finance, personal, name,split_names): (bool, bool, String,bool) =
-        sqlx::query_as("select finance,personal,time_zone,exists(select from pg_catalog.pg_attribute
-        where attrelid='private.expense_selection'::regclass and attname='job_customer_name' and not attisdropped)
-        from private.expense_actor")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let (finance, personal, name, split_names) = dao::actor(db).await?.ok_or(DENIED)?;
     if (staff && !finance) || (!staff && !personal) {
         return Err(DENIED);
     }
@@ -43,33 +38,25 @@ async fn authorize(db: &mut PgConnection, staff: bool) -> Result<(String, bool)>
 }
 pub(super) async fn options(db: &mut PgConnection, _: Empty) -> Result<Value> {
     authorize(db, false).await?;
-    let claims:Vec<(String,String)>=sqlx::query_as("select id::text,title from private.expense_assignments c order by created_at desc,c.id limit 200").fetch_all(&mut *db).await?;
+    let claims = dao::claims(db).await?;
     if claims.is_empty() {
         return Ok(json!([]));
     }
     let ids = claims.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>();
     let mut slots = HashMap::<String, Vec<Value>>::with_capacity(ids.len());
-    super::super::period::bounded_rows(
-        db,
-        sqlx::query(
-            "select claim_id::text,id::text,starts_at::text from private.expense_slots s
-         where claim_id=any($1::text[]::uuid[]) order by s.starts_at,s.id limit $2",
-        )
-        .bind(ids),
-        |row| {
-            slots.entry(row.try_get(0)?).or_default().push(json!({
-                "id":row.try_get::<&str,_>(1)?,"starts_at":instant(row.try_get(2)?)?
-            }));
-            Ok(())
-        },
-    )
+    dao::slots(db, &ids, |row| {
+        slots.entry(row.try_get(0)?).or_default().push(json!({
+            "id":row.try_get::<&str,_>(1)?,"starts_at":instant(row.try_get(2)?)?
+        }));
+        Ok(())
+    })
     .await?;
     Ok(Value::Array(claims.into_iter().map(|(key,title)|json!({"claim_id":key,"title":title,"sessions":slots.remove(&key).unwrap_or_default()})).collect()))
 }
 pub(super) async fn invoices(db: &mut PgConnection, p: Key) -> Result<Value> {
     authorize(db, true).await?;
-    let rows:Vec<(String,String)>=bounded(sqlx::query_as("select id::text,number from private.expense_invoices i where expense_id=$1::text::uuid order by i.issued_on desc,i.id limit $2")
- .bind(id(&p.p_expense_id)?).bind(LIMIT).fetch_all(db).await?)?;
+    let rows: Vec<(String, String)> =
+        bounded(dao::invoices(db, &id(&p.p_expense_id)?, LIMIT).await?)?;
     Ok(Value::Array(
         rows.into_iter()
             .map(|(key, number)| json!({"id":key,"number":number}))
@@ -83,14 +70,6 @@ struct Total {
     paid: i128,
     outstanding: i128,
 }
-macro_rules! report_sql { ($fallback:literal) => {concat!("select id::text,claim_id::text,lecturer_id::text,lecturer_name,customer_id::text,customer_name,course_run_id::text,session_id::text,session_starts_at::text,
- state,revision,category,spent_on::text,description,currency,requested_amount::text,approved_amount::text,receipt_version_id::text,original_name,review_note,
- invoice_id::text,number,invoice_status::text,paid_on::text,payment_reference,title,", $fallback,"
- from private.expense_selection e where spent_on between $1::text::date and $2::text::date
- and ($3::text is null or state=$3) and ($4::text is null or currency=$4)
- and ($5::text is null or claim_id=$5::text::uuid) and ($6::text is null or lecturer_id=$6::text::uuid)
- and ($7::text is null or customer_id=$7::text::uuid) and ($8::text is null or course_run_id=$8::text::uuid)
- order by e.spent_on desc,e.id limit 5001")}; }
 fn currency(s: &str) -> bool {
     matches!(s, "AUD" | "CHF" | "EUR" | "USD")
 }
@@ -113,19 +92,7 @@ pub(super) async fn report(db: &mut PgConnection, p: Filters) -> Result<Value> {
     {
         return Err(BAD);
     }
-    let mut q = sqlx::query(if split_names {
-        report_sql!("job_customer_name")
-    } else {
-        report_sql!("null::text")
-    })
-    .bind(&p.p_from)
-    .bind(&p.p_through)
-    .bind(&p.p_state)
-    .bind(&p.p_currency);
-    for filter in [p.p_assignment, p.p_lecturer, p.p_customer, p.p_course] {
-        q = q.bind(filter.as_deref().map(id).transpose()?);
-    }
-    let rows = q.fetch_all(db).await?;
+    let rows = dao::report(db, split_names, &p).await?;
     if rows.len() > 5000 {
         return Err(ReadError::TooLarge);
     }

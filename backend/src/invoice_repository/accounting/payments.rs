@@ -48,23 +48,9 @@ pub(super) async fn labels(db: &mut PgConnection, p: Labels) -> Result<Value> {
     }
     values.sort_unstable();
     values.dedup();
-    let current: Vec<String> = sqlx::query_scalar(
-        "select labels from private.billing_labels where id=$1::text::uuid for update",
-    )
-    .bind(&key)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let current = dao::labels(db, &key).await?.ok_or(DENIED)?;
     if current != values {
-        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_BILLING_LABELS)
-            .bind(values)
-            .bind(&key)
-            .execute(&mut *db)
-            .await?;
-        sqlx::query(crate::admin_activity::BILLING_LABEL_AUDIT)
-            .bind(key)
-            .execute(db)
-            .await?;
+        dao::save_labels(db, &key, values).await?;
     }
     Ok(Value::Null)
 }
@@ -107,9 +93,7 @@ impl Invoice {
     }
     async fn notify(&self, db: &mut PgConnection, kind: &str) -> Result<()> {
         let at = Timestamp::now().to_string();
-        let n=sqlx::query("update private.billing_notices set read_at=null,created_at=$4::text::timestamptz where user_id=$1::text::uuid and kind=$2 and resource_id=$3::text::uuid")
-   .bind(&self.owner).bind(kind).bind(&self.key).bind(at).execute(&mut *db).await?;
-        if n.rows_affected() == 0 {
+        if !dao::refresh_notice(db, &self.owner, kind, &self.key, at).await? {
             crate::invoice_repository::notification_create::Notice::Invoice {
                 owner: &self.owner,
                 kind,
@@ -123,28 +107,7 @@ impl Invoice {
         if note.is_none() && self.status == next {
             return Ok(());
         }
-        let n = if let Some(note) = note {
-            sqlx::query(
-                crate::invoice_repository::business_activity::REVIEWED_UPDATED_BILLING_INVOICES,
-            )
-            .bind(next)
-            .bind(note)
-            .bind(&self.key)
-            .bind(&self.status)
-            .bind(crate::invoice_repository::period::write_time())
-            .execute(&mut *db)
-            .await?
-        } else {
-            sqlx::query(
-                crate::invoice_repository::business_activity::REVIEWED_UPDATED_BILLING_INVOICES_2,
-            )
-            .bind(next)
-            .bind(&self.key)
-            .bind(&self.status)
-            .execute(&mut *db)
-            .await?
-        };
-        if n.rows_affected() != 1 {
+        if !dao::status(db, &self.key, &self.status, next, note).await? {
             return Err(STALE);
         }
         if self.status != next {
@@ -176,20 +139,17 @@ pub(super) async fn review(db: &mut PgConnection, p: Review) -> Result<Value> {
     if invoice.status == next && invoice.mine && invoice.note.as_ref() == Some(&p.p_note) {
         return Ok(Value::Null);
     }
-    if invoice.status=="paid"&&(!invoice.credited||approved)||sqlx::query("select id from private.billing_payments where invoice_id=$1::text::uuid and voided_at is null limit 1")
-  .bind(&invoice.key).fetch_optional(&mut *db).await?.is_some(){return Err(BAD);}
+    if invoice.status == "paid" && (!invoice.credited || approved)
+        || dao::has_payments(db, &invoice.key).await?
+    {
+        return Err(BAD);
+    }
     let expected = if approved {
         Some(approval::validate(db, &invoice.key).await?)
     } else {
         None
     };
-    let touched =
-        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_BILLING_LINES)
-            .bind(approved)
-            .bind(&invoice.key)
-            .execute(&mut *db)
-            .await?
-            .rows_affected();
+    let touched = dao::review_lines(db, &invoice.key, approved).await?;
     if expected.is_some_and(|count| count as u64 != touched) {
         return Err(STALE);
     }
@@ -217,25 +177,46 @@ pub(super) async fn pay(db: &mut PgConnection, p: Payment) -> Result<Value> {
     crate::invoice_repository::context_dao::Lock::actor("payment:", "")
         .acquire(&mut *db)
         .await?;
-    if let Some(row)=sqlx::query("select id::text,invoice_id::text,amount::text,paid_at::text,reference from private.billing_payments where recorded_by=auth.uid() and client_id=$1::text::uuid")
-   .bind(&token).fetch_optional(&mut *db).await?{
-    if row.try_get::<&str,_>(1)?!=key||cents(row.try_get(2)?)?!=amount||stamp(row.try_get(3)?)?!=at||row.try_get::<&str,_>(4)?!=p.p_reference{return Err(STALE);}
-    return Ok(json!(row.try_get::<&str,_>(0)?));
- }
+    if let Some((id, invoice, prior, paid_at, reference)) = dao::prior(db, &token).await? {
+        if invoice != key
+            || cents(&prior)? != amount
+            || stamp(&paid_at)? != at
+            || reference != p.p_reference
+        {
+            return Err(STALE);
+        }
+        return Ok(json!(id));
+    }
     let invoice = Invoice::lock(db, key).await?;
     let mut paid = amount;
     let reference = p.p_reference.trim().to_lowercase();
-    for row in bounded(sqlx::query("select amount::text,paid_at::text,reference,currency from private.billing_payments where invoice_id=$1::text::uuid and voided_at is null limit $2").bind(&invoice.key).bind(LIMIT).fetch_all(&mut *db).await?)?{
-  let n=cents(row.try_get(0)?)?;
-  if row.try_get::<&str,_>(3)?!=invoice.currency{return Err(INVALID);}
-  if !reference.is_empty()&&amount==n&&stamp(row.try_get(1)?)?==at&&row.try_get::<&str,_>(2)?.trim().to_lowercase()==reference{return Err(STALE);}
-  paid=paid.checked_add(n).ok_or(INVALID)?;
- }
+    for (prior, paid_at, prior_reference, currency) in dao::payments(db, &invoice.key).await? {
+        let n = cents(&prior)?;
+        if currency != invoice.currency {
+            return Err(INVALID);
+        }
+        if !reference.is_empty()
+            && amount == n
+            && stamp(&paid_at)? == at
+            && prior_reference.trim().to_lowercase() == reference
+        {
+            return Err(STALE);
+        }
+        paid = paid.checked_add(n).ok_or(INVALID)?;
+    }
     if invoice.status != "approved" || paid > invoice.amount {
         return Err(BAD);
     }
-    let payment:String=sqlx::query_scalar("insert into private.billing_new(invoice_id,amount,currency,paid_at,reference,recorded_by,client_id) values($1::text::uuid,$2::text::numeric,$3,$4::text::timestamptz,$5,auth.uid(),$6::text::uuid) returning id::text")
-  .bind(&invoice.key).bind(fixed(i128::from(amount))?).bind(&invoice.currency).bind(utc(at)).bind(&p.p_reference).bind(token).fetch_one(&mut *db).await?;
+    let payment = dao::record(
+        db,
+        &invoice.key,
+        fixed(i128::from(amount))?,
+        &invoice.currency,
+        utc(at),
+        &p.p_reference,
+        &token,
+    )
+    .await?;
     invoice.notify(db, "payment_received").await?;
     if paid == invoice.amount {
         invoice.status(db, "paid", None).await?;
@@ -259,22 +240,20 @@ pub(super) async fn void(db: &mut PgConnection, p: Void) -> Result<Value> {
     }
     let target = dao::void_target(db, &key).await?;
     let invoice = Invoice::lock(db, target).await?;
-    if sqlx::query("select 1 from private.billing_corrections where credited_payment_ids @> array[$1::text::uuid]
- union all select 1 from private.billing_credits where payment_id=$1::text::uuid limit 1")
- .bind(&key).fetch_optional(&mut *db).await?.is_some(){return Err(STALE);}
-    let r=sqlx::query("select voided_at is not null,voided_by=auth.uid(),void_reason from private.billing_payments where id=$1::text::uuid and invoice_id=$2::text::uuid")
- .bind(&key).bind(&invoice.key).fetch_optional(&mut *db).await?.ok_or(STALE)?;
-    if r.try_get::<bool, _>(0)? {
-        if r.try_get::<Option<bool>, _>(1)? == Some(true)
-            && r.try_get::<Option<&str>, _>(2)? == Some(reason)
-        {
+    if dao::credited(db, &key).await? {
+        return Err(STALE);
+    }
+    let (voided, mine, prior_reason) = dao::void_state(db, &key, &invoice.key)
+        .await?
+        .ok_or(STALE)?;
+    if voided {
+        if mine == Some(true) && prior_reason.as_deref() == Some(reason) {
             return Ok(Value::Null);
         }
         return Err(STALE);
     }
     let at = Timestamp::now().to_string();
-    let n=sqlx::query("update private.billing_void set voided_at=$3::text::timestamptz,voided_by=auth.uid(),void_reason=$1 where id=$2::text::uuid and voided_at is null").bind(reason).bind(&key).bind(at).execute(&mut *db).await?;
-    if n.rows_affected() != 1 {
+    if !dao::void(db, &key, reason, at).await? {
         return Err(STALE);
     }
     invoice.status(db, "approved", None).await?;

@@ -270,9 +270,6 @@ mod tests {
             "access",
             "access_files",
             "accounting",
-            "accounting/approval",
-            "accounting/browser",
-            "accounting/claims",
             "notice_policy",
             "consent_effects",
             "orders/recorded",
@@ -285,14 +282,12 @@ mod tests {
             inspect(&file, &fs::read_to_string(root.join(&file))?)?;
             if matches!(
                 module,
-                "academy_capacity"
+                "accounting"
+                    | "academy_capacity"
                     | "academy_profile"
                     | "academy_upload"
                     | "access"
                     | "access_files"
-                    | "accounting/approval"
-                    | "accounting/browser"
-                    | "accounting/claims"
                     | "academy"
                     | "notice_policy"
                     | "consent_effects"
@@ -376,7 +371,14 @@ mod tests {
             ("academy/seat_revision/dao.rs", 0),
             ("academy/seats/dao.rs", 0),
             ("academy/timetable/dao.rs", 0),
-            ("accounting/payments/dao.rs", 0),
+            ("accounting/evidence/dao.rs", 0),
+            ("accounting/evidence/write/dao.rs", 3),
+            ("accounting/expenses/dao.rs", 0),
+            ("accounting/expenses/write/dao.rs", 0),
+            ("accounting/exports/dao.rs", 1),
+            ("accounting/journal/dao.rs", 0),
+            ("accounting/payments/dao.rs", 5),
+            ("accounting/register/dao.rs", 0),
             ("claims/commerce/dao.rs", 0),
             ("consent_effects/dao.rs", 0),
             ("notice_policy/dao.rs", 0),
@@ -506,7 +508,7 @@ mod tests {
             legacy += counts.queries - counts.bound_statements;
             Ok(())
         })?;
-        assert!(legacy <= 3251, "legacy SQLx markers increased to {legacy}");
+        assert!(legacy <= 3202, "legacy SQLx markers increased to {legacy}");
         Ok(())
     }
 

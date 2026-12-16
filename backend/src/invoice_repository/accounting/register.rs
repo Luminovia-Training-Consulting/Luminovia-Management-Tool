@@ -1,57 +1,48 @@
 use super::*;
 // Batch evidence for only the returned keys, never for the look-ahead row.
-const LECTURER: &str = "select id::text,number,issued_on::text,due_on::text,currency,total_amount::text,document_id::text,document_version_id::text,document_sha256,created_at::text,status::text,null::text,null::text,null::text,null::text from private.register_lecturer where id=any($1::text[]::uuid[])";
-const CUSTOMER: &str = "select id::text,number,issued_on::text,due_on::text,currency,total_amount::text,document_id::text,document_version_id::text,document_sha256,created_at::text,null::text,organisation_id::text,organisation_name,accepted_charge_total::text,difference_reason,claim_references::text from private.register_customer where id=any($1::text[]::uuid[])";
-const PERSONAL_LINKS: &str = "select invoice_id::text,claim_id::text,job_id::text,title,customer_name,active from private.register_lecturer_links where invoice_id=any($1::text[]::uuid[]) order by invoice_id,claim_id limit $2";
-const CUSTOMER_LINKS: &str = "select invoice_id::text,claim_id,job_id,title,null::text,true from private.register_customer_links where invoice_id=any($1::text[]::uuid[]) order by invoice_id,pos limit $2";
-const PERSONAL_PAID: &str = "select invoice_id::text,id::text,amount::text,currency,paid_at::text,reference,voided_at::text,void_reason,null::text from private.register_lecturer_paid where invoice_id=any($1::text[]::uuid[]) order by invoice_id,created_at,id limit $2";
-const CUSTOMER_PAID: &str = "select invoice_id::text,id::text,amount::text,currency,paid_at::text,reference,null::text,null::text,reverses_id::text from private.register_customer_paid where invoice_id=any($1::text[]::uuid[]) order by invoice_id,created_at,id limit $2";
+mod dao;
 struct Evidence {
-    invoice: PgRow,
+    invoice: dao::Invoice,
     links: Vec<Value>,
     payments: Vec<Value>,
     paid: i128,
 }
 impl Evidence {
-    fn link(&mut self, row: &PgRow) -> Result<()> {
-        let opt = |i: usize| row.try_get::<Option<&str>, _>(i);
-        let name = opt(4)?
-            .or(self.invoice.try_get::<Option<&str>, _>(12)?)
+    fn link(&mut self, row: &dao::Link) {
+        let name = row
+            .name
+            .as_deref()
+            .or(self.invoice.name.as_deref())
             .unwrap_or("");
-        self.links.push(json!({"claim_id":opt(1)?,"job_id":row.try_get::<&str,_>(2)?,"title":row.try_get::<&str,_>(3)?,"customer_name":name,"active_invoice_item":row.try_get::<bool,_>(5)?}));
-        Ok(())
+        self.links.push(json!({"claim_id":row.claim,"job_id":row.job,"title":row.title,"customer_name":name,"active_invoice_item":row.active}));
     }
-    fn payment(&mut self, row: &PgRow) -> Result<()> {
-        let text = |i: usize| row.try_get::<&str, _>(i);
-        let opt = |i: usize| row.try_get::<Option<&str>, _>(i);
-        if text(3)? != self.invoice.try_get::<&str, _>(4)? {
+    fn payment(&mut self, row: &dao::Payment) -> Result<()> {
+        if row.currency != self.invoice.currency {
             return Err(INVALID);
         }
-        let n = i128::from(cents(text(2)?)?);
-        let voided = opt(6)?.map(instant).transpose()?;
-        let reverses = opt(8)?;
+        let n = i128::from(cents(&row.amount)?);
+        let voided = row.voided.as_deref().map(instant).transpose()?;
         if voided.is_none() {
-            self.paid += if reverses.is_some() { -n } else { n };
+            self.paid += if row.reversal.is_some() { -n } else { n };
         }
-        self.payments.push(json!({"id":text(1)?,"amount":fixed(n)?,"currency":text(3)?,"paid_at":instant(text(4)?)?,"reference":text(5)?,"voided_at":voided,"void_reason":opt(7)?,"reverses_id":reverses}));
+        self.payments.push(json!({"id":row.id,"amount":fixed(n)?,"currency":row.currency,"paid_at":instant(&row.paid)?,"reference":row.reference,"voided_at":voided,"void_reason":row.reason,"reverses_id":row.reversal}));
         Ok(())
     }
     fn render(self, customer: bool, dates: bool) -> Result<Value> {
-        let text = |i: usize| self.invoice.try_get::<&str, _>(i);
-        let opt = |i: usize| self.invoice.try_get::<Option<&str>, _>(i);
-        let total = i128::from(cents(text(5)?)?);
-        let hash = text(8)?;
+        let invoice = self.invoice;
+        let total = i128::from(cents(invoice.amount.as_str())?);
+        let hash = invoice.hash.as_str();
         if self.paid < 0
             || self.paid > total
-            || text(1)?.trim().is_empty()
+            || invoice.number.as_str().trim().is_empty()
             || hash.len() != 64
             || !hash.bytes().all(|c| matches!(c,b'a'..=b'f'|b'0'..=b'9'))
-            || customer && text(3)? < text(2)?
+            || customer && invoice.due.as_str() < invoice.issued.as_str()
         {
             return Err(INVALID);
         }
         let status = if !customer {
-            text(10)?
+            invoice.status.as_deref().ok_or(INVALID)?
         } else if self.paid == total && !self.payments.is_empty() {
             "paid"
         } else if self.paid > 0 {
@@ -59,13 +50,13 @@ impl Evidence {
         } else {
             "registered"
         };
-        let mut out = json!({"id":text(0)?,"kind":if customer{"customer_invoice"}else{"lecturer_invoice"},"number":text(1)?,
-   "issued_on":text(2)?,"due_on":text(3)?,"currency":text(4)?,"recorded_total":fixed(total)?,"paid_total":fixed(self.paid)?,"outstanding_total":fixed(total-self.paid)?,
-   "status":status,"document_id":text(6)?,"document_version_id":text(7)?,"document_sha256":hash,
-   "organisation_id":opt(11)?,"organisation_name":opt(12)?,"accepted_charge_total":opt(13)?,"difference_reason":opt(14)?,
+        let mut out = json!({"id":invoice.id.as_str(),"kind":if customer{"customer_invoice"}else{"lecturer_invoice"},"number":invoice.number.as_str(),
+   "issued_on":invoice.issued.as_str(),"due_on":invoice.due.as_str(),"currency":invoice.currency.as_str(),"recorded_total":fixed(total)?,"paid_total":fixed(self.paid)?,"outstanding_total":fixed(total-self.paid)?,
+   "status":status,"document_id":invoice.document.as_str(),"document_version_id":invoice.version.as_str(),"document_sha256":hash,
+   "organisation_id":invoice.organisation,"organisation_name":invoice.name,"accepted_charge_total":invoice.charge,"difference_reason":invoice.reason,
    "assignments":self.links,"payments":self.payments,"credit_note_reference":null,"tax":{"status":"not_recorded","net":null,"gross":null,"vat_amount":null,"vat_rate":null}});
         if dates {
-            out["created_at"] = json!(instant(text(9)?)?);
+            out["created_at"] = json!(instant(invoice.created.as_str())?);
         }
         Ok(out)
     }
@@ -80,31 +71,26 @@ pub(super) async fn load(
         return Ok(vec![]);
     }
     let customer = source.customer();
-    let (head, links, paid) = if customer {
-        (CUSTOMER, CUSTOMER_LINKS, CUSTOMER_PAID)
-    } else {
-        (LECTURER, PERSONAL_LINKS, PERSONAL_PAID)
-    };
     let mut entries = BTreeMap::<String, Evidence>::new();
     let mut link_keys = Vec::with_capacity(keys.len());
     let mut link_count = 0;
-    for invoice in sqlx::query(head).bind(keys).fetch_all(&mut *db).await? {
-        let snapshot = if customer {
-            invoice.try_get::<Option<&str>, _>("claim_references")?
-        } else {
-            None
-        };
+    for invoice in dao::invoices(db, customer, keys).await? {
+        let snapshot = invoice.snapshot.as_deref();
         let links = if let Some(raw) = snapshot {
             if source != Source::Customer {
                 return Err(DENIED);
             }
-            customer_links::issued(raw, invoice.try_get("organisation_name")?, &mut link_count)?
+            customer_links::issued(
+                raw,
+                invoice.name.as_deref().ok_or(INVALID)?,
+                &mut link_count,
+            )?
         } else {
-            link_keys.push(invoice.try_get::<String, _>(0)?);
+            link_keys.push(invoice.id.clone());
             vec![]
         };
         entries.insert(
-            invoice.try_get(0)?,
+            invoice.id.clone(),
             Evidence {
                 invoice,
                 links,
@@ -116,36 +102,21 @@ pub(super) async fn load(
     if entries.len() != keys.len() {
         return Err(DENIED);
     }
-    for (query, payment, ids, budget) in [
-        (
-            links,
-            false,
-            link_keys.as_slice(),
-            LIMIT - link_count as i64,
-        ),
-        (paid, true, keys, LIMIT),
-    ] {
-        if ids.is_empty() {
-            continue;
-        }
-        for row in bounded(
-            sqlx::query(query)
-                .bind(ids)
-                .bind(budget)
-                .fetch_all(&mut *db)
-                .await?,
-        )? {
-            let entry = entries.get_mut(row.try_get::<&str, _>(0)?).ok_or(INVALID)?;
-            if payment {
-                entry.payment(&row)?;
-            } else {
-                link_count += 1;
-                if link_count > MAX_PAYMENTS {
-                    return Err(ReadError::TooLarge);
-                }
-                entry.link(&row)?;
-            }
-        }
+    let budget = (LIMIT as usize)
+        .checked_sub(link_count)
+        .ok_or(ReadError::TooLarge)?;
+    let links = dao::links(db, customer, &link_keys, budget as u64).await?;
+    if links.len() >= budget {
+        return Err(ReadError::TooLarge);
+    }
+    for link in links {
+        entries.get_mut(&link.invoice).ok_or(INVALID)?.link(&link);
+    }
+    for payment in dao::payments(db, customer, keys, LIMIT as u64).await? {
+        entries
+            .get_mut(&payment.invoice)
+            .ok_or(INVALID)?
+            .payment(&payment)?;
     }
     keys.iter()
         .map(|key| entries.remove(key).ok_or(INVALID)?.render(customer, dates))

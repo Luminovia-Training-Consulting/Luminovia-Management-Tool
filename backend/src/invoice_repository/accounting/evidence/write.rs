@@ -1,6 +1,8 @@
 //! Versioned delivery commands. Acquire the claim before its session, as in
 //! assignment replacement. Recheck access before replaying a prior receipt.
 use super::*;
+#[path = "write/dao.rs"]
+mod dao;
 use jiff::{Timestamp, tz::TimeZone};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 const STALE: ReadError = ReadError::Conflict;
@@ -133,15 +135,8 @@ async fn acquire(db: &mut PgConnection, key: &str, request: &str, action: &str) 
     )
     .acquire(&mut *db)
     .await?;
-    for query in [
-        "select id from private.evidence_write_claim for update",
-        "select id from private.evidence_write_slot for update",
-        "select session_id from private.evidence_write_record for update",
-    ] {
-        sqlx::query(query)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    if !dao::lock_claim(db).await? || !dao::lock_slot(db).await? || !dao::lock_record(db).await? {
+        return Err(DENIED);
     }
     let row = load(db, key).await?;
     let permitted = match action {
@@ -169,23 +164,22 @@ async fn insert(db: &mut PgConnection, r: &PgRow, key: &str) -> Result<String> {
         .unwrap_or_default()
         .checked_add(1)
         .ok_or(INVALID)?;
-    Ok(
-        sqlx::query_scalar(
-            crate::invoice_repository::business_activity::CREATED_EVIDENCE_WRITE_SUB,
-        )
-        .bind(key)
-        .bind(revision)
-        .bind(field(&data, "outcome")?)
-        .bind(time_value(&data, "actual_start")?.map(utc))
-        .bind(time_value(&data, "actual_end")?.map(utc))
-        .bind(field(&data, "time_zone")?)
-        .bind(field(&data, "notes")?)
-        .bind(field(&data, "correction_reason")?)
-        .bind(text(r, "starts_at")?)
-        .bind(text(r, "ends_at")?)
-        .fetch_one(db)
-        .await?,
+    dao::insert_submission(
+        db,
+        key,
+        dao::Submission {
+            revision,
+            outcome: field(&data, "outcome")?,
+            start: time_value(&data, "actual_start")?.map(utc),
+            end: time_value(&data, "actual_end")?.map(utc),
+            zone: field(&data, "time_zone")?,
+            notes: field(&data, "notes")?,
+            reason: field(&data, "correction_reason")?,
+            scheduled_start: text(r, "starts_at")?,
+            scheduled_end: text(r, "ends_at")?,
+        },
     )
+    .await
 }
 async fn transition(
     db: &mut PgConnection,
@@ -208,16 +202,7 @@ async fn transition(
     }
     if action == "draft" {
         let draft = validate(payload, latest.is_some())?;
-        sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_EVIDENCE_WRITE_RECORD,
-        )
-        .bind(key)
-        .bind(draft.to_string())
-        .bind(version)
-        .bind(crate::invoice_repository::period::write_time())
-        .fetch_optional(db)
-        .await?
-        .ok_or(STALE)?;
+        dao::draft(db, key, draft.to_string(), version).await?;
         return Ok(());
     }
     let note = payload["note"].as_str().unwrap_or_default().trim();
@@ -253,24 +238,18 @@ async fn transition(
     } else {
         event
     };
-    sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_EVIDENCE_WRITE_RECORD_2,
-    )
-    .bind(key)
-    .bind(state)
-    .bind(&submission)
-    .bind(version)
-    .bind(crate::invoice_repository::period::write_time())
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(STALE)?;
-    let event_id:String=sqlx::query_scalar("insert into private.evidence_write_event(session_id,submission_id,actor_id,action,note) values($1::text::uuid,$2::text::uuid,auth.uid(),$3,$4) returning id::text")
- .bind(key).bind(&submission).bind(event).bind(note).fetch_one(&mut *db).await?;
+    dao::transition(db, key, state, &submission, version).await?;
+    let event_id = dao::save_event(db, key, &submission, event, note).await?;
     if action == "submit" {
-        sqlx::query("insert into private.evidence_write_notify(user_id,kind,resource_id) select id,'delivery_submitted',$1::text::uuid from private.evidence_reviewers on conflict do nothing").bind(&event_id).execute(&mut *db).await?;
+        dao::notify_reviewers(db, &event_id).await?;
     } else {
-        sqlx::query("insert into private.evidence_write_notify(user_id,kind,resource_id) values($1::text::uuid,$2,$3::text::uuid) on conflict do nothing")
- .bind(text(r,"lecturer_id")?).bind(format!("delivery_{event}")).bind(&event_id).execute(&mut *db).await?;
+        dao::notify_lecturer(
+            db,
+            text(r, "lecturer_id")?,
+            format!("delivery_{event}"),
+            &event_id,
+        )
+        .await?;
     }
     let details =
         json!({"claim_id":text(r,"claim_id")?,"submission_id":submission,"event_id":event_id});
@@ -287,10 +266,12 @@ async fn apply(db: &mut PgConnection, p: Request, action: &str, payload: Value) 
     }
     let row = acquire(db, &key, &req, action).await?;
     let operation = json!({"session_id":key,"expected_version":p.p_expected_version,"action":action,"payload":payload});
-    if let Some((prior,receipt))=sqlx::query_as::<_,(String,String)>("select payload::text,result::text from private.evidence_write_ops where actor_id=auth.uid() and request_id=$1::text::uuid").bind(&req).fetch_optional(&mut *db).await?{
- if serde_json::from_str::<Value>(&prior).map_err(|_|INVALID)?!=operation{return Err(BAD)}
- return serde_json::from_str(&receipt).map_err(|_|INVALID)
- }
+    if let Some((prior, receipt)) = dao::prior(db, &req).await? {
+        if serde_json::from_str::<Value>(&prior).map_err(|_| INVALID)? != operation {
+            return Err(BAD);
+        }
+        return serde_json::from_str(&receipt).map_err(|_| INVALID);
+    }
     if p.p_expected_version != row.try_get::<i32, _>("version")? {
         return Err(STALE);
     }
@@ -304,6 +285,6 @@ async fn apply(db: &mut PgConnection, p: Request, action: &str, payload: Value) 
     )
     .await?;
     let result = detail(db, &key).await?;
-    sqlx::query("insert into private.evidence_write_ops(actor_id,request_id,payload,result) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::jsonb)").bind(req).bind(operation.to_string()).bind(result.to_string()).execute(db).await?;
+    dao::save_ops(db, &req, &operation, &result).await?;
     Ok(result)
 }
