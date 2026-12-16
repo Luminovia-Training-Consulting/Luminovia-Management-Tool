@@ -9,7 +9,7 @@ Treat this host and its backups as containing real customer data. Use isolated l
 - `selfhost/compose.yml`: private official Supabase services and development Mailpit; active PostgreSQL 17.12 is pinned by immutable digest.
 - `selfhost/postgres-upgrade-provenance.json`: official patch sources, exact pins and successful candidate/live 17.12 acceptance.
 - `compose.yml` / `Caddyfile`: static frontend and HTTPS/API allowlist.
-- `supabase/`: unchanged official production bundle, pinned image digests, licence and provenance.
+- `supabase/`: reviewed Supabase subset, pinned image digests, licence and [source and local checksums](supabase/upstream-provenance.json).
 - `instance.json`: nonsecret deployment identity and current capacity.
 - [Reviewed updates](maintenance/README.md): exact-source incremental migrations with backup, health verification and recovery.
 

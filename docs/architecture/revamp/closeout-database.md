@@ -16,11 +16,11 @@ Der [Rust-Test](../../../scripts/revamp/migration-history/tests/database_closeou
 
 | Gruppe | Dateien | Zweck und verbleibende Abhängigkeit |
 | --- | ---: | --- |
-| `deploy/hostinger/supabase/upstream/` | 9 | Supabase-Initialisierung und Entwicklungsdaten. Darunter sind Rollen, Realtime, Pooler, JWT und Webhooks. Änderungen mit der eingesetzten Upstream-Version abgleichen. |
+| `deploy/hostinger/supabase/upstream/` | 7 | Supabase-Initialisierung. Darunter sind Rollen, Realtime, Pooler, JWT und Webhooks. Änderungen mit der eingesetzten Upstream-Version abgleichen. |
 | `deploy/hostinger/backups/database-summary.sql` | 1 | Lesender Betriebsbericht mit Tabellenzahlen und Berechtigungen. Vor Entfernung den aufrufenden Betriebsablauf ablösen. |
 | `scripts/testing/fixtures/course-private-registry-contract.sql` | 1 | Historischer Test der Kursfreigabe bei optionalen Modulen. Der archivierte Migrationsstand enthält die dort simulierte Anfragefunktion nicht. |
 
-Der Test vergleicht alle 11 in Git erfassten SQL-Pfade und ihre Inhalte. Die Prüfsumme basiert auf sortierten Pfaden mit Tabulator, SHA-256 des auf LF normalisierten Inhalts und Zeilenende. Neue oder veränderte Dateien vor Anpassung der Prüfsumme einzeln einordnen. In Rust eingebettete SQL-Texte und installierte Datenbankobjekte erfasst diese Dateiprüfung nicht.
+Der Test vergleicht alle 9 in Git erfassten SQL-Pfade und ihre Inhalte. Die Prüfsumme basiert auf sortierten Pfaden mit Tabulator, SHA-256 des auf LF normalisierten Inhalts und Zeilenende. Neue oder veränderte Dateien vor Anpassung der Prüfsumme einzeln einordnen. In Rust eingebettete SQL-Texte und installierte Datenbankobjekte erfasst diese Dateiprüfung nicht.
 
 ## Archiv und Versionsgrenze
 
@@ -84,3 +84,12 @@ Der [Datenbanktest](../../../scripts/academy-offboard-db-tests.mjs) ruft den Rus
 Auf einer isolierten PostgreSQL-17-Testdatenbank mit simulierten Legacy-Hilfsfunktionen stimmten die geparsten JSON-Abschnitte nach Herausnahme des Erfassungszeitpunkts mit der alten Testdatei und dem bisherigen Rust-Export überein. Vier von zehn Dateiversionen waren freigegeben. Eine offene Löschung verhinderte den Abschluss. Der Test mit der vollständigen Supabase-Migrationshistorie im Container und die Prüfung auf KVM 1 bleiben offen.
 
 Die verbleibende Datenschutz-Testdatei enthält eine historische Variante von `attach_enquiry_document`. Die 18 Prüfgruppen decken beide Installationsreihenfolgen ab. Vor Entfernung auch aktuelle und gelöschte Freigaben sowie konkurrierende Schreibvorgänge in beiden Reihenfolgen nachweisen.
+
+
+## Umfang der Supabase-Auslieferung
+
+Die [Herkunftsdatei](../../../deploy/hostinger/supabase/upstream-provenance.json) enthält die ursprünglichen Prüfsummen aller 66 Pfade aus Supabase `self-hosted/v0.8.4`. Der Rust-Test `upstream_inventory` prüft die 60 in Git enthaltenen Dateien. Zwei leere Platzhalter fehlten schon zuvor. Das Demo-Profil, sein Reset-Skript und seine zwei SQL-Dateien gehören zu keinem Luminovia-Profil und wurden entfernt. Die sieben aktiven Initialisierer sind bytegleich mit den ursprünglichen Quellen.
+
+Bei 15 bereits abweichenden Dateien wurden die Originale vom ausgewiesenen Commit geladen und gegen die ursprünglichen SHA-256-Werte geprüft. Die acht YAML-Dateien hatten identische geparste Strukturen, die drei TypeScript-Beispiele identischen vom Compiler ausgegebenen Code ohne Kommentare. In vier Markdown-Dateien stimmte der Text nach Normalisierung der Leerzeichen und Tabellenstriche überein. Die lokalen Prüfsummen sind separat festgehalten. Für Datenbankskripte sind keine abweichenden Prüfsummen zulässig.
+
+Die Paketprüfung prüft die Dateiliste und die tatsächlichen Einbindungen in den erzeugten Compose-Profilen 4 und 5. Profil 5 enthält sechs Initialisierer und lässt die frühere Webhook-Initialisierung aus. Eine noch vorhandene, leere Entwicklungsdatei wird beim Paketbau ausgelassen. Unerwartete Initialisierer oder ein nicht leerer Entwicklungsstand verhindern den Paketbau. Der lokale Test startet keine Produktivdienste.

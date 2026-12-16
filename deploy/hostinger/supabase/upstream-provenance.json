@@ -4,7 +4,7 @@
   "annotated_tag_object": "3f8e6c2e2bdca35bd6eacc8b7782aa73acb58ebc",
   "commit": "189adda99d1b56da55fc5a6ee3f849354aaea92a",
   "source_directory": "docker/",
-  "upstream_files_modified": false,
+  "upstream_files_modified": true,
   "sha256": {
     ".env.example": "bc2763a3676fd9f9b27fd8b166f54110c49773c2bedb09888c665b4be8025933",
     ".gitattributes": "d4e04d7bf92ac4139c6e5b3d0e9f487619769aec27bc7f939bdf190cd5ee7359",
@@ -72,5 +72,30 @@
     "volumes/proxy/nginx/supabase-nginx.conf.tpl": "742638cca4b1defdd50df7b0924630e1369090fe7976e8e1b1be575ff99e9d86",
     "volumes/snippets/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "volumes/storage/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "excluded_files": [
+    "dev/data.sql",
+    "dev/docker-compose.dev.yml",
+    "reset.sh",
+    "volumes/db/init/data.sql",
+    "volumes/snippets/.gitkeep",
+    "volumes/storage/.gitkeep"
+  ],
+  "local_sha256": {
+    "CHANGELOG.md": "e2a8a9c6bab5b1ea9cc4affe3111ccd5826a2ea3bc85df3d2a5488774118d874",
+    "CONFIG.md": "5cfb2f899d2978a1ed12bb3eb0f1b7b35589ca14eee857585777feac7366b12e",
+    "README.md": "65972f3c7182e0bee554a86b7c328be9cee63e798b357629bc004017d2302457",
+    "docker-compose.caddy.yml": "60e074eb5eaf2e0d16f4058f0d67e7120cc0c1e83b503a8bb42f06a65b2b1d61",
+    "docker-compose.envoy.yml": "7f9b92ecce175871a9bec9d40c58290ce56f700ed80fcaa5f3bef4fd0ef8841f",
+    "docker-compose.kong.yml": "9e8e9dc51bda8fc6ea28ace3c167cd2b550b3f25d2634b6d322911fc0f6a7732",
+    "docker-compose.nginx.yml": "1ffb53bd352f8c26ef061f84b5ed23861e53c85988eecc0af71f9e43ee672b4a",
+    "docker-compose.pgbouncer.yml": "a567fc8169e979804c6362f5c96bca967dd4076b35201be7434f47b866fbc287",
+    "docker-compose.yml": "520f5bf252d4ffbbcc64ff53e82b0942d9561c22ea5720921fd267bc0c6130b6",
+    "versions.md": "464e3f99ea8a7bef63aa6eb00328b15e474dc4fe12d41adbce62d4387deabf73",
+    "volumes/api/envoy/cds.yaml": "8b4b92636a5692b7ef037243b3b04a4fcbbfd7171fed5252df0bc2e7fa8ed3ad",
+    "volumes/api/kong.yml": "5c4d52a6c54be33968c8b46cc8d97e15ed8e7e75f1eca28cc753093c4103f5f6",
+    "volumes/functions/hello/index.ts": "ccc891882be055517a8fa1cba75df79bfa927c02a6f1b183aa4677830ddde9c7",
+    "volumes/functions/main/index.ts": "d06e189e6a510279773d6a02b4d0da8ba0ddc75716c281fbdbefbfae8c989afc",
+    "volumes/functions/main/memory-pressure.ts": "095225c53da16a688e654ced7c8bd60217729110ffd6366247b7cbb38f3cabca"
   }
 }

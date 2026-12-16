@@ -33,9 +33,7 @@ fn loose_sql_is_confined_to_reviewed_operations_upstream_and_fixtures() {
         .collect();
     let reviewed = BTreeSet::from([
         "deploy/hostinger/backups/database-summary.sql",
-        "deploy/hostinger/supabase/upstream/dev/data.sql",
         "deploy/hostinger/supabase/upstream/volumes/db/_supabase.sql",
-        "deploy/hostinger/supabase/upstream/volumes/db/init/data.sql",
         "deploy/hostinger/supabase/upstream/volumes/db/jwt.sql",
         "deploy/hostinger/supabase/upstream/volumes/db/logs.sql",
         "deploy/hostinger/supabase/upstream/volumes/db/pooler.sql",
@@ -58,7 +56,7 @@ fn loose_sql_is_confined_to_reviewed_operations_upstream_and_fixtures() {
     }
     assert_eq!(
         sha256(inventory.as_bytes()),
-        "fff5dd2232115e8f1832007c77ada58b78fcd3a5ad6ce5b0951e16d606660bc9",
+        "712f40dc96a20052c0c00580940f0641647a66083d49509b6de30331e4a49e46",
         "review SQL content changes before updating the fingerprint"
     );
 }

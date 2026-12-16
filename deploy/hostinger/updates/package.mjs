@@ -68,6 +68,25 @@ const NATIVE_MONITOR = new Map([
     ["deploy/hostinger/maintenance/luminovia-deployment-monitor.timer", "deploy/hostinger/maintenance/luminovia-deployment-monitor.timer"],
 ]);
 
+// A stale checkout may retain the upstream zero-byte placeholder. It is
+// never mounted. Validate the entire input set before adding any paths.
+export function collectBootstrapFiles(sourceRoot, collected, nativeCompose) {
+    const root = "deploy/hostinger/supabase/upstream/volumes/db";
+    const files = new Map();
+    collectTree(sourceRoot, root, root, files);
+    const placeholder = root + "/init/data.sql";
+    if (files.has(placeholder) && plainFile(files.get(placeholder), sourceRoot).size === 0)
+        files.delete(placeholder);
+    if (nativeCompose) files.delete(root + "/webhooks.sql");
+    const required = ["_supabase.sql", "jwt.sql", "logs.sql", "pooler.sql", "realtime.sql", "roles.sql"];
+    if (!nativeCompose) required.push("webhooks.sql");
+    if (files.size !== required.length ||
+        required.some(name => !files.has(root + "/" + name)) ||
+        [...collected.keys()].some(path => path.startsWith(root + "/")))
+        throw new Error("Unreviewed database bootstrap inventory.");
+    for (const [path, source] of files) collected.set(path, source);
+}
+
 export function collectRuntimeFiles(sourceRoot, collected, noEdge, storageOnly = noEdge) {
     const upstreamGateway = "deploy/hostinger/supabase/upstream/volumes/api/envoy";
     if (noEdge) {
@@ -985,13 +1004,7 @@ export function createRelease(options) {
         "deploy/hostinger/selfhost/envoy",
         collected,
     );
-    collectTree(
-        sourceRoot,
-        "deploy/hostinger/supabase/upstream/volumes/db",
-        "deploy/hostinger/supabase/upstream/volumes/db",
-        collected,
-        true,
-    );
+    collectBootstrapFiles(sourceRoot, collected, nativeCompose);
     collectRuntimeFiles(sourceRoot, collected, noEdge, storageOnly);
     for (const kind of [
         "invite",
@@ -1114,11 +1127,6 @@ export function createRelease(options) {
                     checkedInputs.get("deploy/hostinger/Caddyfile"),
                 );
                 const dbRoot = "deploy/hostinger/supabase/upstream/volumes/db/";
-                // The upstream empty development seed is not mounted on KVM.
-                collected.delete(dbRoot + "init/data.sql");
-                // Profile 5 uses the Rust delivery worker. Its rendered database
-                // service has no pg_net webhook initializer.
-                if (nativeCompose) collected.delete(dbRoot + "webhooks.sql");
                 const catalogue = "deploy/hostinger/backups/database-summary.sql";
                 reviewed(catalogue);
                 runtimeInputs.catalogueSha256 = hash(checkedInputs.get(catalogue));

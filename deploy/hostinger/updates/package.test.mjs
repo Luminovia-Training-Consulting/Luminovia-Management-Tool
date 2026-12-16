@@ -11,7 +11,7 @@ import {dirname, join} from "node:path";
 import {fileURLToPath, pathToFileURL} from "node:url";
 import test from "node:test";
 import {compatibilityContracts} from "../../../scripts/revamp/generate-portal-registry.mjs";
-import {API_URL, collectRuntimeFiles, createRelease, REPOSITORY} from "./package.mjs";
+import {API_URL, collectBootstrapFiles, collectRuntimeFiles, createRelease, REPOSITORY} from "./package.mjs";
 
 const commit = "a".repeat(40);
 const publicKey = "sb_publishable_" + "ExamplePublicBuildValue".repeat(2);
@@ -22,6 +22,10 @@ const postgres = image("supabase/postgres:17.12.0.000");
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const pgProofPath = "deploy/hostinger/selfhost/postgres-candidate-proof.json";
 const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));
+const upstreamRoot = "deploy/hostinger/supabase/upstream/";
+const databaseRoot = upstreamRoot + "volumes/db/";
+const databaseFiles = ["_supabase.sql", "jwt.sql", "logs.sql", "pooler.sql", "realtime.sql", "roles.sql", "webhooks.sql"]
+    .map(name => databaseRoot + name);
 const deploymentMonitorFiles = [
     "deploy/hostinger/maintenance/deployment_monitor.py",
     "deploy/hostinger/maintenance/luminovia-deployment-monitor.service",
@@ -149,7 +153,7 @@ function fixture(t) {
         "Fictional licence test fixture",
     );
     put("deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc", "{}");
-    put("deploy/hostinger/supabase/upstream/volumes/db/roles.sql", "select 1;\n");
+    for (const name of databaseFiles) put(name, readFileSync(join(repositoryRoot, name)));
     put(
         "deploy/hostinger/supabase/upstream/volumes/api/envoy/docker-entrypoint.sh",
         "#!/bin/sh\nexec envoy\n",
@@ -264,8 +268,61 @@ test("Edge-free releases require the Rust monitor even when legacy monitor input
     assert(!native.has("deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc"));
 });
 
+test("database bootstrap inventory matches the checked-in mounts and excludes development files", () => {
+    const compose = readFileSync(join(repositoryRoot, "deploy/hostinger/selfhost/compose.yml"), "utf8");
+    const mounted = [...compose.matchAll(/\.\.\/supabase\/upstream\/volumes\/db\/([^:\s]+):\/docker-entrypoint-initdb\.d\//g)]
+        .map(match => databaseRoot + match[1]);
+    assert.deepEqual(mounted.sort(), databaseFiles);
+    // Schemas 1–4 use the original Compose mounts. Only schema 5 has native Compose.
+    for (const nativeCompose of [false, true]) {
+        const files = new Map();
+        collectBootstrapFiles(repositoryRoot, files, nativeCompose);
+        const expected = databaseFiles.filter(name => !nativeCompose || name !== databaseRoot + "webhooks.sql");
+        assert.deepEqual([...files.keys()].sort(), expected);
+        for (const name of expected) assert.equal(files.get(name), join(repositoryRoot, name));
+    }
+});
+
+test("database bootstrap rejects missing mounts, unreviewed sources and nonempty legacy seeds", (t) => {
+    const {root, put} = fixture(t);
+    const seed = databaseRoot + "init/data.sql";
+    const roles = databaseRoot + "roles.sql";
+    const unexpected = databaseRoot + "init/extra.sql";
+    for (const nativeCompose of [false, true]) {
+        const collect = () => {
+            const files = new Map();
+            collectBootstrapFiles(root, files, nativeCompose);
+            return files;
+        };
+        put(seed, "");
+        assert(!collect().has(seed));
+        put(seed, "-- unreviewed development data");
+        assert.throws(collect, /Unreviewed database bootstrap inventory/);
+        rmSync(join(root, seed));
+        put(unexpected, "-- unreviewed initializer");
+        assert.throws(collect, /Unreviewed database bootstrap inventory/);
+        rmSync(join(root, unexpected));
+        rmSync(join(root, roles));
+        assert.throws(collect, /Unreviewed database bootstrap inventory/);
+        put(roles, readFileSync(join(repositoryRoot, roles)));
+        assert(collect().has(roles));
+        const collision = new Map([[roles, "existing"]]);
+        assert.throws(() => collectBootstrapFiles(root, collision, nativeCompose), /Unreviewed database bootstrap inventory/);
+        assert.deepEqual([...collision], [[roles, "existing"]]);
+    }
+    rmSync(join(root, databaseRoot, "webhooks.sql"));
+    assert.throws(() => collectBootstrapFiles(root, new Map(), false), /Unreviewed database bootstrap inventory/);
+    const native = new Map();
+    collectBootstrapFiles(root, native, true);
+    assert.equal(native.size, 6);
+});
+
 test("real archive and manifest contain only runtime files with exact byte hashes", (t) => {
-    const {root, release} = fixture(t);
+    const {root, put, release} = fixture(t);
+    // A checkout upgraded in place can still contain the former upstream dev files.
+    for (const name of ["dev/data.sql", "dev/docker-compose.dev.yml", "reset.sh"])
+        put(upstreamRoot + name, "development only");
+    put(databaseRoot + "init/data.sql", "");
     const result = release();
     assert.equal(result.manifest.repository, REPOSITORY);
     assert.equal(result.manifest.branch, "main");
@@ -302,6 +359,8 @@ test("real archive and manifest contain only runtime files with exact byte hashe
                 name.includes("ACCOUNTS"),
         ),
     );
+    assert.deepEqual(names.filter(name => name.startsWith(databaseRoot)).sort(), databaseFiles);
+    assert(!names.some(name => name.startsWith(upstreamRoot + "dev/") || name === upstreamRoot + "reset.sh"));
     assert(names.includes("deploy/hostinger/mail-templates/invite.html"));
     assert(
         names.includes("deploy/hostinger/mail-templates/authenticator-enrolled.html"),

@@ -88,6 +88,17 @@ pub(super) fn validate<'a>(
     Ok(())
 }
 
+// PostgreSQL entrypoints also interpret compressed initialization scripts.
+// Check the payload extension so a second suffix cannot bypass the SQL policy.
+fn compressed_sql(path: &str, extension: Option<&str>) -> bool {
+    matches!(extension, Some("gz" | "xz" | "zst" | "bz2"))
+        && path.rsplit('.').nth(1).is_some_and(|ext| {
+            ["sql", "psql", "plpgsql"]
+                .iter()
+                .any(|name| ext.eq_ignore_ascii_case(name))
+        })
+}
+
 // Transitional builds validate their explicit Edge and delivery exceptions
 // separately. The rest of the package must meet the native storage policy.
 pub(super) fn inventory<'a>(
@@ -105,6 +116,8 @@ pub(super) fn inventory<'a>(
             || path.split('/').any(|p| matches!(p, "" | "." | ".."))
             || path.contains(['\\', '\0'])
             || (extension.as_deref() == Some("py") && !host_tool(path))
+            || compressed_sql(path, extension.as_deref())
+            || path.starts_with("deploy/hostinger/supabase/upstream/dev/")
             || path.starts_with("deploy/hostinger/selfhost/runtime/")
             || path.starts_with("deploy/hostinger/supabase/upstream/volumes/functions/")
             || delivery_inputs::DELIVERY
@@ -164,4 +177,42 @@ pub(super) fn inventory<'a>(
         }
     }
     Ok(files)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_profiles_reject_dev_overlays_and_compressed_initializers() {
+        for standalone in [true, false] {
+            let scripts: Vec<_> = BOOTSTRAP
+                .iter()
+                .filter(|(file, _)| !standalone || *file != WEBHOOK)
+                .map(|(file, _)| format!("{DB}{file}"))
+                .collect();
+            let paths = scripts.iter().map(String::as_str).chain([
+                CATALOGUE,
+                "deploy/hostinger/Caddyfile",
+                "deploy/hostinger/compose.yml",
+                "deploy/hostinger/supabase/upstream/volumes/api/envoy/docker-entrypoint.sh",
+                "deploy/hostinger/supabase/upstream/volumes/api/envoy/envoy.yaml",
+            ]);
+            assert!(inventory(paths.clone(), Some(standalone)).is_ok());
+            for unexpected in [
+                "deploy/hostinger/supabase/upstream/dev/docker-compose.dev.yml",
+                "deploy/hostinger/supabase/upstream/dev/init.sh",
+                "deploy/hostinger/supabase/upstream/volumes/db/init/seed.sql",
+                "deploy/hostinger/other/seed.sql.gz",
+                "deploy/hostinger/other/seed.SQL.XZ",
+                "deploy/hostinger/other/seed.sql.zst",
+                "deploy/hostinger/other/seed.psql.bz2",
+            ] {
+                assert!(
+                    inventory(paths.clone().chain([unexpected]), Some(standalone)).is_err(),
+                    "{unexpected}"
+                );
+            }
+        }
+    }
 }

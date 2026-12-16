@@ -579,13 +579,13 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 739 files for review. Comments, documentation
+The current scan flagged 737 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.
 
-Eleven tracked SQL files remain. Nine belong to the vendored Supabase
-initialization and development tree, one to the host database summary,
+Nine tracked SQL files remain. Seven belong to the vendored Supabase
+initialization tree, one to the host database summary,
 and one to a historical course privacy fixture. They are
 not covered by the SQLx marker count. The repository also contains
 inline statements in installer, maintenance and test tools. Check the

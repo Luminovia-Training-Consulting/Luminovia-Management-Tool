@@ -9,7 +9,7 @@ All backend services and actual document bytes run on the Hostinger VM. This com
 
 ## Source and modifications
 
-Base release: self-hosted/v0.8.4, commit 189adda99d1b56da55fc5a6ee3f849354aaea92a. The complete unchanged official docker directory, license and per-file hashes are preserved next door in ../supabase/. Its images.lock.json records registry-manifest digests for all eleven upstream base images.
+Base release: self-hosted/v0.8.4, commit 189adda99d1b56da55fc5a6ee3f849354aaea92a. The [source manifest](../supabase/upstream-provenance.json) records the release hashes in `sha256`, previously formatted local copies in `local_sha256` and intentionally absent paths in `excluded_files`. The two upstream placeholder directories and the demo overlay, profile seed, empty initializer and demo reset script are excluded. Use the deployment Compose files here. A comment in the vendor reference describes an upstream-only development command that requires the original Supabase checkout. Its images.lock.json records registry-manifest digests for all eleven upstream base images.
 
 The vendor snapshot is retained as historical provenance. The active PostgreSQL image is the separately reviewed patch `supabase/postgres:17.12.0.000@sha256:8630950b489ecc70563300180287a98c192a4a48f5ae00b4febdaeea1abe85de`; actual engine 17.12, candidate restore and subsequent CMS acceptance are recorded in [postgres-upgrade-provenance.json](postgres-upgrade-provenance.json). The earlier 17.6 image is only a historical approved backup/restore source.
 
