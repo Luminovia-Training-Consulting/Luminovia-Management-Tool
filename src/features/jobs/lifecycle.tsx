@@ -362,7 +362,7 @@ export function JobLifecyclePanel({
               </Button>
             )}
           </div>
-          <div hidden={Boolean(canShowPricing && showPricing)}>{editForm}</div>
+          <div hidden={canShowPricing && showPricing}>{editForm}</div>
           {canShowPricing && showPricing && (
             <div ref={pricingTargetRef} className="job-editor-price" />
           )}

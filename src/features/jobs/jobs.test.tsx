@@ -456,6 +456,7 @@ describe("job detail labels from the actor-scoped lifecycle", () => {
         can_manage: true,
         can_edit: false,
         can_edit_metadata: true,
+        can_duplicate: false,
         claims: [currentClaim],
       });
     });

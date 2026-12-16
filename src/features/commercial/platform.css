@@ -422,7 +422,8 @@
   margin: 0;
 }
 
-.internal-price-form > .form-row {
+.internal-price-form > .form-row,
+.internal-fee-editor > .form-row {
   gap: 1rem;
   align-items: start;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));

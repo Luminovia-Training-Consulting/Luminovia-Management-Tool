@@ -242,7 +242,9 @@
 }
 
 .job-detail-toolbar .job-detail-edit:empty,
-.job-detail-disclosures:empty {
+.job-detail-disclosures:empty,
+.job-detail-disclosures:has(> div:only-child:empty),
+.job-detail-disclosures[hidden] {
   display: none;
 }
 
