@@ -22,34 +22,6 @@ export const reviewedDatabaseImages = new Map([
         "17.12",
     ],
 ]);
-// Counts, policy state and migration identifiers are private backup provenance;
-// never log this result or include user records, tokens or configuration values.
-export const summarySQL = `select json_build_object(
- 'server_version',current_setting('server_version'),
- 'bootstrap_role',(select rolname from pg_roles where oid=10),
- 'migrations',(select coalesce(json_agg(version order by version),'[]'::json) from supabase_migrations.schema_migrations),
- 'counts',json_build_object(
-  'auth_users',(select count(*) from auth.users),
-  'profiles',(select count(*) from public.profiles),
-  'jobs',(select count(*) from public.jobs),
-  'job_claims',(select count(*) from public.job_claims),
-  'assignment_sessions',(select count(*) from public.assignment_sessions),
-  'personal_events',(select count(*) from public.personal_events),
-  'documents',(select count(*) from public.documents),
-  'document_versions',(select count(*) from public.document_versions),
-  'messages',(select count(*) from public.messages),
-  'contracts',(select count(*) from public.contracts),
-  'invoices',(select count(*) from public.invoices),
-  'notifications',(select count(*) from public.notifications),
-  'storage_objects',(select count(*) from storage.objects)),
- 'rls',(select json_object_agg(c.relname,c.relrowsecurity order by c.relname) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','p') and not exists(select 1 from pg_depend d where d.classid='pg_class'::regclass and d.objid=c.oid and d.deptype='e')),
- 'limits',(select json_build_object('total_quota_bytes',total_quota_bytes,'owner_quota_bytes',owner_quota_bytes) from private.document_storage_limits where singleton),
- 'protection',json_build_object(
-  'authenticated_cannot_change_limits',not has_table_privilege('authenticated','private.document_storage_limits','UPDATE'),
-  'anon_cannot_read_limits',not has_table_privilege('anon','private.document_storage_limits','SELECT'),
-  'authenticated_cannot_update_documents',not has_table_privilege('authenticated','public.documents','UPDATE'))
-)::text;`;
-
 // Run a child with separate streams and bounded error output; resolve only after the process actually exits.
 export function startCommand(
     program,

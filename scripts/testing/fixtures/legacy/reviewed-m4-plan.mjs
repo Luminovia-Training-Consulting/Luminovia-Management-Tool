@@ -8,7 +8,7 @@ import {createHash} from "node:crypto";
 import {readdir, readFile} from "node:fs/promises";
 import {dirname, relative, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
-import {reviewedMigrationFiles} from "../../../../deploy/hostinger/restore-check.mjs";
+import {reviewedMigrationFiles} from "./reviewed-files.mjs";
 import {reviewedMigrations as m3} from "./reviewed-m3-backfill.mjs";
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");

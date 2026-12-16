@@ -1,6 +1,8 @@
 /**
  * Restore drill in an owned temporary PostgreSQL instance. Check dumps, roles, object bytes and migration history without reusing normal volumes or the running development stack.
  */
+import {execFile} from "node:child_process";
+import {promisify} from "node:util";
 import {pathToFileURL} from "node:url";
 import assert from "node:assert/strict";
 import {randomBytes, randomUUID} from "node:crypto";
@@ -9,8 +11,8 @@ import {lstat, mkdir, open, readFile, realpath, rename, rm, statfs, writeFile,} 
 import {dirname, resolve} from "node:path";
 import {pipeline} from "node:stream/promises";
 import {setTimeout as delay} from "node:timers/promises";
-import {backupRoot, collectCommand, databaseImage, fileDigest, inventoryTotals, repository, reviewedDatabaseImages, summarySQL,} from "./backup.mjs";
-import {migrationSources} from "../../scripts/migration-history.mjs";
+import {backupRoot, collectCommand, databaseImage, fileDigest, inventoryTotals, repository, reviewedDatabaseImages, startCommand,} from "./backup.mjs";
+import {migrationPlanner} from "../../scripts/migration-history.mjs";
 import {validateRecoveryImageWitness} from "./backups/postgres_recovery_witness.mjs";
 
 const originalDatabaseImage =
@@ -182,9 +184,9 @@ export async function createIsolatedDatabase(
                     "-X",
                     "-qAt",
                     "-c",
-                    "select 1",
+                    "\\conninfo",
                 ]);
-                if (value === "1") {
+                if (value.length > 0) {
                     ready = true;
                     break;
                 }
@@ -222,29 +224,45 @@ export async function createIsolatedDatabase(
         assert(
             !settings.PortBindings || !Object.keys(settings.PortBindings).length,
         );
-        const sql = (input, errorFile) =>
-            collectCommand(
-                "docker",
-                [
-                    "exec",
-                    "-i",
-                    name,
-                    "psql",
-                    "-U",
-                    operator,
-                    "-d",
-                    "postgres",
-                    "-X",
-                    "-qAt",
-                    "-v",
-                    "ON_ERROR_STOP=1",
-                ],
-                {input, errorFile},
-            );
-        return {name, operator, sql, cleanup};
+        const client = [
+            "exec", "-i", name, "psql", "-U", operator, "-d", "postgres",
+            "-X", "-qAt", "-v", "ON_ERROR_STOP=1",
+        ];
+        const sql = (input, errorFile) => collectCommand("docker", client, {input, errorFile});
+        const evidence = upgrading => restoreEvidence([
+            "exec", "-e", "PGOPTIONS=-c default_transaction_read_only=on -c default_transaction_isolation=repeatable\\ read",
+            ...client.slice(1),
+        ], upgrading);
+        return {name, operator, sql, evidence, cleanup};
     } catch (error) {
         await cleanup();
         throw error;
+    }
+}
+
+// Keep database rows out of the bounded metadata collector. Validate both
+// processes even when one closes early. Only the small final report is buffered.
+async function restoreEvidence(client, upgrading) {
+    const binary = migrationPlanner();
+    const mode = upgrading ? "upgrade" : "summary";
+    const input = await collectCommand(binary, ["restore-query", mode], {environment: {}});
+    const args = upgrading ? ["restore-summary", repository] : ["restore-summary"];
+    const query = startCommand("docker", [
+        ...client, "-1", "-f", "-",
+    ], {input});
+    const report = promisify(execFile)(binary, args, {
+        env: {}, timeout: 300000, maxBuffer: 4 * 1024 * 1024, encoding: "utf8",
+    });
+    try {
+        const [{stdout}] = await Promise.all([
+            report, query.completed, pipeline(query.child.stdout, report.child.stdin),
+        ]);
+        return JSON.parse(stdout);
+    } catch {
+        query.child.kill();
+        report.child.kill();
+        await Promise.allSettled([query.completed, report]);
+        throw new Error("Isolated restore evidence or migration verification failed.");
     }
 }
 
@@ -369,51 +387,6 @@ try:
 except Exception:
  sys.stderr.write('Storage restore validation failed; private paths withheld.\\n');sys.exit(1)
 `;
-
-// Keep the reviewed archive in memory and open only the requested loose files.
-export function reviewedMigrationFiles(root = repository) {
-    const {archived, loose} = migrationSources(root);
-    const names = [...archived.keys(), ...loose];
-    const byVersion = new Map();
-    for (const name of names) {
-        if (!/^\d{14}_[a-z0-9_]+\.sql$/.test(name)) throw new Error("Invalid reviewed migration.");
-        const version = name.slice(0, 14);
-        assert(!byVersion.has(version), "Ambiguous or duplicate migration version.");
-        byVersion.set(version, name);
-    }
-    return {
-        names,
-        nameFor(version) {
-            assert.match(version, /^\d{14}$/);
-            const name = byVersion.get(version);
-            assert(name, "Applied migration source is missing or ambiguous.");
-            return name;
-        },
-        async read(name, maxBytes = 10 * 1024 * 1024) {
-            assert(typeof name === "string" && byVersion.get(name.slice(0, 14)) === name,
-                "Missing or invalid reviewed migration.");
-            const bytes = archived.get(name) ??
-                await readBoundedOperatorFile(resolve(root, "supabase/migrations", name), maxBytes);
-            assert(bytes.length <= maxBytes, "Reviewed migration exceeds the size limit.");
-            return bytes;
-        },
-    };
-}
-
-export async function verifyRestoredMigrations(history, root = repository) {
-    const files = reviewedMigrationFiles(root);
-    const seen = new Set();
-    for (const applied of history) {
-        const name = files.nameFor(applied.version);
-        assert(!seen.has(name), "Duplicate migration in restored history.");
-        seen.add(name);
-        assert.equal(
-            applied.source,
-            (await files.read(name)).toString("utf8"),
-            "Restored migration source differs from the reviewed repository.",
-        );
-    }
-}
 
 /** Read and validate the same file descriptor. Do not follow leaf symlinks or wait for FIFO writers. */
 export async function readBoundedOperatorFile(
@@ -622,12 +595,7 @@ export async function restoreCheck(directory, {candidateImage} = {}) {
             diagnostic,
         );
         stage = "restored-summary";
-        const restored = JSON.parse(await database.sql(summarySQL));
-        const collation = JSON.parse(
-            await database.sql(
-                "select json_build_object('provider',datlocprovider,'locale',to_jsonb(d)->>'datlocale','storedVersion',datcollversion,'actualVersion',pg_database_collation_actual_version(oid))::text from pg_database d where datname=current_database();",
-            ),
-        );
+        const {summary: restored, collation} = await database.evidence(upgrading);
         assert.equal(collation.provider, "i");
         assert.equal(collation.locale, "en-US");
         assert.equal(collation.storedVersion, collation.actualVersion);
@@ -671,12 +639,6 @@ export async function restoreCheck(directory, {candidateImage} = {}) {
             );
             delete comparable.server_version;
             delete expected.server_version;
-            const history = JSON.parse(
-                await database.sql(
-                    "select json_agg(json_build_object('version',version,'source',statements[1]) order by version)::text from supabase_migrations.schema_migrations;",
-                ),
-            );
-            await verifyRestoredMigrations(history);
         }
         assert.deepEqual(
             comparable,

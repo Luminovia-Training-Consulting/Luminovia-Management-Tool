@@ -17,6 +17,8 @@ mod preview_delta;
 mod preview_policy;
 mod readiness_dao;
 mod replay;
+mod restore_dao;
+mod restore_probe;
 mod roles_dao;
 mod runtime;
 mod startup_digest;
@@ -101,6 +103,16 @@ fn main() -> io::Result<()> {
         return Ok(());
     }
     let (history, pin) = match args.as_slice() {
+        [cmd, mode] if cmd == "restore-query" && (mode == "summary" || mode == "upgrade") => {
+            print!("{}", restore_probe::render(mode == "upgrade"));
+            return Ok(());
+        }
+        [cmd, root @ ..] if cmd == "restore-summary" && root.len() <= 1 => {
+            let evidence =
+                restore_probe::summarize(io::stdin().lock(), root.first().map(Path::new))?;
+            println!("{evidence}");
+            return Ok(());
+        }
         [cmd, dir] if cmd == "source-files" => {
             let (history, _) = read_sources(&std::path::absolute(dir)?)?;
             return package_history::write_sources(&history);
@@ -324,7 +336,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             return Err(io::Error::other(
-                "usage: source-files DIRECTORY | source-inventory DIRECTORY | startup-digest ROOT | decode-prefix | academy-inventory ROOT | academy-release-inventory COMMIT | academy-upgrade ROOT ID EDITION RUNTIME COMMIT LICENCE PUBLIC_KEY | academy-fixture ROOT ID EDITION CONTAINER DATABASE | preview-delta COMMIT [PREVIOUS] | stage-workspace ROOT DEST | stage-migrations ROOT DEST | bootstrap-inventory OWNER JWT_SECONDS | optional-service-inventory | maintenance-queries | maintenance-replay FILENAME TIMEOUT_MS | verify-journal prefix|complete | package-history ROOT DEST tracked|absent|fixture | release-inputs mixed|storage-edge|native | release-bootstrap mixed|5 | installed-sources ROOT BUILD tracked|absent|fixture storage|incremental | verify-installed-proof ROOT BUILD | verify-pg-proof structure|installed|candidate | database-summary | release-summary | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
+                "usage: restore-query summary|upgrade | restore-summary [ROOT] | source-files DIRECTORY | source-inventory DIRECTORY | startup-digest ROOT | decode-prefix | academy-inventory ROOT | academy-release-inventory COMMIT | academy-upgrade ROOT ID EDITION RUNTIME COMMIT LICENCE PUBLIC_KEY | academy-fixture ROOT ID EDITION CONTAINER DATABASE | preview-delta COMMIT [PREVIOUS] | stage-workspace ROOT DEST | stage-migrations ROOT DEST | bootstrap-inventory OWNER JWT_SECONDS | optional-service-inventory | maintenance-queries | maintenance-replay FILENAME TIMEOUT_MS | verify-journal prefix|complete | package-history ROOT DEST tracked|absent|fixture | release-inputs mixed|storage-edge|native | release-bootstrap mixed|5 | installed-sources ROOT BUILD tracked|absent|fixture storage|incremental | verify-installed-proof ROOT BUILD | verify-pg-proof structure|installed|candidate | database-summary | release-summary | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
             ));
         }
     };

@@ -10,10 +10,11 @@ import {resolve} from "node:path";
 import test from "node:test";
 import {backupRoot, databaseImage, fileDigest, repository} from "./backup.mjs";
 import {applyReviewedBackfill, buildBackfillSQL, loadReviewedSources, reviewedMigrations,} from "../../scripts/testing/fixtures/legacy/reviewed-m3-backfill.mjs";
-import {archivePath} from "../../scripts/migration-history.mjs";
+import {archivePath, migrationPlanner} from "../../scripts/migration-history.mjs";
 import {packedHistory} from "../../scripts/testing/packed-history.mjs";
 import {loadM4ReviewContext} from "../../scripts/testing/fixtures/legacy/reviewed-m4-plan.mjs";
-import {inspectBackup, restoreCheck, reviewedMigrationFiles, verifyRestoredMigrations} from "./restore-check.mjs";
+import {inspectBackup, restoreCheck} from "./restore-check.mjs";
+import {reviewedMigrationFiles} from "../../scripts/testing/fixtures/legacy/reviewed-files.mjs";
 
 // Build the exact historical state for the successful or deliberately corrupted plan case.
 async function history() {
@@ -338,10 +339,26 @@ test("restore and M3/M4 reviews use the same exact archived SQL with later loose
     await mkdir(directory);
     const forward = {version: "20990101000000", source: "select 1;\r\n"};
     await writeFile(resolve(directory, forward.version + "_forward.sql"), forward.source);
-    await verifyRestoredMigrations([...rows, forward], root);
-    await assert.rejects(verifyRestoredMigrations([forward, forward], root), /Duplicate/);
-    await assert.rejects(verifyRestoredMigrations([{...forward, version:"19000101000000"}], root), /missing/);
-    await assert.rejects(verifyRestoredMigrations([{...rows[0], source: "changed"}], root), /differs/);
+    // Exercise the real Rust consumer with the archived prefix and loose tail.
+    const verify = entries => {
+        const input = [
+            JSON.stringify({server_version:"17", bootstrap_role:"postgres", authenticated_update_limits:false,
+                anon_read_limits:false, authenticated_update_documents:false}),
+            ...entries.map(({version}) => JSON.stringify({version})),
+            "auth_users", "profiles", "jobs", "job_claims", "assignment_sessions", "personal_events",
+            "documents", "document_versions", "messages", "contracts", "invoices", "notifications", "storage_objects",
+            "journal", ...entries.map(({version, source}) => JSON.stringify({version, statements:[source]})), "done", "",
+        ].join("\n");
+        return JSON.parse(execFileSync(migrationPlanner(), ["restore-summary", root],
+            {input, env: {}, stdio: "pipe", timeout: 30000}));
+    };
+    const accepted = [...rows, forward].sort((a,b) => a.version.localeCompare(b.version));
+    assert.deepEqual(verify(accepted).summary.migrations, accepted.map(row => row.version));
+    const reject = entries => assert.throws(() => verify(entries), error =>
+        error.status === 1 && !error.stdout.length && error.stderr.toString().includes("invalid isolated restore evidence"));
+    reject([forward, forward]);
+    reject([{...forward, version:"19000101000000"}]);
+    reject([{...rows[0], source: "changed"}]);
     await writeFile(resolve(directory, forward.version + "_duplicate.sql"), forward.source);
-    await assert.rejects(verifyRestoredMigrations([forward], root), /ambiguous|duplicate/);
+    assert.throws(() => verify([forward]), /duplicate/);
 });
