@@ -38,7 +38,8 @@ fn main() -> std::process::ExitCode {
 mod linux {
     use crate::{credential, network};
     use luminovia_backend::{
-        company_webhook_queue::CompanyWebhookQueue, company_webhook_round::dispatch_round,
+        company_webhook_queue::CompanyWebhookQueue,
+        company_webhook_round::{RoundCounts, dispatch_round},
     };
     use std::{
         collections::BTreeMap,
@@ -79,6 +80,10 @@ mod linux {
     }
     // Never let a repeated tenant alias silently replace the reviewed URL.
     fn destinations() -> io::Result<BTreeMap<String, String>> {
+        let raw = env::var("PORTAL_WEBHOOK_DESTINATIONS").map_err(|_| denied())?;
+        parse_destinations(&raw)
+    }
+    fn parse_destinations(raw: &str) -> io::Result<BTreeMap<String, String>> {
         use serde::de::{Deserializer, Error, MapAccess, Visitor};
         struct Targets;
         impl<'de> Visitor<'de> for Targets {
@@ -96,11 +101,10 @@ mod linux {
                 Ok(values)
             }
         }
-        let raw = env::var("PORTAL_WEBHOOK_DESTINATIONS").map_err(|_| denied())?;
         if raw.len() > MAX_JSON {
             return Err(denied());
         }
-        let mut decoder = serde_json::Deserializer::from_str(&raw);
+        let mut decoder = serde_json::Deserializer::from_str(raw);
         let values = (&mut decoder)
             .deserialize_map(Targets)
             .map_err(|_| denied())?;
@@ -131,6 +135,20 @@ mod linux {
         }
         Ok(value)
     }
+    // Drain ready backlog sequentially, then give other workers a turn.
+    // The current lease always finishes before observing a stop request.
+    async fn drain(
+        stopped: impl Fn() -> bool,
+        mut dispatch: impl AsyncFnMut() -> Result<RoundCounts, ()>,
+    ) -> Result<(), ()> {
+        for _ in 0..3 {
+            if stopped() || !dispatch().await?.is_full() {
+                break;
+            }
+        }
+        Ok(())
+    }
+
     pub async fn run() -> Result<(), ()> {
         let args = env::args_os().skip(1).collect::<Vec<_>>();
         let [mode] = args.as_slice() else {
@@ -188,18 +206,18 @@ mod linux {
         });
         let stopped = || stop.load(Ordering::Acquire);
         loop {
-            for _ in 0..3 {
-                match dispatch_round(&mut queue, &mut resolver, &mut sender, &aliases, &stopped)
+            if drain(&stopped, async || {
+                dispatch_round(&mut queue, &mut resolver, &mut sender, &aliases, &stopped)
                     .await
-                {
-                    Ok(counts) if counts.finished < 10 => break,
-                    Ok(_) => (),
-                    Err(_) if watch => {
-                        eprintln!("webhook round unavailable");
-                        break;
-                    }
-                    Err(_) => return Err(()),
+                    .map_err(|_| ())
+            })
+            .await
+            .is_err()
+            {
+                if !watch {
+                    return Err(());
                 }
+                eprintln!("webhook round unavailable");
             }
             if !watch || stopped() {
                 break;
@@ -210,5 +228,78 @@ mod linux {
             }
         }
         Ok(())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        #[test]
+        fn reject_duplicate_escaped_aliases_and_trailing_or_excessive_configuration() {
+            for bad in [
+                r#"{"a":"one","\u0061":"two"}"#,
+                r#"{"a":"one"} {}"#,
+                r#"{"a":42}"#,
+                "[]",
+            ] {
+                assert!(parse_destinations(bad).is_err());
+            }
+            assert!(parse_destinations(&" ".repeat(MAX_JSON + 1)).is_err());
+            let mut entries: BTreeMap<_, _> = (0..100).map(|i| (i.to_string(), "target")).collect();
+            assert_eq!(
+                parse_destinations(&serde_json::to_string(&entries).unwrap())
+                    .unwrap()
+                    .len(),
+                100
+            );
+            entries.insert("extra".into(), "target");
+            assert!(parse_destinations(&serde_json::to_string(&entries).unwrap()).is_err());
+        }
+        #[tokio::test]
+        async fn backlog_yields_after_three_full_rounds_or_first_partial_round() {
+            for (ready, expected) in [(0, 1), (10, 2), (19, 2), (30, 3), (90, 3)] {
+                let mut rounds = 0;
+                let mut remaining = ready;
+                drain(
+                    || false,
+                    async || {
+                        rounds += 1;
+                        let finished = remaining.min(10);
+                        remaining -= finished;
+                        Ok(RoundCounts { finished })
+                    },
+                )
+                .await
+                .unwrap();
+                assert_eq!(rounds, expected);
+            }
+        }
+        #[tokio::test]
+        async fn stop_or_failure_prevents_another_lease_in_the_same_poll() {
+            let stop = std::cell::Cell::new(false);
+            let mut rounds = 0;
+            drain(
+                || stop.get(),
+                async || {
+                    stop.set(true);
+                    rounds += 1;
+                    Ok(RoundCounts { finished: 10 })
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(rounds, 1);
+            assert!(
+                drain(
+                    || false,
+                    async || {
+                        rounds += 1;
+                        Err(())
+                    }
+                )
+                .await
+                .is_err()
+            );
+            assert_eq!(rounds, 2);
+        }
     }
 }

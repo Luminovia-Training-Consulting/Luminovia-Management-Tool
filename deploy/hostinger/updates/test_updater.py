@@ -676,6 +676,31 @@ class InstallationTests(unittest.TestCase):
         self.addCleanup(disk.stop)
         disk.start()
 
+    def test_native_compose_retires_only_recorded_unmodified_initializer(self):
+        name = "deploy/hostinger/supabase/upstream/volumes/db/webhooks.sql"
+        source = Path(__file__).resolve().parents[3] / name
+        self.assertEqual(u.digest(source), u.NATIVE_COMPOSE_RETIREMENTS[name])
+        for native, installed, edited in [(True, True, False), (False, True, False),
+                                           (True, False, False), (True, True, True)]:
+            with self.subTest(native=native, installed=installed, edited=edited), tempfile.TemporaryDirectory() as directory:
+                host = FakeUpdater(instance(directory))
+                host.native_only = SimpleNamespace(storage_only=True, no_edge=True)
+                host.state["installedRuntimeFiles"] = [name] if installed else []
+                target = host.source / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                data = source.read_bytes() + (b"-- local change" if edited else b"")
+                target.write_bytes(data)
+                original = {}
+                with patch.object(host, "native_compose_tree", return_value=native):
+                    host.copy_runtime(Path(directory), {"files": []}, Path(directory) / "old",
+                                      original, omitted=set(), deferred={})
+                if native and installed and not edited:
+                    self.assertFalse(target.exists())
+                    self.assertEqual(original, {name: True})
+                else:
+                    self.assertEqual(target.read_bytes(), data)
+                    self.assertEqual(original, {})
+
     def test_registry_pull_outage_backs_off_before_mutation_then_installs_after_deadline(self):
         for failed_kind in ("backend", "web"):
             with self.subTest(failed_kind=failed_kind), tempfile.TemporaryDirectory() as directory:

@@ -77,6 +77,11 @@ MIGRATION_LOCK_TIMEOUT_MS = 5_000
 MIGRATION_STATEMENT_TIMEOUT_MS = 180_000
 MIGRATION_TRANSACTION_TIMEOUT_MS = 240_000
 MIGRATION_BATCH_TIMEOUT_SECONDS = 900
+NATIVE_COMPOSE_RETIREMENTS = {
+    "deploy/hostinger/finance/native-compose.yml": "c733fa40d88cbfa56b33d2d847d592ac08d57f2ead098750a418bf05e3bcbd9e",
+    "deploy/hostinger/supabase/upstream/volumes/db/webhooks.sql": "05a61316b899374253891cbba66ce073d9273f33983c3f47961eda3aa26c2823",
+}
+
 # The offline Rust release planner reads this as a JSON list. Keep historical
 # names for digest-checked cleanup even after deleting a source module.
 RETIRED_EDGE_MODULES = frozenset([
@@ -3597,11 +3602,12 @@ class Updater:
             for name, expected in deferred.items():
                 candidates.setdefault(name, expected)
             deferred.clear()
-            legacy_overlay = "deploy/hostinger/finance/native-compose.yml"
-            if self.native_compose_tree(tree) and legacy_overlay in installed:
-                # The old controller did not record overlay hashes. Retire only
-                # the exact reviewed bytes from the previous mixed release.
-                candidates[legacy_overlay] = "c733fa40d88cbfa56b33d2d847d592ac08d57f2ead098750a418bf05e3bcbd9e"
+            if self.native_compose_tree(tree):
+                # Older controllers kept paths but no hashes for these files.
+                # Only retire unchanged upstream bytes from a recorded install.
+                for path, pin in NATIVE_COMPOSE_RETIREMENTS.items():
+                    if path in installed:
+                        candidates[path] = pin
             if delivery_only:
                 old_delivery = self.state.get("installedDeliveryHashes", {})
                 if not isinstance(old_delivery, dict):

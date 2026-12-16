@@ -76,9 +76,8 @@ pub struct CheckedDestination {
 }
 impl ResolvedDestination for CheckedDestination {}
 
-#[path = "../common/outbound.rs"]
-mod outbound;
-use outbound::public;
+#[path = "../common/pinned.rs"]
+mod pinned;
 
 impl DestinationResolver for Resolver {
     type Destination = CheckedDestination;
@@ -87,26 +86,36 @@ impl DestinationResolver for Resolver {
         let Some(url) = self.destinations.get(alias) else {
             return Ok(Resolution::AddressDenied);
         };
-        let host = url.host_str().ok_or(())?.to_owned();
-        let lookup = tokio::time::timeout(
-            Duration::from_secs(5),
-            tokio::net::lookup_host((host.as_str(), 443)),
-        )
-        .await;
-        let addresses: Vec<_> = match lookup {
-            Err(_) | Ok(Err(_)) => return Ok(Resolution::DnsUnavailable),
-            Ok(Ok(iter)) => iter.collect(),
-        };
-        if addresses.is_empty() {
+        let host = url.domain().ok_or(())?;
+        let lookup =
+            tokio::time::timeout(Duration::from_secs(5), tokio::net::lookup_host((host, 443)))
+                .await;
+        let Ok(Ok(answers)) = lookup else {
             return Ok(Resolution::DnsUnavailable);
-        }
-        if addresses.iter().any(|a| !public(a.ip())) {
-            return Ok(Resolution::AddressDenied);
-        }
-        Ok(Resolution::Resolved(CheckedDestination {
+        };
+        Ok(destination(url, answers))
+    }
+}
+
+fn destination(
+    url: &reqwest::Url,
+    answers: impl Iterator<Item = SocketAddr>,
+) -> Resolution<CheckedDestination> {
+    match pinned::select(answers) {
+        Ok(address) => Resolution::Resolved(CheckedDestination {
             url: url.clone(),
-            address: addresses[0],
-        }))
+            address,
+        }),
+        Err(pinned::Error::Unavailable) => Resolution::DnsUnavailable,
+        Err(pinned::Error::Denied) => Resolution::AddressDenied,
+    }
+}
+
+fn receipt(status: u16) -> SendResult {
+    match status {
+        200..=299 => SendResult::Delivered,
+        408 | 429 | 500..=599 => SendResult::Retry,
+        _ => SendResult::Failed,
     }
 }
 
@@ -138,17 +147,70 @@ impl EventSender<CheckedDestination> for Sender {
             .body(envelope.body)
             .send()
             .await;
-        match response {
-            Err(_) => Ok(SendResult::Retry),
-            Ok(r) if r.status().is_success() => Ok(SendResult::Delivered),
-            Ok(r)
-                if r.status().as_u16() == 408
-                    || r.status().as_u16() == 429
-                    || r.status().is_server_error() =>
-            {
-                Ok(SendResult::Retry)
-            }
-            Ok(_) => Ok(SendResult::Failed),
+        Ok(response.map_or(SendResult::Retry, |r| receipt(r.status().as_u16())))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const ALIAS: &str = "a1111111-1111-4111-8111-111111111111/orders";
+    const URL: &str = "https://receiver.example.org/events";
+
+    #[tokio::test]
+    async fn only_configured_company_aliases_can_reach_an_https_receiver() {
+        let config = |alias: &str, target: &str| {
+            Resolver::new(BTreeMap::from([(alias.into(), target.into())]))
+        };
+        let mut resolver = config(ALIAS, URL).unwrap();
+        assert_eq!(resolver.check("unknown").await, "unknown_destination");
+        assert!(config("orders", URL).is_err());
+        for target in [
+            "http://receiver.example.org/events",
+            "https://receiver.example.org:8443/events",
+            "https://user:pass@receiver.example.org/events",
+            "https://receiver.example.org/events?secret=1",
+            "https://receiver.example.org/events#other",
+            "https://192.168.1.1/events",
+            "https://[::1]/events",
+            "https://localhost/events",
+        ] {
+            assert!(config(ALIAS, target).is_err());
+        }
+    }
+
+    #[test]
+    fn mixed_dns_answers_are_denied_before_the_tls_probe_or_send() {
+        let url = reqwest::Url::parse(URL).unwrap();
+        let public = "8.8.8.8:443".parse().unwrap();
+        let local = "[::1]:443".parse().unwrap();
+        assert!(matches!(
+            destination(&url, std::iter::empty()),
+            Resolution::DnsUnavailable
+        ));
+        for addresses in [[local, public], [public, local]] {
+            assert!(matches!(
+                destination(&url, addresses.into_iter()),
+                Resolution::AddressDenied
+            ));
+        }
+        let Resolution::Resolved(pin) = destination(&url, [public].into_iter()) else {
+            panic!()
+        };
+        assert_eq!(pin.url.as_str(), URL);
+        assert_eq!(pin.address, public);
+    }
+
+    #[test]
+    fn redirects_and_permanent_rejections_do_not_retry() {
+        for status in [200, 201, 204, 299] {
+            assert_eq!(receipt(status), SendResult::Delivered);
+        }
+        for status in [301, 302, 307, 308, 400, 401, 403, 404, 410, 422] {
+            assert_eq!(receipt(status), SendResult::Failed);
+        }
+        for status in [408, 429, 500, 502, 503, 504] {
+            assert_eq!(receipt(status), SendResult::Retry);
         }
     }
 }

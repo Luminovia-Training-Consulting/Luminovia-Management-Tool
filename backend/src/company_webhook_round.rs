@@ -102,6 +102,13 @@ pub struct RoundCounts {
     pub finished: usize,
 }
 
+impl RoundCounts {
+    /// A full round may leave immediately deliverable work in the queue.
+    pub fn is_full(self) -> bool {
+        self.finished == MAX_BATCH
+    }
+}
+
 pub async fn dispatch_round<Q, R, S, C>(
     queue: &mut Q,
     resolver: &mut R,

@@ -675,8 +675,10 @@ and the read-only database inventory used by host maintenance. Profile 4
 retains seven initializers. Profile 5 ships six. It removes the upstream
 webhooks.sql mount that installs pg_net and the HTTP trigger function.
 Company webhook delivery uses the native worker. Older inventories remain
-readable during upgrades. It rejects additional backend
-SQL scripts. The builder omits the empty upstream development seed and
+readable during upgrades. The host updater removes a previous initializer
+only when the installation recorded its path, the incoming native profile
+omits it and its bytes match the pinned upstream script. A local edit is
+preserved. The package verifier rejects additional backend SQL scripts. The builder omits the empty upstream development seed and
 checks the packaged bytes against the bytes submitted for verification.
 These build checks do not change installed database routines.
 

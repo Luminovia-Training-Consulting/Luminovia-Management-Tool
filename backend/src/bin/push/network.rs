@@ -1,6 +1,5 @@
-#[path = "../common/outbound.rs"]
-mod outbound;
-use outbound::public;
+#[path = "../common/pinned.rs"]
+mod pinned;
 
 use std::{
     net::SocketAddr,
@@ -50,16 +49,11 @@ fn retry_after(value: Option<&reqwest::header::HeaderValue>, now: SystemTime) ->
     Some((wait.as_secs() + u64::from(wait.subsec_nanos() != 0)).min(86_400) as u32)
 }
 
-// Pin the first result only after checking every answer, without
-// allocating another list or resolving the name again at send time.
-fn destination(mut answers: impl Iterator<Item = SocketAddr>) -> Result<SocketAddr, Outcome> {
-    let first = answers
-        .next()
-        .ok_or(("retry", Some("provider_resolution"), None))?;
-    if !public(first.ip()) || answers.any(|addr| !public(addr.ip())) {
-        return Err(("failed", Some("endpoint_address_blocked"), None));
-    }
-    Ok(first)
+fn destination(answers: impl Iterator<Item = SocketAddr>) -> Result<SocketAddr, Outcome> {
+    pinned::select(answers).map_err(|error| match error {
+        pinned::Error::Unavailable => ("retry", Some("provider_resolution"), None),
+        pinned::Error::Denied => ("failed", Some("endpoint_address_blocked"), None),
+    })
 }
 
 fn receipt(status: u16, header: Option<&reqwest::header::HeaderValue>, now: SystemTime) -> Outcome {
