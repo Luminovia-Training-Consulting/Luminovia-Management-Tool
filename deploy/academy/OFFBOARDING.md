@@ -13,8 +13,17 @@ the Rust filter in memory. It rejects a missing installation identity,
 incomplete stream or pending deletion. Finish outstanding deletion operations
 before entering maintenance. For each retained version the filter checks
 the lowercase SHA-256 format, a size of 1 byte to 100 MiB and a three-UUID
-object path ending in the document ID and version ID. The packer checks the
+object path ending in the document ID and version ID. The Rust packer checks the
 actual bytes against the recorded length and digest during encryption.
+Use the same release for all three commands. The operator generates the
+snapshot query with `--offboard-read`, checks evidence and redacts rows with
+`--offboard-filter`, then creates the ZIP with `--offboard-pack`. The latter
+uses a private bidirectional pipe. Its standard error stream carries Storage
+requests containing private object identifiers. Do not log or redirect this
+stream. The operator requests files only after all snapshot processes exit
+successfully. It rejects duplicate version IDs, truncated objects and trailing
+data. The host publishes the archive only after both packing and encryption
+succeed and it rechecks the installation and container identities.
 The operator receives no Docker socket or
 database password as an argument. Never save raw snapshot output in a log.
 The standalone SQL fixture is no longer an export entry point.
@@ -49,6 +58,6 @@ The archive uses `luminovia-academy-export/1`. `metadata.json` identifies the in
 
 `file_links.jsonl` relates materials and exams to courses. `attendance_evidence.jsonl` distinguishes attached course resources from direct scanned evidence and identifies its exact file version. `course_submission_links.jsonl` links clean, current participant submissions to the owning course and learner. `files.jsonl` pairs each included clean version with its original name, MIME type, byte length, SHA-256 and safe archive path. The export keeps historical attachment records. A withdrawn or deleted attachment has no bytes unless an independent current share or approved evidence record still requires that exact version. Only entries listed in `files.jsonl` have bytes in the archive. The recipient must protect staff exam papers, attendance evidence and participant submissions and carry forward their original access rules.
 
-The export operator checks direct attendance scans against the linked intake and digest. It requires the first and current clean personal PDF version, matching uploaders and owner, and a recognized scanner or format-validation receipt. Format validation alone does not establish malware safety. A separate active course or exam share can independently retain a file. Install the same operator build for both halves of the export. A mismatched proof format aborts the export before publication.
+The export operator checks direct attendance scans against the linked intake and digest. It requires the first and current clean personal PDF version, matching uploaders and owner, and a recognized scanner or format-validation receipt. Format validation alone does not establish malware safety. A separate active course or exam share can independently retain a file. A mismatched proof format aborts the export before publication.
 
 The export excludes password hashes, tokens, runtime credentials, operational configuration, internal notes, stored meeting links, chats and private messages. Legacy HTTPS meeting links in online venue fields are blank. Onsite venue information is retained. The approved export excludes unattached personal files, withdrawn submissions and material held in quarantine. Use the separate encrypted recovery archive for exact restoration of deployment data and secrets. The portable archive is a documented handover format for reading and independent processing. A destination system requires its own importer and access controls.

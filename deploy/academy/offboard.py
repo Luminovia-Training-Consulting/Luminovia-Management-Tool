@@ -8,13 +8,13 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 import stat
 import subprocess
 import sys
 import tempfile
-from typing import NamedTuple
+import time
 from uuid import UUID, uuid4
-from zipfile import ZIP_DEFLATED, ZipFile
 
 import recovery
 
@@ -22,13 +22,11 @@ FORMAT = "luminovia-academy-export/1"
 OPERATOR = "/usr/local/libexec/luminovia/luminovia-academy"
 BUFFER_SIZE = 64 * 1024
 LINE_LIMIT = 16 * 1024 * 1024
+REQUEST_LIMIT = 1024
+PACK_TIMEOUT = 120
+PACK_ERROR = "Academy export could not verify the private snapshot"
 MAX_FILE_SIZE = 104_857_600
 CONTAINER_ID = re.compile(r"[0-9a-f]{64}")
-SECTIONS = (
-    "organisations", "templates", "courses", "classes", "class_assignments", "sessions", "participants",
-    "participant_memberships", "enrolments", "instructor_assignments",
-    "attendance", "completion", "attendance_evidence", "file_links", "course_submission_links",
-)
 
 # Use the supported authenticated object endpoint of the existing local
 # Storage service. Its credential never leaves that container. Node's HTTP
@@ -113,7 +111,7 @@ class ExportDocker(recovery.Docker):
 
 
 def operator_binary():
-    """Run the same private release binary for both halves of the protocol."""
+    """Resolve the protected release binary for the private export protocol."""
     path = Path(os.environ.get("PORTAL_ACADEMY_OPERATOR_BIN", OPERATOR))
     if not path.is_absolute() or ".." in path.parts:
         recovery.fail("an absolute Academy operator path is required")
@@ -167,82 +165,113 @@ def read_line(source):
     return line
 
 
-class RetainedObject(NamedTuple):
-    object_path: str
-    archive_path: str
-    size_bytes: int
-    sha256: str
+def send(process, data):
+    """Write all bytes without blocking on a failed or stalled packer."""
+    pending = memoryview(data)
+    while pending:
+        try:
+            written = process.stdin.write(pending)
+        except BrokenPipeError:
+            recovery.fail(PACK_ERROR)
+        if written:
+            pending = pending[written:]
+            continue
+        # The operator cannot request a file until this phase is sealed.
+        readable, writable, _ = select.select([process.stderr], [process.stdin], [], PACK_TIMEOUT)
+        if readable or not writable:
+            recovery.fail(PACK_ERROR)
 
 
-def write_snapshot(archive, source, expected, edition):
-    if read_line(source) != b"@metadata\n":
-        recovery.fail("missing database export identity")
-    metadata = json.loads(read_line(source))
-    if (metadata["installation_id"], metadata["edition"], metadata["release"]) != (
-        expected["installation_id"], edition, expected["source_revision"],
-    ):
-        recovery.fail("database export belongs to another installation or release")
-    archive.writestr("metadata.json", json.dumps({"format": FORMAT, **metadata}) + "\n")
-
-    line = read_line(source)
-    for section in (*SECTIONS, "files"):
-        if line != f"@{section}\n".encode("ascii"):
-            recovery.fail("database export omitted a required content section")
-        with archive.open(section + ".jsonl", "w", force_zip64=True) as entry:
-            while not (line := read_line(source)).startswith(b"@"):
-                if section == "files":
-                    file = json.loads(line)
-                    name = file.pop("object_path")
-                    validate_file(file, name)
-                    file["archive_path"] = "files/" + file["id"]
-                    entry.write(json.dumps(file, ensure_ascii=False).encode("utf-8") + b"\n")
-                    # The snapshot must finish before starting Storage reads.
-                    # Avoid retaining names, MIME types and full manifest rows.
-                    yield RetainedObject(name, file["archive_path"], file["size_bytes"], file["sha256"])
-                else:
-                    entry.write(line)
-    if line != b"@complete\n" or source.read(1):
-        recovery.fail("database export transaction did not complete")
+def request(process):
+    """Read one bounded, private control line. Never surface child diagnostics."""
+    line = bytearray()
+    deadline = time.monotonic() + PACK_TIMEOUT
+    while len(line) < REQUEST_LIMIT:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not select.select([process.stderr], [], [], remaining)[0]:
+            recovery.fail(PACK_ERROR)
+        block = process.stderr.read(REQUEST_LIMIT - len(line))
+        if not block:
+            recovery.fail(PACK_ERROR)
+        line.extend(block)
+        if b"\n" in line:
+            if line.count(b"\n") != 1 or not line.endswith(b"\n"):
+                recovery.fail(PACK_ERROR)
+            return bytes(line)
+    recovery.fail(PACK_ERROR)
 
 
-def validate_file(file, name):
-    segments = name.split("/")
+def file_request(line):
+    def fields(pairs):
+        record = dict(pairs)
+        if len(pairs) != 2 or record.keys() != {"object_path", "size_bytes"}:
+            recovery.fail(PACK_ERROR)
+        return record
+
     try:
-        matches_version = (
-            len(segments) == 3
-            and all(value == str(UUID(value)) for value in segments)
-            and segments[1:] == [file["document_id"], file["id"]]
-        )
-    except ValueError:
-        matches_version = False
-    if (not matches_version or recovery.SHA256.fullmatch(file["sha256"]) is None
-            or type(file["size_bytes"]) is not int
-            or not 0 < file["size_bytes"] <= MAX_FILE_SIZE):
-        recovery.fail("invalid retained file metadata")
+        record = json.loads(line.decode("utf-8"), object_pairs_hook=fields)
+        if not isinstance(record, dict):
+            recovery.fail(PACK_ERROR)
+        name, size = record["object_path"], record["size_bytes"]
+        segments = name.split("/") if isinstance(name, str) else []
+        if (len(segments) != 3 or any(str(UUID(part)) != part for part in segments)
+                or type(size) is not int or not 0 < size <= MAX_FILE_SIZE):
+            recovery.fail(PACK_ERROR)
+    except (ValueError, RecursionError):
+        recovery.fail(PACK_ERROR)
+    return name, size
 
 
-def write_file(archive, source, file: RetainedObject):
-    checksum = hashlib.sha256()
-    size = 0
-    with archive.open(file.archive_path, "w", force_zip64=True) as entry:
-        while block := source.read(BUFFER_SIZE):
-            size += len(block)
-            if size > file.size_bytes:
+def transfer(process, expected, edition, docker, containers):
+    header = {"installation_id": expected["installation_id"], "edition": edition,
+              "release": expected["source_revision"]}
+    send(process, json.dumps(header).encode("ascii") + b"\n")
+    with docker.database(containers["db"]) as source:
+        while True:
+            line = read_line(source)
+            if line in (b"@sealed\n", b"@ok\n"):
+                recovery.fail(PACK_ERROR)
+            send(process, line)
+            if line == b"@complete\n":
+                if source.read(1):
+                    recovery.fail("incomplete export transaction")
+                break
+    # A complete marker alone is insufficient. Every upstream process must
+    # exit successfully before the packer can issue the first Storage request.
+    send(process, b"@sealed\n")
+    process.stdin.flush()
+    while (line := request(process)) != b"@done\n":
+        name, remaining = file_request(line)
+        with docker.file(containers["storage"], name) as source:
+            while remaining:
+                block = source.read(min(BUFFER_SIZE, remaining))
+                if not block or len(block) > remaining:
+                    recovery.fail("retained file bytes differ from the approved version")
+                send(process, block)
+                remaining -= len(block)
+            if source.read(1):
                 recovery.fail("retained file bytes differ from the approved version")
-            checksum.update(block)
-            entry.write(block)
-    if size != file.size_bytes or checksum.hexdigest() != file.sha256:
-        recovery.fail("retained file bytes differ from the approved version")
+        send(process, b"@ok\n")
+        process.stdin.flush()
+    process.stdin.close()
+    if process.wait(timeout=30) != 0 or process.stderr.read(1):
+        recovery.fail(PACK_ERROR)
 
 
 def pack(output, expected, edition, recipient, docker, containers):
+    binary = operator_binary()
     with recovery.encrypt_archive(output, recipient, "data export encryption failed") as encrypted:
-        with ZipFile(encrypted, "w", compression=ZIP_DEFLATED) as archive:
-            with docker.database(containers["db"]) as source:
-                files = list(write_snapshot(archive, source, expected, edition))
-            for file in files:
-                with docker.file(containers["storage"], file.object_path) as stream:
-                    write_file(archive, stream, file)
+        with subprocess.Popen(
+            [binary, "--offboard-pack"], stdin=subprocess.PIPE, stdout=encrypted,
+            stderr=subprocess.PIPE, bufsize=0, env=recovery.COMMAND_ENV,
+        ) as process:
+            try:
+                os.set_blocking(process.stdin.fileno(), False)
+                transfer(process, expected, edition, docker, containers)
+            except BaseException:
+                if process.poll() is None:
+                    process.kill()
+                raise
 
 
 def export(root, expected, recipient, docker):

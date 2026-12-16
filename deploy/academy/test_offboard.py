@@ -22,6 +22,37 @@ from test_recovery import generate_x25519_fixture_identity
 AGE = shutil.which("age")
 AGE_KEYGEN = shutil.which("age-keygen")
 PIN = "fictional:v1@sha256:" + "a" * 64
+FORMAT = "luminovia-academy-export/1"
+SECTIONS = (
+    "organisations", "templates", "courses", "classes", "class_assignments", "sessions", "participants",
+    "participant_memberships", "enrolments", "instructor_assignments",
+    "attendance", "completion", "attendance_evidence", "file_links", "course_submission_links",
+)
+
+
+def operator_for_tests():
+    """Use a supplied test binary or the exact artifact of this locked source build."""
+    configured = os.environ.get("PORTAL_ACADEMY_OPERATOR_BIN")
+    if configured is None:
+        env = {name: os.environ[name] for name in (
+            "PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME", "TMPDIR", "CARGO_TARGET_DIR",
+        ) if name in os.environ}
+        env.update(CARGO_PROFILE_DEV_DEBUG="0", CARGO_INCREMENTAL="0", CARGO_BUILD_JOBS="2")
+        build = subprocess.run(
+            ["cargo", "build", "--locked", "--offline", "--message-format=json",
+             "--features", "finance-db", "--bin", "luminovia-academy"],
+            cwd=Path(__file__).resolve().parents[2] / "backend", env=env,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, check=True,
+        )
+        configured, = (
+            row["executable"] for row in map(json.loads, build.stdout.splitlines())
+            if row["reason"] == "compiler-artifact" and row["target"]["name"] == "luminovia-academy"
+            and row.get("executable")
+        )
+    binary = Path(configured)
+    if not binary.is_absolute() or binary.resolve() != binary or not binary.is_file() or not os.access(binary, os.X_OK):
+        raise RuntimeError("The offboarding tests require an absolute path to the executable Academy operator")
+    return binary
 
 
 class ExportSource:
@@ -31,10 +62,12 @@ class ExportSource:
         self.file_id = file_id
         self.document_id = str(uuid4())
         self.name = f"{uuid4()}/{self.document_id}/{file_id}"
-        self.approved = "%PDF-1.4\nFictional roster\x00\xff\n".encode()
+        self.approved = b"%PDF-1.4\nFictional roster\x00\xff\n"
         self.canonical_name = self.name
         self.content = self.approved
         self.completed = True
+        self.trailer = b""
+        self.failed_producer = None
         self.changed = False
         self.reads = []
 
@@ -51,7 +84,7 @@ class ExportSource:
             "release": self.expected["source_revision"],
             "captured_at": "2026-11-22T00:00:00Z",
         }).encode() + b"\n")
-        for section in offboard.SECTIONS:
+        for section in SECTIONS:
             stream.write(f"@{section}\n".encode())
             if section == "courses":
                 stream.write('{"title":"Fiktiver Kurs – Å"}\n'.encode())
@@ -63,21 +96,32 @@ class ExportSource:
         stream.write(json.dumps({
             "id": self.file_id, "document_id": self.document_id, "object_path": self.name,
             "size_bytes": len(self.approved), "sha256": hashlib.sha256(self.approved).hexdigest(),
-            "original_name": "../../original.pdf",
+            "original_name": "../../original.pdf", "version": 1, "mime_type": "application/pdf",
         }).encode() + b"\n")
         if self.completed:
             stream.write(b"@complete\n")
+        stream.write(self.trailer)
         stream.seek(0)
         yield stream
+        if self.failed_producer == "snapshot":
+            recovery.fail("snapshot producer failed")
 
     @contextmanager
     def file(self, container, name):
         self.reads.append((container, name))
         yield io.BytesIO(self.content)
+        if self.failed_producer == "storage":
+            recovery.fail("storage producer failed")
 
 
 @unittest.skipUnless(AGE and AGE_KEYGEN, "Age is required for encryption")
 class Offboarding(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Only the release path's root ownership is installation-specific.
+        # Run the real Rust process and age over the same pipes as production.
+        cls.enterClassContext(patch.object(offboard, "operator_binary", return_value=operator_for_tests()))
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="academy-export-test-")
         self.addCleanup(temporary.cleanup)
@@ -129,6 +173,7 @@ SERVICE_ROLE_KEY=fictional-excluded-credential
 
     def test_exact_portable_package_without_operational_credentials(self):
         receipt = self.export()
+        self.assertEqual(receipt["format"], FORMAT)
         bundle = Path(receipt["export"])
         self.assertEqual(stat.S_IMODE(bundle.stat().st_mode), 0o600)
         self.assertEqual(receipt["sha256"], hashlib.sha256(bundle.read_bytes()).hexdigest())
@@ -136,13 +181,17 @@ SERVICE_ROLE_KEY=fictional-excluded-credential
         with ZipFile(io.BytesIO(plain)) as archive:
             self.assertEqual(set(archive.namelist()), {
                 "metadata.json", "files.jsonl", f"files/{self.file_id}",
-                *(section + ".jsonl" for section in offboard.SECTIONS),
+                *(section + ".jsonl" for section in SECTIONS),
             })
-            self.assertEqual(json.loads(archive.read("metadata.json"))["format"], offboard.FORMAT)
+            self.assertEqual(json.loads(archive.read("metadata.json"))["format"], FORMAT)
             self.assertEqual(json.loads(archive.read("courses.jsonl"))["title"], "Fiktiver Kurs – Å")
             self.assertEqual(archive.read(f"files/{self.file_id}"), self.docker.approved)
             metadata = json.loads(archive.read("files.jsonl"))
             self.assertEqual(metadata["original_name"], "../../original.pdf")
+            self.assertEqual(metadata["version"], 1)
+            self.assertEqual(metadata["mime_type"], "application/pdf")
+            self.assertEqual(metadata["size_bytes"], len(self.docker.approved))
+            self.assertEqual(metadata["sha256"], hashlib.sha256(self.docker.approved).hexdigest())
             self.assertNotIn("object_path", metadata)
             self.assertEqual(metadata["archive_path"], f"files/{self.file_id}")
             evidence = json.loads(archive.read("attendance_evidence.jsonl"))
@@ -154,28 +203,57 @@ SERVICE_ROLE_KEY=fictional-excluded-credential
 
     def test_denies_wrong_database_identity_before_requesting_a_file(self):
         self.docker.expected = {**self.expected, "installation_id": str(uuid4())}
-        with self.assertRaisesRegex(recovery.RecoveryError, "another installation"):
+        with self.assertRaisesRegex(recovery.RecoveryError, offboard.PACK_ERROR):
             self.export()
         self.assertEqual(self.docker.reads, [])
         self.assertEqual(list((self.root / "backups").iterdir()), [])
 
     def test_denies_unsafe_path_and_mismatched_or_missing_bytes(self):
-        for unsafe in ("../wrong", "/foreign", "double//path", "path%2fother"):
-            self.docker.name = unsafe
-            with self.assertRaisesRegex(recovery.RecoveryError, "file metadata"):
-                self.export()
-        self.assertEqual(self.docker.reads, [])
+        wrong_id = f"{uuid4()}/{self.docker.document_id}/{uuid4()}"
+        for unsafe in ("../wrong", "/foreign", "double//path", "path%2fother", wrong_id):
+            with self.subTest(path=unsafe):
+                self.docker.name = unsafe
+                with self.assertRaisesRegex(recovery.RecoveryError, offboard.PACK_ERROR):
+                    self.export()
+                self.assertEqual(self.docker.reads, [])
+                self.assertEqual(list((self.root / "backups").iterdir()), [])
         self.docker.name = self.docker.canonical_name
-        for invalid in (b"", b"x" * len(self.docker.approved), self.docker.approved + b"x"):
-            self.docker.content = invalid
-            with self.assertRaisesRegex(recovery.RecoveryError, "bytes differ"):
-                self.export()
+        for invalid, error in (
+            (b"", "bytes differ"),
+            (b"x" * len(self.docker.approved), offboard.PACK_ERROR),
+            (self.docker.approved + b"x", "bytes differ"),
+        ):
+            with self.subTest(size=len(invalid)):
+                self.docker.reads.clear()
+                self.docker.content = invalid
+                with self.assertRaisesRegex(recovery.RecoveryError, error):
+                    self.export()
+                self.assertEqual(self.docker.reads, [("storage", self.docker.name)])
+                self.assertEqual(list((self.root / "backups").iterdir()), [])
+
+    def test_completion_marker_must_be_the_last_record(self):
+        self.docker.trailer = b"@sealed\n"
+        with self.assertRaisesRegex(recovery.RecoveryError, "incomplete export transaction"):
+            self.export()
+        self.assertEqual(self.docker.reads, [])
         self.assertEqual(list((self.root / "backups").iterdir()), [])
+
+    def test_complete_bytes_require_successful_producer_exit(self):
+        for producer in ("snapshot", "storage"):
+            with self.subTest(producer=producer):
+                self.docker.failed_producer = producer
+                with self.assertRaisesRegex(recovery.RecoveryError, f"{producer} producer failed"):
+                    self.export()
+                expected = [] if producer == "snapshot" else [("storage", self.docker.name)]
+                self.assertEqual(self.docker.reads, expected)
+                self.assertEqual(list((self.root / "backups").iterdir()), [])
 
     def test_aborted_snapshot_or_changed_container_leaves_no_archive(self):
         self.docker.completed = False
         with self.assertRaisesRegex(recovery.RecoveryError, "incomplete"):
             self.export()
+        self.assertEqual(self.docker.reads, [])
+        self.assertEqual(list((self.root / "backups").iterdir()), [])
         self.docker.completed = True
         original = self.docker.export_state
 
