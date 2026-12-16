@@ -858,7 +858,12 @@ it("keeps the reviewed company draft revision until the editor is closed and ope
     )!,
   );
   expect(exactRun).not.toHaveBeenCalled();
-  await userEvent.click(card.getByRole("link", { name: "Kurs ansehen" }));
+  const viewLink = card.getByRole("link", { name: "Kurs ansehen" });
+  const newTab = card.getByRole("link", { name: "Kurs in neuem Tab öffnen" });
+  expect(newTab).toHaveAttribute("target", "_blank");
+  expect(newTab).toHaveAttribute("rel", "noopener noreferrer");
+  expect(newTab.getAttribute("href")).toBe(viewLink.getAttribute("href"));
+  await userEvent.click(viewLink);
   await waitFor(() => expect(exactRun).toHaveBeenCalledTimes(1));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   await act(async () => allowExactRead());

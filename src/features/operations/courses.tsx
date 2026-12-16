@@ -672,6 +672,27 @@ export function CoursesPage() {
     next.set("run", runId);
     return `${pathname}?${next.toString()}`;
   };
+  const courseLinks = (runId: string) => {
+    const href = courseRunHref(runId);
+    return (
+      <>
+        <Button asChild variant="secondary">
+          <Link to={href}>{t("viewCourseRun")}</Link>
+        </Button>
+        <Button asChild variant="ghost">
+          <Link
+            to={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={t("courseNewTab")}
+            aria-label={t("courseNewTab")}
+          >
+            <ArrowUpRight size={18} aria-hidden="true" />
+          </Link>
+        </Button>
+      </>
+    );
+  };
   const selectedRunStatus =
     canPrepareOffer ||
     (manage && ["planning", "published", "archived"].includes(runStatus))
@@ -1913,9 +1934,7 @@ export function CoursesPage() {
             />
           )}
           {offerGroup === "noOffer" && first && marketplaceAction(run, true)}
-          <Button asChild variant="secondary">
-            <Link to={courseRunHref(run.id)}>{t("viewCourseRun")}</Link>
-          </Button>
+          {courseLinks(run.id)}
           <CourseActionDisclosure>
             {manageRunActions(run, findTemplate(run))}
           </CourseActionDisclosure>
@@ -2112,12 +2131,7 @@ export function CoursesPage() {
         </p>
         {coursePreparation(run)}
         <div className="course-card-actions">
-          <Button asChild variant="secondary">
-            <Link to={courseRunHref(run.id)}>
-              {t("viewCourseRun")}
-              <ArrowUpRight size={16} aria-hidden="true" />
-            </Link>
-          </Button>
+          {courseLinks(run.id)}
           {manage && (
             <CourseActionDisclosure>
               {manageRunActions(run, template)}

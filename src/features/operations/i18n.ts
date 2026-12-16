@@ -1008,6 +1008,7 @@ const pairs: Record<string, [string, string]> = {
     "Offer saved as a draft",
   ],
   marketplaceClosed: ["Keine offene Ausschreibung", "No open offer"],
+  courseNewTab: ["Kurs in neuem Tab öffnen", "Open course in new tab"],
   viewCourseRun: ["Kurs ansehen", "View course"],
   courseLecturerFilter: ["Dozent:in", "Lecturer"],
   allCourseLecturers: ["Alle Dozent:innen", "All lecturers"],

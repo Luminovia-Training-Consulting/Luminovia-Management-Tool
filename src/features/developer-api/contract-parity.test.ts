@@ -1840,17 +1840,17 @@ describe("documented Premium course and spending operations", () => {
   });
 
   it("describes the actual protected gateways and company spending DTO", () => {
-    const documentHandler = source(
-      "supabase/functions/course-documents/handler.ts",
+    const documentInput = source(
+      "backend/src/invoice_repository/file_worker/document_input.rs",
     );
-    expect(documentHandler).toContain(
-      '["resource", "exam", "completion", "attendance_evidence"].includes(kind)',
+    expect(documentInput).toContain(
+      '"resource" | "exam" | "completion" | "attendance_evidence" if only(&["id"])',
     );
-    expect(documentHandler).toContain(
-      'const attendance = kind === "attendance" || kind === "attendance_session";',
+    expect(documentInput).toContain(
+      '"attendance" | "attendance_session" if only(&["id", "format"])',
     );
-    expect(source("supabase/functions/files/index.ts")).toMatch(
-      /request\.headers\.get\("content-type"\)\?\.split\(";", 1\)\[0\]\.trim\(\)\s*\.toLowerCase\(\) === "multipart\/form-data"/,
+    expect(source("backend/src/bin/worker/document_http.rs")).toMatch(
+      /content_type\s*\.split\(';'\)\s*\.next\(\)\s*\.is_some_and\(\|t\| t\.trim\(\)\.eq_ignore_ascii_case\("multipart\/form-data"\)\)/,
     );
     expect(requestSchema("/functions/v1/course-documents").oneOf).toMatchObject(
       [
