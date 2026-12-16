@@ -206,3 +206,12 @@ the wrong-key rejection, and recorded 73,635 ms of native verification. In the
 same guest, two of 63 updater fixture cases exceeded their five-second operator
 subprocess timeout. The full Compose upgrade and the release updater with
 retained fictional data remain open.
+
+### Windows build verification
+
+The Windows GNU toolchain checked the backend library and the API, worker,
+Reader, maintenance and Academy binaries with all features enabled. The
+systemd mail credential relay and Academy SBOM generation require Unix.
+The full Windows binary check stopped at the H5P asset server's Unix file
+identity and open flags. Compose and the supported installer run in the
+isolated Linux guest.

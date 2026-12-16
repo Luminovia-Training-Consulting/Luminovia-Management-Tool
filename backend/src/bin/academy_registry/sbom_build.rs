@@ -4,11 +4,13 @@ use super::{browser_sbom, sbom_components, sbom_packages, sbom_trace, sbom_workb
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
-    fs::{self, OpenOptions},
+    fs,
     io::{self, Read, Write},
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
+
+#[cfg(unix)]
+use std::{fs::OpenOptions, os::unix::fs::OpenOptionsExt};
 
 const INVALID: &str = "Invalid Academy browser inventory input.";
 const OUTPUT: &str = "Cannot publish Academy browser inventory.";
@@ -28,6 +30,7 @@ struct Request {
     edition: String,
 }
 
+#[cfg(unix)]
 fn read(path: &Path) -> Result<Vec<u8>, String> {
     let file = OpenOptions::new()
         .read(true)
@@ -47,6 +50,11 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
     }
     Ok(bytes)
 }
+#[cfg(not(unix))]
+fn read(_path: &Path) -> Result<Vec<u8>, String> {
+    Err("Academy browser inventory generation requires Unix.".into())
+}
+
 pub(super) fn read_text(path: &Path) -> Result<String, String> {
     String::from_utf8(read(path)?).map_err(|_| INVALID.into())
 }
