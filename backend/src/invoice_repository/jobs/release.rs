@@ -159,12 +159,9 @@ impl Locked {
         if current != "confirmed" && !day {
             return Err(STALE);
         }
-        let row = sqlx::query(
-            "select own,invoiced,emergency from private.release_claims_v2 where id=$1::text::uuid",
-        )
-        .bind(&claim)
-        .fetch_one(&mut *db)
-        .await?;
+        let row = crate::invoice_repository::projection_dao::release_claims_v2_for_id(&claim)
+            .row_one(&mut *db)
+            .await?;
         let first = starts::one(db, &claim).await?.ok_or(BAD)?;
         if !day
             && (flag(&row, "invoiced")? || flag(&row, "emergency")? || first <= Timestamp::now())

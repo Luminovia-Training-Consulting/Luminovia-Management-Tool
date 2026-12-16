@@ -188,12 +188,10 @@ async fn submit(db: &mut PgConnection, args: Input, brief: Option<Brief>) -> Res
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let prior: Option<String> = sqlx::query_scalar(
-        "select id::text from private.request_write_recent where client_id=$1::text::uuid",
-    )
-    .bind(&client)
-    .fetch_optional(&mut *db)
-    .await?;
+    let prior: Option<String> =
+        crate::invoice_repository::projection_dao::request_write_recent_for_client_id(&client)
+            .scalar_optional(&mut *db)
+            .await?;
     if let Some(key) = prior {
         let mut request = Request::select(db, &key, true).await?;
         let same = crate::invoice_repository::row_dao::request_selection(&company)
@@ -246,18 +244,24 @@ async fn submit(db: &mut PgConnection, args: Input, brief: Option<Brief>) -> Res
         .map(|x| x.as_str().ok_or(INVALID))
         .collect::<Result<Vec<_>>>()?;
     if !topics.is_empty()
-        && sqlx::query(
-            "select id from private.request_write_topics where id=any($1::text[]::uuid[])",
-        )
-        .bind(&topics)
-        .fetch_all(&mut *db)
-        .await?
-        .len()
+        && crate::invoice_repository::projection_dao::request_write_topics_for_many_id(&topics)
+            .row_all(&mut *db)
+            .await?
+            .len()
             != topics.len()
     {
         return Err(BAD);
     }
-    if payload["own_lecturers_only"]==true&&sqlx::query("select organisation_id from private.request_write_roster where organisation_id=$1::text::uuid limit 1").bind(&company).fetch_optional(&mut *db).await?.is_none(){return Err(BAD);}
+    if payload["own_lecturers_only"] == true
+        && crate::invoice_repository::projection_dao::request_write_roster_for_organisation_id(
+            &company,
+        )
+        .row_optional(&mut *db)
+        .await?
+        .is_none()
+    {
+        return Err(BAD);
+    }
     let high = sqlx::query(
         "select id from private.catalogue_actor where (admin or management) and jobs and courses",
     )

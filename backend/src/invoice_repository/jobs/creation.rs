@@ -19,9 +19,15 @@ pub(super) async fn defaults(db: &mut PgConnection, p: Run) -> Result<Value> {
     source(db, &id(&p.p_course_run_id)?).await
 }
 pub(super) async fn source(db: &mut PgConnection, key: &str) -> Result<Value> {
-    let r=sqlx::query("select template_id::text,building_block_id::text,building_block_source_id::text,title,description,syllabus,prerequisites,organisation_id::text,customer_name,delivery_type,venue,time_zone,own_lecturers_only,roster from private.creation_source where id=$1::text::uuid")
- .bind(key).fetch_optional(&mut *db).await?.ok_or(BAD)?;
-    let topics=bounded(sqlx::query_scalar::<_,String>("select topic_id::text from private.creation_topics where id=$1::text::uuid order by topic_id limit 50001").bind(key).fetch_all(&mut *db).await?)?;
+    let r = crate::invoice_repository::projection_dao::creation_source_for_id(&key)
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(BAD)?;
+    let topics = bounded(
+        crate::invoice_repository::projection_dao::creation_topics_for_id(&key)
+            .scalar_all::<String>(&mut *db)
+            .await?,
+    )?;
     let mut body = json!({"course_run_id":key,"topic_ids":topics,"customer_name":r.try_get::<Option<&str>,_>("customer_name")?.unwrap_or_default(),"location":r.try_get::<Option<&str>,_>("venue")?});
     for field in [
         "template_id",

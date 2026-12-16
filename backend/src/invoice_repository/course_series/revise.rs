@@ -28,13 +28,11 @@ async fn load(
     confirm: bool,
 ) -> Result<Option<Series>> {
     let (manager, _, active) = actor(db, write).await?;
-    let (org, zone): (Option<String>, String) = sqlx::query_as(
-        "select organisation_id::text,time_zone from private.calendar_runs where id=$1::text::uuid",
-    )
-    .bind(key)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let (org, zone): (Option<String>, String) =
+        crate::invoice_repository::projection_dao::calendar_runs_for_id(&key)
+            .record_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     let Some(org) = org else { return Ok(None) };
     if write {
         company(db, &org).await?;

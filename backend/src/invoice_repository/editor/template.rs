@@ -100,8 +100,10 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
     let archived = input.archived.then(|| utc(Timestamp::now()));
     let creating = key.is_none();
     let template: String = if let Some(current) = key {
-        let prior=sqlx::query("select owner_organisation_id::text,exam_required,title from private.edit_template where id=$1::text::uuid for update")
-            .bind(&current).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let prior = crate::invoice_repository::projection_dao::edit_template_for_id(&current)
+            .row_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
         let stored = prior.try_get::<Option<String>, _>("owner_organisation_id")?;
         if !set_owner {
             owner = stored.clone();
@@ -111,26 +113,19 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
         }
         // The edit view cannot mutate either building-block column.
         if stored != owner {
-            let (block, source): (bool, bool) = sqlx::query_as(
-                "select building_block_id is not null,building_block_source_id is not null
-                 from private.editor_templates where id=$1::text::uuid",
-            )
-            .bind(&current)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+            let (block, source): (bool, bool) =
+                crate::invoice_repository::projection_dao::editor_templates_for_id(&current)
+                    .record_optional(&mut *db)
+                    .await?
+                    .ok_or(DENIED)?;
             if block || source {
                 return Err(BAD);
             }
         }
         let links = bounded(
-            sqlx::query(
-                "select organisation_id::text,published,archived_at is null as active,status
-            from private.editor_bindings where template_id=$1::text::uuid limit 50001",
-            )
-            .bind(&current)
-            .fetch_all(&mut *db)
-            .await?,
+            crate::invoice_repository::projection_dao::editor_bindings_for_template_id(&current)
+                .row_all(&mut *db)
+                .await?,
         )?;
         for link in links {
             if (owner.is_some()
@@ -189,8 +184,13 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
     let prior = if creating {
         BTreeSet::new()
     } else {
-        bounded(sqlx::query_scalar::<_,String>("select topic_id::text from private.edit_topic where template_id=$1::text::uuid limit 50001")
-            .bind(&template).fetch_all(&mut *db).await?)?.into_iter().collect()
+        bounded(
+            crate::invoice_repository::projection_dao::edit_topic_for_template_id(&template)
+                .scalar_all::<String>(&mut *db)
+                .await?,
+        )?
+        .into_iter()
+        .collect()
     };
     let remove = prior.difference(&topics).collect::<Vec<_>>();
     let add = topics.difference(&prior).collect::<Vec<_>>();

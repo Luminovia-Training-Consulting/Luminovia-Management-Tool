@@ -47,15 +47,10 @@ impl Facts {
 }
 
 pub(super) async fn before_grant(db: &mut PgConnection, user: &str) -> Result<()> {
-    let row = sqlx::query(
-        "select mode,confirmed,invited,password_present,temporary,pending,
-                registered_at::text,reserved_at::text
-           from private.identity_password_facts where target=$1::text::uuid",
-    )
-    .bind(user)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let row = crate::invoice_repository::projection_dao::identity_password_facts_for_target(&user)
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     use crate::invoice_repository::period::stamp;
     let facts = Facts {
         confirmed: row.try_get("confirmed")?,

@@ -28,13 +28,9 @@ fn iso(us: i64) -> Result<String> {
     Ok(utc(Timestamp::from_microsecond(us).map_err(|_| BAD)?))
 }
 async fn update_slots(db: &mut PgConnection, run: &str, slots: &[(i64, i64)]) -> Result<()> {
-    let rows = sqlx::query_as::<_, (String, String, String)>(
-        "select id::text,starts_at::text,ends_at::text
-        from private.edit_slot where course_run_id=$1::text::uuid limit 61",
-    )
-    .bind(run)
-    .fetch_all(&mut *db)
-    .await?;
+    let rows = crate::invoice_repository::projection_dao::edit_slot_for_course_run_id(&run)
+        .record_all::<(String, String, String)>(&mut *db)
+        .await?;
     if rows.len() > 60 {
         return Err(EditError::Locked);
     }
@@ -129,8 +125,10 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
     let archived = input.archived.then(|| utc(Timestamp::now()));
     let creating = key.is_none();
     let run: String = if let Some(current) = key {
-        let previous=sqlx::query("select template_id::text,organisation_id::text,teaching_language,archived_at::text from private.edit_run where id=$1::text::uuid for update")
-            .bind(&current).fetch_optional(&mut *db).await?.ok_or(EditError::Locked)?;
+        let previous = crate::invoice_repository::projection_dao::edit_run_for_id(&current)
+            .row_optional(&mut *db)
+            .await?
+            .ok_or(EditError::Locked)?;
         if previous.try_get::<Option<&str>, _>("organisation_id")? != org.as_deref()
             || input.exam_required.is_some()
         {

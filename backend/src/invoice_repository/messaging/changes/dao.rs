@@ -47,25 +47,18 @@ pub(super) async fn message_room(
     db: &mut PgConnection,
     message: &str,
 ) -> Result<Option<String>, sqlx::Error> {
-    sqlx::query_scalar(
-        "select room_id::text from private.messaging_message_keys where id=$1::text::uuid",
-    )
-    .bind(message)
-    .fetch_optional(db)
-    .await
+    crate::invoice_repository::projection_dao::messaging_message_keys_for_id(&message)
+        .scalar_optional(db)
+        .await
 }
 
 pub(super) async fn lock_hidden_generation(
     db: &mut PgConnection,
     room: &str,
 ) -> Result<Option<i64>, sqlx::Error> {
-    sqlx::query_scalar(
-        "select hidden_generation from private.messaging_write_generation
-         where room_id=$1::text::uuid for update",
-    )
-    .bind(room)
-    .fetch_optional(db)
-    .await
+    crate::invoice_repository::projection_dao::messaging_write_generation_for_room_id(&room)
+        .scalar_optional(db)
+        .await
 }
 
 pub(super) async fn advance_hidden_generation(

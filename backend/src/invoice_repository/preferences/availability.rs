@@ -137,13 +137,9 @@ pub(super) async fn save_locked(
         .await?
         .ok_or(ReadError::Denied)?;
     calendar_effects::check_zone(&entry.time_zone)?;
-    let before = sqlx::query(
-        "select version,kind,starts_at::text,ends_at::text,time_zone,notes,share_with_management
-        from private.personal_write_availability where id=$1::text::uuid for update",
-    )
-    .bind(&id)
-    .fetch_optional(&mut *db)
-    .await?;
+    let before = crate::invoice_repository::projection_dao::personal_write_availability_for_id(&id)
+        .row_optional(&mut *db)
+        .await?;
     let (query, event) = if let Some(row) = before {
         let actual: i32 = row.try_get("version")?;
         if expected == 0
@@ -204,8 +200,11 @@ pub(super) async fn remove(db: &mut PgConnection, input: Delete) -> Result<Value
 pub(super) async fn remove_locked(db: &mut PgConnection, input: Delete) -> Result<Value> {
     let id = input.p_id;
     parse_uuid_bytes(&id).map_err(|_| BAD)?;
-    let version:i32=sqlx::query_scalar("select version from private.personal_write_availability where id=$1::text::uuid for update")
-        .bind(&id).fetch_optional(&mut *db).await?.ok_or(ReadError::Denied)?;
+    let version: i32 =
+        crate::invoice_repository::projection_dao::personal_write_availability_for_id_locked(&id)
+            .scalar_optional(&mut *db)
+            .await?
+            .ok_or(ReadError::Denied)?;
     if version != input.p_version {
         return Err(STALE);
     }

@@ -151,8 +151,12 @@ pub(super) async fn assign(db: &mut PgConnection, p: Selection) -> Result<Value>
 }
 
 async fn store(db: &mut PgConnection, user: &str, run: &str, action_at: &str) -> Result<()> {
-    let prior:Option<(String,Option<i32>)>=sqlx::query_as("select status::text,course_content_version from private.participant_assign_enrolments where course_run_id=$1::text::uuid for update")
-        .bind(run).fetch_optional(&mut *db).await?;
+    let prior: Option<(String, Option<i32>)> =
+        crate::invoice_repository::projection_dao::participant_assign_enrolments_for_course_run_id(
+            &run,
+        )
+        .record_optional(&mut *db)
+        .await?;
     let notice = (prior
         .as_ref()
         .is_none_or(|(status, _)| status != "enrolled"))

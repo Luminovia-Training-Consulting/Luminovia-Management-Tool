@@ -162,8 +162,10 @@ async fn resolve(
             custom: None,
         });
     };
-    let row=sqlx::query("select target_uri,custom::text from private.launch_lock_link where id=$1::text::uuid for share")
- .bind(link).fetch_optional(db).await?.ok_or(DENIED)?;
+    let row = crate::invoice_repository::projection_dao::launch_lock_link_for_id(&link)
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)?;
     let uri = text(&row, "target_uri")?;
     if origin(uri).ok_or(DENIED)? != origin(target).ok_or(DENIED)? {
         return Err(DENIED);

@@ -202,12 +202,10 @@ async fn ask(db: &mut PgConnection, q: Ask) -> Result<Value> {
     for id in [&claim, &q.p_request_id] {
         parse_uuid_bytes(id).map_err(|_| BAD)?;
     }
-    if let Some((id, old)) = sqlx::query_as::<_, (String, String)>(
-        "select id::text,claim_id::text from private.case_submit where request_id=$1::text::uuid",
-    )
-    .bind(&q.p_request_id)
-    .fetch_optional(&mut *db)
-    .await?
+    if let Some((id, old)) =
+        crate::invoice_repository::projection_dao::case_submit_for_request_id(&q.p_request_id)
+            .record_optional::<(String, String)>(&mut *db)
+            .await?
     {
         if old != claim {
             return Err(BAD);

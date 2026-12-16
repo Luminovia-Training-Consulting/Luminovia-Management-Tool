@@ -218,10 +218,13 @@ pub(super) async fn read(db: &mut PgConnection, args: Key) -> Result<Value> {
     let mut docs = vec![];
     if !categories.is_empty() {
         let ids: Vec<_> = categories.keys().copied().collect();
-        for r in sqlx::query("select id::text,original_name,sha256 from private.request_materials where id=any($1::text[]::uuid[]) order by original_name,id limit 20").bind(ids).fetch_all(db).await?{
-    let key:&str=r.try_get(0)?;
-    docs.push(json!({"version_id":key,"category":categories.get(key).ok_or(INVALID)?,"name":r.try_get::<&str,_>(1)?,"sha256":r.try_get::<Option<&str>,_>(2)?}));
-  }
+        for r in crate::invoice_repository::projection_dao::request_materials_for_many_id(&ids)
+            .row_all(db)
+            .await?
+        {
+            let key: &str = r.try_get(0)?;
+            docs.push(json!({"version_id":key,"category":categories.get(key).ok_or(INVALID)?,"name":r.try_get::<&str,_>(1)?,"sha256":r.try_get::<Option<&str>,_>(2)?}));
+        }
     }
     let mut result = json!({"version":request.version,"brief":request.brief,"editable":request.editable(),"documents":docs});
     if let Some(offer) = request.offer {

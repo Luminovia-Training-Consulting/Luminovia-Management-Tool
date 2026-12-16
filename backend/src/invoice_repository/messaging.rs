@@ -74,9 +74,8 @@ fn id(value: &str) -> Result<String> {
 }
 
 async fn kind(db: &mut PgConnection, room: &str) -> Result<String> {
-    sqlx::query_scalar("select kind from private.messaging_rooms where id=$1::text::uuid")
-        .bind(room)
-        .fetch_optional(db)
+    crate::invoice_repository::projection_dao::messaging_rooms_for_id(&room)
+        .scalar_optional(db)
         .await?
         .ok_or(DENIED)
 }
@@ -162,12 +161,10 @@ async fn mentions(db: &mut PgConnection, p: Room) -> Result<Value> {
 
 async fn settings(db: &mut PgConnection, p: Room) -> Result<Value> {
     let (kind, title, description, version): (String, Option<String>, Option<String>, i64) =
-        sqlx::query_as(
-            "select kind,title,description,settings_version::bigint from private.messaging_rooms
-             where id=$1::text::uuid",
-        )
-        .bind(id(&p.p_room_id)?)
-        .fetch_optional(db)
+        crate::invoice_repository::projection_dao::messaging_rooms_for_id_details(&id(
+            &p.p_room_id
+        )?)
+        .record_optional(db)
         .await?
         .ok_or(DENIED)?;
     if !matches!(
@@ -186,12 +183,10 @@ async fn policy(db: &mut PgConnection, p: Policy) -> Result<Value> {
             .await?
             .ok_or(DENIED)?;
     let (hours, version, edit) = if let Some(room) = p.p_room_id {
-        let row = sqlx::query(
-            "select kind,owned,retention_hours::int,retention_version::int
-             from private.messaging_rooms where id=$1::text::uuid",
+        let row = crate::invoice_repository::projection_dao::messaging_rooms_for_id_details_kind(
+            &id(&room)?,
         )
-        .bind(id(&room)?)
-        .fetch_optional(db)
+        .row_optional(db)
         .await?
         .ok_or(DENIED)?;
         let owned = row.try_get::<Option<bool>, _>("owned")?.unwrap_or(false);

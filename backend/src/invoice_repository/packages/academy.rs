@@ -69,7 +69,10 @@ pub(super) async fn draft(db: &mut PgConnection, p: Draft) -> Result<Value> {
     )
     .acquire(&mut *db)
     .await?;
-    let prior:Option<(Vec<u8>,String)>=sqlx::query_as("select request_digest,run_id::text from private.package_academy_drafts where request_id=$1::text::uuid").bind(&key).fetch_optional(&mut *db).await?;
+    let prior: Option<(Vec<u8>, String)> =
+        crate::invoice_repository::projection_dao::package_academy_drafts_for_request_id(&key)
+            .record_optional(&mut *db)
+            .await?;
     if let Some((hash, course)) = prior {
         if hash != fingerprint {
             return Err(CONFLICT);
@@ -167,7 +170,12 @@ pub(super) async fn action(db: &mut PgConnection, p: ActionInput) -> Result<Valu
         )
         .acquire(&mut *db)
         .await?;
-        let prior:Option<(String,Vec<u8>,String)>=sqlx::query_as("select course_id::text,digest,item_id::text from private.package_academy_preparation where request_id=$1::text::uuid").bind(&key).fetch_optional(&mut *db).await?;
+        let prior: Option<(String, Vec<u8>, String)> =
+            crate::invoice_repository::projection_dao::package_academy_preparation_for_request_id(
+                &key,
+            )
+            .record_optional(&mut *db)
+            .await?;
         if let Some((course, hash, item)) = prior {
             if course != run || fingerprint != hash {
                 return Err(CONFLICT);

@@ -7,7 +7,16 @@ async fn topics(db: &mut PgConnection, key: &str, raw: &Value) -> Result<()> {
     for value in topics {
         desired.insert(id(value.as_str().ok_or(BAD)?)?);
     }
-    let existing:BTreeSet<_>=bounded(wire_read_dao::topics(key).all(db).await?.into_iter().map(|r| r.try_get::<String, _>(0)).collect::<std::result::Result<Vec<_>, _>>()?)?.into_iter().collect();
+    let existing: BTreeSet<_> = bounded(
+        wire_read_dao::topics(key)
+            .all(db)
+            .await?
+            .into_iter()
+            .map(|r| r.try_get::<String, _>(0))
+            .collect::<std::result::Result<Vec<_>, _>>()?,
+    )?
+    .into_iter()
+    .collect();
     let additions: Vec<_> = desired.difference(&existing).collect();
     let removals: Vec<_> = existing.difference(&desired).collect();
     if !removals.is_empty() {
@@ -43,14 +52,16 @@ async fn slots(db: &mut PgConnection, key: &str, run: Option<&str>, times: &Valu
     }
     let mut removed = vec![];
     let mut unlinked = vec![];
-    for row in bounded(wire_read_dao::slots(key).all(db).await?)?{
- let a=stamp(row.try_get(2)?)?.as_microsecond();
- let b=stamp(row.try_get(3)?)?.as_microsecond();
- if !desired.remove(&(a,b)){
- removed.push(row.try_get::<String,_>(0)?);
- if let Some(slot)=row.try_get::<Option<String>,_>(1)?{unlinked.push(slot)}
- }
- }
+    for row in bounded(wire_read_dao::slots(key).all(db).await?)? {
+        let a = stamp(row.try_get(2)?)?.as_microsecond();
+        let b = stamp(row.try_get(3)?)?.as_microsecond();
+        if !desired.remove(&(a, b)) {
+            removed.push(row.try_get::<String, _>(0)?);
+            if let Some(slot) = row.try_get::<Option<String>, _>(1)? {
+                unlinked.push(slot)
+            }
+        }
+    }
     if !removed.is_empty() {
         sqlx::query(crate::invoice_repository::business_activity::DELETED_LIFECYCLE_SLOTS_2)
             .bind(key)
@@ -159,7 +170,10 @@ pub(super) async fn apply(
         let course = run.ok_or(BAD)?;
         let template = patch["course_template_id"].as_str();
         if let Some(t) = template {
-            let r=sqlx::query("select owner_organisation_id::text from private.lifecycle_templates where id=$1::text::uuid for share").bind(t).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+            let r = crate::invoice_repository::projection_dao::lifecycle_templates_for_id(&t)
+                .row_optional(&mut *db)
+                .await?
+                .ok_or(BAD)?;
             let owner: Option<&str> = r.try_get(0)?;
             let org = patch["organisation_id"]
                 .as_str()
@@ -204,13 +218,10 @@ pub(super) async fn apply(
         topics(db, key, top).await?
     }
     if let Some(company) = patch["organisation_id"].as_str() {
-        customer = sqlx::query_scalar(
-            "select name from private.lifecycle_company where id=$1::text::uuid for share",
-        )
-        .bind(company)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(BAD)?;
+        customer = crate::invoice_repository::projection_dao::lifecycle_company_for_id(&company)
+            .scalar_optional(&mut *db)
+            .await?
+            .ok_or(BAD)?;
         if s.try_get::<Option<&str>, _>("organisation_id")? != Some(company) {
             sqlx::query(
                 crate::invoice_repository::taxonomy::arm(

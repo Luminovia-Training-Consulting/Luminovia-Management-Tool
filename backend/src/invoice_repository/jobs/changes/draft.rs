@@ -16,13 +16,10 @@ pub(super) async fn lock(db: &mut PgConnection, claim: &str) -> Result<Actor> {
         .await?
         .ok_or(DENIED)?;
     local_context!(&mut *db, "amend_claim" => claim).await?;
-    let staff = sqlx::query_scalar::<_, bool>(
-        "select staff from private.change_claims where id=$1::text::uuid",
-    )
-    .bind(claim)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let staff = crate::invoice_repository::projection_dao::change_claims_for_id_details(&claim)
+        .scalar_optional::<bool>(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     if !staff {
         crate::invoice_repository::context_dao::Lock::actor("client-membership:", "")
             .acquire(&mut *db)
@@ -42,10 +39,16 @@ pub(super) async fn retry(
     crate::invoice_repository::context_dao::Lock::actor("assignment-change-request:", req)
         .acquire(&mut *db)
         .await?;
-    if let Some((old,result))=sqlx::query_as::<_,(String,String)>("select payload::text,result::text from private.amend_operations where request_id=$1::text::uuid").bind(req).fetch_optional(db).await?{
- if serde_json::from_str::<Value>(&old).map_err(|_|INVALID)?!=*payload{return Err(BAD)}
- return Ok(Some(json!(result)))
- }
+    if let Some((old, result)) =
+        crate::invoice_repository::projection_dao::amend_operations_for_request_id(&req)
+            .record_optional::<(String, String)>(db)
+            .await?
+    {
+        if serde_json::from_str::<Value>(&old).map_err(|_| INVALID)? != *payload {
+            return Err(BAD);
+        }
+        return Ok(Some(json!(result)));
+    }
     Ok(None)
 }
 pub(super) async fn receipt(
@@ -282,15 +285,10 @@ pub(in crate::invoice_repository::jobs) async fn save(
     let encoded = s.encoded()?;
     let digest = fingerprint(&encoded);
     let (result, before) = if let Some(key) = key {
-        let row=sqlx::query(
-            "select id::text,claim_id::text,requester_id::text,lecturer_id::text,reason,status,version,
-                    original::text,proposed::text,source_hash,manager_approved_by::text,
-                    manager_approved_at::text,lecturer_approved_at::text,created_at::text,updated_at::text,
-                    applied_at::text,requested_by_customer,shared_schedule_group_id::text,
-                    shared_schedule_offer_hash,requires_coordination,staff_direct,company_review_patch::text,
-                    company_review_organisation_id::text,company_review_price::text
-             from private.amend_requests where id=$1::text::uuid for update"
-        ).bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let row = crate::invoice_repository::projection_dao::amend_requests_for_id(&key)
+            .row_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
         if text(&row, "status")? != "draft"
             || row.try_get::<i32, _>("version")? != version
             || text(&row, "source_hash")? != digest

@@ -49,13 +49,11 @@ pub(super) async fn list(db: &mut PgConnection, _: Empty) -> Result<Value> {
 pub(super) async fn set(db: &mut PgConnection, p: Pin) -> Result<Value> {
     let room = id(&p.p_room_id)?;
     lock(db).await?;
-    let pinned: bool = sqlx::query_scalar(
-        "select pinned from private.messaging_write_pins where room_id=$1::text::uuid for update",
-    )
-    .bind(&room)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let pinned: bool =
+        crate::invoice_repository::projection_dao::messaging_write_pins_for_room_id(&room)
+            .scalar_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     kind(db, &room).await?;
     if pinned && p.p_pinned {
         return Ok(Value::Null);

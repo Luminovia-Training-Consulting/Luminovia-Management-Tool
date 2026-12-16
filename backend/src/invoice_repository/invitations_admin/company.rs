@@ -69,14 +69,10 @@ async fn dispatch(
     let org = t.org.as_deref().ok_or(BAD)?;
     check(db, org, class).await?;
     lock(db, "company-participant-invite:").await?;
-    if let Some(r) = sqlx::query(
-        "select id::text,email,display_name,organisation_id::text,class_id::text
-      from private.invite_dispatch
-      where request_id=$1::text::uuid",
-    )
-    .bind(&req.key)
-    .fetch_optional(&mut *db)
-    .await?
+    if let Some(r) =
+        crate::invoice_repository::projection_dao::invite_dispatch_for_request_id(&req.key)
+            .row_optional(&mut *db)
+            .await?
     {
         if req.source.is_some() {
             return Ok(json!({"status":"idempotency_conflict"}));

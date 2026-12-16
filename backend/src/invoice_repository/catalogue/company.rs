@@ -117,10 +117,18 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         )
         .acquire(&mut *db)
         .await?;
-        if let Some((company,value))=sqlx::query_as::<_,(String,String)>("select organisation_id::text,result::text from private.catalogue_org_history where request_id=$1::text::uuid").bind(req).fetch_optional(&mut *db).await?{
- if serde_json::from_str::<Value>(&value).map_err(|_|INVALID)?["organisation_created"]!=true{return Err(BAD)}
- return Ok(json!(company))
- }
+        if let Some((company, value)) =
+            crate::invoice_repository::projection_dao::catalogue_org_history_for_request_id(&req)
+                .record_optional::<(String, String)>(&mut *db)
+                .await?
+        {
+            if serde_json::from_str::<Value>(&value).map_err(|_| INVALID)?["organisation_created"]
+                != true
+            {
+                return Err(BAD);
+            }
+            return Ok(json!(company));
+        }
         premium::platform(db).await?;
     }
     if !create {
@@ -262,7 +270,10 @@ pub(super) async fn save_contact(
         .await?
         .ok_or(BAD)?;
     let old = if let Some(k) = key {
-        sqlx::query_scalar::<_,Option<String>>("select archived_at::text from private.catalogue_org_contacts where id=$1::text::uuid for update").bind(k).fetch_optional(&mut *db).await?.ok_or(BAD)?
+        crate::invoice_repository::projection_dao::catalogue_org_contacts_for_id(&k)
+            .scalar_optional::<Option<String>>(&mut *db)
+            .await?
+            .ok_or(BAD)?
     } else {
         None
     };

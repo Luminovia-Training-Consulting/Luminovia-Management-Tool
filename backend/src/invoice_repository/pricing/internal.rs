@@ -178,8 +178,10 @@ fn quote(raw: &Value, slots: &[Slot], zone: &TimeZone) -> Result<i128> {
 }
 
 pub(super) async fn read(db: &mut PgConnection, id: &str) -> Result<Value> {
-    let r=sqlx::query("select company_internal,currency,amount::text,calculation::text from private.pricing_internal where id=$1::text::uuid")
-        .bind(id).fetch_optional(db).await?.ok_or(ReadError::Denied)?;
+    let r = crate::invoice_repository::projection_dao::pricing_internal_for_id(&id)
+        .row_optional(db)
+        .await?
+        .ok_or(ReadError::Denied)?;
     if !r.try_get::<bool, _>("company_internal")? {
         return Ok(Value::Null);
     }
@@ -239,8 +241,9 @@ impl Writes {
 pub(super) async fn save(db: &mut PgConnection, batch: Batch) -> Result<Value> {
     let mut changes = batch.changes()?;
     let ids = changes.keys().cloned().collect::<Vec<_>>();
-    let rows=sqlx::query("select id::text,company_internal,confirmed,time_zone,amount::text,calculation::text from private.pricing_internal
-        where id=any($1::text[]::uuid[]) order by id").bind(&ids).fetch_all(&mut *db).await?;
+    let rows = crate::invoice_repository::projection_dao::pricing_internal_for_many_id(&ids)
+        .row_all(&mut *db)
+        .await?;
     if rows.len() != ids.len() {
         return Err(ReadError::Denied);
     }

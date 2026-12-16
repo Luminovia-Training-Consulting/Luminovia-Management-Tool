@@ -25,9 +25,8 @@ async fn company(db: &mut PgConnection, value: &Value) -> Result<String> {
     Ok(dest)
 }
 async fn template(db: &mut PgConnection, value: &Value) -> Result<()> {
-    sqlx::query("select id from private.plan_cat_templates where id=$1::text::uuid for share")
-        .bind(uuid(value)?)
-        .fetch_optional(db)
+    crate::invoice_repository::projection_dao::plan_cat_templates_for_id(&uuid(value)?)
+        .row_optional(db)
         .await?
         .ok_or(BAD)?;
     Ok(())

@@ -106,9 +106,7 @@ fn page_item(r: &wire_read_dao::PageRow) -> Result<Value> {
     }))
 }
 pub(super) async fn manager(db: &mut PgConnection) -> Result<()> {
-    if !wire_read_dao::manager(db).await?
-        .unwrap_or_default()
-    {
+    if !wire_read_dao::manager(db).await?.unwrap_or_default() {
         return Err(DENIED);
     }
     Ok(())
@@ -139,8 +137,10 @@ pub(in super::super) async fn list(db: &mut PgConnection, p: Page) -> Result<Val
     Ok(json!({"items":items,"has_more":more,"next_cursor":cursor}))
 }
 pub(super) async fn lock(db: &mut PgConnection, id: &str) -> Result<PgRow> {
-    sqlx::query("select id::text,title,description,link_url,time_zone,starts_at::text,ends_at::text,version,published,archived_at::text,updated_at::text
- from private.planner_write_global where id=$1::text::uuid for update").bind(id).fetch_optional(db).await?.ok_or(DENIED)
+    crate::invoice_repository::projection_dao::planner_write_global_for_id(&id)
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)
 }
 pub(in super::super) async fn manage(db: &mut PgConnection, p: Command) -> Result<Value> {
     manager(db).await?;

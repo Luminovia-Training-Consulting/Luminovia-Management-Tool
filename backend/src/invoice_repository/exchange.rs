@@ -92,12 +92,9 @@ async fn people(db: &mut PgConnection, p: People) -> Result<Value> {
     let mut admitted = BTreeMap::<String, BTreeSet<String>>::new();
     let mut blocked = BTreeSet::<String>::new();
     if !all.is_empty() {
-        let found = sqlx::query_scalar::<_, String>(
-            "select id::text from private.exchange_clients where id=any($1::text[]::uuid[])",
-        )
-        .bind(&all)
-        .fetch_all(&mut *db)
-        .await?;
+        let found = crate::invoice_repository::projection_dao::exchange_clients_for_many_id(&all)
+            .scalar_all::<String>(&mut *db)
+            .await?;
         if found.len() != all.len() {
             return Err(BAD);
         }

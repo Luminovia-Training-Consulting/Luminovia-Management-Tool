@@ -147,12 +147,10 @@ pub(super) async fn read(db: &mut PgConnection, input: Request) -> Result<Value>
         )
         .await?;
         if let Some(key) = current {
-            let name: String = sqlx::query_scalar(
-                "select name from private.timed_draft where version_id=$1::text::uuid",
-            )
-            .bind(&key)
-            .fetch_one(&mut *db)
-            .await?;
+            let name: String =
+                crate::invoice_repository::projection_dao::timed_draft_for_version_id(&key)
+                    .scalar_one(&mut *db)
+                    .await?;
             draft = json!({"version_id":key,"name":name});
         }
     }

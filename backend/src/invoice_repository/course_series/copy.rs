@@ -154,7 +154,10 @@ async fn template(
     .fetch_one(&mut *db)
     .await?;
     target(db, &result).await?;
-    let selected: Vec<String> = sqlx::query_scalar("select topic_id::text from private.copy_write_topics where template_id=$1::text::uuid limit 50001").bind(key).fetch_all(&mut *db).await?;
+    let selected: Vec<String> =
+        crate::invoice_repository::projection_dao::copy_write_topics_for_template_id(&key)
+            .scalar_all(&mut *db)
+            .await?;
     sqlx::query(
         crate::invoice_repository::taxonomy::topics(
             db,
@@ -191,7 +194,10 @@ async fn previous(
     crate::invoice_repository::context_dao::Lock::actor("training-copy:", "")
         .acquire(&mut *db)
         .await?;
-    let prior:Option<(String,String)>=sqlx::query_as("select command::text,target_run_id::text from private.copy_write_requests where request_id=$1::text::uuid").bind(request).fetch_optional(&mut *db).await?;
+    let prior: Option<(String, String)> =
+        crate::invoice_repository::projection_dao::copy_write_requests_for_request_id(&request)
+            .record_optional(&mut *db)
+            .await?;
     if let Some((raw, target)) = prior {
         if decode(raw)? != *command {
             return Err(CONFLICT);

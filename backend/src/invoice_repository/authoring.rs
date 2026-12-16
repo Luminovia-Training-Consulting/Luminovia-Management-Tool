@@ -26,14 +26,9 @@ pub(super) async fn lock_delivery(db: &mut PgConnection, run: &str) -> Result<()
 async fn delivery(db: &mut PgConnection, run: &str) -> Result<()> {
     lock_delivery(db, run).await?;
     let rows = bounded(
-        sqlx::query(
-            "select mode,venue_type,platform,meeting_url,company_platform,
-        default_mode,default_venue_type,default_platform,default_meeting_url
-        from private.authoring_sessions where run_id=$1::text::uuid limit 50001",
-        )
-        .bind(run)
-        .fetch_all(db)
-        .await?,
+        crate::invoice_repository::projection_dao::authoring_sessions_for_run_id(&run)
+            .row_all(db)
+            .await?,
     )?;
     validate_delivery(rows)
 }
@@ -70,9 +65,8 @@ pub(super) async fn publish_run(db: &mut PgConnection, run: &str) -> Result<()> 
     let run = uuid_text(run)?;
     local_context!(&mut *db, "author_run" => &run).await?;
     let published: Option<bool> =
-        sqlx::query_scalar("select published from private.authoring_runs where id=$1::text::uuid")
-            .bind(&run)
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::projection_dao::authoring_runs_for_id(&run)
+            .scalar_optional(&mut *db)
             .await?;
     if published == Some(false) {
         delivery(db, &run).await?;

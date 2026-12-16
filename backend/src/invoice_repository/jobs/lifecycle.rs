@@ -150,13 +150,10 @@ async fn transition(
         }
     }
     if action == "published" {
-        let plan = sqlx::query_scalar::<_, Option<String>>(
-            "select state::text from private.market_plans where id=$1::text::uuid",
-        )
-        .bind(key)
-        .fetch_optional(&mut *db)
-        .await?
-        .flatten();
+        let plan = crate::invoice_repository::projection_dao::market_plans_for_id(&key)
+            .scalar_optional::<Option<String>>(&mut *db)
+            .await?
+            .flatten();
         if plan.as_deref() == Some("scheduled") {
             return Err(BAD);
         }
@@ -260,8 +257,10 @@ pub(super) async fn manage(db: &mut PgConnection, p: Request) -> Result<Value> {
  if serde_json::from_str::<Value>(&previous).map_err(|_|INVALID)?!=payload{return Err(STALE)}
  return Ok(Value::String(result))
  }
-    let row=sqlx::query("select id::text,status,lifecycle_version,terms_version,course_run_id::text,title,description,customer_name,delivery_type,location,time_zone,terms,claim_deadline::text,capacity::int,company_internal from private.lifecycle_offer where id=$1::text::uuid for update")
- .bind(&key).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    let row = crate::invoice_repository::projection_dao::lifecycle_offer_for_id(&key)
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(BAD)?;
     if row.try_get::<i32, _>("lifecycle_version")? != version {
         return Err(STALE);
     }
@@ -306,12 +305,10 @@ pub(super) async fn manage(db: &mut PgConnection, p: Request) -> Result<Value> {
     };
     local_context!(&mut *db, "offer_revision" => "").await?;
     if action != "duplicate" {
-        let saved: i32 = sqlx::query_scalar(
-            "select lifecycle_version from private.lifecycle_offer where id=$1::text::uuid",
-        )
-        .bind(&key)
-        .fetch_one(&mut *db)
-        .await?;
+        let saved: i32 =
+            crate::invoice_repository::projection_dao::lifecycle_offer_for_id_details(&key)
+                .scalar_one(&mut *db)
+                .await?;
         if saved != next {
             return Err(STALE);
         }
@@ -342,8 +339,11 @@ pub(super) async fn set_status(db: &mut PgConnection, p: Status) -> Result<Value
     if !matches!(desired, "draft" | "published" | "archived") {
         return Err(BAD);
     }
-    let (version,deadline,old_status)=sqlx::query_as::<_,(i32,Option<String>,String)>("select lifecycle_version,claim_deadline::text,status from private.lifecycle_offer where id=$1::text::uuid for update")
- .bind(&key).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    let (version, deadline, old_status) =
+        crate::invoice_repository::projection_dao::lifecycle_offer_for_id_locked(&key)
+            .record_optional::<(i32, Option<String>, String)>(&mut *db)
+            .await?
+            .ok_or(BAD)?;
     if crate::invoice_repository::row_dao::lifecycle_claims(&key)
         .optional(&mut *db)
         .await?
@@ -401,12 +401,10 @@ pub(super) async fn staff_edit(
     action: &str,
     values: Value,
 ) -> Result<()> {
-    let version: i32 = sqlx::query_scalar(
-        "select lifecycle_version from private.lifecycle_offer where id=$1::text::uuid",
-    )
-    .bind(key)
-    .fetch_one(&mut *db)
-    .await?;
+    let version: i32 =
+        crate::invoice_repository::projection_dao::lifecycle_offer_for_id_details(&key)
+            .scalar_one(&mut *db)
+            .await?;
     let request = crate::invoice_repository::request_keys::fresh()?;
     manage(
         db,

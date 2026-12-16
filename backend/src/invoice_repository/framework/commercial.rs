@@ -220,13 +220,11 @@ async fn set_status(db: &mut PgConnection, args: Status) -> Result<Value> {
     if !matches!(status.as_str(), "active" | "expired") {
         return Err(BAD);
     }
-    let (end,): (Option<String>,) = sqlx::query_as(
-        "select expires_at::text from private.commercial_status where id=$1::text::uuid for update",
-    )
-    .bind(&id)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let (end,): (Option<String>,) =
+        crate::invoice_repository::projection_dao::commercial_status_for_id(&id)
+            .record_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     let now = Timestamp::now();
     if status == "active"
         && end

@@ -47,13 +47,11 @@ fn render(r: &PgRow) -> Result<Value> {
 }
 macro_rules! fields {()=>{"id::text,name,currency,revision,rate_unit,base_rate::text,configuration::text,updated_at::text,archived_at::text"}}
 pub(super) async fn apply(db: &mut PgConnection, p: Preset) -> Result<Value> {
-    let client = sqlx::query_scalar::<_, String>(
-        "select id::text from private.pricing_clients where id=$1::text::uuid",
-    )
-    .bind(p.p_organisation_id)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(BAD)?;
+    let client =
+        crate::invoice_repository::projection_dao::pricing_clients_for_id(&p.p_organisation_id)
+            .scalar_optional::<String>(&mut *db)
+            .await?
+            .ok_or(BAD)?;
     if p.p_action == "list" {
         let rows = bounded(
             sqlx::query(concat!(

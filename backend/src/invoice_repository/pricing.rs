@@ -178,8 +178,12 @@ fn number(v: &Value) -> Result<Value> {
         .map_err(|_| INVALID)
 }
 async fn personal(db: &mut PgConnection, id: &str) -> Result<Value> {
-    let Some(row)=sqlx::query("select currency,lecturer_net_total_amount::text,training_snapshot::text from private.pricing_personal where id=$1::text::uuid")
-        .bind(id).fetch_optional(db).await? else{return Ok(Value::Null)};
+    let Some(row) = crate::invoice_repository::projection_dao::pricing_personal_for_id(&id)
+        .row_optional(db)
+        .await?
+    else {
+        return Ok(Value::Null);
+    };
     let snapshot = parse(text(&row, "training_snapshot")?)?;
     // Deliberately allowlist only the teacher's own amounts.
     let mut lines = Vec::new();
@@ -229,12 +233,9 @@ async fn save(db: &mut PgConnection, id: &str, version: i32, plan: &Value) -> Re
     let next = version.checked_add(1).ok_or(INVALID)?;
     // Claim acceptance locks this same job. Recheck the version before any
     // change and roll the whole transaction back on conflict.
-    let locked: Option<i32> = sqlx::query_scalar(
-        "select terms_version from private.price_job where id=$1::text::uuid for update",
-    )
-    .bind(id)
-    .fetch_optional(&mut *db)
-    .await?;
+    let locked: Option<i32> = crate::invoice_repository::projection_dao::price_job_for_id(&id)
+        .scalar_optional(&mut *db)
+        .await?;
     if locked != Some(version) {
         return Err(ReadError::Conflict);
     }
@@ -263,8 +264,13 @@ async fn save(db: &mut PgConnection, id: &str, version: i32, plan: &Value) -> Re
     Ok(next)
 }
 pub(super) async fn offer(db: &mut PgConnection, o: Offer) -> Result<Value> {
-    let Some(row)=sqlx::query("select id::text,capacity,currency,time_zone,status,rate_unit,terms_version,delivery_type,organisation_id::text,gross_amount::text,gross_total_amount::text,regular_percent::text,training_components::text,claimed,platform_share_fixed_total::text,platform_share_per_teaching_day::text from private.pricing_jobs where id=$1::text::uuid")
-        .bind(o.p_job_id).fetch_optional(&mut *db).await? else{return Ok(Value::Null)};
+    let Some(row) =
+        crate::invoice_repository::projection_dao::pricing_jobs_for_id_details(&o.p_job_id)
+            .row_optional(&mut *db)
+            .await?
+    else {
+        return Ok(Value::Null);
+    };
     let id = text(&row, "id")?;
     let mut version: i32 = row.try_get("terms_version")?;
     let editable = matches!(text(&row, "status")?, "draft" | "published")

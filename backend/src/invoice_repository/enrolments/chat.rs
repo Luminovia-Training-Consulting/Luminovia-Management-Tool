@@ -66,10 +66,14 @@ pub(super) async fn sync(db: &mut PgConnection, user: &str, mode: Mode) -> Resul
         return Ok(());
     }
     for (room, owner) in rooms {
-        let member:Option<bool>=sqlx::query_scalar("select removed_at is null from private.enrol_write_members where room_id=$1::text::uuid for update")
- .bind(&room).fetch_optional(&mut *db).await?;
-        let origins:Option<Origins>=sqlx::query_as("select assignment,manual,unknown from private.enrol_write_origins where room_id=$1::text::uuid for update")
- .bind(&room).fetch_optional(&mut *db).await?;
+        let member: Option<bool> =
+            crate::invoice_repository::projection_dao::enrol_write_members_for_room_id(&room)
+                .scalar_optional(&mut *db)
+                .await?;
+        let origins: Option<Origins> =
+            crate::invoice_repository::projection_dao::enrol_write_origins_for_room_id(&room)
+                .record_optional(&mut *db)
+                .await?;
         if matches!(mode, Mode::Active) {
             grant(db, &room, user, member, origins, &at).await?;
         } else if member == Some(true) && release(mode, owner.as_deref() == Some(user), origins)? {

@@ -113,12 +113,16 @@ pub(in super::super) async fn create(db: &mut PgConnection, c: Create) -> Result
     )
     .acquire(&mut *db)
     .await?;
-    if let Some((id,digest,count))=sqlx::query_as::<_,(String,Vec<u8>,i32)>(
- "select id::text,payload_digest,created_count from private.planner_write_series where request_id=$1::text::uuid")
- .bind(&request).fetch_optional(&mut *db).await?{
- if hash!=digest{return Err(STALE)}
- return Ok(json!({"series_id":id,"created":count}))
- }
+    if let Some((id, digest, count)) =
+        crate::invoice_repository::projection_dao::planner_write_series_for_request_id(&request)
+            .record_optional::<(String, Vec<u8>, i32)>(&mut *db)
+            .await?
+    {
+        if hash != digest {
+            return Err(STALE);
+        }
+        return Ok(json!({"series_id":id,"created":count}));
+    }
     reserve(db, &slots).await?;
     let id: String = sqlx::query_scalar(
         "insert into private.planner_write_series(user_id,request_id,payload_digest,created_count)

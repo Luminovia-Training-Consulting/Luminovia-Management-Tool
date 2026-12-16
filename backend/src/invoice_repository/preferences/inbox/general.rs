@@ -115,14 +115,12 @@ pub(super) async fn resolve(
         &["job_matching", "job_reopened", "job_waitlist_available"],
     );
     if !jobs.is_empty() {
-        let allowed = sqlx::query_scalar::<_, String>(
-            "select id::text from private.notice_job_access where id=any($1::text[]::uuid[])",
-        )
-        .bind(jobs)
-        .fetch_all(&mut *db)
-        .await?
-        .into_iter()
-        .collect::<BTreeSet<_>>();
+        let allowed =
+            crate::invoice_repository::projection_dao::notice_job_access_for_many_id(&jobs)
+                .scalar_all::<String>(&mut *db)
+                .await?
+                .into_iter()
+                .collect::<BTreeSet<_>>();
         for n in rows {
             if matches!(
                 n.kind.as_str(),
@@ -419,16 +417,31 @@ pub(super) async fn resolve(
         .map(|n| n.id.as_str())
         .collect::<Vec<_>>();
     if !orders.is_empty() {
-        for r in sqlx::query("select id::text,request_id::text,linked_id::text,request_title,job_title,job_status,assignment_status
- from private.notice_orders where id=any($1::text[]::uuid[])").bind(orders).fetch_all(db).await?{
- let id:Option<&str>=r.try_get("request_id")?;
- if id.is_none()&&(!matches!(r.try_get::<Option<&str>,_>("job_status")?,Some("published"|"filled"))||
- r.try_get::<Option<&str>,_>("assignment_status")?!=Some("confirmed")){continue}
- if let Some(title)=r.try_get::<Option<&str>,_>(if id.is_some(){"request_title"}else{"job_title"})?{
- let path=id.or(r.try_get("linked_id")?).map_or_else(||"/client".to_owned(),|k|format!("/client?request={k}"));
- out.links.insert(r.try_get("id")?,json!({"href":path,"title":title}));
- }
- }
+        for r in crate::invoice_repository::projection_dao::notice_orders_for_many_id(&orders)
+            .row_all(db)
+            .await?
+        {
+            let id: Option<&str> = r.try_get("request_id")?;
+            if id.is_none()
+                && (!matches!(
+                    r.try_get::<Option<&str>, _>("job_status")?,
+                    Some("published" | "filled")
+                ) || r.try_get::<Option<&str>, _>("assignment_status")? != Some("confirmed"))
+            {
+                continue;
+            }
+            if let Some(title) = r.try_get::<Option<&str>, _>(if id.is_some() {
+                "request_title"
+            } else {
+                "job_title"
+            })? {
+                let path = id
+                    .or(r.try_get("linked_id")?)
+                    .map_or_else(|| "/client".to_owned(), |k| format!("/client?request={k}"));
+                out.links
+                    .insert(r.try_get("id")?, json!({"href":path,"title":title}));
+            }
+        }
     }
     Ok(())
 }

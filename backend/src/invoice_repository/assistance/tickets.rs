@@ -84,12 +84,10 @@ pub(in crate::invoice_repository) async fn inbox(db: &mut PgConnection, p: Inbox
 pub(super) async fn detail(db: &mut PgConnection, p: Key) -> Result<Value> {
     let key = id(&p.p_ticket_id)?;
     topics::scope(db).await?;
-    let row=sqlx::query(
-        "select id::text,title,category,status,priority,version,created_at::text,updated_at::text,
-         requester_name,assigned_name,mine,description,closed_at::text,resolved_at::text,assigned_to::text,
-         can_manage,course_run_id::text,claim_id::text,organisation_id::text
-         from private.assist_tickets where id=$1::text::uuid"
-    ).bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let row = crate::invoice_repository::projection_dao::assist_tickets_for_id(&key)
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let cutoff = reopen_cutoff(jiff::Timestamp::now())?;
     let mut ticket = summary(&row)?;
     for field in [

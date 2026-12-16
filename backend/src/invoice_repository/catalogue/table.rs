@@ -29,12 +29,10 @@ pub(super) async fn import(db: &mut PgConnection, p: RowInput) -> Result<Value> 
     crate::invoice_repository::context_dao::Lock::key(format!("table-import:{actor}:{key}"))
         .acquire(&mut *db)
         .await?;
-    if let Some(recorded) = sqlx::query_scalar::<_, Vec<u8>>(
-        "select fingerprint from private.table_input_receipts where row_key=$1::text::uuid",
-    )
-    .bind(&key)
-    .fetch_optional(&mut *db)
-    .await?
+    if let Some(recorded) =
+        crate::invoice_repository::projection_dao::table_input_receipts_for_row_key(&key)
+            .scalar_optional::<Vec<u8>>(&mut *db)
+            .await?
     {
         return if recorded == hash {
             Ok(json!(true))

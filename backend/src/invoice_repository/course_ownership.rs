@@ -7,13 +7,11 @@ use sqlx::PgConnection;
 /// The existing membership path assigns the lecturer only if no owner exists.
 /// The insert view independently enforces the same actor and offer.
 pub(super) async fn create_room(db: &mut PgConnection, job: &str) -> Result<String, ReadError> {
-    let (actor, active, roles): (String, bool, Vec<String>) = sqlx::query_as(
-        "select actor::text,active,roles from private.course_room_creator where offer=$1::text::uuid",
-    )
-    .bind(job)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(ReadError::Denied)?;
+    let (actor, active, roles): (String, bool, Vec<String>) =
+        crate::invoice_repository::projection_dao::course_room_creator_for_offer(&job)
+            .record_optional(&mut *db)
+            .await?
+            .ok_or(ReadError::Denied)?;
     let staff = active
         && roles.iter().any(|role| {
             matches!(

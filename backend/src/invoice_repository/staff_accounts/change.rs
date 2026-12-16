@@ -55,7 +55,11 @@ async fn lock(db: &mut PgConnection, user: &str) -> Result<Actor> {
     Actor::load(db).await
 }
 async fn current(db: &mut PgConnection, user: &str) -> Result<Vec<String>> {
-    Ok(sqlx::query_scalar("select role::text from private.staff_accounts_roles where user_id=$1::text::uuid order by role").bind(user).fetch_all(db).await?)
+    Ok(
+        crate::invoice_repository::projection_dao::staff_accounts_roles_for_user_id(&user)
+            .scalar_all(db)
+            .await?,
+    )
 }
 pub(super) async fn membership(db: &mut PgConnection, p: Membership) -> Result<Value> {
     let user = id(&p.p_user_id)?;

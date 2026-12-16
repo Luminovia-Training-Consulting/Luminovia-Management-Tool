@@ -1,8 +1,9 @@
 use super::*;
 use crate::invoice_repository::invoice_item::Authority;
 pub(super) async fn ordinary(db: &mut PgConnection, ids: &[String], due: &str) -> Result<Invoice> {
-    let locked=sqlx::query("select id from private.submission_lock_claim where id=any($1::text[]::uuid[]) order by id for update")
- .bind(ids).fetch_all(&mut *db).await?;
+    let locked = crate::invoice_repository::projection_dao::submission_lock_claim_for_many_id(&ids)
+        .row_all(&mut *db)
+        .await?;
     if locked.len() != ids.len() {
         return Err(DENIED);
     }

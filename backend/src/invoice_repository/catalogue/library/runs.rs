@@ -106,13 +106,10 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
     };
     let mut claims = HashMap::<String, Vec<Value>>::new();
     if q.assignments && !offers.is_empty() {
-        let rows = sqlx::query(
-            "select job_id::text,lecturer_id::text,display_name from private.library_assignments
- where job_id=any($1::text[]::uuid[]) order by job_id,lecturer_id limit 10001",
-        )
-        .bind(keys)
-        .fetch_all(&mut *db)
-        .await?;
+        let rows =
+            crate::invoice_repository::projection_dao::library_assignments_for_many_job_id(&keys)
+                .row_all(&mut *db)
+                .await?;
         if rows.len() > 10000 {
             return Err(ReadError::TooLarge);
         }
@@ -159,10 +156,16 @@ async fn metadata(db: &mut PgConnection, items: &mut [Value], full: bool) -> Res
         .filter_map(|row| row["organisation_id"].as_str().map(str::to_owned))
         .collect::<Vec<_>>();
     if !company_ids.is_empty() {
-        for company in sqlx::query("select id::text,name,archived_at::text from private.library_customers where id=any($1::text[]::uuid[])")
- .bind(company_ids).fetch_all(&mut *db).await?{
- companies.insert(text(&company,"id")?.to_owned(),json!({"name":text(&company,"name")?,"archived_at":time(&company,"archived_at")?}));
- }
+        for company in
+            crate::invoice_repository::projection_dao::library_customers_for_many_id(&company_ids)
+                .row_all(&mut *db)
+                .await?
+        {
+            companies.insert(
+                text(&company, "id")?.to_owned(),
+                json!({"name":text(&company,"name")?,"archived_at":time(&company,"archived_at")?}),
+            );
+        }
     }
     let keys = items
         .iter()

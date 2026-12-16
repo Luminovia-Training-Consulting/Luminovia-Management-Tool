@@ -58,12 +58,10 @@ pub(super) async fn submit(db: &mut PgConnection, c: &Change<'_>) -> Result<Valu
     let request = key(&c.data["request_id"])?;
     let answers = &c.data["answers"];
     serial(db, format!("quiz-attempt:{}:{}", c.run, c.actor)).await?;
-    if let Some((id, score, passed, prior_answers, version)) = sqlx::query_as::<_,(String,i32,bool,String,i32)>(
-        "select id::text,score,passed,answers::text,quiz_version from private.ws_edit_attempt where request_id=$1::text::uuid",
-    )
-    .bind(&request)
-    .fetch_optional(&mut *db)
-    .await?
+    if let Some((id, score, passed, prior_answers, version)) =
+        crate::invoice_repository::projection_dao::ws_edit_attempt_for_request_id(&request)
+            .record_optional::<(String, i32, bool, String, i32)>(&mut *db)
+            .await?
     {
         if version != c.expected || decode(prior_answers)? != *answers {
             return Err(BAD);

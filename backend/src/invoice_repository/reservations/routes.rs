@@ -202,14 +202,13 @@ pub(super) async fn contract(db: &mut PgConnection, form: Contract) -> Result<Va
     allocation::locks(db, &actor.id, &actor.id).await?;
     if let Some(prior) = allocation::previous(db).await? {
         let version: &str = prior.try_get("version_id")?;
-        let binding = sqlx::query(
-            "select organisation_id::text,shared_with_company,expected_sha256,document_ok
-            from private.reservation_contract_prior where version_id=$1::text::uuid",
-        )
-        .bind(version)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(CONFLICT)?;
+        let binding =
+            crate::invoice_repository::projection_dao::reservation_contract_prior_for_version_id(
+                &version,
+            )
+            .row_optional(&mut *db)
+            .await?
+            .ok_or(CONFLICT)?;
         if binding.try_get::<&str, _>("organisation_id")? != org
             || binding.try_get::<bool, _>("shared_with_company")? != shared
             || binding.try_get::<&str, _>("expected_sha256")? != hash

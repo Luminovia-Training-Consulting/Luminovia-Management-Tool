@@ -62,7 +62,10 @@ impl Profile {
         }
     }
     pub(super) async fn for_notices(db: &mut PgConnection, keys: &[&str]) -> Result<Self> {
-        let selected=sqlx::query_as::<_,(String,String)>("select id::text,topic_id::text from private.notice_offer_requirements where id=any($1::text[]::uuid[])").bind(keys).fetch_all(&mut *db).await?;
+        let selected =
+            crate::invoice_repository::projection_dao::notice_offer_requirements_for_many_id(&keys)
+                .record_all::<(String, String)>(&mut *db)
+                .await?;
         Self::from_topics(db, selected).await
     }
     pub(super) async fn from_topics(

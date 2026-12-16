@@ -114,12 +114,12 @@ impl InvoiceRepository {
                 }
                 Scope::Staff if !staff => return Err(ReadError::Denied),
                 Scope::Company => {
-                    let permitted: Option<bool> = sqlx::query_scalar(
-                        "select company from private.learning_clients where id=$1::text::uuid",
-                    )
-                    .bind(period.org.as_deref().ok_or(ReadError::Denied)?)
-                    .fetch_optional(&mut *tx)
-                    .await?;
+                    let permitted: Option<bool> =
+                        crate::invoice_repository::projection_dao::learning_clients_for_id(
+                            &period.org.as_deref().ok_or(ReadError::Denied)?,
+                        )
+                        .scalar_optional(&mut *tx)
+                        .await?;
                     if permitted != Some(true) {
                         return Err(ReadError::Denied);
                     }

@@ -63,11 +63,10 @@ pub(super) async fn retry(db: &mut PgConnection, p: Retry) -> Result<Value> {
     };
     if course.bound || r.try_get::<bool, _>("company_invitation")? {
         scope(db, t.org.as_deref().ok_or(DENIED)?).await?;
-        sqlx::query(
-            "select id from private.invite_academy_course where id=$1::text::uuid for share",
+        crate::invoice_repository::projection_dao::invite_academy_course_for_id(
+            &course.id.as_deref().ok_or(DENIED)?,
         )
-        .bind(course.id.as_deref().ok_or(DENIED)?)
-        .fetch_optional(&mut *db)
+        .row_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     }

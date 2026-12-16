@@ -294,7 +294,10 @@ async fn withdraw(db: &mut PgConnection, key: &str, topic: &str) -> Result<()> {
     };
     let next = prior.checked_add(1).ok_or(INVALID)?;
     if let Some(id) = proof.as_deref() {
-        let active:bool=sqlx::query_scalar("select withdrawn_at is null from private.deselect_proof where id=$1::text::uuid for update").bind(id).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+        let active: bool = crate::invoice_repository::projection_dao::deselect_proof_for_id(&id)
+            .scalar_optional(&mut *db)
+            .await?
+            .ok_or(STALE)?;
         if active {
             let action_at = jiff::Timestamp::now().to_string();
             sqlx::query("update private.deselect_proof set withdrawn_at=$2::text::timestamptz where id=$1::text::uuid and withdrawn_at is null returning id").bind(id).bind(&action_at).fetch_one(&mut *db).await?;

@@ -290,14 +290,14 @@ async fn create(db: &mut PgConnection, key: &str) -> WriteResult {
 async fn grant(db: &mut PgConnection, room: &str, user: &str) -> WriteResult {
     // Match enrolments::chat's assignment provenance. A live manual grant
     // survives enrolment. A reactivated member starts with assignment only.
-    let member:Option<bool>=sqlx::query_scalar("select removed_at is null from private.ciw_members where room_id=$1::text::uuid for update")
-        .bind(room).fetch_optional(&mut *db).await?;
-    let prior: Option<(bool, bool)> = sqlx::query_as(
-        "select manual,unknown from private.ciw_origins where room_id=$1::text::uuid for update",
-    )
-    .bind(room)
-    .fetch_optional(&mut *db)
-    .await?;
+    let member: Option<bool> =
+        crate::invoice_repository::projection_dao::ciw_members_for_room_id(&room)
+            .scalar_optional(&mut *db)
+            .await?;
+    let prior: Option<(bool, bool)> =
+        crate::invoice_repository::projection_dao::ciw_origins_for_room_id(&room)
+            .record_optional(&mut *db)
+            .await?;
     let live = member == Some(true);
     if let Some((manual, unknown)) = prior {
         changed(sqlx::query("update private.ciw_origins set assignment=true,manual=$2,unknown=$3 where room_id=$1::text::uuid")

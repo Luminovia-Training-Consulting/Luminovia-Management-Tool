@@ -277,7 +277,10 @@ impl Import {
         crate::invoice_repository::assignment_snapshot::capture(db, claim).await?;
         crate::invoice_repository::claim_rules::clear(db).await?;
         crate::invoice_repository::orders::confirmed(db, claim).await?;
-        let sessions=sqlx::query_as("select starts_at::text,ends_at::text from private.import_slots where job_id=$1::text::uuid limit 50001").bind(&target.job).fetch_all(&mut *db).await?;
+        let sessions =
+            crate::invoice_repository::projection_dao::import_slots_for_job_id(&target.job)
+                .record_all(&mut *db)
+                .await?;
         crate::invoice_repository::slot_write::Target::Import
             .write(db, claim, teacher, sessions)
             .await?;
@@ -294,8 +297,10 @@ impl Import {
         }
         crate::invoice_repository::authoring::publish_run(db, &target.run).await?;
         use crate::invoice_repository::schedule_webhooks as webhooks;
-        let archived: bool = sqlx::query_scalar("select archived_at is not null from private.import_runs where id=$1::text::uuid for update")
-             .bind(&target.run).fetch_one(&mut *db).await?;
+        let archived: bool =
+            crate::invoice_repository::projection_dao::import_runs_for_id(&target.run)
+                .scalar_one(&mut *db)
+                .await?;
         webhooks::arm(db, webhooks::Write::Run).await?;
         let published = sqlx::query(
             crate::invoice_repository::taxonomy::arm(

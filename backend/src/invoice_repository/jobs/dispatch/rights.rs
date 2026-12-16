@@ -21,8 +21,11 @@ pub(in crate::invoice_repository::jobs) async fn load(
     let linked = optional(s, "course_run_id")?.is_some();
     let courses = flag(s, "courses")?;
     let now = Timestamp::now();
-    let jobs=bounded(sqlx::query("select course_session_id::text,starts_at::text,ends_at::text from private.dispatch_job_times where job_id=$1::text::uuid limit 50001")
- .bind(key).fetch_all(&mut *db).await?)?;
+    let jobs = bounded(
+        crate::invoice_repository::projection_dao::dispatch_job_times_for_job_id(&key)
+            .row_all(&mut *db)
+            .await?,
+    )?;
     let mut mapping = BTreeSet::new();
     let mut upcoming = true;
     for row in &jobs {
@@ -53,8 +56,11 @@ pub(in crate::invoice_repository::jobs) async fn load(
         company &= !flag(&r, key)?;
     }
     if linked && (company || schedule) {
-        let slots=bounded(sqlx::query("select id::text,starts_at::text,ends_at::text,attendance,reviewed,evidence from private.dispatch_course_times where job_id=$1::text::uuid limit 50001")
- .bind(key).fetch_all(&mut *db).await?)?;
+        let slots = bounded(
+            crate::invoice_repository::projection_dao::dispatch_course_times_for_job_id(&key)
+                .row_all(&mut *db)
+                .await?,
+        )?;
         schedule &= mapping.len() == jobs.len() && mapping.len() == slots.len();
         for row in &slots {
             let start = text(row, "starts_at")?;

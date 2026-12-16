@@ -69,10 +69,17 @@ async fn internal(db: &mut PgConnection, actor: &PgRow, out: &mut Vec<Failure>) 
         .map(|r| text(r, "id"))
         .collect::<Result<Vec<_>>>()?;
     let mut dispatches = HashMap::new();
-    for r in sqlx::query("select id::text,status::text,delivery_class_bound,placed from private.oversight_dispatch where id=any($1::text[]::uuid[])").bind(&ids).fetch_all(db).await?{
- let valid=text(&r,"status")?=="failed"&&(!flag(&r,"delivery_class_bound")?||flag(&r,"placed")?);
- dispatches.entry(text(&r,"id")?).and_modify(|v|*v=false).or_insert(valid);
- }
+    for r in crate::invoice_repository::projection_dao::oversight_dispatch_for_many_id(&ids)
+        .row_all(db)
+        .await?
+    {
+        let valid = text(&r, "status")? == "failed"
+            && (!flag(&r, "delivery_class_bound")? || flag(&r, "placed")?);
+        dispatches
+            .entry(text(&r, "id")?)
+            .and_modify(|v| *v = false)
+            .or_insert(valid);
+    }
     for row in invitations {
         let role = text(&row, "requested_role")?;
         let assignable = match role.as_str() {

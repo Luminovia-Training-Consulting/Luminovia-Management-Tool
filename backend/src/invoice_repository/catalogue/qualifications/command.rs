@@ -56,9 +56,18 @@ impl Command {
         crate::invoice_repository::context_dao::Lock::actor("qualification-request:", "")
             .acquire(&mut *db)
             .await?;
-        if let Some(key)=&self.request&&let Some(prior)=sqlx::query_scalar::<_,String>("select request_hash from private.skill_write_requests where request_id=$1::text::uuid").bind(key).fetch_optional(&mut *db).await?{
- return if prior==self.hash{Ok(None)}else{Err(BAD)}
- }
+        if let Some(key) = &self.request
+            && let Some(prior) =
+                crate::invoice_repository::projection_dao::skill_write_requests_for_request_id(&key)
+                    .scalar_optional::<String>(&mut *db)
+                    .await?
+        {
+            return if prior == self.hash {
+                Ok(None)
+            } else {
+                Err(BAD)
+            };
+        }
         let cutoff = Timestamp::now()
             .checked_sub(jiff::SignedDuration::from_secs(60))
             .map_err(|_| INVALID)?;

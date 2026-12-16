@@ -165,13 +165,9 @@ async fn uncovered_auth_references(
         return Err(CHANGED);
     }
     let rows = checked(
-        sqlx::query_as::<_, (i64, Option<String>)>(
-            "select constraint_id,key_hash from private.removal_account_references
-         where target=$1::text::uuid limit 50001",
-        )
-        .bind(id)
-        .fetch_all(&mut *db)
-        .await?,
+        crate::invoice_repository::projection_dao::removal_account_references_for_target(&id)
+            .record_all::<(i64, Option<String>)>(&mut *db)
+            .await?,
     )?;
     let mut observed = BTreeMap::<i64, Vec<String>>::new();
     for (constraint, hash) in rows {

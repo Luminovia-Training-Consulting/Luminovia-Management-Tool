@@ -114,7 +114,10 @@ async fn retry(db: &mut PgConnection, request: &str, command: &Value) -> Result<
     crate::invoice_repository::context_dao::Lock::actor("accounting-actor:", "")
         .acquire(&mut *db)
         .await?;
-    let prior:Option<(String,String)>=sqlx::query_as("select payload::text,result::text from private.receivable_operations where request_id=$1::text::uuid").bind(request).fetch_optional(db).await?;
+    let prior: Option<(String, String)> =
+        crate::invoice_repository::projection_dao::receivable_operations_for_request_id(&request)
+            .record_optional(db)
+            .await?;
     let Some((payload, result)) = prior else {
         return Ok(None);
     };

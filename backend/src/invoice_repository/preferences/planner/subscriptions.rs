@@ -30,13 +30,10 @@ pub(in super::super) async fn list(db: &mut PgConnection, _: Empty) -> Result<Va
 }
 pub(in super::super) async fn revoke(db: &mut PgConnection, r: Revoke) -> Result<Value> {
     let id = key(&r.p_id)?;
-    let version: i32 = sqlx::query_scalar(
-        "select version from private.planner_write_links where id=$1::text::uuid for update",
-    )
-    .bind(&id)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let version: i32 = crate::invoice_repository::projection_dao::planner_write_links_for_id(&id)
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     if version != r.p_expected_version {
         return Err(STALE);
     }

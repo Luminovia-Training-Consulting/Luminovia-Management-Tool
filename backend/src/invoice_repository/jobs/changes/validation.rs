@@ -135,20 +135,33 @@ async fn shared(
     if (commercial || resized) && !same(text(&s.row, "time_zone")?, text(&s.row, "rate_unit")?)? {
         return Err(BAD);
     }
-    for row in sqlx::query("select status,claim_deadline::text,time_zone,rate_unit from private.change_offer_terms where run_id=$1::text::uuid").bind(run).fetch_all(&mut *db).await?{
- if text(&row,"status")?=="published"&&let Some(deadline)=optional(&row,"claim_deadline")?&&stamp(deadline)?.as_microsecond()>first{return Err(STALE)}
- if resized&&!same(text(&row,"time_zone")?,text(&row,"rate_unit")?)?{return Err(BAD)}
- }
-    for r in bounded(sqlx::query("select starts_at::text,ends_at::text from private.change_pinned where run_id=$1::text::uuid limit 50001").bind(run).fetch_all(&mut *db).await?)?{
- if !desired.contains(&span(&r)?){return Err(STALE)}
- }
-    if first < original.first().ok_or(BAD)?.0
-        && sqlx::query_scalar::<_, bool>(
-            "select active from private.change_courses where id=$1::text::uuid",
-        )
-        .bind(run)
-        .fetch_one(&mut *db)
+    for row in crate::invoice_repository::projection_dao::change_offer_terms_for_run_id(&run)
+        .row_all(&mut *db)
         .await?
+    {
+        if text(&row, "status")? == "published"
+            && let Some(deadline) = optional(&row, "claim_deadline")?
+            && stamp(deadline)?.as_microsecond() > first
+        {
+            return Err(STALE);
+        }
+        if resized && !same(text(&row, "time_zone")?, text(&row, "rate_unit")?)? {
+            return Err(BAD);
+        }
+    }
+    for r in bounded(
+        crate::invoice_repository::projection_dao::change_pinned_for_run_id(&run)
+            .row_all(&mut *db)
+            .await?,
+    )? {
+        if !desired.contains(&span(&r)?) {
+            return Err(STALE);
+        }
+    }
+    if first < original.first().ok_or(BAD)?.0
+        && crate::invoice_repository::projection_dao::change_courses_for_id(&run)
+            .scalar_one::<bool>(&mut *db)
+            .await?
     {
         return Err(STALE);
     }

@@ -134,8 +134,12 @@ pub(super) async fn confirm(db: &mut PgConnection, p: Confirm) -> Result<Value> 
     crate::invoice_repository::context_dao::Lock::key(&person)
         .acquire(&mut *db)
         .await?;
-    let prior:Option<(String,String,String)>=sqlx::query_as("select id::text,job_id::text,status from private.allocation_history where idempotency_key=$1::text::uuid")
- .bind(&token).fetch_optional(&mut *db).await?;
+    let prior: Option<(String, String, String)> =
+        crate::invoice_repository::projection_dao::allocation_history_for_idempotency_key_details(
+            &token,
+        )
+        .record_optional(&mut *db)
+        .await?;
     if let Some((claim, job, status)) = prior {
         if job != key {
             return Ok(json!({"status":"idempotency_conflict"}));
@@ -143,14 +147,16 @@ pub(super) async fn confirm(db: &mut PgConnection, p: Confirm) -> Result<Value> 
         sqlx::query("select job_id from private.block_assign_approvals where job_id=$1::text::uuid and lecturer_id=$2::text::uuid and request_id=$3::text::uuid").bind(&key).bind(&person).bind(&token).fetch_optional(db).await?.ok_or(DENIED)?;
         return Ok(json!({"status":status,"claim_id":claim}));
     }
-    let (terms,lifecycle):(i32,i32)=sqlx::query_as("select terms_version,lifecycle_version from private.block_assign_job where id=$1::text::uuid for update").bind(&key).fetch_optional(&mut *db).await?.ok_or(BAD)?;
-    let version: i32 = sqlx::query_scalar(
-        "select version from private.block_assign_import where job_id=$1::text::uuid for share",
-    )
-    .bind(&key)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(BAD)?;
+    let (terms, lifecycle): (i32, i32) =
+        crate::invoice_repository::projection_dao::block_assign_job_for_id(&key)
+            .record_optional(&mut *db)
+            .await?
+            .ok_or(BAD)?;
+    let version: i32 =
+        crate::invoice_repository::projection_dao::block_assign_import_for_job_id(&key)
+            .scalar_optional(&mut *db)
+            .await?
+            .ok_or(BAD)?;
     if version != p.p_version {
         return Err(STALE);
     }

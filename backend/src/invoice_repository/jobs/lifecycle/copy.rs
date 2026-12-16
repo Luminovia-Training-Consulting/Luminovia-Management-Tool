@@ -13,13 +13,10 @@ pub(in crate::invoice_repository::jobs) async fn copy_run(
     Ok(Value::String(duplicate(db, &source, false).await?))
 }
 async fn duplicate(db: &mut PgConnection, source: &str, internal: bool) -> Result<String> {
-    let original = sqlx::query(
-        "select own_lecturers_only,template_id::text,time_zone from private.duplicate_source where id=$1::text::uuid for share",
-    )
-    .bind(source)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let original = crate::invoice_repository::projection_dao::duplicate_source_for_id(&source)
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     crate::invoice_repository::period::arm_stored_zone(db, original.try_get("time_zone")?).await?;
     let restricted = internal || original.try_get::<bool, _>(0)?;
     let origin = crate::invoice_repository::job_effects::origin(db, None).await?;
@@ -83,12 +80,9 @@ pub(super) async fn job(
     .fetch_one(&mut *db)
     .await?;
     let slots = bounded(
-        sqlx::query_scalar::<_, String>(
-            "select id::text from private.lifecycle_slots where job_id=$1::text::uuid limit 50001",
-        )
-        .bind(key)
-        .fetch_all(&mut *db)
-        .await?,
+        crate::invoice_repository::projection_dao::lifecycle_slots_for_job_id(&key)
+            .scalar_all::<String>(&mut *db)
+            .await?,
     )?;
     let copied =
         sqlx::query(crate::invoice_repository::business_activity::CREATED_LIFECYCLE_SLOTS_2)
@@ -100,7 +94,10 @@ pub(super) async fn job(
     if slots.is_empty() || copied.rows_affected() != slots.len() as u64 {
         return Err(STALE);
     }
-    let selected: Vec<String> = sqlx::query_scalar("select topic_id::text from private.lifecycle_subjects where job_id=$1::text::uuid limit 50001").bind(key).fetch_all(&mut *db).await?;
+    let selected: Vec<String> =
+        crate::invoice_repository::projection_dao::lifecycle_subjects_for_job_id(&key)
+            .scalar_all(&mut *db)
+            .await?;
     sqlx::query(
         crate::invoice_repository::taxonomy::topics(
             db,
@@ -115,12 +112,9 @@ pub(super) async fn job(
     .await?;
     // Keep the entire pricing policy. In particular a zero placeholder on
     // role-based offers must never become a fixed zero fee on the copy.
-    let charged: bool = sqlx::query_scalar(
-        "select commissioned from private.dispatch_prices where id=$1::text::uuid",
-    )
-    .bind(key)
-    .fetch_one(&mut *db)
-    .await?;
+    let charged: bool = crate::invoice_repository::projection_dao::dispatch_prices_for_id(&key)
+        .scalar_one(&mut *db)
+        .await?;
     if charged {
         crate::invoice_repository::pricing::resolved_split(db).await?;
         let saved=sqlx::query("insert into private.lifecycle_prices(job_id,organisation_id,gross_amount,gross_total_amount,platform_percent,platform_total_amount,

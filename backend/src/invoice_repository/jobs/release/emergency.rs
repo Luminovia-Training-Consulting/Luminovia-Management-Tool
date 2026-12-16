@@ -319,7 +319,10 @@ pub(in crate::invoice_repository::jobs) async fn report(
     let day = Day::load(db, &session, text(&r, "time_zone")?).await?;
     let date = day.date.to_string();
     let payload = json!({"action":"emergency_day","claim_id":source.claim,"teaching_date":date});
-    let prior=sqlx::query_as::<_,(String,String)>("select payload::text,result::text from private.release_write_actions where request_id=$1::text::uuid").bind(&request).fetch_optional(&mut *db).await?;
+    let prior =
+        crate::invoice_repository::projection_dao::release_write_actions_for_request_id(&request)
+            .record_optional::<(String, String)>(&mut *db)
+            .await?;
     if let Some((old, _)) = &prior
         && serde_json::from_str::<Value>(old).map_err(|_| INVALID)? != payload
     {

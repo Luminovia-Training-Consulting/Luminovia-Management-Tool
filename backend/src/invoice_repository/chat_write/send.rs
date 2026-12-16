@@ -145,12 +145,10 @@ async fn create_with_mentions(
 ) -> Result<String> {
     let created =
         send_message(db, &send.room, body, &send.client, send.document.as_deref()).await?;
-    let version: i32 = sqlx::query_scalar(
-        "select content_version from private.chat_write_message_receipt where id=$1::text::uuid",
-    )
-    .bind(&created)
-    .fetch_one(&mut *db)
-    .await?;
+    let version: i32 =
+        crate::invoice_repository::projection_dao::chat_write_message_receipt_for_id(&created)
+            .scalar_one(&mut *db)
+            .await?;
     send.mentions.record(db, &created, version).await?;
     mentions::save(
         db,

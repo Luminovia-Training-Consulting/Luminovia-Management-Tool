@@ -125,14 +125,14 @@ async fn reserve(db: &mut PgConnection, q: Reserve) -> Result<Value> {
     .await?;
     let digest = match inserted {
         Some(value) => value,
-        None => sqlx::query_scalar(
-            "select expected_sha256 from private.billing_upload_write_receipt
-             where version_id=$1::text::uuid",
-        )
-        .bind(version)
-        .fetch_optional(db)
-        .await?
-        .ok_or(STALE)?,
+        None => {
+            crate::invoice_repository::projection_dao::billing_upload_write_receipt_for_version_id(
+                &version,
+            )
+            .scalar_optional(db)
+            .await?
+            .ok_or(STALE)?
+        }
     };
     if digest != q.p_sha256 {
         return Err(STALE);

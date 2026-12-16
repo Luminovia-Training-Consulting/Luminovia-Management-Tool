@@ -89,8 +89,10 @@ async fn complete(
         .ok_or(DENIED)?;
     let doc:String=sqlx::query_scalar("select status::text from private.billing_worker_document where id=$1::text::uuid and owner_id=$2::text::uuid for update")
  .bind(&document).bind(&owner).fetch_optional(&mut *db).await?.ok_or(STALE)?;
-    let state:Option<String>=sqlx::query_scalar("select status::text from private.billing_worker_version where id=$1::text::uuid for update")
- .bind(&version).fetch_optional(&mut *db).await?;
+    let state: Option<String> =
+        crate::invoice_repository::projection_dao::billing_worker_version_for_id(&version)
+            .scalar_optional(&mut *db)
+            .await?;
     // A repeated receipt completion with a recorded digest never audits twice.
     if !invoice && doc == "clean" && state.as_deref() == Some("clean") {
         return Ok(());

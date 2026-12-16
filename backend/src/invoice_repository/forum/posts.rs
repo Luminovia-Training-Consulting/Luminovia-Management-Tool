@@ -105,13 +105,10 @@ pub(super) async fn add(db: &mut PgConnection, input: Add) -> Result<Value> {
     let doc = document::validate(&input.p_content)?;
     author_lock(db).await?;
     // A committed retry remains valid after a thread lock or a post edit.
-    let previous: Option<(String, String, String)> = sqlx::query_as(
-        "select id::text,thread_id::text,request_hash from private.forum_own_posts
-        where client_id=$1::text::uuid",
-    )
-    .bind(&client)
-    .fetch_optional(&mut *db)
-    .await?;
+    let previous: Option<(String, String, String)> =
+        crate::invoice_repository::projection_dao::forum_own_posts_for_client_id(&client)
+            .record_optional(&mut *db)
+            .await?;
     if let Some((key, original, hash)) = previous {
         if original != thread || hash != doc.hash {
             return Err(BAD);

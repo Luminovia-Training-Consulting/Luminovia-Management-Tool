@@ -41,8 +41,10 @@ pub(in crate::invoice_repository) async fn linked(
 }
 
 async fn lock_source(db: &mut PgConnection, key: &str) -> Result<Value> {
-    let (template,org)=sqlx::query_as::<_,(String,Option<String>)>("select template_id::text,organisation_id::text from private.create_job_runs where id=$1::text::uuid for update")
- .bind(key).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    let (template, org) = crate::invoice_repository::projection_dao::create_job_runs_for_id(&key)
+        .record_optional::<(String, Option<String>)>(&mut *db)
+        .await?
+        .ok_or(BAD)?;
     if crate::invoice_repository::row_dao::create_job_drafts(key)
         .optional(&mut *db)
         .await?
@@ -54,12 +56,18 @@ async fn lock_source(db: &mut PgConnection, key: &str) -> Result<Value> {
         .optional(&mut *db)
         .await?
         .ok_or(BAD)?;
-    sqlx::query("select id from private.create_job_companies where id=$1::text::uuid for share")
-        .bind(org.ok_or(BAD)?)
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::projection_dao::create_job_companies_for_id(&org.ok_or(BAD)?)
+        .row_optional(&mut *db)
         .await?
         .ok_or(BAD)?;
-    if sqlx::query("select id from private.create_job_courses where course_run_id=$1::text::uuid order by id limit 61 for share").bind(key).fetch_all(&mut *db).await?.len()>60{return Err(BAD)}
+    if crate::invoice_repository::projection_dao::create_job_courses_for_course_run_id(&key)
+        .row_all(&mut *db)
+        .await?
+        .len()
+        > 60
+    {
+        return Err(BAD);
+    }
     source(db, key).await
 }
 impl Linked {
@@ -149,15 +157,27 @@ impl Linked {
         }
         let options = json!({"course_run_id":key,"payload":p,"platform_percent":percent,"pricing_model":model.name()});
         client_lock(db).await?;
-        if let Some((parameters,job))=sqlx::query_as::<_,(String,String)>("select parameters::text,job_id::text from private.create_job_links where client_id=$1::text::uuid")
- .bind(&client).fetch_optional(&mut *db).await?{
- if serde_json::from_str::<Value>(&parameters).map_err(|_|INVALID)?!=options{return Err(STALE)}
- if let Some(origin)=preset{
- let stored=sqlx::query_scalar::<_,Option<String>>("select training_creation_preset::text from private.create_job_sources where job_id=$1::text::uuid").bind(&job).fetch_optional(&mut *db).await?.flatten().ok_or(STALE)?;
- if serde_json::from_str::<Value>(&stored).map_err(|_|INVALID)?!=origin{return Err(STALE)}
- }
- return Ok(json!(job))
- }
+        if let Some((parameters, job)) =
+            crate::invoice_repository::projection_dao::create_job_links_for_client_id(&client)
+                .record_optional::<(String, String)>(&mut *db)
+                .await?
+        {
+            if serde_json::from_str::<Value>(&parameters).map_err(|_| INVALID)? != options {
+                return Err(STALE);
+            }
+            if let Some(origin) = preset {
+                let stored =
+                    crate::invoice_repository::projection_dao::create_job_sources_for_job_id(&job)
+                        .scalar_optional::<Option<String>>(&mut *db)
+                        .await?
+                        .flatten()
+                        .ok_or(STALE)?;
+                if serde_json::from_str::<Value>(&stored).map_err(|_| INVALID)? != origin {
+                    return Err(STALE);
+                }
+            }
+            return Ok(json!(job));
+        }
         if crate::invoice_repository::row_dao::create_job_requests(&client)
             .optional(&mut *db)
             .await?

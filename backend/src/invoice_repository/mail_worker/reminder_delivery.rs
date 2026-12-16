@@ -14,14 +14,9 @@ pub(super) async fn enqueue(db: &mut PgConnection, ids: &[String]) -> Result<()>
     if requested.len() != ids.len() {
         return Err(ReadError::Invalid);
     }
-    let rows = sqlx::query(
-        "select id::text,email_enabled,version,recipient_roles,verified,active,reminders,push_enabled,
-         email_choice::text,push_choice::text from private.relay_due_choices
-         where id=any($1::text[]::uuid[])",
-    )
-    .bind(ids)
-    .fetch_all(&mut *db)
-    .await?;
+    let rows = crate::invoice_repository::projection_dao::relay_due_choices_for_many_id(&ids)
+        .row_all(&mut *db)
+        .await?;
     let mut emails = Vec::new();
     let mut devices = Vec::new();
     for row in rows {

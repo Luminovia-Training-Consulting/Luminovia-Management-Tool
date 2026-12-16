@@ -38,12 +38,10 @@ pub(super) async fn authorize(
         if !a.has("users.roles.manage") {
             return Ok(false);
         }
-        let Some(label) = sqlx::query_scalar(
-            "select display_name from private.deletion_account_target where id=$1::text::uuid",
-        )
-        .bind(id)
-        .fetch_optional(&mut *db)
-        .await?
+        let Some(label) =
+            crate::invoice_repository::projection_dao::deletion_account_target_for_id(&id)
+                .scalar_optional(&mut *db)
+                .await?
         else {
             return Ok(false);
         };
@@ -55,12 +53,9 @@ pub(super) async fn authorize(
         a.mode = "admin";
         return Ok(true);
     }
-    let Some(own) = sqlx::query_scalar::<_, bool>(
-        "select owned from private.deletion_document_target where id=$1::text::uuid",
-    )
-    .bind(id)
-    .fetch_optional(db)
-    .await?
+    let Some(own) = crate::invoice_repository::projection_dao::deletion_document_target_for_id(&id)
+        .scalar_optional::<bool>(db)
+        .await?
     else {
         return Ok(false);
     };

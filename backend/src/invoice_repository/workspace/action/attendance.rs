@@ -4,6 +4,8 @@ use crate::invoice_repository::learning_remaining::{
     attendance_register_status, completion_pdf_brand,
 };
 use crate::invoice_repository::period::stamp;
+#[path = "cert_dao.rs"]
+mod cert_dao;
 pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option<String>> {
     let report = c.kind == "attendance_report";
     require(c.has(if report { "learner" } else { "staff" }))?;
@@ -18,13 +20,11 @@ pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option
         "ws_session" => &session,
     )
     .await?;
-    let (starts_at,ends_at) = sqlx::query_as::<_,(String,String)>(
-            "select starts_at::text,ends_at::text from private.ws_session_facts where id=$1::text::uuid",
-        )
-        .bind(&session)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(if report { BAD } else { DENIED })?;
+    let (starts_at, ends_at) =
+        crate::invoice_repository::projection_dao::ws_session_facts_for_id(&session)
+            .record_optional::<(String, String)>(&mut *db)
+            .await?
+            .ok_or(if report { BAD } else { DENIED })?;
     let now = jiff::Timestamp::now();
     let start = stamp(&starts_at)?;
     let end = stamp(&ends_at)?;
@@ -61,14 +61,7 @@ pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option
     if old.version.unwrap_or_default() != c.expected {
         return Err(STALE);
     }
-    if sqlx::query(
-        "select id from private.ws_edit_cert where user_id=$1::text::uuid and revoked_at is null",
-    )
-    .bind(&user)
-    .fetch_optional(&mut *db)
-    .await?
-    .is_some()
-    {
+    if cert_dao::active(db, &user).await? {
         return Err(BAD);
     }
     sqlx::query(crate::activity_facts_sql::WORKSPACE_ATTENDANCE)
@@ -110,13 +103,10 @@ pub(super) async fn certificate(db: &mut PgConnection, c: &Change<'_>) -> Result
         require(c.has("staff"))?;
         let target = key(&c.data["id"])?;
         let reason = line(&c.data["reason"], 3, 500)?;
-        let user = sqlx::query_scalar::<_, String>(
-            "select user_id::text from private.ws_edit_cert where id=$1::text::uuid",
-        )
-        .bind(&target)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+        let user = crate::invoice_repository::projection_dao::ws_edit_cert_for_id(&target)
+            .scalar_optional::<String>(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
         serial(db, format!("completion:{}:{user}", c.run)).await?;
         let notice = Notice::CompletionRevoked(&target);
         notice.arm(db, c.run).await?;

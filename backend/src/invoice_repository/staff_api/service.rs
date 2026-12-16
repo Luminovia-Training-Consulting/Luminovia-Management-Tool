@@ -108,7 +108,13 @@ async fn process(db: &mut PgConnection, p: Envelope) -> Result<Value> {
     else {
         return Ok(unauthorized);
     };
-    let Some(token)=sqlx::query("select scopes,expires_at::text,revoked_at is not null revoked,window_started_at::text,window_requests::int from private.staff_token_meter where user_id=$1::text::uuid for update").bind(&user).fetch_optional(&mut *db).await? else{return Ok(unauthorized)};
+    let Some(token) =
+        crate::invoice_repository::projection_dao::staff_token_meter_for_user_id(&user)
+            .row_optional(&mut *db)
+            .await?
+    else {
+        return Ok(unauthorized);
+    };
     let now = jiff::Timestamp::now();
     let action_at = now.to_string();
     if token.try_get::<bool, _>("revoked")? || stamp(token.try_get("expires_at")?)? <= now {

@@ -153,8 +153,10 @@ async fn detachable(db: &mut PgConnection, run: &str, org: &str) -> Result<bool>
 pub(super) async fn detail(db: &mut PgConnection, p: Key) -> Result<Value> {
     let can_convert = allowed(db, false).await?;
     let key = id(&p.p_enquiry_id)?;
-    let r=sqlx::query("select payload::text,status,responsible_id::text,organisation_id::text,course_run_id::text,version,received_at::text,updated_at::text from private.intake_records where id=$1::text::uuid")
- .bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let r = crate::invoice_repository::projection_dao::intake_records_for_id(&key)
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let run = optional(&r, "course_run_id")?;
     let org = optional(&r, "organisation_id")?;
     let status = text(&r, "status")?;
@@ -278,12 +280,10 @@ pub(super) async fn manage(db: &mut PgConnection, args: Command) -> Result<Value
         return Err(DENIED);
     }
     let signature = json!({"id":key,"action":action,"version":version,"payload":payload});
-    if let Some(saved) = sqlx::query_scalar::<_, String>(
-        "select signature::text from private.intake_write_receipts where request_id=$1::text::uuid",
-    )
-    .bind(&req)
-    .fetch_optional(&mut *db)
-    .await?
+    if let Some(saved) =
+        crate::invoice_repository::projection_dao::intake_write_receipts_for_request_id(&req)
+            .scalar_optional::<String>(&mut *db)
+            .await?
     {
         if serde_json::from_str::<Value>(&saved).map_err(|_| INVALID)? != signature {
             return Err(BAD);

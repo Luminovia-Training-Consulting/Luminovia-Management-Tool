@@ -113,8 +113,10 @@ struct Access {
     writable: bool,
 }
 async fn access(db: &mut PgConnection, org: &str) -> Result<Access> {
-    let row=sqlx::query("select manager,client,edition,expires_at::text from private.roster_scope where id=$1::text::uuid")
-        .bind(org).fetch_optional(db).await?.ok_or(DENIED)?;
+    let row = crate::invoice_repository::projection_dao::roster_scope_for_id(&org)
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)?;
     let internal = row.try_get::<&str, _>("edition")? == "internal";
     Ok(Access {
         manager: row.try_get("manager")?,
@@ -164,12 +166,9 @@ async fn change(db: &mut PgConnection, input: Change) -> Result<Value> {
             "company.lecturer_removed",
         )
     } else {
-        let active = sqlx::query_as::<_, (bool, bool)>(
-            "select active,teacher from private.roster_people where id=$1::text::uuid",
-        )
-        .bind(&person)
-        .fetch_optional(&mut *db)
-        .await?;
+        let active = crate::invoice_repository::projection_dao::roster_people_for_id(&person)
+            .record_optional::<(bool, bool)>(&mut *db)
+            .await?;
         if active != Some((true, true)) {
             return Err(BAD);
         }

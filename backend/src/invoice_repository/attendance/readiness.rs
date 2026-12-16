@@ -20,8 +20,10 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
     advisory(db, &format!("course-readiness:{run}")).await?;
     let payload =
         json!({"action":"sessions_confirmed","run":run,"version":input.p_expected_version});
-    let old:Option<(String,String)>=sqlx::query_as("select payload::text,result::text from private.att_ready_requests where request_id=$1::text::uuid")
- .bind(&req).fetch_optional(&mut *db).await?;
+    let old: Option<(String, String)> =
+        crate::invoice_repository::projection_dao::att_ready_requests_for_request_id(&req)
+            .record_optional(&mut *db)
+            .await?;
     if let Some((before, result)) = old {
         if parse(&before)? != payload {
             return Err(BAD);

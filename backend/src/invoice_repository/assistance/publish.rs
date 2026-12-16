@@ -136,7 +136,11 @@ pub(super) async fn manage(db: &mut PgConnection, p: Input) -> Result<Value> {
         return if matches { decode(&raw) } else { Err(BAD) };
     }
     let (key, archived, draft, current) = if let Some(key) = target {
-        let (before,archived,draft,current):(i32,bool,Option<String>,Option<String>)=sqlx::query_as("select version,archived_at is not null,draft_revision_id::text,published_revision_id::text from private.assist_edit_notices where id=$1::text::uuid for update").bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let (before, archived, draft, current): (i32, bool, Option<String>, Option<String>) =
+            crate::invoice_repository::projection_dao::assist_edit_notices_for_id(&key)
+                .record_optional(&mut *db)
+                .await?
+                .ok_or(DENIED)?;
         if before != version {
             return Err(ReadError::Conflict);
         }

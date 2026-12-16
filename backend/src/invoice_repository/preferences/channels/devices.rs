@@ -158,8 +158,13 @@ pub(in super::super) async fn register(
 }
 pub(in super::super) async fn remove(db: &mut PgConnection, input: Removal) -> Result<Value> {
     parse_uuid_bytes(&input.p_device_id).map_err(|_| BAD)?;
-    let Some((active,version))=sqlx::query_as::<_,(bool,i64)>("select active,consent_generation from private.channel_write_devices where id=$1::text::uuid for update")
- .bind(&input.p_device_id).fetch_optional(&mut *db).await? else{return Ok(json!(false))};
+    let Some((active, version)) =
+        crate::invoice_repository::projection_dao::channel_write_devices_for_id(&input.p_device_id)
+            .record_optional::<(bool, i64)>(&mut *db)
+            .await?
+    else {
+        return Ok(json!(false));
+    };
     if active {
         consent_effects::device(db, &input.p_device_id).await?;
         sqlx::query("update private.channel_write_devices set active=false,updated_at=$2::text::timestamptz,consent_generation=$3 where id=$1::text::uuid")

@@ -170,7 +170,9 @@ impl Authority {
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-        let roles=sqlx::query_scalar("select role::text from private.identity_roles where user_id=$1::text::uuid order by role for share").bind(actor).fetch_all(&mut *db).await?;
+        let roles = crate::invoice_repository::projection_dao::identity_roles_for_user_id(&actor)
+            .scalar_all(&mut *db)
+            .await?;
         let permissions = crate::invoice_repository::projection_dao::identity_authority()
             .record_all(db)
             .await?;
@@ -242,7 +244,11 @@ async fn audit(
     Ok(())
 }
 async fn roles(db: &mut PgConnection, user: &str) -> Result<Vec<String>> {
-    Ok(sqlx::query_scalar("select role::text from private.identity_roles where user_id=$1::text::uuid order by role for share").bind(user).fetch_all(db).await?)
+    Ok(
+        crate::invoice_repository::projection_dao::identity_roles_for_user_id(&user)
+            .scalar_all(db)
+            .await?,
+    )
 }
 
 /// Completion is intentionally narrower than the private identity worker.

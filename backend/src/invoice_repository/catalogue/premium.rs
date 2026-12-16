@@ -163,10 +163,21 @@ pub(super) async fn entitle(
     crate::invoice_repository::context_dao::Lock::key(format!("company-premium:{}", key))
         .acquire(&mut *db)
         .await?;
-    if let Some(r)=sqlx::query("select organisation_id::text,requested_enabled,expected_version,result::text from private.catalogue_org_history where request_id=$1::text::uuid").bind(req).fetch_optional(&mut *db).await?{
- if text(&r,"organisation_id")?!=key||flag(&r,"requested_enabled")?!=enabled||r.try_get::<i32,_>("expected_version")?!=version{return Err(BAD)}
- return serde_json::from_str(text(&r,"result")?).map_err(|_|INVALID)
- }
+    if let Some(r) =
+        crate::invoice_repository::projection_dao::catalogue_org_history_for_request_id_details(
+            &req,
+        )
+        .row_optional(&mut *db)
+        .await?
+    {
+        if text(&r, "organisation_id")? != key
+            || flag(&r, "requested_enabled")? != enabled
+            || r.try_get::<i32, _>("expected_version")? != version
+        {
+            return Err(BAD);
+        }
+        return serde_json::from_str(text(&r, "result")?).map_err(|_| INVALID);
+    }
     let (old, activation, prior, epoch) = ensure(db, key).await?;
     let (status, active, actual) = if version != prior {
         ("conflict", old, prior)

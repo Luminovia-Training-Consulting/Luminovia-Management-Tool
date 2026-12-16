@@ -55,14 +55,11 @@ pub(super) async fn flush(db: &mut PgConnection, pending: Pending) -> Result<()>
 
 async fn emit(db: &mut PgConnection, job: &str, initial: bool) -> Result<()> {
     local_context!(&mut *db, "published_job" => @identifier: job).await?;
-    let (state, reopened): (String, bool) = sqlx::query_as(
-        "select status,cancelled
-         from private.notification_published_jobs where job_id=$1::text::uuid",
-    )
-    .bind(job)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(ReadError::Denied)?;
+    let (state, reopened): (String, bool) =
+        crate::invoice_repository::projection_dao::notification_published_jobs_for_job_id(&job)
+            .record_optional(&mut *db)
+            .await?
+            .ok_or(ReadError::Denied)?;
     if state == "published" {
         // A single eligibility pass enforces complete future dates, deadline,
         // capacity and account-specific constraints.

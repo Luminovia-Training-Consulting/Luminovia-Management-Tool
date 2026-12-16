@@ -161,7 +161,60 @@ fn statement_candidates(source: &str) -> usize {
     count
 }
 
+/// Keep file ownership stable while counts fall. Report newly introduced
+/// legacy paths instead of silently excluding them from the worklists.
+fn worklists(out: &mut impl Write) -> io::Result<()> {
+    use std::collections::BTreeMap;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = BTreeMap::new();
+    for row in include_str!("data_access_worklists.tsv").lines().skip(1) {
+        let mut fields = row.splitn(3, '\t');
+        let mut number = || {
+            fields
+                .next()
+                .and_then(|v| v.parse::<usize>().ok())
+                .ok_or_else(|| io::Error::other(row.to_owned()))
+        };
+        let lane = number()?;
+        let initial = number()?;
+        let path = fields
+            .next()
+            .ok_or_else(|| io::Error::other(row.to_owned()))?;
+        if !(1..=6).contains(&lane)
+            || initial == 0
+            || files.insert(path, (lane, initial, 0)).is_some()
+        {
+            return Err(io::Error::other(format!("invalid worklist entry {row}")));
+        }
+    }
+    visit(&root, &root, &mut |name, source| {
+        let c = markers(source);
+        let pending = c.queries - c.bound_statements;
+        if pending > 0 {
+            let path = name.to_string_lossy().replace('\\', "/");
+            files
+                .get_mut(path.as_str())
+                .ok_or_else(|| io::Error::other(format!("unassigned legacy file {path}")))?
+                .2 = pending;
+        }
+        Ok(())
+    })?;
+    let mut tasks: Vec<_> = files.into_iter().collect();
+    tasks.sort_by_key(|(_, (lane, _, pending))| (*lane, std::cmp::Reverse(*pending)));
+    writeln!(out, "lane\tbaseline\tremaining\tfile")?;
+    for (path, (lane, initial, pending)) in tasks {
+        writeln!(out, "{lane}\t{initial}\t{pending}\t{path}")?;
+    }
+    out.flush()
+}
+
 fn main() -> io::Result<()> {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|s| s == "--worklists")
+    {
+        return worklists(&mut io::BufWriter::new(io::stdout().lock()));
+    }
     if std::env::args_os()
         .nth(1)
         .is_some_and(|s| s == "--repository")
@@ -195,6 +248,20 @@ fn main() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn worklists_cover_all_legacy_files_once() -> io::Result<()> {
+        let mut out = Vec::new();
+        worklists(&mut out)?;
+        let mut totals = [0usize; 6];
+        for line in std::str::from_utf8(&out).unwrap().lines().skip(1) {
+            let mut fields = line.split('\t');
+            let lane = fields.next().unwrap().parse::<usize>().unwrap();
+            totals[lane - 1] += fields.next().unwrap().parse::<usize>().unwrap();
+        }
+        assert_eq!(totals, [466; 6]);
+        Ok(())
+    }
+
     #[test]
     fn finds_multiline_operations_without_treating_builder_methods_as_sql() {
         assert!(statement_candidates("CREATE OR REPLACE\nVIEW test") > 0);
@@ -414,6 +481,12 @@ mod tests {
             ("workflow_activity_dao.rs", 0),
             ("swap_dao.rs", 0),
             ("projection_dao.rs", 0),
+            ("jobs/allocate/room_dao.rs", 0),
+            ("catalogue/note_dao.rs", 0),
+            ("workspace/action/cert_dao.rs", 0),
+            ("deletion_review/operation_dao.rs", 0),
+            ("planner_blocks/slot_dao.rs", 0),
+            ("materials/review_dao.rs", 0),
             ("jobs/actor_dao.rs", 0),
             ("oversight/transport_dao.rs", 0),
             ("search/actor_dao.rs", 0),
@@ -606,7 +679,7 @@ mod tests {
             legacy += counts.queries - counts.bound_statements;
             Ok(())
         })?;
-        assert!(legacy <= 2360, "legacy SQLx markers increased to {legacy}");
+        assert!(legacy <= 2110, "legacy SQLx markers increased to {legacy}");
         Ok(())
     }
 

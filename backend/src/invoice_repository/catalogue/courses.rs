@@ -310,12 +310,9 @@ pub(super) async fn exam(db: &mut PgConnection, p: Exam) -> Result<Value> {
     if edition != "internal" && stamp(&expires.ok_or(DENIED)?)? <= Timestamp::now() {
         return Err(DENIED);
     }
-    let previous = sqlx::query_as::<_, (i32,bool)>(
-        "select version,required from private.exam_lock_settings where run_id=$1::text::uuid for update",
-    )
-    .bind(&key)
-    .fetch_optional(&mut *db)
-    .await?;
+    let previous = crate::invoice_repository::projection_dao::exam_lock_settings_for_run_id(&key)
+        .record_optional::<(i32, bool)>(&mut *db)
+        .await?;
     if previous.map(|v| v.0).unwrap_or_default() != p.p_expected_version {
         return Err(STALE);
     }

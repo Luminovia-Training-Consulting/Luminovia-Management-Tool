@@ -1,4 +1,6 @@
 use super::*;
+#[path = "operation_dao.rs"]
+mod operation_dao;
 pub(super) async fn lock_actor(db: &mut PgConnection) -> Result<()> {
     for key in ["permanent-deletion", "portal-user-activation"] {
         crate::invoice_repository::context_dao::Lock::key(key)
@@ -109,7 +111,9 @@ pub(super) async fn scoped(
     if !expected["blockers"].as_array().is_some_and(Vec::is_empty) {
         return Err(CHANGED);
     }
-    if sqlx::query("select id from private.deletion_operations where kind=$1 and target_id=$2::text::uuid and status<>'completed'").bind(&kind).bind(&id).fetch_optional(&mut *db).await?.is_some(){return Err(CHANGED)}
+    if operation_dao::has_incomplete(db, &kind, &id).await? {
+        return Err(CHANGED);
+    }
     if kind == "job" {
         for q in [
             "select id from public.jobs where id=$1::text::uuid for share",

@@ -109,9 +109,11 @@ pub(super) async fn settings(db: &mut PgConnection, p: Settings) -> Result<Value
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let current: i32 = sqlx::query_scalar(
-        "select settings_version::int from private.messaging_write_settings where id=$1::text::uuid for update",
-    ).bind(&room).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let current: i32 =
+        crate::invoice_repository::projection_dao::messaging_write_settings_for_id(&room)
+            .scalar_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     let title = p.p_title.trim_matches(' ');
     if !(1..=120).contains(&title.chars().count())
         || p.p_description.chars().count() > 2000

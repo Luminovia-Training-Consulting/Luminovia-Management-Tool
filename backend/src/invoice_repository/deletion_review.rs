@@ -243,17 +243,16 @@ async fn preview(
     }
     if kind == "course_run" && !blockers.is_empty() {
         let tickets = if actor.has("support.manage") {
-            sqlx::query_scalar::<_,String>("select id::text from private.support_tickets where course_run_id=$1::text::uuid order by id limit 5").bind(id).fetch_all(&mut *db).await?
+            crate::invoice_repository::projection_dao::support_tickets_for_course_run_id(&id)
+                .scalar_all::<String>(&mut *db)
+                .await?
         } else {
             vec![]
         };
         let enquiry = if actor.has("organisations.manage") {
-            sqlx::query_scalar::<_, String>(
-                "select id::text from private.website_enquiries where course_run_id=$1::text::uuid",
-            )
-            .bind(id)
-            .fetch_optional(db)
-            .await?
+            crate::invoice_repository::projection_dao::website_enquiries_for_course_run_id(&id)
+                .scalar_optional::<String>(db)
+                .await?
         } else {
             None
         };

@@ -244,12 +244,9 @@ pub(in crate::invoice_repository::jobs) async fn act(
         }
         let raw = |key: &str| serde_json::from_str::<Value>(text(&row, key)?).map_err(|_| INVALID);
         if amounts::changed(&raw("original")?, &raw("proposed")?)? {
-            let ledger = sqlx::query_scalar::<_, bool>(
-                "select commissioned from private.change_claims where id=$1::text::uuid",
-            )
-            .bind(claim)
-            .fetch_one(&mut *db)
-            .await?;
+            let ledger = crate::invoice_repository::projection_dao::change_claims_for_id(&claim)
+                .scalar_one::<bool>(&mut *db)
+                .await?;
             if !(if ledger { a.gross } else { a.finance }) {
                 return Err(DENIED);
             }

@@ -62,8 +62,13 @@ async fn assignment_snapshot(
         ])));
         runs.insert(run);
     }
-    let defaults=checked(sqlx::query_scalar::<_,String>("select organisation_id::text from private.company_dispatch_settings where contact_id=$1::text::uuid order by organisation_id limit 50001")
- .bind(source).fetch_all(db).await?)?;
+    let defaults = checked(
+        crate::invoice_repository::projection_dao::company_dispatch_settings_for_contact_id(
+            &source,
+        )
+        .scalar_all::<String>(db)
+        .await?,
+    )?;
     same &= defaults.iter().all(|owner| owner == org);
     Ok(AssignmentSnapshot {
         review: json!({"compatible":same,"course_count":courses.len(),"course_hash":digest(&courses),

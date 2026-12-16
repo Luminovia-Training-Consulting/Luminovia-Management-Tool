@@ -88,7 +88,12 @@ async fn memberships(db: &mut PgConnection, installation: &str, s: Members) -> R
         .transpose()?
         .filter(|l| l != deployment)
     {
-        let Some(row)=sqlx::query("select custom::text,target_uri from private.lw_links where id=$1::text::uuid for share").bind(link).fetch_optional(&mut *db).await? else{return Ok(Value::Null)};
+        let Some(row) = crate::invoice_repository::projection_dao::lw_links_for_id(&link)
+            .row_optional(&mut *db)
+            .await?
+        else {
+            return Ok(Value::Null);
+        };
         let base = origin(text(&t, "target_uri")?);
         if base.is_none() || origin(text(&row, "target_uri")?) != base {
             return Ok(Value::Null);

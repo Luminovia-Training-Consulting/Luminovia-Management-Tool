@@ -5,7 +5,10 @@
 The closed projection DAO shares 380 fixed statement shapes across 387
 read sites. Each shape fixes the view, field order, casts, sort order,
 limit and lock mode. Only immutable statement text and fixed limits
-are cached. Session claims, rows and transactions stay request scoped.
+are cached. Another 237 shapes serve 243 keyed reads. UUIDs and UUID
+arrays are bound per request. Execution takes ownership of the parameters
+to avoid copying large arrays. Session claims, rows and transactions stay
+request scoped.
 
 ## Where a change belongs
 
@@ -82,15 +85,23 @@ comments and tests, miss aliases and generated code, and do not count
 queries executed in production. Review the reader's view definitions
 separately. A count of zero raw batch calls does not mean zero embedded SQL.
 
-The current inventory has 3,142 explicit SQLx query prefixes in 560
-source files. Of these, 836 occur in 134 files named `dao.rs` or ending in
+Run `cargo run --locked --example data_access_inventory -- --worklists`
+from `backend` to see the six migration worklists. Each started with 466
+markers. The baseline stays fixed in `examples/data_access_worklists.tsv`.
+Rows are sorted by remaining count within each worklist. Newly introduced
+legacy files fail the audit until reviewed. A renamed file retains its
+original worklist and baseline. Review completed paths before deleting them.
+
+The current inventory has 2,899 explicit SQLx query prefixes in 560
+source files. Of these, 841 occur in 140 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 782 builder call
-sites in the reviewed DAOs. The remaining 2,360 SQLx markers form the
+markers alone cannot prove use of a builder. There are 789 builder call
+sites in the reviewed DAOs. The remaining 2,110 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
 | --- | ---: | ---: |
+| Room, class note, deletion, planner slots, certificate and material review lookups | 7 | 0 |
 | Closed scoped projections | 9 | 0 |
 | Role, transport, address and learning pin lookups | 6 | 0 |
 | Eleven jobs DAOs including change listing, detail and appeal writes | 90 | 4 |
@@ -278,7 +289,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,145 files for review. Comments, documentation
+The current scan flagged 1,137 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

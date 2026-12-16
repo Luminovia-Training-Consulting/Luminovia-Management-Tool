@@ -15,11 +15,10 @@ impl Plan {
         let net = self.model == Model::Net;
         let s = |field: &str| f[field].as_str().ok_or(BAD);
         if !self.topics.is_empty() {
-            let known = sqlx::query_scalar::<_, String>(
-                "select id::text from private.create_job_known where id=any($1::text[]::uuid[])",
+            let known = crate::invoice_repository::projection_dao::create_job_known_for_many_id(
+                &self.topics,
             )
-            .bind(&self.topics)
-            .fetch_all(&mut *db)
+            .scalar_all::<String>(&mut *db)
             .await?;
             if known.len() != self.topics.len() {
                 return Err(BAD);
@@ -88,12 +87,10 @@ impl Plan {
             pricing::configure(db, &key, &self.price, &self.percent).await?;
         }
         if let Some((origin, config)) = preset {
-            let version: i32 = sqlx::query_scalar(
-                "select terms_version from private.create_job_jobs where id=$1::text::uuid",
-            )
-            .bind(&key)
-            .fetch_one(&mut *db)
-            .await?;
+            let version: i32 =
+                crate::invoice_repository::projection_dao::create_job_jobs_for_id(&key)
+                    .scalar_one(&mut *db)
+                    .await?;
             pricing::apply_preset(db, &key, version, config).await?;
             let saved=sqlx::query("update private.create_job_sources set training_creation_preset=$1::text::jsonb where job_id=$2::text::uuid").bind(origin.to_string()).bind(&key).execute(&mut *db).await?;
             if saved.rows_affected() != 1 {
@@ -111,12 +108,10 @@ impl Plan {
         {
             return Err(STALE);
         }
-        let revision: i32 = sqlx::query_scalar(
-            "select lifecycle_version from private.create_job_jobs where id=$1::text::uuid",
-        )
-        .bind(&key)
-        .fetch_one(&mut *db)
-        .await?;
+        let revision: i32 =
+            crate::invoice_repository::projection_dao::create_job_jobs_for_id_details(&key)
+                .scalar_one(&mut *db)
+                .await?;
         local_context!(&mut *db, "offer_revision" => "rust-v1").await?;
         crate::invoice_repository::authoring::offer(db, &key, &self.status).await?;
         let saved = sqlx::query(

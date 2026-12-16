@@ -144,7 +144,9 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
         if ids.iter().collect::<HashSet<_>>().len() != ids.len() {
             return Err(BAD);
         }
-        let runs=sqlx::query("select id from private.path_lock_run where id=any($1::text[]::uuid[]) order by id for share").bind(&ids).fetch_all(&mut *db).await?;
+        let runs = crate::invoice_repository::projection_dao::path_lock_run_for_many_id(&ids)
+            .row_all(&mut *db)
+            .await?;
         if runs.len() != ids.len() {
             return Err(DENIED);
         }

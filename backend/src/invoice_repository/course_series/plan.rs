@@ -39,9 +39,11 @@ async fn preset(
     if let Some(existing) = cache.get(&key) {
         return Ok(existing.clone());
     }
-    let (revision, archived, raw): (i32, Option<String>, String) = sqlx::query_as(
-        "select revision,archived_at::text,config::text from private.calendar_presets where id=$1::text::uuid for share",
-    ).bind(&key.0).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let (revision, archived, raw): (i32, Option<String>, String) =
+        crate::invoice_repository::projection_dao::calendar_presets_for_id(&key.0)
+            .record_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     if archived.is_some() || revision != s.revision {
         return Err(CONFLICT);
     }

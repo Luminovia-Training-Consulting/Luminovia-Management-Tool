@@ -165,13 +165,10 @@ pub(super) async fn moderate(db: &mut PgConnection, input: Moderate) -> Result<V
     if !(1..=1000).contains(&reason.chars().count()) {
         return Err(BAD);
     }
-    let version: i32 = sqlx::query_scalar(
-        "select version from private.evaluation_moderate where id=$1::text::uuid for update",
-    )
-    .bind(&id)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let version: i32 = crate::invoice_repository::projection_dao::evaluation_moderate_for_id(&id)
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let change = sqlx::query(
         "update private.evaluation_moderate set version=$2,hidden=$3,moderation_reason=$4,
         updated_at=$5::text::timestamptz where id=$1::text::uuid and version=$6",

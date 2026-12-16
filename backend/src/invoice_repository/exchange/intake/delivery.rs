@@ -77,13 +77,10 @@ impl Import {
         )?;
         let mut overrides = BTreeMap::new();
         if !input.overrides.is_empty() {
-            let slots = sqlx::query_as::<_, (String, String, String)>(
-                "select id::text,starts_at::text,ends_at::text
-                from private.import_sessions where course_run_id=$1::text::uuid limit 61",
-            )
-            .bind(run)
-            .fetch_all(&mut *db)
-            .await?;
+            let slots =
+                crate::invoice_repository::projection_dao::import_sessions_for_course_run_id(&run)
+                    .record_all::<(String, String, String)>(&mut *db)
+                    .await?;
             let mut by_time = BTreeMap::new();
             for (id, a, b) in slots {
                 if by_time

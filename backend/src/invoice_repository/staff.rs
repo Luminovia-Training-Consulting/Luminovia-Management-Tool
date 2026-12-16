@@ -181,13 +181,11 @@ impl InvoiceRepository {
                 cursor,
             } => (lecturer, from, through, assignments, cursor),
         };
-        let name = sqlx::query_scalar(
-            "select display_name from private.staff_finance_subjects where id=$1::text::uuid",
-        )
-        .bind(&lecturer)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(ReadError::BadRequest)?;
+        let name =
+            crate::invoice_repository::projection_dao::staff_finance_subjects_for_id(&lecturer)
+                .scalar_optional(&mut *tx)
+                .await?
+                .ok_or(ReadError::BadRequest)?;
         let zone = TimeZone::get(&zone_name).map_err(|_| ReadError::Invalid)?;
         let begin = midnight(from, &zone)?;
         let end = midnight(through.tomorrow().map_err(|_| ReadError::Invalid)?, &zone)?;

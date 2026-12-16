@@ -154,14 +154,9 @@ pub(super) async fn load(
     if ids.is_empty() {
         return Ok(result);
     }
-    let courses = sqlx::query(
-        "select id::text,archived_at is null live,enrolled,active,completed,premium,
-          certificates,attempts,documents,exam,ready from private.change_courses
-          where id=any($1::text[]::uuid[]) limit 50001",
-    )
-    .bind(&ids)
-    .fetch_all(&mut *db)
-    .await?;
+    let courses = crate::invoice_repository::projection_dao::change_courses_for_many_id(&ids)
+        .row_all(&mut *db)
+        .await?;
     for row in bounded(courses)? {
         let complete = flag(&row, "certificates")? || flag(&row, "ready")?;
         let course = Course {
@@ -173,16 +168,22 @@ pub(super) async fn load(
         result.insert(text(&row, "id")?.to_owned(), course);
     }
     let now = Timestamp::now();
-    for r in bounded(sqlx::query("select course_run_id::text,id::text,starts_at::text,ends_at::text,attendance,history,evidence,delivery,foreign_job from private.change_slots where course_run_id=any($1::text[]::uuid[]) limit 50001").bind(&ids).fetch_all(&mut *db).await?)?{
- let c=result.get_mut(text(&r,"course_run_id")?).ok_or(STALE)?;
- let t=times(&r)?;
- c.phase.observe(t.0, now);
- c.foreign|=flag(&r,"foreign_job")?;
- let protected=flag(&r,"attendance")?||flag(&r,"history")?||flag(&r,"evidence")?;
- c.protected|=protected;
- if protected||flag(&r,"delivery")?{c.locked.insert(t);}
- c.slots.insert(text(&r,"id")?.to_owned(),t);
- }
+    for r in bounded(
+        crate::invoice_repository::projection_dao::change_slots_for_many_course_run_id(&ids)
+            .row_all(&mut *db)
+            .await?,
+    )? {
+        let c = result.get_mut(text(&r, "course_run_id")?).ok_or(STALE)?;
+        let t = times(&r)?;
+        c.phase.observe(t.0, now);
+        c.foreign |= flag(&r, "foreign_job")?;
+        let protected = flag(&r, "attendance")? || flag(&r, "history")? || flag(&r, "evidence")?;
+        c.protected |= protected;
+        if protected || flag(&r, "delivery")? {
+            c.locked.insert(t);
+        }
+        c.slots.insert(text(&r, "id")?.to_owned(), t);
+    }
     let mut owners = HashMap::new();
     let rows = sqlx::query(
         "select run_id::text,id::text,status::text,capacity::integer,lifecycle_version,terms_version,
@@ -220,15 +221,32 @@ pub(super) async fn load(
     if jobs.is_empty() {
         return Ok(result);
     }
-    for job in bounded(sqlx::query_scalar::<_,String>("select job_id::text from private.change_staffing where job_id=any($1::text[]::uuid[]) limit 50001").bind(&jobs).fetch_all(&mut *db).await?)?{
- result.get_mut(owners.get(&job).ok_or(STALE)?).and_then(|c|c.offers.get_mut(&job)).ok_or(STALE)?.staff+=1;
- }
-    for r in bounded(sqlx::query("select job_id::text,course_session_id::text,starts_at::text,ends_at::text from private.change_offer_slots where job_id=any($1::text[]::uuid[]) limit 50001").bind(&jobs).fetch_all(&mut *db).await?)?{
- let key=text(&r,"job_id")?;
- let job=result.get_mut(owners.get(key).ok_or(STALE)?).and_then(|c|c.offers.get_mut(key)).ok_or(STALE)?;
- if let Some(slot)=r.try_get::<Option<&str>,_>("course_session_id")?{
- job.invalid|=job.times.insert(slot.into(),times(&r)?).is_some();
- }else{job.invalid=true;}
- }
+    for job in bounded(
+        crate::invoice_repository::projection_dao::change_staffing_for_many_job_id(&jobs)
+            .scalar_all::<String>(&mut *db)
+            .await?,
+    )? {
+        result
+            .get_mut(owners.get(&job).ok_or(STALE)?)
+            .and_then(|c| c.offers.get_mut(&job))
+            .ok_or(STALE)?
+            .staff += 1;
+    }
+    for r in bounded(
+        crate::invoice_repository::projection_dao::change_offer_slots_for_many_job_id(&jobs)
+            .row_all(&mut *db)
+            .await?,
+    )? {
+        let key = text(&r, "job_id")?;
+        let job = result
+            .get_mut(owners.get(key).ok_or(STALE)?)
+            .and_then(|c| c.offers.get_mut(key))
+            .ok_or(STALE)?;
+        if let Some(slot) = r.try_get::<Option<&str>, _>("course_session_id")? {
+            job.invalid |= job.times.insert(slot.into(), times(&r)?).is_some();
+        } else {
+            job.invalid = true;
+        }
+    }
     Ok(result)
 }

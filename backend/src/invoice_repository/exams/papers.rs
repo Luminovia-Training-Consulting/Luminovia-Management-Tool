@@ -71,13 +71,10 @@ pub(super) async fn share(db: &mut PgConnection, input: Share) -> Result<Value> 
     {
         return Err(DENIED);
     }
-    let existing: Option<(String, String, bool)> = sqlx::query_as(
-        "select id::text,audience,removed_at is null from private.timed_pdf_links
- where version_id=$1::text::uuid for update",
-    )
-    .bind(&version)
-    .fetch_optional(&mut *db)
-    .await?;
+    let existing: Option<(String, String, bool)> =
+        crate::invoice_repository::projection_dao::timed_pdf_links_for_version_id(&version)
+            .record_optional(&mut *db)
+            .await?;
     let milestone = crate::invoice_repository::course_hooks::Milestone::ExamDocument
         .arm(
             db,

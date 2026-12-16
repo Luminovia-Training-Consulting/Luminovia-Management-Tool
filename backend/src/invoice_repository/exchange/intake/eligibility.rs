@@ -22,9 +22,9 @@ async fn credentials(
     if requirements == Prerequisites::MissingCv {
         return Err(MISSING);
     }
-    let rows=sqlx::query("select id::text,parent_contract_id::text,version as contract_version,effective_from::text,expires_at::text,status,revoked_at is not null as revoked
-        from private.import_contracts where user_id=$1::text::uuid limit 4097")
-        .bind(teacher).fetch_all(&mut *db).await?;
+    let rows = crate::invoice_repository::projection_dao::import_contracts_for_user_id(&teacher)
+        .row_all(&mut *db)
+        .await?;
     if rows.len() > 4096 {
         return Err(MISSING);
     }

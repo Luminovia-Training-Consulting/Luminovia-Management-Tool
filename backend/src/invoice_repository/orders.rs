@@ -40,7 +40,10 @@ pub(super) async fn revision(
     sqlx::query("insert into private.order_revisions(request_id,actor_id,event,snapshot) values($1::text::uuid,auth.uid(),$2,$3::text::jsonb)")
  .bind(key).bind(status).bind(snapshot.to_string()).execute(&mut *db).await?;
     if job.is_none() {
-        let (org,actor):(String,String)=sqlx::query_as("select organisation_id::text,requested_by::text from private.order_request where id=$1::text::uuid").bind(key).fetch_one(&mut *db).await?;
+        let (org, actor): (String, String) =
+            crate::invoice_repository::projection_dao::order_request_for_id(&key)
+                .record_one(&mut *db)
+                .await?;
         send(db, &org, Some(&actor), key, true).await?;
     }
     Ok(())
@@ -107,14 +110,11 @@ async fn recipient(db: &mut PgConnection, actor: Option<&str>) -> Result<Option<
         }
     };
     let contact = if let Some(id) = target {
-        sqlx::query_scalar::<_, Option<String>>(
-            "select email from private.order_contacts where id=$1::text::uuid",
-        )
-        .bind(id)
-        .fetch_optional(&mut *db)
-        .await?
-        .flatten()
-        .map(|email| email.to_lowercase())
+        crate::invoice_repository::projection_dao::order_contacts_for_id(&id)
+            .scalar_optional::<Option<String>>(&mut *db)
+            .await?
+            .flatten()
+            .map(|email| email.to_lowercase())
     } else {
         None
     };

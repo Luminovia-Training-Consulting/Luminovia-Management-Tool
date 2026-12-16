@@ -68,11 +68,16 @@ pub(in crate::invoice_repository::jobs) async fn capacity(
     crate::invoice_repository::context_dao::Lock::actor("job-request:", &req)
         .acquire(&mut *db)
         .await?;
-    if let Some((previous,job))=sqlx::query_as::<_,(String,String)>("select payload::text,result::text from private.market_write_actions where request_id=$1::text::uuid")
- .bind(&req).fetch_optional(&mut *db).await?{
- if serde_json::from_str::<Value>(&previous).map_err(|_|INVALID)?!=receipt{return Err(STALE)}
- return Ok(json!(job))
- }
+    if let Some((previous, job)) =
+        crate::invoice_repository::projection_dao::market_write_actions_for_request_id(&req)
+            .record_optional::<(String, String)>(&mut *db)
+            .await?
+    {
+        if serde_json::from_str::<Value>(&previous).map_err(|_| INVALID)? != receipt {
+            return Err(STALE);
+        }
+        return Ok(json!(job));
+    }
     let paid = ["gross_amount", "gross_total_amount", DAILY, FIXED]
         .iter()
         .any(|k| p.p_payload.get(*k).is_some());
@@ -148,11 +153,17 @@ async fn create(
             return Err(BAD);
         }
         client_lock(db).await?;
-        if let Some((prior,job))=sqlx::query_as::<_,(Option<String>,Option<String>)>("select creation_options::text,job_id::text from private.create_job_requests where client_id=$1::text::uuid for update")
- .bind(req).fetch_optional(&mut *db).await?{
- if serde_json::from_str::<Value>(&prior.ok_or(STALE)?).map_err(|_|INVALID)?!=options{return Err(STALE)}
- return Ok(json!(job.ok_or(STALE)?))
- }
+        if let Some((prior, job)) =
+            crate::invoice_repository::projection_dao::create_job_requests_for_client_id(&req)
+                .record_optional::<(Option<String>, Option<String>)>(&mut *db)
+                .await?
+        {
+            if serde_json::from_str::<Value>(&prior.ok_or(STALE)?).map_err(|_| INVALID)? != options
+            {
+                return Err(STALE);
+            }
+            return Ok(json!(job.ok_or(STALE)?));
+        }
         if crate::invoice_repository::row_dao::create_job_links(req)
             .optional(&mut *db)
             .await?
@@ -190,13 +201,11 @@ async fn create(
     crate::invoice_repository::period::arm_zone(db, &zone).await?;
     let location = string(&p, "location", "", 500)?.to_owned();
     let (org, name) = if let Some(org) = org {
-        let name: String = sqlx::query_scalar(
-            "select name from private.create_job_companies where id=$1::text::uuid for share",
-        )
-        .bind(&org)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(BAD)?;
+        let name: String =
+            crate::invoice_repository::projection_dao::create_job_companies_for_id_locked(&org)
+                .scalar_optional(&mut *db)
+                .await?
+                .ok_or(BAD)?;
         (org, name)
     } else {
         let name = string(&p, "customer_name", "", 200)?.trim();
@@ -212,7 +221,14 @@ async fn create(
         .await?;
         (org, name.to_owned())
     };
-    if internal&&sqlx::query("select lecturer_id from private.create_job_roster where organisation_id=$1::text::uuid limit 1").bind(&org).fetch_optional(&mut *db).await?.is_none(){return Err(BAD)}
+    if internal
+        && crate::invoice_repository::projection_dao::create_job_roster_for_organisation_id(&org)
+            .row_optional(&mut *db)
+            .await?
+            .is_none()
+    {
+        return Err(BAD);
+    }
     let mut facts = p.clone();
     facts["customer_name"] = json!(name);
     facts["organisation_id"] = json!(org);
@@ -305,15 +321,20 @@ pub(in crate::invoice_repository) async fn publish_request(
     if !access.allowed(&price, &percent) {
         return Err(DENIED);
     }
-    let name: String = sqlx::query_scalar(
-        "select name from private.create_job_companies where id=$1::text::uuid for share",
-    )
-    .bind(org)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(BAD)?;
+    let name: String =
+        crate::invoice_repository::projection_dao::create_job_companies_for_id_locked(&org)
+            .scalar_optional(&mut *db)
+            .await?
+            .ok_or(BAD)?;
     let own = facts["own_lecturers_only"] == true;
-    if own&&sqlx::query("select lecturer_id from private.create_job_roster where organisation_id=$1::text::uuid limit 1").bind(org).fetch_optional(&mut *db).await?.is_none(){return Err(BAD);}
+    if own
+        && crate::invoice_repository::projection_dao::create_job_roster_for_organisation_id(&org)
+            .row_optional(&mut *db)
+            .await?
+            .is_none()
+    {
+        return Err(BAD);
+    }
     facts["customer_name"] = json!(name);
     facts["organisation_id"] = json!(org);
     for field in [

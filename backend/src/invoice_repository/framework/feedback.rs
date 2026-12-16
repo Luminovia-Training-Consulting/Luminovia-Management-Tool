@@ -129,13 +129,10 @@ pub(super) async fn company(db: &mut PgConnection, q: Query) -> Result<Value> {
         return directory(db, &q.p_search, q.p_after).await;
     };
     let now = Timestamp::now();
-    let (id, name) = sqlx::query_as::<_, (String, String)>(
-        "select id::text,display_name from private.feedback_people where id=$1::text::uuid",
-    )
-    .bind(user)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let (id, name) = crate::invoice_repository::projection_dao::feedback_people_for_id(&user)
+        .record_optional::<(String, String)>(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let duration = minutes(db, &id, now).await?;
     let topics = bounded(
         sqlx::query_as::<_, (String, String, String, Option<String>)>(
@@ -171,9 +168,9 @@ pub(super) async fn reviews(db: &mut PgConnection, profile: Profile) -> Result<V
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let rows=sqlx::query("select id::text,course_run_id::text,created_at::text,updated_at::text,rating::int,comment,version::int,
-        mine,hidden,deleted_at is not null as deleted,title,status::text,moderator,reviewer_id::text,reason,premium,client,member,staff,participant,own_profile
-        from private.profile_reviews where lecturer_id=$1::text::uuid order by created_at desc,id limit 100").bind(id).fetch_all(db).await?;
+    let rows = crate::invoice_repository::projection_dao::profile_reviews_for_lecturer_id(&id)
+        .row_all(db)
+        .await?;
     let mut reviews = Vec::new();
     for row in rows {
         let flag = |name: &str| row.try_get::<bool, _>(name);

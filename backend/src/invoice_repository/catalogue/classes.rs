@@ -1,6 +1,8 @@
 //! Class directories and dispatch defaults. An explicit empty selection
 //! suppresses the automatic single reachable contact.
 use super::*;
+#[path = "note_dao.rs"]
+mod note_dao;
 mod wire_read_dao;
 use crate::invoice_repository::{links::reachable, period::bounded, records::instant};
 #[derive(Deserialize)]
@@ -133,13 +135,10 @@ pub(super) async fn note(db: &mut PgConnection, p: Note) -> Result<Value> {
     if comment.is_empty() || comment.contains('\0') || comment.chars().count() > 2000 {
         return Err(BAD);
     }
-    let key: String = sqlx::query_scalar(
-        "select organisation_id::text from private.class_entries where id=$1::text::uuid",
-    )
-    .bind(&class)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let key: String = crate::invoice_repository::projection_dao::class_entries_for_id(&class)
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     lock(db, &key, true).await?;
     let created:Option<String>=sqlx::query_scalar("insert into private.class_write_notes(class_id,organisation_id,author_id,request_id,comment)
  values($1::text::uuid,$2::text::uuid,auth.uid(),$3::text::uuid,$4) on conflict do nothing returning id::text")
@@ -147,8 +146,9 @@ pub(super) async fn note(db: &mut PgConnection, p: Note) -> Result<Value> {
     if let Some(value) = created {
         return Ok(Value::String(value));
     }
-    let value=sqlx::query_scalar("select id::text from private.class_write_notes where request_id=$1::text::uuid and class_id=$2::text::uuid and comment=$3")
- .bind(req).bind(class).bind(comment).fetch_optional(db).await?.ok_or(STALE)?;
+    let value = note_dao::lookup(db, &req, &class, comment)
+        .await?
+        .ok_or(STALE)?;
     Ok(Value::String(value))
 }
 fn valid_field(s: &str, n: usize) -> bool {

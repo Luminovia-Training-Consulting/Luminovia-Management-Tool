@@ -170,14 +170,10 @@ async fn reserve(
 pub(super) async fn status(db: &mut PgConnection, p: Status) -> Result<Value> {
     let run = id(&p.p_run_id)?;
     context(db, &run, &id(&p.p_version_id)?, "").await?;
-    let Some(row) = sqlx::query(
-        "select id::text,owner_id::text,uploaded_by::text,scope,kind,room_id::text,job_id::text,
-         original_name,mime_type,size_bytes,status,current_version_id::text,created_at::text,
-         deleted_at::text,assignment_id::text,is_exam,sha256
-         from private.upload_submission_status where id=$1::text::uuid",
+    let Some(row) = crate::invoice_repository::projection_dao::upload_submission_status_for_id(
+        &id(&p.p_document_id)?,
     )
-    .bind(id(&p.p_document_id)?)
-    .fetch_optional(&mut *db)
+    .row_optional(&mut *db)
     .await?
     else {
         return Ok(Value::Null);

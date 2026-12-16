@@ -148,7 +148,9 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
             sqlx::query_scalar("insert into private.operational_presets(organisation_id,name,config) values($1::text::uuid,$2,$3::text::jsonb) returning id::text").bind(&org).bind(name).bind(config.to_string()).fetch_one(&mut *db).await?
         }
     };
-    let r=sqlx::query("select name,config::text,revision,archived_at::text from private.operational_presets where id=$1::text::uuid").bind(&target).fetch_one(db).await?;
+    let r = crate::invoice_repository::projection_dao::operational_presets_for_id(&target)
+        .row_one(db)
+        .await?;
     Ok(
         json!({"id":target,"name":text(&r,"name")?,"config":serde_json::from_str::<Value>(text(&r,"config")?).map_err(|_|INVALID)?,
  "revision":r.try_get::<i32,_>("revision")?,"archived_at":r.try_get::<Option<&str>,_>("archived_at")?.map(instant).transpose()?}),

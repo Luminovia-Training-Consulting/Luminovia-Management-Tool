@@ -19,7 +19,11 @@ pub(super) async fn children(
         .fetch_all(&mut *db)
         .await?,
     )?;
-    let comments=checked(sqlx::query_scalar::<_,String>("select id::text from private.resource_comments where job_id=any($1::text[]::uuid[]) order by id limit 50001").bind(jobs).fetch_all(&mut *db).await?)?;
+    let comments = checked(
+        crate::invoice_repository::projection_dao::resource_comments_for_many_job_id(&jobs)
+            .scalar_all::<String>(&mut *db)
+            .await?,
+    )?;
     let mut versions = Scope::submission_versions(db, &docs).await?;
     for (kind, items) in [
         ("assignment", claims),

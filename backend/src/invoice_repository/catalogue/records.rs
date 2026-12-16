@@ -184,10 +184,16 @@ pub(super) async fn apply(db: &mut PgConnection, p: Patch) -> Result<Value> {
     }
     let current = load(db, &a, &key, kind, true).await?;
     let digest = Sha256::digest(canonical(&json!([kind, key, p.p_revision, p.p_patch])));
-    if let Some(prior)=sqlx::query_scalar::<_,Vec<u8>>("select request_digest from private.catalogue_lock_receipts where request_id=$1::text::uuid").bind(&req).fetch_optional(&mut *db).await?{
- if prior!=digest.as_slice(){return Err(STALE)}
- return Ok(current)
- }
+    if let Some(prior) =
+        crate::invoice_repository::projection_dao::catalogue_lock_receipts_for_request_id(&req)
+            .scalar_optional::<Vec<u8>>(&mut *db)
+            .await?
+    {
+        if prior != digest.as_slice() {
+            return Err(STALE);
+        }
+        return Ok(current);
+    }
     if current["revision"] != p.p_revision {
         return Err(STALE);
     }

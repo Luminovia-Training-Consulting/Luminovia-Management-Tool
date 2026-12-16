@@ -164,9 +164,12 @@ async fn decorate(
     let mut reactions = reactions(db, &keys).await?;
     let mut mentions = BTreeMap::<String, Vec<Value>>::new();
     if mode != Mode::Plain {
-        for r in sqlx::query("select id::text,user_id::text,display_name from private.history_mentions where id=any($1::text[]::uuid[]) order by display_name,user_id").bind(&keys).fetch_all(&mut *db).await?{
-mentions.entry(r.try_get("id")?).or_default().push(json!({"user_id":r.try_get::<String,_>("user_id")?,"display_name":r.try_get::<String,_>("display_name")?}));
-}
+        for r in crate::invoice_repository::projection_dao::history_mentions_for_many_id(&keys)
+            .row_all(&mut *db)
+            .await?
+        {
+            mentions.entry(r.try_get("id")?).or_default().push(json!({"user_id":r.try_get::<String,_>("user_id")?,"display_name":r.try_get::<String,_>("display_name")?}));
+        }
     }
     let parents = if matches!(mode, Mode::History | Mode::Context) {
         replies::parents(db, &keys).await?

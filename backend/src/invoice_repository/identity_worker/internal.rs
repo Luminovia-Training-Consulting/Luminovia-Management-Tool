@@ -22,14 +22,11 @@ fn authorize(a: &Authority, role: &str, org: Option<&str>, existing: &[String]) 
 }
 async fn identity(db: &mut PgConnection, user: &str, email: &str) -> Result<(Vec<String>, bool)> {
     // Lock the addressed Auth row before comparing the reserved normalized email.
-    let address = sqlx::query_scalar::<_, Option<String>>(
-        "select email::text from private.identity_users where id=$1::text::uuid for update",
-    )
-    .bind(user)
-    .fetch_optional(&mut *db)
-    .await?
-    .flatten()
-    .ok_or(BAD)?;
+    let address = crate::invoice_repository::projection_dao::identity_users_for_id(&user)
+        .scalar_optional::<Option<String>>(&mut *db)
+        .await?
+        .flatten()
+        .ok_or(BAD)?;
     if address.to_lowercase() != email {
         return Err(BAD);
     }

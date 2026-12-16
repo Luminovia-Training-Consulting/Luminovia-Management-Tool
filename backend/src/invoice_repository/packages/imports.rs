@@ -245,13 +245,9 @@ async fn import(db: &mut PgConnection, p: Input, group: bool) -> Result<Value> {
 
     // Read the current revisions even on replay. The order of a SQL result
     // must not change the original question-to-attribution pairing.
-    let rows = sqlx::query(
-        "select id::text,revision,content::text,topic,difficulty,archived,own
-        from private.assessment_bank where id=any($1::text[]::uuid[]) limit 21",
-    )
-    .bind(&keys)
-    .fetch_all(db)
-    .await?;
+    let rows = crate::invoice_repository::projection_dao::assessment_bank_for_many_id(&keys)
+        .row_all(db)
+        .await?;
     if rows.len() != keys.len() {
         return Err(CONFLICT);
     }

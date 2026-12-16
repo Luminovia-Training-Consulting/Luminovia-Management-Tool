@@ -120,14 +120,10 @@ async fn lock(db: &mut PgConnection) -> Result<Locked> {
     })
 }
 async fn category(db: &mut PgConnection, key: &str) -> Result<()> {
-    sqlx::query(
-        "select id from private.forum_lock_category where id=$1::text::uuid for
-        share",
-    )
-    .bind(key)
-    .fetch_optional(db)
-    .await?
-    .ok_or(BAD)?;
+    crate::invoice_repository::projection_dao::forum_lock_category_for_id(&key)
+        .row_optional(db)
+        .await?
+        .ok_or(BAD)?;
     Ok(())
 }
 async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -> Result<()> {

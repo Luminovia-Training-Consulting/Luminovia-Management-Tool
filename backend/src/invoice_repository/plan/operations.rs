@@ -114,9 +114,11 @@ async fn empty(db: &mut PgConnection, kind: &str, patch: &Value) -> Result<Recor
 async fn load(db: &mut PgConnection, kind: &str, key: &str, update: bool) -> Result<Record> {
     match kind {
         "training_venue" => {
-            let (org,version,raw,default,archived):(String,i32,String,bool,bool)=sqlx::query_as(
- "select organisation_id::text,revision,details::text,is_default,archived_at is not null from private.work_venues where id=$1::text::uuid")
- .bind(key).fetch_optional(db).await?.ok_or(DENIED)?;
+            let (org, version, raw, default, archived): (String, i32, String, bool, bool) =
+                crate::invoice_repository::projection_dao::work_venues_for_id(&key)
+                    .record_optional(db)
+                    .await?
+                    .ok_or(DENIED)?;
             let details = parse(&raw)?;
             Ok(Record::new(
                 version,
@@ -162,13 +164,11 @@ async fn load(db: &mut PgConnection, kind: &str, key: &str, update: bool) -> Res
                     .await?
                     .ok_or(DENIED)?;
             }
-            let contact: Option<String> = sqlx::query_scalar(
-                "select contact_id::text from private.plan_ops_dispatch where id=$1::text::uuid",
-            )
-            .bind(key)
-            .fetch_optional(db)
-            .await?
-            .ok_or(DENIED)?;
+            let contact: Option<String> =
+                crate::invoice_repository::projection_dao::plan_ops_dispatch_for_id(&key)
+                    .scalar_optional(db)
+                    .await?
+                    .ok_or(DENIED)?;
             Ok(Record {
                 version: None,
                 values: json!({"contact_id":contact}),
@@ -176,9 +176,11 @@ async fn load(db: &mut PgConnection, kind: &str, key: &str, update: bool) -> Res
             })
         }
         "training_operational_preset" => {
-            let (org,version,name,raw,archived):(String,i32,String,String,bool)=sqlx::query_as(
- "select organisation_id::text,revision,name,config::text,archived from private.plan_ops_presets where id=$1::text::uuid")
- .bind(key).fetch_optional(db).await?.ok_or(DENIED)?;
+            let (org, version, name, raw, archived): (String, i32, String, String, bool) =
+                crate::invoice_repository::projection_dao::plan_ops_presets_for_id(&key)
+                    .record_optional(db)
+                    .await?
+                    .ok_or(DENIED)?;
             let config = parse(&raw)?;
             let mut portable = pick(&config, CONFIG);
             portable["delivery"] = if config["delivery"].is_object() {
@@ -193,9 +195,11 @@ async fn load(db: &mut PgConnection, kind: &str, key: &str, update: bool) -> Res
             ))
         }
         "work_template" => {
-            let (version,title,shared,archived,raw):(i32,String,bool,bool,String)=sqlx::query_as(
- "select version,title,shared,archived,items::text from private.plan_ops_templates where id=$1::text::uuid")
- .bind(key).fetch_optional(db).await?.ok_or(DENIED)?;
+            let (version, title, shared, archived, raw): (i32, String, bool, bool, String) =
+                crate::invoice_repository::projection_dao::plan_ops_templates_for_id(&key)
+                    .record_optional(db)
+                    .await?
+                    .ok_or(DENIED)?;
             let items = parse(&raw)?
                 .as_array()
                 .ok_or(INVALID)?
@@ -335,13 +339,11 @@ async fn save_template(
     }
     let raw = payload["items"].to_string();
     if let Some(key) = key {
-        let current: i32 = sqlx::query_scalar(
-            "select version from private.plan_ops_workflow where id=$1::text::uuid for update",
-        )
-        .bind(key)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+        let current: i32 =
+            crate::invoice_repository::projection_dao::plan_ops_workflow_for_id(&key)
+                .scalar_optional(&mut *db)
+                .await?
+                .ok_or(DENIED)?;
         if current != version {
             return Err(STALE);
         }

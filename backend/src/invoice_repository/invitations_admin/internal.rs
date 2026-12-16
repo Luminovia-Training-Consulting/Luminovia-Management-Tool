@@ -82,15 +82,27 @@ async fn creation(
     if let Some(org) = org.as_deref() {
         company::check(db, org, class.as_deref()).await?;
     }
-    if let Some(r)=sqlx::query(
-"select id::text,auth_user_id::text,email,requested_role,display_name,organisation_id::text,participant_organisation_id::text,participant_class_id::text,status
-      from private.invite_creation
-      where request_id=$1::text::uuid for update",
-).bind(&req.key).fetch_optional(&mut *db).await?{
- if !t.matches(&r,false)? || r.try_get::<&str,_>("email")?!=req.email || r.try_get::<Option<String>,_>("participant_organisation_id")?!=org || r.try_get::<Option<String>,_>("participant_class_id")?!=class{return Err(CONFLICT)}
- let status=match r.try_get::<&str,_>("status")?{"created"=>"created","reserved"=>"in_progress",_=>"failed"};
- return Ok(json!({"status":status,"creation_id":r.try_get::<&str,_>("id")?,"user_id":r.try_get::<Option<&str>,_>("auth_user_id")?}))
- }
+    if let Some(r) =
+        crate::invoice_repository::projection_dao::invite_creation_for_request_id(&req.key)
+            .row_optional(&mut *db)
+            .await?
+    {
+        if !t.matches(&r, false)?
+            || r.try_get::<&str, _>("email")? != req.email
+            || r.try_get::<Option<String>, _>("participant_organisation_id")? != org
+            || r.try_get::<Option<String>, _>("participant_class_id")? != class
+        {
+            return Err(CONFLICT);
+        }
+        let status = match r.try_get::<&str, _>("status")? {
+            "created" => "created",
+            "reserved" => "in_progress",
+            _ => "failed",
+        };
+        return Ok(
+            json!({"status":status,"creation_id":r.try_get::<&str,_>("id")?,"user_id":r.try_get::<Option<&str>,_>("auth_user_id")?}),
+        );
+    }
     if crate::invoice_repository::quota::reached(
         db,
         sqlx::query(

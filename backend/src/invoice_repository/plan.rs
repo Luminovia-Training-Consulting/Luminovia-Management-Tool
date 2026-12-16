@@ -328,12 +328,20 @@ async fn execute_steps(db: &mut PgConnection, p: Input) -> Result<Value> {
         ))
         .acquire(&mut *db)
         .await?;
-        if let Some((saved,receipts))=sqlx::query_as::<_,(Vec<u8>,String)>("select request_digest,operation_receipts::text from private.plan_batch_receipts where request_id=$1::text::uuid").bind(&request).fetch_optional(&mut *db).await?{
- if saved!=hash{return Err(BAD)}
- let records:Vec<Value>=serde_json::from_str(&receipts).map_err(|_|INVALID)?;
- if records.len()!=doc.operations.len(){return Err(INVALID)}
- prior=Some(records);
- }
+        if let Some((saved, receipts)) =
+            crate::invoice_repository::projection_dao::plan_batch_receipts_for_request_id(&request)
+                .record_optional::<(Vec<u8>, String)>(&mut *db)
+                .await?
+        {
+            if saved != hash {
+                return Err(BAD);
+            }
+            let records: Vec<Value> = serde_json::from_str(&receipts).map_err(|_| INVALID)?;
+            if records.len() != doc.operations.len() {
+                return Err(INVALID);
+            }
+            prior = Some(records);
+        }
     } else {
         sqlx::query("savepoint platform_json_preview")
             .execute(&mut *db)

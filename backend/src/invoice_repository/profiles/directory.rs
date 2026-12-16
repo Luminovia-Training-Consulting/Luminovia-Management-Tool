@@ -31,19 +31,21 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
     let mut list = Vec::new();
     match q {
         Query::Roles { user } => {
-            let roles = sqlx::query_scalar::<_, String>(
-                "select role::text from private.directory_roles
-                where user_id=$1::text::uuid order by role",
+            let roles = crate::invoice_repository::projection_dao::directory_roles_for_user_id(
+                &key(&user)?,
             )
-            .bind(key(&user)?)
-            .fetch_all(db)
+            .scalar_all::<String>(db)
             .await?;
             return Ok(json!(roles));
         }
         Query::Profile { user, details } => {
-            let Some(r)=sqlx::query("select id::text,luminovia_user_id,display_name,bio_de,bio_en,phone,time_zone,locale,active
-                from private.directory_people where id=$1::text::uuid")
-                .bind(key(&user)?).fetch_optional(db).await? else{return Ok(Value::Null);};
+            let Some(r) =
+                crate::invoice_repository::projection_dao::directory_people_for_id(&key(&user)?)
+                    .row_optional(db)
+                    .await?
+            else {
+                return Ok(Value::Null);
+            };
             let mut profile = json!({"id":r.try_get::<&str,_>("id")?,"display_name":r.try_get::<&str,_>("display_name")?,"active":r.try_get::<bool,_>("active")?});
             if details {
                 for field in [

@@ -15,11 +15,15 @@ async fn evidence(db: &mut PgConnection, ids: &[String]) -> Result<Links> {
     if ids.is_empty() {
         return Ok(files);
     }
-    for r in sqlx::query("select entry_id::text,revision::int,version_id::text,original_name from private.paths_evidence where entry_id=any($1::text[]::uuid[]) order by original_name,version_id")
- .bind(ids).fetch_all(db).await?{
- files.entry((text(&r,"entry_id")?,r.try_get("revision")?)).or_default()
- .push(json!({"version_id":text(&r,"version_id")?,"name":text(&r,"original_name")?}));
- }
+    for r in crate::invoice_repository::projection_dao::paths_evidence_for_many_entry_id(&ids)
+        .row_all(db)
+        .await?
+    {
+        files
+            .entry((text(&r, "entry_id")?, r.try_get("revision")?))
+            .or_default()
+            .push(json!({"version_id":text(&r,"version_id")?,"name":text(&r,"original_name")?}));
+    }
     Ok(files)
 }
 fn item(r: &PgRow, files: &Links) -> Result<Value> {

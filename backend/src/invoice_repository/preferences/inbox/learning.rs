@@ -13,15 +13,24 @@ pub(super) async fn resolve(
         .map(|n| n.id.as_str())
         .collect::<Vec<_>>();
     if !chats.is_empty() {
-        for r in sqlx::query("select id::text,room_id::text,title,run_id::text,course from private.notice_chats where id=any($1::text[]::uuid[])")
- .bind(chats).fetch_all(&mut *db).await?{
- let path=if s.dedicated||s.participant{
- let Some(run)=r.try_get::<Option<&str>,_>("run_id")? else{continue};
- format!("/courses/{run}/workspace#course-chat")
- }else{format!("/chats?room={}",r.try_get::<&str,_>("room_id")?)};
- let title=r.try_get::<Option<&str>,_>(if s.dedicated{"course"}else{"title"})?.unwrap_or_default();
- out.links.insert(r.try_get("id")?,json!({"href":path,"title":title}));
- }
+        for r in crate::invoice_repository::projection_dao::notice_chats_for_many_id(&chats)
+            .row_all(&mut *db)
+            .await?
+        {
+            let path = if s.dedicated || s.participant {
+                let Some(run) = r.try_get::<Option<&str>, _>("run_id")? else {
+                    continue;
+                };
+                format!("/courses/{run}/workspace#course-chat")
+            } else {
+                format!("/chats?room={}", r.try_get::<&str, _>("room_id")?)
+            };
+            let title = r
+                .try_get::<Option<&str>, _>(if s.dedicated { "course" } else { "title" })?
+                .unwrap_or_default();
+            out.links
+                .insert(r.try_get("id")?, json!({"href":path,"title":title}));
+        }
     }
     let courses = rows
         .iter()
@@ -42,10 +51,16 @@ pub(super) async fn resolve(
             .map(|n| n.id.as_str())
             .collect::<Vec<_>>();
         if !alerts.is_empty() {
-            for row in sqlx::query("select id::text,title,run_id::text from private.notice_start where id=any($1::text[]::uuid[])").bind(alerts).fetch_all(&mut *db).await?{
- let path=format!("/readiness/{}",row.try_get::<&str,_>("run_id")?);
- out.links.insert(row.try_get("id")?,json!({"href":path,"title":row.try_get::<&str,_>("title")?}));
- }
+            for row in crate::invoice_repository::projection_dao::notice_start_for_many_id(&alerts)
+                .row_all(&mut *db)
+                .await?
+            {
+                let path = format!("/readiness/{}", row.try_get::<&str, _>("run_id")?);
+                out.links.insert(
+                    row.try_get("id")?,
+                    json!({"href":path,"title":row.try_get::<&str,_>("title")?}),
+                );
+            }
         }
     }
     let mut runs = BTreeSet::<String>::new();
@@ -66,11 +81,14 @@ pub(super) async fn resolve(
     }
     let mut events = HashMap::<(String, String), PgRow>::new();
     if !resources.is_empty() {
-        for r in sqlx::query("select source,id::text,run_id::text,related::text,flag,title from private.notice_run_events where id=any($1::text[]::uuid[])")
- .bind(resources).fetch_all(&mut *db).await?{
- runs.insert(r.try_get("run_id")?);
- events.insert((r.try_get("source")?,r.try_get("id")?),r);
- }
+        for r in
+            crate::invoice_repository::projection_dao::notice_run_events_for_many_id(&resources)
+                .row_all(&mut *db)
+                .await?
+        {
+            runs.insert(r.try_get("run_id")?);
+            events.insert((r.try_get("source")?, r.try_get("id")?), r);
+        }
     }
     if runs.is_empty() {
         return Ok(());

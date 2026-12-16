@@ -1,73 +1,74 @@
 //! Closed, request-scoped read projections. Each method fixes its view,
-//! field order, casts, lock and row bound. Callers supply only the connection.
+//! field order, casts, lock and row bound. Callers supply the connection and optional lookup keys.
 //! Keep the column order stable for positional decoders.
-use super::builder::statement;
+use super::builder::{statement, uuid, uuid_set};
 use sea_query::{Expr, ExprTrait, LockType, Order, Query};
 use sea_query_sqlx::SqlxValues;
 use sqlx::{Decode, Error, FromRow, PgConnection, Postgres, Type, postgres::PgRow};
 use sqlx::{SqlSafeStr, SqlStr};
 use std::sync::LazyLock;
+#[derive(Clone)]
 pub(super) struct Projection(SqlStr, SqlxValues);
 
 impl Projection {
     pub(super) async fn record_all<T: Send + Unpin + for<'r> FromRow<'r, PgRow>>(
-        &self,
+        self,
         db: &mut PgConnection,
     ) -> Result<Vec<T>, Error> {
-        let (sql, args) = (self.0.clone(), self.1.clone());
+        let Projection(sql, args) = self;
         sqlx::query_as_with(sql, args).fetch_all(db).await
     }
     pub(super) async fn record_one<T: Send + Unpin + for<'r> FromRow<'r, PgRow>>(
-        &self,
+        self,
         db: &mut PgConnection,
     ) -> Result<T, Error> {
-        let (sql, args) = (self.0.clone(), self.1.clone());
+        let Projection(sql, args) = self;
         sqlx::query_as_with(sql, args).fetch_one(db).await
     }
     pub(super) async fn record_optional<T: Send + Unpin + for<'r> FromRow<'r, PgRow>>(
-        &self,
+        self,
         db: &mut PgConnection,
     ) -> Result<Option<T>, Error> {
-        let (sql, args) = (self.0.clone(), self.1.clone());
+        let Projection(sql, args) = self;
         sqlx::query_as_with(sql, args).fetch_optional(db).await
     }
-    pub(super) async fn row_all(&self, db: &mut PgConnection) -> Result<Vec<PgRow>, Error> {
-        let (sql, args) = (self.0.clone(), self.1.clone());
+    pub(super) async fn row_all(self, db: &mut PgConnection) -> Result<Vec<PgRow>, Error> {
+        let Projection(sql, args) = self;
         sqlx::query_with(sql, args).fetch_all(db).await
     }
-    pub(super) async fn row_one(&self, db: &mut PgConnection) -> Result<PgRow, Error> {
-        let (sql, args) = (self.0.clone(), self.1.clone());
+    pub(super) async fn row_one(self, db: &mut PgConnection) -> Result<PgRow, Error> {
+        let Projection(sql, args) = self;
         sqlx::query_with(sql, args).fetch_one(db).await
     }
-    pub(super) async fn row_optional(&self, db: &mut PgConnection) -> Result<Option<PgRow>, Error> {
-        let (sql, args) = (self.0.clone(), self.1.clone());
+    pub(super) async fn row_optional(self, db: &mut PgConnection) -> Result<Option<PgRow>, Error> {
+        let Projection(sql, args) = self;
         sqlx::query_with(sql, args).fetch_optional(db).await
     }
     pub(super) async fn scalar_all<
         T: Send + Unpin + for<'r> Decode<'r, Postgres> + Type<Postgres>,
     >(
-        &self,
+        self,
         db: &mut PgConnection,
     ) -> Result<Vec<T>, Error> {
-        let (sql, args) = (self.0.clone(), self.1.clone());
+        let Projection(sql, args) = self;
         sqlx::query_scalar_with(sql, args).fetch_all(db).await
     }
     pub(super) async fn scalar_one<
         T: Send + Unpin + for<'r> Decode<'r, Postgres> + Type<Postgres>,
     >(
-        &self,
+        self,
         db: &mut PgConnection,
     ) -> Result<T, Error> {
-        let (sql, args) = (self.0.clone(), self.1.clone());
+        let Projection(sql, args) = self;
         sqlx::query_scalar_with(sql, args).fetch_one(db).await
     }
     pub(super) async fn scalar_optional<
         T: Send + Unpin + for<'r> Decode<'r, Postgres> + Type<Postgres>,
     >(
-        &self,
+        self,
         db: &mut PgConnection,
     ) -> Result<Option<T>, Error> {
-        let (sql, args) = (self.0.clone(), self.1.clone());
+        let Projection(sql, args) = self;
         sqlx::query_scalar_with(sql, args).fetch_optional(db).await
     }
 }
@@ -81,6 +82,7 @@ enum Field {
     Int(&'static str),
     Big(&'static str),
     Named(&'static str, &'static str),
+    NamedText(&'static str, &'static str),
     Null(&'static str, bool, Option<&'static str>),
 }
 use Field::*;
@@ -90,6 +92,7 @@ fn build(
     order: &[(&'static str, Order)],
     limit: Option<u64>,
     lock: Option<LockType>,
+    filter: Option<Expr>,
 ) -> Projection {
     let mut q = Query::select();
     for &field in fields {
@@ -99,6 +102,7 @@ fn build(
             Int(key) => (Expr::col(key).cast_as("int"), Some(key)),
             Big(key) => (Expr::col(key).cast_as("bigint"), Some(key)),
             Named(key, name) => (Expr::col(key), Some(name)),
+            NamedText(key, name) => (Expr::col(key).cast_as("text"), Some(name)),
             Null(key, negate, name) => (
                 if negate {
                     Expr::col(key).is_not_null()
@@ -115,6 +119,9 @@ fn build(
         }
     }
     q.from(("private", view));
+    if let Some(filter) = filter {
+        q.and_where(filter);
+    }
     for (key, dir) in order {
         q.order_by(*key, dir.clone());
     }
@@ -134,12 +141,12 @@ macro_rules! projections {
         $(limit $bound:literal)? $(lock $mode:ident)?;
     )+) => {
         $(
-            pub(super) fn $name() -> &'static Projection {
+            pub(super) fn $name() -> Projection {
                 static QUERY: LazyLock<Projection> = LazyLock::new(|| build(
                     $table, &[$($field),+], &[$($(($key, Order::$dir)),+)?],
-                    None$(.or(Some($bound)))?, None$(.or(Some(LockType::$mode)))?,
+                    None$(.or(Some($bound)))?, None$(.or(Some(LockType::$mode)))?,None,
                 ));
-                &QUERY
+                QUERY.clone()
             }
         )+
         #[test]
@@ -711,4 +718,450 @@ projections! {
     ws_scoring => "ws_scoring" [Text("questions")];
     ws_writer => "ws_writer" [Text("actor")];
     ws_writer_by_display_name => "ws_writer" [Col("display_name")];
+}
+
+// Filtered requests bind the key or key array on each call. Identifiers and
+// lock modes stay fixed and cannot come from the caller.
+macro_rules! keyed {
+    (@filter single $key:literal $value:ident) => {Expr::col($key).eq(uuid($value))};
+    (@filter batch $key:literal $value:ident) => {uuid_set($key,$value)};
+    ($kind:ident, $ty:ty; $(
+        $name:ident => $table:literal ($key:literal) [$($field:expr),+]
+        $(order [$($keycol:literal : $dir:ident),+])?
+        $(limit $bound:literal)? $(lock $mode:ident)?;
+    )+) => {
+        $(
+            pub(super) fn $name(value:$ty) -> Projection {
+                build(
+                    $table, &[$($field),+], &[$($(($keycol, Order::$dir)),+)?],
+                    None$(.or(Some($bound)))?, None$(.or(Some(LockType::$mode)))?,
+                    Some(keyed!(@filter $kind $key value)),
+                )
+            }
+        )+
+    };
+}
+keyed! {single, &str;
+    allocate_members_for_room_id => "allocate_members" ("room_id") [Null("removed_at",false,None)] lock Update;
+    allocate_rooms_for_job_id => "allocate_rooms" ("job_id") [Text("id")] lock Update;
+    allocation_history_for_idempotency_key => "allocation_history" ("idempotency_key") [Text("id"),
+        Text("job_id"), Col("status"), Col("overridden")];
+    allocation_history_for_idempotency_key_details => "allocation_history" ("idempotency_key") [Text("id"),
+        Text("job_id"), Col("status")];
+    amend_operations_for_request_id => "amend_operations" ("request_id") [Text("payload"), Text("result")];
+    amend_requests_for_id => "amend_requests" ("id") [Text("id"), Text("claim_id"), Text("requester_id"),
+        Text("lecturer_id"), Col("reason"), Col("status"), Col("version"), Text("original"), Text("proposed"),
+        Col("source_hash"), Text("manager_approved_by"), Text("manager_approved_at"),
+        Text("lecturer_approved_at"), Text("created_at"), Text("updated_at"), Text("applied_at"),
+        Col("requested_by_customer"), Text("shared_schedule_group_id"), Col("shared_schedule_offer_hash"),
+        Col("requires_coordination"), Col("staff_direct"), Text("company_review_patch"),
+        Text("company_review_organisation_id"), Text("company_review_price")] lock Update;
+    api_token_metadata_for_id => "api_token_metadata" ("id") [Text("id"), Col("label"), Col("scopes"),
+        Text("created_at"), Text("expires_at"), Text("last_used_at"), Text("revoked_at")];
+    assist_admin_for_id => "assist_admin" ("id") [Null("published_revision_id",true,None)];
+    assist_edit_notices_for_id => "assist_edit_notices" ("id") [Col("version"), Null("archived_at",true,None),
+        Text("draft_revision_id"), Text("published_revision_id")] lock Update;
+    assist_tickets_for_id => "assist_tickets" ("id") [Text("id"), Col("title"), Col("category"), Col("status"),
+        Col("priority"), Col("version"), Text("created_at"), Text("updated_at"), Col("requester_name"),
+        Col("assigned_name"), Col("mine"), Col("description"), Text("closed_at"), Text("resolved_at"),
+        Text("assigned_to"), Col("can_manage"), Text("course_run_id"), Text("claim_id"), Text("organisation_id")];
+    att_ready_requests_for_request_id => "att_ready_requests" ("request_id") [Text("payload"), Text("result")];
+    authoring_runs_for_id => "authoring_runs" ("id") [Col("published")];
+    authoring_sessions_for_run_id => "authoring_sessions" ("run_id") [Col("mode"), Col("venue_type"),
+        Col("platform"), Col("meeting_url"), Col("company_platform"), Col("default_mode"),
+        Col("default_venue_type"), Col("default_platform"), Col("default_meeting_url")] limit 50001;
+    billing_upload_write_receipt_for_version_id => "billing_upload_write_receipt" ("version_id") [
+        Col("expected_sha256")];
+    billing_worker_version_for_id => "billing_worker_version" ("id") [Text("status")] lock Update;
+    block_assign_import_for_job_id => "block_assign_import" ("job_id") [Col("version")] lock Share;
+    block_assign_job_for_id => "block_assign_job" ("id") [Col("terms_version"), Col("lifecycle_version")] lock Update;
+    block_edit_imports_for_job_id => "block_edit_imports" ("job_id") [Col("version"), Text("reviewed"),
+        Col("provisional"), Text("source")] lock Update;
+    block_edit_jobs_for_id => "block_edit_jobs" ("id") [Col("lifecycle_version")];
+    block_edit_jobs_for_id_locked => "block_edit_jobs" ("id") [Col("terms_version"), Col("terms"),
+        Text("amount"), Text("total_amount")] lock Update;
+    block_edit_jobs_for_id_locked_status => "block_edit_jobs" ("id") [Col("status")] lock Update;
+    block_originals_for_job_id => "block_originals" ("job_id") [Col("external_id"), Col("source_version"),
+        Col("module_key"), Text("source"), Text("reviewed")];
+    calendar_presets_for_id => "calendar_presets" ("id") [Col("revision"), Text("archived_at"), Text("config")] lock Share;
+    calendar_runs_for_id => "calendar_runs" ("id") [Text("organisation_id"), Col("time_zone")];
+    case_requests_for_id => "case_requests" ("id") [Text("claim_id"), Col("reason"), Col("status")];
+    case_submit_for_request_id => "case_submit" ("request_id") [Text("id"), Text("claim_id")];
+    catalogue_lock_receipts_for_request_id => "catalogue_lock_receipts" ("request_id") [Col("request_digest")];
+    catalogue_org_contacts_for_id => "catalogue_org_contacts" ("id") [Text("archived_at")] lock Update;
+    catalogue_org_history_for_request_id => "catalogue_org_history" ("request_id") [Text("organisation_id"),
+        Text("result")];
+    catalogue_org_history_for_request_id_details => "catalogue_org_history" ("request_id") [
+        Text("organisation_id"), Col("requested_enabled"), Col("expected_version"), Text("result")];
+    change_claims_for_id => "change_claims" ("id") [Col("commissioned")];
+    change_claims_for_id_details => "change_claims" ("id") [Col("staff")];
+    change_courses_for_id => "change_courses" ("id") [Col("active")];
+    change_offer_terms_for_run_id => "change_offer_terms" ("run_id") [Col("status"), Text("claim_deadline"),
+        Col("time_zone"), Col("rate_unit")];
+    change_pinned_for_run_id => "change_pinned" ("run_id") [Text("starts_at"), Text("ends_at")] limit 50001;
+    channel_write_devices_for_id => "channel_write_devices" ("id") [Col("active"), Col("consent_generation")] lock Update;
+    chat_write_message_receipt_for_id => "chat_write_message_receipt" ("id") [Col("content_version")];
+    ciw_members_for_room_id => "ciw_members" ("room_id") [Null("removed_at",false,None)] lock Update;
+    ciw_origins_for_room_id => "ciw_origins" ("room_id") [Col("manual"), Col("unknown")] lock Update;
+    class_entries_for_id => "class_entries" ("id") [Text("organisation_id")];
+    class_ratings_for_class_id => "class_ratings" ("class_id") [Text("id"), Text("run_id"), Col("mine"),
+        Int("score"), Col("version"), Col("available_via_dispatch"), Col("premium")] limit 50001;
+    commercial_status_for_id => "commercial_status" ("id") [Text("expires_at")] lock Update;
+    commission_job_for_id => "commission_job" ("id") [Col("terms_version")] lock Update;
+    company_directory_memberships_for_user_id => "company_directory_memberships" ("user_id") [
+        Text("organisation_id")] order ["organisation_id": Asc] limit 10001;
+    company_directory_notes_for_organisation_id => "company_directory_notes" ("organisation_id") [
+        Col("private_notes")];
+    company_dispatch_settings_for_contact_id => "company_dispatch_settings" ("contact_id") [
+        Text("organisation_id")] order ["organisation_id": Asc] limit 50001;
+    copy_versions_for_id => "copy_versions" ("id") [Col("lifecycle_version")];
+    copy_versions_for_id_details => "copy_versions" ("id") [Col("terms_version")];
+    copy_write_requests_for_request_id => "copy_write_requests" ("request_id") [Text("command"),
+        Text("target_run_id")];
+    copy_write_topics_for_template_id => "copy_write_topics" ("template_id") [Text("topic_id")] limit 50001;
+    correct_claims_for_id => "correct_claims" ("id") [Text("lecturer_id")] lock Update;
+    correct_receipts_for_request_id => "correct_receipts" ("request_id") [Col("request_digest"), Text("result"),
+        Col("money_scope")];
+    course_room_creator_for_offer => "course_room_creator" ("offer") [Text("actor"), Col("active"), Col("roles")];
+    coursework_cursor_for_id => "coursework_cursor" ("id") [Text("created_at")];
+    coursework_members_for_team_id => "coursework_members" ("team_id") [Text("user_id")] order ["user_id": Asc];
+    create_job_companies_for_id => "create_job_companies" ("id") [Col("id")] lock Share;
+    create_job_companies_for_id_locked => "create_job_companies" ("id") [Col("name")] lock Share;
+    create_job_courses_for_course_run_id => "create_job_courses" ("course_run_id") [Col("id")] order ["id": Asc] limit 61 lock Share;
+    create_job_jobs_for_id => "create_job_jobs" ("id") [Col("terms_version")];
+    create_job_jobs_for_id_details => "create_job_jobs" ("id") [Col("lifecycle_version")];
+    create_job_links_for_client_id => "create_job_links" ("client_id") [Text("parameters"), Text("job_id")];
+    create_job_requests_for_client_id => "create_job_requests" ("client_id") [Text("creation_options"),
+        Text("job_id")] lock Update;
+    create_job_roster_for_organisation_id => "create_job_roster" ("organisation_id") [Col("lecturer_id")] limit 1;
+    create_job_runs_for_id => "create_job_runs" ("id") [Text("template_id"), Text("organisation_id")] lock Update;
+    create_job_sources_for_job_id => "create_job_sources" ("job_id") [Text("training_creation_preset")];
+    creation_source_for_id => "creation_source" ("id") [Text("template_id"), Text("building_block_id"),
+        Text("building_block_source_id"), Col("title"), Col("description"), Col("syllabus"),
+        Col("prerequisites"), Text("organisation_id"), Col("customer_name"), Col("delivery_type"), Col("venue"),
+        Col("time_zone"), Col("own_lecturers_only"), Col("roster")];
+    creation_topics_for_id => "creation_topics" ("id") [Text("topic_id")] order ["topic_id": Asc] limit 50001;
+    creator_budget_for_id => "creator_budget" ("id") [Text("amount"), Col("currency"), Col("rate_unit")];
+    creator_copy_topics_for_template_id => "creator_copy_topics" ("template_id") [Text("topic_id")] limit 50001;
+    creator_edit_drafts_for_id => "creator_edit_drafts" ("id") [Col("state"), Col("revision"), Text("payload"),
+        Text("enquiry_id"), Col("enquiry_version")] lock Update;
+    deletion_account_target_for_id => "deletion_account_target" ("id") [Col("display_name")];
+    deletion_document_target_for_id => "deletion_document_target" ("id") [Col("owned")];
+    deletion_index_operations_for_id => "deletion_index_operations" ("id") [Text("id"), Text("status"),
+        Col("kind"), Text("target_id")];
+    deselect_proof_for_id => "deselect_proof" ("id") [Null("withdrawn_at",false,None)] lock Update;
+    directory_people_for_id => "directory_people" ("id") [Text("id"), Col("luminovia_user_id"),
+        Col("display_name"), Col("bio_de"), Col("bio_en"), Col("phone"), Col("time_zone"), Col("locale"),
+        Col("active")];
+    directory_roles_for_user_id => "directory_roles" ("user_id") [Text("role")] order ["role": Asc];
+    dispatch_classes_for_organisation_id => "dispatch_classes" ("organisation_id") [Text("id"), Col("name"),
+        Col("meeting_url")] limit 50001;
+    dispatch_course_times_for_job_id => "dispatch_course_times" ("job_id") [Text("id"), Text("starts_at"),
+        Text("ends_at"), Col("attendance"), Col("reviewed"), Col("evidence")] limit 50001;
+    dispatch_job_times_for_job_id => "dispatch_job_times" ("job_id") [Text("course_session_id"),
+        Text("starts_at"), Text("ends_at")] limit 50001;
+    dispatch_prices_for_id => "dispatch_prices" ("id") [Col("commissioned")];
+    dispatch_scope_for_id => "dispatch_scope" ("id") [Col("status"), Col("lifecycle_version"), Int("capacity"),
+        Col("capacity_basis"), Text("course_run_id"), Text("organisation_id"), Col("archived"), Col("active"),
+        Col("manager"), Col("teacher"), Col("courses"), Col("gross"), Col("visible"), Col("company"),
+        Col("released"), Col("assigned")];
+    dispatch_write_jobs_for_id => "dispatch_write_jobs" ("id") [Col("lifecycle_version")] lock Update;
+    duplicate_source_for_id => "duplicate_source" ("id") [Col("own_lecturers_only"), Text("template_id"),
+        Col("time_zone")] lock Share;
+    edit_run_for_id => "edit_run" ("id") [Text("template_id"), Text("organisation_id"), Col("teaching_language"),
+        Text("archived_at")] lock Update;
+    edit_slot_for_course_run_id => "edit_slot" ("course_run_id") [Text("id"), Text("starts_at"), Text("ends_at")] limit 61;
+    edit_template_for_id => "edit_template" ("id") [Text("owner_organisation_id"), Col("exam_required"),
+        Col("title")] lock Update;
+    edit_topic_for_template_id => "edit_topic" ("template_id") [Text("topic_id")] limit 50001;
+    editor_bindings_for_template_id => "editor_bindings" ("template_id") [Text("organisation_id"),
+        Col("published"), Null("archived_at",false,Some("active")), Col("status")] limit 50001;
+    editor_templates_for_id => "editor_templates" ("id") [Null("building_block_id",true,None),
+        Null("building_block_source_id",true,None)];
+    enrol_write_members_for_room_id => "enrol_write_members" ("room_id") [Null("removed_at",false,None)] lock Update;
+    enrol_write_origins_for_room_id => "enrol_write_origins" ("room_id") [Col("assignment"), Col("manual"),
+        Col("unknown")] lock Update;
+    evaluation_courses_for_id => "evaluation_courses" ("id") [Col("manager"), Col("client"), Col("teacher"),
+        Col("learner"), Text("organisation_id"), Col("title"), Col("name"), Col("edition"), Text("expires_at"),
+        Col("verified"), Text("actor"), Col("customer")];
+    evaluation_moderate_for_id => "evaluation_moderate" ("id") [Col("version")] lock Update;
+    exam_lock_settings_for_run_id => "exam_lock_settings" ("run_id") [Col("version"), Col("required")] lock Update;
+    feedback_people_for_id => "feedback_people" ("id") [Text("id"), Col("display_name")];
+    file_worker_fence_facts_for_document_id => "file_worker_fence_facts" ("document_id") [Col("operation_fence"),
+        Col("storage_fence")];
+    forum_lock_category_for_id => "forum_lock_category" ("id") [Col("id")] lock Share;
+    forum_own_cases_for_post_id => "forum_own_cases" ("post_id") [Text("id")];
+    forum_own_posts_for_client_id => "forum_own_posts" ("client_id") [Text("id"), Text("thread_id"),
+        Col("request_hash")];
+    handoff_write_offers_for_id => "handoff_write_offers" ("id") [Col("status"), Text("expires_at"),
+        Text("quote"), Col("quote_hash"), Text("pricing_context"), Text("accepted_claim_id")] lock Update;
+    handover_claims_for_id => "handover_claims" ("id") [Text("job_id"), Text("lecturer_id"), Col("status"),
+        Col("invoiced"), Col("emergency"), Col("job_status"), Col("billed"), Col("occupied"), Col("block"),
+        Col("courses"), Col("staff")];
+    handover_training_ends_for_job_id => "handover_training_ends" ("job_id") [Text("lecturer_id"), Col("state"),
+        Col("reserved"), Text("ends_at")] limit 50001;
+    identity_password_facts_for_target => "identity_password_facts" ("target") [Col("mode"), Col("confirmed"),
+        Col("invited"), Col("password_present"), Col("temporary"), Col("pending"), Text("registered_at"),
+        Text("reserved_at")];
+    identity_profile_for_id => "identity_profile" ("id") [Col("active")] lock Update;
+    identity_roles_for_user_id => "identity_roles" ("user_id") [Text("role")] order ["role": Asc] lock Share;
+    identity_users_for_id => "identity_users" ("id") [Text("email")] lock Update;
+    import_companies_for_id => "import_companies" ("id") [Col("name")];
+    import_contracts_for_user_id => "import_contracts" ("user_id") [Text("id"), Text("parent_contract_id"),
+        Named("version","contract_version"), Text("effective_from"), Text("expires_at"), Col("status"),
+        Null("revoked_at",true,Some("revoked"))] limit 4097;
+    import_jobs_for_id => "import_jobs" ("id") [Col("status"), Text("claim_deadline")] lock Update;
+    import_runs_for_id => "import_runs" ("id") [Null("archived_at",true,None)] lock Update;
+    import_sessions_for_course_run_id => "import_sessions" ("course_run_id") [Text("id"), Text("starts_at"),
+        Text("ends_at")] limit 61;
+    import_slots_for_job_id => "import_slots" ("job_id") [Text("starts_at"), Text("ends_at")] limit 50001;
+    intake_records_for_id => "intake_records" ("id") [Text("payload"), Col("status"), Text("responsible_id"),
+        Text("organisation_id"), Text("course_run_id"), Col("version"), Text("received_at"), Text("updated_at")];
+    intake_write_receipts_for_request_id => "intake_write_receipts" ("request_id") [Text("signature")];
+    invite_academy_course_for_id => "invite_academy_course" ("id") [Col("id")] lock Share;
+    invite_creation_for_request_id => "invite_creation" ("request_id") [Text("id"), Text("auth_user_id"),
+        Col("email"), Col("requested_role"), Col("display_name"), Text("organisation_id"),
+        Text("participant_organisation_id"), Text("participant_class_id"), Col("status")] lock Update;
+    invite_dispatch_for_request_id => "invite_dispatch" ("request_id") [Text("id"), Col("email"),
+        Col("display_name"), Text("organisation_id"), Text("class_id")];
+    launch_lock_link_for_id => "launch_lock_link" ("id") [Col("target_uri"), Text("custom")] lock Share;
+    learning_clients_for_id => "learning_clients" ("id") [Col("company")];
+    learning_file_writer_for_id => "learning_file_writer" ("id") [NamedText("organisation_id","org"), Col("edition"),
+        Col("manager"), Col("client"), Col("teacher"), Col("premium")];
+    library_export_topics_for_template_id => "library_export_topics" ("template_id") [Text("kind"),
+        Col("label_de"), Col("label_en")] order ["kind": Asc, "label_de": Asc, "label_en": Asc] limit 51;
+    library_templates_for_id => "library_templates" ("id") [Text("building_block_id"),
+        Text("building_block_source_id")];
+    lifecycle_company_for_id => "lifecycle_company" ("id") [Col("name")] lock Share;
+    lifecycle_offer_for_id => "lifecycle_offer" ("id") [Text("id"), Col("status"), Col("lifecycle_version"),
+        Col("terms_version"), Text("course_run_id"), Col("title"), Col("description"), Col("customer_name"),
+        Col("delivery_type"), Col("location"), Col("time_zone"), Col("terms"), Text("claim_deadline"),
+        Int("capacity"), Col("company_internal")] lock Update;
+    lifecycle_offer_for_id_details => "lifecycle_offer" ("id") [Col("lifecycle_version")];
+    lifecycle_offer_for_id_locked => "lifecycle_offer" ("id") [Col("lifecycle_version"), Text("claim_deadline"),
+        Col("status")] lock Update;
+    lifecycle_slots_for_job_id => "lifecycle_slots" ("job_id") [Text("id")] limit 50001;
+    lifecycle_subjects_for_job_id => "lifecycle_subjects" ("job_id") [Text("topic_id")] limit 50001;
+    lifecycle_templates_for_id => "lifecycle_templates" ("id") [Text("owner_organisation_id")] lock Share;
+    lw_links_for_id => "lw_links" ("id") [Text("custom"), Col("target_uri")] lock Share;
+    market_plans_for_id => "market_plans" ("id") [Text("state")];
+    market_write_actions_for_request_id => "market_write_actions" ("request_id") [Text("payload"),
+        Text("result")];
+    materials_edit_enrolled_for_user_id => "materials_edit_enrolled" ("user_id") [Col("course_content_version")] lock Update;
+    messaging_message_keys_for_id => "messaging_message_keys" ("id") [Text("room_id")];
+    messaging_rooms_for_id => "messaging_rooms" ("id") [Col("kind")];
+    messaging_rooms_for_id_details => "messaging_rooms" ("id") [Col("kind"), Col("title"), Col("description"),
+        Big("settings_version")];
+    messaging_rooms_for_id_details_kind => "messaging_rooms" ("id") [Col("kind"), Col("owned"),
+        Int("retention_hours"), Int("retention_version")];
+    messaging_write_generation_for_room_id => "messaging_write_generation" ("room_id") [Col("hidden_generation")] lock Update;
+    messaging_write_pins_for_room_id => "messaging_write_pins" ("room_id") [Col("pinned")] lock Update;
+    messaging_write_settings_for_id => "messaging_write_settings" ("id") [Int("settings_version")] lock Update;
+    notification_published_jobs_for_job_id => "notification_published_jobs" ("job_id") [Col("status"),
+        Col("cancelled")];
+    operational_presets_for_id => "operational_presets" ("id") [Col("name"), Text("config"), Col("revision"),
+        Text("archived_at")];
+    order_contacts_for_id => "order_contacts" ("id") [Col("email")];
+    order_request_for_id => "order_request" ("id") [Text("organisation_id"), Text("requested_by")];
+    package_academy_drafts_for_request_id => "package_academy_drafts" ("request_id") [Col("request_digest"),
+        Text("run_id")];
+    package_academy_preparation_for_request_id => "package_academy_preparation" ("request_id") [
+        Text("course_id"), Col("digest"), Text("item_id")];
+    participant_assign_enrolments_for_course_run_id => "participant_assign_enrolments" ("course_run_id") [
+        Text("status"), Col("course_content_version")] lock Update;
+    participant_invite_prior_for_request_id => "participant_invite_prior" ("request_id") [
+        Text("organisation_id"), Text("luminovia_user_id")];
+    path_skill_framework_for_id => "path_skill_framework" ("id") [Int("revision"), Col("archived")] lock Update;
+    personal_write_availability_for_id => "personal_write_availability" ("id") [Col("version"), Col("kind"),
+        Text("starts_at"), Text("ends_at"), Col("time_zone"), Col("notes"), Col("share_with_management")] lock Update;
+    personal_write_availability_for_id_details => "personal_write_availability" ("id") [Col("kind"),
+        Col("notes"), Col("share_with_management"), Text("starts_at"), Text("ends_at"), Col("time_zone"),
+        Col("version")];
+    personal_write_availability_for_id_locked => "personal_write_availability" ("id") [Col("version")] lock Update;
+    plan_batch_receipts_for_request_id => "plan_batch_receipts" ("request_id") [Col("request_digest"),
+        Text("operation_receipts")];
+    plan_cat_sessions_for_course_run_id => "plan_cat_sessions" ("course_run_id") [Text("id"), Text("starts_at"),
+        Text("ends_at")] limit 61;
+    plan_cat_templates_for_id => "plan_cat_templates" ("id") [Col("id")] lock Share;
+    plan_learning_lock_class_for_organisation_id => "plan_learning_lock_class" ("organisation_id") [
+        Col("meeting_url")] lock Update;
+    plan_learning_lock_contact_for_organisation_id => "plan_learning_lock_contact" ("organisation_id") [
+        Col("notes")] lock Update;
+    plan_ops_dispatch_for_id => "plan_ops_dispatch" ("id") [Text("contact_id")];
+    plan_ops_presets_for_id => "plan_ops_presets" ("id") [Text("organisation_id"), Col("revision"), Col("name"),
+        Text("config"), Col("archived")];
+    plan_ops_templates_for_id => "plan_ops_templates" ("id") [Col("version"), Col("title"), Col("shared"),
+        Col("archived"), Text("items")];
+    plan_ops_workflow_for_id => "plan_ops_workflow" ("id") [Col("version")] lock Update;
+    planner_write_commands_for_request_id => "planner_write_commands" ("request_id") [Col("request_digest"),
+        Text("result")];
+    planner_write_events_for_id => "planner_write_events" ("id") [Col("title"), Col("description"),
+        Col("meeting_url"), Text("starts_at"), Text("ends_at"), Col("time_zone"),
+        Named("edit_version","version")];
+    planner_write_global_for_id => "planner_write_global" ("id") [Text("id"), Col("title"), Col("description"),
+        Col("link_url"), Col("time_zone"), Text("starts_at"), Text("ends_at"), Col("version"), Col("published"),
+        Text("archived_at"), Text("updated_at")] lock Update;
+    planner_write_links_for_id => "planner_write_links" ("id") [Col("version")] lock Update;
+    planner_write_series_for_request_id => "planner_write_series" ("request_id") [Text("id"),
+        Col("payload_digest"), Col("created_count")];
+    portable_claims_for_job_id => "portable_claims" ("job_id") [Text("id"), Col("display_name"), Col("recorded")] limit 2;
+    portable_course_slots_for_course_run_id => "portable_course_slots" ("course_run_id") [Text("starts_at"),
+        Text("ends_at"), Col("mode"), Col("platform"), Col("has_venue"), Col("venue_name")] order ["starts_at": Asc, "id": Asc] limit 61;
+    portable_jobs_for_id => "portable_jobs" ("id") [Text("id"), Text("course_run_id"), Col("title"),
+        Col("description"), Col("customer_name"), Col("delivery_type"), Col("time_zone"), Col("location"),
+        Col("terms"), Col("requires_contract"), Text("claim_deadline"), Col("status"), Col("currency"),
+        Col("rate_unit"), Text("amount"), Text("total_amount"), Col("company_internal"),
+        Col("own_lecturers_only"), Col("capacity_source"), Col("standalone"), Col("quoted"),
+        Col("has_components")];
+    portable_runs_for_id => "portable_runs" ("id") [Text("id"), Text("template_id"), Col("venue"),
+        Col("delivery_type"), Col("time_zone"), Col("teaching_language"), Col("required"), Col("name"),
+        Col("overrides_enabled"), Col("mode"), Col("platform"), Col("has_venue"), Col("venue_name")];
+    portable_templates_for_id => "portable_templates" ("id") [Col("title"), Col("description"), Col("syllabus"),
+        Col("prerequisites"), Col("exam_required"), Col("name"), Text("amount"), Col("currency"),
+        Col("rate_unit")];
+    price_job_for_id => "price_job" ("id") [Col("terms_version")] lock Update;
+    pricing_clients_for_id => "pricing_clients" ("id") [Text("id")];
+    pricing_internal_for_id => "pricing_internal" ("id") [Col("company_internal"), Col("currency"),
+        Text("amount"), Text("calculation")];
+    pricing_jobs_for_id => "pricing_jobs" ("id") [Text("training_components")];
+    pricing_jobs_for_id_details => "pricing_jobs" ("id") [Text("id"), Col("capacity"), Col("currency"),
+        Col("time_zone"), Col("status"), Col("rate_unit"), Col("terms_version"), Col("delivery_type"),
+        Text("organisation_id"), Text("gross_amount"), Text("gross_total_amount"), Text("regular_percent"),
+        Text("training_components"), Col("claimed"), Text("platform_share_fixed_total"),
+        Text("platform_share_per_teaching_day")];
+    pricing_personal_for_id => "pricing_personal" ("id") [Col("currency"), Text("lecturer_net_total_amount"),
+        Text("training_snapshot")];
+    pricing_visible_policy_for_id => "pricing_visible_policy" ("id") [Col("gross"), Col("policy_version"),
+        Col("pricing_mode"), Text("gross_amount"), Text("gross_total_amount"), Col("currency"),
+        Text("platform_share_fixed_total"), Text("platform_share_per_teaching_day"),
+        Text("platform_percent_override"), Text("platform_percent")];
+    profile_reviews_for_lecturer_id => "profile_reviews" ("lecturer_id") [Text("id"), Text("course_run_id"),
+        Text("created_at"), Text("updated_at"), Int("rating"), Col("comment"), Int("version"), Col("mine"),
+        Col("hidden"), Null("deleted_at",true,Some("deleted")), Col("title"), Text("status"), Col("moderator"),
+        Text("reviewer_id"), Col("reason"), Col("premium"), Col("client"), Col("member"), Col("staff"),
+        Col("participant"), Col("own_profile")] order ["created_at": Desc, "id": Asc] limit 100;
+    receivable_notes_for_id => "receivable_notes" ("id") [Text("amount")];
+    receivable_operations_for_request_id => "receivable_operations" ("request_id") [Text("payload"),
+        Text("result")];
+    release_claims_v2_for_id => "release_claims_v2" ("id") [Col("own"), Col("invoiced"), Col("emergency")];
+    release_write_actions_for_request_id => "release_write_actions" ("request_id") [Text("payload"),
+        Text("result")];
+    release_write_origins_for_room_id => "release_write_origins" ("room_id") [Col("manual"), Col("unknown"),
+        Col("assignment")] lock Update;
+    removal_account_references_for_target => "removal_account_references" ("target") [Col("constraint_id"),
+        Col("key_hash")] limit 50001;
+    request_write_recent_for_client_id => "request_write_recent" ("client_id") [Text("id")];
+    request_write_roster_for_organisation_id => "request_write_roster" ("organisation_id") [
+        Col("organisation_id")] limit 1;
+    reservation_contract_prior_for_version_id => "reservation_contract_prior" ("version_id") [
+        Text("organisation_id"), Col("shared_with_company"), Col("expected_sha256"), Col("document_ok")];
+    roster_people_for_id => "roster_people" ("id") [Col("active"), Col("teacher")];
+    roster_scope_for_id => "roster_scope" ("id") [Col("manager"), Col("client"), Col("edition"),
+        Text("expires_at")];
+    skill_write_requests_for_request_id => "skill_write_requests" ("request_id") [Col("request_hash")];
+    staff_accounts_roles_for_user_id => "staff_accounts_roles" ("user_id") [Text("role")] order ["role": Asc];
+    staff_finance_subjects_for_id => "staff_finance_subjects" ("id") [Col("display_name")];
+    staff_token_meter_for_user_id => "staff_token_meter" ("user_id") [Col("scopes"), Text("expires_at"),
+        Null("revoked_at",true,Some("revoked")), Text("window_started_at"), Int("window_requests")] lock Update;
+    support_tickets_for_course_run_id => "support_tickets" ("course_run_id") [Text("id")] order ["id": Asc] limit 5;
+    table_input_receipts_for_row_key => "table_input_receipts" ("row_key") [Col("fingerprint")];
+    timed_draft_for_version_id => "timed_draft" ("version_id") [Col("name")];
+    timed_pdf_links_for_version_id => "timed_pdf_links" ("version_id") [Text("id"), Col("audience"),
+        Null("removed_at",false,None)] lock Update;
+    upload_package_metadata_for_id => "upload_package_metadata" ("id") [Text("id"), Text("owner_id"),
+        Text("uploaded_by"), Col("scope"), Col("kind"), Text("room_id"), Text("job_id"), Col("original_name"),
+        Col("mime_type"), Col("size_bytes"), Col("status"), Text("client_id"), Text("current_version_id"),
+        Text("created_at"), Text("deleted_at"), Col("message_only"), Col("expected_sha256")];
+    upload_submission_status_for_id => "upload_submission_status" ("id") [Text("id"), Text("owner_id"),
+        Text("uploaded_by"), Col("scope"), Col("kind"), Text("room_id"), Text("job_id"), Col("original_name"),
+        Col("mime_type"), Col("size_bytes"), Col("status"), Text("current_version_id"), Text("created_at"),
+        Text("deleted_at"), Text("assignment_id"), Col("is_exam"), Col("sha256")];
+    website_enquiries_for_course_run_id => "website_enquiries" ("course_run_id") [Text("id")];
+    work_venues_for_id => "work_venues" ("id") [Text("organisation_id"), Col("revision"), Text("details"),
+        Col("is_default"), Null("archived_at",true,None)];
+    ws_edit_attempt_for_request_id => "ws_edit_attempt" ("request_id") [Text("id"), Col("score"), Col("passed"),
+        Text("answers"), Col("quiz_version")];
+    ws_edit_cert_for_id => "ws_edit_cert" ("id") [Text("user_id")];
+    ws_session_facts_for_id => "ws_session_facts" ("id") [Text("starts_at"), Text("ends_at")];
+}
+keyed! {batch, &[impl AsRef<str>];
+    archives_attachments_for_many_id => "archives_attachments" ("id") [Text("id"), Col("original_name"),
+        Col("mime_type"), Big("size_bytes")];
+    archives_reactions_for_many_message_id => "archives_reactions" ("message_id") [Text("message_id"),
+        Col("emoji")];
+    assessment_bank_for_many_id => "assessment_bank" ("id") [Text("id"), Col("revision"), Text("content"),
+        Col("topic"), Col("difficulty"), Col("archived"), Col("own")] limit 21;
+    change_courses_for_many_id => "change_courses" ("id") [Text("id"), Null("archived_at",false,Some("live")),
+        Col("enrolled"), Col("active"), Col("completed"), Col("premium"), Col("certificates"), Col("attempts"),
+        Col("documents"), Col("exam"), Col("ready")] limit 50001;
+    change_offer_slots_for_many_job_id => "change_offer_slots" ("job_id") [Text("job_id"),
+        Text("course_session_id"), Text("starts_at"), Text("ends_at")] limit 50001;
+    change_slots_for_many_course_run_id => "change_slots" ("course_run_id") [Text("course_run_id"), Text("id"),
+        Text("starts_at"), Text("ends_at"), Col("attendance"), Col("history"), Col("evidence"), Col("delivery"),
+        Col("foreign_job")] limit 50001;
+    change_staffing_for_many_job_id => "change_staffing" ("job_id") [Text("job_id")] limit 50001;
+    create_job_known_for_many_id => "create_job_known" ("id") [Text("id")];
+    exchange_clients_for_many_id => "exchange_clients" ("id") [Text("id")];
+    history_mentions_for_many_id => "history_mentions" ("id") [Text("id"), Text("user_id"), Col("display_name")] order ["display_name": Asc, "user_id": Asc];
+    history_parents_for_many_child_id => "history_parents" ("child_id") [Text("child_id"), Text("id"),
+        Text("room_id"), Col("sender_name"), Col("ciphertext")];
+    library_assignments_for_many_job_id => "library_assignments" ("job_id") [Text("job_id"), Text("lecturer_id"),
+        Col("display_name")] order ["job_id": Asc, "lecturer_id": Asc] limit 10001;
+    library_customers_for_many_id => "library_customers" ("id") [Text("id"), Col("name"), Text("archived_at")];
+    library_topics_for_many_template_id => "library_topics" ("template_id") [Text("template_id"),
+        Text("topic_id")] order ["template_id": Asc, "topic_id": Asc] limit 10001;
+    notice_chats_for_many_id => "notice_chats" ("id") [Text("id"), Text("room_id"), Col("title"), Text("run_id"),
+        Col("course")];
+    notice_job_access_for_many_id => "notice_job_access" ("id") [Text("id")];
+    notice_offer_requirements_for_many_id => "notice_offer_requirements" ("id") [Text("id"), Text("topic_id")];
+    notice_offers_for_many_id => "notice_offers" ("id") [Text("id"), Col("title"), Col("status"),
+        Text("claim_deadline"), Null("urgent_reopened_at",true,Some("urgent")), Col("teaching_language"),
+        Col("languages"), Col("required"), Col("qualifications"), Col("evidence"), Col("exempt")];
+    notice_orders_for_many_id => "notice_orders" ("id") [Text("id"), Text("request_id"), Text("linked_id"),
+        Col("request_title"), Col("job_title"), Col("job_status"), Col("assignment_status")];
+    notice_replacement_slots_for_many_id => "notice_replacement_slots" ("id") [Text("id"), Text("starts_at"),
+        Text("ends_at")];
+    notice_replacements_for_many_id => "notice_replacements" ("id") [Text("id"), Col("title"), Col("status"),
+        Col("assignment"), Col("job_status"), Col("lifecycle_version"), Col("job_version"), Col("involved"),
+        Col("manager"), Col("teacher"), Col("unblocked"), Col("invited"), Col("invoiced"), Col("assigned"),
+        Col("emergency"), Col("rejected")];
+    notice_run_events_for_many_id => "notice_run_events" ("id") [Col("source"), Text("id"), Text("run_id"),
+        Text("related"), Col("flag"), Col("title")];
+    notice_start_for_many_id => "notice_start" ("id") [Text("id"), Col("title"), Text("run_id")];
+    oversight_dispatch_for_many_id => "oversight_dispatch" ("id") [Text("id"), Text("status"),
+        Col("delivery_class_bound"), Col("placed")];
+    path_lock_run_for_many_id => "path_lock_run" ("id") [Col("id")] order ["id": Asc] lock Share;
+    paths_evidence_for_many_entry_id => "paths_evidence" ("entry_id") [Text("entry_id"), Int("revision"),
+        Text("version_id"), Col("original_name")] order ["original_name": Asc, "version_id": Asc];
+    pricing_internal_for_many_id => "pricing_internal" ("id") [Text("id"), Col("company_internal"),
+        Col("confirmed"), Col("time_zone"), Text("amount"), Text("calculation")] order ["id": Asc];
+    relay_due_choices_for_many_id => "relay_due_choices" ("id") [Text("id"), Col("email_enabled"),
+        Col("version"), Col("recipient_roles"), Col("verified"), Col("active"), Col("reminders"),
+        Col("push_enabled"), Text("email_choice"), Text("push_choice")];
+    request_materials_for_many_id => "request_materials" ("id") [Text("id"), Col("original_name"), Col("sha256")] order ["original_name": Asc, "id": Asc] limit 20;
+    request_write_topics_for_many_id => "request_write_topics" ("id") [Col("id")];
+    resource_comments_for_many_job_id => "resource_comments" ("job_id") [Text("id")] order ["id": Asc] limit 50001;
+    submission_lock_claim_for_many_id => "submission_lock_claim" ("id") [Col("id")] order ["id": Asc] lock Update;
+}
+
+#[test]
+fn keyed_reads_bind_values_and_preserve_scope() {
+    let key = "opaque-key";
+    let locked = forum_lock_category_for_id(key);
+    assert_eq!(locked.1.0.0.len(), 1);
+    assert!(!locked.0.as_ref().contains(key));
+    assert!(locked.0.as_ref().ends_with("FOR SHARE"));
+    let named = learning_file_writer_for_id(key);
+    assert!(
+        named
+            .0
+            .as_ref()
+            .contains(r#"CAST("organisation_id" AS text) AS "org""#)
+    );
+    let empty = change_staffing_for_many_job_id(&[] as &[&str]);
+    let batch = change_staffing_for_many_job_id(&[key, "other"]);
+    assert_eq!(empty.0.as_ref(), batch.0.as_ref());
+    assert_eq!(batch.1.0.0.len(), 2);
+    assert!(!batch.0.as_ref().contains(key));
+    assert!(batch.0.as_ref().ends_with("LIMIT $2"));
 }

@@ -20,8 +20,10 @@ pub(super) struct Selector {
     p_draft_id: Option<String>,
 }
 pub(super) async fn budget(db: &mut PgConnection, p: Template) -> Result<Value> {
-    let row=sqlx::query("select amount::text,currency,rate_unit from private.creator_budget where id=$1::text::uuid")
- .bind(id(&p.p_template_id)?).fetch_optional(db).await?;
+    let row =
+        crate::invoice_repository::projection_dao::creator_budget_for_id(&id(&p.p_template_id)?)
+            .row_optional(db)
+            .await?;
     row.as_ref()
         .map(courses::planning_budget)
         .transpose()
@@ -65,7 +67,10 @@ pub(super) async fn copy(db: &mut PgConnection, p: Copy) -> Result<Value> {
     .bind(crate::invoice_repository::request_keys::fresh()?)
     .fetch_one(&mut *db)
     .await?;
-    let selected: Vec<String> = sqlx::query_scalar("select topic_id::text from private.creator_copy_topics where template_id=$1::text::uuid limit 50001").bind(&source).fetch_all(&mut *db).await?;
+    let selected: Vec<String> =
+        crate::invoice_repository::projection_dao::creator_copy_topics_for_template_id(&source)
+            .scalar_all(&mut *db)
+            .await?;
     sqlx::query(
         crate::invoice_repository::taxonomy::topics(
             db,
@@ -195,8 +200,12 @@ struct Draft {
     version: Option<i32>,
 }
 async fn load(db: &mut PgConnection, key: &str) -> Result<Option<Draft>> {
-    let Some(r)=sqlx::query("select state,revision,payload::text,enquiry_id::text,enquiry_version from private.creator_edit_drafts where id=$1::text::uuid for update")
- .bind(key).fetch_optional(db).await? else{return Ok(None)};
+    let Some(r) = crate::invoice_repository::projection_dao::creator_edit_drafts_for_id(&key)
+        .row_optional(db)
+        .await?
+    else {
+        return Ok(None);
+    };
     Ok(Some(Draft {
         state: text(&r, "state")?.to_owned(),
         revision: r.try_get("revision")?,

@@ -25,8 +25,10 @@ fn status(s: &str) -> Value {
     json!({"status":s})
 }
 async fn source(db: &mut PgConnection, key: &str) -> Result<PgRow> {
-    let row=sqlx::query("select job_id::text,lecturer_id::text,status,invoiced,emergency,job_status,billed,occupied,block,courses,staff from private.handover_claims where id=$1::text::uuid")
- .bind(key).fetch_optional(db).await?.ok_or(BAD)?;
+    let row = crate::invoice_repository::projection_dao::handover_claims_for_id(&key)
+        .row_optional(db)
+        .await?
+        .ok_or(BAD)?;
     if flag(&row, "block")? && (!flag(&row, "courses")? || !flag(&row, "staff")?) {
         return Err(DENIED);
     }
@@ -80,13 +82,9 @@ pub(in crate::invoice_repository::jobs) async fn allowed(
             .is_none_or(|d| d > now)
     {
         let rows = bounded(
-            sqlx::query_as::<_, (String, String, bool, Option<String>)>(
-                "select lecturer_id::text,state,reserved,ends_at::text
- from private.handover_training_ends where job_id=$1::text::uuid limit 50001",
-            )
-            .bind(key)
-            .fetch_all(db)
-            .await?,
+            crate::invoice_repository::projection_dao::handover_training_ends_for_job_id(&key)
+                .record_all::<(String, String, bool, Option<String>)>(db)
+                .await?,
         )?;
         let mut latest =
             std::collections::HashMap::<String, (String, bool, Option<Timestamp>)>::new();

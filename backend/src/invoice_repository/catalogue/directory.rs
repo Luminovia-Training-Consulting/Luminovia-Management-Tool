@@ -82,17 +82,11 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             }
         }
         Query::Notes { company } => {
-            let notes=sqlx::query_scalar::<_,String>("select private_notes from private.company_directory_notes where organisation_id=$1::text::uuid")
-                .bind(id(&company)?).fetch_optional(db).await?;
+            let notes=crate::invoice_repository::projection_dao::company_directory_notes_for_organisation_id(&id(&company)?).scalar_optional::<String>(db).await?;
             return Ok(json!(notes.unwrap_or_default()));
         }
         Query::Memberships { user } => {
-            let ids = sqlx::query_scalar::<_, String>(
-                "select organisation_id::text from private.company_directory_memberships
-                where user_id=$1::text::uuid order by organisation_id limit 10001",
-            )
-            .bind(id(&user)?)
-            .fetch_all(db)
+            let ids = crate::invoice_repository::projection_dao::company_directory_memberships_for_user_id(&id(&user)?).scalar_all::<String>(db)
             .await?;
             if ids.len() > 10000 {
                 return Err(ReadError::TooLarge);

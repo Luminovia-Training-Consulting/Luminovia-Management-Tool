@@ -99,13 +99,11 @@ async fn credit(
         balance.reverse_credit(source)?
     } else {
         let note = note.ok_or(BAD)?;
-        let amount: String = sqlx::query_scalar(
-            "select amount::text from private.receivable_notes where id=$1::text::uuid",
-        )
-        .bind(&note)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+        let amount: String =
+            crate::invoice_repository::projection_dao::receivable_notes_for_id(&note)
+                .scalar_optional(&mut *db)
+                .await?
+                .ok_or(DENIED)?;
         balance.check_credit(&note, i128::from(cents(&amount)?))?;
         note
     };

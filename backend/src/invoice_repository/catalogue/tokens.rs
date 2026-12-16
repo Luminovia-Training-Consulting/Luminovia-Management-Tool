@@ -100,8 +100,10 @@ fn metadata(r: &PgRow) -> Result<Value> {
     )
 }
 async fn one(db: &mut PgConnection, token: &str) -> Result<Value> {
-    let r=sqlx::query("select id::text,label,scopes,created_at::text,expires_at::text,last_used_at::text,revoked_at::text from private.api_token_metadata where id=$1::text::uuid")
- .bind(token).fetch_optional(db).await?.ok_or(DENIED)?;
+    let r = crate::invoice_repository::projection_dao::api_token_metadata_for_id(&token)
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)?;
     metadata(&r)
 }
 pub(super) async fn read(db: &mut PgConnection, p: Target) -> Result<Value> {

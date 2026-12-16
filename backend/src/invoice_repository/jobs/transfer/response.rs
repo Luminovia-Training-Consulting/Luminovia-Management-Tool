@@ -87,8 +87,10 @@ pub(in crate::invoice_repository::jobs) async fn respond(
     let users = BTreeSet::from([old, target, proposer])
         .into_iter()
         .collect::<Vec<_>>();
-    let offer=sqlx::query("select status,expires_at::text,quote::text,quote_hash,pricing_context::text,accepted_claim_id::text from private.handoff_write_offers where id=$1::text::uuid for update")
- .bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let offer = crate::invoice_repository::projection_dao::handoff_write_offers_for_id(&key)
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let current = text(&offer, "status")?;
     let accept = p.p_action == "accept";
     if (withdraw && current == "withdrawn") || (p.p_action == "decline" && current == "declined") {

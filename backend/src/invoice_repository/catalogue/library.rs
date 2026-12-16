@@ -77,12 +77,10 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             );
         }
         Query::Reference { template } => {
-            let pair = sqlx::query_as::<_, (Option<String>, Option<String>)>(
-                "select building_block_id::text,building_block_source_id::text
- from private.library_templates where id=$1::text::uuid",
-            )
-            .bind(id(&template)?)
-            .fetch_optional(db)
+            let pair = crate::invoice_repository::projection_dao::library_templates_for_id(&id(
+                &template,
+            )?)
+            .record_optional::<(Option<String>, Option<String>)>(db)
             .await?;
             return Ok(pair.map_or(Value::Null,|(block,source)|json!({"building_block_id":block,"building_block_source_id":source})));
         }
@@ -183,13 +181,10 @@ async fn export(
  join private.framework_companies c on c.listed and c.id=$2::text::uuid
  where t.id=$1::text::uuid and (t.owner_organisation_id=c.id or ($3 and t.owner_organisation_id is null))")
      .bind(&key).bind(&company).bind(run.is_some()).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let rows = sqlx::query_as::<_, (String, String, String)>(
-        "select kind::text,label_de,label_en from private.library_export_topics
- where template_id=$1::text::uuid order by kind,label_de,label_en limit 51",
-    )
-    .bind(key)
-    .fetch_all(db)
-    .await?;
+    let rows =
+        crate::invoice_repository::projection_dao::library_export_topics_for_template_id(&key)
+            .record_all::<(String, String, String)>(db)
+            .await?;
     if rows.len() > 50 {
         return Err(ReadError::TooLarge);
     }
@@ -226,13 +221,10 @@ async fn templates(db: &mut PgConnection, rows: Vec<PgRow>) -> Result<Vec<Value>
         list.push(item);
     }
     if !ids.is_empty() {
-        let topics = sqlx::query_as::<_, (String, String)>(
-            "select template_id::text,topic_id::text from private.library_topics
- where template_id=any($1::text[]::uuid[]) order by template_id,topic_id limit 10001",
-        )
-        .bind(&ids)
-        .fetch_all(db)
-        .await?;
+        let topics =
+            crate::invoice_repository::projection_dao::library_topics_for_many_template_id(&ids)
+                .record_all::<(String, String)>(db)
+                .await?;
         if topics.len() > 10000 {
             return Err(ReadError::TooLarge);
         }

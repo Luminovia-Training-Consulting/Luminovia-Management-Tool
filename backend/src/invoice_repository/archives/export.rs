@@ -94,10 +94,13 @@ pub(super) async fn archive(db: &mut PgConnection, q: Room) -> Result<Value> {
     .await?;
     let mut replies: HashMap<_, _> = replies.into_iter().collect();
     let mut reactions = HashMap::<String, BTreeMap<String, usize>>::new();
-    for (id,emoji) in sqlx::query_as::<_,(String,String)>("select message_id::text,emoji from private.archives_reactions where message_id=any($1::text[]::uuid[])")
- .bind(&ids).fetch_all(&mut *db).await?{
- *reactions.entry(id).or_default().entry(emoji).or_default()+=1;
- }
+    for (id, emoji) in
+        crate::invoice_repository::projection_dao::archives_reactions_for_many_message_id(&ids)
+            .record_all::<(String, String)>(&mut *db)
+            .await?
+    {
+        *reactions.entry(id).or_default().entry(emoji).or_default() += 1;
+    }
     let mut size = 0;
     for (item, id) in items.iter_mut().zip(ids) {
         item["attachment"] = files.remove(&id).unwrap_or(Value::Null);

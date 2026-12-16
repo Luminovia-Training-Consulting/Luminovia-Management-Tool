@@ -138,8 +138,11 @@ async fn topics(
     Ok((keys, out))
 }
 async fn course_run(db: &mut PgConnection, r: &PgRow) -> Result<Value> {
-    let rows=sqlx::query("select starts_at::text,ends_at::text,mode,platform,has_venue,venue_name from private.portable_course_slots
-        where course_run_id=$1::text::uuid order by starts_at,id limit 61").bind(txt(r,"id")?).fetch_all(db).await?;
+    let rows = crate::invoice_repository::projection_dao::portable_course_slots_for_course_run_id(
+        &txt(r, "id")?,
+    )
+    .row_all(db)
+    .await?;
     if !(1..=60).contains(&rows.len()) {
         return Err(BAD);
     }
@@ -196,13 +199,10 @@ fn settings(slots: &[Value], data: &Value, key: &str) -> Result<Value> {
     Ok(json!(items))
 }
 async fn extras(db: &mut PgConnection, id: &str, linked: bool, onsite: bool) -> Result<Value> {
-    let raw = sqlx::query_scalar::<_, String>(
-        "select training_components::text from private.pricing_jobs where id=$1::text::uuid",
-    )
-    .bind(id)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let raw = crate::invoice_repository::projection_dao::pricing_jobs_for_id(&id)
+        .scalar_optional::<String>(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let mut plan: Value = serde_json::from_str(&raw).map_err(|_| INVALID)?;
     if plan.as_object().ok_or(INVALID)?.len() != 2 {
         return Err(INVALID);
@@ -241,10 +241,11 @@ async fn price(db: &mut PgConnection, j: &PgRow) -> Result<Value> {
             "total_amount":amount(j,"total_amount")?,"rate_unit":unit}),
         );
     }
-    let row=sqlx::query("select gross,policy_version,pricing_mode,gross_amount::text,gross_total_amount::text,currency,
-        platform_share_fixed_total::text,platform_share_per_teaching_day::text,platform_percent_override::text,platform_percent::text
-        from private.pricing_visible_policy where id=$1::text::uuid")
-        .bind(txt(j,"id")?).fetch_optional(db).await?.ok_or(DENIED)?;
+    let row =
+        crate::invoice_repository::projection_dao::pricing_visible_policy_for_id(&txt(j, "id")?)
+            .row_optional(db)
+            .await?
+            .ok_or(DENIED)?;
     let split = txt(&row, "pricing_mode")? == "role_split";
     if !row.try_get::<bool, _>("gross")?
         && (!split || row.try_get::<Option<i32>, _>("policy_version")?.is_none())
@@ -280,8 +281,9 @@ async fn assignment(
     slots: &[Value],
 ) -> Result<()> {
     let id = txt(j, "id")?;
-    let claims=sqlx::query("select id::text,display_name,recorded from private.portable_claims where job_id=$1::text::uuid limit 2")
-        .bind(id).fetch_all(&mut *db).await?;
+    let claims = crate::invoice_repository::projection_dao::portable_claims_for_job_id(&id)
+        .row_all(&mut *db)
+        .await?;
     let [c] = claims.as_slice() else {
         return Ok(());
     };
@@ -391,10 +393,10 @@ pub(super) async fn export(db: &mut PgConnection, args: Request) -> Result<Value
     let mut job_slots = Vec::new();
     let mut offer_topics = None;
     if let Some(id) = job_id {
-        let j=sqlx::query("select id::text,course_run_id::text,title,description,customer_name,delivery_type,time_zone,location,
-            terms,requires_contract,claim_deadline::text,status,currency,rate_unit,amount::text,total_amount::text,
-            company_internal,own_lecturers_only,capacity_source,standalone,quoted,has_components from private.portable_jobs where id=$1::text::uuid")
-            .bind(id).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let j = crate::invoice_repository::projection_dao::portable_jobs_for_id(&id)
+            .row_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
         run_id = j.try_get("course_run_id")?;
         linked = run_id.is_some()
             && !j.try_get::<bool, _>("capacity_source")?
@@ -443,9 +445,10 @@ pub(super) async fn export(db: &mut PgConnection, args: Request) -> Result<Value
         }
     }
     if let Some(id) = run_id.as_deref() {
-        let r=sqlx::query("select id::text,template_id::text,venue,delivery_type,time_zone,teaching_language,required,name,overrides_enabled,
-            mode,platform,has_venue,venue_name from private.portable_runs where id=$1::text::uuid")
-            .bind(id).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let r = crate::invoice_repository::projection_dao::portable_runs_for_id(&id)
+            .row_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
         company = r.try_get::<Option<String>, _>("name")?.or(company);
         if linked {
             template_id = Some(r.try_get("template_id")?);
@@ -458,8 +461,10 @@ pub(super) async fn export(db: &mut PgConnection, args: Request) -> Result<Value
         }
     }
     if let Some(id) = template_id.as_deref() {
-        let r=sqlx::query("select title,description,syllabus,prerequisites,exam_required,name,amount::text,currency,rate_unit from private.portable_templates where id=$1::text::uuid")
-            .bind(id).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let r = crate::invoice_repository::projection_dao::portable_templates_for_id(&id)
+            .row_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
         if run_id.is_none() {
             company = r.try_get("name")?;
         }

@@ -155,11 +155,18 @@ impl Command {
         if !admin && !flag(&person, "teacher")? {
             return Ok(status("not_eligible"));
         }
-        if let Some((claim,job,state,exception))=sqlx::query_as::<_,(String,String,String,bool)>("select id::text,job_id::text,status,overridden from private.allocation_history where idempotency_key=$1::text::uuid")
- .bind(&self.request).fetch_optional(&mut *db).await?{
- if job!=self.key||self.review.is_some()&&exception!=self.override_missing{return Ok(status("idempotency_conflict"))}
- return Ok(json!({"claim_id":claim,"status":state}))
- }
+        if let Some((claim, job, state, exception)) =
+            crate::invoice_repository::projection_dao::allocation_history_for_idempotency_key(
+                &self.request,
+            )
+            .record_optional::<(String, String, String, bool)>(&mut *db)
+            .await?
+        {
+            if job != self.key || self.review.is_some() && exception != self.override_missing {
+                return Ok(status("idempotency_conflict"));
+            }
+            return Ok(json!({"claim_id":claim,"status":state}));
+        }
         if crate::invoice_repository::row_dao::allocate_jobs()
             .optional(&mut *db)
             .await?

@@ -110,13 +110,11 @@ async fn agreements(db: &mut PgConnection, claim: &str, f: &Facts) -> Result<Vec
 }
 pub(super) async fn exception(db: &mut PgConnection, args: Exception) -> Result<Value> {
     authorize(db, true).await?;
-    let (id, reason, status): (String, String, String) = sqlx::query_as(
-        "select claim_id::text,reason,status from private.case_requests where id=$1::text::uuid",
-    )
-    .bind(key(args.p_request_id)?)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(BAD)?;
+    let (id, reason, status): (String, String, String) =
+        crate::invoice_repository::projection_dao::case_requests_for_id(&key(args.p_request_id)?)
+            .record_optional(&mut *db)
+            .await?
+            .ok_or(BAD)?;
     let f = load(db, &[&id]).await?.remove(&id).ok_or(BAD)?;
     let active = sqlx::query(
         "select id::text,amount::text,due_on::text,contract_version from private.series_exceptions

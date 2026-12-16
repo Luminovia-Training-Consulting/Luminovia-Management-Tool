@@ -25,8 +25,10 @@ pub(super) async fn link(db: &mut PgConnection, p: Link) -> Result<Value> {
         .acquire(&mut *db)
         .await?;
     let submitted = json!({"status":"request_submitted"});
-    let prior:Option<(String,String)>=sqlx::query_as("select organisation_id::text,luminovia_user_id::text from private.participant_invite_prior where request_id=$1::text::uuid")
-        .bind(&req).fetch_optional(&mut *db).await?;
+    let prior: Option<(String, String)> =
+        crate::invoice_repository::projection_dao::participant_invite_prior_for_request_id(&req)
+            .record_optional(&mut *db)
+            .await?;
     if let Some((company, previous)) = prior {
         if company != org || previous != code {
             return Err(CONFLICT);

@@ -66,12 +66,9 @@ pub(super) async fn create(
     let key = text(&job)?;
     route(db, COPY).await?;
     if requirements.is_object() {
-        let version: i32 = sqlx::query_scalar(
-            "select lifecycle_version from private.copy_versions where id=$1::text::uuid",
-        )
-        .bind(key)
-        .fetch_one(&mut *db)
-        .await?;
+        let version: i32 = crate::invoice_repository::projection_dao::copy_versions_for_id(&key)
+            .scalar_one(&mut *db)
+            .await?;
         route(db, "/rpc/save_job_matching_requirements").await?;
         jobs::matching::edit(
             db,
@@ -89,12 +86,10 @@ pub(super) async fn create(
         for line in lines {
             line.as_object_mut().ok_or(INVALID)?.remove("session_rates");
         }
-        let version: i32 = sqlx::query_scalar(
-            "select terms_version from private.copy_versions where id=$1::text::uuid",
-        )
-        .bind(key)
-        .fetch_one(&mut *db)
-        .await?;
+        let version: i32 =
+            crate::invoice_repository::projection_dao::copy_versions_for_id_details(&key)
+                .scalar_one(&mut *db)
+                .await?;
         route(db, "/rpc/training_offer_compensation").await?;
         if !crate::invoice_repository::projection_dao::pricing_writer()
             .scalar_one::<bool>(&mut *db)

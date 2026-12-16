@@ -27,12 +27,10 @@ pub(super) async fn report(db: &mut PgConnection, input: Report) -> Result<Value
     context(db, &thread, &post).await?;
     let reason = bounded(&input.p_reason, 5, 2000)?;
     author_lock(db).await?;
-    let existing: Option<String> = sqlx::query_scalar(
-        "select id::text from private.forum_own_cases where post_id=$1::text::uuid",
-    )
-    .bind(&post)
-    .fetch_optional(&mut *db)
-    .await?;
+    let existing: Option<String> =
+        crate::invoice_repository::projection_dao::forum_own_cases_for_post_id(&post)
+            .scalar_optional(&mut *db)
+            .await?;
     if let Some(key) = existing {
         return Ok(Value::String(key));
     }

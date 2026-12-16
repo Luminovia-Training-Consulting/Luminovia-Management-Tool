@@ -163,9 +163,12 @@ impl Scope {
 
 async fn attachments(db: &mut PgConnection, ids: &[String]) -> Result<HashMap<String, Value>> {
     let mut files = HashMap::new();
-    for r in sqlx::query("select id::text,original_name,mime_type,size_bytes::bigint from private.archives_attachments where id=any($1::text[]::uuid[])").bind(ids).fetch_all(db).await?{
- files.insert(text(&r,"id")?,json!({"name":text(&r,"original_name")?,"mime_type":text(&r,"mime_type")?,"size_bytes":r.try_get::<i64,_>("size_bytes")?}));
- }
+    for r in crate::invoice_repository::projection_dao::archives_attachments_for_many_id(&ids)
+        .row_all(db)
+        .await?
+    {
+        files.insert(text(&r,"id")?,json!({"name":text(&r,"original_name")?,"mime_type":text(&r,"mime_type")?,"size_bytes":r.try_get::<i64,_>("size_bytes")?}));
+    }
     Ok(files)
 }
 async fn audit(db: &mut PgConnection, action: &str, id: &str) -> Result<()> {

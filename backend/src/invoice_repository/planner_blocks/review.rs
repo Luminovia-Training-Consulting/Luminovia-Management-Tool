@@ -1,3 +1,5 @@
+#[path = "slot_dao.rs"]
+mod slot_dao;
 use super::*;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -58,14 +60,7 @@ async fn sessions(
     }
     // Summaries only need the time bounds and duration. Keep the chronological
     // order for details, where the actual sessions are returned to the caller.
-    let query = if detail {
-        "select job_id::text,starts_at::text,ends_at::text from private.block_slots s
-         where job_id=any($1::text[]::uuid[]) order by s.starts_at,s.id limit $2"
-    } else {
-        "select job_id::text,starts_at::text,ends_at::text from private.block_slots s
-         where job_id=any($1::text[]::uuid[]) limit $2"
-    };
-    super::super::period::bounded_rows(db, sqlx::query(query).bind(keys), |row| {
+    slot_dao::slots(db, keys, detail, |row| {
         result
             .entry(row.try_get(0)?)
             .or_default()
@@ -217,7 +212,9 @@ pub(super) async fn detail(db: &mut PgConnection, key: &str) -> Result<Value> {
     value["contact"] = json!("Luminovia Management");
     value["course_assistance"] = Value::Null;
     if manager {
-        let b=sqlx::query("select external_id,source_version,module_key,source::text,reviewed::text from private.block_originals where job_id=$1::text::uuid").bind(key).fetch_one(&mut *db).await?;
+        let b = crate::invoice_repository::projection_dao::block_originals_for_job_id(&key)
+            .row_one(&mut *db)
+            .await?;
         let source = decode(b.try_get(3)?)?;
         let reviewed = decode(b.try_get(4)?)?;
         for field in ["external_id", "source_version", "module_key"] {
@@ -333,32 +330,25 @@ fn apply(
     Ok(())
 }
 async fn lifecycle(db: &mut PgConnection, key: &str, action: &str, values: Value) -> Result<()> {
-    let version: i32 = sqlx::query_scalar(
-        "select lifecycle_version from private.block_edit_jobs where id=$1::text::uuid",
-    )
-    .bind(key)
-    .fetch_one(&mut *db)
-    .await?;
+    let version: i32 = crate::invoice_repository::projection_dao::block_edit_jobs_for_id(&key)
+        .scalar_one(&mut *db)
+        .await?;
     let request = crate::invoice_repository::request_keys::fresh()?;
     jobs::block_lifecycle(db,json!({"p_job_id":key,"p_expected_version":version,"p_action":action,"p_request_id":request,"p_payload":values})).await?;
     Ok(())
 }
 async fn publish(db: &mut PgConnection, key: &str, data: &Value, provisional: bool) -> Result<()> {
-    let starts = crate::invoice_repository::period::first_session_start(
-        db,
-        sqlx::query(
-            "select starts_at::text from private.block_slots s where job_id=$1::text::uuid",
-        )
-        .bind(key),
-    )
-    .await?;
+    let starts = slot_dao::first(db, key).await?;
     if !ready(data, provisional, starts, Timestamp::now()) {
         return Err(BAD);
     }
     let fee_cents =
         i64::try_from(data["lecturer_fee_cents"].as_u64().ok_or(BAD)?).map_err(|_| BAD)?;
     let fee = fixed(i128::from(fee_cents))?;
-    let (version,terms,amount,total):(i32,String,String,String)=sqlx::query_as("select terms_version,terms,amount::text,total_amount::text from private.block_edit_jobs where id=$1::text::uuid for update").bind(key).fetch_one(&mut *db).await?;
+    let (version, terms, amount, total): (i32, String, String, String) =
+        crate::invoice_repository::projection_dao::block_edit_jobs_for_id_locked(&key)
+            .record_one(&mut *db)
+            .await?;
     let next = if terms != text(data, "terms")?
         || cents(&amount)? != fee_cents
         || cents(&total)? != fee_cents
@@ -437,14 +427,16 @@ pub(super) async fn edit(db: &mut PgConnection, p: Edit) -> Result<Value> {
     {
         return Err(BAD);
     }
-    let status: String = sqlx::query_scalar(
-        "select status from private.block_edit_jobs where id=$1::text::uuid for update",
-    )
-    .bind(&key)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(BAD)?;
-    let (version,raw,mut provisional,source):(i32,String,bool,String)=sqlx::query_as("select version,reviewed::text,provisional,source::text from private.block_edit_imports where job_id=$1::text::uuid for update").bind(&key).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    let status: String =
+        crate::invoice_repository::projection_dao::block_edit_jobs_for_id_locked_status(&key)
+            .scalar_optional(&mut *db)
+            .await?
+            .ok_or(BAD)?;
+    let (version, raw, mut provisional, source): (i32, String, bool, String) =
+        crate::invoice_repository::projection_dao::block_edit_imports_for_job_id(&key)
+            .record_optional(&mut *db)
+            .await?
+            .ok_or(BAD)?;
     if version != p.p_expected_version {
         return Err(STALE);
     }

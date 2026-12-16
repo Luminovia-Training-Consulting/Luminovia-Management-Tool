@@ -186,11 +186,9 @@ impl Operation {
             return Ok((scope.defaults(), false));
         };
         let row=match scope{
- Scope::Personal=>sqlx::query("select title,description,meeting_url,starts_at::text,ends_at::text,time_zone,edit_version as version
- from private.planner_write_events where id=$1::text::uuid").bind(id).fetch_optional(db).await?.ok_or(DENIED)?,
+ Scope::Personal=>crate::invoice_repository::projection_dao::planner_write_events_for_id(&id).row_optional(db).await?.ok_or(DENIED)?,
  Scope::Global=>global::lock(db,id).await?,
- Scope::Availability=>sqlx::query("select kind,notes,share_with_management,starts_at::text,ends_at::text,time_zone,version
- from private.personal_write_availability where id=$1::text::uuid").bind(id).fetch_optional(db).await?.ok_or(DENIED)?
+ Scope::Availability=>crate::invoice_repository::projection_dao::personal_write_availability_for_id_details(&id).row_optional(db).await?.ok_or(DENIED)?
  };
         if row.try_get::<i32, _>("version")? != self.expected {
             return Err(STALE);
@@ -368,13 +366,10 @@ pub(in super::super) async fn apply(db: &mut PgConnection, p: Request) -> Result
         .acquire(&mut *db)
         .await?;
     let hash = Sha256::digest(bytes.as_bytes()).to_vec();
-    if let Some((saved, result)) = sqlx::query_as::<_, (Vec<u8>, String)>(
-        "select request_digest,result::text from private.planner_write_commands
- where request_id=$1::text::uuid",
-    )
-    .bind(&request)
-    .fetch_optional(&mut *db)
-    .await?
+    if let Some((saved, result)) =
+        crate::invoice_repository::projection_dao::planner_write_commands_for_request_id(&request)
+            .record_optional::<(Vec<u8>, String)>(&mut *db)
+            .await?
     {
         if hash != saved {
             return Err(BAD);

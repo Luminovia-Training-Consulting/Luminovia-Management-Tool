@@ -39,9 +39,10 @@ fn flag(r: &PgRow, key: &str) -> Result<bool> {
     Ok(r.try_get::<Option<bool>, _>(key)?.unwrap_or(false))
 }
 pub(super) async fn scope(db: &mut PgConnection, key: &str) -> Result<PgRow> {
-    sqlx::query("select status,lifecycle_version,capacity::int,capacity_basis,course_run_id::text,organisation_id::text,
- archived,active,manager,teacher,courses,gross,visible,company,released,assigned from private.dispatch_scope where id=$1::text::uuid")
- .bind(key).fetch_optional(db).await?.ok_or(DENIED)
+    crate::invoice_repository::projection_dao::dispatch_scope_for_id(&key)
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)
 }
 fn editable(s: &PgRow) -> Result<bool> {
     Ok((flag(s, "manager")? || flag(s, "company")?)
@@ -110,8 +111,11 @@ pub(super) async fn options(db: &mut PgConnection, p: Options) -> Result<Value> 
     {
         return Err(DENIED);
     }
-    let rows=bounded(sqlx::query("select id::text,name,meeting_url from private.dispatch_classes where organisation_id=$1::text::uuid limit 50001")
- .bind(&org).fetch_all(&mut *db).await?)?;
+    let rows = bounded(
+        crate::invoice_repository::projection_dao::dispatch_classes_for_organisation_id(&org)
+            .row_all(&mut *db)
+            .await?,
+    )?;
     let rows = crate::invoice_repository::text_case::named(rows)?;
     let classes = rows.iter().map(class).collect::<Result<Vec<_>>>()?;
     Ok(json!({"classes":classes,"contact":contact(db,&key,&s,Some(&org),false).await?}))
@@ -135,8 +139,10 @@ pub(super) async fn audit(
 pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     let key = id(&p.p_job_id)?;
     let class_id = p.p_class_id.as_deref().map(id).transpose()?;
-    let version:i32=sqlx::query_scalar("select lifecycle_version from private.dispatch_write_jobs where id=$1::text::uuid for update")
- .bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let version: i32 = crate::invoice_repository::projection_dao::dispatch_write_jobs_for_id(&key)
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     if version != p.p_expected_version {
         return Err(STALE);
     }

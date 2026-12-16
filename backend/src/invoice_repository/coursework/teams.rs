@@ -69,8 +69,10 @@ pub(super) async fn change(
         return Err(BAD);
     }
     let ids = ids.into_iter().collect::<Vec<_>>();
-    let prior:Vec<String>=sqlx::query_scalar("select user_id::text from private.coursework_members where team_id=$1::text::uuid order by user_id")
-        .bind(&team).fetch_all(&mut *db).await?;
+    let prior: Vec<String> =
+        crate::invoice_repository::projection_dao::coursework_members_for_team_id(&team)
+            .scalar_all(&mut *db)
+            .await?;
     if prior != ids {
         if locked||sqlx::query("select id from private.coursework_attempts where team_id is null and user_id=any($1::text[]::uuid[]) limit 1")
             .bind(&ids).fetch_optional(&mut *db).await?.is_some(){return Err(STALE)}

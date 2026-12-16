@@ -215,14 +215,10 @@ async fn reserve(db: &mut PgConnection, p: Package, h5p: bool) -> Result<Value> 
 async fn status(db: &mut PgConnection, p: Status) -> Result<Value> {
     context(db, &id(&p.p_run_id)?, &id(&p.p_version_id)?, "").await?;
     require(db, crate::invoice_repository::row_dao::upload_scope()).await?;
-    let Some(row) = sqlx::query(
-        "select id::text,owner_id::text,uploaded_by::text,scope,kind,room_id::text,job_id::text,
-         original_name,mime_type,size_bytes,status,client_id::text,current_version_id::text,
-         created_at::text,deleted_at::text,message_only,expected_sha256
-         from private.upload_package_metadata where id=$1::text::uuid",
-    )
-    .bind(id(&p.p_document_id)?)
-    .fetch_optional(db)
+    let Some(row) = crate::invoice_repository::projection_dao::upload_package_metadata_for_id(&id(
+        &p.p_document_id,
+    )?)
+    .row_optional(db)
     .await?
     else {
         return Ok(Value::Null);

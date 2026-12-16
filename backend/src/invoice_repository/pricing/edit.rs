@@ -153,13 +153,10 @@ mod statements;
 use statements::{INSERT, UPDATE};
 
 pub(super) async fn save(db: &mut PgConnection, mut r: Request) -> Result<Value> {
-    let version = sqlx::query_scalar::<_, i32>(
-        "select terms_version from private.commission_job where id=$1::text::uuid for update",
-    )
-    .bind(&r.id)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(ReadError::Denied)?;
+    let version = crate::invoice_repository::projection_dao::commission_job_for_id(&r.id)
+        .scalar_optional::<i32>(&mut *db)
+        .await?
+        .ok_or(ReadError::Denied)?;
     let row=sqlx::query("select e.organisation_id::text,e.currency,e.version,e.gross,e.edition,p.company_internal,p.rate_unit,p.time_zone,
         p.currency as offer_currency,p.pricing_mode,p.policy_version,p.gross_amount::text,p.gross_total_amount::text,
         p.platform_share_per_teaching_day::text,p.platform_share_fixed_total::text,p.platform_percent_override::text,

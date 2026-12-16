@@ -125,9 +125,12 @@ fn receipt((operation, status, kind, target): Receipt) -> Result<Value> {
 async fn status(db: &mut PgConnection, p: Status) -> Result<Value> {
     parse_uuid_bytes(&p.p_operation_id).map_err(|_| BAD)?;
     local_context!(&mut *db, "deletion_status_id" => &p.p_operation_id).await?;
-    let row=sqlx::query_as::<_,Receipt>(
-        "select id::text,status::text,kind,target_id::text from private.deletion_index_operations where id=$1::text::uuid")
-        .bind(p.p_operation_id).fetch_optional(db).await?.ok_or(DENIED)?;
+    let row = crate::invoice_repository::projection_dao::deletion_index_operations_for_id(
+        &p.p_operation_id,
+    )
+    .record_optional::<Receipt>(db)
+    .await?
+    .ok_or(DENIED)?;
     receipt(row)
 }
 

@@ -170,9 +170,8 @@ impl Import {
             return Ok(result);
         }
         let company: String =
-            sqlx::query_scalar("select name from private.import_companies where id=$1::text::uuid")
-                .bind(&self.company)
-                .fetch_optional(&mut *db)
+            crate::invoice_repository::projection_dao::import_companies_for_id(&self.company)
+                .scalar_optional(&mut *db)
                 .await?
                 .ok_or(DENIED)?;
         let teacher = self.teacher(db).await?;

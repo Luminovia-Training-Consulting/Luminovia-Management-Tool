@@ -13,15 +13,23 @@ pub(super) async fn resolve(
     }
     let mut titles = BTreeMap::<String, String>::new();
     let mut pending = BTreeSet::<String>::new();
-    for r in sqlx::query("select id::text,title,status,assignment,job_status,lifecycle_version,job_version,involved,manager,teacher,unblocked,invited,invoiced,assigned,emergency,rejected
- from private.notice_replacements where id=any($1::text[]::uuid[])").bind(ids).fetch_all(&mut *db).await?{
- let id:String=r.try_get("id")?;
- if !r.try_get::<bool,_>("manager")?&&!r.try_get::<Option<bool>,_>("involved")?.unwrap_or_default(){
- if !candidate(&r)?{continue}
- pending.insert(id.clone());
- }
- titles.insert(id,r.try_get("title")?);
- }
+    for r in crate::invoice_repository::projection_dao::notice_replacements_for_many_id(&ids)
+        .row_all(&mut *db)
+        .await?
+    {
+        let id: String = r.try_get("id")?;
+        if !r.try_get::<bool, _>("manager")?
+            && !r
+                .try_get::<Option<bool>, _>("involved")?
+                .unwrap_or_default()
+        {
+            if !candidate(&r)? {
+                continue;
+            }
+            pending.insert(id.clone());
+        }
+        titles.insert(id, r.try_get("title")?);
+    }
     if !pending.is_empty() {
         let eligible = eligible(db, s.at, &pending).await?;
         titles.retain(|id, _| !pending.contains(id) || eligible.contains(id));
@@ -62,12 +70,10 @@ pub(in crate::invoice_repository) async fn eligible(
         Prerequisites::CheckContract => current_versions(db).await?,
     };
     let mut groups = BTreeMap::<String, Vec<(Timestamp, Timestamp)>>::new();
-    for row in sqlx::query(
-        "select id::text,starts_at::text,ends_at::text from private.notice_replacement_slots
- where id=any($1::text[]::uuid[])",
+    for row in crate::invoice_repository::projection_dao::notice_replacement_slots_for_many_id(
+        &ids.iter().collect::<Vec<_>>(),
     )
-    .bind(ids.iter().collect::<Vec<_>>())
-    .fetch_all(&mut *db)
+    .row_all(&mut *db)
     .await?
     {
         groups.entry(row.try_get("id")?).or_default().push((

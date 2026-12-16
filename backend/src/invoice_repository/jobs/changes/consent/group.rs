@@ -106,11 +106,10 @@ pub(super) async fn validate(
     if claims != ids {
         return Err(STALE);
     }
-    if sqlx::query_scalar::<_, bool>(
-        "select active from private.change_courses where id=$1::text::uuid",
+    if crate::invoice_repository::projection_dao::change_courses_for_id(
+        &root.original["course_run_id"].as_str().ok_or(STALE)?,
     )
-    .bind(root.original["course_run_id"].as_str().ok_or(STALE)?)
-    .fetch_one(&mut *db)
+    .scalar_one::<bool>(&mut *db)
     .await?
     {
         for sql in [

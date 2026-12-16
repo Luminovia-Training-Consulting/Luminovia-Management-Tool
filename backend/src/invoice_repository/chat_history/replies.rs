@@ -50,13 +50,9 @@ pub(super) async fn previews(db: &mut PgConnection, p: Selection) -> Result<Valu
     render(parents).await
 }
 pub(super) async fn parents(db: &mut PgConnection, keys: &[String]) -> Result<Value> {
-    let rows = sqlx::query(
-        "select child_id::text,id::text,room_id::text,sender_name,ciphertext
-         from private.history_parents where child_id=any($1::text[]::uuid[])",
-    )
-    .bind(keys)
-    .fetch_all(db)
-    .await?;
+    let rows = crate::invoice_repository::projection_dao::history_parents_for_many_child_id(&keys)
+        .row_all(db)
+        .await?;
     render(rows).await
 }
 async fn render(rows: Vec<sqlx::postgres::PgRow>) -> Result<Value> {

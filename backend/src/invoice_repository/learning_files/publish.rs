@@ -74,8 +74,10 @@ pub(super) async fn document(db: &mut PgConnection, version: &str, write: bool) 
     .await
 }
 async fn publisher(db: &mut PgConnection, run: &str) -> Result<PgRow> {
-    sqlx::query("select organisation_id::text org,edition,manager,client,teacher,premium from private.learning_file_writer where id=$1::text::uuid")
-        .bind(run).fetch_optional(db).await?.ok_or(DENIED)
+    crate::invoice_repository::projection_dao::learning_file_writer_for_id(&run)
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

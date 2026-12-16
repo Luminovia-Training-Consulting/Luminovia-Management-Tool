@@ -1,6 +1,8 @@
 //! Draft changes and reviews use a pair of revisions. Lock the run first,
 //! then pin the draft and compare both expected versions before writing.
 use super::*;
+#[path = "review_dao.rs"]
+mod review_dao;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,8 +41,7 @@ async fn current(db: &mut PgConnection, v: &Value, published: i32) -> Result<Dra
         None if version == 0 => None,
         _ => return Err(CONFLICT),
     };
-    let review=sqlx::query_scalar("select state from private.materials_edit_reviews where published_version=$1 and draft_version=$2 for update")
- .bind(published).bind(version).fetch_optional(db).await?;
+    let review = review_dao::state(db, published, version).await?;
     Ok(Draft {
         published,
         version,
@@ -104,8 +105,11 @@ async fn migrate(db: &mut PgConnection, run: &str, v: &Value, published: i32) ->
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let current:Option<i32>=sqlx::query_scalar("select course_content_version from private.materials_edit_enrolled where user_id=$1::text::uuid for update")
- .bind(&user).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let current: Option<i32> =
+        crate::invoice_repository::projection_dao::materials_edit_enrolled_for_user_id(&user)
+            .scalar_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     if current == Some(target) {
         return Ok(());
     }

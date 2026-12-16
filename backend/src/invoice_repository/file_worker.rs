@@ -319,11 +319,9 @@ async fn present(
 // Deletion confirmation records storage fences for all selected versions.
 // Pending owner, uploader, job and room removals also fence the exact upload.
 async fn fenced(db: &mut PgConnection, id: &str) -> Result<bool> {
-    let facts: Option<(bool, bool)> = sqlx::query_as(
-        "select operation_fence,storage_fence from private.file_worker_fence_facts where document_id=$1::text::uuid",
-    )
-    .bind(id)
-    .fetch_optional(db)
-    .await?;
+    let facts: Option<(bool, bool)> =
+        crate::invoice_repository::projection_dao::file_worker_fence_facts_for_document_id(&id)
+            .record_optional(db)
+            .await?;
     Ok(facts.is_none_or(|(operation, storage)| operation || storage))
 }

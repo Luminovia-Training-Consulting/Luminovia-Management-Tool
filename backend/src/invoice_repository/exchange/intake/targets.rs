@@ -170,8 +170,10 @@ impl Import {
         teacher: &str,
         now: i64,
     ) -> Result<ExistingTarget> {
-        let row=sqlx::query("select status,claim_deadline::text from private.import_jobs where id=$1::text::uuid for update")
-            .bind(&target.job).fetch_optional(&mut *db).await?.ok_or(MATCH)?;
+        let row = crate::invoice_repository::projection_dao::import_jobs_for_id(&target.job)
+            .row_optional(&mut *db)
+            .await?
+            .ok_or(MATCH)?;
         let confirmed = self.confirmed(db, target, teacher).await?;
         let selected = self.data.offer.assignee.account_id.is_some();
         let future = self.slots[0].0 > now;

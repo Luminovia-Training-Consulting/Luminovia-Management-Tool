@@ -115,8 +115,12 @@ async fn content(
             )
             .await?;
         } else {
-            let published=sqlx::query_scalar::<_,bool>("select published_revision_id is not null from private.assist_admin where id=$1::text::uuid")
- .bind(target).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+            let published = crate::invoice_repository::projection_dao::assist_admin_for_id(
+                target.ok_or(DENIED)?,
+            )
+            .scalar_optional::<bool>(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
             if published {
                 return Err(BAD);
             }

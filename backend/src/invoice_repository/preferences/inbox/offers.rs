@@ -15,13 +15,21 @@ pub(super) async fn resolve(
         return Ok(());
     }
     let mut offers = BTreeMap::<String, PgRow>::new();
-    for row in sqlx::query("select id::text,title,status,claim_deadline::text,urgent_reopened_at is not null as urgent,
- teaching_language,languages,required,qualifications,evidence,exempt from private.notice_offers where id=any($1::text[]::uuid[])")
- .bind(ids).fetch_all(&mut *db).await?{
- if row.try_get::<&str,_>("status")?!="published"||row.try_get::<bool,_>("urgent")?{continue}
- if !crate::invoice_repository::vacancies::before_deadline(row.try_get("claim_deadline")?,s.at)?{continue}
- offers.insert(row.try_get("id")?,row);
- }
+    for row in crate::invoice_repository::projection_dao::notice_offers_for_many_id(&ids)
+        .row_all(&mut *db)
+        .await?
+    {
+        if row.try_get::<&str, _>("status")? != "published" || row.try_get::<bool, _>("urgent")? {
+            continue;
+        }
+        if !crate::invoice_repository::vacancies::before_deadline(
+            row.try_get("claim_deadline")?,
+            s.at,
+        )? {
+            continue;
+        }
+        offers.insert(row.try_get("id")?, row);
+    }
     if offers.is_empty() {
         return Ok(());
     }

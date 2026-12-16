@@ -1,5 +1,8 @@
 //! Write the accepted fee and its matching ledger entry together. Use cents
 //! and basis points throughout, including for a zero personal fee.
+#[path = "room_dao.rs"]
+mod room_dao;
+
 use super::*;
 use crate::{invoice_repository::records::cents, platform_split::Budget};
 
@@ -138,12 +141,9 @@ impl Command {
         crate::invoice_repository::notification_create::Notice::Claim(&self.person)
             .insert(db, claim)
             .await?;
-        let room = sqlx::query_scalar::<_, String>(
-            "select id::text from private.allocate_rooms where job_id=$1::text::uuid for update",
-        )
-        .bind(&self.key)
-        .fetch_optional(&mut *db)
-        .await?;
+        let room = crate::invoice_repository::projection_dao::allocate_rooms_for_job_id(&self.key)
+            .scalar_optional::<String>(&mut *db)
+            .await?;
         let room = match room {
             Some(room) => room,
             None => crate::invoice_repository::course_ownership::create_room(db, &self.key).await?,
@@ -160,15 +160,20 @@ impl Command {
             )
             .await?;
         }
-        if let Some(run)=crate::invoice_repository::projection_dao::allocate_runs().scalar_optional::<String>(&mut *db).await?
- &&let Some(room)=sqlx::query_scalar::<_,String>("select id::text from private.allocate_rooms where course_run_id=$1::text::uuid and kind='participant_course' for update")
- .bind(run).fetch_optional(&mut *db).await?{
- self.join(db,&room,true).await?;
- }
+        if let Some(run) = crate::invoice_repository::projection_dao::allocate_runs()
+            .scalar_optional::<String>(&mut *db)
+            .await?
+            && let Some(room) = room_dao::participant_course(&mut *db, &run).await?
+        {
+            self.join(db, &room, true).await?;
+        }
         Ok(())
     }
     async fn join(&self, db: &mut PgConnection, room: &str, course: bool) -> Result<()> {
-        let prior:Option<bool>=sqlx::query_scalar("select removed_at is null from private.allocate_members where room_id=$1::text::uuid for update").bind(room).fetch_optional(&mut *db).await?;
+        let prior: Option<bool> =
+            crate::invoice_repository::projection_dao::allocate_members_for_room_id(&room)
+                .scalar_optional(&mut *db)
+                .await?;
         if course {
             let active = prior == Some(true);
             let n=sqlx::query("update private.allocate_origins set assignment=true,manual=manual and $2,unknown=unknown and $2 where room_id=$1::text::uuid")

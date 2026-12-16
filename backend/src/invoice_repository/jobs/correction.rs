@@ -297,12 +297,9 @@ async fn lock(db: &mut PgConnection, key: &str, version: i32) -> Result<Snapshot
     }
     let current = first_correct_claim(db).await?;
     if let Some((id, lecturer)) = &current {
-        let locked = sqlx::query_scalar::<_, String>(
-            "select lecturer_id::text from private.correct_claims where id=$1::text::uuid for update",
-        )
-        .bind(id)
-        .fetch_optional(&mut *db)
-        .await?;
+        let locked = crate::invoice_repository::projection_dao::correct_claims_for_id(&id)
+            .scalar_optional::<String>(&mut *db)
+            .await?;
         if locked.as_deref() != Some(lecturer.as_str()) {
             return Err(STALE);
         }
@@ -350,12 +347,26 @@ pub(super) async fn write(db: &mut PgConnection, p: Edit) -> Result<Value> {
             .await?;
     }
     authorize(db, Scope::Manager, true).await?;
-    if let Some((old,result,scope))=sqlx::query_as::<_,(Vec<u8>,String,Option<String>)>("select request_digest,result::text,money_scope from private.correct_receipts where request_id=$1::text::uuid").bind(&req).fetch_optional(&mut *db).await?{
- let snapshot=Snapshot::load(db,&job).await?;
- if !match scope.as_deref(){None=>true,Some("gross")=>flag(&snapshot.job,"gross")?,Some("net")=>flag(&snapshot.job,"finance")?,Some("daily_platform")=>snapshot.daily()?,_=>false}{return Err(DENIED)}
- if old!=digest{return Err(BAD)}
- return serde_json::from_str(&result).map_err(|_|INVALID)
- }
+    if let Some((old, result, scope)) =
+        crate::invoice_repository::projection_dao::correct_receipts_for_request_id(&req)
+            .record_optional::<(Vec<u8>, String, Option<String>)>(&mut *db)
+            .await?
+    {
+        let snapshot = Snapshot::load(db, &job).await?;
+        if !match scope.as_deref() {
+            None => true,
+            Some("gross") => flag(&snapshot.job, "gross")?,
+            Some("net") => flag(&snapshot.job, "finance")?,
+            Some("daily_platform") => snapshot.daily()?,
+            _ => false,
+        } {
+            return Err(DENIED);
+        }
+        if old != digest {
+            return Err(BAD);
+        }
+        return serde_json::from_str(&result).map_err(|_| INVALID);
+    }
     let snap = lock(db, &job, p.p_expected_version).await?;
     let view = snap.view()?;
     let mut delta = patch(&p.p_payload, &view)?;

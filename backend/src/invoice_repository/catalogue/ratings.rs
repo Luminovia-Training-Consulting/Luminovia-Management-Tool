@@ -50,7 +50,11 @@ pub(super) async fn read(db: &mut PgConnection, p: Query) -> Result<Value> {
             .ok_or(DENIED)?;
         (None, false)
     };
-    let scores=bounded(sqlx::query("select id::text,run_id::text,mine,score::int,version,available_via_dispatch,premium from private.class_ratings where class_id=$1::text::uuid limit 50001").bind(&class).fetch_all(&mut *db).await?)?;
+    let scores = bounded(
+        crate::invoice_repository::projection_dao::class_ratings_for_class_id(&class)
+            .row_all(&mut *db)
+            .await?,
+    )?;
     let mut sum = 0_i64;
     let mut count = 0_i64;
     let mut rating = Value::Null;

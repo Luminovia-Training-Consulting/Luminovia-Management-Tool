@@ -109,9 +109,10 @@ impl Context {
     async fn load(db: &mut PgConnection, run: String) -> Result<Self> {
         parse_uuid_bytes(&run).map_err(|_| BAD)?;
         let run = run.to_ascii_lowercase();
-        let row=sqlx::query("select manager,client,teacher,learner,organisation_id::text,title,name,edition,expires_at::text,
-            verified,actor::text,customer from private.evaluation_courses where id=$1::text::uuid")
-            .bind(&run).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let row = crate::invoice_repository::projection_dao::evaluation_courses_for_id(&run)
+            .row_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
         let now = Timestamp::now();
         let last=crate::invoice_repository::period::final_end(db,sqlx::query("select ends_at::text from private.evaluation_slots where course_run_id=$1::text::uuid").bind(&run)).await?;
         let complete = last.is_some_and(|t| t < now);

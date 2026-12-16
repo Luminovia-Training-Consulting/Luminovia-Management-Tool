@@ -10,12 +10,26 @@ pub(in crate::invoice_repository::jobs) async fn cancel(
     let why = reason(p.p_reason.as_deref().unwrap_or_default(), 5)?;
     request_lock(db, &request).await?;
     let payload = json!({"action":"cancel","claim_id":key,"reason":why});
-    if let Some((old,claim))=sqlx::query_as::<_,(String,String)>("select payload::text,result::text from private.release_write_actions where request_id=$1::text::uuid")
- .bind(&request).fetch_optional(&mut *db).await?{
- if serde_json::from_str::<Value>(&old).map_err(|_|INVALID)?!=payload{return Err(BAD)}
- let visible:bool=sqlx::query_scalar("select exists(select from private.release_claims_v2 where id=$1::text::uuid)").bind(&key).fetch_one(db).await?;
- return if visible{Ok(json!(claim))}else{Err(DENIED)}
- }
+    if let Some((old, claim)) =
+        crate::invoice_repository::projection_dao::release_write_actions_for_request_id(&request)
+            .record_optional::<(String, String)>(&mut *db)
+            .await?
+    {
+        if serde_json::from_str::<Value>(&old).map_err(|_| INVALID)? != payload {
+            return Err(BAD);
+        }
+        let visible: bool = sqlx::query_scalar(
+            "select exists(select from private.release_claims_v2 where id=$1::text::uuid)",
+        )
+        .bind(&key)
+        .fetch_one(db)
+        .await?;
+        return if visible {
+            Ok(json!(claim))
+        } else {
+            Err(DENIED)
+        };
+    }
     let source = Locked::load(db, key).await?;
     if source.own && short(source.first, Timestamp::now()) {
         return Err(BAD);
@@ -158,8 +172,11 @@ impl Locked {
         }
         for (room, owner) in rooms {
             if sqlx::query("select room_id from private.release_write_members where room_id=$1::text::uuid and removed_at is null for update").bind(&room).fetch_optional(&mut *db).await?.is_none(){continue}
-            let (manual,unknown,assignment):(bool,bool,bool)=sqlx::query_as("select manual,unknown,assignment from private.release_write_origins where room_id=$1::text::uuid for update")
- .bind(&room).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+            let (manual, unknown, assignment): (bool, bool, bool) =
+                crate::invoice_repository::projection_dao::release_write_origins_for_room_id(&room)
+                    .record_optional(&mut *db)
+                    .await?
+                    .ok_or(STALE)?;
             if manual {
                 continue;
             }
