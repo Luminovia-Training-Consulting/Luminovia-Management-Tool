@@ -14,7 +14,7 @@ revamp-tools = ["dep:serde_json", "dep:sha2", "dep:libc"]
 # uses scoped storage and may only contact Supabase Auth for identity.
 finance-api = ["finance-db"]
 calendar-api = ["finance-db"]
-finance-db = ["dep:futures-core", "tokio/process", "dep:tempfile", "dep:ed25519-dalek", "dep:native-tls", "dep:tokio-native-tls", "dep:subtle", "dep:zip", "dep:multer", "dep:bytes", "dep:rsa", "sha2/oid", "dep:hyper", "dep:hyper-util", "hyper/server", "hyper-util/service", "dep:libc", "dep:pgp", "dep:rand", "dep:hmac", "dep:zeroize", "dep:getrandom", "dep:form_urlencoded", "dep:sha2", "dep:sha1", "dep:md-5", "dep:jiff", "http-server", "dep:time", "dep:reqwest", "dep:serde_json", "dep:sea-query", "dep:sea-query-sqlx", "dep:sqlx", "dep:base64", "dep:p256", "dep:hkdf", "dep:aes-gcm", "dep:httpdate", "dep:flate2", "dep:krilla", "dep:rustybuzz", "dep:unicode-normalization"]
+finance-db = ["dep:rustix", "dep:futures-core", "tokio/process", "dep:tempfile", "dep:ed25519-dalek", "dep:native-tls", "dep:tokio-native-tls", "dep:subtle", "dep:zip", "dep:multer", "dep:bytes", "dep:rsa", "sha2/oid", "dep:hyper", "dep:hyper-util", "hyper/server", "hyper-util/service", "dep:libc", "dep:pgp", "dep:rand", "dep:hmac", "dep:zeroize", "dep:getrandom", "dep:form_urlencoded", "dep:sha2", "dep:sha1", "dep:md-5", "dep:jiff", "http-server", "dep:time", "dep:reqwest", "dep:serde_json", "dep:sea-query", "dep:sea-query-sqlx", "dep:sqlx", "dep:base64", "dep:p256", "dep:hkdf", "dep:aes-gcm", "dep:httpdate", "dep:flate2", "dep:krilla", "dep:rustybuzz", "dep:unicode-normalization"]
 h5p-runtime = ["http-server", "tokio/fs", "dep:libc", "dep:http-body", "dep:url", "dep:percent-encoding", "dep:serde_json"]
 storage-export = ["dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:tokio", "tokio/io-std"]
 http-server = ["dep:axum", "dep:http-body-util", "dep:serde", "dep:tokio"]
@@ -112,6 +112,7 @@ serde = { version = "1", features = ["derive"], optional = true }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "signal", "sync", "time"], optional = true }
 
 [target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", optional = true, features = ["fs", "process"] }
 libc = { version = "0.2", optional = true }
 
 [lints.rust]

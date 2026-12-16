@@ -1963,7 +1963,8 @@ process.stdout.write(JSON.stringify({ installation_id, edition, release_commit, 
     });
   const marker = write("reject", "1");
   const failed = launch();
-  assert.notEqual(failed.status, 0);
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /academy_install_renewal_database_receipt/);
   assert.deepEqual(
     JSON.parse(readFileSync(join(browser, "release.json"), "utf8")),
     original,
@@ -1978,6 +1979,34 @@ process.stdout.write(JSON.stringify({ installation_id, edition, release_commit, 
     JSON.parse(readFileSync(join(browser, "release.json"), "utf8")),
     renewed,
   );
+});
+
+test("native publication requires the matching lock and two private directories", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "academy-publish-"));
+  const current = join(root, "browser");
+  const stage = join(root, ".browser-previous-Abc123");
+  mkdirSync(current, { mode: 0o700 });
+  writeFileSync(join(current, "release.json"), "original");
+  const lock = acquireAcademyBrowserMaintenanceLock(root);
+  t.after(() => {
+    lock.release();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const run = (input) =>
+    spawnSync(offlineAcademyOperator(), ["--publish-browser", stage], {
+      stdio: [input, "ignore", "ignore"],
+      env: {},
+    }).status;
+  symlinkSync(current, stage);
+  assert.equal(run(lock.descriptor), 1);
+  rmSync(stage);
+  mkdirSync(stage, { mode: 0o700 });
+  writeFileSync(join(stage, "release.json"), "next");
+  assert.equal(run("ignore"), 1);
+  assert.equal(readFileSync(join(current, "release.json"), "utf8"), "original");
+  assert.equal(run(lock.descriptor), 0);
+  assert.equal(readFileSync(join(current, "release.json"), "utf8"), "next");
+  assert.equal(readFileSync(join(stage, "release.json"), "utf8"), "original");
 });
 
 test("the browser maintenance lock recovers from SIGKILL and retains mutual exclusion with the old installer", async (t) => {
@@ -2033,18 +2062,13 @@ test("an inherited maintenance lock survives the Node process until its mutator 
   const finish = join(root, "finish");
   const done = join(root, "done");
   const worker = `
-import os
-from pathlib import Path
-from sys import argv
-from time import sleep
-os.fstat(3)
-print("Ready", flush=True)
-for _ in range(250):
-    if Path(argv[1]).exists():
-        break
-    sleep(0.02)
-os.close(3)
-Path(argv[2]).touch()
+import { fstatSync, closeSync, existsSync, writeFileSync } from "node:fs";
+import { setTimeout as wait } from "node:timers/promises";
+fstatSync(0);
+console.log("Ready");
+for (let i=0; i<250 && !existsSync(process.argv[1]); i++) await wait(20);
+closeSync(0);
+writeFileSync(process.argv[2], "");
 `;
   const child = spawn(
     process.execPath,
@@ -2055,8 +2079,8 @@ Path(argv[2]).touch()
     import { spawn } from "node:child_process";
     import { acquireAcademyBrowserMaintenanceLock } from ${JSON.stringify(module)};
     const lock = acquireAcademyBrowserMaintenanceLock(process.argv[1]);
-    const worker = spawn("python3", ["-I", "-c", ${JSON.stringify(worker)}, process.argv[2], process.argv[3]], {
-      stdio: ["ignore", "pipe", "inherit", lock.descriptor],
+    const worker = spawn(process.execPath, ["--input-type=module", "-e", ${JSON.stringify(worker)}, process.argv[2], process.argv[3]], {
+      stdio: [lock.descriptor, "pipe", "inherit"],
     });
     worker.stdout.pipe(process.stdout);
   `,

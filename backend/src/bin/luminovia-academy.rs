@@ -1,5 +1,7 @@
 //! Local operator. Only --check-public performs public HTTP probes. No listener, HTTP parameters, DSN or credential
 //! arguments. A single signed command and its receipt travel over private pipes.
+#[cfg(target_os = "linux")]
+mod academy_exchange;
 mod academy_export;
 mod academy_health;
 mod academy_operator;
@@ -9,6 +11,16 @@ mod academy_registry;
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
+    #[cfg(target_os = "linux")]
+    if let [mode, stage] = args.as_slice()
+        && mode == "--publish-browser"
+    {
+        if academy_exchange::publish(std::path::Path::new(stage)).is_err() {
+            eprintln!("academy_install_atomic_replacement_failed");
+            std::process::exit(1);
+        }
+        return;
+    }
     #[cfg(target_os = "linux")]
     if args.first().is_some_and(|s| s == "--offboard") {
         match academy_export::host::run(&args[1..]) {

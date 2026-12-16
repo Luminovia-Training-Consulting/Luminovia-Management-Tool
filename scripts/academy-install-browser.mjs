@@ -29,6 +29,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 import {
+  offlineAcademyOperator,
   verifyAcademyLicence,
   verifyAcademyLicenceRenewal,
 } from "./academy-licence.mjs";
@@ -45,22 +46,6 @@ const rateTemplate = new URL(
   import.meta.url,
 );
 const revisionPattern = /^[0-9a-f]{40}$/;
-const swapBrowserDirectories = `
-import ctypes
-import os
-import sys
-
-# Keep the inherited maintenance lock alive through the entire exchange.
-os.fstat(3)
-AT_FDCWD = -100
-RENAME_EXCHANGE = 2
-rename = ctypes.CDLL(None, use_errno=True).renameat2
-rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
-rename.restype = ctypes.c_int
-if rename(AT_FDCWD, os.fsencode(sys.argv[1]), AT_FDCWD, os.fsencode(sys.argv[2]), RENAME_EXCHANGE) != 0:
-    sys.exit(1)
-`;
-
 function requirePrivateDirectory(path) {
   const state = lstatSync(path);
   if (
@@ -385,11 +370,11 @@ export async function installAcademyBrowser(
         // release even if the process exits before reporting the exchange.
         retainPrevious = true;
         const swap = spawnSync(
-          "python3",
-          ["-I", "-c", swapBrowserDirectories, staged, browserRoot],
+          offlineAcademyOperator(),
+          ["--publish-browser", staged],
           {
-            env: { PATH: process.env.PATH },
-            stdio: ["ignore", "ignore", "ignore", lock.descriptor],
+            env: {},
+            stdio: [lock.descriptor, "ignore", "ignore"],
             timeout: 15000,
           },
         );

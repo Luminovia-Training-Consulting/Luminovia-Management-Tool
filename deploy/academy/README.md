@@ -496,7 +496,7 @@ Send a configurable warning on available seat or storage headroom using the repo
 
 Use a newer signed licence issued for the same installation and edition and the new source revision. Record the current receipt and actual backend image digests. Rehearse the recovery set and upgrade in an independently provisioned copy before maintaining an installation that holds customer records. Quiesce application writers before taking the recovery set. Include PostgreSQL databases and roles, the physical Storage mount, private runtime and signing/encryption configuration, and the persistent configuration volumes. Keep the encrypted recovery set and independent decryption key on different storage. Record the source revision and migration inventory with the set.
 
-Stop the reviewed project's ingress services. Switch the course profile off with the old licence before staging the new package. Linux with Python 3 and a filesystem supporting atomic directory exchange is needed for the browser replacement.
+Stop the reviewed project's ingress services. Switch the course profile off with the old licence before staging the new package. Browser replacement requires the matching Linux Rust operator and a filesystem supporting atomic directory exchange. The installer passes its open maintenance lock to the operator on standard input. The operator validates ownership, lock identity and both private directories before exchanging them atomically.
 
 ```sh
 academy_compose --profile ingress stop web api-ingress

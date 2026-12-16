@@ -1748,6 +1748,7 @@ dependencies = [
  "rand 0.8.6",
  "reqwest",
  "rsa 0.10.0",
+ "rustix",
  "rustybuzz",
  "sea-query",
  "sea-query-sqlx",
