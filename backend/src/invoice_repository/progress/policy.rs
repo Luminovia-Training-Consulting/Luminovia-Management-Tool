@@ -1,4 +1,6 @@
 use super::*;
+#[path = "policy/dao.rs"]
+mod dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Key {
@@ -14,21 +16,12 @@ pub(super) struct Change {
 }
 
 async fn framework(db: &mut PgConnection) -> Result<Value> {
-    let revision = crate::invoice_repository::ordered_rows::number(
-        db,
-        sqlx::query("select revision from private.progress_framework"),
-    )
-    .await?;
+    let revision =
+        crate::invoice_repository::ordered_rows::number(db, dao::framework_revisions()).await?;
     let Some(revision) = revision else {
         return Ok(Value::Null);
     };
-    let body: Option<String> = sqlx::query_scalar(
-        "select content::text from private.progress_framework where revision=$1",
-    )
-    .bind(revision)
-    .fetch_optional(db)
-    .await?
-    .flatten();
+    let body = dao::framework_body(db, revision).await?;
     match body {
         Some(body) => framework_record(revision, &body),
         None => Ok(Value::Null),
@@ -53,24 +46,12 @@ pub(super) fn framework_record(revision: i32, body: &str) -> Result<Value> {
 async fn policy(db: &mut PgConnection, version: Option<i32>) -> Result<Value> {
     let latest = match version {
         Some(version) => Some(version),
-        None => {
-            super::super::ordered_rows::number(
-                db,
-                sqlx::query("select version from private.progress_policies"),
-            )
-            .await?
-        }
+        None => super::super::ordered_rows::number(db, dao::policy_versions()).await?,
     };
     let Some(latest) = latest else {
         return Ok(Value::Null);
     };
-    let row = sqlx::query(policy_fields!(
-        "select",
-        "from private.progress_policies p where p.version=$1"
-    ))
-    .bind(latest)
-    .fetch_optional(db)
-    .await?;
+    let row = super::dao::policy(db, latest).await?;
     row.as_ref()
         .map(policy_record)
         .transpose()
@@ -82,14 +63,11 @@ pub(super) async fn read(db: &mut PgConnection, input: Key) -> Result<Value> {
     let manage = ctx.try_get::<bool, _>("manager")? && ctx.try_get::<bool, _>("writable")?;
     let latest = policy(db, None).await?;
     let framework = framework(db).await?;
-    let assignments = sqlx::query_as::<_, (String, String)>(
-        "select id::text,title from private.progress_assignments a order by title,a.id",
-    )
-    .fetch_all(db)
-    .await?
-    .into_iter()
-    .map(|(id, title)| json!({"id":id,"title":title}))
-    .collect::<Vec<_>>();
+    let assignments = dao::assignments(db)
+        .await?
+        .into_iter()
+        .map(|(id, title)| json!({"id":id,"title":title}))
+        .collect::<Vec<_>>();
     Ok(json!({"head":latest,"framework":framework,"assignments":assignments,"can_manage":manage}))
 }
 fn optional_id(value: &Value) -> Result<Option<String>> {
@@ -174,11 +152,10 @@ async fn publish(db: &mut PgConnection, run: &str, p: &Value, revision: i32) -> 
             return Err(STALE);
         }
     }
-    sqlx::query("insert into private.progress_set_policy(run_id,version,attendance_percent,assignment_id,competency_pin,
- competency_id,minimum_level_id,lecturer_verification,target_at,created_by)
- values($1::text::uuid,$2,$3,$4::text::uuid,$5,$6::text::uuid,$7::text::uuid,$8,$9::text::timestamptz,auth.uid())")
- .bind(run).bind(revision).bind(percent).bind(assignment).bind(pin).bind(competency).bind(level).bind(require).bind(target)
- .execute(db).await?;
+    dao::publish(
+        db, run, revision, percent, assignment, pin, competency, level, require, target,
+    )
+    .await?;
     Ok(())
 }
 pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value> {
@@ -227,15 +204,7 @@ pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value
     if action != "verify" && !ctx.try_get::<bool, _>("manager")? {
         return Err(DENIED);
     }
-    let head = crate::invoice_repository::ordered_rows::latest(
-        db,
-        sqlx::query("select version from private.progress_policies where version is not null"),
-        "version",
-    )
-    .await?
-    .map(|row| row.try_get::<i32, _>("version"))
-    .transpose()?
-    .unwrap_or_default();
+    let head = dao::head(db).await?;
     let mut learner = None;
     let mut requirement = None;
     let revision;
@@ -255,14 +224,11 @@ pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value
             .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        let current = sqlx::query_scalar::<_, Option<i32>>(
-            "select course_completion_policy_version from private.progress_set_enrolment for update",
-        ).fetch_optional(&mut *db).await?.ok_or(DENIED)?.unwrap_or_default();
-        if sqlx::query("select user_id from private.progress_certificates where revoked_at is null")
-            .fetch_optional(&mut *db)
+        let current = dao::enrolment_version(db)
             .await?
-            .is_some()
-        {
+            .ok_or(DENIED)?
+            .unwrap_or_default();
+        if dao::has_certificate(db).await? {
             return Err(STALE);
         }
         let requested = if p["policy_version"].is_null() {
@@ -277,13 +243,7 @@ pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value
             if current == head {
                 return Ok(json!(head));
             }
-            let change = sqlx::query(
-                crate::invoice_repository::business_activity::REVIEWED_UPDATED_PROGRESS_SET_PIN,
-            )
-            .bind(head)
-            .execute(&mut *db)
-            .await?;
-            if change.rows_affected() != 1 {
+            if !crate::invoice_repository::workflow_activity_dao::pin(db, head).await? {
                 return Err(STALE);
             }
             revision = head;
@@ -314,19 +274,12 @@ pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value
             if !(3..=500).contains(&reason.chars().count()) {
                 return Err(BAD);
             }
-            let latest = crate::invoice_repository::ordered_rows::latest(
-                db,
-                sqlx::query("select revision from private.progress_decisions where policy_version=$1 and requirement=$2 and revision is not null")
-                    .bind(current).bind(kind),
-                "revision",
-            ).await?.map(|row| row.try_get::<i32, _>("revision")).transpose()?.unwrap_or_default();
+            let latest = dao::latest_decision(db, current, kind).await?;
             if latest != expected {
                 return Err(STALE);
             }
             revision = latest.checked_add(1).ok_or(STALE)?;
-            sqlx::query("insert into private.progress_set_verification(run_id,user_id,policy_version,requirement,revision,accepted,reason,actor_id)
- values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,$7,auth.uid())")
- .bind(&run).bind(&user).bind(current).bind(kind).bind(revision).bind(accepted).bind(reason).execute(&mut *db).await?;
+            dao::decision(db, &run, &user, current, kind, revision, accepted, reason).await?;
             requirement = Some(kind);
         }
         learner = Some(user);

@@ -1,11 +1,11 @@
 use super::{BAD, DENIED, INVALID, Result, STALE, context, id, lock, save_task};
 use crate::invoice_repository::{
     records::instant,
-    work::{ONE_TASK, task_json},
+    work::{task, task_json},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::{PgConnection, Row};
+use sqlx::PgConnection;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -36,12 +36,7 @@ struct BatchItem {
 }
 
 async fn visible(db: &mut PgConnection, key: &str) -> Result<Option<Value>> {
-    sqlx::query(ONE_TASK)
-        .bind(key)
-        .fetch_optional(db)
-        .await?
-        .map(task_json)
-        .transpose()
+    task(db, key).await?.map(task_json).transpose()
 }
 
 pub(super) async fn detail(db: &mut PgConnection, input: Key) -> Result<Value> {
@@ -58,39 +53,30 @@ pub(super) async fn history(db: &mut PgConnection, input: Key) -> Result<Value> 
         crate::invoice_repository::row_dao::workflow_task_scope(),
     )
     .await?;
-    let rows = sqlx::query(
-        "select h.id,h.created_at::text,h.before_state::text,h.after_state::text
-        from private.workflow_history h order by h.id desc limit 100",
-    )
-    .fetch_all(db)
-    .await?;
+    let rows = super::dao::history(db).await?;
     let mut result = Vec::with_capacity(rows.len());
-    for row in rows {
-        let json_value = |field| -> Result<Value> {
-            let raw: Option<&str> = row.try_get(field)?;
+    for (id, created_at, before, after) in rows {
+        let json_value = |raw: Option<&str>| -> Result<Value> {
             raw.map(|value| serde_json::from_str(value).map_err(|_| INVALID))
                 .transpose()
                 .map(|value| value.unwrap_or(Value::Null))
         };
         result.push(json!({
-            "id":row.try_get::<i64,_>("id")?,
-            "at":instant(row.try_get("created_at")?)?,
-            "before":json_value("before_state")?,
-            "after":json_value("after_state")?,
+            "id":id,
+            "at":instant(&created_at)?,
+            "before":json_value(before.as_deref())?,
+            "after":json_value(after.as_deref())?,
         }));
     }
     Ok(Value::Array(result))
 }
 
 async fn related(db: &mut PgConnection, task: &Value, closeout: bool) -> Result<Value> {
-    let row = sqlx::query("select run_id::text,can_update from private.workflow_task_scope")
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+    let (run_id, can_update) = super::dao::scope(db).await?;
     let mut result = json!({
-        "course_run_id":row.try_get::<&str,_>("run_id")?,
+        "course_run_id":run_id,
         "title":task["title"],"due_at":task["due_at"],"time_zone":task["time_zone"],
-        "state":task["state"],"version":task["version"],"can_update":row.try_get::<bool,_>("can_update")?,
+        "state":task["state"],"version":task["version"],"can_update":can_update,
     });
     if !closeout {
         result["description"] = task["description"].clone();

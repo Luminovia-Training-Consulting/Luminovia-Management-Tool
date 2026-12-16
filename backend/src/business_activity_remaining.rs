@@ -245,11 +245,6 @@ more_commands! {
             "update private.intake_write_rows set status=$1,responsible_id=$2::text::uuid,organisation_id=$3::text::uuid,course_run_id=$4::text::uuid,
  version=$5,updated_at=$6::text::timestamptz where version=$7 returning id", "id::uuid", "", "*";
     }
-    ("private", "work_task_templates", "id", "shared_template") {
-        REVIEWED_UPDATED_WORKFLOW_TEMPLATE_WRITE_ROW: "'updated'",
-            "update private.workflow_template_write_row set title=$1,shared=$2,archived=$3,items=$4::text::jsonb,
-            version=$5 returning *", "c.id", "workflow_template_write_row", "id", "id::text,version", "and c.shared";
-    }
     ("public", "client_organisation_memberships", "organisation_id", "all") {
         REVIEWED_UPDATED_ACADEMY_ROLE_CLIENT: "'updated'",
             "update private.academy_role_client set removed_at=null returning *", "c.organisation_id", "academy_role_client", "user_id,organisation_id", "1", "";
@@ -275,8 +270,6 @@ more_commands! {
             "update private.act_materials_edit_enrolled set course_content_version=$1 where course_content_version is null returning *", "c.course_run_id", "act_materials_edit_enrolled", "course_run_id,user_id", "1", "";
         REVIEWED_UPDATED_PARTICIPANT_CHANGE_ENROLMENTS: "updated",
             "update private.participant_change_enrolments set status='removed',updated_at=$1::text::timestamptz where status='enrolled'", "course_run_id";
-        REVIEWED_UPDATED_PROGRESS_SET_PIN: "'updated'",
-            "update private.act_progress_set_pin set course_completion_policy_version=$1 returning *", "c.course_run_id", "act_progress_set_pin", "course_run_id,user_id", "1", "";
         REVIEWED_UPDATED_PARTICIPANT_ASSIGN_ENROLMENTS: "'updated'",
             "update private.participant_assign_enrolments set status='enrolled',course_content_version=$2,updated_at=$3::text::timestamptz where course_run_id=$1::text::uuid returning *", "c.course_run_id", "participant_assign_enrolments", "course_run_id,user_id", "1", "";
         REVIEWED_CREATED_PARTICIPANT_ASSIGN_ENROLMENTS: "created",

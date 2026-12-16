@@ -116,6 +116,10 @@ fn statement_candidates(source: &str) -> usize {
     if lower.contains(['\n', '\r', '\t']) {
         lower = lower.replace(['\n', '\r', '\t'], " ");
     }
+    // A chained SeaQuery method can otherwise look like SELECT DISTINCT.
+    if lower.contains("query::select()") {
+        lower = lower.replace("query::select()", "select_builder");
+    }
     for token in lower
         .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
         .filter(|word| !word.is_empty())
@@ -196,7 +200,7 @@ mod tests {
         assert!(statement_candidates("CREATE OR REPLACE\nVIEW test") > 0);
         assert!(statement_candidates("DELETE\n FROM test") > 0);
         assert_eq!(
-            statement_candidates("Query::select().column(name).from(table)"),
+            statement_candidates("Query::select().distinct().column(name).from(table)"),
             0
         );
     }
@@ -271,6 +275,9 @@ mod tests {
             "access_files",
             "accounting",
             "records",
+            "work",
+            "workflow",
+            "progress",
             "notice_policy",
             "consent_effects",
             "orders/recorded",
@@ -285,6 +292,9 @@ mod tests {
                 module,
                 "accounting"
                     | "records"
+                    | "work"
+                    | "workflow"
+                    | "progress"
                     | "academy_capacity"
                     | "academy_profile"
                     | "academy_upload"
@@ -367,6 +377,15 @@ mod tests {
             ("accounting/claims/dao.rs", 0),
             ("row_dao.rs", 0),
             ("session_dao.rs", 1),
+            ("work/dao.rs", 0),
+            ("workflow/dao.rs", 0),
+            ("workflow/templates/dao.rs", 0),
+            ("workflow_activity_dao.rs", 0),
+            ("progress/dao.rs", 0),
+            ("progress/closeout/dao.rs", 0),
+            ("progress/statistics/dao.rs", 0),
+            ("progress/status/dao.rs", 0),
+            ("progress/policy/dao.rs", 0),
             ("records/dao.rs", 0),
             ("deletion_review/removal/dao.rs", 0),
             ("deletion_review/removal/policy_dao.rs", 1),
@@ -529,7 +548,7 @@ mod tests {
             legacy += counts.queries - counts.bound_statements;
             Ok(())
         })?;
-        assert!(legacy <= 3087, "legacy SQLx markers increased to {legacy}");
+        assert!(legacy <= 3026, "legacy SQLx markers increased to {legacy}");
         Ok(())
     }
 

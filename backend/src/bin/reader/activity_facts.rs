@@ -151,16 +151,23 @@ fn gate(statements: impl Iterator<Item = &'static str>) -> String {
     )
 }
 
+fn replacements(table: &str) -> &'static [&'static str] {
+    match table {
+        "course_closeout_reviews" => luminovia_backend::invoice_repository::closeout_statements(),
+        _ => luminovia_backend::invoice_repository::readiness_state_statements(table),
+    }
+}
 fn active(hook: &Hook) -> impl Iterator<Item = &'static str> + '_ {
     hook.statements
         .iter()
         .copied()
-        .filter(|stmt| !matches!(*stmt, START_POLICY | SETTINGS_INSERT | SETTINGS_UPDATE))
-        .chain(
-            luminovia_backend::invoice_repository::readiness_state_statements(hook.table)
-                .iter()
-                .copied(),
-        )
+        .filter(|stmt| {
+            !matches!(
+                *stmt,
+                REVIEW | START_POLICY | SETTINGS_INSERT | SETTINGS_UPDATE
+            )
+        })
+        .chain(replacements(hook.table).iter().copied())
 }
 
 pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
@@ -197,8 +204,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
             statements,
         } = h;
         let handled = gate(active(h));
-        let migrating =
-            !luminovia_backend::invoice_repository::readiness_state_statements(table).is_empty();
+        let migrating = !replacements(table).is_empty();
         if migrating {
             let prior = gate(statements.iter().copied());
             writeln!(

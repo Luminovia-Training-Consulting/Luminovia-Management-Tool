@@ -33,6 +33,14 @@ pub(super) fn state_write(
     action: &'static str,
     result: Option<SelectStatement>,
 ) -> WithQuery {
+    state_write_for(write, action, Expr::col("course_run_id"), result)
+}
+pub(super) fn state_write_for(
+    write: impl Into<SubQueryStatement>,
+    action: &'static str,
+    target: Expr,
+    result: Option<SelectStatement>,
+) -> WithQuery {
     journal(
         write,
         "state_activity_event",
@@ -40,7 +48,7 @@ pub(super) fn state_write(
         Query::select()
             .expr(Func::cust("auth.uid"))
             .expr(Expr::Constant(action.into()))
-            .column("course_run_id")
+            .expr(target)
             .from("changed")
             .take(),
         result,

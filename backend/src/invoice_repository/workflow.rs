@@ -3,6 +3,7 @@ use super::{InvoiceRepository, InvoiceSession, ReadError, arguments};
 use crate::identifiers::parse_uuid_bytes;
 use sqlx::PgConnection;
 
+mod dao;
 mod tasks;
 mod templates;
 mod withdrawal;

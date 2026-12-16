@@ -38,7 +38,7 @@ impl Save {
     }
 }
 async fn one(db: &mut PgConnection, key: &str) -> Result<Value> {
-    work::task_json(dao::task(db, key).await?.ok_or(DENIED)?)
+    work::task_json(work::task(db, key).await?.ok_or(DENIED)?)
 }
 pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     let f: Fields = serde_json::from_value(p.p_payload.clone()).map_err(|_| BAD)?;

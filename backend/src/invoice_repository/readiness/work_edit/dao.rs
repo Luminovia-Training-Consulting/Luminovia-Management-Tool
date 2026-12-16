@@ -125,40 +125,6 @@ pub(super) async fn update_notice(
         .rows_affected())
 }
 
-pub(super) async fn task(
-    db: &mut PgConnection,
-    key: &str,
-) -> Result<Option<sqlx::postgres::PgRow>> {
-    let mut query = Query::select();
-    for column in [
-        "id",
-        "due_at",
-        "creator_id",
-        "assignee_id",
-        "source_message_id",
-        "room_id",
-        "created_at",
-        "updated_at",
-    ] {
-        query.expr_as(text(column), column);
-    }
-    let (sql, args) = statement(
-        query
-            .columns([
-                "title",
-                "description",
-                "scope",
-                "state",
-                "time_zone",
-                "version",
-                "display_name",
-            ])
-            .from(("private", "work_visible"))
-            .and_where(Expr::col("id").eq(uuid(key))),
-    );
-    Ok(sqlx::query_with(sql, args).fetch_optional(db).await?)
-}
-
 pub(super) struct TaskFields<'a> {
     pub(super) title: &'a str,
     pub(super) description: String,

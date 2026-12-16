@@ -42,7 +42,7 @@ custom functions, identifiers and expressions before expanding its use.
 All nine training DAOs now build statements with SeaQuery. Shared paper lookups use the exam paper DAO. Its
 readiness inputs and some delivery projections still return database rows.
 The inventory test checks for direct SQLx execution calls in the training,
-invoice records and course readiness modules and the nine jobs areas listed above. It caps dynamic SQL assertions by file. It runs in the standard
+invoice records, work, workflow, progress and course readiness modules and the nine jobs areas listed above. It caps dynamic SQL assertions by file. It runs in the standard
 Cargo test suite. New operations must use DAO methods with bound values.
 Keep business modules independent of SQL, including query strings.
 
@@ -75,11 +75,11 @@ comments and tests, miss aliases and generated code, and do not count
 queries executed in production. Review the reader's view definitions
 separately. A count of zero raw batch calls does not mean zero embedded SQL.
 
-The current inventory has 3,557 explicit SQLx query prefixes in 555
-source files. Of these, 523 occur in 86 files named `dao.rs` or ending in
+The current inventory has 3,552 explicit SQLx query prefixes in 555
+source files. Of these, 579 occur in 95 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 470 builder call
-sites in the reviewed DAOs. The remaining 3,087 SQLx markers form the
+markers alone cannot prove use of a builder. There are 526 builder call
+sites in the reviewed DAOs. The remaining 3,026 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
@@ -87,7 +87,9 @@ upper bound checked by the regression test.
 | Ten jobs DAOs including change listing and detail | 86 | 4 |
 | Nine training DAOs | 29 | 0 |
 | Shared exam paper DAO | 3 | 0 |
-| Course readiness DAOs | 69 | 0 |
+| Course readiness DAOs | 68 | 0 |
+| Work, workflow, templates and signed workflow writes | 23 | 0 |
+| Progress, completion policy, statistics, status and closeout | 34 | 0 |
 | Shared journal DAO | 2 | 0 |
 | Invoice records and payment timeline | 6 | 0 |
 | Removal scope and preflight checks | 4 | 1 |
@@ -180,11 +182,26 @@ uses SQLx directly because SeaQuery does not model this transaction control.
 It makes any deferred constraint failure visible before the storage handoff.
 Other deletion adapters and the policy fingerprint still need migration.
 
-Eleven readiness writes share their generated statements with the installer.
-The previous three state statements are used only to compare an existing
+Eleven readiness writes and five workflow writes share their generated statements
+with the installer. The previous four state statements are used only to compare an existing
 trigger with its exact previous definition during upgrade. The active event
 gate admits the new statements. Accounting and readiness share the activity
 writer so the mutation and event use one statement.
+
+The work DAO shares one task projection between the listing, editing,
+closeout and workflow paths. Closeout detail deliberately excludes escalation
+descriptions. Draft selection reserves space for editable offers in a single
+bounded read, then Rust sorts that page chronologically. A list never includes
+a full payload. Detail only returns one for an editable draft in the exact
+requested course scope. A missing course ID selects unlinked drafts only.
+
+Progress streams session end times to Rust using the SQLx stream interface
+from futures-core, already in the dependency graph. The same microsecond
+cutoff applies to attendance and ratings. Attendance includes sessions ending
+at the cutoff. Ratings require every session to have ended earlier and at least
+one session to exist. Policy and subject views share a projection. The review
+lookup streams keys and reads only the winning revision through the same
+two bound statements signed by the installer.
 
 Course readiness now uses a closed set of batch sources. The teaching
 DAO limits each owner’s page separately and streams excess rows. The
@@ -218,7 +235,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,195 files for review. Comments, documentation
+The current scan flagged 1,186 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

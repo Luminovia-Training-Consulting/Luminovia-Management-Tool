@@ -8,7 +8,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
-const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
+mod dao;
+pub(super) use dao::task;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Company {
@@ -141,7 +142,7 @@ struct Actor {
     jobs: bool,
 }
 async fn assignees(db: &mut PgConnection) -> Result<Value, ReadError> {
-    let people:Vec<(String,String)>=bounded(sqlx::query_as("select id::text,display_name from private.work_assignees order by display_name,id limit $1").bind(LIMIT).fetch_all(db).await?)?;
+    let people = bounded(dao::assignees(db).await?)?;
     Ok(Value::Array(
         people
             .into_iter()
@@ -158,33 +159,14 @@ pub(super) fn task_json(r: PgRow) -> Result<Value, ReadError> {
  "source_room_id":optional(&r,"room_id")?,"created_at":when(&r,"created_at")?,"updated_at":when(&r,"updated_at")?}),
     )
 }
-macro_rules! task_rows {($condition:literal)=>{concat!("select id::text,title,description,scope,state,due_at::text,time_zone,version,
- creator_id::text,assignee_id::text,display_name,source_message_id::text,room_id::text,created_at::text,updated_at::text
- from private.work_visible t where ",$condition)}}
-pub(super) const ONE_TASK: &str = task_rows!("id=$1::text::uuid");
-const TASK_ROWS:&str=task_rows!("($1='' or t.state=$1) and ($2::text is null or
- (t.created_at,t.id)<($2::text::timestamptz,$3::text::uuid)) order by t.created_at desc,t.id desc limit $4");
-const TEMPLATES: &str = "select id::text,title,shared,items::text,version,archived,creator_id::text
- from private.work_templates order by created_at desc,id limit $1";
 async fn tasks(db: &mut PgConnection, actor: &Actor, page: Page) -> Result<Value, ReadError> {
-    let rows = sqlx::query(TASK_ROWS)
-        .bind(page.p_state)
-        .bind(page.p_before_at)
-        .bind(page.p_before_id)
-        .bind(page.p_limit)
-        .fetch_all(&mut *db)
-        .await?;
+    let rows = dao::tasks(db, page).await?;
     let mut items = vec![];
     for r in rows {
         items.push(task_json(r)?);
     }
     let mut templates = vec![];
-    for r in bounded(
-        sqlx::query(TEMPLATES)
-            .bind(LIMIT)
-            .fetch_all(&mut *db)
-            .await?,
-    )? {
+    for r in bounded(dao::templates(db).await?)? {
         let shared: bool = r.try_get("shared")?;
         templates.push(json!({"id":text(&r,"id")?,"title":text(&r,"title")?,"shared":shared,"items":parse_json(text(&r,"items")?)?,
  "version":r.try_get::<i32,_>("version")?,"archived":r.try_get::<bool,_>("archived")?,
@@ -197,28 +179,13 @@ async fn tasks(db: &mut PgConnection, actor: &Actor, page: Page) -> Result<Value
     };
     Ok(json!({"can_manage":actor.jobs,"items":items,"assignees":people,"templates":templates}))
 }
-// A closeout task must not retrieve escalation text or references.
-const CLOSEOUT_ROW: &str = "select t.title,t.due_at::text,t.time_zone,t.state,t.version,
-        t.creator_id::text,t.assignee_id::text,v.run_id::text
- from private.work_visible t join private.work_closeout v on v.id=t.id where t.id=$1::text::uuid";
-const ESCALATION_ROW:&str="select t.title,t.description,t.due_at::text,t.time_zone,t.state,t.version,
-        t.creator_id::text,t.assignee_id::text,v.run_id::text
- from private.work_visible t join private.work_escalations v on v.id=t.id where t.id=$1::text::uuid";
 async fn detail(
     db: &mut PgConnection,
     actor: &Actor,
     id: String,
     closeout: bool,
 ) -> Result<Value, ReadError> {
-    let r = sqlx::query(if closeout {
-        CLOSEOUT_ROW
-    } else {
-        ESCALATION_ROW
-    })
-    .bind(id)
-    .fetch_optional(db)
-    .await?
-    .ok_or(ReadError::Denied)?;
+    let r = dao::detail(db, &id, closeout).await?;
     let allowed =
         actor.jobs || actor.id == text(&r, "creator_id")? || actor.id == text(&r, "assignee_id")?;
     let mut result = json!({"course_run_id":text(&r,"run_id")?,"title":text(&r,"title")?,"due_at":when(&r,"due_at")?,
@@ -228,113 +195,45 @@ async fn detail(
     }
     Ok(result)
 }
-const VENUE_ROWS:&str="select id::text,revision,details::text,is_default,archived_at::text from private.work_venues v
- where organisation_id=$1::text::uuid order by v.archived_at nulls first,v.details->>'name',v.id limit 500";
-const PRESET_ROWS: &str = "select id::text,revision,name,config::text from private.work_presets where organisation_id=$1::text::uuid limit $2";
 async fn directory(db: &mut PgConnection, id: String, presets: bool) -> Result<Value, ReadError> {
-    let visible: bool = sqlx::query_scalar(
-        "select exists(select from private.work_clients where id=$1::text::uuid)",
-    )
-    .bind(&id)
-    .fetch_one(&mut *db)
-    .await?;
-    if !visible {
-        return Err(ReadError::Denied);
-    }
-    let mut entries = vec![];
+    use super::training::venues;
+    venues::company(db, &id).await?;
+    let mut entries = Vec::new();
     if presets {
-        for r in bounded(
-            sqlx::query(PRESET_ROWS)
-                .bind(id)
-                .bind(LIMIT)
-                .fetch_all(db)
-                .await?,
-        )? {
-            let name = text(&r, "name")?;
-            let key = (None, name.to_lowercase(), None, text(&r, "id")?.to_owned());
-            entries.push((key,json!({"id":text(&r,"id")?,"name":name,"config":parse_json(text(&r,"config")?)?,"revision":r.try_get::<i32,_>("revision")?,"archived_at":null})));
+        for (key, revision, name, raw) in bounded(dao::presets(db, &id).await?)? {
+            let value = json!({"id":key,"name":name,"config":parse_json(&raw)?,"revision":revision,"archived_at":null});
+            entries.push(((None, name.to_lowercase(), None, key), value));
         }
     } else {
-        for r in sqlx::query(VENUE_ROWS).bind(id).fetch_all(db).await? {
-            let details = parse_json(text(&r, "details")?)?;
-            let archived = when(&r, "archived_at")?;
-            let room = details["room"].as_str().map(str::to_owned);
-            let key = (
-                optional(&r, "archived_at")?
-                    .map(super::period::stamp)
-                    .transpose()?,
+        for (key, revision, raw, is_default, at) in venues::directory_rows(db, &id).await? {
+            let details = parse_json(&raw)?;
+            let archived = at.as_deref().map(instant).transpose()?;
+            let sort = (
+                at.as_deref().map(super::period::stamp).transpose()?,
                 details["name"].as_str().unwrap_or_default().to_owned(),
-                room,
-                text(&r, "id")?.to_owned(),
+                details["room"].as_str().map(str::to_owned),
+                key,
             );
-            entries.push((key,json!({"id":text(&r,"id")?,"details":details,"revision":r.try_get::<i32,_>("revision")?,
- "is_default":r.try_get::<bool,_>("is_default")?,"archived_at":archived})));
+            let value = json!({"id":sort.3,"details":details,"revision":revision,"is_default":is_default,"archived_at":archived});
+            entries.push((sort, value));
         }
     }
     entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     Ok(Value::Array(entries.into_iter().map(|(_, v)| v).collect()))
 }
-macro_rules! draft_rows {
-    ($data:literal,$filter:literal) => {
-        concat!(
-            "select d.id::text,d.revision,d.updated_at::text,d.state,d.job_id::text,
-                    d.payload#>>'{values,title}' title,",
-            $data,
-            " as payload
-             from private.work_drafts d
-             where d.course_run_id is not distinct from $1::text::uuid and ",
-            $filter,
-            " order by d.updated_at desc,d.id limit $2"
-        )
-    };
-}
-
 async fn drafts(db: &mut PgConnection, args: Drafts) -> Result<Value, ReadError> {
-    // Reserve space for editable drafts before filling the page with created
-    // offers. Return that selected page in chronological order as before.
-    // Only a targeted read of an editable draft can expose the full payload.
-    let (cap, queries) = if args.p_draft_id.is_some() {
-        (
-            1,
-            [
-                draft_rows!(
-                    "d.payload::text",
-                    "d.id=$3::text::uuid and d.state='editing'"
-                ),
-                draft_rows!("null::text", "d.id=$3::text::uuid and d.state<>'editing'"),
-            ],
-        )
-    } else {
-        (
-            100,
-            [
-                draft_rows!("null::text", "d.state='editing'"),
-                draft_rows!("null::text", "d.state<>'editing'"),
-            ],
-        )
-    };
-    let mut list = Vec::new();
-    for query in queries {
-        if list.len() == cap {
-            break;
-        }
-        let mut page = sqlx::query(query)
-            .bind(args.p_course_run_id.as_deref())
-            .bind((cap - list.len()) as i64);
-        if let Some(key) = args.p_draft_id.as_deref() {
-            page = page.bind(key);
-        }
-        for r in page.fetch_all(&mut *db).await? {
-            let id = text(&r, "id")?;
-            let time = super::period::stamp(text(&r, "updated_at")?)?;
-            let data = optional(&r, "payload")?.map(parse_json).transpose()?;
-            list.push((
+    let rows = dao::drafts(db, args).await?;
+    let mut list = Vec::with_capacity(rows.len());
+    for r in rows {
+        let id = text(&r, "id")?;
+        let time = super::period::stamp(text(&r, "updated_at")?)?;
+        let data = optional(&r, "payload")?.map(parse_json).transpose()?;
+        list.push((
                 (std::cmp::Reverse(time), id.to_owned()),
                 json!({"id":id,"revision":r.try_get::<i32,_>("revision")?,
                     "updated_at":super::period::utc(time),"title":optional(&r,"title")?.unwrap_or_default(),
                     "state":text(&r,"state")?,"job_id":optional(&r,"job_id")?,"payload":data}),
             ));
-        }
     }
     list.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     Ok(Value::Array(list.into_iter().map(|(_, v)| v).collect()))
@@ -346,17 +245,7 @@ impl InvoiceRepository {
         request: WorkRequest,
     ) -> Result<Vec<u8>, ReadError> {
         let mut tx = self.scoped(&session, false, request.0.path()).await?;
-        let (id, internal, courses, jobs): (String, bool, bool, bool) =
-            sqlx::query_as("select id::text,internal,courses,jobs from private.work_actor")
-                .fetch_optional(&mut *tx)
-                .await?
-                .ok_or(ReadError::Denied)?;
-        let actor = Actor {
-            id,
-            internal,
-            courses,
-            jobs,
-        };
+        let actor = dao::actor(&mut tx).await?;
         let response = match request.0 {
             Action::Tasks(page) => tasks(&mut tx, &actor, page).await?,
             Action::Assignees if actor.internal && actor.courses && actor.jobs => {

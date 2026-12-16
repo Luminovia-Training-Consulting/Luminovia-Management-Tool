@@ -127,6 +127,8 @@ mod token_meter;
 mod topics;
 mod wiki;
 mod workflow;
+mod workflow_activity_dao;
+pub use workflow_activity_dao::{closeout_statements, policy_pin_statements, workflow_hooks};
 mod workspace;
 pub use accounting::{ACCOUNTING_ROUTES, AccountingRequest};
 pub use registry::PortalRequest;

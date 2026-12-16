@@ -280,15 +280,6 @@ commands! {
             "update private.plan_ops_workflow set title=$1,shared=$2,archived=$3,items=$4::text::jsonb,version=$7 where id=$5::text::uuid and version=$6 returning id::text,shared", "id::uuid", "where shared", "id";
         CREATED_PLAN_OPS_WORKFLOW: "created",
             "insert into private.plan_ops_workflow(creator_id,title,shared,archived,items) values(auth.uid(),$1,$2,$3,$4::text::jsonb) returning id::text,shared", "id::uuid", "where shared", "id";
-        CREATED_WORKFLOW_TEMPLATE_WRITE_ROW: "created",
-            "insert into private.workflow_template_write_row(id,creator_id,title,shared,archived,items)
-            values($1::text::uuid,auth.uid(),$2,$3,$4,$5::text::jsonb) returning id::text,version,shared", "id::uuid", "where shared", "id,version";
-    }
-    ("private", "work_tasks", "id", "operations_task") {
-        CREATED_PROGRESS_MAKE_TASK: "created",
-            "insert into private.progress_make_task(creator_id,assignee_id,scope,title,description,state,due_at,time_zone,source_message_id,client_id,request_payload)
- values(auth.uid(),$1::text::uuid,'operations',$2,$3,'open',$4::text::timestamptz,$5,null,$7::text::uuid,$6::text::jsonb)
- returning id::text", "id::uuid", "", "*";
     }
     ("public", "client_organisation_memberships", "organisation_id", "all") {
         CREATED_ACADEMY_ROLE_CLIENT: "created",

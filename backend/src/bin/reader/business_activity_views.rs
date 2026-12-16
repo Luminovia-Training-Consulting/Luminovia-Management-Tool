@@ -384,7 +384,7 @@ pub(crate) fn activity_view(
             ),
             "course_run_id,user_id",
             "select,update(course_completion_policy_version)",
-            &[sql::REVIEWED_UPDATED_PROGRESS_SET_PIN],
+            luminovia_backend::invoice_repository::policy_pin_statements(),
         ),
         "receivable_classify" => (
             ("public.documents", "id,kind", "select,update(kind)"),

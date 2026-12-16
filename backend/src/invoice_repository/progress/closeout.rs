@@ -2,9 +2,11 @@ use super::*;
 use crate::invoice_repository::{
     records::instant,
     training::receipts::epoch,
-    work::{ONE_TASK, task_json},
+    work::{task as visible_task, task_json},
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+#[path = "closeout/dao.rs"]
+mod dao;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,21 +32,16 @@ fn limit() -> i64 {
     30
 }
 pub(super) async fn followups(db: &mut PgConnection, input: Page) -> Result<Value> {
-    sqlx::query("select id from private.work_actor where internal and courses")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    if !dao::internal_actor(db).await? {
+        return Err(DENIED);
+    }
     let cursor = Cursor::new(input.p_before_at, input.p_before_id, input.p_limit, 100)?;
-    let rows = sqlx::query(
-        "select f.id::text,f.title,f.course_title,f.state,f.due_at::text,f.time_zone,f.created_at::text
- from private.progress_followups f
- where ($1::text is null or (f.created_at,f.id)<($1::text::timestamptz,$2::text::uuid))
- order by f.created_at desc,f.id desc limit $3",
+    let rows = dao::followups(
+        db,
+        cursor.at.as_deref(),
+        cursor.key.as_deref(),
+        cursor.limit + 1,
     )
-    .bind(cursor.at)
-    .bind(cursor.key)
-    .bind(cursor.limit + 1)
-    .fetch_all(db)
     .await?;
     let more = rows.len() > cursor.limit as usize;
     let mut items = Vec::with_capacity(rows.len().min(cursor.limit as usize));
@@ -73,11 +70,7 @@ async fn issues(db: &mut PgConnection, sessions: &[PgRow]) -> Result<Value> {
         .iter()
         .map(|s| -> Result<_> { Ok((text(s, "id")?, instant(text(s, "starts_at")?)?)) })
         .collect::<Result<Vec<_>>>()?;
-    let marks = sqlx::query(
-        "select user_id::text,session_id::text,register_status::text from private.progress_marks",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let marks = dao::marks(db).await?;
     let mut recorded = HashMap::<&str, HashSet<&str>>::new();
     for row in &marks {
         if matches!(
@@ -105,11 +98,7 @@ async fn issues(db: &mut PgConnection, sessions: &[PgRow]) -> Result<Value> {
     let mut items = vec![];
     let mut grades = vec![];
     let mut submissions = vec![];
-    let mut rows = sqlx::query(
-        "select kind,user_id::text,name from private.progress_closeout_facts p
-         order by (kind='person'),p.name,p.user_id",
-    )
-    .fetch(db);
+    let mut rows = dao::closeout_facts(db);
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
         let r = row?;
         let kind = text(&r, "kind")?;
@@ -161,12 +150,7 @@ async fn issues(db: &mut PgConnection, sessions: &[PgRow]) -> Result<Value> {
 
 async fn plan(db: &mut PgConnection, ctx: &PgRow, reference: jiff::Timestamp) -> Result<Value> {
     use crate::invoice_repository::{canonical::canonical, period::stamp};
-    let sessions = sqlx::query(
-        "select s.id::text,s.starts_at::text,s.ends_at::text
-         from private.progress_sessions s order by s.starts_at,s.id",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let sessions = dao::sessions(db).await?;
     let issues = issues(db, &sessions).await?;
     let mut can_close = ctx.try_get::<bool, _>("jobs")? && !sessions.is_empty();
     let mut entries = Vec::with_capacity(sessions.len());
@@ -181,10 +165,7 @@ async fn plan(db: &mut PgConnection, ctx: &PgRow, reference: jiff::Timestamp) ->
             epoch(end)
         ));
     }
-    let saved: Option<(String, String)> =
-        sqlx::query_as("select review_token,reviewed_at::text from private.progress_saved")
-            .fetch_optional(&mut *db)
-            .await?;
+    let saved = dao::saved(db).await?;
     let (token, at) = if let Some((token, at)) = saved {
         (token, json!(instant(&at)?))
     } else {
@@ -199,20 +180,13 @@ async fn plan(db: &mut PgConnection, ctx: &PgRow, reference: jiff::Timestamp) ->
         let source = format!("[{times}, {}]", canonical(&issues));
         (fingerprint(&source), Value::Null)
     };
-    let staff_rows =
-        sqlx::query("select s.id::text,s.name from private.progress_staff s order by s.name,s.id")
-            .fetch_all(&mut *db)
-            .await?;
-    let mut staff = Vec::with_capacity(staff_rows.len());
-    for row in staff_rows {
-        staff.push(json!({"id":text(&row,"id")?,"name":row.try_get::<Option<&str>,_>("name")?}));
-    }
+    let staff = dao::staff(db)
+        .await?
+        .into_iter()
+        .map(|(id, name)| json!({"id":id,"name":name}))
+        .collect::<Vec<_>>();
     let mut tasks = json!({});
-    let rows = sqlx::query(
-        "select kind,task_id::text,state::text,name from private.progress_visible_tasks",
-    )
-    .fetch_all(db)
-    .await?;
+    let rows = dao::visible_tasks(db).await?;
     for row in rows {
         tasks[text(&row, "kind")?] = json!({"task_id":text(&row,"task_id")?,"state":text(&row,"state")?,"name":text(&row,"name")?});
     }
@@ -276,34 +250,23 @@ async fn task(
     let zone = text(ctx, "time_zone")?;
     let payload = json!({"scope":"operations","state":"open","assignee_id":target,"title":title,"description":description,
  "due_at":due,"time_zone":zone,"source_message_id":null});
-    let key: String = sqlx::query_scalar(
-        crate::invoice_repository::business_activity::CREATED_PROGRESS_MAKE_TASK,
+    use crate::invoice_repository::workflow_activity_dao::{Followup, create};
+    let key = create(
+        db,
+        Followup {
+            target,
+            title,
+            description,
+            due,
+            zone,
+            payload: payload.to_string(),
+        },
     )
-    .bind(target)
-    .bind(title)
-    .bind(description)
-    .bind(due)
-    .bind(zone)
-    .bind(payload.to_string())
-    .bind(crate::invoice_repository::request_keys::fresh()?)
-    .fetch_one(&mut *db)
     .await?;
     local_context!(&mut *db, "progress_task" => &key).await?;
-    let row = sqlx::query(ONE_TASK)
-        .bind(&key)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    let row = visible_task(db, &key).await?.ok_or(DENIED)?;
     let after = task_json(row)?;
-    let history = sqlx::query(
-        "insert into private.progress_make_history(task_id,actor_id,before_state,after_state)
-         values ($1::text::uuid,auth.uid(),null,$2::text::jsonb)",
-    )
-    .bind(&key)
-    .bind(after.to_string())
-    .execute(&mut *db)
-    .await?;
-    if history.rows_affected() != 1 {
+    if !dao::history(db, &key, after.to_string()).await? {
         return Err(DENIED);
     }
     if target != text(ctx, "actor")? {
@@ -323,19 +286,13 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
         return Err(DENIED);
     }
     lock(db, true, true).await?;
-    let saved: Option<(String, bool)> =
-        sqlx::query_as("select review_token,reviewed_by=auth.uid() from private.progress_saved")
-            .fetch_optional(&mut *db)
-            .await?;
+    let saved = dao::saved_owner(db).await?;
     if let Some((token, own)) = saved {
         if !own || input.p_review_token != token {
             return Err(STALE);
         }
         let requested = assignees(&input.p_assignees).map_err(|_| STALE)?;
-        let rows: Vec<(String, Option<String>)> =
-            sqlx::query_as("select kind,original from private.progress_original_tasks")
-                .fetch_all(&mut *db)
-                .await?;
+        let rows = dao::original_tasks(db).await?;
         if rows.len() != requested.len()
             || rows
                 .iter()
@@ -380,13 +337,7 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
         let remaining = 5000_usize
             .checked_sub(requested.len())
             .ok_or(ReadError::TooLarge)?;
-        if crate::invoice_repository::quota::reached(
-            db,
-            sqlx::query("select 1 from private.progress_own_tasks limit 1 offset $1"),
-            remaining as i64 + 1,
-        )
-        .await?
-        {
+        if dao::at_task_quota(db, remaining).await? {
             return Err(ReadError::TooLarge);
         }
         let zone = text(&ctx, "time_zone")?;
@@ -402,12 +353,13 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
             tasks[kind.as_str()] = json!(task(db, &run, &ctx, &kind, &who, &due).await?);
         }
     }
-    sqlx::query(crate::activity_facts_sql::REVIEW)
-        .bind(run)
-        .bind(input.p_review_token)
-        .bind(before["items"].to_string())
-        .bind(tasks.to_string())
-        .execute(&mut *db)
-        .await?;
+    crate::invoice_repository::workflow_activity_dao::review(
+        db,
+        &run,
+        input.p_review_token,
+        before["items"].to_string(),
+        tasks.to_string(),
+    )
+    .await?;
     plan(db, &ctx, at).await
 }

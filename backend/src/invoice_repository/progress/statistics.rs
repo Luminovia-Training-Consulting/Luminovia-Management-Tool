@@ -1,3 +1,4 @@
+mod dao;
 use super::*;
 use crate::invoice_repository::period::utc;
 use std::collections::BTreeMap;
@@ -38,18 +39,19 @@ pub(super) async fn filtered(db: &mut PgConnection, input: Filter) -> Result<Val
     }
     // Pin the instant across reads. A session ending exactly at that instant
     // counts towards attendance but ratings remain hidden until strictly later.
-    let observed = utc(jiff::Timestamp::now());
-    let (elapsed, completed) = duration_summary(db, &observed).await?;
+    let observed = jiff::Timestamp::now().as_microsecond();
+    let (elapsed, completed) = duration_summary(db, observed).await?;
     let lecturers = if premium {
         lecturer_summary(db, &run, completed).await?
     } else {
         json!([])
     };
-    let rows: Vec<(String, String)> =
-        sqlx::query_as("select user_id::text,name from private.progress_members order by user_id")
-            .fetch_all(&mut *db)
-            .await?;
-    let marks = attendance_summary(db, &observed).await?;
+    let rows = dao::members(db).await?;
+    let marks = attendance_summary(
+        db,
+        &utc(jiff::Timestamp::from_microsecond(observed).map_err(|_| INVALID)?),
+    )
+    .await?;
     let count = rows.len();
     let (mut present, mut absent, mut excused) = (0_i64, 0_i64, 0_i64);
     let mut participants = vec![];
@@ -81,27 +83,49 @@ pub(super) async fn filtered(db: &mut PgConnection, input: Filter) -> Result<Val
     )
 }
 
-async fn duration_summary(db: &mut PgConnection, observed: &str) -> Result<(i64, bool)> {
-    let sessions: Vec<(bool, bool)> = sqlx::query_as(
-        "select ends_at<=$1::text::timestamptz,ends_at<$1::text::timestamptz from private.progress_sessions",
-    )
-    .bind(observed).fetch_all(db).await?;
-    Ok((
-        sessions.iter().filter(|(elapsed, _)| *elapsed).count() as i64,
-        !sessions.is_empty() && sessions.iter().all(|(_, complete)| *complete),
-    ))
+#[derive(Default)]
+struct DurationSummary {
+    elapsed: i64,
+    latest: Option<i64>,
+}
+impl DurationSummary {
+    fn observe(&mut self, end: i64, observed: i64) {
+        self.elapsed += i64::from(end <= observed);
+        self.latest = std::cmp::max(self.latest, Some(end));
+    }
+    fn completed(&self, observed: i64) -> bool {
+        self.latest.is_some_and(|end| end < observed)
+    }
+}
+async fn duration_summary(db: &mut PgConnection, observed: i64) -> Result<(i64, bool)> {
+    let mut ends = dao::ends(db);
+    let mut summary = DurationSummary::default();
+    while let Some(row) = std::future::poll_fn(|cx| ends.as_mut().poll_next(cx)).await {
+        let end = match row?.as_str() {
+            "infinity" => i64::MAX,
+            "-infinity" => i64::MIN,
+            at => crate::invoice_repository::period::stamp(at)?.as_microsecond(),
+        };
+        summary.observe(end, observed);
+    }
+    Ok((summary.elapsed, summary.completed(observed)))
 }
 
+#[test]
+fn attendance_counts_at_end_while_ratings_require_strict_completion() {
+    let mut s = DurationSummary::default();
+    assert!(!s.completed(100));
+    s.observe(100, 100);
+    s.observe(99, 100);
+    assert_eq!(s.elapsed, 2);
+    assert!(!s.completed(100));
+    assert!(s.completed(101));
+    s.observe(102, 100);
+    assert!(!s.completed(101));
+    assert_eq!(s.elapsed, 2);
+}
 async fn lecturer_summary(db: &mut PgConnection, run: &str, completed: bool) -> Result<Value> {
-    let mut scores = sqlx::query_as::<_, (String, String, Option<i64>)>(
-        "select t.id::text,t.display_name,e.score::bigint
-         from (select distinct run_id,id,display_name from private.evaluation_lecturers) t
-         left join private.progress_scores e on $2 and e.subject_id=t.id
-         where t.run_id=$1::text::uuid order by t.display_name,t.id",
-    )
-    .bind(run)
-    .bind(completed)
-    .fetch(db);
+    let mut scores = dao::scores(db, run, completed);
     let mut rows = Vec::new();
     let mut current = None::<(String, String, u64, i64)>;
     while let Some(score) = std::future::poll_fn(|cx| scores.as_mut().poll_next(cx)).await {
@@ -130,9 +154,7 @@ async fn attendance_summary(
     db: &mut PgConnection,
     observed: &str,
 ) -> Result<BTreeMap<String, (i64, i64, i64)>> {
-    let mut rows = sqlx::query_as::<_, (String, Option<String>, String)>(
-        "select user_id::text,register_status,state from private.progress_marks where ends_at<=$1::text::timestamptz",
-    ).bind(observed).fetch(db);
+    let mut rows = dao::marks(db, observed);
     let mut totals = BTreeMap::<String, (i64, i64, i64)>::new();
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
         let (user, register, state) = row?;

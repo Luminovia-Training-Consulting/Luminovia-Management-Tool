@@ -21,30 +21,37 @@ pub(super) async fn company_exists(db: &mut PgConnection, id: &str) -> Result<()
 pub(super) type LocationRow = (String, i32, String, bool, Option<String>);
 pub(super) type SaveTarget = (String, i32, Option<String>);
 
+pub(super) enum Listing {
+    Directory,
+    Training(i64),
+}
 pub(super) async fn locations(
     db: &mut PgConnection,
     organisation_id: &str,
-    limit: i64,
+    listing: Listing,
 ) -> Result<Vec<LocationRow>> {
-    let (sql, args) = statement(
-        Query::select()
-            .expr(text("id"))
-            .column("revision")
-            .expr(text("details"))
-            .column("is_default")
-            .expr(text("archived_at"))
-            .from(("private", "work_venues"))
-            .and_where(Expr::col("organisation_id").eq(uuid(organisation_id)))
-            .order_by_with_nulls(
-                ("work_venues", "archived_at"),
-                Order::Asc,
-                NullOrdering::First,
-            )
-            .order_by_expr(Expr::col("details").cast_json_field("name"), Order::Asc)
-            .order_by_expr(Expr::col("details").cast_json_field("room"), Order::Asc)
-            .order_by(("work_venues", "id"), Order::Asc)
-            .limit(limit as u64),
-    );
+    let mut q = Query::select();
+    q.expr(text("id"))
+        .column("revision")
+        .expr(text("details"))
+        .column("is_default")
+        .expr(text("archived_at"))
+        .from(("private", "work_venues"))
+        .and_where(Expr::col("organisation_id").eq(uuid(organisation_id)))
+        .order_by_with_nulls(
+            ("work_venues", "archived_at"),
+            Order::Asc,
+            NullOrdering::First,
+        )
+        .order_by_expr(Expr::col("details").cast_json_field("name"), Order::Asc);
+    let limit = match listing {
+        Listing::Training(limit) => {
+            q.order_by_expr(Expr::col("details").cast_json_field("room"), Order::Asc);
+            limit as u64
+        }
+        Listing::Directory => 500,
+    };
+    let (sql, args) = statement(q.order_by(("work_venues", "id"), Order::Asc).limit(limit));
     Ok(sqlx::query_as_with(sql, args).fetch_all(db).await?)
 }
 

@@ -8,6 +8,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 mod closeout;
+mod dao;
+pub(super) use dao::signatures;
 mod policy;
 mod statistics;
 pub(super) mod status;
@@ -38,12 +40,6 @@ fn text<'a>(r: &'a PgRow, k: &str) -> Result<&'a str> {
 fn parse(s: &str) -> Result<Value> {
     serde_json::from_str(s).map_err(|_| INVALID)
 }
-// The completion view and policy editor share this closed field list.
-macro_rules! policy_fields {
-    ($head:literal,$tail:literal)=>{concat!($head," p.version,p.attendance_percent,p.assignment_id::text,p.competency_pin,
-    p.competency_id::text,p.minimum_level_id::text,p.lecturer_verification,p.target_at::text,p.created_at::text ",$tail)};
-}
-use policy_fields;
 fn policy_record(row: &PgRow) -> Result<Value> {
     use super::records::instant;
     let Some(version) = row.try_get::<Option<i32>, _>("version")? else {
@@ -62,8 +58,7 @@ fn policy_record(row: &PgRow) -> Result<Value> {
 }
 async fn context(db: &mut PgConnection, run: &str, user: Option<&str>) -> Result<PgRow> {
     local_context!(&mut *db,"progress_run" => run,"progress_user" => @actor: user).await?;
-    sqlx::query("select actor::text,manager,teacher,premium,internal,writable,jobs,staff,title,time_zone,locale from private.progress_context")
- .fetch_optional(db).await?.ok_or(DENIED)
+    dao::context(db).await
 }
 async fn lock(db: &mut PgConnection, internal: bool, confirm: bool) -> Result<()> {
     if !internal {

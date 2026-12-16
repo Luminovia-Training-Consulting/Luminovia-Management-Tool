@@ -1727,6 +1727,7 @@ dependencies = [
  "ed25519-dalek",
  "flate2",
  "form_urlencoded",
+ "futures-core",
  "getrandom 0.4.4",
  "hkdf 0.12.4",
  "hmac 0.12.1",

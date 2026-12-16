@@ -5,6 +5,7 @@ use jiff::{SignedDuration, Timestamp};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
+mod dao;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -43,10 +44,7 @@ fn acceptable_title(value: &str) -> bool {
 }
 
 pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
-    let can_share: bool = sqlx::query_scalar("select jobs from private.workflow_actor")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    let can_share = dao::can_share(db).await?.ok_or(DENIED)?;
     let template: Template = serde_json::from_value(input.p_payload.clone()).map_err(|_| BAD)?;
     if !acceptable_title(&template.title)
         || !(1..=30).contains(&template.items.len())
@@ -62,15 +60,10 @@ pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
     }
     let title = template.title.trim_matches(' ');
     let items = input.p_payload["items"].to_string();
-    let (key, version): (String, i32) = if let Some(key) = input.p_id {
+    let (key, next) = if let Some(key) = input.p_id {
         let key = id(&key)?;
         context(db, "luminovia.workflow_template", &key).await?;
-        let current = sqlx::query(
-            "select shared,version from private.workflow_template_write_row for update",
-        )
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+        let current = dao::current(db).await?.ok_or(DENIED)?;
         if current.try_get::<bool, _>("shared")? && !can_share {
             return Err(DENIED);
         }
@@ -79,9 +72,7 @@ pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
             return Err(STALE);
         }
         let next = version.checked_add(1).ok_or(STALE)?;
-        sqlx::query_as(crate::invoice_repository::business_activity::REVIEWED_UPDATED_WORKFLOW_TEMPLATE_WRITE_ROW)
-            .bind(title).bind(template.shared).bind(template.archived).bind(items).bind(next)
-            .fetch_optional(db).await?.ok_or(STALE)?
+        (key, Some(next))
     } else {
         if input.p_expected_version != Some(0) {
             return Err(STALE);
@@ -92,37 +83,26 @@ pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
         }
         let key: String = crate::invoice_repository::request_keys::fresh()?;
         context(db, "luminovia.workflow_template", &key).await?;
-        sqlx::query_as(
-            crate::invoice_repository::business_activity::CREATED_WORKFLOW_TEMPLATE_WRITE_ROW,
-        )
-        .bind(&key)
-        .bind(title)
-        .bind(template.shared)
-        .bind(template.archived)
-        .bind(items)
-        .fetch_one(db)
-        .await?
+        (key, None)
     };
+    let value = crate::invoice_repository::workflow_activity_dao::Template {
+        title: title.to_owned(),
+        shared: template.shared,
+        archived: template.archived,
+        items,
+    };
+    let (key, version) =
+        crate::invoice_repository::workflow_activity_dao::save(db, &key, value, next).await?;
     Ok(json!({"id":key,"version":version}))
 }
 
 pub(super) async fn apply(db: &mut PgConnection, input: Apply) -> Result<Value> {
-    let (actor, zone): (String, String) =
-        sqlx::query_as("select id::text,time_zone from private.workflow_actor")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let (actor, zone) = dao::actor(db).await?.ok_or(DENIED)?;
     let client = id(input.p_client_id.as_deref().ok_or(DENIED)?)?;
     let key = input.p_id.as_deref().map(id).transpose()?;
     context(db, "luminovia.workflow_template_request", &client).await?;
     advisory(db, "template-run:").await?;
-    if let Some(prior) = sqlx::query(
-        "select template_id::text,template_version,task_ids::text[]
-        from private.workflow_template_apply_receipt",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    {
+    if let Some(prior) = dao::prior(db).await? {
         let previous = prior.try_get::<&str, _>("template_id")?;
         if key.as_deref().is_some_and(|id| id != previous)
             || input.p_expected_version != Some(prior.try_get::<i32, _>("template_version")?)
@@ -133,12 +113,7 @@ pub(super) async fn apply(db: &mut PgConnection, input: Apply) -> Result<Value> 
     }
     let key = key.ok_or(DENIED)?;
     context(db, "luminovia.workflow_template", &key).await?;
-    let template = sqlx::query(
-        "select version,items::text from private.workflow_template_apply_row for share",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let template = dao::template(db).await?.ok_or(DENIED)?;
     let version: i32 = template.try_get("version")?;
     if input.p_expected_version != Some(version) {
         return Err(STALE);
@@ -162,8 +137,6 @@ pub(super) async fn apply(db: &mut PgConnection, input: Apply) -> Result<Value> 
         }),"/rpc/apply_work_template").await?;
         tasks.push(task["id"].as_str().ok_or(INVALID)?.to_owned());
     }
-    sqlx::query("insert into private.workflow_template_apply_receipt(user_id,client_id,template_id,template_version,task_ids)
-        values(auth.uid(),$1::text::uuid,$2::text::uuid,$3,$4::text[]::uuid[])")
-        .bind(&client).bind(&key).bind(version).bind(&tasks).execute(db).await?;
+    dao::receipt(db, &client, &key, version, &tasks).await?;
     Ok(json!(tasks))
 }

@@ -74,17 +74,23 @@ impl Venue {
         Ok(())
     }
 }
-async fn company(db: &mut PgConnection, id: &str) -> Result<()> {
+pub(in crate::invoice_repository) async fn company(db: &mut PgConnection, id: &str) -> Result<()> {
     parse_uuid_bytes(id).map_err(|_| BAD)?;
     dao::company_exists(db, id).await?;
     Ok(())
+}
+pub(in crate::invoice_repository) async fn directory_rows(
+    db: &mut PgConnection,
+    id: &str,
+) -> Result<Vec<dao::LocationRow>> {
+    dao::locations(db, id, dao::Listing::Directory).await
 }
 pub(in crate::invoice_repository) async fn locations(
     db: &mut PgConnection,
     id: &str,
 ) -> Result<Vec<Value>> {
     company(db, id).await?;
-    let rows = bounded(dao::locations(db, id, LIMIT).await?)?;
+    let rows = bounded(dao::locations(db, id, dao::Listing::Training(LIMIT)).await?)?;
     let mut list = Vec::with_capacity(rows.len());
     for (id, revision, details, is_default, archived) in rows {
         let archived = archived.as_deref().map(stamp).transpose()?.map(utc);
