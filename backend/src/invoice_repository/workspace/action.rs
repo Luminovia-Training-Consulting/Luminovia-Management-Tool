@@ -5,6 +5,7 @@ mod attendance;
 mod grades;
 mod quiz;
 mod resources;
+mod wire_read_dao;
 const STALE: ReadError = ReadError::Conflict;
 fn next_version(expected: i32) -> Result<i32> {
     expected.checked_add(1).ok_or(BAD)
@@ -168,8 +169,7 @@ pub(in crate::invoice_repository) async fn apply(
             require(change.has("staff"))?;
             let target = key(&data["id"])?;
             let done = data["done"].as_bool().ok_or(BAD)?;
-            let previous:bool=sqlx::query_scalar("select done from private.ws_edit_preparation where id=$1::text::uuid and version=$2 for update")
-                .bind(&target).bind(expected).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+            let previous = wire_read_dao::preparation(db, &target, expected).await?.ok_or(STALE)?;
             let notice = (previous != done).then_some(Notice::Preparation(&target));
             if let Some(notice) = notice {
                 notice.arm(db, run).await?;
@@ -216,11 +216,7 @@ pub(in crate::invoice_repository) async fn apply(
         }
         "resource_acknowledge" => {
             let target = key(&data["id"])?;
-            sqlx::query("select id from private.ws_files where id=$1::text::uuid and not hidden")
-                .bind(&target)
-                .fetch_optional(&mut *db)
-                .await?
-                .ok_or(DENIED)?;
+            require(wire_read_dao::file(db, &target).await?)?;
             sqlx::query("insert into private.ws_edit_ack(resource_id,user_id) select $1::text::uuid,auth.uid() where not exists(select from private.ws_edit_ack where resource_id=$1::text::uuid)").bind(&target).execute(db).await?;
             Some(target)
         }
@@ -241,8 +237,7 @@ pub(in crate::invoice_repository) async fn apply(
             require(change.has("staff"))?;
             let target = key(&data["id"])?;
             let answer = line(&data["answer"], 1, 4000)?;
-            let previous:Option<String>=sqlx::query_scalar("select answer from private.ws_edit_questions where id=$1::text::uuid and version=$2 for update")
-                .bind(&target).bind(expected).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+            let previous = wire_read_dao::answer(db, &target, expected).await?.ok_or(STALE)?;
             let notice = (previous.as_deref() != Some(answer)).then_some(Notice::Answer(&target));
             if let Some(notice) = notice {
                 notice.arm(db, run).await?;
@@ -284,21 +279,16 @@ impl Change<'_> {
     }
     async fn personal(&self, db: &mut PgConnection) -> Result<()> {
         let feedback = self.kind == "feedback";
-        let (tag, query) = if feedback {
+        let tag = if feedback {
             require(self.has("learner") || self.has("client"))?;
             let observed = jiff::Timestamp::now();
             require(!self.scope["ends_at"].is_null() && time(&self.scope["ends_at"])? <= observed)?;
-            (
-                "course-feedback",
-                "select version from private.ws_edit_feedback",
-            )
+            "course-feedback"
         } else {
-            ("course-note", "select version from private.ws_edit_notes")
+            "course-note"
         };
         serial(db, format!("{tag}:{}:{}", self.run, self.actor)).await?;
-        let version = sqlx::query_scalar::<_, i32>(query)
-            .fetch_optional(&mut *db)
-            .await?;
+        let version = wire_read_dao::version(db, feedback).await?;
         if version.unwrap_or_default() != self.expected {
             return Err(STALE);
         }
@@ -309,29 +299,26 @@ impl Change<'_> {
                 return Err(BAD);
             }
             if let Some(current) = version {
-                sqlx::query(
-                    "update private.ws_edit_feedback set rating=$1,comment=$2,version=$3 where version=$4 returning version",
-                )
-                .bind(rating)
-                .bind(comment)
-                .bind(next_version(current)?)
-                .bind(current)
-                .fetch_optional(db)
-                .await?.ok_or(STALE)?;
+                if !wire_read_dao::update_feedback(db, rating, comment, next_version(current)?, current).await? {
+                    return Err(STALE);
+                }
             } else {
-                sqlx::query("insert into private.ws_edit_feedback(run_id,user_id,kind,rating,comment) values($1::text::uuid,auth.uid(),$2,$3,$4)").bind(self.run).bind(if self.has("learner"){"participant"}else{"client"}).bind(rating).bind(comment).execute(db).await?;
+                wire_read_dao::insert_feedback(
+                    db,
+                    self.run,
+                    if self.has("learner") { "participant" } else { "client" },
+                    rating,
+                    comment,
+                ).await?;
             }
         } else {
             let note = body(&self.data["body"], 12000)?;
             if let Some(current) = version {
-                sqlx::query("update private.ws_edit_notes set body=$1,version=$2 where version=$3 returning version")
-                    .bind(note)
-                    .bind(next_version(current)?)
-                    .bind(current)
-                    .fetch_optional(db)
-                    .await?.ok_or(STALE)?;
+                if !wire_read_dao::update_note(db, note, next_version(current)?, current).await? {
+                    return Err(STALE);
+                }
             } else {
-                sqlx::query("insert into private.ws_edit_notes(run_id,user_id,body) values($1::text::uuid,auth.uid(),$2)").bind(self.run).bind(note).execute(db).await?;
+                wire_read_dao::insert_note(db, self.run, note).await?;
             }
         }
         Ok(())

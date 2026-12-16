@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::invoice_repository::catalogue) struct Save {
@@ -72,15 +73,17 @@ impl Command {
             .checked_sub(jiff::SignedDuration::from_secs(60))
             .map_err(|_| INVALID)?;
         if crate::invoice_repository::quota::reached(db, sqlx::query("select 1 from private.skill_write_events where created_at>$1::text::timestamptz limit 1 offset $2").bind(utc(cutoff)), 30).await?{return Err(ReadError::TooLarge)}
-        let old=sqlx::query("select verified,valid_until::text from private.skill_write_topics where user_id=$1::text::uuid and topic_id=$2::text::uuid for update")
- .bind(&self.user).bind(&self.topic).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+        let old = wire_read_dao::topic(&mut *db, &self.user, &self.topic)
+            .await?
+            .ok_or(BAD)?;
         sqlx::query(crate::invoice_repository::business_activity::CREATED_SKILL_WRITE_STATE)
             .bind(&self.user)
             .bind(&self.topic)
             .execute(&mut *db)
             .await?;
-        let (version,evidence):(i32,Option<String>)=sqlx::query_as("select version,evidence_id::text from private.skill_write_state where user_id=$1::text::uuid and topic_id=$2::text::uuid for update")
- .bind(&self.user).bind(&self.topic).fetch_optional(db).await?.ok_or(STALE)?;
+        let (version, evidence) = wire_read_dao::state(db, &self.user, &self.topic)
+            .await?
+            .ok_or(STALE)?;
         if self.expected.is_some_and(|n| version != n) {
             return Err(STALE);
         }
@@ -108,7 +111,7 @@ impl Command {
         .await?
         .ok_or(STALE)?;
         if let Some(token) = &self.request {
-            sqlx::query("insert into private.skill_write_requests(actor_id,request_id,request_hash) values(auth.uid(),$1::text::uuid,$2)").bind(token).bind(&self.hash).execute(db).await?;
+            wire_read_dao::request(db, token, &self.hash).await?;
         }
         Ok(())
     }
@@ -145,11 +148,12 @@ pub(in crate::invoice_repository::catalogue) async fn save(
         };
         if let Some(previous) = &old.evidence {
             let action_at = jiff::Timestamp::now().to_string();
-            sqlx::query("update private.skill_write_proof set withdrawn_at=$3::text::timestamptz where id=$1::text::uuid and topic_id=$2::text::uuid returning id").bind(previous).bind(&c.topic).bind(&action_at).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+            wire_read_dao::withdraw(&mut *db, previous, &c.topic, &action_at)
+                .await?
+                .ok_or(STALE)?;
         }
         let proof: Option<String> = if let Some(key) = &version {
-            Some(sqlx::query_scalar("insert into private.skill_write_proof(user_id,topic_id,document_version_id,sha256) values(auth.uid(),$1::text::uuid,$2::text::uuid,$3) returning id::text")
- .bind(&c.topic).bind(key).bind(checksum).fetch_one(&mut *db).await?)
+            Some(wire_read_dao::proof(&mut *db, &c.topic, key, checksum).await?)
         } else {
             None
         };
@@ -241,8 +245,9 @@ async fn decide(
         } else {
             "management_attestation"
         };
-        sqlx::query("update private.skill_write_topics set verified=$3,valid_until=$4::text::timestamptz where user_id=$1::text::uuid and topic_id=$2::text::uuid returning verified")
- .bind(&c.user).bind(&c.topic).bind(p.p_verified).bind(&expiry).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+        wire_read_dao::verify(&mut *db, &c.user, &c.topic, p.p_verified, expiry.as_deref())
+            .await?
+            .ok_or(STALE)?;
         c.finish(db, old.version, old.evidence.as_deref()).await?;
         sqlx::query("insert into private.skill_write_events(user_id,topic_id,actor_id,action,version,evidence_id,verified,valid_until,basis)
  values($1::text::uuid,$2::text::uuid,auth.uid(),'attest',$3,$4::text::uuid,$5,$6::text::timestamptz,$7)")

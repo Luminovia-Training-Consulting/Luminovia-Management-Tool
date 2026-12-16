@@ -1,5 +1,6 @@
 //! Draft versions, immutable publications and replay-safe management receipts.
 use super::*;
+mod wire_read_dao;
 fn empty() -> Value {
     json!({})
 }
@@ -78,8 +79,9 @@ async fn publish(
     version: i32,
     next: i32,
 ) -> Result<()> {
-    let (roles,important,starts,ends):(Vec<String>,bool,String,String)=sqlx::query_as("select audience_roles,important,starts_at::text,ends_at::text from private.assist_revisions where id=$1::text::uuid and announcement_id=$2::text::uuid")
- .bind(draft).bind(key).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    let (roles, important, starts, ends) = wire_read_dao::revision(db, draft, key)
+        .await?
+        .ok_or(BAD)?;
     let now = jiff::Timestamp::now();
     if roles.iter().any(|x| x == "owner")
         || crate::invoice_repository::period::stamp(&starts)? > now
@@ -131,7 +133,7 @@ pub(super) async fn manage(db: &mut PgConnection, p: Input) -> Result<Value> {
     crate::invoice_repository::context_dao::Lock::actor("announcement-request:", &token)
         .acquire(&mut *db)
         .await?;
-    let prior:Option<(bool,String)>=sqlx::query_as("select payload=$2::text::jsonb,result::text from private.assist_edit_requests where request_id=$1::text::uuid").bind(&token).bind(&signature).fetch_optional(&mut *db).await?;
+    let prior = wire_read_dao::prior(db, &token, &signature).await?;
     if let Some((matches, raw)) = prior {
         return if matches { decode(&raw) } else { Err(BAD) };
     }
@@ -178,6 +180,6 @@ pub(super) async fn manage(db: &mut PgConnection, p: Input) -> Result<Value> {
     };
     audit(db, event, &key).await?;
     let result = bulletins::record(db, &key).await?;
-    sqlx::query("insert into private.assist_edit_requests(actor_id,request_id,payload,result) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::jsonb)").bind(token).bind(signature).bind(result.to_string()).execute(db).await?;
+    wire_read_dao::receipt(db, &token, &signature, &result.to_string()).await?;
     Ok(result)
 }

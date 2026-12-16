@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 use crate::invoice_repository::write_limits::{Capacity, Rate};
 
 #[derive(Deserialize)]
@@ -57,10 +58,9 @@ async fn insert(
 }
 
 pub(super) async fn create(db: &mut PgConnection, input: Create) -> Result<Value> {
-    sqlx::query("select id from private.forum_actor where staff")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    if !wire_read_dao::staff(db).await? {
+        return Err(DENIED);
+    }
     let title = bounded(&input.p_title, 1, 200)?;
     let cat = id(&input.p_category_id)?;
     category(db, &cat).await?;
@@ -75,23 +75,12 @@ pub(super) async fn create(db: &mut PgConnection, input: Create) -> Result<Value
             .await?;
     context(db, &thread, "").await?;
     insert(db, &thread, None, &doc).await?;
-    sqlx::query(
-        "insert into private.forum_self_subscription(thread_id,user_id)
-        values($1::text::uuid,auth.uid())",
-    )
-    .bind(&thread)
-    .execute(db)
-    .await?;
+    wire_read_dao::subscribe(db, &thread).await?;
     Ok(Value::String(thread))
 }
 
 async fn touch(db: &mut PgConnection, action_at: &str) -> Result<()> {
-    let changes =
-        sqlx::query("update private.forum_edit_activity set updated_at=$1::text::timestamptz")
-            .bind(action_at)
-            .execute(db)
-            .await?;
-    if changes.rows_affected() != 1 {
+    if wire_read_dao::touch(db, action_at).await? != 1 {
         return Err(STALE);
     }
     Ok(())
@@ -132,15 +121,9 @@ pub(super) async fn add(db: &mut PgConnection, input: Add) -> Result<Value> {
 }
 
 async fn target(db: &mut PgConnection, post: &str, delete: bool) -> Result<String> {
-    let (thread, own, moderator, deleted): (String, bool, bool, bool) = sqlx::query_as(
-        "select p.thread_id::text,p.author_id=a.id,a.moderator,p.deleted_at is not
-        null from private.forum_entries p cross join private.forum_actor a where
-        p.id=$1::text::uuid",
-    )
-    .bind(post)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let (thread, own, moderator, deleted) = wire_read_dao::target(db, post)
+        .await?
+        .ok_or(DENIED)?;
     if !(own && !deleted || delete && (own || moderator)) {
         return Err(DENIED);
     }
@@ -154,13 +137,9 @@ struct Revision {
     deleted: bool,
 }
 async fn revision(db: &mut PgConnection, moderator: bool) -> Result<Revision> {
-    let (own, version, content, deleted): (bool, i32, String, bool) = sqlx::query_as(
-        "select author_id=auth.uid(),version,content::text,deleted_at is not null
-        from private.forum_lock_post for update",
-    )
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)?;
+    let (own, version, content, deleted) = wire_read_dao::revision(db)
+        .await?
+        .ok_or(DENIED)?;
     if !own && !moderator {
         return Err(DENIED);
     }
@@ -172,16 +151,7 @@ async fn revision(db: &mut PgConnection, moderator: bool) -> Result<Revision> {
 }
 async fn save_revision(db: &mut PgConnection, key: &str, revision: &Revision) -> Result<i32> {
     let next = revision.version.checked_add(1).ok_or(LIMIT)?;
-    sqlx::query(
-        "insert into
-        private.forum_new_revision(post_id,version,editor_id,previous_content)
-        values($1::text::uuid,$2,auth.uid(),$3::text::jsonb)",
-    )
-    .bind(key)
-    .bind(revision.version)
-    .bind(&revision.content)
-    .execute(db)
-    .await?;
+    wire_read_dao::save_revision(db, key, revision.version, &revision.content).await?;
     Ok(next)
 }
 

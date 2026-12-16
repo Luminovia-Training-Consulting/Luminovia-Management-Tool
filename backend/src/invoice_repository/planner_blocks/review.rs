@@ -1,3 +1,5 @@
+#[path = "review/wire_read_dao.rs"]
+mod wire_read_dao;
 #[path = "slot_dao.rs"]
 mod slot_dao;
 use super::*;
@@ -143,13 +145,7 @@ pub(super) async fn offers(db: &mut PgConnection, p: Offers) -> Result<Value> {
         .iter()
         .map(|s| id(s))
         .collect::<Result<Vec<_>>>()?;
-    let data = sqlx::query(
-        "select x.job_id::text,x.code,x.department,x.status,x.provisional
-         from private.block_offers x where x.job_id=any($1::text[]::uuid[])",
-    )
-    .bind(keys)
-    .fetch_all(&mut *db)
-    .await?;
+    let data = wire_read_dao::offers(db, &keys).await?;
     list(db, data, false).await
 }
 
@@ -174,15 +170,7 @@ pub(super) async fn read(db: &mut PgConnection, p: Job) -> Result<Value> {
 pub(super) async fn detail(db: &mut PgConnection, key: &str) -> Result<Value> {
     let (_, manager, _) = actor(db).await?;
     target(db, key).await?;
-    let entry = sqlx::query(
-        "select j.job_id::text,j.version,j.status,j.title,j.code,j.department,j.description,
-                j.terms,j.provisional,j.total_amount::text,j.currency,j.rate_unit,j.response,
-                j.delivery_type,j.location
-         from private.block_jobs j where job_id=$1::text::uuid",
-    )
-    .bind(key)
-    .fetch_optional(&mut *db)
-    .await?;
+    let entry = wire_read_dao::detail(db, key).await?;
     let Some(row) = entry else {
         return Ok(Value::Null);
     };
@@ -261,9 +249,9 @@ pub(super) async fn detail(db: &mut PgConnection, key: &str) -> Result<Value> {
         ));
         value["documents"] = Value::Array(documents::files(db, key, Some(&source)).await?);
         let mut responses = Vec::new();
-        for row in rows(db,"select lecturer_id::text,name,response from private.block_answers where job_id=$1::text::uuid order by changed_at,lecturer_id limit 50001",key).await?{
- responses.push(json!({"lecturer_id":row.try_get::<&str,_>(0)?,"name":row.try_get::<&str,_>(1)?,"response":row.try_get::<&str,_>(2)?}));
- }
+        for row in wire_read_dao::responses(db, key).await? {
+            responses.push(json!({"lecturer_id":row.try_get::<&str,_>(0)?,"name":row.try_get::<&str,_>(1)?,"response":row.try_get::<&str,_>(2)?}));
+        }
         value["responses"] = Value::Array(responses);
     } else {
         let docs = documents::files(db, key, None).await?;
@@ -357,7 +345,7 @@ async fn publish(db: &mut PgConnection, key: &str, data: &Value, provisional: bo
     } else {
         version
     };
-    sqlx::query("update private.block_edit_imports set authorized_publication=true where job_id=$1::text::uuid").bind(key).execute(&mut *db).await?;
+    wire_read_dao::authorize(db, key).await?;
     let (title, description, kind, venue): (String, String, String, Option<String>) =
         sqlx::query_as(
             crate::invoice_repository::business_activity::REVIEWED_UPDATED_BLOCK_EDIT_JOBS,
@@ -461,7 +449,7 @@ pub(super) async fn edit(db: &mut PgConnection, p: Edit) -> Result<Value> {
         if let Some(links) = details.get("document_links") {
             documents::attach(db, &key, &decode(&source)?, links).await?
         }
-        sqlx::query("update private.block_edit_imports set reviewed=$2::text::jsonb,provisional=$3 where job_id=$1::text::uuid").bind(&key).bind(reviewed.to_string()).bind(provisional).execute(&mut *db).await?;
+        wire_read_dao::review(db, &key, &reviewed.to_string(), provisional).await?;
         if action == "publish" {
             if status != "draft" {
                 return Err(BAD);
@@ -469,15 +457,8 @@ pub(super) async fn edit(db: &mut PgConnection, p: Edit) -> Result<Value> {
             publish(db, &key, &reviewed, provisional).await?;
         }
     }
-    let updated = sqlx::query(
-        "update private.block_edit_imports set version=$2 where job_id=$1::text::uuid and version=$3",
-    )
-    .bind(&key)
-    .bind(next_version)
-    .bind(version)
-    .execute(&mut *db)
-    .await?;
-    if updated.rows_affected() != 1 {
+    let updated = wire_read_dao::version(db, &key, next_version, version).await?;
+    if updated != 1 {
         return Err(STALE);
     }
     audit(db,&key,action,json!({"previous_version":version,"reason":reason,"lecturer_fee_cents":reviewed["lecturer_fee_cents"],"provisional":provisional})).await?;

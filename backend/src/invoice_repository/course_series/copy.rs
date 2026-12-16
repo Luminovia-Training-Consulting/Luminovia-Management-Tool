@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Input {
@@ -75,7 +76,7 @@ async fn schedule(
     if o.schedule == "none" {
         return Ok(vec![]);
     }
-    let rows=sqlx::query("select starts_at::text,ends_at::text,config::text from private.copy_slots order by starts_at::timestamptz,id limit 61").fetch_all(db).await?;
+    let rows = wire_read_dao::slots(db).await?;
     if rows.len() > 60 {
         return Err(BAD);
     }
@@ -309,10 +310,7 @@ pub(super) async fn copy(db: &mut PgConnection, p: Input) -> Result<Value> {
     let mut tasks = vec![];
     if o.preparation {
         for r in bounded(
-            sqlx::query("select label,client_visible from private.copy_tasks order by id limit $1")
-                .bind(LIMIT)
-                .fetch_all(&mut *db)
-                .await?,
+            wire_read_dao::tasks(&mut *db).await?,
         )? {
             tasks.push(
                 json!({"label":r.try_get::<&str,_>(0)?,"client_visible":r.try_get::<bool,_>(1)?}),
@@ -431,7 +429,7 @@ pub(super) async fn copy(db: &mut PgConnection, p: Input) -> Result<Value> {
     if price.is_object() {
         offer::create(db, &destination, price, requirements).await?;
     }
-    sqlx::query("insert into private.copy_write_requests(actor_id,request_id,target_run_id,command) values(auth.uid(),$1::text::uuid,$2::text::uuid,$3::text::jsonb)").bind(request).bind(&destination).bind(command.to_string()).execute(&mut *db).await?;
+    wire_read_dao::request(&mut *db, request.as_deref(), &destination, command.to_string()).await?;
     audit(
         db,
         &destination,
