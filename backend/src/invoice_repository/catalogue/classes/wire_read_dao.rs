@@ -36,7 +36,7 @@ pub(super) fn organisation_access(key: &str) -> Rows {
         .cond_where(
             Condition::any().add(Expr::col("courses").eq(true)).add(
                 Condition::all()
-                    .add(Expr::col("edition").eq("internal"))
+                    .add(Expr::col("edition").eq(Expr::Constant("internal".into())))
                     .add(Expr::col("member").eq(true)),
             ),
         );
@@ -86,4 +86,19 @@ mod tests {
         assert!(sql.0.contains(" OR "));
         assert!(sql.0.contains(" AND "));
     }
+}
+
+pub(super) async fn lock_company(
+    db: &mut PgConnection,
+    shared: bool,
+) -> Result<Option<PgRow>, Error> {
+    let mut q = Query::select();
+    q.column("id").from(("private", "class_write_company"));
+    if shared {
+        q.lock_shared();
+    } else {
+        q.lock_exclusive();
+    }
+    let (sql, args) = statement(&q);
+    sqlx::query_with(sql, args).fetch_optional(db).await
 }

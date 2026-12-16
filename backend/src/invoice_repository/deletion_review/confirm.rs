@@ -133,7 +133,7 @@ pub(super) async fn scoped(
     if s.0 != first.0 || review(db, &cat, &s, &kind, &id, &actor).await? != expected {
         return Err(CHANGED);
     }
-    sqlx::query("select id from private.deletion_plans where id=$1::text::uuid and actor_id=auth.uid() and expires_at>clock_timestamp()").bind(&plan).fetch_optional(&mut *db).await?.ok_or(CHANGED)?;
+    wire_read_dao::require_live_plan(db, &plan).await?.then_some(()).ok_or(CHANGED)?;
     let objects = fence(db, &s).await?;
     let context = if matches!(
         kind.as_str(),

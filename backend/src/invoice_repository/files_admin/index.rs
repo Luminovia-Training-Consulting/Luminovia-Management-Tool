@@ -1,5 +1,7 @@
 //! Keyset pages and exact matches for the browser. Preserve microseconds at
 //! page boundaries. Never expose the storage path or another user's retry key.
+mod wire_read_dao;
+
 use super::super::period::{stamp, utc};
 use super::*;
 use sqlx::{Row, postgres::PgRow};
@@ -133,9 +135,7 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             return Ok(Value::Array(out));
         }
         Query::Pdfs { ids } => {
-            let pairs=sqlx::query_as::<_,(String,String)>("select id::text,document_id::text from private.filing_versions
-                where id=any($1::text[]::uuid[]) and status='clean' and mime_type='application/pdf'")
-                .bind(keys(ids)?).fetch_all(db).await?;
+            let pairs = wire_read_dao::pdfs(db, keys(ids)?).await?;
             return Ok(Value::Array(
                 pairs
                     .into_iter()
@@ -144,9 +144,7 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             ));
         }
         Query::JobPdf { job, sha256 } => {
-            let candidates=sqlx::query_as::<_,(String,String)>("select id::text,document_id::text from private.filing_versions v
-                where job_id=$1::text::uuid and sha256=$2 and status='clean' and mime_type='application/pdf'")
-                .bind(id(&job)?).bind(hash(sha256)?).fetch_all(db).await?;
+            let candidates = wire_read_dao::job_pdf(db, id(&job)?, hash(sha256)?).await?;
             let pair = candidates.into_iter().min_by(|a, b| a.0.cmp(&b.0));
             return Ok(json!(pair.map(
                 |(id, document_id)| json!({"id":id,"document_id":document_id})
@@ -160,11 +158,7 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             if bytes < 1 {
                 return Err(BAD);
             }
-            let versions=sqlx::query_as::<_,(String,String)>("select document_id::text,id::text from private.filing_versions
-                where owner_id=auth.uid() and owner_id=$1::text::uuid and sha256=$2 and size_bytes=$3
-                and scope='personal' and kind='material' and document_status='clean' and current_version_id=id
-                and status='clean' and mime_type='application/pdf'")
-                .bind(id(&owner)?).bind(hash(sha256)?).bind(bytes).fetch_all(db).await?;
+            let versions = wire_read_dao::own_pdf(db, id(&owner)?, hash(sha256)?, bytes).await?;
             let version = versions
                 .into_iter()
                 .min_by(|a, b| a.0.cmp(&b.0))

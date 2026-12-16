@@ -1,3 +1,5 @@
+#[path = "exam/wire_read_dao.rs"]
+mod wire_read_dao;
 use super::*;
 
 #[derive(Deserialize)]
@@ -235,12 +237,10 @@ pub(super) async fn read(db: &mut PgConnection, p: Read) -> Result<Value> {
         None
     };
     if let Some(user) = learner {
-        let entry=sqlx::query("select t.revision,t.answers::text,t.submitted_at::text from private.assessment_text_attempts t
- where t.exam_revision=$1 and t.learner_id=$2::text::uuid")
- .bind(e.revision).bind(&user).fetch_optional(&mut *db).await?;
+        let entry = wire_read_dao::attempt(db, e.revision, &user).await?;
         if let Some(r) = entry {
-            result["attempt"] = json!({"revision":r.try_get::<i32,_>("revision")?,"answers":decode(r.try_get("answers")?)?,
- "submitted_at":r.try_get::<Option<&str>,_>("submitted_at")?.map(instant).transpose()?});
+            result["attempt"] = json!({"revision":r.0,"answers":decode(&r.1)?,
+ "submitted_at":r.2.as_deref().map(instant).transpose()?});
             if let Some(r) = reviews(db, e.revision, std::slice::from_ref(&user))
                 .await?
                 .remove(&user)

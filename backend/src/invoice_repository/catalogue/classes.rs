@@ -111,15 +111,7 @@ async fn lock(db: &mut PgConnection, key: &str, lms: bool) -> Result<()> {
         premium::platform(db).await?;
     }
     let a = actor(db, Some(key), true, false).await?;
-    let sql = if lms {
-        "select id from private.class_write_company for share"
-    } else {
-        "select id from private.class_write_company for update"
-    };
-    sqlx::query(sql)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    wire_read_dao::lock_company(db, lms).await?.ok_or(DENIED)?;
     if !flag(&a, "jobs")? && !flag(&a, "companies")? {
         crate::invoice_repository::row_dao::catalogue_lms_membership()
             .optional(db)

@@ -15,3 +15,35 @@ pub(super) async fn occupied(db: &mut PgConnection, job: &str) -> Result<usize, 
     );
     Ok(sqlx::query_with(sql, args).fetch_all(db).await?.len())
 }
+
+pub(super) async fn visible(db: &mut PgConnection, key: &str) -> Result<bool, sqlx::Error> {
+    let (sql, args) = statement(
+        Query::select().expr(Expr::exists(
+            Query::select()
+                .column("id")
+                .from(("private", "release_claims_v2"))
+                .and_where(Expr::col("id").eq(uuid(key)))
+                .to_owned(),
+        )),
+    );
+    sqlx::query_scalar_with(sql, args).fetch_one(db).await
+}
+
+pub(super) async fn remove(
+    db: &mut PgConnection,
+    room: &str,
+    at: String,
+) -> Result<(), sqlx::Error> {
+    let (sql, args) = statement(
+        Query::update()
+            .table(("private", "release_write_members"))
+            .value(
+                "removed_at",
+                Expr::val(at).cast_as("text").cast_as("timestamptz"),
+            )
+            .and_where(Expr::col("room_id").eq(uuid(room)))
+            .and_where(Expr::col("removed_at").is_null()),
+    );
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}

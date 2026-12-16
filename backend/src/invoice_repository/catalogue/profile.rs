@@ -1,3 +1,5 @@
+#[path = "profile/wire_read_dao.rs"]
+mod wire_read_dao;
 #[path = "profile_dao.rs"]
 mod profile_dao;
 use super::*;
@@ -213,19 +215,7 @@ async fn record_selection(
         .await?;
     } else if !selected {
         // Repeated removals are a no-op. Never present a verified link as removed.
-        let existing = match scope {
-            Selection::Own => {
-                "select topic_id from private.own_expertise_selected where topic_id=$1::text::uuid"
-            }
-            Selection::Managed => {
-                "select topic_id from private.catalogue_topics where topic_id=$1::text::uuid"
-            }
-        };
-        if sqlx::query(existing)
-            .bind(topic)
-            .fetch_optional(db)
-            .await?
-            .is_some()
+        if wire_read_dao::selected(db, scope, topic).await?
         {
             return Err(STALE);
         }
@@ -275,7 +265,7 @@ async fn deselect(
 }
 
 async fn withdraw(db: &mut PgConnection, key: &str, topic: &str) -> Result<()> {
-    let state:Option<(i32,Option<String>)>=sqlx::query_as("select version,evidence_id::text from private.deselect_state where user_id=$1::text::uuid and topic_id=$2::text::uuid for update").bind(key).bind(topic).fetch_optional(&mut *db).await?;
+    let state = wire_read_dao::state(db, key, topic).await?;
     let Some((prior, proof)) = state else {
         return Ok(());
     };

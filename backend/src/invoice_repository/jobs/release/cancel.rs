@@ -22,12 +22,7 @@ pub(in crate::invoice_repository::jobs) async fn cancel(
         if serde_json::from_str::<Value>(&old).map_err(|_| INVALID)? != payload {
             return Err(BAD);
         }
-        let visible: bool = sqlx::query_scalar(
-            "select exists(select from private.release_claims_v2 where id=$1::text::uuid)",
-        )
-        .bind(&key)
-        .fetch_one(db)
-        .await?;
+        let visible = wire_read_dao::visible(db, &key).await?;
         return if visible {
             Ok(json!(claim))
         } else {
@@ -204,6 +199,6 @@ impl Locked {
     }
 }
 async fn remove(db: &mut PgConnection, room: &str) -> Result<()> {
-    sqlx::query("update private.release_write_members set removed_at=$2::text::timestamptz where room_id=$1::text::uuid and removed_at is null").bind(room).bind(jiff::Timestamp::now().to_string()).execute(db).await?;
+    wire_read_dao::remove(db, room, jiff::Timestamp::now().to_string()).await?;
     Ok(())
 }
