@@ -1,5 +1,5 @@
 //! Offline Phase 1 comparison. Each directory must contain the three UTF-8
-//! exports from scripts/revamp/catalogue*.sql for one disposable replay.
+//! exports from catalogue_inventory, catalogue_dependencies and catalogue_access.
 //! Compare the exported privileges, never infer actor authorization or calls.
 //! Usage: routine_access <before-directory> <after-directory>
 
@@ -202,10 +202,11 @@ fn catalogue(doc: &Value) -> Checked<Routines> {
 }
 
 fn role<'a>(row: &'a Value, exists: &str) -> Checked<&'a str> {
+    let who = checked_name(row, "role", &ROLES)?;
     if !flag(row, exists)? {
-        return Err("expected role does not exist".into());
+        return Err(format!("expected role {who} does not exist"));
     }
-    checked_name(row, "role", &ROLES)
+    Ok(who)
 }
 
 fn access(doc: &Value, routines: &mut Routines) -> Checked<Value> {
@@ -213,8 +214,9 @@ fn access(doc: &Value, routines: &mut Routines) -> Checked<Value> {
     scope(doc, "routine_kinds", &KINDS)?;
     let mut roles = BTreeMap::new();
     for row in rows(doc, "roles")? {
+        let who = role(row, "exists")?;
         let attrs = json!({"login": flag(row, "login")?, "bypassrls": flag(row, "bypassrls")?});
-        if roles.insert(role(row, "exists")?, attrs).is_some() {
+        if roles.insert(who, attrs).is_some() {
             return Err("duplicate role".into());
         }
     }
@@ -513,6 +515,16 @@ mod tests {
         );
         assert!(!delta.to_string().contains("body"));
         assert_eq!(compare(&after, &after)["counts"]["unchanged"], 3);
+    }
+
+    #[test]
+    fn report_missing_role_before_its_nullable_attributes() {
+        let (_, mut doc) = fixture(&["x uuid"]);
+        doc["roles"][0] = json!({"role":"anon","exists":false,"login":null,"bypassrls":null});
+        assert_eq!(
+            access(&doc, &mut Routines::new()).unwrap_err(),
+            "expected role anon does not exist"
+        );
     }
 
     #[test]

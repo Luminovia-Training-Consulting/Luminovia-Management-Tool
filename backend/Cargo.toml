@@ -165,6 +165,16 @@ path = "src/bin/luminovia-push.rs"
 required-features = ["finance-db"]
 
 [[example]]
+name = "catalogue_inventory"
+required-features = ["finance-db"]
+test = true
+
+[[example]]
+name = "catalogue_dependencies"
+required-features = ["finance-db"]
+test = true
+
+[[example]]
 name = "catalogue_access"
 required-features = ["finance-db"]
 test = true

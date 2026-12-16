@@ -110,11 +110,14 @@ Point the commands at the disposable migrated template only.
 
 ```sh
 node scripts/revamp/source-inventory.mjs --revision 01a7b2f512d329649772b5e13e0a2bd8f2a9e8e6 > source.json
-psql -XqAt -f scripts/revamp/catalogue.sql > catalogue.json
-psql -XqAt -f scripts/revamp/catalogue-dependencies.sql > catalogue-dependencies.json
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --example catalogue_inventory -- "$PGHOST" "$PGDATABASE" > catalogue.json
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --example catalogue_dependencies -- "$PGHOST" "$PGDATABASE" > catalogue-dependencies.json
 cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --example catalogue_access -- "$PGHOST" "$PGDATABASE" > catalogue-routine-access.json
 cargo run --locked --manifest-path backend/Cargo.toml --features revamp-tools --example reconcile_inventory -- --source source.json --catalogue catalogue.json > reconciled.json
 ```
+
+The recorded dependency and routine-access digests describe the historical SQL
+exports. Compare the Rust exports on the same fixture before reusing them.
 
 Catalogue digests bind this exact fixture, including engine configuration, roles
 and schema definitions. Compare the digest and investigate any difference before

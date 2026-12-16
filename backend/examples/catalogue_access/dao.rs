@@ -1,10 +1,7 @@
 use super::{Catalogue, Grants, KINDS, ROLES, Result, SCHEMAS};
 use luminovia_backend::invoice_repository::builder::statement;
 use sea_query::{Expr, ExprTrait, Func, Query, SelectStatement};
-use sqlx::{
-    Connection, PgConnection, Row,
-    postgres::{PgConnectOptions, PgRow},
-};
+use sqlx::{Connection, Row, postgres::PgRow};
 use std::path::Path;
 
 // Built-in ACL evaluators account for ownership, PUBLIC and inherited grants.
@@ -38,21 +35,8 @@ fn grants(data: &Catalogue, row: &PgRow, mut column: usize) -> Result<Grants> {
     Ok(values)
 }
 pub(super) async fn scan(socket: &Path, database: &str) -> Result<Catalogue> {
-    let options = PgConnectOptions::new()
-        .socket(socket)
-        .database(database)
-        .application_name("luminovia-catalogue-access")
-        .options([
-            ("search_path", "pg_catalog"),
-            ("TimeZone", "UTC"),
-            ("DateStyle", "ISO,YMD"),
-            ("IntervalStyle", "postgres"),
-            ("quote_all_identifiers", "off"),
-            ("statement_timeout", "30s"),
-            ("default_transaction_read_only", "on"),
-            ("default_transaction_isolation", "serializable"),
-        ]);
-    let mut conn = PgConnection::connect_with(&options).await?;
+    let mut conn =
+        super::connection_dao::open(socket, database, "luminovia-catalogue-access").await?;
     let mut tx = conn.begin().await?;
     let mut data = Catalogue::default();
     let (sql, args) = statement(

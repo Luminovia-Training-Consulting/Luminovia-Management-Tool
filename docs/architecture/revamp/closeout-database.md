@@ -18,10 +18,9 @@ Der [Rust-Test](../../../scripts/revamp/migration-history/tests/database_closeou
 | --- | ---: | --- |
 | `deploy/hostinger/supabase/upstream/` | 9 | Supabase-Initialisierung und Entwicklungsdaten. Darunter sind Rollen, Realtime, Pooler, JWT und Webhooks. Änderungen mit der eingesetzten Upstream-Version abgleichen. |
 | `deploy/hostinger/backups/database-summary.sql` | 1 | Lesender Betriebsbericht mit Tabellenzahlen und Berechtigungen. Vor Entfernung den aufrufenden Betriebsablauf ablösen. |
-| `scripts/revamp/catalogue*.sql` | 2 | Lesende Katalog- und Abhängigkeitsabfragen für die Prüfung der verbleibenden Routinen. |
 | `scripts/testing/fixtures/` | 2 | Testdaten für die historische Kursregistrierung und das Offboarding. Die erste Datei enthält eine PL/pgSQL-Testfunktion. Verwendung auf isolierte Tests beschränken. |
 
-Der Test vergleicht alle 14 in Git erfassten SQL-Pfade und ihre Inhalte. Die Prüfsumme basiert auf sortierten Pfaden mit Tabulator, SHA-256 des auf LF normalisierten Inhalts und Zeilenende. Neue oder veränderte Dateien vor Anpassung der Prüfsumme einzeln einordnen. In Rust eingebettete SQL-Texte und installierte Datenbankobjekte erfasst diese Dateiprüfung nicht.
+Der Test vergleicht alle 12 in Git erfassten SQL-Pfade und ihre Inhalte. Die Prüfsumme basiert auf sortierten Pfaden mit Tabulator, SHA-256 des auf LF normalisierten Inhalts und Zeilenende. Neue oder veränderte Dateien vor Anpassung der Prüfsumme einzeln einordnen. In Rust eingebettete SQL-Texte und installierte Datenbankobjekte erfasst diese Dateiprüfung nicht.
 
 ## Archiv und Versionsgrenze
 
@@ -48,3 +47,31 @@ cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --ex
 ```
 
 Der lokale Vergleich mit dem früheren Export aus `5fd0778` auf PostgreSQL 17 war in drei Fällen bytegleich. Geprüft wurden ein leeres Inventar, zwei Überladungen und eine Prozedur bei zwei fehlenden Rollen sowie alle drei Rollen mit vererbten Rechten. Für KVM 1 fehlen weiterhin die Prüfung des installierten Katalogs und die Zuordnung externer Aufrufer.
+
+## Direkte Abhängigkeiten in Rust
+
+[`catalogue_dependencies.rs`](../../../backend/examples/catalogue_dependencies.rs) ersetzt die bisherige SQL-Datei. Für den Vergleich mit den historischen SQL-Prüfsummen dieselbe lokale Testdatenbank verwenden.
+
+```sh
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --example catalogue_dependencies -- "$PGHOST" "$PGDATABASE" > catalogue-dependencies.json
+```
+
+## Objektkatalog, Rechte und Vergleich
+
+Der [Rust-Exporter](../../../backend/examples/catalogue_inventory.rs) nutzt dieselbe lokale Verbindungskonfiguration und dieselben Formatregeln wie die beiden anderen Exporte. Alle Abfragen eines Exports laufen in einer schreibgeschützten Transaktion. Für den Vergleich aller Berichte dieselbe unveränderte Testdatenbank verwenden.
+
+```sh
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --example catalogue_inventory -- "$PGHOST" "$PGDATABASE" > catalogue.json
+```
+
+Auf PostgreSQL 17 stimmten die vollständigen JSON-Dateien für Objektinventar und Abhängigkeiten jeweils bytegenau mit den beiden SQL-Exportern aus `538c6ae` überein.
+
+| Lokaler Prüfbestand | Objekte | Rechte-Datensätze | Direkte Abhängigkeiten |
+| --- | ---: | ---: | ---: |
+| Leere Anwendungsdatenbank | 2 | 1 | 0 |
+| Mit zwei Erweiterungen, Aggregat, überladenen Routinen, Partitionen und Richtlinien | 139 | 100 | 371 |
+| Mit 2.700 Views | 2.706 | 2.703 | 13.504 |
+
+Die Vergleichsfälle enthalten globale und schemabezogene Standardrechte, Spaltenrechte, eine explizit leere Zugriffsliste und Verweise auf Auth und Storage. Der Abhängigkeitsbericht löst identische Objektadressen einmalig in Gruppen von bis zu 1.024 auf. PostgreSQL liefert die systemeigenen Objektbeschreibungen. Auswahl, Zuordnung und Sortierung erfolgen in Rust. Der Bericht erfasst nur katalogisierte Abhängigkeiten. Dynamische Aufrufe und externe Prozesse sind gesondert zu prüfen.
+
+Der Vergleich mit `routine_access` über alle drei Exportpaare bestätigte bei drei vorhandenen API-Rollen 79 unveränderte Routinen und keine Änderungen der direkten Routinenabhängigkeiten. Die Gegenprobe mit fehlender Rolle `anon` wurde wie vorgesehen abgewiesen. Das Werkzeug benennt die fehlende Rolle vor der Prüfung ihrer dann leeren Login-Attribute.

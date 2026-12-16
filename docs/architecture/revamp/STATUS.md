@@ -1362,7 +1362,7 @@ a pinned Git tree and reports candidate RPC, Edge and Realtime call sites. It
 keeps dynamic arguments visible. Static matches still require reconciliation
 with the actual database catalogue and consumers.
 
-The [catalogue exporter](../../../scripts/revamp/catalogue.sql) emits ordered
+The [catalogue exporter](../../../backend/examples/catalogue_inventory.rs) emits ordered
 PostgreSQL metadata with a read-only transaction. Use it with the disposable
 replay database. A synthetic PostgreSQL fixture verified stable output, two
 function overloads, ACLs, RLS policy, trigger, sequence, and constraint metadata.
@@ -1491,18 +1491,25 @@ then accepted the four additions at `main` revision `c83799ef`, producing
 full installer, retained-data upgrade cases, and API acceptance still need
 separate verification.
 
-The [dependency exporter](../../../scripts/revamp/catalogue-dependencies.sql)
+The original SQL dependency exporter
 recorded 12,796 scoped `pg_depend` edges on the 770-migration fixture. Its
 PGlite check compared equivalent fixture schemata created
 with different OID allocations. PostgreSQL does not track all dependencies
 inside routine bodies supplied as strings, so those remain part of source
 and runtime review. [PostgreSQL dependency tracking](https://www.postgresql.org/docs/17/ddl-depend.html)
 
-The [routine access exporter](../../../backend/examples/catalogue_access.rs)
+The original SQL routine access exporter
 recorded 8,184 routine checks and six schema usage checks for the three
 Supabase API roles on the same fixture. Routine `EXECUTE`, schema `USAGE`,
 PostgREST exposure, and row-level access each require their own evidence.
 The two exports repeated byte-for-byte on the disposable PostgreSQL fixture.
+These historical SQL results predate the Rust implementations of
+[routine access](../../../backend/examples/catalogue_access.rs) and
+[`catalogue_dependencies.rs`](../../../backend/examples/catalogue_dependencies.rs). Run the latter on the disposable fixture with
+
+```sh
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --example catalogue_dependencies -- "$PGHOST" "$PGDATABASE" > catalogue-dependencies.json
+```
 
 [PR #145](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/pull/145)
 synced `main` at `26ee25ffc225bed3f53742fd3c2fdaaa3d90bea9`. The current

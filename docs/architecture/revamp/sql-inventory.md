@@ -65,15 +65,15 @@ in a migration's semantics.
 
 ## Active catalogue coverage (P1-12, P1-13)
 
-The exporter `scripts/revamp/catalogue.sql` emits deterministic JSON from
+The exporter `backend/examples/catalogue_inventory.rs` emits deterministic JSON from
 PostgreSQL catalogue metadata in a read-only transaction. Its application
 scope is `public` and `private`, plus named managed boundary relations in
 `auth` and `storage`. It captures relation kinds including tables, partitioned
 tables, views, materialized views, foreign tables and sequences; routines and
 overloads; types; extensions; owners and ACL source data; RLS/policy and
-trigger/constraint/index metadata. `scripts/revamp/catalogue-dependencies.sql`
+trigger/constraint/index metadata. [`catalogue_dependencies.rs`](../../../backend/examples/catalogue_dependencies.rs)
 exports scoped direct `pg_depend` edges, including view definitions and
-attached constraints. STATUS reports 12,796 scoped edges for the 770-migration
+attached constraints. STATUS reports 12,796 historical SQL export edges for the 770-migration
 fixture and stable repeated output. The dependency query explicitly documents
 that PostgreSQL does not track all string-body/dynamic SQL references and that
 it does not expand indirect calls or incoming references.
@@ -133,7 +133,7 @@ is reused.
 
 ## Integrity and transaction invariants (P1-15)
 
-`catalogue.sql` captures active triggers and constraints; the dependency
+`catalogue_inventory.rs` captures active triggers and constraints; the dependency
 exporter captures scoped constraint relationships. This is the right source
 for active object state, while migration history remains necessary to explain
 why an object exists and whether it supersedes another implementation.
@@ -217,9 +217,12 @@ The full installer and native Auth paths require separate verification.
 
 | Export from scripts/revamp | Result | SHA-256 of raw JSON |
 | --- | --- | --- |
-| catalogue.sql | 9,423 objects including 2,734 routines and a separate 3,141 grant records | `887269d799c87d9f7d2c41715edb9650ee23aa6b2ad434ab28f880c441c256ff` |
-| catalogue-dependencies.sql | 12,815 dependency records | `2c94ee59e4824f6e10317b0856d7e0f578918695662b655623521ad72663acf1` |
+| catalogue_inventory (historical SQL export) | 9,423 objects including 2,734 routines and a separate 3,141 grant records | `887269d799c87d9f7d2c41715edb9650ee23aa6b2ad434ab28f880c441c256ff` |
+| catalogue_dependencies (historical SQL export) | 12,815 dependency records | `2c94ee59e4824f6e10317b0856d7e0f578918695662b655623521ad72663acf1` |
 | catalogue_access (historical SQL export) | 8,202 routine execution checks and six schema usage checks | `31ca39b8f1db7bced05d327f5b8faa030daa8ade3a9b93d434ead83886193564` |
+
+All three digests above remain historical SQL baselines.
+Use the [replay commands](replay-evidence.md) to compare the Rust exports.
 
 The previous 772-source fixture has 2,732 routines. Comparing schema, name,
 identity arguments and active routine metadata found two additions and

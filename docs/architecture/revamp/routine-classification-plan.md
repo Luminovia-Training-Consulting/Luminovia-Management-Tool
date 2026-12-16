@@ -27,11 +27,13 @@ migration ledger with the export hashes.
 
 | Question | Export and fields | What it establishes |
 | --- | --- | --- |
-| Is the routine in the application scope? | [`catalogue.sql`](../../../scripts/revamp/catalogue.sql): `objects` rows of kind `routine`; `schema`, `name`, `detail`, `data` | The active overload identity and exported routine metadata. `data` includes kind, return type, owner, language, security-definer flag, volatility, configuration, definition (where available), and extension membership. |
+| Is the routine in the application scope? | [`catalogue_inventory.rs`](../../../backend/examples/catalogue_inventory.rs): `objects` rows of kind `routine`; `schema`, `name`, `detail`, `data` | The active overload identity and exported routine metadata. `data` includes kind, return type, owner, language, security-definer flag, volatility, configuration, definition (where available), and extension membership. |
 | What trigger uses it? | `objects` rows of kind `trigger`; `schema`, relation `name`, trigger `detail`, and `data.function_schema`, `data.function_name`, `data.function_identity_args`, `data.definition` | Direct trigger-to-function binding, attached relation and trigger definition in the replay. Resolve the function to the routine row using all three identity fields; a same-name match is insufficient. |
-| What PostgreSQL dependencies are tracked? | [`catalogue-dependencies.sql`](../../../scripts/revamp/catalogue-dependencies.sql): `dependencies[].source`, `referenced`, `deptype`, `origin` | Direct `pg_depend` edges, including extension membership edges when represented. This is complementary evidence, not a complete call graph. |
-| Which extension is installed? | `catalogue.sql`: `objects` rows of kind `extension`; plus routine/relation `data.extension` | Installed extension name, version and owner, and membership of exported routine/relation objects. Membership is distinct from schema name and database object owner. |
+| What PostgreSQL dependencies are tracked? | [`catalogue_dependencies.rs`](../../../backend/examples/catalogue_dependencies.rs): `dependencies[].source`, `referenced`, `deptype`, `origin` | Direct `pg_depend` edges, including extension membership edges when represented. This is complementary evidence, not a complete call graph. |
+| Which extension is installed? | `catalogue_inventory.rs`: `objects` rows of kind `extension`; plus routine/relation `data.extension` | Installed extension name, version and owner, and membership of exported routine/relation objects. Membership is distinct from schema name and database object owner. |
 | What are the effective API-role permissions? | [`catalogue_access.rs`](../../../backend/examples/catalogue_access.rs): `routine_execute[]` and `schema_usage[]` | `anon`, `authenticated`, and `service_role` effective `EXECUTE` and schema `USAGE` as observed in the replay. These do not alone establish routability or authorization for a request. |
+
+Run the [replay commands](replay-evidence.md) to generate the Rust exports.
 
 The catalogue exporter explicitly limits managed-schema discovery to the
 named Auth/Storage boundary relations, project-routine triggers and

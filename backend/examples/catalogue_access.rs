@@ -1,8 +1,10 @@
 //! Export effective grants from a local disposable replay. Never executes an
 //! application routine. USAGE and EXECUTE are deliberately separate.
+#[path = "catalogue_common/connection_dao.rs"]
+mod connection_dao;
 #[path = "catalogue_access/dao.rs"]
 mod dao;
-#[path = "catalogue_access/format.rs"]
+#[path = "catalogue_common/format.rs"]
 mod format;
 use serde_json::{Value, json};
 use std::io::Write;
