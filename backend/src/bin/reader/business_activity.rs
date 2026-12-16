@@ -1,9 +1,10 @@
 //! Only commands compiled into this writer can supply a corresponding event.
 //! An authenticated browser, another login, a nested trigger or a different
 //! statement always takes the original trigger path.
-#[path = "../../business_activity_sql.rs"]
-pub(super) mod sql;
+pub(super) use luminovia_backend::invoice_repository::business_activity as sql;
+#[cfg(test)]
 use sha2::{Digest, Sha256};
+use sql::activity_fingerprint;
 include!("business_activity_views.rs");
 use std::io::{self, Write};
 
@@ -132,35 +133,14 @@ pub(super) fn statement_for(hooks: &[Hook], table: &str) -> io::Result<&'static 
     Ok(statement)
 }
 
-type Registered = (
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static [sql::Signature],
-);
-
-fn registered() -> impl Iterator<Item = &'static Registered> {
-    sql::HOOKS
-        .iter()
-        .chain(sql::ADDITIONAL)
-        .chain(sql::COMPOUND)
-}
-
-fn digest(signature: sql::Signature) -> std::borrow::Cow<'static, str> {
-    match signature {
-        sql::Signature::Prior(pin) => pin.into(),
-        sql::Signature::Statement(text) => format!("{:x}", Sha256::digest(text.as_bytes())).into(),
-    }
-}
-
 #[test]
 fn registered_signatures_keep_original_table_scope_and_order() {
     // Snapshot of the fully expanded beacef5 writer commands, before pinning.
     let mut snapshot = Sha256::new();
     let mut count = 0;
-    for &(table, key, filter, commands) in registered() {
+    for &(table, key, filter, commands) in sql::REGISTERED.iter() {
         for &command in commands {
-            snapshot.update(format!("{table}|{key}|{filter}|{}\n", digest(command)));
+            snapshot.update(format!("{table}|{key}|{filter}|{command}\n"));
             count += 1;
         }
     }
@@ -173,7 +153,11 @@ fn registered_signatures_keep_original_table_scope_and_order() {
 
 pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
     let mut tables = std::collections::BTreeSet::new();
-    for table in registered().map(|h| h.0).chain(hooks().map(|h| h.0)) {
+    for table in sql::REGISTERED
+        .iter()
+        .map(|h| h.0)
+        .chain(hooks().map(|h| h.0))
+    {
         tables.insert(table);
     }
     tables
@@ -227,34 +211,23 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let mut by_table = std::collections::BTreeMap::new();
     // Keep each group's replacements after its original commands. The
     // generated trigger definition is sealed, so order is significant.
-    let legacy =
-        registered().map(|&(table, key, filter, items)| (table, key, filter, items, &[][..]));
-    let current = hooks().map(|&(table, key, filter, items)| (table, key, filter, &[][..], items));
-    for (table, key, filter, registered, generated) in legacy.chain(current) {
+    for &(table, key, filter, commands) in sql::REGISTERED.iter().chain(hooks()) {
         let (original_key, original_filter, queries) =
             by_table.entry(table).or_insert((key, filter, Vec::new()));
         if *original_key != key || *original_filter != filter {
             return Err(io::Error::other("conflicting activity metadata"));
         }
-        let commands = registered
-            .iter()
-            .copied()
-            .chain(generated.iter().copied().map(sql::Signature::Statement));
-        queries.extend(commands.clone());
-        queries.extend(commands.filter_map(|s| {
-            match s {
-                sql::Signature::Prior(_) => None,
-                sql::Signature::Statement(text) => {
-                    luminovia_backend::invoice_repository::CourseWrite::replacement(text)
-                        .map(sql::Signature::Statement)
-                }
-            }
-        }));
+        queries.extend_from_slice(commands);
+        queries.extend(
+            commands
+                .iter()
+                .filter_map(|s| luminovia_backend::invoice_repository::CourseWrite::replacement(s)),
+        );
     }
     for (table, (key, filter, commands)) in by_table {
         let hashes = commands
             .iter()
-            .map(|&q| format!("'{}'", digest(q)))
+            .map(|&q| format!("'{}'", activity_fingerprint(q)))
             .chain(prior_activity(table).iter().map(|hash| format!("'{hash}'")))
             .collect::<Vec<_>>()
             .join(",");
@@ -318,8 +291,7 @@ fn installer_accepts_previous_and_typed_support_message_statements() {
     };
     assert_eq!((*key, *filter), ("ticket_id", "all"));
     let previous = sql::CREATED_ASSIST_UPDATE_MESSAGES;
-    let hashes =
-        [previous, *current].map(|query| format!("'{:x}'", Sha256::digest(query.as_bytes())));
+    let hashes = [previous, *current].map(|query| format!("'{}'", activity_fingerprint(query)));
     assert_ne!(hashes[0], hashes[1]);
     let gate = format!(
         "resource_kind='support_messages' and encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ({},{})",
@@ -350,7 +322,7 @@ fn installer_accepts_previous_and_typed_announcement_creates() {
     .into_iter()
     .chain(current.iter().copied())
     {
-        assert!(allowed.contains(&format!("'{:x}'", Sha256::digest(query.as_bytes()))));
+        assert!(allowed.contains(&format!("'{}'", activity_fingerprint(query))));
     }
 }
 
@@ -377,7 +349,7 @@ fn installer_accepts_previous_and_typed_import_creates() {
         let current = statement_for(hooks, table).unwrap();
         assert!(hooks.iter().any(|h| (h.0, h.1, h.2) == (table, key, "all")));
         let [previous, current] =
-            [previous, current].map(|query| format!("'{:x}'", Sha256::digest(query.as_bytes())));
+            [previous, current].map(|query| format!("'{}'", activity_fingerprint(query)));
         assert_ne!(previous, current);
         let kind = table.split_once('.').unwrap().1;
         let allowed = output
@@ -402,7 +374,7 @@ fn installer_accepts_previous_and_typed_import_job_updates() {
     let new = luminovia_backend::invoice_repository::filled_job_statement();
     assert_ne!(old, new);
     for command in [old, new] {
-        assert!(allowed.contains(&format!("'{:x}'", Sha256::digest(command.as_bytes()))));
+        assert!(allowed.contains(&format!("'{}'", activity_fingerprint(command))));
     }
 }
 
@@ -430,7 +402,7 @@ fn installer_accepts_previous_and_typed_support_ticket_commands() {
     ] {
         assert_ne!(previous, current);
         for command in [previous, current] {
-            assert!(allowed.contains(&format!("'{:x}'", Sha256::digest(command.as_bytes()))));
+            assert!(allowed.contains(&format!("'{}'", activity_fingerprint(command))));
         }
     }
 }
@@ -452,7 +424,7 @@ fn installer_accepts_previous_and_typed_class_creates() {
         .find(|line| line.contains("resource_kind='course_classes' and"))
         .unwrap();
     for command in [previous, current] {
-        assert!(allowed.contains(&format!("'{:x}'", Sha256::digest(command.as_bytes()))));
+        assert!(allowed.contains(&format!("'{}'", activity_fingerprint(command))));
     }
 }
 
@@ -477,7 +449,7 @@ fn installer_accepts_previous_and_typed_creator_template_copies() {
         .find(|line| line.contains("resource_kind='course_templates' and"))
         .unwrap();
     for command in [previous, *current] {
-        assert!(allowed.contains(&format!("'{:x}'", Sha256::digest(command.as_bytes()))));
+        assert!(allowed.contains(&format!("'{}'", activity_fingerprint(command))));
     }
 }
 
@@ -510,7 +482,7 @@ fn previous_writer_signatures_are_limited_to_their_own_resources() {
             );
         }
         for query in hooks().filter(|h| h.0 == table).flat_map(|h| h.3) {
-            assert!(line.contains(&format!("'{:x}'", Sha256::digest(query.as_bytes()))));
+            assert!(line.contains(&format!("'{}'", activity_fingerprint(query))));
         }
     }
 }

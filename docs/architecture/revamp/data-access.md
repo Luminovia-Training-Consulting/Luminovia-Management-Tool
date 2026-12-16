@@ -635,23 +635,23 @@ Replacing these requires upgrading the corresponding reader hooks together.
 
 ### Business activity compatibility
 
-The reader stores 164 retired commands as SHA-256 fingerprints of their
-fully expanded bytes from `beacef5`. One command covered both course and
-job sessions. The registry therefore contains 165 prior entries and 126
-entries that still reference statement text. The prior entries have no
-callable write path. `registered_signatures_keep_original_table_scope_and_order`
-binds all 291 entries to their original table, key, filter and order.
-Do not regenerate this snapshot from modified SQL without checking the
-previous release. The reader must still recognize an earlier writer during
-a rolling update.
+The shared Rust registry stores 290 distinct SHA-256 fingerprints of the
+fully expanded activity writes from `beacef5`. One statement applied to two
+tables. The reader checks the original order, table, key and filter for all
+291 entries with `registered_signatures_keep_original_table_scope_and_order`.
+The historical SQL macros are retired. Current statements still come from
+the writer DAOs. The installer uses a previously computed digest only for
+an exact registry member and hashes all other inputs. Recheck the older
+writer before changing the registry or its snapshot.
 
-The complete reader output for `reader_login writer_login` and the trigger
-inventory matched the preceding build byte for byte. An isolated PostgreSQL
-17 fixture used the emitted job-session trigger and journal view with a
-minimal fallback trigger function. The earlier and current bound deletion
-commands each produced one journal event. A changed statement and an
-unapproved login were rejected, leaving the row intact. This fixture does
-not verify the deployed trigger function or production grants.
+The previous invoice item insert is now compared by SHA-256 of the UTF-8
+query. The current insert and review still require exact statement matches.
+The session, request, transaction, trigger-depth and invoice checks remain
+in force. The database still evaluates the trigger during the transition.
+A local PostgreSQL 17 rehearsal exercised the original and updated trigger
+definitions with a probe function and both generations of bound inserts.
+This test checks which writes invoke the trigger, not the deployed claim
+function or production privileges.
 
 ### Deletion review and graph locking
 
@@ -705,7 +705,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 738 files for review. Thirteen of these files contain
+The current scan flagged 734 files for review. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
 flagged because its variable name and SeaQuery table builder form a pair

@@ -2,7 +2,7 @@
 //! Keep the other installer’s login in the verified trigger comment. Empty
 //! login slots never match a PostgreSQL session.
 use super::business_activity::sql;
-use sha2::{Digest, Sha256};
+use luminovia_backend::invoice_repository::activity_fingerprint;
 use std::io::{self, Write};
 #[path = "../../enrolment_sql.rs"]
 mod enrolment_sql;
@@ -67,7 +67,7 @@ grant select on private.{prefix}_course_capacity,private.{prefix}_course_others 
 }
 
 fn digest(statement: &str) -> String {
-    format!("{:x}", Sha256::digest(statement.as_bytes()))
+    activity_fingerprint(statement)
 }
 
 fn trigger(out: &mut impl Write, login: &str, command: bool) -> io::Result<()> {

@@ -3,7 +3,7 @@
 #[path = "../../avatar_sql.rs"]
 mod version;
 use super::business_activity::sql;
-use sha2::{Digest, Sha256};
+use luminovia_backend::invoice_repository::activity_fingerprint;
 use std::io::{self, Write};
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
@@ -43,7 +43,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     ] {
         let hashes = statements
             .iter()
-            .map(|query| format!("'{:x}'", Sha256::digest(query.as_bytes())))
+            .map(|query| format!("'{}'", activity_fingerprint(query)))
             .collect::<Vec<_>>()
             .join(",");
         let shape = format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");

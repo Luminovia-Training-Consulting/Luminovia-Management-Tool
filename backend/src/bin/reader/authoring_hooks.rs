@@ -1,10 +1,9 @@
 //! Only the exact checked status and template changes bypass these hooks.
 use luminovia_backend::invoice_repository::JobRevision;
-use sha2::{Digest, Sha256};
-use std::io::{self, Write};
-#[path = "../../business_activity_sql.rs"]
-mod statements;
+use luminovia_backend::invoice_repository::activity_fingerprint;
+use luminovia_backend::invoice_repository::business_activity as statements;
 use statements::*;
+use std::io::{self, Write};
 const OFFER: &[&str] = &[
     REVIEWED_UPDATED_CREATE_JOB_JOBS,
     REVIEWED_UPDATED_LIFECYCLE_OFFER_2,
@@ -79,7 +78,7 @@ fn commands(queries: &[&str]) -> String {
             .chain(queries.contains(&REVIEWED_UPDATED_PLAN_CAT_RUNS).then(|| luminovia_backend::invoice_repository::RecordedWrite::Publish.signature()))
             .chain(queries.iter().filter_map(|s| luminovia_backend::invoice_repository::CourseWrite::replacement(s)))
 .chain(queries.iter().filter_map(|s| luminovia_backend::invoice_repository::JobCommand::replacement(s)))
-        .map(|q| format!("'{:x}'", Sha256::digest(q.as_bytes())))
+        .map(|q| format!("'{}'", activity_fingerprint(q)))
         .collect::<Vec<_>>()
         .join(",");
     format!("encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ({list})")

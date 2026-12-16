@@ -7,7 +7,7 @@ use std::io::{self, Write};
 // the original lock_compensation_role trigger. The MFA fence is never skipped.
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     use super::business_activity::sql;
-    use sha2::{Digest as _, Sha256};
+    use luminovia_backend::invoice_repository::activity_fingerprint;
     let [grant, revoke] = luminovia_backend::invoice_repository::academy_assignment_signatures();
     let allowed = [
         ("set_account_roles_checked", sql::REVIEWED_REPLACE_ROLES),
@@ -21,8 +21,8 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         ("academy_set_member_role", grant),
         ("academy_set_member_role", revoke),
     ].into_iter().map(|(route, statement)| {
-        let digest = Sha256::digest(statement.as_bytes());
-        format!("(current_setting('request.path',true)='/rpc/{route}' and encode(sha256(convert_to(current_query(),'UTF8')),'hex')='{digest:x}')")
+        let digest = activity_fingerprint(statement);
+        format!("(current_setting('request.path',true)='/rpc/{route}' and encode(sha256(convert_to(current_query(),'UTF8')),'hex')='{digest}')")
     }).collect::<Vec<_>>().join("\n or ");
     let seal = format!(
         "'Luminovia Rust role locks {login} v1 '||encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex')"

@@ -2,7 +2,7 @@
 //! orders. Preserve the existing hook for older clients and nested writes.
 use super::business_activity::sql;
 use luminovia_backend::invoice_repository::JobRevision;
-use sha2::{Digest, Sha256};
+use luminovia_backend::invoice_repository::activity_fingerprint;
 use std::io::{self, Write};
 #[path = "../../single_capacity_sql.rs"]
 mod queries;
@@ -29,7 +29,7 @@ pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
 fn matches(statements: &[&str]) -> String {
     let hashes = statements
         .iter()
-        .map(|q| format!("'{:x}'", Sha256::digest(q.as_bytes())))
+        .map(|q| format!("'{}'", activity_fingerprint(q)))
         .collect::<Vec<_>>()
         .join(",");
     format!("encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ({hashes})")
@@ -172,8 +172,6 @@ fn import_job_updates_use_the_same_capacity_gate() {
     let new = luminovia_backend::invoice_repository::filled_job_statement();
     assert_ne!(old, new);
     for command in [old, new] {
-        assert!(
-            single_position_gate.contains(&format!("'{:x}'", Sha256::digest(command.as_bytes())))
-        );
+        assert!(single_position_gate.contains(&format!("'{}'", activity_fingerprint(command))));
     }
 }

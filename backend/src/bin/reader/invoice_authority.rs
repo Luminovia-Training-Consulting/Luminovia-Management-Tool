@@ -31,7 +31,8 @@ CREATE OR REPLACE TRIGGER invoice_item_active_claim BEFORE INSERT OR UPDATE OF a
  and current_setting('transaction_isolation')='serializable' and pg_trigger_depth()=0
  and new.active and new.invoice_id::text=current_setting('luminovia.authorised_invoice',true)
  and ((current_setting('request.path',true) in ('/rpc/submit_invoice','/rpc/submit_exception_invoice','/rpc/submit_invoice_series_entry')
-       and current_query() collate "C" in ($submit${insert}$submit$,$submit${typed_insert}$submit$))
+       and (current_query() collate "C"=$submit${typed_insert}$submit$
+            or encode(sha256(convert_to(current_query(),'UTF8')),'hex') collate "C"='{insert}'))
    or (current_setting('request.path',true)='/rpc/review_invoice'
        and new.invoice_id::text=current_setting('luminovia.review_invoice',true)
        and current_query() collate "C"=$review${review}$review$))) is not true)
@@ -40,4 +41,21 @@ select format('comment on trigger invoice_item_active_claim on public.invoice_it
  from pg_trigger t where t.tgrelid='public.invoice_items'::regclass and t.tgname='invoice_item_active_claim'
 \gexec"#
     )
+}
+
+#[test]
+fn previous_submission_is_pinned_and_current_write_stays_exact() {
+    let mut output = Vec::new();
+    install(&mut output, "writer_login").unwrap();
+    let rendered = String::from_utf8(output).unwrap();
+    let prior = sql::CREATED_SUBMISSION_WRITE_ITEMS;
+    let current = luminovia_backend::invoice_repository::invoice_item_statement();
+    assert_eq!(prior.len(), 64);
+    assert_eq!(rendered.matches(prior).count(), 1);
+    assert!(rendered.contains(&format!(
+        "encode(sha256(convert_to(current_query(),'UTF8')),'hex') collate \"C\"='{prior}'"
+    )));
+    assert!(rendered.contains(&format!(
+        "current_query() collate \"C\"=$submit${current}$submit$"
+    )));
 }

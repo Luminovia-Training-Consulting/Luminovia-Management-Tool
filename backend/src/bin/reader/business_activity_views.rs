@@ -7,7 +7,7 @@ use luminovia_backend::invoice_repository::{
 fn matching(statements: &[&str]) -> String {
     let hashes = statements
         .iter()
-        .map(|q| format!("'{:x}'", Sha256::digest(q.as_bytes())))
+        .map(|q| format!("'{}'", activity_fingerprint(q)))
         .collect::<Vec<_>>()
         .join(",");
     format!("encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ({hashes})")

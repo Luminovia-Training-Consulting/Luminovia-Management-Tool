@@ -49,8 +49,8 @@ mod audience;
 mod authoring;
 mod billing_upload;
 mod branding;
-#[path = "business_activity_sql.rs"]
-mod business_activity;
+pub mod business_activity;
+pub use business_activity::activity_fingerprint;
 mod course_edit_dao;
 pub use course_edit_dao::CourseWrite;
 mod capabilities;

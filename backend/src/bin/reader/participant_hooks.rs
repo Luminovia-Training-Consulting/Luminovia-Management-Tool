@@ -1,5 +1,5 @@
 //! Keep the original trigger for every other caller, including nested writes.
-use sha2::{Digest, Sha256};
+use luminovia_backend::invoice_repository::activity_fingerprint;
 use std::io::{self, Write};
 
 pub(super) fn fingerprint(queries: &[&str]) -> String {
@@ -9,7 +9,7 @@ pub(super) fn fingerprint(queries: &[&str]) -> String {
 pub(super) fn rolling_fingerprint(queries: &[&str], prior: &[&'static str]) -> String {
     let values = queries
         .iter()
-        .map(|q| format!("'{:x}'", Sha256::digest(q.as_bytes())))
+        .map(|q| format!("'{}'", activity_fingerprint(q)))
         .chain(prior.iter().map(|hash| {
             assert!(
                 hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()),

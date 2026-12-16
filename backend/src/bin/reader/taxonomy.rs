@@ -1,7 +1,7 @@
 //! Scoped exceptions for the offline command installer. Every trigger still
 //! runs outside its own exact writer statement, including nested writes.
 use super::business_activity::sql;
-use sha2::{Digest, Sha256};
+use luminovia_backend::invoice_repository::activity_fingerprint;
 use std::io::{self, Write};
 #[path = "../../taxonomy_sql.rs"]
 mod queries;
@@ -15,13 +15,12 @@ const LECTURER: &str = "insert into private.catalogue_edit_expertise(user_id,top
 const OWNER_LOCK: &str = "select r.organisation_id::text,t.owner_organisation_id::text
  from private.taxonomy_changed_runs r join private.taxonomy_run_templates t on t.id=r.template_id
  where r.id=any($1::text[]::uuid[]) order by t.id for share of t";
-const TOPIC_LOCK: &str =
-    "select archived_at is null from private.taxonomy_selected_topics t
+const TOPIC_LOCK: &str = "select archived_at is null from private.taxonomy_selected_topics t
  where t.id=any($1::text[]::uuid[]) order by t.id for share";
 
-
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
-    let [typed_topics,typed_owner]=luminovia_backend::invoice_repository::taxonomy_lock_signatures();
+    let [typed_topics, typed_owner] =
+        luminovia_backend::invoice_repository::taxonomy_lock_signatures();
     let owner = OWNER_LOCK;
     let topics = TOPIC_LOCK;
     let actor = format!(
@@ -93,27 +92,56 @@ impl Hook {
         let seal = format!(
             "'Luminovia Rust {name} {login} v1 '||encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex')"
         );
-        let allowed = statements
-            .iter()
-            .copied()
-            .chain(statements.iter().filter_map(|s| luminovia_backend::invoice_repository::CourseWrite::replacement(s)))
-.chain(statements.iter().filter_map(|s| luminovia_backend::invoice_repository::JobCommand::replacement(s)))
-            .chain((*table == "private.learning_program_courses").then(luminovia_backend::invoice_repository::path_step_signature))
-            .chain(statements.iter().filter_map(|s|luminovia_backend::invoice_repository::ImportTopics::replacement(s)))
-            .chain(statements.iter().filter_map(|s|match *s{
-                PLAN_JOB=>Some(luminovia_backend::invoice_repository::RecordedWrite::Topics.signature()),
-                sql::REVIEWED_UPDATED_PLAN_CAT_RUNS=>Some(luminovia_backend::invoice_repository::RecordedWrite::Publish.signature()),
-                sql::REVIEWED_CREATED_IMPORT_RUNS=>Some(luminovia_backend::invoice_repository::IntakeWrite::Run.signature()),
-                sql::REVIEWED_CREATED_BLOCK_LOAD_RUNS=>Some(luminovia_backend::invoice_repository::IntakeWrite::BlockRun.signature()),
-                sql::REVIEWED_UPDATED_IMPORT_RUNS=>Some(luminovia_backend::invoice_repository::IntakeWrite::Publish.signature()),
-                _=>None,
-            }))
-            .chain(luminovia_backend::invoice_repository::taxonomy_writes(table).iter().copied())
-            .chain((*table == "public.course_runs").then(|| luminovia_backend::invoice_repository::AcademyWrite::Publish.signature()))
-            .map(|s| format!("'{:x}'", Sha256::digest(s.as_bytes())))
-            .chain((*table == "private.learning_program_courses").then(|| format!("'{}'", super::business_activity::PREVIOUS_STEP_INSERT)))
-            .collect::<Vec<_>>()
-            .join(",");
+        let allowed =
+            statements
+                .iter()
+                .copied()
+                .chain(statements.iter().filter_map(|s| {
+                    luminovia_backend::invoice_repository::CourseWrite::replacement(s)
+                }))
+                .chain(statements.iter().filter_map(|s| {
+                    luminovia_backend::invoice_repository::JobCommand::replacement(s)
+                }))
+                .chain(
+                    (*table == "private.learning_program_courses")
+                        .then(luminovia_backend::invoice_repository::path_step_signature),
+                )
+                .chain(statements.iter().filter_map(|s| {
+                    luminovia_backend::invoice_repository::ImportTopics::replacement(s)
+                }))
+                .chain(statements.iter().filter_map(|s| match *s {
+                    PLAN_JOB => Some(
+                        luminovia_backend::invoice_repository::RecordedWrite::Topics.signature(),
+                    ),
+                    sql::REVIEWED_UPDATED_PLAN_CAT_RUNS => Some(
+                        luminovia_backend::invoice_repository::RecordedWrite::Publish.signature(),
+                    ),
+                    sql::REVIEWED_CREATED_IMPORT_RUNS => {
+                        Some(luminovia_backend::invoice_repository::IntakeWrite::Run.signature())
+                    }
+                    sql::REVIEWED_CREATED_BLOCK_LOAD_RUNS => Some(
+                        luminovia_backend::invoice_repository::IntakeWrite::BlockRun.signature(),
+                    ),
+                    sql::REVIEWED_UPDATED_IMPORT_RUNS => Some(
+                        luminovia_backend::invoice_repository::IntakeWrite::Publish.signature(),
+                    ),
+                    _ => None,
+                }))
+                .chain(
+                    luminovia_backend::invoice_repository::taxonomy_writes(table)
+                        .iter()
+                        .copied(),
+                )
+                .chain((*table == "public.course_runs").then(|| {
+                    luminovia_backend::invoice_repository::AcademyWrite::Publish.signature()
+                }))
+                .map(|s| format!("'{}'", activity_fingerprint(s)))
+                .chain(
+                    (*table == "private.learning_program_courses")
+                        .then(|| format!("'{}'", super::business_activity::PREVIOUS_STEP_INSERT)),
+                )
+                .collect::<Vec<_>>()
+                .join(",");
         writeln!(
             out,
             r#"select (case when exists(select from pg_trigger t where t.tgrelid='{table}'::regclass

@@ -1,10 +1,9 @@
 //! Leave immutable rows and permanent-deletion fences untouched.
 //! Only a previously checked internal writer statement is eligible. A timed
 //! rule expiring between the fact read and the insert is rechecked in PostgreSQL.
-use sha2::{Digest, Sha256};
+use luminovia_backend::invoice_repository::activity_fingerprint;
+use luminovia_backend::invoice_repository::business_activity as sql;
 use std::io::{self, Write};
-#[path = "../../../business_activity_sql.rs"]
-mod sql;
 const SIGNATURES: &[(&str, &str)] = &[
     (
         "check_claim_capacity()",
@@ -136,7 +135,7 @@ const HOOKS: &[(&str, &str, &str, bool)] = &[
 ];
 
 fn digest(query: &str) -> String {
-    format!("{:x}", Sha256::digest(query.as_bytes()))
+    activity_fingerprint(query)
 }
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     for (signature, hash) in SIGNATURES {

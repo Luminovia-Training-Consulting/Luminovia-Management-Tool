@@ -1,7 +1,7 @@
 //! Keep the original trigger for other clients and mutations. These digests
 //! come from the same final activity statements the authenticated writer runs.
 use super::business_activity::sql::*;
-use sha2::{Digest, Sha256};
+use luminovia_backend::invoice_repository::activity_fingerprint;
 use std::io::{self, Write};
 
 const VALIDATOR: &str = "2dbb0a35fc7c2bfd27d048f018090771388d5a4ba720194a82631677d4fb53cf";
@@ -77,49 +77,81 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
             )?,
             _ => &[],
         };
-        let hashes = commands
-            .iter()
-            .chain(
-                match table {
+        let hashes =
+            commands
+                .iter()
+                .chain(
+                    match table {
+                        "organisations" => Some(
+                            luminovia_backend::invoice_repository::AcademyWrite::Organisation
+                                .signature(),
+                        ),
+                        "jobs" => Some(
+                            luminovia_backend::invoice_repository::AcademyWrite::Position
+                                .signature(),
+                        ),
+                        "course_runs" => Some(
+                            luminovia_backend::invoice_repository::AcademyWrite::Schedule
+                                .signature(),
+                        ),
+                        _ => None,
+                    }
+                    .iter(),
+                )
+                .chain(typed)
+                .chain(accounts.iter().filter(|_| table == "profiles"))
+                .copied()
+                .chain((table == "jobs").then(|| {
+                    luminovia_backend::invoice_repository::RecordedWrite::Record.signature()
+                }))
+                .chain(match table {
+                    "profiles" => Some(
+                        luminovia_backend::invoice_repository::ScopedWrite::Profile.signature(),
+                    ),
                     "organisations" => Some(
-                        luminovia_backend::invoice_repository::AcademyWrite::Organisation
-                            .signature(),
-                    ),
-                    "jobs" => Some(
-                        luminovia_backend::invoice_repository::AcademyWrite::Position.signature(),
-                    ),
-                    "course_runs" => Some(
-                        luminovia_backend::invoice_repository::AcademyWrite::Schedule.signature(),
+                        luminovia_backend::invoice_repository::ScopedWrite::Company.signature(),
                     ),
                     _ => None,
-                }
-                .iter(),
-            )
-            .chain(typed)
-            .chain(accounts.iter().filter(|_| table == "profiles"))
-            .copied()
-            .chain((table == "jobs").then(|| luminovia_backend::invoice_repository::RecordedWrite::Record.signature()))
-            .chain(match table {
-                "profiles" => Some(luminovia_backend::invoice_repository::ScopedWrite::Profile.signature()),
-                "organisations" => Some(luminovia_backend::invoice_repository::ScopedWrite::Company.signature()),
-                _ => None,
-            })
-            .chain((table=="jobs").then(||luminovia_backend::invoice_repository::IntakeWrite::BlockJob.signature()))
-            .chain((table=="course_runs").then(||luminovia_backend::invoice_repository::IntakeWrite::BlockRun.signature()))
-            .chain((table=="course_runs").then(||luminovia_backend::invoice_repository::IntakeWrite::Run.signature()))
-            .chain(commands.iter().filter_map(|s| luminovia_backend::invoice_repository::CourseWrite::replacement(s)))
-            .chain(commands.iter().filter_map(|s| luminovia_backend::invoice_repository::JobCommand::replacement(s)))
-            .chain(
-                (table == "jobs")
-                    .then(|| luminovia_backend::invoice_repository::JobRevision::Edit.signature()),
-            )
-            .chain(
-                (table == "organisations")
-                    .then(|| luminovia_backend::invoice_repository::JobWrite::Company.signature()),
-            )
-            .chain([luminovia_backend::invoice_repository::JobCommand::Offer.signature(),luminovia_backend::invoice_repository::JobCommand::CopyOffer.signature(),luminovia_backend::invoice_repository::JobCommand::Sick.signature()].into_iter().filter(|_|table=="jobs")).map(|sql| format!("'{:x}'", Sha256::digest(sql.as_bytes())))
-            .collect::<Vec<_>>()
-            .join(",");
+                })
+                .chain((table == "jobs").then(|| {
+                    luminovia_backend::invoice_repository::IntakeWrite::BlockJob.signature()
+                }))
+                .chain((table == "course_runs").then(|| {
+                    luminovia_backend::invoice_repository::IntakeWrite::BlockRun.signature()
+                }))
+                .chain(
+                    (table == "course_runs").then(|| {
+                        luminovia_backend::invoice_repository::IntakeWrite::Run.signature()
+                    }),
+                )
+                .chain(commands.iter().filter_map(|s| {
+                    luminovia_backend::invoice_repository::CourseWrite::replacement(s)
+                }))
+                .chain(commands.iter().filter_map(|s| {
+                    luminovia_backend::invoice_repository::JobCommand::replacement(s)
+                }))
+                .chain(
+                    (table == "jobs").then(|| {
+                        luminovia_backend::invoice_repository::JobRevision::Edit.signature()
+                    }),
+                )
+                .chain(
+                    (table == "organisations").then(|| {
+                        luminovia_backend::invoice_repository::JobWrite::Company.signature()
+                    }),
+                )
+                .chain(
+                    [
+                        luminovia_backend::invoice_repository::JobCommand::Offer.signature(),
+                        luminovia_backend::invoice_repository::JobCommand::CopyOffer.signature(),
+                        luminovia_backend::invoice_repository::JobCommand::Sick.signature(),
+                    ]
+                    .into_iter()
+                    .filter(|_| table == "jobs"),
+                )
+                .map(|sql| format!("'{}'", activity_fingerprint(sql)))
+                .collect::<Vec<_>>()
+                .join(",");
         let name = format!("{table}_time_zone");
         let shape = format!(
             "CREATE TRIGGER {name} BEFORE INSERT OR UPDATE OF time_zone ON public.{table} FOR EACH ROW"
@@ -185,7 +217,7 @@ mod tests {
             .copied()
             .chain([REVIEWED_UPDATED_CATALOGUE_EDIT_PROFILES])
         {
-            let hash = format!("{:x}", Sha256::digest(query.as_bytes()));
+            let hash = activity_fingerprint(query);
             assert!(profiles.contains(&hash));
             assert!(!organisations.contains(&hash));
         }
@@ -193,7 +225,7 @@ mod tests {
             CREATED_CATALOGUE_ORG_COMPANY,
             REVIEWED_UPDATED_CATALOGUE_ORG_COMPANY,
         ]) {
-            let hash = format!("{:x}", Sha256::digest(query.as_bytes()));
+            let hash = activity_fingerprint(query);
             assert!(organisations.contains(&hash));
             assert!(!profiles.contains(&hash));
         }
