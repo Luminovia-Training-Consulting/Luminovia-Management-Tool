@@ -1,4 +1,6 @@
+//! Actor-scoped forum reads and response shaping.
 use super::*;
+mod wire_read_dao;
 use crate::invoice_repository::records::instant;
 use sqlx::postgres::PgRow;
 
@@ -79,14 +81,7 @@ pub(super) async fn list(db: &mut PgConnection, input: List) -> Result<Value> {
 
 pub(super) async fn thread(db: &mut PgConnection, input: Key) -> Result<Value> {
     let key = id(&input.p_id)?;
-    let row = sqlx::query(thread_rows!(
-        ",v.metadata_version",
-        "join private.forum_visible v using(id) where t.id=$1::text::uuid"
-    ))
-    .bind(key)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let row = wire_read_dao::thread(db, key).await?.ok_or(DENIED)?;
     let mut item = thread_item(&row)?;
     attach_counts(db, std::slice::from_mut(&mut item)).await?;
     item["metadata_version"] = json!(row.try_get::<i32, _>("metadata_version")?);
@@ -103,15 +98,9 @@ pub(super) struct Quote {
 /// Resolve the current post through the actor's thread grant. Never send
 /// attachments, editor metadata or the content of withdrawn replies.
 pub(super) async fn quote(db: &mut PgConnection, input: Quote) -> Result<Value> {
-    let source = sqlx::query_scalar::<_, String>(
-        "select content::text from private.forum_entries
-         where thread_id=$1::text::uuid and id=$2::text::uuid and deleted_at is null",
-    )
-    .bind(id(&input.p_thread_id)?)
-    .bind(id(&input.p_post_id)?)
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)?;
+    let source = wire_read_dao::quote(db, id(&input.p_thread_id)?, id(&input.p_post_id)?)
+        .await?
+        .ok_or(DENIED)?;
     let content = serde_json::from_str(&source).map_err(|_| INVALID)?;
     Ok(json!(document::plain(&content)?.trim()))
 }
@@ -119,15 +108,7 @@ pub(super) async fn quote(db: &mut PgConnection, input: Quote) -> Result<Value> 
 pub(super) async fn posts(db: &mut PgConnection, input: Thread) -> Result<Value> {
     let key = id(&input.p_thread_id)?;
     readable(db, &key).await?;
-    let rows = sqlx::query(
-        "select p.id::text,p.thread_id::text,p.author_id::text,p.author_name,p.content::text,
-                p.created_at::text,p.edited_at::text,p.deleted_at::text,p.version
-         from private.forum_entries p where p.thread_id=$1::text::uuid
-         order by p.created_at,p.id limit 500",
-    )
-    .bind(key)
-    .fetch_all(db)
-    .await?;
+    let rows = wire_read_dao::posts(db, key).await?;
     let mut posts = Vec::with_capacity(rows.len());
     for r in rows {
         let content: Value = serde_json::from_str(r.try_get("content")?).map_err(|_| INVALID)?;
@@ -146,34 +127,16 @@ pub(super) async fn posts(db: &mut PgConnection, input: Thread) -> Result<Value>
     Ok(Value::Array(posts))
 }
 
-macro_rules! report_rows {
-    ($filter:literal) => {
-        concat!(
-            "select r.id::text,r.post_id::text,r.thread_id::text,r.reason,r.status,
-                    r.reporter_name,r.created_at::text from private.forum_cases r where ",
-            $filter,
-            " limit $1"
-        )
-    };
-}
-
 pub(super) async fn reports(db: &mut PgConnection, _: Empty) -> Result<Value> {
     // Read the oldest open reports first. Only fill remaining space with
     // recent resolutions, in the same actor-bound read snapshot.
     const CAP: usize = 200;
     let mut items = Vec::new();
-    for query in [
-        report_rows!("r.status='open' order by r.created_at,r.id"),
-        report_rows!("r.status<>'open' order by r.created_at desc,r.id"),
-    ] {
+    for open in [true, false] {
         if items.len() == CAP {
             break;
         }
-        for r in sqlx::query(query)
-            .bind((CAP - items.len()) as i64)
-            .fetch_all(&mut *db)
-            .await?
-        {
+        for r in wire_read_dao::reports(db, open, (CAP - items.len()) as i64).await? {
             items.push(json!({
                 "id":r.try_get::<&str,_>("id")?,
                 "post_id":r.try_get::<&str,_>("post_id")?,
@@ -199,9 +162,8 @@ async fn attach_counts(db: &mut PgConnection, threads: &mut [Value]) -> Result<(
         .map(|t| t["id"].as_str().map(str::to_owned).ok_or(INVALID))
         .collect::<Result<Vec<_>>>()?;
     let mut totals = std::collections::HashMap::<String, i64>::new();
-    let mut facts=sqlx::query_scalar::<_,String>(
- "select thread_id::text from private.forum_live_post_facts where thread_id=any($1::text[]::uuid[])")
- .bind(&keys).fetch(db);
+    let (sql, args) = wire_read_dao::counts_statement(keys.clone());
+    let mut facts = sqlx::query_scalar_with::<_, String, _>(sql, args).fetch(db);
     while let Some(row) = std::future::poll_fn(|cx| facts.as_mut().poll_next(cx)).await {
         *totals.entry(row?).or_default() += 1;
     }

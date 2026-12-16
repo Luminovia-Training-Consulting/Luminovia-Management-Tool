@@ -52,6 +52,7 @@ grant select on private.retained_{name} to authenticated;"#
         sql::CREATED_IMPORT_JOBS,
         sql::REVIEWED_UPDATED_CREATE_JOB_JOBS,
         sql::REVIEWED_UPDATED_IMPORT_JOBS,
+        luminovia_backend::invoice_repository::filled_job_statement(),
         queries::COMMISSION,
         queries::PRICE,
         queries::DEFAULTS,
@@ -106,4 +107,23 @@ select format('comment on trigger keep_single_lecturer_capacity on public.jobs i
  from pg_trigger t where t.tgrelid='public.jobs'::regclass and t.tgname='keep_single_lecturer_capacity'
 \gexec"#
     )
+}
+
+#[test]
+fn import_job_updates_use_the_same_capacity_gate() {
+    let mut output = Vec::new();
+    install(&mut output, "import_job_fixture_login").unwrap();
+    let output = String::from_utf8(output).unwrap();
+    let single_position_gate = output
+        .lines()
+        .find(|line| line.contains("new.capacity=1 and"))
+        .unwrap();
+    let old = sql::REVIEWED_UPDATED_IMPORT_JOBS;
+    let new = luminovia_backend::invoice_repository::filled_job_statement();
+    assert_ne!(old, new);
+    for command in [old, new] {
+        assert!(
+            single_position_gate.contains(&format!("'{:x}'", Sha256::digest(command.as_bytes())))
+        );
+    }
 }

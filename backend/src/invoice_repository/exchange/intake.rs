@@ -14,11 +14,14 @@ use sqlx::{PgConnection, Row};
 
 mod delivery;
 mod eligibility;
+mod filled_job_dao;
+pub use filled_job_dao::{filled_job_activity_hooks, filled_job_statement};
 mod materials;
 mod package;
 mod targets;
 mod write;
 use package::Package;
+pub use write::import_template_activity_hooks;
 pub const IMPORT: &str = "/rest/v1/rpc/import_course_json";
 pub const IMPORT_BATCH: &str = "/rest/v1/rpc/import_course_json_batch_item";
 pub const IMPORT_ROUTES: &[&str] = &[IMPORT, IMPORT_BATCH];

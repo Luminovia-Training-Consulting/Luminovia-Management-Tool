@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod wire_read_dao;
 
+pub use wire_read_dao::import_template_activity_hooks;
+
 pub(super) async fn audit(
     db: &mut PgConnection,
     action: &str,
@@ -90,16 +92,15 @@ impl Import {
         let contract = self.eligible(db, teacher, None, now).await?;
         let (course_topics, job_topics) =
             topics(db, &course.topics, offer.topics.as_deref()).await?;
-        let template: String = sqlx::query_scalar(
-            crate::invoice_repository::business_activity::CREATED_IMPORT_TEMPLATES,
+        let template = wire_read_dao::create_template(
+            db,
+            course.title.trim(),
+            &course.description,
+            &course.syllabus,
+            &course.prerequisites,
+            &self.company,
+            course.exam_required,
         )
-        .bind(course.title.trim())
-        .bind(&course.description)
-        .bind(&course.syllabus)
-        .bind(&course.prerequisites)
-        .bind(&self.company)
-        .bind(course.exam_required)
-        .fetch_one(&mut *db)
         .await?;
         if !course_topics.is_empty() {
             sqlx::query(
@@ -281,13 +282,8 @@ impl Import {
             .write(db, claim, teacher, sessions)
             .await?;
         if existing {
-            let updated = sqlx::query(
-                crate::invoice_repository::business_activity::REVIEWED_UPDATED_IMPORT_JOBS,
-            )
-            .bind(&target.job)
-            .execute(&mut *db)
-            .await?;
-            if updated.rows_affected() != 1 {
+            let updated = super::filled_job_dao::fill(db, &target.job).await?;
+            if updated != 1 {
                 return Err(MATCH);
             }
         }

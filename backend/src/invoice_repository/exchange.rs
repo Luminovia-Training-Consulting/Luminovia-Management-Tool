@@ -14,6 +14,7 @@ const BAD: ReadError = ReadError::BadRequest;
 const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 pub const BATCH: &str = "/rest/v1/rpc/course_json_batch_existing";
 pub(super) mod intake;
+pub use intake::{filled_job_activity_hooks, filled_job_statement, import_template_activity_hooks};
 pub(super) mod portable;
 pub(super) mod publication;
 const PUBLICATION: &str = "/rest/v1/rpc/course_offer_publication_preview";

@@ -111,3 +111,48 @@ mod tests {
         assert!(!sql.0.contains("\"auth.uid\""));
     }
 }
+
+pub(super) async fn actor(db: &mut PgConnection) -> Result<Option<PgRow>> {
+    let mut query = Query::select();
+    query
+        .columns(["finance", "time_zone", "display_name"])
+        .from(("private", "analytics_actor"));
+    let (sql, args) = statement(&query);
+    Ok(sqlx::query_with(sql, args).fetch_optional(db).await?)
+}
+
+pub(super) async fn invoices(
+    db: &mut PgConnection,
+    keys: &[String],
+    by_claim: bool,
+    limit: u64,
+) -> Result<Vec<PgRow>> {
+    rows(db, &invoices_query(keys, by_claim, limit)).await
+}
+
+fn invoices_query(keys: &[String], by_claim: bool, limit: u64) -> SelectStatement {
+    let mut query = Query::select();
+    for column in ["id", "claim_id"] {
+        query.expr(text(column));
+    }
+    query.column("number").expr(text("status"));
+    for column in [
+        "total_amount",
+        "due_on",
+        "series_approval_id",
+        "exception_approval_id",
+        "kind",
+        "gross_amount",
+        "base_amount",
+    ] {
+        query.expr(text(column));
+    }
+    query
+        .column("amended")
+        .column("interim")
+        .expr(text("created_at"))
+        .from(("private", "statement_invoices"))
+        .and_where(uuid_set(if by_claim { "claim_id" } else { "id" }, keys))
+        .limit(limit);
+    query
+}
