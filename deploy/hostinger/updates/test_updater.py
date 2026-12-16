@@ -274,12 +274,10 @@ class ArchiveTests(unittest.TestCase):
 class MigrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        crate = Path(__file__).resolve().parents[3] / "scripts/revamp/migration-history"
         cls.sources = json.loads(subprocess.check_output([
-            "node", "--input-type=module", "--eval",
-            "import {migrationSources} from './scripts/migration-history.mjs';"
-            "console.log(JSON.stringify(Object.fromEntries([...migrationSources('.').archived]"
-            ".map(([file, bytes]) => [file, bytes.toString('utf8')]))));",
-        ], cwd=Path(__file__).resolve().parents[3]))
+            "cargo", "run", "--frozen", "--quiet", "--example", "archived_test_sources",
+        ], cwd=crate))
 
     def test_history_retains_whole_sources_and_rejects_ambiguous_versions(self):
         version, source = "20261213161000", "line 1\r\nline 2\u2028line 3"

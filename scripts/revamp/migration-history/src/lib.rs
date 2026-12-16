@@ -217,7 +217,8 @@ impl History {
         Ok(history)
     }
 
-    fn checkout_prefix(archive: &Path) -> io::Result<Self> {
+    /// Load only the pinned historical sources, excluding later loose migrations.
+    pub fn checkout_prefix(archive: &Path) -> io::Result<Self> {
         Self::checkout_prefix_bytes(&regular(archive, CHECKOUT_MAX_GZIP)?)
     }
 
