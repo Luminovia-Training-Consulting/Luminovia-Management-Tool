@@ -313,9 +313,7 @@ pub(super) async fn save(db: &mut PgConnection, batch: Batch) -> Result<Value> {
         .collect::<Vec<_>>();
     if !ids.is_empty() {
         let audit =
-            sqlx::query(crate::admin_activity::PRICE_AUDIT_FINANCE_INTERNAL_COURSE_PRICE_SAVED)
-                .bind(&ids)
-                .execute(db)
+            crate::invoice_repository::journal_dao::price_audit_finance_internal_course_price_saved(db,&ids)
                 .await?;
         if audit.rows_affected() != ids.len() as u64 {
             return Err(INVALID);

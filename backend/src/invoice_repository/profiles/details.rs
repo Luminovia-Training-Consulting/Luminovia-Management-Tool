@@ -66,9 +66,7 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
             return Err(ReadError::Conflict);
         }
     }
-    sqlx::query(crate::admin_activity::PROFILES_WRITE_AUDIT)
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::profiles_write_audit(db).await?;
     Ok(Value::Null)
 }
 async fn minutes(db: &mut PgConnection) -> Result<i64> {

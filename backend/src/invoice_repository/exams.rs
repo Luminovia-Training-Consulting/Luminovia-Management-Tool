@@ -177,11 +177,7 @@ async fn audit(
             .record(db, action, key, &data)
             .await?;
     } else {
-        sqlx::query(crate::admin_activity::TIMED_LOCK_AUDIT_BRIEF)
-            .bind(action)
-            .bind(key)
-            .execute(db)
-            .await?;
+        crate::invoice_repository::journal_dao::timed_lock_audit_brief(db, &action, &key).await?;
     }
     Ok(())
 }

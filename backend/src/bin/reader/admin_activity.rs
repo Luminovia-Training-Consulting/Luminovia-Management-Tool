@@ -75,7 +75,7 @@ pub(super) fn commands(out: &mut impl Write, login: &str) -> io::Result<()> {
     let publisher = gate(
         &writer,
         "authenticated",
-        [sql::PWA_PUBLISH_AUDIT].into_iter(),
+        sql::audits().filter_map(|(name, query)| (name == "pwa_publish_audit").then_some(query)),
     );
     let labels = actions::allowed(true)
         .iter()

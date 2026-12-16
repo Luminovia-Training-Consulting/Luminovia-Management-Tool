@@ -67,11 +67,12 @@ pub(super) async fn save(db: &mut PgConnection, p: Input) -> Result<Value> {
     if changed.rows_affected() != 1 {
         return Err(ReadError::Conflict);
     }
-    sqlx::query(crate::admin_activity::PARTICIPANT_EDIT_AUDIT)
-        .bind(actor)
-        .bind(org)
-        .bind(json!({"user_id":user,"version":next}).to_string())
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::participant_edit_audit(
+        db,
+        &actor,
+        &org,
+        &(json!({"user_id":user,"version":next}).to_string()),
+    )
+    .await?;
     Ok(json!({"company_reference":reference,"version":next}))
 }

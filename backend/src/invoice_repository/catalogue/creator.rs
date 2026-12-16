@@ -78,11 +78,12 @@ pub(super) async fn copy(db: &mut PgConnection, p: Copy) -> Result<Value> {
     .bind(&target)
     .execute(&mut *db)
     .await?;
-    sqlx::query(crate::admin_activity::CREATOR_COPY_AUDIT)
-        .bind(&target)
-        .bind(json!({"source":source}).to_string())
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::creator_copy_audit(
+        db,
+        &target,
+        &(json!({"source":source}).to_string()),
+    )
+    .await?;
     Ok(Value::String(target))
 }
 fn receipt(r: &PgRow) -> Result<Value> {

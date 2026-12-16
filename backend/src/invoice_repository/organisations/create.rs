@@ -64,10 +64,7 @@ pub(super) async fn company(db: &mut PgConnection, input: Company) -> Result<Val
         .execute(&mut *db)
         .await?;
     }
-    sqlx::query(crate::admin_activity::ORGANISATION_CREATE_AUDIT)
-        .bind(&company)
-        .execute(&mut *db)
-        .await?;
+    crate::invoice_repository::journal_dao::organisation_create_audit(&mut *db, &company).await?;
     sqlx::query("insert into private.organisation_create_receipt(actor_id,request_id,name_fingerprint,organisation_id)
         values(auth.uid(),$1::text::uuid,$2,$3::text::uuid)")
         .bind(&request).bind(fingerprint).bind(&company).execute(db).await?;

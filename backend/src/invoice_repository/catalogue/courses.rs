@@ -358,10 +358,7 @@ pub(super) async fn exam(db: &mut PgConnection, p: Exam) -> Result<Value> {
     }
     milestone.finish(db, &key).await?;
     let result = json!({"required":p.p_required,"version":next});
-    sqlx::query(crate::admin_activity::EXAM_LOCK_AUDIT)
-        .bind(key)
-        .bind(result.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::exam_lock_audit(db, &key, &(result.to_string()))
         .await?;
     Ok(result)
 }

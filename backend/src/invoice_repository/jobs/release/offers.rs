@@ -61,10 +61,7 @@ pub(in crate::invoice_repository::jobs) async fn directed(
         "migration_reconciliation":false})
     .to_string();
     for offer in cancel_open(db).await? {
-        sqlx::query(crate::admin_activity::HANDOFF_CLOSE_EVENTS)
-            .bind(offer)
-            .bind(&details)
-            .execute(&mut *db)
+        crate::invoice_repository::journal_dao::handoff_close_events(&mut *db, &offer, &details)
             .await?;
     }
     local_context!(db, "reconciled_claim" => replacement).await?;

@@ -33,6 +33,12 @@ pub(super) async fn apply(
     sqlx::query_with(sql, args).execute(db).await
 }
 
+/// Use a transaction-local UTC setting for stable timestamp text projections.
+pub(super) async fn utc(db: &mut PgConnection) -> Result<(), sqlx::Error> {
+    apply(db, [Marker::text("TimeZone", "UTC")]).await?;
+    Ok(())
+}
+
 pub(super) async fn named(
     db: &mut PgConnection,
     key: &str,

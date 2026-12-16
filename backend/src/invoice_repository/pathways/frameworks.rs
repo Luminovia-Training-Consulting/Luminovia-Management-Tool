@@ -115,11 +115,12 @@ pub(super) async fn update(
     .execute(&mut *db)
     .await?;
     if archive {
-        sqlx::query(crate::admin_activity::PATH_SKILL_AUDIT)
-            .bind(&key)
-            .bind(json!({"archived":desired,"revision":next}).to_string())
-            .execute(db)
-            .await?;
+        crate::invoice_repository::journal_dao::path_skill_audit(
+            db,
+            &key,
+            &(json!({"archived":desired,"revision":next}).to_string()),
+        )
+        .await?;
     }
     Ok(json!({"id":key,"revision":next}))
 }

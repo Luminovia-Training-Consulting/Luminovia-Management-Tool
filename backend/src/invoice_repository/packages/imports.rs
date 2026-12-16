@@ -215,12 +215,13 @@ async fn import(db: &mut PgConnection, p: Input, group: bool) -> Result<Value> {
             return Err(CONFLICT);
         }
         let audits =
-            sqlx::query(crate::admin_activity::ASSESS_LOCK_AUDIT_COURSE_QUESTION_BANK_SAVE)
-                .bind(&keys)
-                .bind(json!({"run_id":run,"revision":1,"archived":false}).to_string())
-                .fetch_all(&mut *db)
-                .await?;
-        if audits.len() != keys.len() {
+            crate::invoice_repository::journal_dao::assess_lock_audit_course_question_bank_save(
+                &mut *db,
+                &keys,
+                &(json!({"run_id":run,"revision":1,"archived":false}).to_string()),
+            )
+            .await?;
+        if audits.rows_affected() != keys.len() as u64 {
             return Err(CONFLICT);
         }
         let imported=sqlx::query("insert into private.package_write_imports(organisation_id,package_sha256,package_position,question_id,attribution,imported_by)

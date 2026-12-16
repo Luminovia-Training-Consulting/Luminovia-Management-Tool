@@ -45,10 +45,7 @@ fn next(version: i32) -> Result<i32> {
     version.checked_add(1).ok_or(STALE)
 }
 async fn audit(db: &mut PgConnection, event: &'static str, detail: Value) -> Result<()> {
-    sqlx::query(crate::admin_activity::BRANDING_EDIT_AUDIT)
-        .bind(event)
-        .bind(detail.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::branding_edit_audit(db, &event, &(detail.to_string()))
         .await?;
     Ok(())
 }

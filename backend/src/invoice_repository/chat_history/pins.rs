@@ -79,10 +79,6 @@ pub(super) async fn set(db: &mut PgConnection, p: Change) -> Result<Value> {
     sqlx::query("update private.history_write_message set pin_generation=$2 where id=$1::text::uuid and pin_generation=$3 returning id")
         .bind(&target).bind(next).bind(generation).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     effect.finish(db).await?;
-    sqlx::query(crate::admin_activity::HISTORY_WRITE_AUDIT)
-        .bind(event)
-        .bind(target)
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::history_write_audit(db, &event, &target).await?;
     Ok(Value::Null)
 }

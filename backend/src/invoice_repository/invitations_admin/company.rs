@@ -127,10 +127,7 @@ async fn dispatch(
     .fetch_one(&mut *db)
     .await?;
     if invitation.is_some() {
-        sqlx::query(crate::admin_activity::INVITE_AUDIT_COMPANY_PARTICIPANT_INVITATION_RESERVED)
-            .bind(&id)
-            .bind(json!({"organisation_id":org}).to_string())
-            .execute(db)
+        crate::invoice_repository::journal_dao::invite_audit_company_participant_invitation_reserved(db,&id,&(json!({"organisation_id":org}).to_string()))
             .await?;
     }
     if req.source.is_some() {

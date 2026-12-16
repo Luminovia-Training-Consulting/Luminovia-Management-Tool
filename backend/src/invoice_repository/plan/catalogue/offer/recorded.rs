@@ -181,11 +181,12 @@ pub(super) async fn save(db: &mut PgConnection, input: Offer<'_>) -> Result<Stri
     .await?;
     webhooks::finish_one(db, run, notice.filter(|_| published.rows_affected() == 1)).await?;
     crate::invoice_repository::authoring::clear(db).await?;
-    sqlx::query(crate::admin_activity::PLAN_CAT_RECORD_AUDIT)
-        .bind(claim)
-        .bind(json!({"job_id":job,"course_run_id":run,"lecturer_id":person}).to_string())
-        .execute(&mut *db)
-        .await?;
+    crate::invoice_repository::journal_dao::plan_cat_record_audit(
+        &mut *db,
+        &claim,
+        &(json!({"job_id":job,"course_run_id":run,"lecturer_id":person}).to_string()),
+    )
+    .await?;
     if direct {
         clear(db).await?
     }

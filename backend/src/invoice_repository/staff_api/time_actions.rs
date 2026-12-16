@@ -1,10 +1,7 @@
 //! Timesheet commands run in one READ COMMITTED transaction. The lecturer
 //! mutex is shared with claim changes and billing. Re-read state after locks.
 use super::{timesheets::Timesheet, *};
-use crate::{
-    admin_activity::STAFF_CLOCK_AUDIT, identifiers::parse_uuid_bytes,
-    invoice_repository::records::instant,
-};
+use crate::{identifiers::parse_uuid_bytes, invoice_repository::records::instant};
 use jiff::Timestamp;
 use sqlx::postgres::PgRow;
 
@@ -203,12 +200,13 @@ async fn record(
     one(sqlx::query("insert into private.staff_clock_events(timesheet_id,actor_id,action,before_state,after_state)
         values($1::text::uuid,auth.uid(),$2,$3::text::jsonb,$4::text::jsonb)")
         .bind(key).bind(action).bind(before).bind(after.to_string()).execute(&mut *db).await?.rows_affected())?;
-    one(sqlx::query(STAFF_CLOCK_AUDIT)
-        .bind(format!("timesheet.{action}"))
-        .bind(key)
-        .execute(db)
-        .await?
-        .rows_affected())?;
+    one(crate::invoice_repository::journal_dao::staff_clock_audit(
+        db,
+        &(format!("timesheet.{action}")),
+        &key,
+    )
+    .await?
+    .rows_affected())?;
     Ok(after)
 }
 

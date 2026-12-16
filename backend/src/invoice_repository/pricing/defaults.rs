@@ -102,9 +102,10 @@ pub(super) async fn save(db: &mut PgConnection, value: Defaults) -> Result<Value
             return Err(ReadError::Conflict);
         }
     }
-    sqlx::query(crate::admin_activity::PRICE_AUDIT_COMPENSATION_POLICY_CHANGED)
-        .bind(json!({"version":version}).to_string())
-        .execute(&mut *db)
-        .await?;
+    crate::invoice_repository::journal_dao::price_audit_compensation_policy_changed(
+        &mut *db,
+        &(json!({"version":version}).to_string()),
+    )
+    .await?;
     policy::access(db).await
 }

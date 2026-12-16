@@ -256,10 +256,11 @@ pub(in super::super) async fn manage(db: &mut PgConnection, p: Command) -> Resul
     .bind(result.to_string())
     .execute(&mut *db)
     .await?;
-    sqlx::query(crate::admin_activity::PLANNER_WRITE_AUDIT)
-        .bind(format!("calendar.global_{action}"))
-        .bind(id)
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::planner_write_audit(
+        db,
+        &(format!("calendar.global_{action}")),
+        &id,
+    )
+    .await?;
     Ok(result)
 }

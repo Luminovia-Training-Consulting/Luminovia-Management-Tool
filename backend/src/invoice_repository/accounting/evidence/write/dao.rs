@@ -90,59 +90,34 @@ pub(super) async fn save_event(
     Ok(sqlx::query_scalar_with(sql, args).fetch_one(db).await?)
 }
 
-pub(super) struct Submission<'a> {
-    pub(super) revision: i32,
-    pub(super) outcome: &'a str,
-    pub(super) start: Option<String>,
-    pub(super) end: Option<String>,
-    pub(super) zone: &'a str,
-    pub(super) notes: &'a str,
-    pub(super) reason: &'a str,
-    pub(super) scheduled_start: &'a str,
-    pub(super) scheduled_end: &'a str,
-}
-
+pub(super) use crate::invoice_repository::accounting::activity_dao::Submission;
+use crate::invoice_repository::{
+    accounting::activity_dao::{self, Change},
+    period::write_time,
+};
 pub(super) async fn insert_submission(
     db: &mut PgConnection,
     key: &str,
     s: Submission<'_>,
 ) -> Result<String> {
-    Ok(
-        sqlx::query_scalar(
-            crate::invoice_repository::business_activity::CREATED_EVIDENCE_WRITE_SUB,
-        )
-        .bind(key)
-        .bind(s.revision)
-        .bind(s.outcome)
-        .bind(s.start)
-        .bind(s.end)
-        .bind(s.zone)
-        .bind(s.notes)
-        .bind(s.reason)
-        .bind(s.scheduled_start)
-        .bind(s.scheduled_end)
-        .fetch_one(db)
-        .await?,
-    )
+    let (sql, args) = statement(&activity_dao::submission(key, s));
+    Ok(sqlx::query_scalar_with(sql, args).fetch_one(db).await?)
 }
-
+async fn change(db: &mut PgConnection, key: &str, version: i32, change: Change<'_>) -> Result<()> {
+    let (sql, args) = statement(&activity_dao::delivery(key, version, write_time(), change));
+    sqlx::query_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .ok_or(STALE)?;
+    Ok(())
+}
 pub(super) async fn draft(
     db: &mut PgConnection,
     key: &str,
     draft: String,
     version: i32,
 ) -> Result<()> {
-    sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_EVIDENCE_WRITE_RECORD,
-    )
-    .bind(key)
-    .bind(draft)
-    .bind(version)
-    .bind(crate::invoice_repository::period::write_time())
-    .fetch_optional(db)
-    .await?
-    .ok_or(STALE)?;
-    Ok(())
+    change(db, key, version, Change::Draft(draft)).await
 }
 pub(super) async fn transition(
     db: &mut PgConnection,
@@ -151,18 +126,16 @@ pub(super) async fn transition(
     submission: &str,
     version: i32,
 ) -> Result<()> {
-    sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_EVIDENCE_WRITE_RECORD_2,
+    change(
+        db,
+        key,
+        version,
+        Change::Transition {
+            status: state,
+            submission,
+        },
     )
-    .bind(key)
-    .bind(state)
-    .bind(submission)
-    .bind(version)
-    .bind(crate::invoice_repository::period::write_time())
-    .fetch_optional(db)
-    .await?
-    .ok_or(STALE)?;
-    Ok(())
+    .await
 }
 pub(super) async fn notify_reviewers(db: &mut PgConnection, event: &str) -> Result<()> {
     let rows = Query::select()

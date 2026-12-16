@@ -101,9 +101,7 @@ pub(super) async fn document(db: &mut PgConnection, form: Document) -> Result<Va
             .as_deref()
             .is_some_and(|owner| owner != actor.id.as_str())
     {
-        sqlx::query(crate::admin_activity::RESERVATION_CONTRACT_DELEGATE_AUDIT)
-            .bind(serde_json::json!({"owner_id":owner,"version_id":result["version_id"],"status":result["status"]}).to_string())
-            .execute(db).await?;
+        crate::invoice_repository::journal_dao::reservation_contract_delegate_audit(db,&(serde_json::json!({"owner_id":owner,"version_id":result["version_id"],"status":result["status"]}).to_string())).await?;
     }
     Ok(result)
 }

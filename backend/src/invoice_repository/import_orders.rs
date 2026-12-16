@@ -89,11 +89,12 @@ impl Saved {
             .or(self.run.as_ref())
             .or(self.template.as_ref())
             .ok_or(INVALID)?;
-        sqlx::query(crate::admin_activity::ORDER_IMPORT_AUDIT)
-            .bind(target)
-            .bind(json!({"organisation_id":company,"client_request_id":self.request}).to_string())
-            .execute(db)
-            .await?;
+        crate::invoice_repository::journal_dao::order_import_audit(
+            db,
+            &target,
+            &(json!({"organisation_id":company,"client_request_id":self.request}).to_string()),
+        )
+        .await?;
         Ok(())
     }
 }

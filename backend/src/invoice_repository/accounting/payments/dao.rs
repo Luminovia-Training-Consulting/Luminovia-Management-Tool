@@ -1,3 +1,4 @@
+use super::super::activity_dao;
 use super::{BAD, PgConnection, Result};
 use crate::invoice_repository::{
     builder::{statement, text, uuid},
@@ -69,15 +70,9 @@ pub(super) async fn labels(db: &mut PgConnection, key: &str) -> Result<Option<Ve
 }
 
 pub(super) async fn save_labels(db: &mut PgConnection, key: &str, values: Vec<&str>) -> Result<()> {
-    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_BILLING_LABELS)
-        .bind(values)
-        .bind(key)
-        .execute(&mut *db)
-        .await?;
-    sqlx::query(crate::admin_activity::BILLING_LABEL_AUDIT)
-        .bind(key)
-        .execute(db)
-        .await?;
+    let (sql, args) = statement(&activity_dao::labels(key, values));
+    sqlx::query_with(sql, args).execute(&mut *db).await?;
+    crate::invoice_repository::journal_dao::billing_label_audit(db, &key).await?;
     Ok(())
 }
 
@@ -114,24 +109,9 @@ pub(super) async fn status(
     next: &str,
     note: Option<&str>,
 ) -> Result<bool> {
-    use crate::invoice_repository::business_activity as journal;
-    let n = if let Some(note) = note {
-        sqlx::query(journal::REVIEWED_UPDATED_BILLING_INVOICES)
-            .bind(next)
-            .bind(note)
-            .bind(key)
-            .bind(current)
-            .bind(crate::invoice_repository::period::write_time())
-            .execute(db)
-            .await?
-    } else {
-        sqlx::query(journal::REVIEWED_UPDATED_BILLING_INVOICES_2)
-            .bind(next)
-            .bind(key)
-            .bind(current)
-            .execute(db)
-            .await?
-    };
+    let review = note.map(|n| (n, crate::invoice_repository::period::write_time()));
+    let (sql, args) = statement(&activity_dao::status(key, current, next, review));
+    let n = sqlx::query_with(sql, args).execute(db).await?;
     Ok(n.rows_affected() == 1)
 }
 
@@ -148,14 +128,11 @@ pub(super) async fn has_payments(db: &mut PgConnection, key: &str) -> Result<boo
 }
 
 pub(super) async fn review_lines(db: &mut PgConnection, key: &str, approved: bool) -> Result<u64> {
-    Ok(
-        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_BILLING_LINES)
-            .bind(approved)
-            .bind(key)
-            .execute(db)
-            .await?
-            .rows_affected(),
-    )
+    let (sql, args) = statement(&activity_dao::lines(key, approved));
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected())
 }
 
 pub(super) async fn prior(

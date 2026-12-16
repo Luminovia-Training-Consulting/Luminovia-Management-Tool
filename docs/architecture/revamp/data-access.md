@@ -75,21 +75,22 @@ comments and tests, miss aliases and generated code, and do not count
 queries executed in production. Review the reader's view definitions
 separately. A count of zero raw batch calls does not mean zero embedded SQL.
 
-The current inventory has 3,636 explicit SQLx query prefixes in 556
-source files. Of these, 516 occur in 82 files named `dao.rs` or ending in
+The current inventory has 3,560 explicit SQLx query prefixes in 556
+source files. Of these, 513 occur in 84 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 434 builder call
-sites in the reviewed DAOs. The remaining 3,202 SQLx markers form the
+markers alone cannot prove use of a builder. There are 450 builder call
+sites in the reviewed DAOs. The remaining 3,110 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
 | --- | ---: | ---: |
-| Ten jobs DAOs including change listing and detail | 86 | 5 |
+| Ten jobs DAOs including change listing and detail | 86 | 4 |
 | Nine training DAOs | 29 | 0 |
 | Shared exam paper DAO | 3 | 0 |
 | Seven course readiness DAOs | 59 | 10 |
-| Shared journal DAO | 1 | 0 |
-| Academy including roles, courses, reporting and seats | 89 | 37 |
+| Shared journal DAO | 2 | 0 |
+| Commission and earnings | 10 | 0 |
+| Academy including roles, courses, reporting and seats | 89 | 30 |
 | Session, invoice overview and transaction context (includes fixture) | 15 | 1 |
 | Notice policy and consent effects | 9 | 0 |
 | Commerce queue and recorded orders | 4 | 0 |
@@ -97,13 +98,18 @@ upper bound checked by the regression test.
 | Notification creation and outbox batch | 10 | 0 |
 | Single-column projections and locks | 4 | 0 |
 | Identity, installation and access files | 14 | 0 |
-| Academy capacity, profile and uploads | 40 | 8 |
+| Academy capacity, profile and uploads | 40 | 6 |
 | Accounting access, search, notes, approval, invoice browser and claims | 13 | 0 |
-| Accounting evidence, expenses, exports, journal, payments and register (excluding three payment calls above) | 51 | 9 |
+| Accounting evidence, expenses, exports, journal, payments and register (excluding three payment calls above) | 56 | 0 |
 
-The accounting module now executes queries only inside DAOs. The remaining
-nine calls are activity statements for evidence (three), billing (five) and
-the export audit (one). Their signed text and bind order remain unchanged.
+Accounting executes all its SQLx calls through builders. Seven statements
+also record activity within the mutation. Unchanged rows still count toward
+the expected match count. An update of just the delivery timestamp does
+not generate a new event. The installer uses the same invoice line update
+for its active-item guard. Commission and earnings share transaction-local
+UTC configuration and sign their revision projections from the runtime
+builders. Paired arrays preserve missing revisions at their original offsets.
+
 The journal reads only authorized ledgers in one bounded statement. Rust
 applies the 5,000-entry cap, handles reversal dates and aggregates exact
 minor units. Register evidence is restricted to page keys and the shared
@@ -147,14 +153,14 @@ compatible with the previous release. The fixture checks contention
 from a second connection and transaction-local marker cleanup.
 
 Academy management, setup, instructor workflows, membership, course
-changes and chat retain 34 activity or audit calls tied to the installer.
+changes and chat retain 27 activity or audit calls tied to the installer.
 Three cursor commands stream chat participants in bounded batches.
 The offline seat inventory uses a typed builder to stream a single
 materialized snapshot for licence, account and reservation facts. The shared Academy DAO uses
 a closed set of relations for publication and instructor chat. A missing
 target denies access even if the remaining markers are empty.
 
-The remaining five jobs calls write matching, briefing and publication
+The remaining four jobs calls write matching, briefing and publication
 changes and audit events. The installer fingerprints the activity statements.
 Keep linked activity writes atomic and preserve the reader's exact
 statement checks. The ten remaining readiness calls use existing settings, policy, meeting
@@ -166,7 +172,11 @@ Course readiness now uses a closed set of batch sources. The teaching
 DAO limits each owner’s page separately and streams excess rows. The
 confirmation DAO checks schedule and access changes on conflict. Advisory
 locks and transaction-local settings still use PostgreSQL primitives.
-The shared journal DAO builds one bound command per route for 49 routes.
+The shared journal DAO produces 122 distinct statements. The 49 generic
+routes bind action, optional resource and details. The other 73 have
+producer-specific arguments. Fixed actions are part of the signed text.
+Only the Academy branding command can populate changed fields. Batch
+archive keys and payloads are projected together in their input order.
 The activity and its optional journal event use the caller’s transaction.
 Runtime and installer derive the exact signed statement from the same
 builder. A change to its generated text requires refreshing the grants.
@@ -190,7 +200,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,202 files for review. Comments, documentation
+The current scan flagged 1,199 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

@@ -136,11 +136,12 @@ pub(super) async fn settings(db: &mut PgConnection, p: Settings) -> Result<Value
     .fetch_optional(&mut *db)
     .await?
     .ok_or(ReadError::Conflict)?;
-    sqlx::query(crate::admin_activity::MESSAGING_WRITE_SETTINGS_LOG)
-        .bind(room)
-        .bind(json!({"version":next}).to_string())
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::messaging_write_settings_log(
+        db,
+        &room,
+        &(json!({"version":next}).to_string()),
+    )
+    .await?;
     Ok(json!(next))
 }
 
@@ -212,11 +213,12 @@ pub(super) async fn retention(db: &mut PgConnection, p: Retention) -> Result<Val
     if result.rows_affected() != 1 {
         return Err(ReadError::Conflict);
     }
-    sqlx::query(crate::admin_activity::MESSAGING_WRITE_RETENTION_LOG)
-        .bind(&room)
-        .bind(json!({"hours":p.p_hours}).to_string())
-        .execute(&mut *db)
-        .await?;
+    crate::invoice_repository::journal_dao::messaging_write_retention_log(
+        &mut *db,
+        room.as_deref(),
+        &(json!({"hours":p.p_hours}).to_string()),
+    )
+    .await?;
     policy(db, input).await
 }
 

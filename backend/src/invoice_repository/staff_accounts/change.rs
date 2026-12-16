@@ -112,12 +112,13 @@ pub(super) async fn membership(db: &mut PgConnection, p: Membership) -> Result<V
     } else {
         "client.membership_added"
     };
-    sqlx::query(crate::admin_activity::STAFF_ACCOUNTS_AUDIT)
-        .bind(&user)
-        .bind(event)
-        .bind(json!({"organisation_id":org}).to_string())
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::staff_accounts_audit(
+        db,
+        &user,
+        &event,
+        &(json!({"organisation_id":org}).to_string()),
+    )
+    .await?;
     Ok(Value::Null)
 }
 async fn update(

@@ -114,11 +114,12 @@ impl Case {
             action
         };
         sqlx::query("insert into private.consent_events(change_id,actor_id,action,note,previous_version) values($1::text::uuid,auth.uid(),$2,$3,$4)").bind(&self.key).bind(event).bind(note).bind(self.version).execute(&mut *db).await?;
-        sqlx::query(crate::admin_activity::CONSENT_AUDIT)
-            .bind(format!("assignment.change.{action}"))
-            .bind(&self.key)
-            .execute(&mut *db)
-            .await?;
+        crate::invoice_repository::journal_dao::consent_audit(
+            &mut *db,
+            &(format!("assignment.change.{action}")),
+            &self.key,
+        )
+        .await?;
         let mut targets = BTreeSet::from([self.requester.clone()]);
         if !self.pending || action == "coordinate" {
             targets.insert(self.teacher.clone());

@@ -6,7 +6,7 @@ use std::io::{self, Write};
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let insert = sql::CREATED_SUBMISSION_WRITE_ITEMS;
-    let review = sql::REVIEWED_UPDATED_BILLING_LINES;
+    let review = luminovia_backend::invoice_repository::invoice_review_statement();
     let shape = "CREATE TRIGGER invoice_item_active_claim BEFORE INSERT OR UPDATE OF active, claim_id, interim ON public.invoice_items FOR EACH ROW";
     let call = "EXECUTE FUNCTION private.invoice_item_requires_confirmed_claim()";
     let seal = format!(

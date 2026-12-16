@@ -69,9 +69,9 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
     .bind(json!({"schedule":schedule}).to_string())
     .execute(&mut *db)
     .await?;
-    sqlx::query(crate::admin_activity::ATT_LOCK_EVENTS_COURSE_PREPARATION_SESSIONS_CONFIRMED)
-        .bind(&run)
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::att_lock_events_course_preparation_sessions_confirmed(
+        db, &run,
+    )
+    .await?;
     Ok(Value::String(run))
 }

@@ -157,11 +157,12 @@ pub(super) async fn insert(
     }
     invoice.audit["currency"] = Value::String(invoice.currency);
     invoice.audit["accepted_compensation"] = money(invoice.amount)?;
-    sqlx::query(crate::admin_activity::SUBMISSION_WRITE_AUDIT)
-        .bind(&key)
-        .bind(invoice.audit.to_string())
-        .execute(db)
-        .await
-        .map_err(failure)?;
+    crate::invoice_repository::journal_dao::submission_write_audit(
+        db,
+        &key,
+        &(invoice.audit.to_string()),
+    )
+    .await
+    .map_err(failure)?;
     Ok(Value::String(key))
 }

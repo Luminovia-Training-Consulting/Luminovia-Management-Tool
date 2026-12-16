@@ -149,14 +149,13 @@ pub(super) async fn attach(
                     .fetch_one(&mut *db)
                     .await?;
                 crate::invoice_repository::course_ownership::shared(db).await?;
-                sqlx::query(crate::admin_activity::PLAN_CAT_FILES_AUDIT)
-                    .bind(resource)
-                    .bind(
-                        json!({"run_id":run,"ownership_kind":"staff","version_id":version})
-                            .to_string(),
-                    )
-                    .execute(&mut *db)
-                    .await?;
+                crate::invoice_repository::journal_dao::plan_cat_files_audit(
+                    &mut *db,
+                    &resource,
+                    &(json!({"run_id":run,"ownership_kind":"staff","version_id":version})
+                        .to_string()),
+                )
+                .await?;
             }
         }
     }

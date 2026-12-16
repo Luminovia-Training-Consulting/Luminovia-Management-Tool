@@ -107,11 +107,7 @@ async fn scope(
     .await
 }
 async fn audit(db: &mut PgConnection, action: &str, key: &str) -> Result<()> {
-    sqlx::query(crate::admin_activity::RECEIVABLE_AUDIT)
-        .bind(action)
-        .bind(key)
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::receivable_audit(db, &action, &key).await?;
     Ok(())
 }
 async fn retry(db: &mut PgConnection, request: &str, command: &Value) -> Result<Option<Value>> {

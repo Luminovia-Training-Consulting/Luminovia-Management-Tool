@@ -134,9 +134,6 @@ pub(super) async fn retry(db: &mut PgConnection, p: Input) -> Result<Value> {
     if changed.rows_affected() != 1 {
         return Err(CONFLICT);
     }
-    sqlx::query(crate::admin_activity::MAIL_RETRY_AUDIT)
-        .bind(&key)
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::mail_retry_audit(db, &key).await?;
     Ok(json!(key))
 }

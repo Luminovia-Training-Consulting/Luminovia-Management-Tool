@@ -70,9 +70,7 @@ pub(super) async fn resolve(db: &mut PgConnection, input: Resolve) -> Result<Val
     if changes.rows_affected() != 1 {
         return Err(BAD);
     }
-    sqlx::query(crate::admin_activity::FORUM_LOG_EVENTS_FORUM_REPORT_REVIEWED)
-        .bind(key)
-        .execute(db)
+    crate::invoice_repository::journal_dao::forum_log_events_forum_report_reviewed(db, &key)
         .await?;
     Ok(Value::Null)
 }

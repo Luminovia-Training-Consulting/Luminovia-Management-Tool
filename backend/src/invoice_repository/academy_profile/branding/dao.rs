@@ -37,14 +37,15 @@ pub(super) async fn audit(
     details: String,
     fields: Option<Vec<&str>>,
 ) -> Result<()> {
-    sqlx::query(crate::admin_activity::ACADEMY_BRAND_MUTATE_AUDIT)
-        .bind(actor)
-        .bind(action)
-        .bind(installation)
-        .bind(details)
-        .bind(fields)
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::academy_brand_mutate_audit(
+        db,
+        actor,
+        action,
+        installation,
+        &details,
+        fields,
+    )
+    .await?;
     Ok(())
 }
 

@@ -233,9 +233,6 @@ pub(super) async fn save(db: &mut PgConnection, mut r: Request) -> Result<Value>
     if result.rows_affected() != 1 {
         return Err(ReadError::Conflict);
     }
-    sqlx::query(crate::admin_activity::COMMISSION_AUDIT)
-        .bind(&r.id)
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::commission_audit(db, &r.id).await?;
     Ok(Value::Null)
 }

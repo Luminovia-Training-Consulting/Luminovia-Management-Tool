@@ -204,10 +204,6 @@ async fn apply(
         .collect();
     crate::invoice_repository::taxonomy::owners(db, &opening).await?;
     webhooks::finish(db, &deliveries).await?;
-    sqlx::query(crate::admin_activity::ARCHIVE_WRITE_AUDIT)
-        .bind(keys)
-        .bind(events)
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::archive_write_audit(db, &keys, &events).await?;
     Ok(())
 }

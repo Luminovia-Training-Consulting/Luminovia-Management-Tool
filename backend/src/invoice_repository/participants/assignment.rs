@@ -178,12 +178,7 @@ async fn store(db: &mut PgConnection, user: &str, run: &str, action_at: &str) ->
     if let Some(notice) = notice {
         notice.emit(db, run).await?;
     }
-    sqlx::query(
-        crate::admin_activity::PARTICIPANT_ASSIGN_AUDIT,
-    )
-    .bind(run)
-    .bind(json!({"user_id":user,"previous":prior.as_ref().map(|(status,_)|status),"status":"enrolled"}).to_string())
-    .execute(&mut *db)
+    crate::invoice_repository::journal_dao::participant_assign_audit(&mut *db,&run,&(json!({"user_id":user,"previous":prior.as_ref().map(|(status,_)|status),"status":"enrolled"}).to_string()))
     .await?;
     let rooms:Vec<String>=bounded(sqlx::query_scalar("select id::text from private.participant_assign_rooms where course_run_id=$1::text::uuid order by id limit $2 for update")
         .bind(run).bind(LIMIT).fetch_all(&mut *db).await?)?;

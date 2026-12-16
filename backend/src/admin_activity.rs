@@ -2,7 +2,10 @@
 //! Only the original mutation can supply a journal row. The result of each
 //! command is derived from that mutation, even when its action is filtered.
 //! The installer matches the exact compiled SQL, including the entire CTE.
-include!("admin_activity_commands.rs");
+pub fn audits() -> impl Iterator<Item = (&'static str, &'static str)> {
+    use crate::invoice_repository::journal_dao;
+    journal_dao::producer_signatures().chain(journal_dao::signatures())
+}
 include!("admin_worker_activity.rs");
 
 // Grants can be replayed. RETURNING a constant needs no extra SELECT grant

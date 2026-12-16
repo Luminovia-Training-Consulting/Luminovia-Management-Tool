@@ -192,11 +192,12 @@ async fn reserve(db: &mut PgConnection, req: &Request, t: &Target) -> Result<Val
     let Some(id) = insert(db, req, t).await? else {
         return Ok(json!({"status":"in_progress"}));
     };
-    sqlx::query(crate::admin_activity::INVITE_AUDIT_INVITATION_RESERVED)
-        .bind(&id)
-        .bind(json!({"role":t.role,"organisation_id":t.org}).to_string())
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::invite_audit_invitation_reserved(
+        db,
+        &id,
+        &(json!({"role":t.role,"organisation_id":t.org}).to_string()),
+    )
+    .await?;
     Ok(json!({"status":"reserved","invitation_id":id}))
 }
 pub(super) async fn retry(db: &mut PgConnection, p: Retry) -> Result<Value> {

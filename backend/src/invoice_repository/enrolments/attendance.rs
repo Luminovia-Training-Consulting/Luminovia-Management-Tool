@@ -131,10 +131,7 @@ async fn lock(
     )
 }
 async fn audit(db: &mut PgConnection, run: &str, details: Value) -> Result<Value> {
-    sqlx::query(crate::admin_activity::ENROL_WRITE_AUDIT)
-        .bind(run)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::enrol_write_audit(db, &run, &(details.to_string()))
         .await?;
     Ok(Value::Null)
 }

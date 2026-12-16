@@ -46,11 +46,12 @@ async fn duplicate(db: &mut PgConnection, source: &str, internal: bool) -> Resul
         .bind(&target)
         .execute(&mut *db)
         .await?;
-    sqlx::query(crate::admin_activity::DUPLICATE_EVENTS)
-        .bind(&target)
-        .bind(json!({"source":source}).to_string())
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::duplicate_events(
+        db,
+        &target,
+        &(json!({"source":source}).to_string()),
+    )
+    .await?;
     Ok(target)
 }
 

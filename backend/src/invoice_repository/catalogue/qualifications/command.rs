@@ -239,11 +239,12 @@ async fn decide(
  values($1::text::uuid,$2::text::uuid,auth.uid(),'attest',$3,$4::text::uuid,$5,$6::text::timestamptz,$7)")
  .bind(&c.user).bind(&c.topic).bind(old.version).bind(&proof).bind(p.p_verified).bind(&expiry).bind(basis).execute(&mut *db).await?;
         let detail = json!({"topic_id":c.topic,"previous_verified":old.verified,"previous_valid_until":old.expiry,"verified":p.p_verified,"valid_until":expiry,"basis":basis});
-        sqlx::query(crate::admin_activity::SKILL_WRITE_AUDIT)
-            .bind(&c.user)
-            .bind(detail.to_string())
-            .execute(&mut *db)
-            .await?;
+        crate::invoice_repository::journal_dao::skill_write_audit(
+            &mut *db,
+            &c.user,
+            &(detail.to_string()),
+        )
+        .await?;
     }
     record(db, &c.user, &c.topic).await
 }

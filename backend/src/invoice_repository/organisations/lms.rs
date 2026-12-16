@@ -73,10 +73,11 @@ pub(super) async fn set(db: &mut PgConnection, input: Set) -> Result<Value> {
         .bind(next)
         .execute(&mut *db)
         .await?;
-    sqlx::query(crate::admin_activity::ORGANISATION_PLATFORM_WRITE_AUDIT)
-        .bind(state(desired, next).to_string())
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::organisation_platform_write_audit(
+        db,
+        &(state(desired, next).to_string()),
+    )
+    .await?;
     Ok(state(desired, next))
 }
 
@@ -156,11 +157,12 @@ pub(super) async fn retained(db: &mut PgConnection, input: Company) -> Result<Va
             "completion_records":completion_records,
         }));
     }
-    sqlx::query(crate::admin_activity::ORGANISATION_RETAINED_AUDIT)
-        .bind(&id)
-        .bind(json!({"course_count":course_count,"premium_enabled":premium}).to_string())
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::organisation_retained_audit(
+        db,
+        &id,
+        &(json!({"course_count":course_count,"premium_enabled":premium}).to_string()),
+    )
+    .await?;
     Ok(
         json!({"organisation_id":id,"premium_enabled":premium,"course_count":course_count,"courses":output}),
     )

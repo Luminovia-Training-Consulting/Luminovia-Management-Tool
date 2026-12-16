@@ -284,15 +284,15 @@ pub(in crate::invoice_repository) async fn exchange_item(
         json!({"template_id":template_id,"course_run_id":run_id,"job_id":job,"published":publish});
     let mut detail = receipt.clone();
     detail["file_count"] = json!(count);
-    sqlx::query(crate::admin_activity::PLAN_CAT_AUDIT)
-        .bind(
-            job.as_deref()
-                .or(run_id.as_deref())
-                .or(template_id.as_deref())
-                .ok_or(BAD)?,
-        )
-        .bind(detail.to_string())
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::plan_cat_audit(
+        db,
+        &(job
+            .as_deref()
+            .or(run_id.as_deref())
+            .or(template_id.as_deref())
+            .ok_or(BAD)?),
+        &(detail.to_string()),
+    )
+    .await?;
     Ok(receipt)
 }

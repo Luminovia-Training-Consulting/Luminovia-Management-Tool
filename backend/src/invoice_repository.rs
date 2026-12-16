@@ -16,6 +16,7 @@ mod academy_upload;
 mod access;
 mod access_files;
 mod accounting;
+pub use accounting::activity_dao::{accounting_hooks, invoice_review_statement};
 mod api_routes;
 mod archives;
 mod assessments;

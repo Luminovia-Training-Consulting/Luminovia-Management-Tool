@@ -337,7 +337,7 @@ mod tests {
             ("jobs/changes/dao.rs", 0),
             ("jobs/discovery/dao.rs", 0),
             ("jobs/own/dao.rs", 0),
-            ("jobs/matching/dao.rs", 2),
+            ("jobs/matching/dao.rs", 1),
             ("jobs/briefing/dao.rs", 1),
             ("jobs/dispatch/history/dao.rs", 0),
             ("jobs/picker/dao.rs", 0),
@@ -345,8 +345,8 @@ mod tests {
             ("jobs/views/dao.rs", 0),
             ("jobs/publish/dao.rs", 2),
             ("academy_capacity/dao.rs", 0),
-            ("academy_profile/branding/dao.rs", 1),
-            ("academy_profile/customer/dao.rs", 3),
+            ("academy_profile/branding/dao.rs", 0),
+            ("academy_profile/customer/dao.rs", 2),
             ("academy_profile/dao.rs", 0),
             ("academy_profile/exams/dao.rs", 0),
             ("academy_profile/personal/dao.rs", 2),
@@ -357,27 +357,30 @@ mod tests {
             ("access/dao.rs", 0),
             ("access_files/dao.rs", 0),
             ("accounting/dao.rs", 0),
+            ("accounting/activity_dao.rs", 0),
+            ("commission/dao.rs", 0),
+            ("earnings/dao.rs", 0),
             ("accounting/approval/dao.rs", 0),
             ("accounting/browser/dao.rs", 0),
             ("accounting/claims/dao.rs", 0),
             ("row_dao.rs", 0),
             ("session_dao.rs", 1),
             ("context_dao.rs", 0),
-            ("academy/chat/dao.rs", 4),
-            ("academy/course_write/dao.rs", 6),
+            ("academy/chat/dao.rs", 3),
+            ("academy/course_write/dao.rs", 5),
             ("academy/courses/dao.rs", 0),
-            ("academy/member_roles/dao.rs", 12),
+            ("academy/member_roles/dao.rs", 11),
             ("academy/reporting/dao.rs", 0),
             ("academy/seat_revision/dao.rs", 0),
             ("academy/seats/dao.rs", 0),
             ("academy/timetable/dao.rs", 0),
             ("accounting/evidence/dao.rs", 0),
-            ("accounting/evidence/write/dao.rs", 3),
+            ("accounting/evidence/write/dao.rs", 0),
             ("accounting/expenses/dao.rs", 0),
             ("accounting/expenses/write/dao.rs", 0),
-            ("accounting/exports/dao.rs", 1),
+            ("accounting/exports/dao.rs", 0),
             ("accounting/journal/dao.rs", 0),
-            ("accounting/payments/dao.rs", 5),
+            ("accounting/payments/dao.rs", 0),
             ("accounting/register/dao.rs", 0),
             ("claims/commerce/dao.rs", 0),
             ("consent_effects/dao.rs", 0),
@@ -385,10 +388,10 @@ mod tests {
             ("orders/recorded/dao.rs", 0),
             ("submission/dao.rs", 0),
             ("academy/dao.rs", 0),
-            ("academy/administration/manage_dao.rs", 5),
-            ("academy/administration/setup_dao.rs", 2),
+            ("academy/administration/manage_dao.rs", 3),
+            ("academy/administration/setup_dao.rs", 1),
             ("academy/instructors/assignment_dao.rs", 4),
-            ("academy/instructors/chat_dao.rs", 1),
+            ("academy/instructors/chat_dao.rs", 0),
             ("academy/instructors/dao.rs", 0),
             ("academy/instructors/release_dao.rs", 3),
             ("notification_create/dao.rs", 0),
@@ -458,6 +461,7 @@ mod tests {
                             | r#""pg_catalog.to_regclass""#
                             | r#""strpos""#
                             | r#""unnest""#
+                            | r#""nullif""#
                             | r#""concat""#
                             | r#""hashtextextended""#
                             | r#""pg_advisory_xact_lock""#
@@ -508,7 +512,7 @@ mod tests {
             legacy += counts.queries - counts.bound_statements;
             Ok(())
         })?;
-        assert!(legacy <= 3202, "legacy SQLx markers increased to {legacy}");
+        assert!(legacy <= 3110, "legacy SQLx markers increased to {legacy}");
         Ok(())
     }
 

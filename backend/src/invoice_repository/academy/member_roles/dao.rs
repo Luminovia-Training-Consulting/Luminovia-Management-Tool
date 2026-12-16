@@ -123,11 +123,7 @@ pub(super) async fn audit(
     member: &str,
     details: String,
 ) -> Result<()> {
-    sqlx::query(crate::admin_activity::ACADEMY_ROLE_AUDIT)
-        .bind(actor)
-        .bind(member)
-        .bind(details)
-        .execute(db)
+    crate::invoice_repository::journal_dao::academy_role_audit(db, &actor, &member, &details)
         .await?;
     Ok(())
 }

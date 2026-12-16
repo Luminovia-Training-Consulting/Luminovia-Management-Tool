@@ -98,13 +98,14 @@ pub(super) async fn audit_management(
     member: &str,
     details: Value,
 ) -> Result<()> {
-    sqlx::query(crate::admin_activity::ACADEMY_MANAGE_AUDIT)
-        .bind(actor)
-        .bind(action)
-        .bind(member)
-        .bind(details.to_string())
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::academy_manage_audit(
+        db,
+        &actor,
+        &action,
+        &member,
+        &(details.to_string()),
+    )
+    .await?;
     Ok(())
 }
 
@@ -140,13 +141,14 @@ pub(super) async fn audit_activation(
     member: &str,
     details: Value,
 ) -> Result<()> {
-    sqlx::query(crate::admin_activity::ACADEMY_ACTIVATION_AUDIT)
-        .bind(actor)
-        .bind(action)
-        .bind(member)
-        .bind(details.to_string())
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::academy_activation_audit(
+        db,
+        &actor,
+        &action,
+        &member,
+        &(details.to_string()),
+    )
+    .await?;
     Ok(())
 }
 

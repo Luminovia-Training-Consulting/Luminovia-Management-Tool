@@ -279,11 +279,12 @@ pub(super) async fn reserve(
     .bind(&version_id)
     .execute(&mut *db)
     .await?;
-    sqlx::query(crate::admin_activity::RESERVATION_WRITE_AUDIT)
-        .bind(&document)
-        .bind(json!({"version":version,"scope":input.scope}).to_string())
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::reservation_write_audit(
+        db,
+        &document,
+        &(json!({"version":version,"scope":input.scope}).to_string()),
+    )
+    .await?;
     Ok(
         json!({"document_id":document,"version_id":version_id,"object_path":path,"status":"quarantined"}),
     )

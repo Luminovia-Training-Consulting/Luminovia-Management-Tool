@@ -209,12 +209,13 @@ pub(super) async fn audit(
     action: &str,
     details: Value,
 ) -> Result<()> {
-    sqlx::query(crate::admin_activity::ACADEMY_COURSE_LOCK_AUDIT)
-        .bind(actor)
-        .bind(action)
-        .bind(course)
-        .bind(details.to_string())
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::academy_course_lock_audit(
+        db,
+        &actor,
+        &action,
+        &course,
+        &(details.to_string()),
+    )
+    .await?;
     Ok(())
 }

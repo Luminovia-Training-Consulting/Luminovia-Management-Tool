@@ -132,10 +132,7 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         return Err(STALE);
     }
     let details = json!({"version":next,"published":published,"archived":archived});
-    sqlx::query(crate::admin_activity::WIKI_AUTHOR_AUDIT)
-        .bind(&key)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::wiki_author_audit(db, &key, &(details.to_string()))
         .await?;
     Ok(json!({"page_id":key,"version":next,"published_version":published_version}))
 }

@@ -199,10 +199,11 @@ pub(super) async fn cancel(db: &mut PgConnection, args: Key) -> Result<Value> {
     }
     request.status = "cancelled".to_owned();
     request.revision(db, "cancelled").await?;
-    sqlx::query(crate::admin_activity::REQUEST_WRITE_AUDIT_CLIENT_REQUEST_CANCELLED)
-        .bind(&request.key)
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::request_write_audit_client_request_cancelled(
+        db,
+        &request.key,
+    )
+    .await?;
     Ok(Value::Null)
 }
 pub(super) async fn read(db: &mut PgConnection, args: Key) -> Result<Value> {
@@ -372,9 +373,10 @@ pub(super) async fn publish(db: &mut PgConnection, mut p: Publish) -> Result<Val
     request.job = Some(job.clone());
     request.status = "published".into();
     request.revision(db, "published").await?;
-    sqlx::query(crate::admin_activity::REQUEST_WRITE_AUDIT_CLIENT_REQUEST_PUBLISHED)
-        .bind(&request.key)
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::request_write_audit_client_request_published(
+        db,
+        &request.key,
+    )
+    .await?;
     Ok(json!(job))
 }

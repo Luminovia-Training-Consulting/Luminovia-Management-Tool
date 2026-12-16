@@ -166,10 +166,6 @@ async fn attachments(db: &mut PgConnection, ids: &[String]) -> Result<HashMap<St
     Ok(files)
 }
 async fn audit(db: &mut PgConnection, action: &str, id: &str) -> Result<()> {
-    sqlx::query(crate::admin_activity::ARCHIVES_WRITE_AUDIT)
-        .bind(action)
-        .bind(id)
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::archives_write_audit(db, &action, &id).await?;
     Ok(())
 }

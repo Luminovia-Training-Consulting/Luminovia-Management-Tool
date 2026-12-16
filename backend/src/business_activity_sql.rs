@@ -233,11 +233,6 @@ commands! {
         UPDATED_WS_EDIT_SETTINGS: "updated",
             "update private.ws_edit_settings set contact_id=$1::text::uuid,version=$3 where version=$2 returning version,run_id,contact_id", "run_id", "", "version";
     }
-    ("private", "delivery_submissions", "id", "all") {
-        CREATED_EVIDENCE_WRITE_SUB: "created",
-            "insert into private.evidence_write_sub(session_id,revision,lecturer_id,outcome,actual_start,actual_end,time_zone,notes,correction_reason,scheduled_start,scheduled_end)
- values($1::text::uuid,$2,auth.uid(),$3,$4::text::timestamptz,$5::text::timestamptz,$6,$7,$8,$9::text::timestamptz,$10::text::timestamptz) returning id::text", "id::uuid", "", "*";
-    }
     ("private", "job_briefings", "job_id", "all") {
         CREATED_DISPATCH_WRITE_BRIEF: "created",
             "insert into private.dispatch_write_brief(job_id,reference_url,reference_label,reference_description,contact_name,contact_email,contact_phone,contact_description,contact_visibility,version,updated_by) values ($1::text::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,auth.uid())", "job_id";

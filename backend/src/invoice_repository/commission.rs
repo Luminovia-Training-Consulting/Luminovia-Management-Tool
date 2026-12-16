@@ -13,6 +13,7 @@ use jiff::{Timestamp, tz::TimeZone};
 use serde::Deserialize;
 use serde_json::{Number, json};
 use sqlx::{Row, postgres::PgRow};
+mod dao;
 use std::collections::HashMap;
 
 #[derive(Deserialize)]
@@ -42,31 +43,6 @@ impl CommissionRequest {
         Some(Self { job, organisation })
     }
 }
-pub(super) const VERSIONS:&str="select claim_id::text,version,financial from private.commission_versions
-where ($1::text::uuid is null or job_id=$1::text::uuid) and ($2::text::uuid is null or organisation_id=$2::text::uuid
- or (organisation_id is null and run_organisation_id=$2::text::uuid))
-";
-pub(super) const INPUTS: &str = "
-select job_id::text,title,status::text,capacity,time_zone,rate_unit::text,
-       job_currency,job_rate::text,job_total::text,offer_id::text,
-       organisation_id::text,organisation_name,offer_currency,offer_rate::text,offer_total::text,
-       offer_percent::text,offer_platform::text,offer_net::text,offer_net_total::text,daily::text,
-       claim_id::text,claim_currency,claim_rate::text,claim_total::text,lecturer_id::text,
-       lecturer_name,accepted_at::text,ledger_currency,ledger_rate::text,ledger_total::text,
-       ledger_percent::text,ledger_platform::text,ledger_net::text,ledger_net_total::text,
-       revised_rate,revised_total,revised_percent::text,revised_platform::text,
-       revised_net::text,revised_net_total::text,run_organisation_id::text,
-       job_customer_name,claim_lecturer_id::text,claimed_at::text
-from private.commission_base c
-left join unnest($4::text[]::uuid[],$5::integer[],$6::integer[]) picked(k,rev,price) on picked.k=c.claim_id
-left join private.commission_terms t on t.amended_claim=c.claim_id and t.version=picked.rev
-left join private.commission_prices p on p.priced_claim=c.claim_id and p.version=picked.price
-where ($1::text::uuid is null or job_id=$1::text::uuid) and ($2::text::uuid is null or organisation_id=$2::text::uuid
- or (organisation_id is null and run_organisation_id=$2::text::uuid))
-and (c.claim_id is null or picked.k is not null)
-and (picked.rev is null or t.version is not null) and (picked.price is null or p.version is not null)
-order by job_id,claim_id limit $3";
-
 // A later change may update only the lecturer agreement. Keep the last
 // financial revision separately so that the platform amount is retained.
 #[derive(Default)]
@@ -81,13 +57,8 @@ pub(super) async fn select_versions(
     organisation: Option<&str>,
     limit: usize,
 ) -> Result<Selected, ReadError> {
-    let mut rows = sqlx::query_as::<_, (String, Option<i32>, bool)>(VERSIONS)
-        .bind(job)
-        .bind(organisation)
-        .fetch(db);
-    let mut latest = HashMap::<String, (Option<i32>, Option<i32>)>::new();
-    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        let (id, version, financial) = row?;
+    let mut latest = std::collections::HashMap::<String, (Option<i32>, Option<i32>)>::new();
+    dao::visit_versions(db, job, organisation, |id, version, financial| {
         let head = latest.entry(id).or_default();
         head.0 = head.0.max(version);
         if financial {
@@ -96,7 +67,9 @@ pub(super) async fn select_versions(
         if latest.len() > limit {
             return Err(ReadError::TooLarge);
         }
-    }
+        Ok(())
+    })
+    .await?;
     let mut picked = Selected::default();
     for (id, (terms, price)) in latest {
         picked.ids.push(id);
@@ -105,9 +78,7 @@ pub(super) async fn select_versions(
     }
     Ok(picked)
 }
-const SLOTS: &str =
-    "select job_id::text,starts_at::text,ends_at::text from private.commission_slot_inputs
-where job_id=any($1::text[]::uuid[]) order by job_id,starts_at,id limit $2";
+pub(super) use dao::allowed;
 
 fn open_daily(row: &PgRow) -> Result<bool, ReadError> {
     Ok(row.try_get::<Option<&str>, _>("daily")?.is_some()
@@ -125,16 +96,10 @@ impl InvoiceRepository {
             "/rpc/commission_report_snapshot"
         };
         let mut tx = self.scoped(&session, false, path).await?;
-        let permitted: Option<bool> =
-            sqlx::query_scalar("select exists(select from private.reader_grants where permission='finance.gross.read')")
-                .fetch_one(&mut *tx)
-                .await?;
-        if permitted != Some(true) {
+        if !dao::can_read_gross(&mut tx).await? {
             return Err(ReadError::Denied);
         }
-        sqlx::query("set local time zone 'UTC'")
-            .execute(&mut *tx)
-            .await?;
+        super::context_dao::utc(&mut tx).await?;
         let selected = select_versions(
             &mut tx,
             req.job.as_deref(),
@@ -142,15 +107,14 @@ impl InvoiceRepository {
             MAX_INVOICES,
         )
         .await?;
-        let rows = sqlx::query(INPUTS)
-            .bind(req.job)
-            .bind(req.organisation)
-            .bind(MAX_INVOICES as i64 + 1)
-            .bind(&selected.ids)
-            .bind(selected.terms)
-            .bind(selected.prices)
-            .fetch_all(&mut *tx)
-            .await?;
+        let rows = dao::inputs(
+            &mut tx,
+            req.job.as_deref(),
+            req.organisation.as_deref(),
+            &selected,
+            MAX_INVOICES as u64 + 1,
+        )
+        .await?;
         if rows.len() > MAX_INVOICES {
             return Err(ReadError::TooLarge);
         }
@@ -172,11 +136,7 @@ impl InvoiceRepository {
         let slots = if ids.is_empty() {
             vec![]
         } else {
-            sqlx::query_as(SLOTS)
-                .bind(ids)
-                .bind(MAX_PAYMENTS as i64 + 1)
-                .fetch_all(&mut *tx)
-                .await?
+            dao::slots(&mut tx, &ids, MAX_PAYMENTS as u64 + 1).await?
         };
         if slots.len() > MAX_PAYMENTS {
             return Err(ReadError::TooLarge);

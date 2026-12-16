@@ -192,10 +192,11 @@ pub(super) async fn set(db: &mut PgConnection, p: Set) -> Result<Value> {
         .await?;
     }
     let details = json!({"previous_class_id":s.current,"class_id":target});
-    sqlx::query(crate::admin_activity::PLACEMENT_WRITE_AUDIT)
-        .bind(&key)
-        .bind(details.to_string())
-        .execute(&mut *db)
-        .await?;
+    crate::invoice_repository::journal_dao::placement_write_audit(
+        &mut *db,
+        &key,
+        &(details.to_string()),
+    )
+    .await?;
     options(db, Key { p_course_id: key }).await
 }

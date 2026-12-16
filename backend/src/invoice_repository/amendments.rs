@@ -200,12 +200,12 @@ async fn picked(
 pub fn revision_statements(view: &str) -> &'static [&'static str] {
     use super::attempt_history;
     use super::commission;
+    use super::earnings;
     use super::learning::assessment;
     use super::learning_files::metadata;
     use super::materials::catalogue;
     use super::progress::status;
     use super::settlement::reconciliation;
-    use super::{earnings, preferences::statement};
     use super::{forecast, staff, summary};
     match view {
         "training_paper_versions"
@@ -227,12 +227,10 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
         "learning_pinned_decisions" => &[assessment::DECISIONS],
         "timed_own_versions" => &[super::exams::OWN],
         "timed_allowance_versions" => &[super::exams::ROSTER],
-        "commission_versions" => &[commission::VERSIONS],
-        "commission_terms" => &[commission::INPUTS],
-        "commission_prices" => &[commission::INPUTS, summary::PLATFORM],
-        "earning_versions" => &[earnings::VERSIONS, statement::VERSIONS],
-        "earning_terms" => &[earnings::CLAIMS, statement::CLAIMS],
-        "earning_reviews" => &[earnings::REVIEWS, earnings::CLAIMS],
+        "commission_versions" | "commission_terms" | "commission_prices" => {
+            commission::allowed(view)
+        }
+        "earning_versions" | "earning_terms" | "earning_reviews" => earnings::allowed(view),
         "grading_attempt_history" => &[attempt_history::GRADE_KEYS, attempt_history::GRADES],
         "paths_attempt_history" => &[attempt_history::PATH_KEYS, attempt_history::PATHS],
         "learning_grade_history" => &[assessment::GRADE_VERSIONS, assessment::GRADES],

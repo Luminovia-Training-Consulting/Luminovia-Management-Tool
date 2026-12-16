@@ -162,12 +162,6 @@ more_commands! {
             "update private.timed_schedule_exam set title=$1,visible_from=$2::text::timestamptz,
  starts_at=$3::text::timestamptz,ends_at=$4::text::timestamptz,pass_percent=$5,version=$6 returning *", "c.run_id", "timed_schedule_exam", "run_id", "1", "";
     }
-    ("private", "delivery_records", "session_id", "all") {
-        REVIEWED_UPDATED_EVIDENCE_WRITE_RECORD: "'updated'",
-            "update private.evidence_write_record set draft=$2::text::jsonb,status='draft',version=$3,updated_at=$4::text::timestamptz where session_id=$1::text::uuid returning *", "c.session_id", "evidence_write_record", "session_id", "version", "";
-        REVIEWED_UPDATED_EVIDENCE_WRITE_RECORD_2: "'updated'",
-            "update private.evidence_write_record set status=$2,latest_submission_id=$3::text::uuid,version=$4,updated_at=$5::text::timestamptz where session_id=$1::text::uuid returning *", "c.session_id", "evidence_write_record", "session_id", "version", "";
-    }
     ("private", "global_event_invitations", "event_id", "all") {
         REVIEWED_UPDATED_INVITE_EDIT: "updated",
             "update private.invite_edit set withdrawn=false,response='pending',invited_by=auth.uid(),revision=$4
@@ -406,18 +400,6 @@ more_commands! {
         REVIEWED_UPDATED_PLANNER_WRITE_GLOBAL_2: "updated",
             "update private.planner_write_global set published=$1,archived_at=$2::text::timestamptz,
  version=$3,updated_at=$4::text::timestamptz where id=$5::text::uuid and version=$6", "id";
-    }
-    ("public", "invoice_items", "invoice_id", "all") {
-        REVIEWED_UPDATED_BILLING_LINES: "'updated'",
-            "update private.billing_lines set active=$1 where invoice_id=$2::text::uuid returning *", "c.invoice_id", "billing_lines", "invoice_id,claim_id", "1", "";
-    }
-    ("public", "invoices", "id", "all") {
-        REVIEWED_UPDATED_BILLING_LABELS: "'updated'",
-            "update private.billing_labels set labels=$1::text[] where id=$2::text::uuid returning *", "c.id", "billing_labels", "id", "1", "";
-        REVIEWED_UPDATED_BILLING_INVOICES: "'updated'",
-            "update private.billing_invoices set status=$1,note=$2,reviewed_by=auth.uid(),reviewed_at=$5::text::timestamptz where id=$3::text::uuid and status=$4 returning *", "c.id", "billing_invoices", "id", "1", "";
-        REVIEWED_UPDATED_BILLING_INVOICES_2: "'updated'",
-            "update private.billing_invoices set status=$1 where id=$2::text::uuid and status=$3 returning *", "c.id", "billing_invoices", "id", "1", "";
     }
     ("public", "job_claims", "id", "all") {
         REVIEWED_UPDATED_ACADEMY_STAFF_CLAIM: "'updated'",

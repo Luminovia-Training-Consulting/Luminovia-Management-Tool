@@ -183,10 +183,7 @@ pub(super) async fn add(db: &mut PgConnection, input: Add) -> Result<Value> {
     .fetch_one(&mut *db)
     .await?;
     super::context(db, "luminovia.comment_id", &id).await?;
-    sqlx::query(crate::admin_activity::COMMENT_ADD_AUDIT)
-        .bind(&id)
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::comment_add_audit(db, &id).await?;
     Ok(json!(id))
 }
 
@@ -229,10 +226,7 @@ pub(super) async fn edit(db: &mut PgConnection, input: Edit) -> Result<Value> {
     .bind(action_at)
     .execute(&mut *db)
     .await?;
-    sqlx::query(crate::admin_activity::COMMENT_EDIT_AUDIT)
-        .bind(&id)
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::comment_edit_audit(db, &id).await?;
     Ok(Value::Null)
 }
 

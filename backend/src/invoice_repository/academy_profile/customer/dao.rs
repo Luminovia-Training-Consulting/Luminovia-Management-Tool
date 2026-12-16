@@ -43,9 +43,6 @@ pub(super) async fn save(
         .execute(&mut *db)
         .await?;
     }
-    sqlx::query(crate::admin_activity::ACADEMY_CUSTOMER_MUTATE_AUDIT)
-        .bind(org)
-        .execute(db)
-        .await?;
+    crate::invoice_repository::journal_dao::academy_customer_mutate_audit(db, &org).await?;
     Ok(())
 }

@@ -1,4 +1,5 @@
 //! One authorized snapshot serves both the detailed and compact earnings API.
+mod dao;
 use super::{
     InvoiceRepository, InvoiceSession, MAX_INVOICES, MAX_PAYMENTS, ReadError, invoice_cents,
     parse_uuid_bytes, records::instant,
@@ -59,26 +60,7 @@ impl EarningsRequest {
     }
 }
 
-pub(super) const VERSIONS:&str="select claim_id::text,version from private.earning_versions
- where ($1::text::uuid is null or lecturer_id=$1::text::uuid) and ($2::text::uuid is null or claim_id=$2::text::uuid) limit 50001";
-pub(super) const REVIEWS: &str =
-    "select reviewed_claim::text,requested_at::text,review_id::text from private.earning_reviews
- where reviewed_claim=any($1::text[]::uuid[]) limit $2";
-pub(super) const CLAIMS: &str = "
-select claim_id::text,job_id::text,lecturer_id::text,lecturer_name,title,customer_name,
- status::text,amount::text,rate_unit::text,total_amount::text,currency,
- revised_amount,revised_unit,revised_total,invoice_id::text,invoice_status::text,
- invoice_total::text,series_approval_id::text,gross_amount::text,exception_approval_id::text,review_status::text,resolution_note
-from private.earning_base c
- join unnest($1::text[]::uuid[],$2::integer[],$4::text[]::uuid[]) picked(k,rev,review) on c.claim_id=picked.k
- left join private.earning_terms m on c.claim_id=m.amended_claim and m.version=picked.rev
- left join private.earning_reviews r on c.claim_id=r.reviewed_claim and r.review_id=picked.review
-where (picked.rev is null or m.version is not null) and (picked.review is null or r.review_id is not null)
-order by created_at desc,claim_id limit $3";
-const SLOTS: &str = "select claim_id::text,starts_at::text,ends_at::text,released_at::text
-from private.earning_session_inputs where claim_id=any($1::text[]::uuid[]) and superseded is null limit $2";
-const PLAN: &str = "select claim_id::text from private.earning_plan_inputs
-where claim_id=any($1::text[]::uuid[]) limit $2";
+pub(super) use dao::allowed;
 type Slot = (String, String, String, Option<String>);
 
 impl InvoiceRepository {
@@ -126,29 +108,18 @@ pub(super) async fn read(
     )
     .map_err(|_| ReadError::Unavailable)?;
 
-    let permitted: Option<bool> = sqlx::query_scalar(
-        "select exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) or exists(select from private.reader_grants where permission='finance.manage')",
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    if permitted != Some(true) {
+    let permitted = dao::permitted(&mut tx).await?;
+    if !permitted {
         return Err(ReadError::Denied);
     }
-    sqlx::query("set local time zone 'UTC'")
-        .execute(&mut *tx)
-        .await?;
-    let heads = super::amendments::reduce(
-        &mut tx,
-        sqlx::query(VERSIONS).bind(owner).bind(claim),
-        MAX_PAYMENTS,
-    )
-    .await?;
+    super::context_dao::utc(&mut tx).await?;
+    let heads = dao::versions(&mut tx, owner, claim).await?;
     if heads.len() > MAX_INVOICES {
         return Err(ReadError::TooLarge);
     }
     let (keys, versions): (Vec<_>, Vec<_>) = heads.into_iter().unzip();
     let mut latest = HashMap::new();
-    super::period::bounded_rows(&mut tx, sqlx::query(REVIEWS).bind(&keys), |row| {
+    dao::visit_reviews(&mut tx, &keys, |row| {
         let id: String = row.try_get(0)?;
         let candidate = (
             super::period::stamp(row.try_get(1)?)?,
@@ -165,13 +136,7 @@ pub(super) async fn read(
         .iter()
         .map(|k| latest.remove(k).map(|(_, id)| id))
         .collect();
-    let rows = sqlx::query(CLAIMS)
-        .bind(&keys)
-        .bind(versions)
-        .bind(MAX_INVOICES as i64 + 1)
-        .bind(reviews)
-        .fetch_all(&mut *tx)
-        .await?;
+    let rows = dao::claims(&mut tx, &keys, versions, MAX_INVOICES as i64 + 1, reviews).await?;
     if rows.len() > MAX_INVOICES {
         return Err(ReadError::TooLarge);
     }
@@ -186,19 +151,11 @@ pub(super) async fn read(
         .iter()
         .map(|row| row.try_get::<&str, _>("claim_id"))
         .collect::<Result<Vec<_>, _>>()?;
-    let slots: Vec<Slot> = sqlx::query_as(SLOTS)
-        .bind(&ids)
-        .bind(MAX_PAYMENTS as i64 + 1)
-        .fetch_all(&mut *tx)
-        .await?;
+    let slots: Vec<Slot> = dao::slots(&mut tx, &ids, MAX_PAYMENTS as i64 + 1).await?;
     if slots.len() > MAX_PAYMENTS {
         return Err(ReadError::TooLarge);
     }
-    let plan: Vec<String> = sqlx::query_scalar(PLAN)
-        .bind(&ids)
-        .bind(MAX_PAYMENTS as i64 + 1)
-        .fetch_all(&mut *tx)
-        .await?;
+    let plan: Vec<String> = dao::plan(&mut tx, &ids, MAX_PAYMENTS as i64 + 1).await?;
     if plan.len() > MAX_PAYMENTS {
         return Err(ReadError::TooLarge);
     }

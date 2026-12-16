@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::BTreeMap;
+pub(super) mod activity_dao;
 mod approval;
 mod browser;
 mod claims;

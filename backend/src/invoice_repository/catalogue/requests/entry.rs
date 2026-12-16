@@ -287,9 +287,7 @@ async fn submit(db: &mut PgConnection, args: Input, brief: Option<Brief>) -> Res
     if !request.content(db).await? {
         return Err(BAD);
     }
-    sqlx::query(crate::admin_activity::REQUEST_WRITE_AUDIT_CLIENT_REQUEST_SUBMITTED)
-        .bind(&key)
-        .execute(db)
+    crate::invoice_repository::journal_dao::request_write_audit_client_request_submitted(db, &key)
         .await?;
     Ok(json!(key))
 }

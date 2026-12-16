@@ -153,11 +153,12 @@ impl Command {
  .bind(&self.person).bind(room).execute(&mut *db).await?;
         if self.review.is_some() {
             let details = json!({"job_id":self.key,"lecturer_id":self.person});
-            sqlx::query(crate::admin_activity::ALLOCATE_AUDIT)
-                .bind(claim)
-                .bind(details.to_string())
-                .execute(&mut *db)
-                .await?;
+            crate::invoice_repository::journal_dao::allocate_audit(
+                &mut *db,
+                &claim,
+                &(details.to_string()),
+            )
+            .await?;
         }
         if let Some(run)=sqlx::query_scalar::<_,String>("select id::text from private.allocate_runs for no key update").fetch_optional(&mut *db).await?
  &&let Some(room)=sqlx::query_scalar::<_,String>("select id::text from private.allocate_rooms where course_run_id=$1::text::uuid and kind='participant_course' for update")

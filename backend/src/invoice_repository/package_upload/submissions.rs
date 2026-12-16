@@ -200,10 +200,7 @@ pub(super) async fn access(db: &mut PgConnection, p: Access) -> Result<Value> {
         "select version_id::text,name,mime_type,size_bytes,sha256,review from private.upload_download"
     ).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     if p.p_record.unwrap_or(false) && row.try_get::<bool, _>("review")? {
-        sqlx::query(crate::admin_activity::UPLOAD_REVIEW_AUDIT)
-            .bind(version)
-            .execute(db)
-            .await?;
+        crate::invoice_repository::journal_dao::upload_review_audit(db, &version).await?;
     }
     Ok(json!({
         "version_id":row.try_get::<&str,_>("version_id")?,

@@ -213,12 +213,13 @@ impl InvoiceRepository {
                 json!({"installation_id":installation,"version":version,"custom":true})
             }
         };
-        sqlx::query(crate::admin_activity::PWA_PUBLISH_AUDIT)
-            .bind(actor)
-            .bind(event)
-            .bind(json!({"version":version,"using_release_default":false}).to_string())
-            .execute(&mut *tx)
-            .await?;
+        crate::invoice_repository::journal_dao::pwa_publish_audit(
+            &mut *tx,
+            &actor,
+            &event,
+            &(json!({"version":version,"using_release_default":false}).to_string()),
+        )
+        .await?;
         tx.commit().await?;
         Ok(response)
     }
