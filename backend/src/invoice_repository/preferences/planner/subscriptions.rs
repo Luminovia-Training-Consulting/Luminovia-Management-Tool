@@ -37,8 +37,14 @@ pub(in super::super) async fn revoke(db: &mut PgConnection, r: Revoke) -> Result
     if version != r.p_expected_version {
         return Err(STALE);
     }
-    let result=sqlx::query("update private.planner_write_links set revoked_at=$2::text::timestamptz,updated_at=$2::text::timestamptz,version=$3 where id=$1::text::uuid and version=$4")
- .bind(id).bind(utc(Timestamp::now())).bind(version.checked_add(1).ok_or(STALE)?).bind(version).execute(db).await?;
+    let result = crate::invoice_repository::mutation_dao::update_planner_write_links(
+        db,
+        id,
+        utc(Timestamp::now()),
+        version.checked_add(1).ok_or(STALE)?,
+        version,
+    )
+    .await?;
     if result.rows_affected() != 1 {
         return Err(STALE);
     }

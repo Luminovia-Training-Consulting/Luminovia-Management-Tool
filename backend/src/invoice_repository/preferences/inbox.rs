@@ -240,8 +240,12 @@ pub(super) async fn mark(db: &mut PgConnection, p: Mark) -> Result<Value> {
             }
         }
         if !changed.is_empty() {
-            let saved=sqlx::query("update private.notice_write_items set read_at=$1::text::timestamptz where id=any($2::text[]::uuid[])")
- .bind(p.p_read.then(||utc(scope.at))).bind(&changed).execute(&mut *db).await?;
+            let saved = crate::invoice_repository::mutation_dao::update_notice_write_items(
+                &mut *db,
+                p.p_read.then(|| utc(scope.at)),
+                &changed,
+            )
+            .await?;
             if saved.rows_affected() != changed.len() as u64 {
                 return Err(STALE);
             }

@@ -65,14 +65,19 @@ pub(super) async fn set(db: &mut PgConnection, p: Change) -> Result<Value> {
         crate::invoice_repository::insert_dao::history_write_pin(&mut *db, &target).await?;
         "chat.message_pinned"
     } else {
-        sqlx::query("delete from private.history_write_pin where message_id=$1::text::uuid returning message_id").bind(&target).fetch_optional(&mut *db).await?.ok_or(ReadError::Conflict)?;
+        crate::invoice_repository::mutation_dao::delete_history_write_pin(&mut *db, &target)
+            .await?
+            .ok_or(ReadError::Conflict)?;
         "chat.message_unpinned"
     };
     let effect = crate::invoice_repository::chat_effects::Mutation::Pin;
     let next = generation.checked_add(1).ok_or(ReadError::Conflict)?;
     effect.begin(db, &target).await?;
-    sqlx::query("update private.history_write_message set pin_generation=$2 where id=$1::text::uuid and pin_generation=$3 returning id")
-        .bind(&target).bind(next).bind(generation).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    crate::invoice_repository::mutation_dao::update_history_write_message(
+        &mut *db, &target, next, generation,
+    )
+    .await?
+    .ok_or(DENIED)?;
     effect.finish(db).await?;
     crate::invoice_repository::journal_dao::history_write_audit(db, &event, &target).await?;
     Ok(Value::Null)

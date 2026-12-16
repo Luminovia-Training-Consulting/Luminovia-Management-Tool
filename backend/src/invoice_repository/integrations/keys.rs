@@ -166,8 +166,13 @@ pub(super) async fn revoke(db: &mut PgConnection, p: Revoke) -> Result<Value> {
         .ok_or(DENIED)?;
     CompanyScope::load(db, &company, false, true).await?;
     let next = p.p_expected_version.checked_add(1).ok_or(STALE)?;
-    let change=sqlx::query("update private.integration_revoke_key set revoked_at=$3::text::timestamptz,version=$1 where version=$2 and revoked_at is null")
-        .bind(next).bind(p.p_expected_version).bind(Timestamp::now().to_string()).execute(&mut *db).await?;
+    let change = crate::invoice_repository::mutation_dao::update_integration_revoke_key(
+        &mut *db,
+        next,
+        p.p_expected_version,
+        Timestamp::now().to_string(),
+    )
+    .await?;
     if change.rows_affected() != 1 {
         return Err(STALE);
     }

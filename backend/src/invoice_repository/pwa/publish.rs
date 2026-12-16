@@ -197,8 +197,11 @@ impl InvoiceRepository {
         }
         let response = match asset {
             Asset::Logo { png, scanner } => {
-                sqlx::query("update private.pwa_publish_logo set version=$1,png=$2,scanner=$3 where version=$4 returning version")
-                 .bind(version).bind(&png).bind(scanner).bind(expected).fetch_optional(&mut *tx).await?.ok_or(CHANGE)?;
+                crate::invoice_repository::mutation_dao::update_pwa_publish_logo(
+                    &mut *tx, version, &png, scanner, expected,
+                )
+                .await?
+                .ok_or(CHANGE)?;
                 json!({"installation_id":installation,"version":version,"png_base64":STANDARD.encode(png)})
             }
             Asset::Icons {
@@ -207,8 +210,17 @@ impl InvoiceRepository {
                 mask,
                 scanners,
             } => {
-                sqlx::query("update private.pwa_publish_icons set version=$1,icon_192=$2,icon_512=$3,maskable_512=$4,scanners=$5 where version=$6 returning version")
-                 .bind(version).bind(small).bind(large).bind(mask).bind(scanners.to_vec()).bind(expected).fetch_optional(&mut *tx).await?.ok_or(CHANGE)?;
+                crate::invoice_repository::mutation_dao::update_pwa_publish_icons(
+                    &mut *tx,
+                    version,
+                    small,
+                    large,
+                    mask,
+                    scanners.to_vec(),
+                    expected,
+                )
+                .await?
+                .ok_or(CHANGE)?;
                 json!({"installation_id":installation,"version":version,"custom":true})
             }
         };

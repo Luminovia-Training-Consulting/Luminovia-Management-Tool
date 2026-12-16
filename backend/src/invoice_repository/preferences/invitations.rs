@@ -8,6 +8,8 @@ use super::{
     },
     *,
 };
+#[path = "seen_dao.rs"]
+mod seen_dao;
 mod wire_read_dao;
 const DENIED: ReadError = ReadError::Denied;
 #[derive(Deserialize)]
@@ -267,7 +269,6 @@ pub(super) async fn reply(db: &mut PgConnection, q: Reply) -> Result<Value> {
     if changed.rows_affected() != 1 {
         return Err(STALE);
     }
-    sqlx::query("update private.invite_seen set read_at=$2::text::timestamptz where resource_id=$1::text::uuid and read_at is null")
-        .bind(&id).bind(utc(Timestamp::now())).execute(db).await?;
+    seen_dao::mark_read(db, &id, &utc(Timestamp::now())).await?;
     Ok(json!(true))
 }

@@ -68,7 +68,16 @@ pub(super) async fn name(db: &mut PgConnection, p: Name) -> Result<Value> {
                     .is_some_and(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit())) => {}
         _ => return Err(BAD),
     }
-    sqlx::query("update private.branding_edit_name set version=$1,name=$2,short_name=$3,theme_color=$4 where version=$5 returning version").bind(version).bind(name).bind(short).bind(&color).bind(p.p_expected_version).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+    crate::invoice_repository::mutation_dao::update_branding_edit_name(
+        &mut *db,
+        version,
+        name,
+        short,
+        (&color).as_deref(),
+        p.p_expected_version,
+    )
+    .await?
+    .ok_or(STALE)?;
     audit(
         db,
         "academy.branding.changed",
@@ -121,9 +130,17 @@ pub(super) async fn links(db: &mut PgConnection, p: Links) -> Result<Value> {
     {
         return Err(BAD);
     }
-    sqlx::query("update private.branding_edit_links set version=$1,support_url=$2,privacy_url=$3,legal_url=$4,terms_url=$5 where version=$6 returning version")
-.bind(version).bind(&p.p_support_url).bind(&p.p_privacy_url).bind(&p.p_legal_url).bind(&p.p_terms_url).bind(p.p_expected_version)
-.fetch_optional(&mut *db).await?.ok_or(STALE)?;
+    crate::invoice_repository::mutation_dao::update_branding_edit_links(
+        &mut *db,
+        version,
+        (&p.p_support_url).as_deref(),
+        (&p.p_privacy_url).as_deref(),
+        (&p.p_legal_url).as_deref(),
+        (&p.p_terms_url).as_deref(),
+        p.p_expected_version,
+    )
+    .await?
+    .ok_or(STALE)?;
     audit(
         db,
         "academy.brand_links.changed",

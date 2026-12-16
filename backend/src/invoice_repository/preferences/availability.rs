@@ -194,12 +194,9 @@ pub(super) async fn remove_locked(db: &mut PgConnection, input: Delete) -> Resul
     if version != input.p_version {
         return Err(STALE);
     }
-    let result = sqlx::query(
-        "delete from private.personal_write_availability where id=$1::text::uuid and version=$2",
+    let result = crate::invoice_repository::mutation_dao::delete_personal_write_availability(
+        &mut *db, &id, version,
     )
-    .bind(&id)
-    .bind(version)
-    .execute(&mut *db)
     .await?;
     if result.rows_affected() != 1 {
         return Err(STALE);

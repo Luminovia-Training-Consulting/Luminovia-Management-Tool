@@ -1,5 +1,7 @@
 //! Course evaluation policy, aggregates and optimistic revision protocol.
 use super::*;
+#[path = "vote_dao.rs"]
+mod vote_dao;
 const ROLES: [&str; 3] = ["learner", "company", "lecturer"];
 const KINDS: [&str; 5] = ["lecturer", "company", "class", "course", "participant"];
 #[derive(Deserialize)]
@@ -311,8 +313,9 @@ pub(in crate::invoice_repository) async fn dispatch_rating(
         id: class.into(),
     };
     let value = persist(db, run, &target, score, comment, expected).await?;
-    sqlx::query("update private.class_vote_own set available_via_dispatch=true where run_id=$1::text::uuid and subject_id=$2::text::uuid returning id")
-        .bind(run).bind(class).fetch_optional(db).await?.ok_or(DENIED)?;
+    vote_dao::enable_dispatch(db, run, class)
+        .await?
+        .ok_or(DENIED)?;
     Ok(json!({"score":value["score"],"version":value["version"],"comment":value["comment"]}))
 }
 async fn persist(

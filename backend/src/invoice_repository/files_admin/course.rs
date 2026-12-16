@@ -44,8 +44,14 @@ pub(super) async fn outline(db: &mut PgConnection, p: Outline) -> Result<Value> 
         sqlx::query("insert into private.filing_outlines(course_run_id,lecturer_id,version_id,revision) values($1::text::uuid,auth.uid(),$2::text::uuid,$3) on conflict do nothing")
  .bind(&run).bind(&version).bind(next).execute(&mut *db).await?
     } else {
-        sqlx::query("update private.filing_outlines set version_id=$1::text::uuid,revision=$2,updated_at=$4::text::timestamptz where revision=$3")
- .bind(&version).bind(next).bind(current).bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?
+        crate::invoice_repository::mutation_dao::update_filing_outlines(
+            &mut *db,
+            &version,
+            next,
+            current,
+            jiff::Timestamp::now().to_string(),
+        )
+        .await?
     };
     if change.rows_affected() != 1 {
         return Err(STALE);
@@ -112,12 +118,9 @@ async fn share(db: &mut PgConnection, run: &str, version: &str) -> Result<String
         .await?;
     crate::invoice_repository::course_ownership::sharing(db, run, version).await?;
     let key = if let Some(key) = previous {
-        let changed = sqlx::query(
-            "update private.filing_resources set removed_at=null where id=$1::text::uuid",
-        )
-        .bind(&key)
-        .execute(&mut *db)
-        .await?;
+        let changed =
+            crate::invoice_repository::mutation_dao::update_filing_resources(&mut *db, &key)
+                .await?;
         if changed.rows_affected() != 1 {
             return Err(STALE);
         }

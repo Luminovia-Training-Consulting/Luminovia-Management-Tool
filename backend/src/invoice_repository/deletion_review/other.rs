@@ -94,12 +94,8 @@ pub(super) async fn deactivate(db: &mut PgConnection, id: &str, plan: &str) -> R
         return Err(DENIED);
     }
     local_context!(&mut *db, "deletion_review_plan" => plan).await?;
-    let changed = sqlx::query(
-        "update private.deletion_account_fence set active=false where id=$1::text::uuid",
-    )
-    .bind(id)
-    .execute(db)
-    .await?;
+    let changed =
+        crate::invoice_repository::mutation_dao::update_deletion_account_fence(db, id).await?;
     if changed.rows_affected() != 1 {
         return Err(CHANGED);
     }

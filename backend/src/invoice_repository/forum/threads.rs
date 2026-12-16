@@ -163,13 +163,7 @@ pub(super) async fn subscribe(db: &mut PgConnection, input: Subscribe) -> Result
         .execute(db)
         .await?;
     } else {
-        sqlx::query(
-            "delete from private.forum_self_subscription where thread_id=$1::text::uuid
-        and user_id=auth.uid()",
-        )
-        .bind(thread)
-        .execute(db)
-        .await?;
+        crate::invoice_repository::mutation_dao::delete_forum_self_subscription(db, thread).await?;
     }
     Ok(Value::Null)
 }

@@ -114,7 +114,8 @@ pub(super) async fn refresh(
     read.commit().await?;
     count += pending.flush(db).await?;
     if !push {
-        sqlx::query("update private.relay_reminder_email set last_reminder_scan_at=$2::text::timestamptz where user_id=any($1::text[]::uuid[])").bind(users).bind(at).execute(db).await?;
+        crate::invoice_repository::mutation_dao::update_relay_reminder_email(db, &users, at)
+            .await?;
     }
     Ok(count)
 }

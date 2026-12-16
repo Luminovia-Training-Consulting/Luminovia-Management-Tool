@@ -176,8 +176,13 @@ pub(in crate::invoice_repository) async fn run(
             return Err(CHANGED);
         }
     }
-    let m=sqlx::query("update private.handover_dispatch set contact_id=$2::text::uuid where contact_id=$1::text::uuid")
- .bind(&source).bind(replacement).execute(&mut *db).await?.rows_affected();
+    let m = crate::invoice_repository::mutation_dao::update_handover_dispatch(
+        &mut *db,
+        &source,
+        replacement,
+    )
+    .await?
+    .rows_affected();
     if m != defaults {
         return Err(CHANGED);
     }

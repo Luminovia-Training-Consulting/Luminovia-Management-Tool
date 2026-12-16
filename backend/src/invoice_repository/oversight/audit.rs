@@ -1,3 +1,5 @@
+#[path = "cleanup_dao.rs"]
+mod cleanup_dao;
 use super::*;
 use jiff::{SignedDuration, Timestamp};
 fn default_limit() -> i32 {
@@ -62,10 +64,7 @@ pub(super) async fn clear(db: &mut PgConnection, q: Clear) -> Result<Value> {
             return Err(DENIED);
         }
     }
-    let removed = sqlx::query("delete from private.oversight_write_activity where id is not null")
-        .execute(db)
-        .await?
-        .rows_affected();
+    let removed = cleanup_dao::clear_activity(db).await?;
     Ok(json!({"removed":removed}))
 }
 pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {

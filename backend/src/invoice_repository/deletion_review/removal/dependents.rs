@@ -147,11 +147,10 @@ impl Dependents {
                 return Err(CHANGED);
             }
         }
-        let released = sqlx::query(
-            "delete from private.removal_dependent_release where operation_id=$1::text::uuid",
+        let released = crate::invoice_repository::mutation_dao::delete_removal_dependent_release(
+            db,
+            &op.result.operation_id,
         )
-        .bind(&op.result.operation_id)
-        .execute(db)
         .await?;
         if released.rows_affected() != self.jobs.len() as u64 {
             return Err(CHANGED);

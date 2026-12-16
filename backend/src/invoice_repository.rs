@@ -3,6 +3,7 @@
 #[macro_use]
 mod context_dao;
 mod insert_dao;
+mod mutation_dao;
 mod pricing;
 mod projection_dao;
 mod row_dao;

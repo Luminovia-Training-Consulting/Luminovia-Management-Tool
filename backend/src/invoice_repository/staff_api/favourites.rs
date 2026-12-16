@@ -70,8 +70,8 @@ pub(super) async fn write(db: &mut PgConnection, p: Change) -> Result<Value> {
         .acquire(&mut *db)
         .await?;
     if !p.p_enabled {
-        sqlx::query("delete from private.favourite_write_remove where kind=$1 and resource_id=$2::text::uuid")
-            .bind(p.p_kind).bind(id).execute(db).await?;
+        crate::invoice_repository::mutation_dao::delete_favourite_write_remove(db, p.p_kind, id)
+            .await?;
         return Ok(Value::Bool(false));
     }
     if sqlx::query("select id from private.favourite_targets where kind=$1 and id=$2::text::uuid")

@@ -235,8 +235,13 @@ async fn set_status(db: &mut PgConnection, args: Status) -> Result<Value> {
     {
         return Err(BAD);
     }
-    let result=sqlx::query("update private.commercial_status set status=$2,revoked_at=$3::text::timestamptz where id=$1::text::uuid")
-        .bind(&id).bind(&status).bind((status=="expired").then(||utc(now))).execute(&mut *db).await?;
+    let result = crate::invoice_repository::mutation_dao::update_commercial_status(
+        &mut *db,
+        &id,
+        &status,
+        (status == "expired").then(|| utc(now)),
+    )
+    .await?;
     if result.rows_affected() != 1 {
         return Err(ReadError::Conflict);
     }

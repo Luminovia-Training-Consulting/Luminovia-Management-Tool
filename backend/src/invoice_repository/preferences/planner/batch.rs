@@ -216,12 +216,11 @@ async fn personal_event(
 ) -> Result<(String, Option<i32>)> {
     if op.action == "delete" {
         let id = op.id.clone().ok_or(BAD)?;
-        let done = sqlx::query(
-            "delete from private.planner_write_events where id=$1::text::uuid and edit_version=$2",
+        let done = crate::invoice_repository::mutation_dao::delete_planner_write_events(
+            db,
+            &id,
+            op.expected,
         )
-        .bind(&id)
-        .bind(op.expected)
-        .execute(db)
         .await?;
         if done.rows_affected() != 1 {
             return Err(STALE);

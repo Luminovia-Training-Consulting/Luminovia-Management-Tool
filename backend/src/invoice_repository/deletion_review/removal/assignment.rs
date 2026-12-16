@@ -65,13 +65,11 @@ impl Assignment {
             "select lecturer_id::text from public.job_claims where job_id=$1::text::uuid and status='confirmed' order by created_at,id limit 50001")
             .bind(&self.job).fetch_all(&mut *db).await?)?;
         if !remaining.contains(&self.lecturer) {
-            let removed = sqlx::query(
-                "update private.removal_assignment_members set removed_at=$2::text::timestamptz
-                where user_id=$1::text::uuid and removed_at is null",
+            let removed = assignment_dao::remove_members(
+                db,
+                &self.lecturer,
+                &jiff::Timestamp::now().to_string(),
             )
-            .bind(&self.lecturer)
-            .bind(jiff::Timestamp::now().to_string())
-            .execute(&mut *db)
             .await?;
             if removed.rows_affected() > rooms.len() as u64 {
                 return Err(CHANGED);

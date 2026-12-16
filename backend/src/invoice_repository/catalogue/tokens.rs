@@ -155,12 +155,9 @@ pub(super) async fn grant(db: &mut PgConnection, p: Grant) -> Result<Value> {
         return Err(STALE);
     }
     if approved != access.scopes {
-        let result = sqlx::query(
-            "update private.api_access_write_scopes set scopes=$1 where user_id=$2::text::uuid",
+        let result = crate::invoice_repository::mutation_dao::update_api_access_write_scopes(
+            &mut *db, &approved, &key,
         )
-        .bind(&approved)
-        .bind(&key)
-        .execute(&mut *db)
         .await?;
         if result.rows_affected() == 0 {
             crate::invoice_repository::insert_dao::api_access_write_scopes(
@@ -175,7 +172,12 @@ pub(super) async fn grant(db: &mut PgConnection, p: Grant) -> Result<Value> {
             .map(|(k, _)| k)
             .collect::<Vec<_>>();
         if !revoked.is_empty() {
-            sqlx::query("update private.api_access_write_revoke set revoked_at=$1::text::timestamptz where id=any($2::text[]::uuid[])").bind(utc(Timestamp::now())).bind(revoked).execute(&mut *db).await?;
+            crate::invoice_repository::mutation_dao::revoke_access_batch(
+                &mut *db,
+                utc(Timestamp::now()),
+                &revoked,
+            )
+            .await?;
         }
         audit(
             db,
@@ -234,8 +236,12 @@ pub(super) async fn revoke(db: &mut PgConnection, p: Revoke) -> Result<Value> {
     let key = id(&p.p_user_id)?;
     let token = id(&p.p_token_id)?;
     load(db, &key, true).await?;
-    let changed=sqlx::query("update private.api_access_write_revoke set revoked_at=$1::text::timestamptz where id=$2::text::uuid and revoked_at is null")
- .bind(utc(Timestamp::now())).bind(&token).execute(&mut *db).await?;
+    let changed = crate::invoice_repository::mutation_dao::revoke_active_access(
+        &mut *db,
+        utc(Timestamp::now()),
+        &token,
+    )
+    .await?;
     if changed.rows_affected() == 1 {
         audit(
             db,

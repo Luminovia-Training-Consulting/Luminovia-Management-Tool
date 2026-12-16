@@ -11,8 +11,13 @@ async fn grant(
 ) -> Result<()> {
     let live = member == Some(true);
     if let Some((_, manual, unknown)) = prior {
-        sqlx::query("update private.enrol_write_origins set assignment=true,manual=$2,unknown=$3 where room_id=$1::text::uuid")
- .bind(room).bind(live&&manual).bind(live&&unknown).execute(&mut *db).await?;
+        crate::invoice_repository::mutation_dao::set_enrolment_origins(
+            &mut *db,
+            room,
+            live && manual,
+            live && unknown,
+        )
+        .await?;
     } else {
         crate::invoice_repository::insert_dao::enrol_write_origins(&mut *db, room, user, live)
             .await?;
@@ -20,7 +25,7 @@ async fn grant(
     if member.is_none() {
         crate::invoice_repository::insert_dao::enrol_write_members(db, &room, &user).await?;
     } else {
-        sqlx::query("update private.enrol_write_members set joined_at=$2::text::timestamptz,removed_at=null where room_id=$1::text::uuid").bind(room).bind(at).execute(db).await?;
+        crate::invoice_repository::mutation_dao::join_enrolment_room(db, room, at).await?;
     }
     Ok(())
 }
@@ -77,8 +82,10 @@ pub(super) async fn sync(db: &mut PgConnection, user: &str, mode: Mode) -> Resul
         if matches!(mode, Mode::Active) {
             grant(db, &room, user, member, origins, &at).await?;
         } else if member == Some(true) && release(mode, owner.as_deref() == Some(user), origins)? {
-            sqlx::query("update private.enrol_write_members set removed_at=$2::text::timestamptz where room_id=$1::text::uuid and removed_at is null").bind(&room).bind(&at).execute(&mut *db).await?;
-            sqlx::query("update private.enrol_write_origins set assignment=false where room_id=$1::text::uuid").bind(&room).execute(&mut *db).await?;
+            crate::invoice_repository::mutation_dao::leave_enrolment_room(&mut *db, &room, &at)
+                .await?;
+            crate::invoice_repository::mutation_dao::release_enrolment_origin(&mut *db, &room)
+                .await?;
         }
     }
     Ok(())

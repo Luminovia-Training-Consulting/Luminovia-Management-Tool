@@ -78,14 +78,9 @@ pub(super) async fn set(db: &mut PgConnection, p: Pin) -> Result<Value> {
     } else {
         None
     };
-    sqlx::query(
-        "update private.messaging_write_pins set pinned=$2,pinned_rank=$3
-         where room_id=$1::text::uuid returning room_id",
+    crate::invoice_repository::mutation_dao::update_messaging_write_pins(
+        db, room, p.p_pinned, rank,
     )
-    .bind(room)
-    .bind(p.p_pinned)
-    .bind(rank)
-    .fetch_optional(db)
     .await?
     .ok_or(DENIED)?;
     Ok(Value::Null)

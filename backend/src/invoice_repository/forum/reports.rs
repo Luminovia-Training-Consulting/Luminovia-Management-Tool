@@ -57,13 +57,9 @@ pub(super) async fn resolve(db: &mut PgConnection, input: Resolve) -> Result<Val
     };
     let key = id(&input.p_report_id)?;
     local_context!(&mut *db, "forum_report" => &key).await?;
-    let changes = sqlx::query(
-        "update private.forum_moderate_report set status=$1,handled_by=auth.uid()
-        where id=$2::text::uuid",
+    let changes = crate::invoice_repository::mutation_dao::update_forum_moderate_report(
+        &mut *db, status, &key,
     )
-    .bind(status)
-    .bind(&key)
-    .execute(&mut *db)
     .await?;
     if changes.rows_affected() != 1 {
         return Err(BAD);

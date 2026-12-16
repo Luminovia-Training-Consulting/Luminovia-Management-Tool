@@ -12,3 +12,21 @@ pub(super) async fn clear_release(
     );
     sqlx::query_with(sql, args).execute(db).await
 }
+
+pub(super) async fn remove_members(
+    db: &mut PgConnection,
+    lecturer: &str,
+    at: &str,
+) -> Result<PgQueryResult, sqlx::Error> {
+    let timestamp = Expr::val(at.to_owned())
+        .cast_as("text")
+        .cast_as("timestamptz");
+    let (sql, args) = statement(
+        Query::update()
+            .table(("private", "removal_assignment_members"))
+            .value("removed_at", timestamp)
+            .and_where(Expr::col("user_id").eq(uuid(lecturer)))
+            .and_where(Expr::col("removed_at").is_null()),
+    );
+    sqlx::query_with(sql, args).execute(db).await
+}

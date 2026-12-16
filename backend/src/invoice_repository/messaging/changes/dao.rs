@@ -20,14 +20,9 @@ pub(super) async fn write_reaction(
     emoji: &str,
     removed: Option<&str>,
 ) -> Result<(), sqlx::Error> {
-    let updated = sqlx::query(
-        "update private.messaging_write_reaction set removed_at=$3::text::timestamptz
-        where message_id=$1::text::uuid and emoji=$2",
+    let updated = crate::invoice_repository::mutation_dao::update_messaging_write_reaction(
+        &mut *db, message, emoji, removed,
     )
-    .bind(message)
-    .bind(emoji)
-    .bind(removed)
-    .execute(&mut *db)
     .await?;
     if updated.rows_affected() == 0 {
         crate::invoice_repository::insert_dao::messaging_write_reaction(

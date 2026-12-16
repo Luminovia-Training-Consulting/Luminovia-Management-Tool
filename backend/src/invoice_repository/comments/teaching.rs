@@ -113,8 +113,12 @@ pub(super) async fn prepare_exam(db: &mut PgConnection, input: Exam) -> Result<V
         Some(current) if current == version => {}
         Some(_) => {
             let action_time = jiff::Timestamp::now().to_string();
-            sqlx::query("update private.comment_teaching_write_preparation set exam_version=$1,prepared_at=$2::text::timestamptz")
-                .bind(version).bind(action_time).execute(db).await?;
+            crate::invoice_repository::mutation_dao::update_comment_teaching_write_preparation(
+                db,
+                version,
+                action_time,
+            )
+            .await?;
         }
         None => {
             crate::invoice_repository::insert_dao::comment_teaching_write_preparation(

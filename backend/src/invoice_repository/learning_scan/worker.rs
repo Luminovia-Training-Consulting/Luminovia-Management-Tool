@@ -238,12 +238,10 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: Scope) -> R
     if ver.rows_affected() != 1 {
         return Err(DENIED);
     }
-    let result =
-        sqlx::query("update private.learning_worker_document set status=$1 where status=$2")
-            .bind(state)
-            .bind(current)
-            .execute(&mut *db)
-            .await?;
+    let result = crate::invoice_repository::mutation_dao::update_learning_worker_document(
+        &mut *db, state, current,
+    )
+    .await?;
     if result.rows_affected() != 1 {
         return Err(DENIED);
     }

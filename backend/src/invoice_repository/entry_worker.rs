@@ -164,8 +164,13 @@ async fn reserve_login_attempt_hash(
     } else {
         attempts.saturating_add(1).min(11)
     };
-    let updated=sqlx::query("update private.entry_worker_budget set window_start=$1::text::timestamptz,attempts=$2 where identifier_hash=$3")
-        .bind(if reset{now}else{start}).bind(next).bind(digest).execute(db).await?;
+    let updated = crate::invoice_repository::mutation_dao::update_entry_worker_budget(
+        db,
+        if reset { now } else { start },
+        next,
+        digest,
+    )
+    .await?;
     if updated.rows_affected() != 1 {
         return Err(WorkerError::Conflict);
     }

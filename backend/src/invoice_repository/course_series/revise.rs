@@ -183,16 +183,13 @@ pub(super) async fn revise(db: &mut PgConnection, p: Input) -> Result<Value> {
         )
         .await?;
     }
-    sqlx::query(
-        "update private.calendar_change set patterns=$3::text::jsonb
-         where actor_id=$1::text::uuid and request_id=$2::text::uuid and patterns=$4::text::jsonb
-         returning request_id",
+    crate::invoice_repository::mutation_dao::update_calendar_change(
+        db,
+        saved.owner,
+        saved.request,
+        patterns.to_string(),
+        original,
     )
-    .bind(saved.owner)
-    .bind(saved.request)
-    .bind(patterns.to_string())
-    .bind(original)
-    .fetch_optional(db)
     .await?
     .ok_or(CONFLICT)?;
     Ok(json!({"run_ids":ids,"conflicts":[]}))

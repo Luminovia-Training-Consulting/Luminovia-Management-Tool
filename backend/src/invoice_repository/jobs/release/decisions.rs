@@ -101,7 +101,12 @@ impl Decision {
     }
     async fn save(&self, db: &mut PgConnection, decision: &str) -> Result<()> {
         if self.previous.is_some() {
-            sqlx::query("update private.decision_write_items set decision=$1,decided_by=auth.uid(),decided_at=$2::text::timestamptz").bind(decision).bind(jiff::Timestamp::now().to_string()).execute(db).await?;
+            crate::invoice_repository::mutation_dao::update_decision_write_items(
+                db,
+                decision,
+                jiff::Timestamp::now().to_string(),
+            )
+            .await?;
         } else {
             crate::invoice_repository::insert_dao::decision_write_items(db, &self.claim, decision)
                 .await?;
@@ -216,7 +221,12 @@ pub(in crate::invoice_repository::jobs) async fn release(
     if d.previous.as_deref() != Some("rejected") {
         return Err(BAD);
     }
-    let count=sqlx::query("update private.decision_write_rejections set rejection_released_at=$1::text::timestamptz,rejection_released_by=auth.uid() where rejection_released_at is null").bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?.rows_affected();
+    let count = crate::invoice_repository::mutation_dao::update_decision_write_rejections(
+        &mut *db,
+        jiff::Timestamp::now().to_string(),
+    )
+    .await?
+    .rows_affected();
     if count > 0 {
         d.audit(
             db,

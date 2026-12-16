@@ -170,7 +170,10 @@ async fn revoke(db: &mut PgConnection, p: Cancel, academy: bool) -> Result<Value
         setting(db, "key", &key).await?;
     }
     let action_at = jiff::Timestamp::now().to_string();
-    let revoked=sqlx::query("update private.integration_cancel_hook set revoked_at=$1::text::timestamptz where revoked_at is null").bind(&action_at).execute(&mut *db).await?;
+    let revoked = crate::invoice_repository::mutation_dao::update_integration_cancel_hook(
+        &mut *db, &action_at,
+    )
+    .await?;
     if revoked.rows_affected() != 1 {
         return Err(DENIED);
     }
@@ -187,8 +190,13 @@ async fn revoke(db: &mut PgConnection, p: Cancel, academy: bool) -> Result<Value
             .scalar_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        let changed=sqlx::query("update private.integration_academy_revoke set revoked_at=$1::text::timestamptz,version=$2 where version=$3")
-            .bind(action_at).bind(version.checked_add(1).ok_or(STALE)?).bind(version).execute(db).await?;
+        let changed = crate::invoice_repository::mutation_dao::update_integration_academy_revoke(
+            db,
+            action_at,
+            version.checked_add(1).ok_or(STALE)?,
+            version,
+        )
+        .await?;
         if changed.rows_affected() != 1 {
             return Err(STALE);
         }

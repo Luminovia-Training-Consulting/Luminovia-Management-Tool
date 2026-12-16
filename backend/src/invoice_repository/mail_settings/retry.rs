@@ -131,7 +131,11 @@ pub(super) async fn retry(db: &mut PgConnection, p: Input) -> Result<Value> {
         row.try_get::<Option<&str>, _>("error_code")?,
     )
     .await?;
-    let changed=sqlx::query("update private.mail_retry_item set state='pending',attempts=0,available_at=$1::text::timestamptz,lease_token=null,lease_until=null,last_outcome=null,error_code=null,finished_at=null,academy_authorized_at=null where state='failed'").bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
+    let changed = crate::invoice_repository::mutation_dao::update_mail_retry_item(
+        &mut *db,
+        jiff::Timestamp::now().to_string(),
+    )
+    .await?;
     if changed.rows_affected() != 1 {
         return Err(CONFLICT);
     }

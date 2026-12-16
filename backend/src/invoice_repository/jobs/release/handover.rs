@@ -187,7 +187,8 @@ pub(in crate::invoice_repository::jobs) async fn replace(
     let cancellation: String = crate::invoice_repository::request_keys::fresh()?;
     old.release(&mut tx, &cancellation, why, false).await?;
     if allowed.is_some() {
-        sqlx::query("update private.handover_write_blocks set authorized_publication=true where job_id=$1::text::uuid and not authorized_publication").bind(&old.job).execute(&mut *tx).await?;
+        crate::invoice_repository::mutation_dao::update_handover_write_blocks(&mut *tx, &old.job)
+            .await?;
         crate::invoice_repository::insert_dao::handover_write_approvals(
             &mut *tx, &old.job, &target, &request, why,
         )

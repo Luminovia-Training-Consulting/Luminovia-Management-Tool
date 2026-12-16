@@ -117,15 +117,9 @@ async fn edit(
     let version = chat_effects::version(expected, changed)?;
     let effect = Mutation::Edit(version);
     effect.begin(db, message).await?;
-    let row = sqlx::query(
-        "update private.chat_write_edit_row
-        set body=$1,edited_at=$2::text::timestamptz,content_version=$3 where content_version=$4",
+    let row = crate::invoice_repository::mutation_dao::update_chat_write_edit_row(
+        &mut *db, encrypted, edited, version, expected,
     )
-    .bind(encrypted)
-    .bind(edited)
-    .bind(version)
-    .bind(expected)
-    .execute(&mut *db)
     .await?;
     if row.rows_affected() != 1 {
         return Err(STALE);
@@ -165,8 +159,8 @@ pub(super) async fn delete(db: &mut PgConnection, input: Message) -> Result<Valu
         return Err(STALE);
     }
     effect.finish(db).await?;
-    sqlx::query("update private.chat_write_deleted_reactions set removed_at=$1::text::timestamptz where removed_at is null")
-        .bind(&action_time).execute(db).await?;
+    crate::invoice_repository::mutation_dao::update_chat_write_deleted_reactions(db, &action_time)
+        .await?;
     Ok(Value::Null)
 }
 

@@ -67,8 +67,10 @@ pub(super) async fn policy(
         crate::invoice_repository::insert_dao::catalogue_org_policy(&mut *db, key, mode, hours)
             .await?
     } else {
-        sqlx::query("update private.catalogue_org_policy set mode=$1,lead_hours=$2,revision=$3 where revision=$4")
- .bind(mode).bind(hours).bind(next).bind(expected).execute(&mut *db).await?
+        crate::invoice_repository::mutation_dao::update_catalogue_org_policy(
+            &mut *db, mode, hours, next, expected,
+        )
+        .await?
     };
     if n.rows_affected() != 1 {
         return Err(STALE);

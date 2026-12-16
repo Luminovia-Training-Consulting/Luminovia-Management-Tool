@@ -71,7 +71,10 @@ pub(super) async fn reference(db: &mut PgConnection, p: Reference) -> Result<Val
         return Err(DENIED);
     }
     if p.p_remove {
-        sqlx::query("delete from private.package_wiki_links where page_id=$1::text::uuid and revision=$2 and template_id=$3::text::uuid").bind(page).bind(current).bind(template).execute(db).await?;
+        crate::invoice_repository::mutation_dao::delete_package_wiki_links(
+            db, page, current, template,
+        )
+        .await?;
     } else {
         use crate::invoice_repository::wiki::{LINK_LIMIT, needs_link};
         // Keep the idempotent target in the bounded snapshot without asking

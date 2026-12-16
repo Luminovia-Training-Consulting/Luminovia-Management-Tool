@@ -226,10 +226,7 @@ pub async fn issue(
         return Err(DENIED);
     }
     let registration = text(&t, "id")?;
-    sqlx::query("delete from private.lw_assertions where expires_at<=$1::text::timestamptz")
-        .bind(utc(now))
-        .execute(&mut *db)
-        .await?;
+    crate::invoice_repository::mutation_dao::delete_lw_assertions(&mut *db, utc(now)).await?;
     sqlx::query("delete from private.lw_tokens where expires_at<=$1::text::timestamptz or registration_version<>$2").bind(utc(now)).bind(s.p_version).execute(&mut *db).await?;
     if sqlx::query("insert into private.lw_assertions select $1::text::uuid,$2,$3::text::timestamptz where $3::text::timestamptz>clock_timestamp() on conflict do nothing")
         .bind(registration).bind(s.p_assertion_id).bind(utc(expiry)).execute(&mut *db).await?.rows_affected()!=1{return Err(DENIED)}

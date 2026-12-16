@@ -65,11 +65,10 @@ pub(super) async fn set(db: &mut PgConnection, input: Set) -> Result<Value> {
         return Ok(state(current, version));
     }
     let next = version.checked_add(1).ok_or(CONFLICT)?;
-    sqlx::query("update private.organisation_platform_write_flag set enabled=$1,version=$2")
-        .bind(desired)
-        .bind(next)
-        .execute(&mut *db)
-        .await?;
+    crate::invoice_repository::mutation_dao::update_organisation_platform_write_flag(
+        &mut *db, desired, next,
+    )
+    .await?;
     crate::invoice_repository::journal_dao::organisation_platform_write_audit(
         db,
         &(state(desired, next).to_string()),

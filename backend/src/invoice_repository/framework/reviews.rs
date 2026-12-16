@@ -139,15 +139,13 @@ pub(super) async fn delete(db: &mut PgConnection, input: Delete) -> Result<Value
     if version != input.p_version {
         return Err(ReadError::Conflict);
     }
-    let change = sqlx::query(
-        "update private.evaluation_own set comment='',version=$2,deleted_at=$3::text::timestamptz,
-        updated_at=$3::text::timestamptz where id=$1::text::uuid and version=$4",
+    let change = crate::invoice_repository::mutation_dao::update_evaluation_own(
+        &mut *db,
+        &id,
+        version.checked_add(1).ok_or(BAD)?,
+        utc(Timestamp::now()),
+        version,
     )
-    .bind(&id)
-    .bind(version.checked_add(1).ok_or(BAD)?)
-    .bind(utc(Timestamp::now()))
-    .bind(version)
-    .execute(&mut *db)
     .await?;
     if change.rows_affected() != 1 {
         return Err(ReadError::Conflict);
@@ -166,17 +164,15 @@ pub(super) async fn moderate(db: &mut PgConnection, input: Moderate) -> Result<V
         .scalar_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let change = sqlx::query(
-        "update private.evaluation_moderate set version=$2,hidden=$3,moderation_reason=$4,
-        updated_at=$5::text::timestamptz where id=$1::text::uuid and version=$6",
+    let change = crate::invoice_repository::mutation_dao::update_evaluation_moderate(
+        &mut *db,
+        &id,
+        version.checked_add(1).ok_or(BAD)?,
+        input.p_hidden,
+        reason,
+        utc(Timestamp::now()),
+        version,
     )
-    .bind(&id)
-    .bind(version.checked_add(1).ok_or(BAD)?)
-    .bind(input.p_hidden)
-    .bind(reason)
-    .bind(utc(Timestamp::now()))
-    .bind(version)
-    .execute(&mut *db)
     .await?;
     if change.rows_affected() != 1 {
         return Err(ReadError::Conflict);

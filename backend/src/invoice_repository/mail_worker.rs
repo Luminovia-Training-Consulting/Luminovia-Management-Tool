@@ -310,13 +310,12 @@ pub async fn complete_mail_connection_test(
     } else {
         "failed"
     };
-    sqlx::query(
-        "update private.relay_test set status=$1,error_code=$2,finished_at=$3::text::timestamptz",
+    crate::invoice_repository::mutation_dao::update_relay_test(
+        &mut **tx,
+        status,
+        error,
+        jiff::Timestamp::now().to_string(),
     )
-    .bind(status)
-    .bind(error)
-    .bind(jiff::Timestamp::now().to_string())
-    .execute(&mut **tx)
     .await?;
     sqlx::query(crate::worker_transitions::CONNECTION)
         .bind(actor)

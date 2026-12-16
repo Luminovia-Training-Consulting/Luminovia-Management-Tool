@@ -110,8 +110,10 @@ async fn complete(
     if updated.rows_affected() != 1 {
         return Err(STALE);
     }
-    let updated=sqlx::query("update private.billing_worker_document set status='clean' where id=$1::text::uuid and current_version_id=$2::text::uuid")
- .bind(&document).bind(&version).execute(&mut *db).await?;
+    let updated = crate::invoice_repository::mutation_dao::update_billing_worker_document(
+        &mut *db, &document, &version,
+    )
+    .await?;
     if updated.rows_affected() != 1 {
         return Err(STALE);
     }

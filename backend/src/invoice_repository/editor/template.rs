@@ -183,8 +183,8 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
     let remove = prior.difference(&topics).collect::<Vec<_>>();
     let add = topics.difference(&prior).collect::<Vec<_>>();
     if !remove.is_empty() {
-        sqlx::query("delete from private.edit_topic where template_id=$1::text::uuid and topic_id=any($2::text[]::uuid[])")
-            .bind(&template).bind(remove).execute(&mut *db).await?;
+        crate::invoice_repository::mutation_dao::delete_edit_topic(&mut *db, &template, &remove)
+            .await?;
     }
     if !add.is_empty() {
         sqlx::query(

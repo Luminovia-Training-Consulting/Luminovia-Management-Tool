@@ -185,14 +185,12 @@ async fn delivery(db: &mut PgConnection, input: Update<Delivery>) -> Result<Valu
             return Err(BAD);
         }
     }
-    let changed = sqlx::query(
-        "update private.personal_write_notifications set delivery_channels=$1::text::jsonb,
-        delivery_channels_version=$2 where delivery_channels_version=$3",
+    let changed = crate::invoice_repository::mutation_dao::set_delivery_channels(
+        db,
+        serde_json::to_string(&config).map_err(|_| BAD)?,
+        version.checked_add(1).ok_or(BAD)?,
+        version,
     )
-    .bind(serde_json::to_string(&config).map_err(|_| BAD)?)
-    .bind(version.checked_add(1).ok_or(BAD)?)
-    .bind(version)
-    .execute(db)
     .await?;
     if changed.rows_affected() != 1 {
         return Err(STALE);

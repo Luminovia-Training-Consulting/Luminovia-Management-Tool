@@ -224,13 +224,11 @@ async fn archive(db: &mut PgConnection, p: Archive) -> Result<Value> {
     if !matches!(kind(db, &room).await?.as_str(), "dm" | "topic") {
         return Err(BAD);
     }
-    sqlx::query(
-        "update private.messaging_write_archives set personal_archived=$2
-         where room_id=$1::text::uuid returning room_id",
+    crate::invoice_repository::mutation_dao::update_messaging_write_archives(
+        db,
+        room,
+        p.p_archived,
     )
-    .bind(room)
-    .bind(p.p_archived)
-    .fetch_optional(db)
     .await?
     .ok_or(DENIED)?;
     Ok(Value::Null)

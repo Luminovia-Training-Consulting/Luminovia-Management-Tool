@@ -36,12 +36,7 @@ pub(in super::super) async fn refresh(db: &mut PgConnection, _: Empty) -> Result
     if !inserted.is_empty() {
         enqueue(db, &inserted, now).await?
     }
-    sqlx::query(
-        "update private.personal_write_notifications set last_refresh_at=$1::text::timestamptz",
-    )
-    .bind(utc(now))
-    .execute(db)
-    .await?;
+    crate::invoice_repository::mutation_dao::refresh_notifications(db, utc(now)).await?;
     Ok(json!(inserted.len()))
 }
 async fn enqueue(db: &mut PgConnection, ids: &[String], now: Timestamp) -> Result<()> {

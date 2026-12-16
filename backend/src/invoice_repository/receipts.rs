@@ -30,15 +30,13 @@ async fn managers(
         return Ok(());
     }
     if reopen {
-        sqlx::query(
-            "update private.receipt_to_manager set read_at=null,created_at=$3::text::timestamptz
-            where resource_id=$1::text::uuid and kind=$2 and user_id=any($4::text[]::uuid[])",
+        crate::invoice_repository::mutation_dao::update_receipt_to_manager(
+            &mut *db,
+            id,
+            kind,
+            utc(Timestamp::now()),
+            &users,
         )
-        .bind(id)
-        .bind(kind)
-        .bind(utc(Timestamp::now()))
-        .bind(&users)
-        .execute(&mut *db)
         .await?;
     }
     crate::invoice_repository::notification_create::Notice::Managers {

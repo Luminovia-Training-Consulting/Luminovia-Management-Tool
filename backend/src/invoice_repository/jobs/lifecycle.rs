@@ -106,8 +106,13 @@ async fn first_slot(db: &mut PgConnection, key: &str) -> Result<Option<Timestamp
 async fn renew(db: &mut PgConnection, key: &str, teachers: BTreeSet<String>) -> Result<()> {
     let mut missing = Vec::new();
     for user in teachers {
-        let updated=sqlx::query("update private.lifecycle_notices set read_at=null,created_at=$3::text::timestamptz where user_id=$1::text::uuid and kind='job_reopened' and resource_id=$2::text::uuid")
- .bind(&user).bind(key).bind(utc(Timestamp::now())).execute(&mut *db).await?;
+        let updated = crate::invoice_repository::mutation_dao::update_lifecycle_notices(
+            &mut *db,
+            &user,
+            key,
+            utc(Timestamp::now()),
+        )
+        .await?;
         if updated.rows_affected() == 0 {
             missing.push(user);
         }

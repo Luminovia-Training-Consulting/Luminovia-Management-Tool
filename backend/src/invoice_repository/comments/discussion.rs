@@ -209,13 +209,9 @@ pub(super) async fn edit(db: &mut PgConnection, input: Edit) -> Result<Value> {
     sqlx::query("insert into private.comment_edit_revision(comment_id,version,actor_id,previous_body,action)
         values($1::text::uuid,$2,auth.uid(),$3,'edit')")
         .bind(&id).bind(previous).bind(last).execute(&mut *db).await?;
-    sqlx::query(
-        "update private.comment_edit_row set body=$1,version=$2,updated_at=$3::text::timestamptz",
+    crate::invoice_repository::mutation_dao::update_comment_edit_row(
+        &mut *db, text, next, action_at,
     )
-    .bind(text)
-    .bind(next)
-    .bind(action_at)
-    .execute(&mut *db)
     .await?;
     crate::invoice_repository::journal_dao::comment_edit_audit(db, &id).await?;
     Ok(Value::Null)
@@ -250,8 +246,10 @@ pub(super) async fn moderate(db: &mut PgConnection, input: Moderate) -> Result<V
         reason,
     )
     .await?;
-    sqlx::query("update private.comment_moderate_row set hidden=$1,moderation_reason=$2,version=$3,updated_at=$4::text::timestamptz")
-        .bind(hidden).bind(reason).bind(next).bind(action_at).execute(&mut *db).await?;
+    crate::invoice_repository::mutation_dao::update_comment_moderate_row(
+        &mut *db, hidden, reason, next, action_at,
+    )
+    .await?;
     crate::invoice_repository::journal_dao::COMMENT_MODERATE_AUDIT
         .record(db, audit, &id, &json!({"reason":reason}))
         .await?;

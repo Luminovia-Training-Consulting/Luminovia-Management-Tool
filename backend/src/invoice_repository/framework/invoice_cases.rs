@@ -259,8 +259,13 @@ async fn close(db: &mut PgConnection, q: Close) -> Result<Value> {
         }
         return Err(ReadError::Conflict);
     }
-    let result=sqlx::query("update private.case_resolve set status='resolved',resolved_by=auth.uid(),resolved_at=$2::text::timestamptz,
-        resolution_note=$3 where id=$1::text::uuid").bind(&id).bind(utc(Timestamp::now())).bind(note).execute(&mut *db).await?;
+    let result = crate::invoice_repository::mutation_dao::update_case_resolve(
+        &mut *db,
+        &id,
+        utc(Timestamp::now()),
+        note,
+    )
+    .await?;
     if result.rows_affected() != 1 {
         return Err(ReadError::Conflict);
     }

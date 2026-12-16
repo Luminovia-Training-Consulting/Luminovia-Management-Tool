@@ -204,7 +204,10 @@ async fn activate(db: &mut PgConnection, course: &str, person: &str) -> Result<(
         if let Some((manual, unknown)) =
             crate::invoice_repository::participants::preserve_origin(live, state.origin)
         {
-            sqlx::query("update private.path_enrol_origins set assignment=true,manual=$2,unknown=$3 where room_id=$1::text::uuid").bind(&room).bind(manual).bind(unknown).execute(&mut *db).await?;
+            crate::invoice_repository::mutation_dao::update_path_enrol_origins(
+                &mut *db, &room, manual, unknown,
+            )
+            .await?;
         } else {
             crate::invoice_repository::insert_dao::path_enrol_origins(
                 &mut *db, &room, person, live,
@@ -213,7 +216,12 @@ async fn activate(db: &mut PgConnection, course: &str, person: &str) -> Result<(
         }
         if active.is_some() {
             let action_time = jiff::Timestamp::now().to_string();
-            sqlx::query("update private.path_enrol_chat set removed_at=null,joined_at=$1::text::timestamptz where room_id=$2::text::uuid").bind(action_time).bind(&room).execute(&mut *db).await?;
+            crate::invoice_repository::mutation_dao::update_path_enrol_chat(
+                &mut *db,
+                action_time,
+                &room,
+            )
+            .await?;
         } else {
             crate::invoice_repository::insert_dao::path_enrol_chat(&mut *db, &room, &person)
                 .await?;

@@ -83,7 +83,15 @@ async fn report(db: &mut PgConnection, p: Report) -> Result<Value> {
         .await?;
     if let Some(at) = current {
         if super::period::stamp(&at)? <= submitted_through {
-            sqlx::query("update private.package_write_status set through=$1::text::timestamptz,reported_at=$5::text::timestamptz,submitted=$2,retries=$3,failure=$4").bind(through).bind(p.p_submitted).bind(p.p_retries).bind(p.p_failure).bind(jiff::Timestamp::now().to_string()).execute(db).await?;
+            crate::invoice_repository::mutation_dao::update_package_write_status(
+                db,
+                through,
+                p.p_submitted,
+                p.p_retries,
+                p.p_failure,
+                jiff::Timestamp::now().to_string(),
+            )
+            .await?;
         }
     } else {
         crate::invoice_repository::insert_dao::package_write_status(

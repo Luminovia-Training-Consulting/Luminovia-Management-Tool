@@ -91,9 +91,11 @@ async fn review(
             };
             notice.arm(db, &a.run).await?;
             let now = jiff::Timestamp::now().to_string();
-            sqlx::query("update private.assess_text_review set released_at=$4::text::timestamptz,released_by=auth.uid()
- where exam_revision=$1 and learner_id=$2::text::uuid and revision=$3 and released_at is null returning revision")
- .bind(e.revision).bind(&target).bind(revision).bind(now).fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
+            crate::invoice_repository::mutation_dao::update_assess_text_review(
+                &mut *db, e.revision, &target, revision, now,
+            )
+            .await?
+            .ok_or(CONFLICT)?;
             notice.emit(db, &a.run).await?;
         }
         return Ok(revision);

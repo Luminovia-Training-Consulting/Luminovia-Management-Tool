@@ -1,4 +1,6 @@
 use super::*;
+#[path = "question_dao.rs"]
+mod question_dao;
 use crate::invoice_repository::learning_notices::Notice;
 use detail::time;
 mod attendance;
@@ -246,8 +248,9 @@ pub(in crate::invoice_repository) async fn apply(
             if let Some(notice) = notice {
                 notice.arm(db, run).await?;
             }
-            sqlx::query("update private.ws_edit_questions set answer=$1,answered_by=auth.uid(),version=$4 where id=$2::text::uuid and version=$3 returning id")
-                .bind(answer).bind(&target).bind(expected).bind(next_version(expected)?).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+            question_dao::answer(db, answer, &target, expected, next_version(expected)?)
+                .await?
+                .ok_or(STALE)?;
             if let Some(notice) = notice {
                 notice.emit(db, &target).await?;
             }

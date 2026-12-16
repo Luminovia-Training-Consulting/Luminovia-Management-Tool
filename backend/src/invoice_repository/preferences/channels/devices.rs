@@ -167,8 +167,13 @@ pub(in super::super) async fn remove(db: &mut PgConnection, input: Removal) -> R
     };
     if active {
         consent_effects::device(db, &input.p_device_id).await?;
-        sqlx::query("update private.channel_write_devices set active=false,updated_at=$2::text::timestamptz,consent_generation=$3 where id=$1::text::uuid")
- .bind(input.p_device_id).bind(utc(Timestamp::now())).bind(version.checked_add(1).ok_or(INVALID)?).execute(&mut *db).await?;
+        crate::invoice_repository::mutation_dao::update_channel_write_devices(
+            &mut *db,
+            input.p_device_id,
+            utc(Timestamp::now()),
+            version.checked_add(1).ok_or(INVALID)?,
+        )
+        .await?;
         consent_effects::device(db, "").await?;
     }
     Ok(json!(true))

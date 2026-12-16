@@ -199,23 +199,22 @@ pub(super) async fn complete(db: &mut PgConnection, op: &Operation, p: &Permit<'
     }
     // A missing source plan indicates an unexpected side effect. The transaction
     // must roll back even if the resulting table would otherwise look empty.
-    let removed = sqlx::query(
-        "delete from private.removal_plans where kind=$1 and target_id=$2::text::uuid
-         and id=$3::text::uuid and actor_id=auth.uid()",
+    let removed = crate::invoice_repository::mutation_dao::delete_actor_plan(
+        &mut *db,
+        &op.result.kind,
+        &op.result.id,
+        &plan,
     )
-    .bind(&op.result.kind)
-    .bind(&op.result.id)
-    .bind(&plan)
-    .execute(&mut *db)
     .await?;
     if removed.rows_affected() != 1 {
         return Err(CHANGED);
     }
-    sqlx::query("delete from private.removal_plans where kind=$1 and target_id=$2::text::uuid")
-        .bind(&op.result.kind)
-        .bind(&op.result.id)
-        .execute(&mut *db)
-        .await?;
+    crate::invoice_repository::mutation_dao::delete_target_plans(
+        &mut *db,
+        &op.result.kind,
+        &op.result.id,
+    )
+    .await?;
     if sqlx::query(
         "select 1 from private.deletion_plans where kind=$1 and target_id=$2::text::uuid limit 1",
     )

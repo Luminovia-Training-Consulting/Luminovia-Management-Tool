@@ -70,8 +70,15 @@ pub(super) async fn set_topics(db: &mut PgConnection, p: Choice) -> Result<Value
     }
     sqlx::query("insert into private.account_write_topics(user_id) values(auth.uid()) on conflict do nothing").execute(&mut *db).await?;
     let action_at = jiff::Timestamp::now().to_string();
-    sqlx::query("update private.account_write_topics set topics_visible=$1,topics_version=$2,updated_at=$4::text::timestamptz where user_id=auth.uid() and topics_version=$3 returning topics_version")
- .bind(p.p_visible).bind(next).bind(p.p_expected_version).bind(&action_at).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+    crate::invoice_repository::mutation_dao::update_account_write_topics(
+        &mut *db,
+        p.p_visible,
+        next,
+        p.p_expected_version,
+        &action_at,
+    )
+    .await?
+    .ok_or(STALE)?;
     topics(db, Empty {}).await
 }
 fn png(row: &PgRow) -> Result<bool> {
@@ -106,7 +113,11 @@ pub(super) async fn set_avatar(db: &mut PgConnection, p: Version) -> Result<Valu
                 crate::invoice_repository::insert_dao::account_write_avatar(&mut *db, &key).await?;
             } else {
                 let action_at = jiff::Timestamp::now().to_string();
-                sqlx::query("update private.account_write_avatar set document_version_id=$1::text::uuid,updated_at=$2::text::timestamptz where user_id=auth.uid() returning user_id").bind(key).bind(&action_at).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+                crate::invoice_repository::mutation_dao::update_account_write_avatar(
+                    &mut *db, key, &action_at,
+                )
+                .await?
+                .ok_or(STALE)?;
             }
             "profile.avatar_selected"
         } else {

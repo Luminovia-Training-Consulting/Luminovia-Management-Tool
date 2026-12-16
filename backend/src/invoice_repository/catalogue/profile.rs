@@ -287,7 +287,10 @@ async fn withdraw(db: &mut PgConnection, key: &str, topic: &str) -> Result<()> {
             .ok_or(STALE)?;
         if active {
             let action_at = jiff::Timestamp::now().to_string();
-            sqlx::query("update private.deselect_proof set withdrawn_at=$2::text::timestamptz where id=$1::text::uuid and withdrawn_at is null returning id").bind(id).bind(&action_at).fetch_one(&mut *db).await?;
+            crate::invoice_repository::mutation_dao::update_deselect_proof(
+                &mut *db, id, &action_at,
+            )
+            .await?;
         }
     }
     sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_DESELECT_STATE)

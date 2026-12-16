@@ -192,10 +192,7 @@ async fn assign(
     role: &str,
     org: Option<&str>,
 ) -> Result<()> {
-    if sqlx::query("update private.identity_profile set display_name=$2 where id=$1::text::uuid")
-        .bind(user)
-        .bind(name)
-        .execute(&mut *db)
+    if crate::invoice_repository::mutation_dao::update_identity_profile(&mut *db, user, name)
         .await?
         .rows_affected()
         != 1
@@ -213,13 +210,9 @@ async fn assign(
         && let Some(org) = org
     {
         company(db).await?;
-        if sqlx::query(
-            "update private.identity_client set removed_at=null where user_id=$1::text::uuid",
-        )
-        .bind(user)
-        .execute(&mut *db)
-        .await?
-        .rows_affected()
+        if crate::invoice_repository::mutation_dao::update_identity_client(&mut *db, user)
+            .await?
+            .rows_affected()
             == 0
         {
             crate::invoice_repository::insert_dao::identity_client(db, &user, &org).await?;

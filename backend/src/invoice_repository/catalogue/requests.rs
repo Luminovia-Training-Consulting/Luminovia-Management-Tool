@@ -171,7 +171,15 @@ impl Request {
             .await?
         } else {
             let action_at = jiff::Timestamp::now().to_string();
-            sqlx::query("update private.request_write_briefs set content=$2::text::jsonb,version=$3,updated_at=$5::text::timestamptz where request_id=$1::text::uuid and version=$4").bind(&self.key).bind(&content).bind(self.version.checked_add(1).ok_or(INVALID)?).bind(self.version).bind(&action_at).execute(&mut *db).await?
+            crate::invoice_repository::mutation_dao::update_request_write_briefs(
+                &mut *db,
+                &self.key,
+                &content,
+                self.version.checked_add(1).ok_or(INVALID)?,
+                self.version,
+                &action_at,
+            )
+            .await?
         };
         if change.rows_affected() != 1 {
             return Err(STALE);

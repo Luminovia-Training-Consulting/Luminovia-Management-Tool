@@ -61,10 +61,7 @@ pub(super) async fn placement(db: &mut PgConnection, q: Placement) -> Result<Val
     let selection = resolve(db, &tool, q.p_portal_origin.as_deref(), link.as_deref()).await?;
     let login = secret()?;
     let message = secret()?;
-    sqlx::query("delete from private.launch_prepare_remove where registration_id=$1::text::uuid")
-        .bind(&reg)
-        .execute(&mut *db)
-        .await?;
+    crate::invoice_repository::mutation_dao::delete_launch_prepare_remove(&mut *db, &reg).await?;
     let expiry = expires(5)?;
     let result=sqlx::query("insert into private.launch_prepare_hint(hint_hash,message_hash,browser_hash,registration_id,registration_version,actor,session_id,expires_at,resource_link_id,portal_origin)
  select $1,$2,$3,registration,version,auth.uid(),session_id,$4::text::timestamptz,$5::text::uuid,$6 from private.launch_scope")
@@ -89,10 +86,7 @@ pub(super) async fn registration(db: &mut PgConnection, q: Registration) -> Resu
     }
     let verification_key = jwk(&q.p_tool_key)?;
     let token = secret()?;
-    sqlx::query("delete from private.launch_begin_remove where run_id=$1::text::uuid")
-        .bind(run)
-        .execute(&mut *db)
-        .await?;
+    crate::invoice_repository::mutation_dao::delete_launch_begin_remove(&mut *db, run).await?;
     let expiry = expires(15)?;
     let result=sqlx::query("insert into private.launch_begin_grant(token_hash,run_id,actor,session_id,provider_origin,jwks_uri,verification_key,allow_roster,allow_grades,expires_at)
  select $1,id,auth.uid(),session_id,$2,$3,$4::text::jsonb,$5,$6,$7::text::timestamptz from private.launch_scope where manager and premium")

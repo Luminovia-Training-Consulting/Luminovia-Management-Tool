@@ -1,4 +1,6 @@
 use super::*;
+#[path = "ownership_dao.rs"]
+mod ownership_dao;
 
 mod wire_read_dao;
 
@@ -160,7 +162,7 @@ impl Locked {
                 let next = crate::invoice_repository::ordered_rows::successor(db,sqlx::query(
                     "select lecturer_id::text,created_at::text,id::text from private.release_successors where room_id=$1::text::uuid",
                 ).bind(&room)).await?;
-                sqlx::query("update private.release_write_rooms set owner_id=$2::text::uuid where id=$1::text::uuid").bind(room).bind(next).execute(&mut *db).await?;
+                ownership_dao::owner(&mut *db, &room, next).await?;
             }
         }
         if crate::invoice_repository::row_dao::release_write_runs()
@@ -196,7 +198,7 @@ impl Locked {
                 return Err(STALE);
             }
             remove(db, &room).await?;
-            sqlx::query("update private.release_write_origins set assignment=false where room_id=$1::text::uuid").bind(room).execute(&mut *db).await?;
+            ownership_dao::clear_assignment(&mut *db, &room).await?;
         }
         Ok(())
     }

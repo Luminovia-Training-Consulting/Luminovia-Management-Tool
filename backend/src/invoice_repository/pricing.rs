@@ -244,8 +244,13 @@ async fn save(db: &mut PgConnection, id: &str, version: i32, plan: &Value) -> Re
         return Err(ReadError::Conflict);
     }
     resolved_split(db).await?;
-    let changed=sqlx::query("update private.price_offer set training_components=$2::text::jsonb,updated_at=$3::text::timestamptz where job_id=$1::text::uuid")
-        .bind(id).bind((!plan.is_null()).then(||plan.to_string())).bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
+    let changed = crate::invoice_repository::mutation_dao::update_price_offer(
+        &mut *db,
+        id,
+        (!plan.is_null()).then(|| plan.to_string()),
+        jiff::Timestamp::now().to_string(),
+    )
+    .await?;
     if changed.rows_affected() != 1 {
         return Err(ReadError::Conflict);
     }

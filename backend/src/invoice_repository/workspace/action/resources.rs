@@ -69,7 +69,11 @@ async fn share(db: &mut PgConnection, c: &Change<'_>) -> Result<(String, String,
         .await?;
     crate::invoice_repository::course_ownership::sharing(db, c.run, &version).await?;
     let (target, actual) = if let Some((target, kind, _, _)) = existing {
-        sqlx::query("update private.ws_lock_resource set category=$1,removed_at=null where id=$2::text::uuid returning id").bind(category).bind(&target).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        crate::invoice_repository::mutation_dao::update_ws_lock_resource(
+            &mut *db, category, &target,
+        )
+        .await?
+        .ok_or(DENIED)?;
         (target, kind)
     } else {
         let target = sqlx::query_scalar(crate::activity_facts_sql::SHARE)

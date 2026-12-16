@@ -112,13 +112,12 @@ pub(super) async fn change(db: &mut PgConnection, p: Change) -> Result<Value> {
             return Err(STALE);
         }
     } else if enabled != p.p_enabled {
-        let update = sqlx::query(
-            "update private.discussion_change set enabled=$1,version=$3 where version=$2",
+        let update = crate::invoice_repository::mutation_dao::update_discussion_change(
+            &mut *db,
+            p.p_enabled,
+            version,
+            version.checked_add(1).ok_or(STALE)?,
         )
-        .bind(p.p_enabled)
-        .bind(version)
-        .bind(version.checked_add(1).ok_or(STALE)?)
-        .execute(&mut *db)
         .await?;
         if update.rows_affected() != 1 {
             return Err(STALE);
@@ -151,12 +150,12 @@ pub(super) async fn resolve(db: &mut PgConnection, p: Origin) -> Result<Value> {
     if !p.p_independent && (owned.unwrap_or(false) || !related) {
         return Err(BAD);
     }
-    let updated =
-        sqlx::query("update private.discussion_origin set manual=$1,assignment=$2,unknown=false")
-            .bind(p.p_independent)
-            .bind(related)
-            .execute(&mut *db)
-            .await?;
+    let updated = crate::invoice_repository::mutation_dao::update_discussion_origin(
+        &mut *db,
+        p.p_independent,
+        related,
+    )
+    .await?;
     if updated.rows_affected() == 0 {
         crate::invoice_repository::insert_dao::discussion_origin(
             &mut *db,

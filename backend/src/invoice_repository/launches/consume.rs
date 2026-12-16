@@ -98,12 +98,7 @@ pub(super) async fn consume(db: &mut PgConnection, q: Authorization) -> Result<V
     let mut out = json!({"id":reg,"subject":subject,"client_id":q.p_client_id,
  "context_id":text(&tool,"context_id")?,"target_uri":selection.target,"redirect_uri":q.p_redirect_uri,"role":selection.role});
     if portal.is_some() {
-        sqlx::query(
-            "delete from private.launch_consume_purge where registration_id=$1::text::uuid",
-        )
-        .bind(reg)
-        .execute(&mut *db)
-        .await?;
+        crate::invoice_repository::mutation_dao::delete_launch_consume_purge(&mut *db, reg).await?;
         let data = secret()?;
         let expiry = expires(15)?;
         let result=sqlx::query("insert into private.launch_consume_selection(data_hash,registration_id,registration_version,actor,session_id,portal_origin,expires_at)
@@ -184,10 +179,7 @@ pub(super) async fn consume(db: &mut PgConnection, q: Authorization) -> Result<V
     // All preceding writes depend on the still-live hint. Consume it last.
     // Losing the race or hitting the expiry rolls back the entire transaction.
     let result =
-        sqlx::query("delete from private.launch_consume_hint where registration_id=$1::text::uuid")
-            .bind(reg)
-            .execute(db)
-            .await?;
+        crate::invoice_repository::mutation_dao::delete_launch_consume_hint(db, reg).await?;
     if result.rows_affected() != 1 {
         return Err(DENIED);
     }

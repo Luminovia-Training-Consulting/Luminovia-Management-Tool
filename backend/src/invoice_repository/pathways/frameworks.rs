@@ -112,13 +112,9 @@ pub(super) async fn update(
     };
     crate::invoice_repository::insert_dao::path_skill_definition(&mut *db, &key, next, content)
         .await?;
-    sqlx::query(
-        "update private.path_skill_framework set revision=$2,archived=$3 where id=$1::text::uuid",
+    crate::invoice_repository::mutation_dao::update_path_skill_framework(
+        &mut *db, &key, next, desired,
     )
-    .bind(&key)
-    .bind(next)
-    .bind(desired)
-    .execute(&mut *db)
     .await?;
     if archive {
         crate::invoice_repository::journal_dao::path_skill_audit(

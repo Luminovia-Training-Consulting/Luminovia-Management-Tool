@@ -323,7 +323,8 @@ impl Worker<'_> {
         }
         cleanup::complete(db, op, p).await?;
         let id = p.operation_id();
-        sqlx::query("delete from private.removal_permits where operation_id=$1::text::uuid and id<>$2::text::uuid").bind(id).bind(p.permit()).execute(&mut *db).await?;
+        crate::invoice_repository::mutation_dao::delete_removal_permits(&mut *db, id, p.permit())
+            .await?;
         sqlx::query(crate::admin_activity::COMPLETED)
             .bind(&op.result.id)
             .bind(json!({"operation_id":id,"kind":op.result.kind}).to_string())

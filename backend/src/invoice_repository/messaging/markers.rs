@@ -22,14 +22,7 @@ async fn lock(db: &mut PgConnection, room: &str) -> Result<String> {
 }
 
 async fn clear_before(db: &mut PgConnection, room: &str, started: &str) -> Result<Value> {
-    sqlx::query(
-        "update private.messaging_write_markers set manual_unread_at=null
-         where room_id=$1::text::uuid and manual_unread_at<=$2::text::timestamptz",
-    )
-    .bind(room)
-    .bind(started)
-    .execute(db)
-    .await?;
+    crate::invoice_repository::mutation_dao::clear_unread_marker(db, room, started).await?;
     Ok(Value::Null)
 }
 
@@ -42,13 +35,11 @@ pub(super) async fn clear(db: &mut PgConnection, p: Room) -> Result<Value> {
 pub(super) async fn unread(db: &mut PgConnection, p: Room) -> Result<Value> {
     let room = id(&p.p_room_id)?;
     lock(db, &room).await?;
-    sqlx::query(
-        "update private.messaging_write_markers set manual_unread_at=$2::text::timestamptz
-         where room_id=$1::text::uuid returning room_id",
+    crate::invoice_repository::mutation_dao::set_unread_marker(
+        db,
+        room,
+        jiff::Timestamp::now().to_string(),
     )
-    .bind(room)
-    .bind(jiff::Timestamp::now().to_string())
-    .fetch_optional(db)
     .await?
     .ok_or(DENIED)?;
     Ok(Value::Null)
@@ -59,15 +50,9 @@ pub(super) async fn read(db: &mut PgConnection, p: Read) -> Result<Value> {
     let message = p.p_message_id.as_deref().map(id).transpose()?;
     let started = lock(db, &room).await?;
     if let Some(muted) = p.p_muted {
-        sqlx::query(
-            "update private.messaging_write_positions set muted=$2
-             where room_id=$1::text::uuid returning room_id",
-        )
-        .bind(&room)
-        .bind(muted)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+        crate::invoice_repository::mutation_dao::set_room_mute(&mut *db, &room, muted)
+            .await?
+            .ok_or(DENIED)?;
         if message.is_none() {
             return Ok(Value::Null);
         }
