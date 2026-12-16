@@ -654,6 +654,14 @@ requires a verified replacement for every accepted trigger shape, including
 the mixed API and mail worker versions. The application library no longer
 exports those statements.
 
+Calendar operations now select one of seven `CalendarCommand` variants.
+Each variant caches its own placeholder-only signature from the matching
+SeaQuery builder. The reader pairs that variant with its previous wire text
+when reproducing the deployed calendar triggers. It never uses historical
+text as an input to choose a DAO. File, learning, billing and LTI audit
+producers retain four prior SHA-256 pins ahead of their current signatures.
+Those pins cannot authorize a source view through the statement list.
+
 The previous invoice item insert is now compared by SHA-256 of the UTF-8
 query. The current insert and review still require exact statement matches.
 The session, request, transaction, trigger-depth and invoice checks remain
@@ -715,7 +723,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 731 files for review. Thirteen of these files contain
+The current scan flagged 730 files for review. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
 flagged because its variable name and SeaQuery table builder form a pair

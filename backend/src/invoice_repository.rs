@@ -238,7 +238,7 @@ pub use exchange::{
 };
 mod framework;
 mod preferences;
-pub use preferences::{calendar_hooks, calendar_signature, invitation_edit_activity_hooks};
+pub use preferences::{CalendarCommand, calendar_hooks, invitation_edit_activity_hooks};
 mod receipts;
 mod reminder_sources;
 pub use editor::{EDITOR_ROUTES, EditError};

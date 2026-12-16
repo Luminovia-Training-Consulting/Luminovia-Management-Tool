@@ -17,12 +17,13 @@ pub(super) struct Producer {
     view: &'static str,
     role: &'static str,
     statements: &'static [&'static str],
+    pins: &'static [&'static str],
 }
 
 macro_rules! producers {
-    ($($key:ident => ($view:literal, $role:ident, [$($q:expr),*]),)+) => {
+    ($($key:ident => ($view:literal, $role:ident, [$($q:expr),*] $(, [$($pin:expr),*])?),)+) => {
         $(pub(super) const $key: Producer = Producer {
-            view: $view, role: $role, statements: &[$($q),*],
+            view: $view, role: $role, statements: &[$($q),*], pins: &[$($($pin),*)?],
         };)+
         const WORKERS: &[Producer] = &[$($key),+];
     }
@@ -34,14 +35,26 @@ producers! {
     REVIEW => ("private.deletion_journal_event", DIRECT, []),
     REMOVAL => ("private.removal_journal_event", DIRECT, [sql::ASSIGNMENT]),
     PUBLICATION => ("portal_publication.journal_event", DIRECT, [sql::PUBLICATION]),
-    FILES => ("private.file_worker_scan_audit", SERVICE, [sql::FILE_SCAN, sql::LEARNING_SCAN]),
-    BILLING => ("private.billing_worker_audit", SERVICE, [sql::BILLING_SCAN]),
-    LAUNCH => ("private.lw_audit", SERVICE, [sql::STAGED]),
+    FILES => ("private.file_worker_scan_audit", SERVICE, [], [sql::FILE_SCAN_SHA256, sql::LEARNING_SCAN_SHA256]),
+    BILLING => ("private.billing_worker_audit", SERVICE, [], [sql::BILLING_SCAN_SHA256]),
+    LAUNCH => ("private.lw_audit", SERVICE, [], [sql::STAGED_SHA256]),
 }
 
 fn signature<'a>(queries: impl Iterator<Item = &'a str>) -> String {
-    let hashes = queries
-        .map(|q| format!("'{:x}'", Sha256::digest(q.as_bytes())))
+    signature_with_pins(&[], queries)
+}
+
+fn signature_with_pins<'a>(
+    pins: &[&'static str],
+    queries: impl Iterator<Item = &'a str>,
+) -> String {
+    let hashes = pins
+        .iter()
+        .map(|hash| {
+            assert!(hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()));
+            format!("'{hash}'")
+        })
+        .chain(queries.map(|q| format!("'{:x}'", Sha256::digest(q.as_bytes()))))
         .collect::<Vec<_>>()
         .join(",");
     format!("encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ({hashes})")
@@ -108,7 +121,8 @@ impl Producer {
             .then(luminovia_backend::invoice_repository::worker_receipts_dao::staged_signature);
         let scans = (self.view == "private.file_worker_scan_audit")
             .then(luminovia_backend::invoice_repository::scoped_worker_dao::scan_audit_signatures);
-        let signed = signature(
+        let signed = signature_with_pins(
+            self.pins,
             self.statements
                 .iter()
                 .chain(current.iter())
@@ -298,14 +312,46 @@ select format('comment on trigger {name} on {table} is %L',{seal})
 fn signed_scan_and_assignment_receipts_are_scoped_to_their_producers() {
     use luminovia_backend::invoice_repository::scoped_worker_dao;
     for (producer, queries) in [
-        (FILES, [sql::FILE_SCAN, sql::LEARNING_SCAN].into_iter()
-            .chain(scoped_worker_dao::scan_audit_signatures()).collect::<Vec<_>>()),
-        (REMOVAL, vec![sql::ASSIGNMENT, scoped_worker_dao::assignment_signature()]),
+        (FILES, scoped_worker_dao::scan_audit_signatures().to_vec()),
+        (
+            REMOVAL,
+            vec![sql::ASSIGNMENT, scoped_worker_dao::assignment_signature()],
+        ),
     ] {
-        for query in queries {
-            let hash = format!("{:x}", Sha256::digest(query.as_bytes()));
+        let hashes = producer.pins.iter().map(|hash| (*hash).to_owned()).chain(
+            queries
+                .into_iter()
+                .map(|query| format!("{:x}", Sha256::digest(query.as_bytes()))),
+        );
+        for hash in hashes {
             for other in WORKERS {
-                assert_eq!(other.signatures().contains(&hash), other.view == producer.view);
+                assert_eq!(
+                    other.signatures().contains(&hash),
+                    other.view == producer.view
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn legacy_worker_pins_lead_only_their_own_signature_lists() {
+    for producer in [FILES, BILLING, LAUNCH] {
+        assert!(producer.statements.is_empty());
+        let keys = producer
+            .pins
+            .iter()
+            .map(|pin| format!("'{pin}'"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let first = format!("encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ({keys},");
+        assert!(producer.signatures().starts_with(&first));
+        for pin in producer.pins {
+            for other in WORKERS {
+                assert_eq!(
+                    other.signatures().contains(*pin),
+                    other.view == producer.view
+                );
             }
         }
     }

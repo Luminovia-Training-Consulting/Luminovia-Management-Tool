@@ -48,10 +48,11 @@ pub const PUBLICATION: &str = worker_receipt!(
     "action='job.lifecycle.published'"
 );
 
-pub const STAGED: &str = "insert into private.lw_audit(actor_id,action,resource_id,details) select actor,'course.lti_dynamic_registration_staged',run_id,$1::text::jsonb from private.lw_manager";
-pub const FILE_SCAN: &str = "insert into private.file_worker_scan_audit(actor_id,action,resource_id) values($1::text::uuid,$2,$3::text::uuid)";
-pub const LEARNING_SCAN: &str = "insert into private.learning_worker_audit(actor_id,action,resource_id) values($1::text::uuid,$2,$3::text::uuid)";
-pub const BILLING_SCAN: &str = "insert into private.billing_worker_audit(actor_id,action,resource_id) values($1::text::uuid,$2,$3::text::uuid)";
+// Exact prior worker fingerprints used only by the reader installer.
+pub const STAGED_SHA256: &str = "c0a96e6311acf4573d3d2d89cf06e9123491d6881387fa4e52092bfc94948883";
+pub const FILE_SCAN_SHA256: &str = "e2fc413bedd85833a094db58ebf8c5e10270a21e4904e44685803bb8f40b3582";
+pub const LEARNING_SCAN_SHA256: &str = "fd22c6f6fe9cd4d0ed4c62334a23f85ff5a65a6654ac021720cc6e44d11d9938";
+pub const BILLING_SCAN_SHA256: &str = "3c14ddecaabe97158a6c598d3d8d39e22573edf18e36055739c5c5da530e5ef4";
 
 /// Publication is also an offer revision. The maintenance writer and the
 /// command-side trigger fence must agree on the exact, single-row statement.

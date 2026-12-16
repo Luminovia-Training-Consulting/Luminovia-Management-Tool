@@ -255,21 +255,39 @@ pub(super) async fn import_events(db: &mut PgConnection, batch: Import) -> Resul
         .rows_affected())
 }
 
-/// Pair each legacy command with the same operation, never with a generic
-/// table-level grant. The installer refuses an unrecognized old command.
-pub fn calendar_signature(old: &str) -> Option<String> {
-    use crate::calendar_effects_sql::*;
-    let q = match old {
-        PROFILE => profile(),
-        AVAILABLE_CREATE => available(&Availability::default(), None),
-        AVAILABLE_EDIT => available(&Availability::default(), Some((0, 1, ""))),
-        EDIT => personal(&Event::default(), Some(("", 0, 1))),
-        ADD => personal(&Event::default(), None),
-        SERIES => series(Series::default()),
-        IMPORT => import(Import::default()),
-        _ => return None,
-    };
-    Some(q.0.0)
+/// Calendar operations accepted by the signed writer. No caller-supplied
+/// statement text participates in the choice of DAO or parameter layout.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CalendarCommand {
+    LockProfile,
+    CreateAvailability,
+    EditAvailability,
+    CreateEvent,
+    EditEvent,
+    CreateSeries,
+    ImportEvents,
+}
+
+impl CalendarCommand {
+    pub fn signature(self) -> &'static str {
+        use CalendarCommand::*;
+        // Repeated route and trigger checks share the same bound shapes.
+        macro_rules! cached {
+            ($command:expr) => {{
+                static SIGNATURE: LazyLock<String> = LazyLock::new(|| $command.0.0);
+                SIGNATURE.as_str()
+            }};
+        }
+        match self {
+            LockProfile => cached!(profile()),
+            CreateAvailability => cached!(available(&Availability::default(), None)),
+            EditAvailability => cached!(available(&Availability::default(), Some((0, 1, "")))),
+            CreateEvent => cached!(personal(&Event::default(), None)),
+            EditEvent => cached!(personal(&Event::default(), Some(("", 0, 1)))),
+            CreateSeries => cached!(series(Series::default())),
+            ImportEvents => cached!(import(Import::default())),
+        }
+    }
 }
 fn global(e: &Event<'_>) -> WithQuery {
     let insert = Query::insert()
@@ -476,17 +494,17 @@ mod tests {
     use super::*;
     #[test]
     fn signatures_preserve_scoped_writes() {
-        use crate::calendar_effects_sql::*;
+        use CalendarCommand::*;
         let commands = [
-            PROFILE,
-            AVAILABLE_CREATE,
-            AVAILABLE_EDIT,
-            ADD,
-            EDIT,
-            SERIES,
-            IMPORT,
+            LockProfile,
+            CreateAvailability,
+            EditAvailability,
+            CreateEvent,
+            EditEvent,
+            CreateSeries,
+            ImportEvents,
         ];
-        let signatures = commands.map(|s| calendar_signature(s).unwrap());
+        let signatures = commands.map(CalendarCommand::signature);
         assert_eq!(
             signatures
                 .iter()
@@ -498,7 +516,10 @@ mod tests {
             title: "Private title",
             ..Default::default()
         };
-        assert_eq!(personal(&event, Some(("secret", 4, 5))).0.0, signatures[4]);
+        assert_eq!(
+            personal(&event, Some(("secret", 4, 5))).0.0,
+            EditEvent.signature()
+        );
         assert_eq!(wire(global(&event)), calendar_hooks()[0].3[0]);
         assert_eq!(
             wire(change(
@@ -513,6 +534,6 @@ mod tests {
             )),
             calendar_hooks()[0].3[2]
         );
-        assert!(calendar_signature("not a registered command").is_none());
+        assert_eq!(profile().0.0, LockProfile.signature());
     }
 }

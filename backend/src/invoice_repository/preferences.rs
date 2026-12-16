@@ -10,7 +10,7 @@ mod attention;
 mod availability;
 mod calendar_dao;
 mod calendar_effects;
-pub use calendar_dao::{calendar_hooks, calendar_signature};
+pub use calendar_dao::{CalendarCommand, calendar_hooks};
 mod channels;
 mod dao;
 pub(super) mod inbox;
