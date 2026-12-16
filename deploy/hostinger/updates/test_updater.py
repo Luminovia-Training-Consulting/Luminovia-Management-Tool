@@ -1422,6 +1422,57 @@ class InstallationTests(unittest.TestCase):
             self.assertLess(updater.calls.index("postgres-preflight"), updater.calls.index("sql"))
             self.assertLess(updater.calls.index("private-health"), updater.calls.index("public-health"))
 
+    def test_native_health_batches_inspection_and_binds_the_staged_verdict(self):
+        with tempfile.TemporaryDirectory() as directory:
+            host = u.Updater(instance(directory))
+            host.native_only = SimpleNamespace(storage_only=True, no_edge=True)
+            env = {"SUPABASE_PUBLIC_URL": "https://cms.luminovia.org/backend", "SUPABASE_PUBLISHABLE_KEY": KEY}
+            verdict = b"native-health-v1"
+            jwks = b'{"keys":[{"kty":"EC"}]}'
+
+            def inspect(args):
+                self.assertEqual(args[:5], ["docker", "inspect", "--type", "container", "--format"])
+                self.assertNotIn(".Log", args[5])
+                self.assertEqual(len(args[6:]), 8)
+                self.assertNotIn("luminovia-supabase-functions-1", args)
+                return b"\n".join(json.dumps(dict(name="/" + name, running=True, paused=False,
+                    oom=False, restarting=False, health="healthy")).encode() for name in args[6:])
+
+            def request(value, timeout):
+                body = b"healthy"
+                if value.full_url.endswith("jwks.json"):
+                    body = jwks
+                if value.full_url.endswith("installation_capabilities"):
+                    body = b'{"edition":"internal","licence_status":"not-required"}'
+                response = io.BytesIO(body)
+                response.status = 200
+                return response
+
+            def verify(stage, facts, command):
+                self.assertEqual((stage, command), ("stage", "--check-release-health"))
+                self.assertNotIn(KEY, facts)
+                evidence = json.loads(facts)
+                self.assertFalse(evidence["edge"])
+                self.assertFalse(evidence["relay"])
+                self.assertEqual(evidence["jwks"], jwks.decode())
+                self.assertEqual(len(evidence["containers"]), 8)
+                return verdict
+
+            candidate = SimpleNamespace(verification_stage="stage", verify_storage_facts=verify)
+            with patch.object(host, "command", side_effect=inspect) as docker, patch.object(
+                    u.urllib.request, "build_opener", return_value=SimpleNamespace(open=request)):
+                host.health(env, candidate=candidate)
+                docker.assert_called_once()
+                verdict = b"unknown"
+                with self.assertRaisesRegex(u.UpdateError, "invalid_native_health_verdict"):
+                    host.health(env, candidate=candidate)
+                verdict = b"runtime_container_health_failed"
+                with self.assertRaisesRegex(u.UpdateError, "runtime_container_health_failed"):
+                    host.health(env, candidate=candidate)
+                jwks += b" " * (2 * 1024 * 1024)
+                with self.assertRaisesRegex(u.UpdateError, "public_api_health_failed"):
+                    host.health(env, candidate=candidate)
+
     def test_private_health_uses_only_owned_gateway_ip_for_api_and_checks_exact_public_index(self):
         with tempfile.TemporaryDirectory() as directory:
             updater = u.Updater(instance(directory))

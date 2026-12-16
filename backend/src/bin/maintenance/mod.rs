@@ -8,6 +8,7 @@ mod dao;
 pub(crate) mod database_dao;
 use dao::Batch;
 pub(crate) mod edge_groups;
+pub(crate) mod health_policy;
 mod history_dao;
 pub(crate) mod ingress;
 #[cfg(target_os = "linux")]
@@ -18,6 +19,7 @@ pub(crate) mod publication;
 pub(crate) mod push;
 #[cfg(unix)]
 pub(crate) mod relay_env;
+pub(crate) mod release_health;
 pub(crate) mod runtime_images;
 mod schedule_dao;
 #[cfg(target_os = "linux")]

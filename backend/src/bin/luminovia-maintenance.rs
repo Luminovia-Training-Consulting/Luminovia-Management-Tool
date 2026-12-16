@@ -14,6 +14,7 @@ async fn main() -> std::process::ExitCode {
         [arg] if arg == "--edge-retirement" => maintenance::edge_groups::run(),
         [arg] if arg == "--plan-runtime-images" => maintenance::runtime_images::run(),
         [arg] if arg == "--plan-activation" => maintenance::activation::run(),
+        [arg] if arg == "--check-release-health" => maintenance::release_health::run(),
         #[cfg(target_os = "linux")]
         [arg, rest @ ..] if arg == "--release-status" => {
             maintenance::monitor::release_status(rest).await

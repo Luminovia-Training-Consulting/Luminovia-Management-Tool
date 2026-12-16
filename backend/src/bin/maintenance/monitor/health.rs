@@ -1,3 +1,4 @@
+use super::super::health_policy::{JWKS_LIMIT, REST_LIMIT, internal_rest_ready, public_jwks};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
@@ -44,16 +45,6 @@ async fn probe(
     Some(body)
 }
 
-fn internal_rest_ready(body: &[u8]) -> bool {
-    serde_json::from_slice::<Value>(body)
-        .ok()
-        .is_some_and(|value| {
-            value.is_object()
-                && value.get("edition").and_then(Value::as_str) == Some("internal")
-                && value.get("licence_status").and_then(Value::as_str) == Some("not-required")
-        })
-}
-
 fn publishable(root: &Path) -> Option<String> {
     let bytes = zeroize::Zeroizing::new(
         super::files::limited(&root.join("private/selfhost.env"), true).ok()?,
@@ -83,19 +74,29 @@ pub(super) async fn health(root: &Path, installed: Option<&str>) -> Value {
     let key = publishable(root);
     let (body, auth, rest) = match key.as_deref() {
         Some(key) => {
-            let (body, auth, capabilities) = tokio::join!(
+            let (body, auth, jwks, capabilities) = tokio::join!(
                 probe(&client, "", None, MAX_BYTES),
                 probe(&client, "/backend/auth/v1/health", Some(key), MAX_BYTES),
                 probe(
                     &client,
+                    "/backend/auth/v1/.well-known/jwks.json",
+                    Some(key),
+                    JWKS_LIMIT
+                ),
+                probe(
+                    &client,
                     "/backend/rest/v1/rpc/installation_capabilities",
                     Some(key),
-                    4096
+                    REST_LIMIT
                 ),
             );
             (
                 body,
-                if auth.is_some() { "ok" } else { "unreachable" },
+                if auth.is_some() && jwks.as_deref().is_some_and(public_jwks) {
+                    "ok"
+                } else {
+                    "unreachable"
+                },
                 if capabilities.as_deref().is_some_and(internal_rest_ready) {
                     "ok"
                 } else {

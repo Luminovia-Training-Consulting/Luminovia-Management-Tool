@@ -3780,12 +3780,36 @@ class Updater:
         return self.runtime_helper(tree, "pg_preflight").run_preflight(self, tree, image)
 
     # Check container state, public JWKS and exact index bytes; use only the owned private gateway during maintenance.
-    def health(self, env, expected_index=None, *, private_api=False):
-        for project, services in (("luminovia-supabase", (*self.writers(), *self.mail_relay(), "db", "mailpit")), ("luminovia-portal", ("web",))):
-            for service in services:
-                state = json.loads(self.command(["docker", "inspect", "--format", "{{json .State}}", project + "-" + service + "-1"]))
-                if state.get("Running") is not True or state.get("Paused") is True or state.get("OOMKilled") is True or (service != "web" and state.get("Health", {}).get("Status") != "healthy"):
-                    raise UpdateError("runtime_container_health_failed")
+    def native_container_facts(self):
+        relay = self.mail_relay()
+        services = [*self.writers(), *relay, "db", "mailpit"]
+        names = ["luminovia-supabase-" + service + "-1" for service in services]
+        names.append("luminovia-portal-web-1")
+        # A single inspection returns only the health fields, never Docker logs or environment.
+        template = ('{"name":{{json .Name}},"running":{{.State.Running}},"paused":{{.State.Paused}},'
+                    '"oom":{{.State.OOMKilled}},"restarting":{{.State.Restarting}},'
+                    '"health":{{with .State.Health}}{{json .Status}}{{else}}""{{end}}}')
+        output = self.command(["docker", "inspect", "--type", "container", "--format", template, *names])
+        if len(output) > 16384:
+            raise UpdateError("runtime_container_health_failed")
+        try:
+            states = [json.loads(line) for line in output.splitlines()]
+        except ValueError as error:
+            raise UpdateError("runtime_container_health_failed") from error
+        return {"edge": not self.native_only.no_edge, "relay": bool(relay), "containers": states}
+
+    def health(self, env, expected_index=None, *, private_api=False, candidate=None):
+        if candidate is not None:
+            evidence = self.native_container_facts()
+            # Do not forward the publishable key via a proxy or a redirect.
+            fetch = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoHealthRedirect()).open
+        else:
+            fetch = urllib.request.urlopen
+            for project, services in (("luminovia-supabase", (*self.writers(), *self.mail_relay(), "db", "mailpit")), ("luminovia-portal", ("web",))):
+                for service in services:
+                    state = json.loads(self.command(["docker", "inspect", "--format", "{{json .State}}", project + "-" + service + "-1"]))
+                    if state.get("Running") is not True or state.get("Paused") is True or state.get("OOMKilled") is True or (service != "web" and state.get("Health", {}).get("Status") != "healthy"):
+                        raise UpdateError("runtime_container_health_failed")
         api_url = env["SUPABASE_PUBLIC_URL"]
         if private_api:
             network = json.loads(self.command(["docker", "inspect", "--format", "{{json .NetworkSettings.Networks}}", "luminovia-supabase-api-gw-1"]))
@@ -3800,11 +3824,14 @@ class Updater:
         for endpoint in ("/auth/v1/health", "/auth/v1/.well-known/jwks.json"):
             request = urllib.request.Request(api_url + endpoint, headers={"apikey": env["SUPABASE_PUBLISHABLE_KEY"], "Cache-Control": "no-cache"})
             try:
-                with urllib.request.urlopen(request, timeout=20) as response:
-                    body = response.read(2 * 1024 * 1024)
-                    if response.status != 200:
+                with fetch(request, timeout=20) as response:
+                    body = response.read(2 * 1024 * 1024 + 1)
+                    if response.status != 200 or len(body) > 2 * 1024 * 1024:
                         raise UpdateError("public_api_health_failed")
                     if endpoint.endswith("jwks.json"):
+                        if candidate is not None:
+                            evidence["jwks"] = body.decode("utf-8")
+                            continue
                         data = json.loads(body)
                         keys = data.get("keys") if isinstance(data, dict) else None
                         if not isinstance(keys, list) or not keys or any(not isinstance(key, dict) or key.get("kty") not in {"EC", "RSA", "OKP"} or any(part in key for part in ("d", "k", "p", "q", "dp", "dq", "qi", "oth")) for key in keys):
@@ -3819,7 +3846,7 @@ class Updater:
         if runtime not in ("0", "1"):
             raise UpdateError("invalid_native_runtime_flag")
         capabilities_url = api_url
-        open_capabilities = urllib.request.urlopen
+        open_capabilities = fetch
         if private_api and runtime == "1":
             capabilities_url = "http://127.0.0.1:18765"
             open_capabilities = urllib.request.build_opener(
@@ -3831,18 +3858,31 @@ class Updater:
         try:
             with open_capabilities(request, timeout=8) as response:
                 body = response.read(4097)
-                data = json.loads(body) if response.status == 200 and len(body) <= 4096 else None
-                if (not isinstance(data, dict) or data.get("edition") != "internal"
-                        or data.get("licence_status") != "not-required"):
+                if response.status != 200 or len(body) > 4096:
                     raise UpdateError("public_rest_health_failed")
+                if candidate is not None:
+                    evidence["capabilities"] = body.decode("utf-8")
+                else:
+                    data = json.loads(body)
+                    if (not isinstance(data, dict) or data.get("edition") != "internal"
+                            or data.get("licence_status") != "not-required"):
+                        raise UpdateError("public_rest_health_failed")
         except UpdateError:
             raise
         except Exception as error:
             raise UpdateError("public_rest_health_failed") from error
+        if candidate is not None:
+            verdict = candidate.verify_storage_facts(candidate.verification_stage, json.dumps(evidence, ensure_ascii=False),
+                                                     "--check-release-health").strip()
+            if verdict in (b"runtime_container_health_failed", b"private_signing_material_in_public_jwks",
+                           b"public_rest_health_failed"):
+                raise UpdateError(verdict.decode("ascii"))
+            if verdict != b"native-health-v1":
+                raise UpdateError("invalid_native_health_verdict")
         if expected_index is not None:
             request = urllib.request.Request(env["PORTAL_APP_ORIGIN"], headers={"Cache-Control": "no-cache"})
             try:
-                with urllib.request.urlopen(request, timeout=20) as response:
+                with fetch(request, timeout=20) as response:
                     if response.status != 200 or response.read(MAX_FILE + 1) != expected_index:
                         raise UpdateError("static_release_health_failed")
             except UpdateError:
@@ -3969,16 +4009,18 @@ class Updater:
                 self.native_only.running()
             self.promote("releases/" + commit)
             promoted = True
+            # The staged verifier applies only to the candidate, never the older recovery tree.
+            health_options = {"candidate": native} if self.native_only and self.native_only.storage_only else {}
             if mode == "full":
                 # Keep all external writers fenced until candidate checks pass.
-                self.health(env, (stage / "site/index.html").read_bytes(), private_api=True)
+                self.health(env, (stage / "site/index.html").read_bytes(), private_api=True, **health_options)
                 if native:
                     native.resume()
                 if self.native_only:
                     self.native_only.unchanged()
                 public_unblocked = True
                 self.maintenance.unlink(missing_ok=True)
-            self.health(env, (stage / "site/index.html").read_bytes())
+            self.health(env, (stage / "site/index.html").read_bytes(), **health_options)
             if controller_changed:
                 self.install_controller(stage)
             self.state["installedDeliveryHashes"] = {
