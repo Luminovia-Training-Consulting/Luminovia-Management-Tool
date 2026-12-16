@@ -1,6 +1,6 @@
 # Datenbank und ältere Supabase-Schnittstellen
 
-Stand der Quellenprüfung ist `f06ef63d1867644e9b604d98ca9149ae5b05c62a`. Die lokale Prüfung hat keine Verbindung zu KVM 1 oder einer Datenbank aufgebaut. Die Stilllegung installierter Routinen und externer Aufrufer bleibt offen.
+Stand der Quellenprüfung ist `f06ef63d1867644e9b604d98ca9149ae5b05c62a`. Die ursprüngliche Quellenprüfung war offline. Die nachfolgenden Datenbanktests liefen lokal. Die Stilllegung installierter Routinen und externer Aufrufer bleibt offen.
 
 ## Reproduzierbare Prüfung
 
@@ -17,13 +17,12 @@ Der [Rust-Test](../../../scripts/revamp/migration-history/tests/database_closeou
 | Gruppe | Dateien | Zweck und verbleibende Abhängigkeit |
 | --- | ---: | --- |
 | `deploy/hostinger/supabase/upstream/` | 7 | Supabase-Initialisierung. Darunter sind Rollen, Realtime, Pooler, JWT und Webhooks. Änderungen mit der eingesetzten Upstream-Version abgleichen. |
-| `scripts/testing/fixtures/course-private-registry-contract.sql` | 1 | Historischer Test der Kursfreigabe bei optionalen Modulen. Der archivierte Migrationsstand enthält die dort simulierte Anfragefunktion nicht. |
 
 Der Betriebsbericht entsteht mit `migration-history database-summary` aus typisierten SeaQuery-Abfragen in `scripts/revamp/migration-history/src/summary/`. Die installierten Verbraucher erhalten weiterhin die generierte Datei `database-summary.sql`. Paketbau und Verbraucher prüfen den freigegebenen SHA-256-Wert. Die technische Tabellenzählung verwendet weiterhin PostgreSQL-Katalogfunktionen und `query_to_xml` mit maskierten Bezeichnern aus dem Katalog. Die Ausführung in PostgreSQL entfällt erst mit dem Ersatz dieser Verbraucher.
 
 Lokal lieferten die frühere und die generierte Abfrage auf PostgreSQL 17 identische JSON-Daten in einer leeren und einer befüllten Datenbank mit Partitionen, Sonderzeichen, Richtlinien, überladenen Routinen und rollenspezifischen Einstellungen. Der Abgleich auf KVM 1 ist offen.
 
-Der Test vergleicht alle 8 in Git erfassten SQL-Pfade und ihre Inhalte. Die Prüfsumme basiert auf sortierten Pfaden mit Tabulator, SHA-256 des auf LF normalisierten Inhalts und Zeilenende. Neue oder veränderte Dateien vor Anpassung der Prüfsumme einzeln einordnen. In Rust eingebettete SQL-Texte und installierte Datenbankobjekte erfasst diese Dateiprüfung nicht.
+Der Test vergleicht alle 7 in Git erfassten SQL-Pfade und ihre Inhalte. Die Prüfsumme basiert auf sortierten Pfaden mit Tabulator, SHA-256 des auf LF normalisierten Inhalts und Zeilenende. Neue oder veränderte Dateien vor Anpassung der Prüfsumme einzeln einordnen. In Rust eingebettete SQL-Texte und installierte Datenbankobjekte erfasst diese Dateiprüfung nicht.
 
 ## Archiv und Versionsgrenze
 
@@ -86,8 +85,13 @@ Der [Datenbanktest](../../../scripts/academy-offboard-db-tests.mjs) ruft den Rus
 
 Auf einer isolierten PostgreSQL-17-Testdatenbank mit simulierten Legacy-Hilfsfunktionen stimmten die geparsten JSON-Abschnitte nach Herausnahme des Erfassungszeitpunkts mit der alten Testdatei und dem bisherigen Rust-Export überein. Vier von zehn Dateiversionen waren freigegeben. Eine offene Löschung verhinderte den Abschluss. Der Test mit der vollständigen Supabase-Migrationshistorie im Container und die Prüfung auf KVM 1 bleiben offen.
 
-Die verbleibende Datenschutz-Testdatei enthält eine historische Variante von `attach_enquiry_document`. Die 18 Prüfgruppen decken beide Installationsreihenfolgen ab. Vor Entfernung auch aktuelle und gelöschte Freigaben sowie konkurrierende Schreibvorgänge in beiden Reihenfolgen nachweisen.
+## Kursdatenschutz
 
+Der [Rust-Testhelfer](../../../backend/examples/course_registry_fixture/main.rs) ersetzt die optionale Testregistrierung aus Commit `a9bf9f0`. Der frühere Herkunftsnachweis ist zusammen mit dem entfernten SQL-Auszug in diesem Commit nachvollziehbar. Der Helfer gehört ausschließlich zu den isolierten Testdatenbanken. Die historischen Kursaktionen und die Berechtigungsprüfung kommen aus dem archivierten Migrationsstand.
+
+Auf PostgreSQL 17 bestanden zunächst die 18 bisherigen und anschließend alle 22 erweiterten Prüfgruppen. Die Tests installierten die privaten Register vor und nach den Kursressourcen. Sie prüften aktive und entfernte Freigaben, beide Reihenfolgen konkurrierender Schreibzugriffe, fremde Uploads, unzulässige Beschriftungen, veraltete Versionen und doppelte Anfragen. Zwei parallele identische Anfragen ergaben genau einen Anhang, eine Anfrage, einen Ereignis- und einen Auditeintrag. Der lokale Lauf leitete den Containeraufruf an einen eigenen PostgreSQL-17-Cluster auf einem Unix-Socket weiter. Docker und die Produktionsdatenbank waren nicht Teil dieses Tests.
+
+Der reguläre Aufruf lautet `node scripts/course-document-privacy-db-tests.mjs` im isolierten Testprofil. SeaQuery erzeugt die Tabellen und die parametrisierten Abfragen. Der Transport benötigt psql ab Version 16 für `\bind`. Die statische Rechteentziehung in `schema.rs` bleibt isoliert, weil der Schema-Builder keine Berechtigungsanweisungen unterstützt. Die Transaktionssteuerung enthält keine Eingabewerte.
 
 ## Umfang der Supabase-Auslieferung
 

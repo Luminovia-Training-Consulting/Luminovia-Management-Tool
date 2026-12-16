@@ -24,7 +24,7 @@ fn tracked() -> BTreeSet<String> {
 }
 
 #[test]
-fn loose_sql_is_confined_to_reviewed_operations_upstream_and_fixtures() {
+fn loose_sql_is_confined_to_reviewed_supabase_bootstrap() {
     let files = tracked();
     let seen: BTreeSet<_> = files
         .iter()
@@ -39,7 +39,6 @@ fn loose_sql_is_confined_to_reviewed_operations_upstream_and_fixtures() {
         "deploy/hostinger/supabase/upstream/volumes/db/realtime.sql",
         "deploy/hostinger/supabase/upstream/volumes/db/roles.sql",
         "deploy/hostinger/supabase/upstream/volumes/db/webhooks.sql",
-        "scripts/testing/fixtures/course-private-registry-contract.sql",
     ]);
     assert_eq!(
         seen, reviewed,
@@ -55,7 +54,7 @@ fn loose_sql_is_confined_to_reviewed_operations_upstream_and_fixtures() {
     }
     assert_eq!(
         sha256(inventory.as_bytes()),
-        "fc40e27e490fec7f8f1b48fb6c1afa0ba8cb3d83d60ecdc1583bbcf541e9feca",
+        "dcdb06cf3cb516f3c594bd67601e67326bae670b966728286b04357d4192a3ae",
         "review SQL content changes before updating the fingerprint"
     );
 }

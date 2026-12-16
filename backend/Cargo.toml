@@ -199,3 +199,8 @@ test = true
 name = "academy_inventory_fixture"
 required-features = ["finance-db"]
 test = true
+
+[[example]]
+name = "course_registry_fixture"
+required-features = ["finance-db"]
+test = true

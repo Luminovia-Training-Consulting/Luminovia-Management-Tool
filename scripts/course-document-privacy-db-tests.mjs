@@ -1,17 +1,16 @@
-/** Exercises actual course RPCs against optional private-registry metadata contracts.
- * The vendored enquiry RPC is an unchanged source excerpt, not full-module acceptance.
- * Every run owns and drops its UUID database, including failed/concurrent writes.
+/** Exercise both optional registry installation orders in owned test databases.
+ * The native fixture handles enquiry registration and its private metadata.
+ * Course actions run through the historical application for lock and access checks.
  */
 import assert from "node:assert/strict";
-import {createHash, randomUUID} from "node:crypto";
-import {readFile} from "node:fs/promises";
+import {execFile} from "node:child_process";
+import {randomUUID} from "node:crypto";
+import {buildOfflineRustTool} from "./academy-operator-bin.mjs";
 import { migrationNames, readMigrationText } from "./testing/migration-files.mjs";
 import {applyPasswordOnlyPermissionPolicy, quoteSql as q, withTestDatabase,} from "./testing/database.mjs";
 
-// This provenance-checked metadata fixture deliberately models optional modules
-// before their real tables exist. Keep both historical install orders before
-// the operational modules; full current support/course RPC composition is
-// exercised separately by support-course-registry-db-tests.mjs.
+// Keep the optional metadata contract before the operational modules. The full
+// composition is exercised separately by support-course-registry-db-tests.mjs.
 const migrationFiles = migrationNames();
 const operationalStart = migrationFiles.find((name) =>
     name.endsWith("_course_readiness.sql"),
@@ -24,39 +23,32 @@ assert.ok(
     metadataContractThrough,
     "The real course predecessor must be present.",
 );
-const fixture = await readFile(
-    new URL(
-        "./testing/fixtures/course-private-registry-contract.sql",
-        import.meta.url,
-    ),
-    "utf8",
-);
-const provenance = JSON.parse(
-    await readFile(
-        new URL(
-            "./testing/fixtures/course-private-registry-contract.json",
-            import.meta.url,
-        ),
-        "utf8",
-    ),
-);
-assert.equal(
-    createHash("sha256").update(fixture).digest("hex"),
-    provenance.fixture_sha256,
-);
-const excerpt = fixture.slice(
-    fixture.indexOf("create function private.attach_enquiry_document("),
-    fixture.indexOf("revoke all on function"),
-);
-assert.equal(
-    createHash("sha256").update(excerpt).digest("hex"),
-    provenance.excerpt_sha256,
-);
+const binary = buildOfflineRustTool("--example", "course_registry_fixture");
+function registryFixture(input) {
+    // execFile spawns asynchronously so the opposite transaction can wait for
+    // the same document. No caller-supplied SQL or connection settings cross over.
+    return new Promise((resolve, reject) => {
+        const child = execFile(binary, [], {
+            timeout: 30_000,
+            maxBuffer: 64 * 1024,
+            env: {PATH: process.env.PATH},
+        }, (error, stdout, stderr) => {
+            if (error) {
+                const code = stderr.trim();
+                reject(new Error(/^[0-9A-Z]{5}$/.test(code) ? code : "Registry fixture failed"));
+            } else resolve(stdout.trim());
+        });
+        child.stdin.on("error", () => reject(new Error("Registry fixture input failed")));
+        child.stdin.end(JSON.stringify(input));
+    });
+}
+const fixture = await registryFixture({action: "schema"});
+assert(fixture.endsWith(";"));
 let count = 0;
 for (const moduleFirst of [false, true]) {
     await withTestDatabase(
         "course_privacy",
-        async ({sql, actor}) => {
+        async ({sql, actor, container, database}) => {
             // In one order the optional module predates course_resources itself. In the
             // other order the root migration must operate safely with no module present.
             if (moduleFirst) {
@@ -139,13 +131,13 @@ for (const moduleFirst of [false, true]) {
                     q(JSON.stringify({id})),
                     "0",
                 ]);
-            const createDocument = async () => {
+            const createDocument = async (owner = manager) => {
                 const [id, version] = [randomUUID(), randomUUID()];
                 await sql(
                     `insert into public.documents(id, owner_id, uploaded_by, scope, kind, original_name, mime_type, size_bytes, status, client_id)
-                     values (${q(id)}, ${q(manager)}, ${q(manager)}, 'personal', 'material', 'Fictional.pdf', 'application/pdf', 10, 'clean', ${q(randomUUID())});
+                     values (${q(id)}, ${q(owner)}, ${q(owner)}, 'personal', 'material', 'Fictional.pdf', 'application/pdf', 10, 'clean', ${q(randomUUID())});
                     insert into public.document_versions(id, document_id, uploaded_by, client_id, version, object_path, original_name, mime_type, size_bytes, status, sha256)
-                    values (${q(version)}, ${q(id)}, ${q(manager)}, ${q(randomUUID())}, 1, ${q("fictional/" + version)}, 'Fictional.pdf', 'application/pdf', 10, 'clean', ${q("a".repeat(64))});
+                    values (${q(version)}, ${q(id)}, ${q(owner)}, ${q(randomUUID())}, 1, ${q("fictional/" + version)}, 'Fictional.pdf', 'application/pdf', 10, 'clean', ${q("a".repeat(64))});
                     update public.documents
                     set current_version_id=${q(version)}
                     where id = ${q(id)};`,
@@ -179,12 +171,36 @@ for (const moduleFirst of [false, true]) {
                 `insert into private.website_enquiries(id)
                  values (${q(enquiry)})`,
             );
-            const attach = (doc, expected = 1, tag = "") =>
-                actor(
-                    manager,
-                    `${tag}select public.attach_enquiry_document(${q(enquiry)},${q(doc.version)},'Fictional purpose',${expected},${q(randomUUID())})`,
-                    "aal1",
-                );
+            const attach = async (doc, {
+                who = manager,
+                expected = 1,
+                request = randomUUID(),
+                label = "Fictional purpose",
+                tag = "registry",
+                hold = false,
+            } = {}) => {
+                const id = await registryFixture({
+                    action: "attach", container, database, actor: who, enquiry,
+                    version: doc.version, expected, request, label, tag, hold,
+                });
+                assert.match(id, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+                return id;
+            };
+            await check(
+                "enquiry registration requires management permission and a reviewed label",
+                async () => {
+                    const owned = await createDocument(learner);
+                    await assert.rejects(attach(owned, {who: learner}), /42501/);
+                    await assert.rejects(attach(owned), /42501/);
+                    const doc = await createDocument();
+                    for (const label of ["   ", "a".repeat(201)])
+                        await assert.rejects(attach(doc, {label}), /22023/);
+                    assert.equal(
+                        await sql("select count(*) from private.website_enquiry_attachment_requests"),
+                        "0",
+                    );
+                },
+            );
             for (const registry of [
                 "support_attachments",
                 "website_enquiry_attachments",
@@ -238,7 +254,7 @@ for (const moduleFirst of [false, true]) {
                 );
             }
             await check(
-                "actual enquiry public RPC refuses active and removed course history",
+                "native enquiry registration refuses active and removed course history",
                 async () => {
                     for (const removed of [false, true]) {
                         const doc = await createDocument();
@@ -257,10 +273,12 @@ for (const moduleFirst of [false, true]) {
                 },
             );
             await check(
-                "actual enquiry public RPC registration before course share is private",
+                "native enquiry registration before course share is private",
                 async () => {
                     const doc = await createDocument();
-                    await attach(doc);
+                    const special = {request: randomUUID(), label: "Dossier d’École 'Test' ㊀\n\\q"};
+                    const registered = await attach(doc, special);
+                    assert.equal(await attach(doc, special), registered);
                     await assert.rejects(share(doc.version), /42501/);
                     assert.ok(
                         !(await workspace()).share_options.some(
@@ -269,11 +287,35 @@ for (const moduleFirst of [false, true]) {
                     );
                 },
             );
+            await check(
+                "exact retries keep a single attachment, request, event and audit receipt",
+                async () => {
+                    const doc = await createDocument();
+                    const retry = {request: randomUUID(), expected: 2};
+                    const [id, concurrent] = await Promise.all([
+                        attach(doc, {...retry, label: "  Fictional purpose  "}),
+                        attach(doc, retry),
+                    ]);
+                    assert.equal(concurrent, id);
+                    assert.equal(await attach(doc, retry), id);
+                    await assert.rejects(attach(doc, {...retry, label: "Changed"}), /22023/);
+                    await assert.rejects(attach(doc, {...retry, expected: 3}), /22023/);
+                    const other = await createDocument();
+                    await assert.rejects(attach(other, retry), /22023/);
+                    await assert.rejects(attach(other, {expected: 2}), /40001/);
+                    const receipt = JSON.parse(await registryFixture({
+                        action: "receipt", container, database, actor: manager, enquiry,
+                        document: doc.id, version: doc.version, request: retry.request,
+                        attachment: id, label: "Fictional purpose",
+                    }));
+                    assert.deepEqual(receipt, {version: 3, attachments: 1, requests: 1, events: 1, audits: 1});
+                },
+            );
             const barrier = async (tag, condition) => {
                 for (let n = 0; n < 100; n++) {
                     if (
                         (await sql(
-                            `select exists(select 1 from pg_stat_activity where datname = current_database() and application_name = ${q(tag)}and ${condition})`,
+                            `select exists(select 1 from pg_stat_activity where datname = current_database() and application_name = ${q(tag)} and ${condition})`,
                         )) === "t"
                     )
                         return;
@@ -284,28 +326,12 @@ for (const moduleFirst of [false, true]) {
             await check(
                 "enquiry registration lock commits before waiting course action is rechecked",
                 async () => {
-                    const doc = await createDocument();
                     const tag = "private_registration_" + randomUUID();
-                    const first = Promise.allSettled([
-                        attach(
-                            doc,
-                            2,
-                            `select set_config('application_name',${q(tag)},true);` + "",
-                        ).then(() => {
-                        }),
-                    ]);
-                    // The actual public operation above is sequentially proved; a second
-                    // operation holds its whole transaction so the waiting path is observed.
-                    await first;
                     const other = await createDocument();
                     const pending = Promise.allSettled([
-                        actor(
-                            manager,
-                            `select set_config('application_name',${q(tag)},true);select public.attach_enquiry_document(${q(enquiry)},${q(other.version)},'Race purpose',3,${q(randomUUID())});select pg_sleep(2)`,
-                            "aal1",
-                        ),
+                        attach(other, {expected: 3, label: "Race purpose", tag, hold: true}),
                     ]);
-                    await barrier(tag, "wait_event='PgSleep'");
+                    await barrier(tag, "state='idle in transaction' and query like '%registry_hold%'");
                     const waiter = tag + "_wait";
                     const waiting = Promise.allSettled([
                         actor(
@@ -330,7 +356,7 @@ for (const moduleFirst of [false, true]) {
                 },
             );
             await check(
-                "course share lock commits before waiting enquiry public RPC sees retained history",
+                "course share lock commits before waiting native enquiry registration sees retained history",
                 async () => {
                     const doc = await createDocument();
                     const tag = "course_registration_" + randomUUID();
@@ -344,11 +370,7 @@ for (const moduleFirst of [false, true]) {
                     await barrier(tag, "wait_event='PgSleep'");
                     const waiter = tag + "_wait";
                     const waiting = Promise.allSettled([
-                        attach(
-                            doc,
-                            4,
-                            `select set_config('application_name',${q(waiter)},true);`,
-                        ),
+                        attach(doc, {expected: 4, tag: waiter}),
                     ]);
                     await barrier(waiter, "wait_event_type='Lock'");
                     assert.equal((await pending)[0].status, "fulfilled");
@@ -394,5 +416,5 @@ for (const moduleFirst of [false, true]) {
     );
 }
 console.log(
-    `Passed ${count} course privacy PostgreSQL groups (metadata contract + exact enquiry RPC excerpt).`,
+    `Passed ${count} course privacy PostgreSQL groups (native registry + course actions).`,
 );

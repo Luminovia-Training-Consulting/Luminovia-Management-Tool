@@ -15,7 +15,7 @@ Die zehn Aufgaben stehen im [Aufgabenregister](control/tasks.json). Der lokale P
 | [MIG-04 · Installation und Update](closeout-install.md) | Worker 4 | Neuinstallation sowie Update eines unterstützten Releases mit Testdaten. Konten, Rechte, Dateien, Finanzen, Journale und ausstehende Jobs abgleichen. Schema 5 mit geprüftem Bootstrap belegen. |
 | [MIG-05 · Datenbank](closeout-database.md) | Worker 5 | Installierten Katalog, effektive Rechte und externe oder dynamische Aufrufer prüfen. Alte Routinen und Adapter erst nach Ersatz und Nutzungsnachweis entfernen. |
 | [MIG-06 · Betriebswerkzeuge](closeout-ops.md) | Worker 6 | Updater, Paketbau, Monitoring, Reset, Backup, Recovery und Academy-Offboarding auf native Werkzeuge umstellen. Den H5P-Player und Browsercode im Frontend erhalten. |
-| MIG-07 · 8 SQL-Dateien | Worker 5 | Die verbleibenden 8 der ursprünglich 15 SQL-Dateien ersetzen und aus allen Verbrauchern entfernen. Neuinstallation und Update erneut prüfen. |
+| MIG-07 · 7 SQL-Dateien | Worker 5 | Die verbleibenden 7 der ursprünglich 15 SQL-Dateien ersetzen und aus allen Verbrauchern entfernen. Neuinstallation und Update erneut prüfen. |
 | MIG-08 · Ältere Supabase-Komponenten | Worker 1 und 3 | Edge-Dienste, alte Auth-, Storage- und RPC-Adapter in allen Paketen und Installationsprofilen ablösen. |
 | MIG-09 · Übergangspfade | Worker 2 und 6 | Alle Ausweichpfade für alte Aufrufer, Paketformate und Worker inventarisieren. Umschaltung und kontrollierte Ablehnung veralteter Aufrufe prüfen, dann Kompatibilitätscode entfernen. |
 | [MIG-10 · KVM 1](retained-data.md) | Integration und Datenbetrieb | Datenübernahme einschließlich Storage und fachlicher Zuordnung vollständig abgleichen. Installiertes Release, effektive Rechte und laufende Dienste auf der einzigen Produktionsinstanz bestätigen. |
@@ -33,7 +33,7 @@ Die zehn Aufgaben stehen im [Aufgabenregister](control/tasks.json). Der lokale P
 
 Der Rust-Paketbau erzeugt den Betriebsbericht aus SeaQuery. Die SQL-Datei wird für bestehende Installationen weiterhin ausgeliefert. Die Ablösung der ausführenden Betriebswerkzeuge bleibt in MIG-07 offen.
 
-## Von 16 SQL-Dateien verbleiben 8
+## Sieben eigenständige SQL-Dateien verbleiben
 
 Gezählt mit `git ls-files` und Endung `.sql`. Die ersten sieben Pfade sind relativ zu `deploy/hostinger/supabase/upstream/`. Die Zuständigkeiten beschreiben die fachliche Abnahme. Die Tageshonorar-Prüfung wurde nach dem Vergleich aller 5.768 Fälle durch einen Rust-Test ersetzt.
 
@@ -49,7 +49,7 @@ Gezählt mit `git ls-files` und Endung `.sql`. Die ersten sieben Pfade sind rela
 | `backend/examples/catalogue_inventory.rs` | Datenbetrieb | SQL-Datei nach bytegleichem Vergleich auf drei Testdatenbanken entfernt. |
 | [`catalogue_dependencies.rs`](../../../backend/examples/catalogue_dependencies.rs) | Datenbetrieb | Der Rust-Export ersetzt die SQL-Datei. Alle Kanten mit dem historischen Export auf derselben Testdatenbank vergleichen. |
 | `backend/examples/catalogue_access.rs` | Sicherheitsbetrieb | SQL-Exporter entfernt. Drei lokale Vergleiche der Berechtigungsmatrix waren bytegleich. |
-| `scripts/testing/fixtures/course-private-registry-contract.sql` | Qualitätssicherung | Datenschutzfälle aus `scripts/course-document-privacy-db-tests.mjs` mit Rust-Fixtures einschließlich fehlender optionaler Module abdecken. |
+| [Kursdatenschutz](../../../backend/examples/course_registry_fixture/main.rs) | Qualitätssicherung | Rust ersetzt die SQL-Testdatei. Beide Installationsreihenfolgen und beide Sperrreihenfolgen sind [lokal geprüft](closeout-database.md#kursdatenschutz). |
 | Academy-Export (SQL-Testdatei entfernt) | Qualitätssicherung | Der Datenbanktest nutzt den Rust-Operator und dessen Filter. Die Abfragen stehen in `backend/src/bin/academy_export/*_dao.rs`. |
 | Tageshonorar-Test (entfernt) | Finanzen | Ersetzt durch `backend/tests/platform_daily.rs`. Alle 5.768 Fälle stimmen mit der PostgreSQL-17-Referenz überein. |
 
@@ -72,8 +72,9 @@ Für jeden Punkt einen datierten Beleg mit Commit, Umgebung, Prüfbefehl, Ergebn
 - Die lokalen Prüfungen belegen weder einen Datenabgleich mit KVM 1 noch die dort aktive Version. Vor dem Einsatz des neuen Prognosepfads die zugehörigen Reader-Definitionen aktualisieren.
 - Nach dem Rust-Ersatz der Routinenrechte verblieben 14 SQL-Dateien. Der damalige Textscan erfasste 743 Dateien. Die elf DAO-Prüfungen und 28 Tests des Migrationswerkzeugs bestanden. Der lokale Nachweis für Routinenrechte steht im [Datenbankprotokoll](closeout-database.md).
 - Die Exporte für Objekte, Rechte und Abhängigkeiten laufen jetzt über Rust. Die beiden bisherigen SQL-Dateien wurden nach [lokalen Vergleichen](closeout-database.md) entfernt. Damit verblieben 12 SQL-Dateien und 741 Dateien mit Treffern im Textscan.
-- Nach dem Vergleich der 17 Academy-Abschnitte verblieben 11 SQL-Dateien und 739 Dateien mit Texttreffern. Die verbleibende Kurs-Testdatei schützt beide historischen Installationsreihenfolgen.
-- Die Supabase-Demodaten und die leere Initialisierungsdatei wurden mit dem ungenutzten Entwicklungsprofil und seinem Reset-Skript entfernt. Es verbleiben acht SQL-Dateien und 734 Treffer im repositoryweiten Dateiscan. Die sieben eingebundenen Upstream-Skripte bleiben bis zum geprüften Ersatz erhalten.
+- Nach dem Vergleich der 17 Academy-Abschnitte verblieben 11 SQL-Dateien und 739 Dateien mit Texttreffern. Zu diesem Zeitpunkt schützte die Kurs-Testdatei beide historischen Installationsreihenfolgen.
+- Die Supabase-Demodaten und die leere Initialisierungsdatei wurden mit dem ungenutzten Entwicklungsprofil und seinem Reset-Skript entfernt. Danach verblieben acht SQL-Dateien. Die sieben eingebundenen Upstream-Skripte bleiben bis zum geprüften Ersatz erhalten.
+- Der Rust-Ersatz für die private Dokumentregistrierung bestand 22 Prüfgruppen auf PostgreSQL 17. Die SQL-Testdatei ist entfernt. Der repositoryweite Textscan erfasst weiterhin 734 Dateien einschließlich der neuen Testdefinition für die Tabellenrechte.
 
 
 ### Transaktionen und geplante Veröffentlichungen
