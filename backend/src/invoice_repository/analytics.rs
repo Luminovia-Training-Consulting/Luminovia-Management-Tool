@@ -1,7 +1,8 @@
 //! All analytics windows are half-open in the selected scope's time zone.
 mod project;
+mod wire_read_dao;
 use super::{
-    InvoiceRepository, InvoiceSession, ReadError, parse_uuid_bytes,
+    InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, parse_uuid_bytes,
     period::{bounded, bounded_rows, date, midnight, stamp},
     vacancies,
 };
@@ -83,9 +84,6 @@ struct Facts {
     anchors: super::revenue::Anchors,
     jobs: Vec<vacancies::Offer>,
 }
-const SESSIONS:&str="select id::text,starts_at::text,ends_at::text from private.analytics_sessions
- where starts_at < $2::text::timestamptz and ends_at > $1::text::timestamptz
- and ($3::text::uuid is null or lecturer_id=$3::text::uuid) and ($4::text::uuid is null or organisation_id=$4::text::uuid) limit $5";
 // The session scan already sees every start inside the report window.
 // Ask only whether a prior authorized slot exists, never load old schedules.
 pub(super) const VERSIONS: &str = "select id::text,version from private.analytics_revisions
@@ -102,22 +100,6 @@ pub(super) const CLAIMS:&str="select c.id::text,c.job_id::text,c.currency,c.comp
 pub(super) const JOBS: &str = "select id::text as job_id,capacity::bigint,claim_deadline::text from private.analytics_jobs_v2
  where id in(select job_id from private.analytics_job_times where starts_at >= $1::text::timestamptz and starts_at < $2::text::timestamptz)
  and ($3::text::uuid is null or organisation_id=$3::text::uuid)";
-const PAYMENTS: &str = "select paid_at::text,currency,amount::text from private.analytics_payments
- where paid_at >= $1::text::timestamptz and paid_at < $2::text::timestamptz
- and ($3::text::uuid is null or user_id=$3::text::uuid) limit $4";
-const REPAYMENTS: &str =
-    "select received_on::text,currency,amount::text from private.analytics_repayments
- where received_on >= $1::text::date and received_on < $2::text::date
- and ($3::text::uuid is null or lecturer_id=$3::text::uuid) limit $4";
-const RECEIPTS: &str =
-    "select paid_at::text,currency,amount::text,reverses_id::text from private.analytics_receipts
- where paid_at >= $1::text::timestamptz and paid_at < $2::text::timestamptz
- and ($3::text::uuid is null or organisation_id=$3::text::uuid) limit $4";
-const REFUNDS:&str="select refunded_at::text,created_at::text,currency,amount::text,reverses_id::text from private.analytics_refunds
- where ((refunded_at >= $1::text::timestamptz and refunded_at < $2::text::timestamptz)
- or (refunded_at is null and created_at >= $1::text::timestamptz and created_at < $2::text::timestamptz))
- and ($3::text::uuid is null or organisation_id=$3::text::uuid) limit $4";
-
 impl InvoiceRepository {
     pub async fn analytics(
         &self,
@@ -135,6 +117,7 @@ impl InvoiceRepository {
                 },
             )
             .await?;
+        let limit = MAX_PAYMENTS as i64 + 1;
         let requested_org = request.0.as_ref().and_then(|period| period.org.as_deref());
         let actor: Option<(String, bool, bool, bool, bool, Option<String>)> = sqlx::query_as(
             "select time_zone,personal,jobs,finance,gross,
@@ -153,11 +136,8 @@ impl InvoiceRepository {
             );
         };
         let Some(period) = request.0 else {
-            let rows: Vec<(String, String, String, Option<String>)> = bounded(
-                crate::invoice_repository::projection_dao::analytics_organisations_bounded()
-                    .record_all(&mut *tx)
-                    .await?,
-            )?;
+            let rows: Vec<(String, String, String, Option<String>)> =
+                bounded(wire_read_dao::organisations(&mut tx, limit).await?)?;
             tx.commit().await?;
             let organisations: Vec<_> = rows.into_iter().map(|(id,name,zone,member)| {
                 json!({"id":id,"name":name,"time_zone":zone,"company":member.is_some()})
@@ -203,13 +183,9 @@ impl InvoiceRepository {
         let stop = end.to_string();
         let mut calendar = project::Calendar::new(&ctx)?;
         let mut starts = HashMap::<String, Timestamp>::new();
-        bounded_rows(
+        wire_read_dao::rows(
             &mut tx,
-            sqlx::query(SESSIONS)
-                .bind(&start)
-                .bind(&stop)
-                .bind(&owner)
-                .bind(&org),
+            wire_read_dao::sessions(&start, &stop, owner.as_deref(), org.as_deref(), limit),
             |row| {
                 let key: &str = row.try_get("id")?;
                 let at = stamp(row.try_get("starts_at")?)?;
@@ -272,32 +248,53 @@ impl InvoiceRepository {
         }
         if begin <= now {
             if ctx.lecturer_cash {
-                bounded_rows(
+                wire_read_dao::rows(
                     &mut tx,
-                    sqlx::query(PAYMENTS).bind(&start).bind(&stop).bind(&owner),
+                    wire_read_dao::cash(
+                        wire_read_dao::Cash::Payments,
+                        &start,
+                        &stop,
+                        owner.as_deref(),
+                        limit,
+                    ),
                     |row| calendar.cash(&ctx, &row, project::Movement::Payment),
                 )
                 .await?;
-                bounded_rows(
+                wire_read_dao::rows(
                     &mut tx,
-                    sqlx::query(REPAYMENTS)
-                        .bind(from.to_string())
-                        .bind(until.to_string())
-                        .bind(&owner),
+                    wire_read_dao::cash(
+                        wire_read_dao::Cash::Repayments,
+                        &from.to_string(),
+                        &until.to_string(),
+                        owner.as_deref(),
+                        limit,
+                    ),
                     |row| calendar.cash(&ctx, &row, project::Movement::Repayment),
                 )
                 .await?;
             }
             if ctx.gross {
-                bounded_rows(
+                wire_read_dao::rows(
                     &mut tx,
-                    sqlx::query(RECEIPTS).bind(&start).bind(&stop).bind(&org),
+                    wire_read_dao::cash(
+                        wire_read_dao::Cash::Receipts,
+                        &start,
+                        &stop,
+                        org.as_deref(),
+                        limit,
+                    ),
                     |row| calendar.cash(&ctx, &row, project::Movement::Receipt),
                 )
                 .await?;
-                bounded_rows(
+                wire_read_dao::rows(
                     &mut tx,
-                    sqlx::query(REFUNDS).bind(&start).bind(&stop).bind(&org),
+                    wire_read_dao::cash(
+                        wire_read_dao::Cash::Refunds,
+                        &start,
+                        &stop,
+                        org.as_deref(),
+                        limit,
+                    ),
                     |row| calendar.cash(&ctx, &row, project::Movement::Refund),
                 )
                 .await?;

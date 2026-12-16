@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 fn limit() -> i32 {
     20
 }
@@ -59,17 +60,11 @@ async fn latest(
 async fn attempts(db: &mut PgConnection, users: &[String]) -> Result<HashMap<String, quiz::Best>> {
     let mut best = HashMap::<String, quiz::Best>::with_capacity(users.len());
     if !users.is_empty() {
-        let mut rows = sqlx::query(
-            "select user_id::text,id::text,quiz_version::int,score::int,passed,created_at::text
-             from private.grading_attempts where user_id=any($1::text[]::uuid[])",
-        )
-        .bind(users)
-        .fetch(db);
-        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-            let row = row?;
+        wire_read_dao::attempts(db, users, |row| {
             let user = text(&row, "user_id")?;
-            best.entry(user).or_default().consider(row)?;
-        }
+            best.entry(user).or_default().consider(row)
+        })
+        .await?;
     }
     Ok(best)
 }
@@ -108,16 +103,10 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
         )
         .await?;
         if let Some(version) = version {
-            let r=sqlx::query("select version::int,scheme,bands::text,created_at::text from private.grading_policies where version=$1").bind(version).fetch_optional(&mut *db).await?.ok_or(INVALID)?;
+            let r = wire_read_dao::policy(db, version).await?.ok_or(INVALID)?;
             policy = json!({"version":int(&r,"version")?,"scheme":text(&r,"scheme")?,"bands":parse(&text(&r,"bands")?)?,"created_at":time(&r,"created_at")?});
         }
-        {
-            let mut rows = sqlx::query("select 1 from private.grading_people").fetch(&mut *db);
-            while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-                row?;
-                total += 1;
-            }
-        }
+        total = wire_read_dao::people_count(db).await?;
         let people:Vec<(String,String,String)>=sqlx::query_as("select user_id::text,display_name,status::text from private.grading_people p order by display_name,p.user_id limit $1 offset $2")
  .bind(q.p_limit).bind(q.p_offset).fetch_all(&mut *db).await?;
         let users: Vec<_> = people.iter().map(|(id, _, _)| id.clone()).collect();

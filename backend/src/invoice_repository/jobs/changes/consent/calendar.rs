@@ -1,3 +1,5 @@
+mod wire_read_dao;
+
 use super::*;
 use crate::invoice_repository::{exchange::schedule as spans, schedule_webhooks as webhooks};
 use std::collections::BTreeMap;
@@ -114,7 +116,7 @@ pub(super) async fn plan(db: &mut PgConnection, c: &Case) -> Result<()> {
         }
         return Ok(());
     };
-    let rows=sqlx::query("select id::text,course_run_id::text,starts_at::text,ends_at::text from private.replan_courses s order by s.starts_at,s.id limit 61").fetch_all(&mut *db).await?;
+    let rows = wire_read_dao::courses(&mut *db).await?;
     if rows.is_empty() || rows.len() > 60 {
         return Err(STALE);
     }
@@ -125,14 +127,7 @@ pub(super) async fn plan(db: &mut PgConnection, c: &Case) -> Result<()> {
     let mut remove = Vec::new();
     let mut retained = BTreeSet::new();
     let mut offer_data = BTreeMap::<String, Vec<Value>>::new();
-    let offer_rows = bounded(
-        sqlx::query(
-            "select id::text,job_id::text,course_session_id::text,starts_at::text,ends_at::text
-         from private.replan_offers s order by s.id limit 50001",
-        )
-        .fetch_all(&mut *db)
-        .await?,
-    )?;
+    let offer_rows = bounded(wire_read_dao::offers(&mut *db).await?)?;
     for row in &offer_rows {
         let course = optional(row, "course_session_id")?.ok_or(STALE)?;
         let mut item = session(row)?;
@@ -225,7 +220,7 @@ pub(super) async fn assign(db: &mut PgConnection, c: &Case, amendment: &str) -> 
     let desired = spans(&c.proposed["sessions"], true)?;
     let mut keep = BTreeSet::new();
     let mut release = Vec::new();
-    let active=sqlx::query("select id::text,starts_at::text,ends_at::text from private.replan_slots where claim_id=$1::text::uuid and released_at is null order by id limit 61").bind(&c.claim).fetch_all(&mut *db).await?;
+    let active = wire_read_dao::active_slots(&mut *db, &c.claim).await?;
     if active.len() > 60 {
         return Err(STALE);
     }
@@ -238,7 +233,7 @@ pub(super) async fn assign(db: &mut PgConnection, c: &Case, amendment: &str) -> 
         }
     }
     if !release.is_empty() {
-        let n=sqlx::query("update private.replan_slots set released_at=$1::text::timestamptz where id=any($2::text[]::uuid[]) and released_at is null").bind(utc(Timestamp::now())).bind(&release).execute(&mut *db).await?.rows_affected();
+        let n = wire_read_dao::release_slots(&mut *db, utc(Timestamp::now()), &release).await?;
         if n != release.len() as u64 {
             return Err(STALE);
         }

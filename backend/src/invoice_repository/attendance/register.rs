@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 use std::collections::HashMap;
 
 #[derive(Deserialize)]
@@ -64,24 +65,22 @@ pub(super) async fn read(db: &mut PgConnection, input: Session) -> Result<Value>
         .row_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let members=sqlx::query("select m.user_id::text,m.name,a.state,a.register_status,a.arrival_at::text,a.departure_at::text,
-    a.staff_note note,a.version from private.att_members m left join private.att_marks a on a.user_id=m.user_id and a.run_id=m.run_id
-    order by m.name,m.user_id").fetch_all(&mut *db).await?;
+    let members = wire_read_dao::members(db).await?;
     let items = members
         .iter()
         .map(|m| mark(m, false))
         .collect::<Result<Vec<_>>>()?;
     let mut history = Vec::new();
-    for r in sqlx::query("select id::text,user_id::text,actor_id::text,old_state::text,new_state::text,reason,created_at::text
-    from private.att_audit x order by x.created_at desc,x.id desc").fetch_all(&mut *db).await?{
-        let state=|key:&str|->Result<Option<Value>>{r.try_get::<Option<&str>,_>(key)?.map(parse).transpose()};
+    for r in wire_read_dao::history(db).await? {
+        let state = |key: &str| -> Result<Option<Value>> {
+            r.try_get::<Option<&str>, _>(key)?.map(parse).transpose()
+        };
         history.push(json!({"id":text(&r,"id")?,"user_id":r.try_get::<Option<&str>,_>("user_id")?,
         "actor_id":r.try_get::<Option<&str>,_>("actor_id")?,"old_state":state("old_state")?,
         "new_state":state("new_state")?,"reason":r.try_get::<Option<&str>,_>("reason")?,"created_at":instant(text(&r,"created_at")?)?}));
     }
     let mut evidence = Vec::new();
-    for r in sqlx::query("select id::text,resource_id::text,version_id::text,name,attached_at::text from private.att_evidence x
-    order by x.attached_at,x.id").fetch_all(db).await?{
+    for r in wire_read_dao::evidence(db).await? {
         evidence.push(json!({"id":text(&r,"id")?,"resource_id":r.try_get::<Option<&str>,_>("resource_id")?,
         "version_id":text(&r,"version_id")?,"name":text(&r,"name")?,"attached_at":instant(text(&r,"attached_at")?)?}));
     }
@@ -135,9 +134,8 @@ impl Counts {
 pub(super) async fn summary(db: &mut PgConnection, input: Page) -> Result<Value> {
     context(db, &id(&input.p_run_id)?, "").await?;
     let after = input.p_after_user_id.as_deref().map(id).transpose()?;
-    let (internal,premium,standard,class_name):(bool,bool,bool,Option<String>)=sqlx::query_as(
- "select s.edition='internal',s.premium,s.standard_only,c.class_name from private.att_scope s left join private.att_class c on c.id=s.id")
- .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let (internal, premium, standard, class_name) =
+        wire_read_dao::scope(db).await?.ok_or(DENIED)?;
     if (internal && !premium) || (!internal && standard) {
         return Err(DENIED);
     }
@@ -194,12 +192,8 @@ pub(super) async fn inspect(db: &mut PgConnection, input: Inspection) -> Result<
     let org = id(&input.p_organisation_id)?;
     context(db, &run, "").await?;
     profile(db).await?;
-    sqlx::query("select user_id from private.att_lock_roles where role='admin' for share")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
-    let zone:String=sqlx::query_scalar("select r.time_zone from private.att_inspect_run r join private.att_inspect_company c on c.id=r.organisation_id
- where c.id=$1::text::uuid for share of r,c").bind(&org).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    wire_read_dao::admin(db).await?.ok_or(DENIED)?;
+    let zone = wire_read_dao::zone(db, &org).await?.ok_or(DENIED)?;
     let reason = bounded(&input.p_reason, 8, 300)?;
     let cursor = Cursor::new(input.p_after_start, input.p_after_session_id, 50, 50)?;
     let user = input.p_after_user_id.as_deref().map(id).transpose()?;

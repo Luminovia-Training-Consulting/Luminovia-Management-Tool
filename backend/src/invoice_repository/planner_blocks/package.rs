@@ -1,3 +1,4 @@
+mod wire_read_dao;
 use super::*;
 use sha2::{Digest, Sha256};
 use validation::Times;
@@ -95,27 +96,25 @@ async fn inspect(
     let mut prior = HashMap::new();
     let mut internal = HashMap::new();
     let ids = times.keys().collect::<Vec<_>>();
-    let imports = bounded(sqlx::query(
-        "select external_id,job_id::text,source::text from private.block_originals
-         where organisation_id=$1::text::uuid and source_key=$2 and external_id=any($3::text[]) limit 50001",
-    ).bind(org).bind(source).bind(ids).fetch_all(&mut *db).await?)?;
-    for row in imports {
-        prior.insert(
-            row.try_get::<String, _>(0)?,
-            (row.try_get::<String, _>(1)?, decode(row.try_get(2)?)?),
-        );
+    let imports =
+        wire_read_dao::originals(db, org, source, ids.into_iter().cloned().collect()).await?;
+    for (external_id, job_id, source) in imports {
+        prior.insert(external_id, (job_id, decode(&source)?));
     }
     let planning_ids = array(p, "internal_schedule")?
         .iter()
         .map(|r| text(r, "external_id"))
         .collect::<Result<Vec<_>>>()?;
     if !planning_ids.is_empty() {
-        let previous = bounded(sqlx::query(
-            "select external_id,source::text from private.block_schedule
-             where organisation_id=$1::text::uuid and source_key=$2 and external_id=any($3::text[]) limit 50001",
-        ).bind(org).bind(source).bind(planning_ids).fetch_all(&mut *db).await?)?;
-        for row in previous {
-            internal.insert(row.try_get::<String, _>(0)?, decode(row.try_get(1)?)?);
+        let previous = wire_read_dao::schedule(
+            db,
+            org,
+            source,
+            planning_ids.into_iter().map(str::to_owned).collect(),
+        )
+        .await?;
+        for (external_id, source) in previous {
+            internal.insert(external_id, decode(&source)?);
         }
     }
     let mut native = HashMap::new();

@@ -2,6 +2,7 @@
 //! and basis points throughout, including for a zero personal fee.
 #[path = "room_dao.rs"]
 mod room_dao;
+mod wire_read_dao;
 
 use super::*;
 use crate::{invoice_repository::records::cents, platform_split::Budget};
@@ -134,7 +135,7 @@ impl Command {
             return Err(STALE);
         }
         crate::invoice_repository::orders::confirmed(db, claim).await?;
-        sqlx::query("insert into private.allocate_events(claim_id,actor_id,event_type) values ($1::text::uuid,auth.uid(),'confirmed')").bind(claim).execute(&mut *db).await?;
+        wire_read_dao::confirmed_event(db, claim).await?;
         crate::invoice_repository::notification_create::Notice::Claim(&self.person)
             .insert(db, claim)
             .await?;
@@ -146,8 +147,7 @@ impl Command {
             None => crate::invoice_repository::course_ownership::create_room(db, &self.key).await?,
         };
         self.join(db, &room, false).await?;
-        sqlx::query("update private.allocate_rooms set owner_id=$1::text::uuid where id=$2::text::uuid and owner_id is null")
- .bind(&self.person).bind(room).execute(&mut *db).await?;
+        wire_read_dao::room_owner(db, &self.person, &room).await?;
         if self.review.is_some() {
             let details = json!({"job_id":self.key,"lecturer_id":self.person});
             crate::invoice_repository::journal_dao::allocate_audit(
@@ -176,8 +176,7 @@ impl Command {
             let n=sqlx::query("update private.allocate_origins set assignment=true,manual=manual and $2,unknown=unknown and $2 where room_id=$1::text::uuid")
  .bind(room).bind(active).execute(&mut *db).await?;
             if n.rows_affected() == 0 {
-                sqlx::query("insert into private.allocate_origins(room_id,user_id,assignment,unknown) values($1::text::uuid,$2::text::uuid,true,$3)")
- .bind(room).bind(&self.person).bind(active).execute(&mut *db).await?;
+                wire_read_dao::origin(db, room, &self.person, active).await?;
             }
             if active {
                 return Ok(());
@@ -185,7 +184,7 @@ impl Command {
         }
         if prior.is_some() {
             let joined_at = jiff::Timestamp::now().to_string();
-            sqlx::query("update private.allocate_members set removed_at=null,joined_at=$2::text::timestamptz where room_id=$1::text::uuid").bind(room).bind(joined_at).execute(db).await?;
+            wire_read_dao::rejoin(db, room, &joined_at).await?;
         } else {
             crate::invoice_repository::insert_dao::allocate_members(db, &room, &self.person)
                 .await?;

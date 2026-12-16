@@ -2,7 +2,7 @@
 
 ## Shared read projections
 
-The closed projection DAO shares 400 fixed statement shapes across 407
+The closed projection DAO shares 399 fixed statement shapes across 406
 read sites. Each shape fixes the view, field order, casts, sort order,
 limit and lock mode. Only immutable statement text and fixed limits
 are cached. Another 266 shapes serve 272 keyed reads. UUIDs and UUID
@@ -10,7 +10,7 @@ arrays are bound per request. Execution takes ownership of the parameters
 to avoid copying large arrays. Session claims, rows and transactions stay
 request scoped.
 
-The 49 reads that formerly bound the shared overflow limit directly use
+The 48 reads that formerly bound the shared overflow limit directly use
 `ROW_BOUND`. It includes one extra row so callers can reject oversized results
 instead of reporting a partial total. The limit follows the key, if any, and
 precedes the row lock. Request-specific pagination stays separate.
@@ -122,19 +122,20 @@ another. Individual files are also checked against their original baseline. Newl
 legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
-The current inventory has 2,810 explicit SQLx query prefixes in 583
-source files. Of these, 933 occur in 167 files named `dao.rs` or ending in
+The current inventory has 2,807 explicit SQLx query prefixes in 596
+source files. Of these, 977 occur in 180 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 881 builder call
-sites in the reviewed DAOs. The remaining 1,929 SQLx markers form the
+markers alone cannot prove use of a builder. There are 925 builder call
+sites in the reviewed DAOs. The remaining 1,882 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
 | --- | ---: | ---: |
+| Fourteen additional DAOs for analytics, integration, planning, learning files, jobs and wiki links | 45 | 0 |
 | Sixteen additional scoped domain DAOs for catalogue, messaging, planner, materials and assignments | 73 | 0 |
 | Shared single-row inserts | 1 | 0 |
 | Catalogue directory, enquiries, availability and subscription reads | 8 | 0 |
-| Subject, expertise, assignment release, staffing, wiki link and material draft DAOs | 10 | 0 |
+| Subject, expertise, assignment release, staffing and material draft DAOs | 9 | 0 |
 | Room, class note, deletion, planner slots, certificate and material review lookups | 7 | 0 |
 | Closed scoped projections | 9 | 0 |
 | Role, transport, address and learning pin lookups | 6 | 0 |
@@ -323,7 +324,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,126 files for review. Comments, documentation
+The current scan flagged 1,124 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

@@ -162,8 +162,6 @@ macro_rules! projections {
 }
 
 projections! {
-    analytics_organisations_bounded => "analytics_organisations" [Text("id"), Col("name"), Col("time_zone"),
-        Text("membership")] order ["name": Asc, "id": Asc] limit ROW_BOUND;
     calendar_slots_bounded => "calendar_slots" [Text("id"), Text("starts_at"), Text("ends_at")] limit ROW_BOUND;
     control_exceptions_bounded => "control_exceptions" [Text("request_id"), Col("title"), Col("display_name")] order ["approved_at": Asc, "id": Asc] limit ROW_BOUND;
     copy_offers_bounded => "copy_offers" [Text("id"), Col("title"), Col("currency")] order ["created_at": Desc, "id": Asc] limit ROW_BOUND;

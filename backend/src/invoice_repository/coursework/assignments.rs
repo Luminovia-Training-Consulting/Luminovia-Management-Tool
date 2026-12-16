@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 use crate::invoice_repository::submission_policy::{assignment_due, may_attempt};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -18,8 +19,7 @@ pub(super) async fn read(db: &mut PgConnection, p: Read) -> Result<Value> {
     if p.p_offset < 0 {
         return Err(BAD);
     }
-    let rows=sqlx::query("select d.id::text,d.title,d.due_at::text,d.published_version,d.definition::text from private.coursework_definitions d
-        where ($1 and latest) or (not $1 and version=published_version) order by d.title,d.id limit 100").bind(manage).fetch_all(&mut *db).await?;
+    let rows = wire_read_dao::definitions(db, manage).await?;
     let mut list = Vec::new();
     for r in &rows {
         list.push(json!({"id":text(r,"id")?,"title":text(r,"title")?,"due_at":instant(text(r,"due_at")?)?,"published_version":r.try_get::<Option<i32>,_>("published_version")?}));
@@ -60,8 +60,7 @@ pub(super) async fn eligibility(
     key: &str,
     shown: Timestamp,
 ) -> Result<Eligibility> {
-    let team=sqlx::query("select id::text,due_at::text,max_attempts::int,rubric::text from private.coursework_teams where mine")
-        .fetch_optional(&mut *db).await?;
+    let team = wire_read_dao::mine(db).await?;
     let due = team
         .as_ref()
         .map(|r| optional(r, "due_at"))
@@ -81,8 +80,9 @@ pub(super) async fn eligibility(
     if !s.learner || !s.enrolled || !s.writable {
         return Ok(state);
     }
-    let Some(published)=sqlx::query("select due_at::text,max_attempts::int from private.coursework_definitions where id=$1::text::uuid and version=published_version")
-        .bind(key).fetch_optional(&mut *db).await? else{return Ok(state)};
+    let Some(published) = wire_read_dao::published(db, key).await? else {
+        return Ok(state);
+    };
     let mut limit = n(&published, "max_attempts")?;
     if let Some(r) = team {
         limit = r
