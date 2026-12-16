@@ -451,6 +451,10 @@ mod tests {
             ("academy_upload/status/dao.rs", 0),
             ("access/dao.rs", 0),
             ("access_files/dao.rs", 0),
+            ("catalogue/directory/wire_read_dao.rs", 0),
+            ("catalogue/enquiries/wire_read_dao.rs", 0),
+            ("preferences/availability/wire_read_dao.rs", 0),
+            ("preferences/planner/subscriptions/wire_read_dao.rs", 0),
             ("catalogue/account/wire_read_dao.rs", 0),
             ("catalogue/classes/wire_read_dao.rs", 0),
             ("catalogue/courses/wire_read_dao.rs", 0),
@@ -679,7 +683,7 @@ mod tests {
             legacy += counts.queries - counts.bound_statements;
             Ok(())
         })?;
-        assert!(legacy <= 2110, "legacy SQLx markers increased to {legacy}");
+        assert!(legacy <= 2099, "legacy SQLx markers increased to {legacy}");
         Ok(())
     }
 
