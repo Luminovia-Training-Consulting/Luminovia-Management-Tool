@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 use crate::invoice_repository::write_limits::Rate;
 
 #[derive(Deserialize)]
@@ -171,9 +172,7 @@ pub(super) async fn attach(db: &mut PgConnection, p: Attach) -> Result<Value> {
         return Err(STALE);
     }
     if p.p_remove {
-        sqlx::query("delete from private.wiki_edit_links where version_id=$1::text::uuid")
-            .bind(version)
-            .execute(db)
+        wire_read_dao::remove(db, version)
             .await?;
         return Ok(Value::Null);
     }
@@ -191,8 +190,7 @@ pub(super) async fn attach(db: &mut PgConnection, p: Attach) -> Result<Value> {
          (select version_id::text from private.wiki_edit_links where version_id<>$1::text::uuid limit $2)",
     ).bind(&version).bind(LINK_LIMIT).fetch_all(&mut *db).await?;
     if needs_link(&links, &version)? {
-        sqlx::query("insert into private.wiki_edit_attach(page_id,revision,version_id,added_by) values($1::text::uuid,$2,$3::text::uuid,auth.uid()) on conflict do nothing")
- .bind(page).bind(current).bind(version).execute(db).await?;
+        wire_read_dao::attach(db, page, current, version).await?;
     }
     Ok(Value::Null)
 }

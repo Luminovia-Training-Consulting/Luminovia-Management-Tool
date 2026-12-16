@@ -1,6 +1,7 @@
 //! Saved course planning. Keep a draft visible before a run has been
 //! created. The index carries only its summary, the selected draft its data.
 use super::*;
+mod wire_read_dao;
 use crate::invoice_repository::records::instant;
 use crate::invoice_repository::write_limits::Capacity;
 #[derive(Deserialize)]
@@ -252,21 +253,19 @@ async fn start(db: &mut PgConnection, key: &str, v: &Value) -> Result<Value> {
     if v["version"] != version {
         return Err(STALE);
     }
-    let mut candidates=sqlx::query("select id::text,updated_at::text from private.creator_edit_drafts where enquiry_id=$1::text::uuid and enquiry_version=$2 and state='editing'")
-        .bind(&source).bind(version).fetch(&mut *db);
     let mut old: Option<(jiff::Timestamp, String)> = None;
-    while let Some(row) = std::future::poll_fn(|cx| candidates.as_mut().poll_next(cx)).await {
-        let row = row?;
+    wire_read_dao::read_candidates(db, &source, version, |row| {
         let at = crate::invoice_repository::period::stamp(row.try_get("updated_at")?)?;
-        let id: String = row.try_get("id")?;
+        let draft_id: String = row.try_get("id")?;
         if old
             .as_ref()
-            .is_none_or(|(best, key)| at > *best || at == *best && id < *key)
+            .is_none_or(|(best, key)| at > *best || at == *best && draft_id < *key)
         {
-            old = Some((at, id));
+            old = Some((at, draft_id));
         }
-    }
-    drop(candidates);
+        Ok(())
+    })
+    .await?;
     if let Some((_, old)) = old {
         return response(db, &old).await;
     }
@@ -445,7 +444,7 @@ async fn confirm(
     Ok(created)
 }
 async fn discarded(db: &mut PgConnection, key: &str) -> Result<Value> {
-    let row=sqlx::query("select revision,updated_at::text,enquiry_id::text from private.creator_edit_drafts where id=$1::text::uuid and state='discarded'").bind(key).fetch_optional(db).await?.ok_or(STALE)?;
+    let row = wire_read_dao::read_discarded(db, key).await?.ok_or(STALE)?;
     Ok(
         json!({"id":key,"revision":row.try_get::<i32,_>("revision")?,"updated_at":instant(text(&row,"updated_at")?)?,"state":"discarded",
  "title":"","from_enquiry":row.try_get::<Option<&str>,_>("enquiry_id")?.is_some(),"course_run_id":null,"next_action":null,"payload":null}),

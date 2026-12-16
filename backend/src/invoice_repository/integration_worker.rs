@@ -6,6 +6,7 @@
 //! from worker configuration and commit every Ok response, including conflicts,
 //! so authenticated unsuccessful operations still count against the key.
 pub mod http;
+mod wire_read_dao;
 use super::{ReadError, period::utc};
 use crate::company_integration::{is_participant_id, is_uuid};
 #[path = "../enrolment_sql.rs"]
@@ -74,12 +75,7 @@ async fn authorize(db: &mut PgConnection, installation: &str, k: Key<'_>) -> Res
     if !lock(db, crate::invoice_repository::row_dao::ciw_company()).await? {
         return Ok(Access::Denied);
     }
-    let Some(row) = sqlx::query(
-        "select window_requests::integer,window_started_at::text from private.ciw_key for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    else {
+    let Some(row) = wire_read_dao::key_lock(db).await? else {
         return Ok(Access::Denied);
     };
     // Sample after acquiring the key lock. Both the guarded update and the
@@ -89,8 +85,7 @@ async fn authorize(db: &mut PgConnection, installation: &str, k: Key<'_>) -> Res
         return Ok(Access::Limited);
     };
     let used = utc(now);
-    let updated=sqlx::query("update private.ciw_key set window_started_at=$1::text::timestamptz,window_requests=$2,last_used_at=$3::text::timestamptz")
-        .bind(start).bind(next).bind(&used).execute(&mut *db).await?;
+    let updated = wire_read_dao::charge(db, start, next, &used).await?;
     if updated.rows_affected() != 1 {
         return Ok(Access::Denied);
     }
@@ -274,10 +269,7 @@ async fn create(db: &mut PgConnection, key: &str) -> WriteResult {
             .execute(&mut *db)
             .await?,
     )?;
-    let rooms: Vec<String> =
-        sqlx::query_scalar("select id::text from private.ciw_rooms r order by r.id for update")
-            .fetch_all(&mut *db)
-            .await?;
+    let rooms = wire_read_dao::rooms(db).await?;
     for room in rooms {
         grant(db, &room, &user).await?;
     }
@@ -300,17 +292,14 @@ async fn grant(db: &mut PgConnection, room: &str, user: &str) -> WriteResult {
             .await?;
     let live = member == Some(true);
     if let Some((manual, unknown)) = prior {
-        changed(sqlx::query("update private.ciw_origins set assignment=true,manual=$2,unknown=$3 where room_id=$1::text::uuid")
-            .bind(room).bind(live&&manual).bind(live&&unknown).execute(&mut *db).await?)?;
+        changed(wire_read_dao::origin_update(db, room, live && manual, live && unknown).await?)?;
     } else {
-        changed(sqlx::query("insert into private.ciw_origins(room_id,user_id,assignment,unknown) values($1::text::uuid,$2::text::uuid,true,$3)")
-            .bind(room).bind(user).bind(live).execute(&mut *db).await?)?;
+        changed(wire_read_dao::origin_insert(db, room, user, live).await?)?;
     }
+
     if member.is_some() {
-        changed(sqlx::query("update private.ciw_members set joined_at=$2::text::timestamptz,removed_at=null where room_id=$1::text::uuid")
-            .bind(room).bind(jiff::Timestamp::now().to_string()).execute(db).await?)
+        changed(wire_read_dao::member_update(db, room, jiff::Timestamp::now().to_string()).await?)
     } else {
-        changed(sqlx::query("insert into private.ciw_members(room_id,user_id) values($1::text::uuid,$2::text::uuid)")
-            .bind(room).bind(user).execute(db).await?)
+        changed(wire_read_dao::member_insert(db, room, user).await?)
     }
 }

@@ -1,5 +1,6 @@
 //! Internal lecturer reports. All reads use one MFA and edition-checked snapshot.
 mod report;
+mod wire_read_dao;
 use super::revenue::{Anchors, internal_revenue};
 use super::{
     InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, parse_uuid_bytes,
@@ -138,11 +139,7 @@ impl InvoiceRepository {
             _ => "/rpc/staff_lecturer_finance_report",
         };
         let mut tx = self.scoped(&session, true, path).await?;
-        let (zone_name, gross): (String, bool) = sqlx::query_as(
-            "select time_zone,exists(select from private.reader_grants where permission='finance.gross.read') from private.staff_finance_reader",
-        )
-        .fetch_optional(&mut *tx)
-        .await?
+        let (zone_name, gross): (String, bool) = wire_read_dao::reader(&mut tx).await?
         .ok_or(ReadError::Denied)?;
         let limit = MAX_PAYMENTS as i64 + 1;
         let (lecturer, from, through, assignments, cursor) = match request.0 {
@@ -215,19 +212,7 @@ impl InvoiceRepository {
         // A course may have later sessions outside the report period.
         // They affect lifecycle status, never billed time or period totals.
         if assignments && !ids.is_empty() {
-            let mut rows = sqlx::query_as::<_, (String, String)>(
-                "select claim_id::text,ends_at::text from private.staff_finance_sessions
-                 where lecturer_id=$1::text::uuid and claim_id=any($2::text[]::uuid[])
-                 and starts_at>=$3::text::timestamptz",
-            )
-            .bind(&lecturer)
-            .bind(&ids)
-            .bind(end.to_string())
-            .fetch(&mut *tx);
-            while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-                let (id, stop) = row?;
-                schedule.extend_end(&id, stamp(&stop)?)?;
-            }
+            wire_read_dao::extend_sessions(&mut tx, &lecturer, &ids, end, &mut schedule).await?;
         }
         let starts = super::period::earliest(
             &mut tx,

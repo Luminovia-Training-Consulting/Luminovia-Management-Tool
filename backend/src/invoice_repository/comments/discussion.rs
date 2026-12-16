@@ -7,6 +7,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 
+mod wire_read_dao;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Resource {
@@ -67,10 +69,7 @@ async fn resource(
     super::context(db, "luminovia.comment_kind", kind).await?;
     super::context(db, "luminovia.comment_resource", &id).await?;
     let (active, moderator): (bool, bool) =
-        sqlx::query_as("select not archived,moderator from private.comment_resource_scope")
-            .fetch_optional(db)
-            .await?
-            .ok_or(DENIED)?;
+        wire_read_dao::resource(db).await?.ok_or(DENIED)?;
     Ok((kind.to_owned(), id, active, moderator))
 }
 
@@ -161,9 +160,7 @@ pub(super) async fn add(db: &mut PgConnection, input: Add) -> Result<Value> {
         }
         return Ok(json!(old.try_get::<&str, _>("id")?));
     }
-    let events=sqlx::query_scalar::<_,Option<String>>(
- "select c.created_at::text from private.comment_author_times c order by c.created_at desc limit 100")
- .fetch_all(&mut *db).await?;
+    let events = wire_read_dao::events(&mut *db).await?;
     if events.is_empty() {
         return Err(DENIED);
     }
@@ -189,12 +186,7 @@ pub(super) async fn add(db: &mut PgConnection, input: Add) -> Result<Value> {
 
 async fn current(db: &mut PgConnection, key: &str, moderating: bool) -> Result<PgRow> {
     super::context(db, "luminovia.comment_id", key).await?;
-    let sql = if moderating {
-        "select version,body,hidden,moderation_reason,deleted_at is not null withdrawn from private.comment_moderate_row for update"
-    } else {
-        "select version,body,hidden,moderation_reason,deleted_at is not null withdrawn from private.comment_edit_row for update"
-    };
-    sqlx::query(sql).fetch_optional(db).await?.ok_or(DENIED)
+    wire_read_dao::current(db, moderating).await?.ok_or(DENIED)
 }
 
 fn revision(row: &PgRow, expected: Option<i32>) -> Result<(i32, i32)> {

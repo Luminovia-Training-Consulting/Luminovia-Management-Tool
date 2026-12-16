@@ -1,5 +1,6 @@
 use super::*;
 use calendar::Calendar;
+mod wire_read_dao;
 
 struct Amendment {
     original: Value,
@@ -236,10 +237,23 @@ impl Amendment {
             let share = i64::from(
                 crate::platform_split::earned_share(budget, budget - total).map_err(|_| INVALID)?,
             );
-            sqlx::query("insert into private.correct_ledger(amendment_id,claim_id,organisation_id,currency,gross_amount,gross_total_amount,lecturer_net_amount,lecturer_net_total_amount,platform_amount,platform_total_amount,platform_percent)
- values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,$5::text::numeric,$6::text::numeric,$7::text::numeric,$8::text::numeric,$9::text::numeric,$10::text::numeric,$11::text::numeric)")
- .bind(&amendment).bind(claim).bind(text(c,"organisation_id")?).bind(text(c,"ledger_currency")?)
- .bind(numeric(gross)).bind(numeric(budget)).bind(numeric(rate)).bind(numeric(total)).bind(numeric(gross-rate)).bind(numeric(budget-total)).bind(numeric(share)).execute(db).await?;
+            wire_read_dao::ledger(
+                db,
+                &amendment,
+                claim,
+                text(c, "organisation_id")?,
+                text(c, "ledger_currency")?,
+                [
+                    numeric(gross),
+                    numeric(budget),
+                    numeric(rate),
+                    numeric(total),
+                    numeric(gross - rate),
+                    numeric(budget - total),
+                    numeric(share),
+                ],
+            )
+            .await?;
         }
         Ok((key, amendment))
     }
@@ -331,7 +345,7 @@ impl Amendment {
                         return Err(STALE);
                     }
                 }
-                sqlx::query("insert into private.correct_ready_events(course_run_id,actor_id,action,details) values($1::text::uuid,auth.uid(),'assignment_amendment',$2::text::jsonb)").bind(run).bind(json!({"change_id":key}).to_string()).execute(&mut *db).await?;
+                wire_read_dao::ready_event(db, run, json!({"change_id":key}).to_string()).await?;
             }
         }
         Ok(())
@@ -347,10 +361,15 @@ async fn finish(db: &mut PgConnection, key: &str, reason: &str, change: &Amendme
     if n.rows_affected() != 1 {
         return Err(STALE);
     }
-    sqlx::query("insert into private.correct_events(change_id,actor_id,action,note,previous_version) values($1::text::uuid,auth.uid(),'apply_staff_direct',$2,1)")
- .bind(key).bind(reason).execute(&mut *db).await?;
+    wire_read_dao::event(db, key, reason).await?;
     let payload = json!({"action":"apply_direct_correction","id":key,"version":1,"note":reason});
-    sqlx::query("insert into private.correct_operations(actor_id,request_id,payload,result) values(auth.uid(),$3::text::uuid,$1::text::jsonb,$2::text::uuid)").bind(payload.to_string()).bind(key).bind(crate::invoice_repository::request_keys::fresh()?).execute(&mut *db).await?;
+    wire_read_dao::operation(
+        db,
+        &crate::invoice_repository::request_keys::fresh()?,
+        payload.to_string(),
+        key,
+    )
+    .await?;
     audit(
         db,
         key,

@@ -1,5 +1,6 @@
 use super::*;
 use crate::invoice_repository::course_hooks::Milestone;
+mod wire_read_dao;
 
 pub(super) async fn lock(db: &mut PgConnection, runs: &[&str]) -> Result<()> {
     setting(db, "runs", &format!("{{{}}}", runs.join(","))).await?;
@@ -174,8 +175,7 @@ pub(super) async fn academy(db: &mut PgConnection, p: Action) -> Result<Value> {
         }
         "resource_remove" if p.p_audience.is_none() && p.p_category.is_none() => {
             setting(db, "resource", &key).await?;
-            let r=sqlx::query("select version_id::text,ownership_kind from private.material_publish_withdraw where removed_at is null for update")
-                .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+            let r = wire_read_dao::withdraw(db).await?.ok_or(DENIED)?;
             let kind = text(&r, "ownership_kind")?;
             if !owner(&scope, kind)? {
                 return Err(DENIED);
@@ -240,8 +240,7 @@ async fn share(db: &mut PgConnection, scope: &PgRow, p: Share<'_>) -> Result<(St
     ))
     .acquire(&mut *db)
     .await?;
-    let previous=sqlx::query("select id::text,category,ownership_kind,created_by=auth.uid() mine,removed_at is null live from private.material_publish_shares for update")
-        .fetch_optional(&mut *db).await?;
+    let previous = wire_read_dao::previous(db).await?;
     if let Some(r) = &previous {
         if reuse {
             if text(r, "category")? != "material" {
@@ -280,8 +279,7 @@ async fn share(db: &mut PgConnection, scope: &PgRow, p: Share<'_>) -> Result<(St
     let milestone = Milestone::Material.arm(db, published).await?;
     crate::invoice_repository::course_ownership::sharing(db, run, version).await?;
     let key: String = if previous.is_some() {
-        sqlx::query_scalar("update private.material_publish_shares set category=$1,removed_at=null returning id::text")
-            .bind(category).fetch_one(&mut *db).await?
+        wire_read_dao::restore(db, category).await?
     } else {
         sqlx::query_scalar(crate::activity_facts_sql::PUBLISH)
             .bind(run)
