@@ -86,8 +86,16 @@ impl Saved {
         key: &str,
         digest: &[u8],
     ) -> Result<()> {
-        sqlx::query("insert into private.order_import_receipt(actor_id,request_id,request_digest,company_organisation_id,template_id,course_run_id,client_request_id,published)
- values(auth.uid(),$1::text::uuid,$2,$3::text::uuid,$4::text::uuid,$5::text::uuid,$6::text::uuid,false)").bind(key).bind(digest).bind(company).bind(&self.template).bind(&self.run).bind(&self.request).execute(&mut *db).await?;
+        crate::invoice_repository::insert_dao::order_import_receipt(
+            &mut *db,
+            key,
+            digest,
+            company,
+            (&self.template).as_deref(),
+            (&self.run).as_deref(),
+            (&self.request).as_deref(),
+        )
+        .await?;
         let target = self
             .request
             .as_ref()

@@ -361,12 +361,6 @@ async fn persist(
     if actual != version {
         return Err(ReadError::Conflict);
     }
-    sqlx::query(
-        "insert into private.evaluation_revision(evaluation_id,version) values($1::text::uuid,$2)",
-    )
-    .bind(id)
-    .bind(version)
-    .execute(db)
-    .await?;
+    crate::invoice_repository::insert_dao::evaluation_revision(db, id, version).await?;
     Ok(t.rated(score, comment, version))
 }

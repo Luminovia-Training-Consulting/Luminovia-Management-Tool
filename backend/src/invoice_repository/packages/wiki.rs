@@ -90,7 +90,8 @@ pub(super) async fn reference(db: &mut PgConnection, p: Reference) -> Result<Val
         .fetch_all(&mut *db)
         .await?;
         if needs_link(&links, &template)? {
-            sqlx::query("insert into private.package_wiki_links(page_id,revision,template_id) values($1::text::uuid,$2,$3::text::uuid)").bind(page).bind(current).bind(template).execute(db).await?;
+            crate::invoice_repository::insert_dao::package_wiki_links(db, page, current, template)
+                .await?;
         }
     }
     Ok(Value::Null)

@@ -91,7 +91,8 @@ pub(super) async fn draft(db: &mut PgConnection, p: Draft) -> Result<Value> {
     payload["organisation_id"] = json!(org);
     payload["template_id"] = json!(selected);
     let course = editor::create_record(db, false, payload).await?;
-    sqlx::query("insert into private.package_academy_drafts(actor_id,request_id,request_digest,run_id) values(auth.uid(),$1::text::uuid,$2,$3::text::uuid)").bind(key).bind(fingerprint).bind(&course).execute(db).await?;
+    crate::invoice_repository::insert_dao::package_academy_drafts(db, key, fingerprint, &course)
+        .await?;
     Ok(json!({"course_run_id":course,"template_id":selected}))
 }
 fn fields(kind: &str) -> Result<&'static [&'static str]> {
@@ -183,7 +184,14 @@ pub(super) async fn action(db: &mut PgConnection, p: ActionInput) -> Result<Valu
             return Ok(json!({"id":item,"saved":true}));
         }
         let result = workspace::action::apply(db, &run, kind, &payload, 0, scope).await?;
-        sqlx::query("insert into private.package_academy_preparation(actor_id,request_id,course_id,item_id,digest) values(auth.uid(),$1::text::uuid,$2::text::uuid,$3::text::uuid,$4)").bind(key).bind(run).bind(string(&result["id"])?).bind(fingerprint).execute(db).await?;
+        crate::invoice_repository::insert_dao::package_academy_preparation(
+            db,
+            key,
+            run,
+            string(&result["id"])?,
+            fingerprint,
+        )
+        .await?;
         return Ok(result);
     }
     let result =

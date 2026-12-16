@@ -361,7 +361,12 @@ pub async fn record_auth_mail_activity(
     if !matches!(outcome, "accepted" | "failed" | "uncertain") {
         return Err(BAD);
     }
-    sqlx::query("insert into private.relay_activity(id,action,created_at) values($2::text::uuid,$1,$3::text::timestamptz)")
- .bind(format!("mail.auth.{outcome}")).bind(super::request_keys::fresh()?).bind(jiff::Timestamp::now().to_string()).execute(&mut **tx).await?;
+    crate::invoice_repository::insert_dao::relay_activity(
+        &mut **tx,
+        format!("mail.auth.{outcome}"),
+        super::request_keys::fresh()?,
+        jiff::Timestamp::now().to_string(),
+    )
+    .await?;
     Ok(())
 }

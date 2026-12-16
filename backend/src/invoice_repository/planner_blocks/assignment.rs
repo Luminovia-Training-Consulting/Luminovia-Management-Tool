@@ -167,7 +167,10 @@ pub(super) async fn confirm(db: &mut PgConnection, p: Confirm) -> Result<Value> 
         }
         _ => return Err(DENIED),
     }
-    sqlx::query("insert into private.block_assign_approvals(job_id,lecturer_id,request_id,approved_by,reason) values($1::text::uuid,$2::text::uuid,$3::text::uuid,auth.uid(),$4)").bind(&key).bind(&person).bind(&token).bind(reason).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::block_assign_approvals(
+        &mut *db, &key, &person, &token, reason,
+    )
+    .await?;
     let outcome=jobs::block_manual(db,json!({"p_job_id":key,"p_lecturer_id":person,"p_terms_version":terms,"p_expected_job_version":lifecycle,"p_request_id":token})).await?;
     if outcome["status"] == "confirmed" {
         audit(

@@ -37,8 +37,13 @@ pub(super) async fn revision(
     };
     let snapshot =
         json!({"payload":payload,"status":status,"job_id":job,"brief":null,"brief_version":0});
-    sqlx::query("insert into private.order_revisions(request_id,actor_id,event,snapshot) values($1::text::uuid,auth.uid(),$2,$3::text::jsonb)")
- .bind(key).bind(status).bind(snapshot.to_string()).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::order_revisions(
+        &mut *db,
+        key,
+        status,
+        snapshot.to_string(),
+    )
+    .await?;
     if job.is_none() {
         let (org, actor): (String, String) =
             crate::invoice_repository::projection_dao::order_request_for_id(&key)

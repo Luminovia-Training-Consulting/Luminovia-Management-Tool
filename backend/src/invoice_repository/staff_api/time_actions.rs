@@ -198,9 +198,15 @@ async fn record(
 ) -> Result<Value> {
     let after = item(db).await?;
     let before = previous.map(prior).transpose()?.map(|v| v.to_string());
-    one(sqlx::query("insert into private.staff_clock_events(timesheet_id,actor_id,action,before_state,after_state)
-        values($1::text::uuid,auth.uid(),$2,$3::text::jsonb,$4::text::jsonb)")
-        .bind(key).bind(action).bind(before).bind(after.to_string()).execute(&mut *db).await?.rows_affected())?;
+    one(crate::invoice_repository::insert_dao::staff_clock_events(
+        &mut *db,
+        key,
+        action,
+        before,
+        after.to_string(),
+    )
+    .await?
+    .rows_affected())?;
     one(crate::invoice_repository::journal_dao::staff_clock_audit(
         db,
         &(format!("timesheet.{action}")),

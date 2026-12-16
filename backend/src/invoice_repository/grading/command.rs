@@ -249,9 +249,10 @@ impl Change<'_> {
                 revision: next,
             };
             notice.arm(db, self.run).await?;
-            sqlx::query("insert into private.grading_write_release(run_id,user_id,revision,review_revision,released_by)
- values($1::text::uuid,$2::text::uuid,$3,$4,auth.uid())")
- .bind(self.run).bind(self.user).bind(next).bind(expected).execute(&mut *db).await?;
+            crate::invoice_repository::insert_dao::grading_write_release(
+                &mut *db, self.run, self.user, next, expected,
+            )
+            .await?;
             notice.emit(db, self.run).await?;
             Ok(next)
         }

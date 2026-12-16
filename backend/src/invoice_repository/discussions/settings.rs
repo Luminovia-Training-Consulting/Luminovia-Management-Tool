@@ -158,7 +158,14 @@ pub(super) async fn resolve(db: &mut PgConnection, p: Origin) -> Result<Value> {
             .execute(&mut *db)
             .await?;
     if updated.rows_affected() == 0 {
-        sqlx::query("insert into private.discussion_origin(room_id,user_id,manual,assignment,unknown) values($1::text::uuid,$2::text::uuid,$3,$4,false)").bind(&room).bind(&user).bind(p.p_independent).bind(related).execute(&mut *db).await?;
+        crate::invoice_repository::insert_dao::discussion_origin(
+            &mut *db,
+            &room,
+            &user,
+            p.p_independent,
+            related,
+        )
+        .await?;
     }
     audit(
         db,

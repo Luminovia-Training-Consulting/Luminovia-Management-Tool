@@ -241,10 +241,15 @@ pub(super) async fn moderate(db: &mut PgConnection, input: Moderate) -> Result<V
         ("restore", "comment.restored")
     };
     let action_at = jiff::Timestamp::now().to_string();
-    sqlx::query("insert into private.comment_moderate_revision(comment_id,version,actor_id,previous_body,action,reason)
-        values($1::text::uuid,$2,auth.uid(),$3,$4,$5)")
-        .bind(&id).bind(previous).bind(old.try_get::<&str,_>("body")?).bind(decision).bind(reason)
-        .execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::comment_moderate_revision(
+        &mut *db,
+        &id,
+        previous,
+        old.try_get::<&str, _>("body")?,
+        decision,
+        reason,
+    )
+    .await?;
     sqlx::query("update private.comment_moderate_row set hidden=$1,moderation_reason=$2,version=$3,updated_at=$4::text::timestamptz")
         .bind(hidden).bind(reason).bind(next).bind(action_at).execute(&mut *db).await?;
     crate::invoice_repository::journal_dao::COMMENT_MODERATE_AUDIT

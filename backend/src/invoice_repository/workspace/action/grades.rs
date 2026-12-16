@@ -64,7 +64,14 @@ pub(super) async fn execute(db: &mut PgConnection, c: &Change<'_>) -> Result<Val
     if c.kind == "gradebook_policy" {
         let next = c.expected.checked_add(1).ok_or(BAD)?;
         let canonical = bands(p)?;
-        sqlx::query("insert into private.ws_edit_policies(run_id,version,scheme,bands,created_by) values($1::text::uuid,$2,$3,$4::text::jsonb,auth.uid())").bind(c.run).bind(next).bind(string(&p["scheme"])?).bind(canonical.to_string()).execute(&mut *db).await?;
+        crate::invoice_repository::insert_dao::ws_edit_policies(
+            &mut *db,
+            c.run,
+            next,
+            string(&p["scheme"])?,
+            canonical.to_string(),
+        )
+        .await?;
         audit(
             db,
             "course.gradebook_policy_published",

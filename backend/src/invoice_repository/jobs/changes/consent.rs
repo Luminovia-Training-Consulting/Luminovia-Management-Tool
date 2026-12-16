@@ -113,7 +113,14 @@ impl Case {
         } else {
             action
         };
-        sqlx::query("insert into private.consent_events(change_id,actor_id,action,note,previous_version) values($1::text::uuid,auth.uid(),$2,$3,$4)").bind(&self.key).bind(event).bind(note).bind(self.version).execute(&mut *db).await?;
+        crate::invoice_repository::insert_dao::consent_events(
+            &mut *db,
+            &self.key,
+            event,
+            note,
+            self.version,
+        )
+        .await?;
         crate::invoice_repository::journal_dao::consent_audit(
             &mut *db,
             &(format!("assignment.change.{action}")),

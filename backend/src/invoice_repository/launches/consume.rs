@@ -1,4 +1,6 @@
 use super::*;
+#[path = "expiry_dao.rs"]
+mod expiry_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Authorization {
@@ -77,13 +79,16 @@ pub(super) async fn consume(db: &mut PgConnection, q: Authorization) -> Result<V
     let portal = optional(&tool, "portal_origin")?;
     let link = optional(&tool, "resource_link_id")?;
     let selection = resolve(db, &tool, portal, link).await?;
-    sqlx::query("delete from private.launch_consume_expire where registration_id=$1::text::uuid")
-        .bind(reg)
-        .execute(&mut *db)
-        .await?;
+    expiry_dao::clear(&mut *db, &reg).await?;
     let expiry = expires(30)?;
-    sqlx::query("insert into private.launch_consume_replay(registration_id,nonce_hash,state_hash,expires_at)
- values($1::text::uuid,$2,$3,$4::text::timestamptz)").bind(reg).bind(hash(&q.p_nonce)).bind(hash(&q.p_state)).bind(expiry).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::launch_consume_replay(
+        &mut *db,
+        reg,
+        hash(&q.p_nonce),
+        hash(&q.p_state),
+        expiry,
+    )
+    .await?;
     sqlx::query("insert into private.launch_consume_subject(registration_id,user_id) values($1::text::uuid,auth.uid())
  on conflict(registration_id,user_id) do nothing").bind(reg).execute(&mut *db).await?;
     let subject: String = crate::invoice_repository::projection_dao::launch_consume_subject()

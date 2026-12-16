@@ -127,7 +127,13 @@ async fn settings(
             .await?;
     }
     if defaults.is_object() {
-        sqlx::query("insert into private.calendar_delivery(course_run_id,defaults,overrides_enabled) values($1::text::uuid,$2::text::jsonb,$3)").bind(run).bind(defaults.to_string()).bind(overrides).execute(db).await?;
+        crate::invoice_repository::insert_dao::calendar_delivery(
+            db,
+            run,
+            defaults.to_string(),
+            overrides,
+        )
+        .await?;
     }
     Ok(())
 }

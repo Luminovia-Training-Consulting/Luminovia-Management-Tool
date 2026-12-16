@@ -163,7 +163,10 @@ pub(super) async fn grant(db: &mut PgConnection, p: Grant) -> Result<Value> {
         .execute(&mut *db)
         .await?;
         if result.rows_affected() == 0 {
-            sqlx::query("insert into private.api_access_write_scopes(user_id,scopes) values($1::text::uuid,$2)").bind(&key).bind(&approved).execute(&mut *db).await?;
+            crate::invoice_repository::insert_dao::api_access_write_scopes(
+                &mut *db, &key, &approved,
+            )
+            .await?;
         }
         let tokens=sqlx::query_as::<_,(String,Vec<String>)>("select id::text,scopes from private.api_access_write_revoke where revoked_at is null for update").fetch_all(&mut *db).await?;
         let revoked = tokens

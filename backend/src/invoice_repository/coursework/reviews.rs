@@ -113,8 +113,16 @@ pub(super) async fn review(
         },
     )?;
     scores(&rubric, &v["scores"])?;
-    sqlx::query("insert into private.cw_assign_reviews(attempt_id,version,state,scores,feedback,private_note) values($1::text::uuid,$2,$3,$4::text::jsonb,$5,$6)")
-        .bind(&key).bind(version.checked_add(1).ok_or(STALE)?).bind(state).bind(v["scores"].to_string()).bind(feedback).bind(note).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::cw_assign_reviews(
+        &mut *db,
+        &key,
+        version.checked_add(1).ok_or(STALE)?,
+        state,
+        v["scores"].to_string(),
+        feedback,
+        note,
+    )
+    .await?;
     if state != "draft" {
         let action_time = jiff::Timestamp::now().to_string();
         // Refresh all existing recipient notices in one bounded statement,

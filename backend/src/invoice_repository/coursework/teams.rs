@@ -88,9 +88,10 @@ pub(super) async fn change(
         if rows.len() >= 50 {
             return Err(ReadError::TooLarge);
         }
-        sqlx::query("insert into private.cw_assign_teams(id,assignment_id,title,due_at,version,max_attempts,rubric)
-            values($1::text::uuid,$2::text::uuid,$3,$4::text::timestamptz,1,$5,$6::text::jsonb)")
-            .bind(&team).bind(key).bind(title).bind(due).bind(limit).bind(rubric).execute(&mut *db).await?;
+        crate::invoice_repository::insert_dao::cw_assign_teams(
+            &mut *db, &team, key, title, due, limit, rubric,
+        )
+        .await?;
     } else {
         let change=sqlx::query("update private.cw_assign_teams set title=$1,due_at=$2::text::timestamptz,max_attempts=$3,rubric=$4::text::jsonb,version=$5
             where id=$6::text::uuid and version=$7")

@@ -286,14 +286,12 @@ impl Worker<'_> {
             return Err(CHANGED);
         }
         let applied = state.operation.applied;
-        sqlx::query(
-            "insert into private.native_removal_storage_permits(permit_id,bucket,path)
-            values($1::text::uuid,$2,$3)",
+        crate::invoice_repository::insert_dao::native_removal_storage_permits(
+            &mut *state.tx,
+            p.permit(),
+            &item.bucket,
+            &item.path,
         )
-        .bind(p.permit())
-        .bind(&item.bucket)
-        .bind(&item.path)
-        .execute(&mut *state.tx)
         .await?;
         state.tx.commit().await?;
         // A committed DB phase must never delete a reappearing key on retry.

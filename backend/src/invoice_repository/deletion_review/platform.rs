@@ -148,8 +148,13 @@ pub(in crate::invoice_repository) async fn execute(
             .await?;
             let operation = uuid(result["operation_id"].as_str().ok_or(INVALID)?)?;
             let saved = json!([{"id":p.target,"revision":revision,"operation_id":operation}]);
-            let wrote=sqlx::query("insert into private.deletion_plan_record(actor_id,request_id,request_digest,operation_receipts)
- values(auth.uid(),$1::text::uuid,$2,$3::text::jsonb)").bind(p.request).bind(&p.digest).bind(saved.to_string()).execute(&mut *tx).await?;
+            let wrote = crate::invoice_repository::insert_dao::deletion_plan_record(
+                &mut *tx,
+                p.request,
+                &p.digest,
+                saved.to_string(),
+            )
+            .await?;
             if wrote.rows_affected() != 1 {
                 return Err(INVALID);
             }

@@ -122,8 +122,15 @@ pub(super) async fn retry(db: &mut PgConnection, p: Input) -> Result<Value> {
     if !preference || !current(db, notice.try_get("user_id")?, notice.try_get("id")?).await? {
         return Err(CONFLICT);
     }
-    sqlx::query("insert into private.mail_retry_record(outbox_id,failed_at,actor_id,request_id,attempt_count,error_code) values($1::text::uuid,$2::text::timestamptz,auth.uid(),$3::text::uuid,$4,$5)")
- .bind(&key).bind(utc(failed)).bind(request).bind(row.try_get::<i32,_>("attempts")?).bind(row.try_get::<Option<&str>,_>("error_code")?).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::mail_retry_record(
+        &mut *db,
+        &key,
+        utc(failed),
+        request,
+        row.try_get::<i32, _>("attempts")?,
+        row.try_get::<Option<&str>, _>("error_code")?,
+    )
+    .await?;
     let changed=sqlx::query("update private.mail_retry_item set state='pending',attempts=0,available_at=$1::text::timestamptz,lease_token=null,lease_until=null,last_outcome=null,error_code=null,finished_at=null,academy_authorized_at=null where state='failed'").bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
     if changed.rows_affected() != 1 {
         return Err(CONFLICT);

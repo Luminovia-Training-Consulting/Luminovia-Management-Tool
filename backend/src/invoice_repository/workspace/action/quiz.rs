@@ -42,7 +42,16 @@ pub(super) async fn configure(db: &mut PgConnection, c: &Change<'_>) -> Result<(
         notice.arm(db, c.run).await?;
     }
     arm_quiz_draft_cleanup(db, c.run, next, None).await?;
-    sqlx::query("insert into private.ws_edit_versions(run_id,version,questions,pass_percent,max_attempts,published) values($1::text::uuid,$2,$3::text::jsonb,$4,$5,$6)").bind(c.run).bind(next).bind(p["questions"].to_string()).bind(threshold).bind(attempts).bind(published).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::ws_edit_versions(
+        &mut *db,
+        c.run,
+        next,
+        p["questions"].to_string(),
+        threshold,
+        attempts,
+        published,
+    )
+    .await?;
     clear_superseded_quiz_drafts(db).await?;
     if let Some(notice) = notice {
         notice.emit(db, c.run).await?;

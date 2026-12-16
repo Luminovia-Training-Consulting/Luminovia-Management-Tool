@@ -1,4 +1,6 @@
 use super::*;
+#[path = "waiting_dao.rs"]
+mod waiting_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::invoice_repository::jobs) struct Response {
@@ -200,10 +202,7 @@ pub(in crate::invoice_repository::jobs) async fn respond(
         }
         v => v?,
     };
-    sqlx::query("delete from private.handoff_write_waiting where job_id=$1::text::uuid")
-        .bind(job)
-        .execute(&mut *tx)
-        .await?;
+    waiting_dao::delete_for_job(&mut *tx, job).await?;
     release::offers::directed(&mut tx, &key, claim, &new).await?;
     let n = sqlx::query(
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS_4,

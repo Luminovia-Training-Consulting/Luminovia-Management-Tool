@@ -289,8 +289,15 @@ pub(in crate::invoice_repository::jobs) async fn decide(
     {
         return Err(STALE);
     }
-    sqlx::query("insert into private.proposal_events(change_id,actor_id,action,previous_version,note,snapshot) values($1::text::uuid,auth.uid(),$2,$3,$4,$5::text::jsonb)")
- .bind(&key).bind(if approve{"approved"}else{"rejected"}).bind(version).bind(note).bind(approve.then(||applied.to_string())).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::proposal_events(
+        &mut *db,
+        &key,
+        if approve { "approved" } else { "rejected" },
+        version,
+        note,
+        approve.then(|| applied.to_string()),
+    )
+    .await?;
     audit(
         db,
         &key,

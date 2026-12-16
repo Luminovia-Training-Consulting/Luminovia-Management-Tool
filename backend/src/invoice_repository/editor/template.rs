@@ -4,6 +4,8 @@ use super::{
 };
 use crate::invoice_repository::schedule_webhooks as webhooks;
 use std::collections::BTreeSet;
+#[path = "template/budget_dao.rs"]
+mod budget_dao;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,10 +29,7 @@ struct Template {
 }
 async fn budget(db: &mut PgConnection, template: &str, raw: &Value) -> Result<()> {
     if raw.is_null() {
-        sqlx::query("delete from private.edit_budget where template_id=$1::text::uuid")
-            .bind(template)
-            .execute(db)
-            .await?;
+        budget_dao::remove(db, template).await?;
         return Ok(());
     }
     if raw
@@ -61,18 +60,7 @@ async fn budget(db: &mut PgConnection, template: &str, raw: &Value) -> Result<()
         .optional(&mut *db)
         .await?
         .is_some();
-    let sql = if exists {
-        "update private.edit_budget set amount=$2::text::numeric,currency=$3,rate_unit=$4 where template_id=$1::text::uuid"
-    } else {
-        "insert into private.edit_budget(template_id,amount,currency,rate_unit) values($1::text::uuid,$2::text::numeric,$3,$4)"
-    };
-    sqlx::query(sql)
-        .bind(template)
-        .bind(amount.to_string())
-        .bind(currency)
-        .bind(unit)
-        .execute(db)
-        .await?;
+    budget_dao::save(db, template, &amount.to_string(), currency, unit, exists).await?;
     Ok(())
 }
 pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value) -> Result<Value> {

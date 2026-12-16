@@ -158,8 +158,14 @@ pub(in crate::invoice_repository::catalogue) async fn save(
             None
         };
         c.finish(db, old.version, proof.as_deref()).await?;
-        sqlx::query("insert into private.skill_write_events(user_id,topic_id,actor_id,action,version,evidence_id) values(auth.uid(),$1::text::uuid,auth.uid(),$2,$3,$4::text::uuid)")
- .bind(&c.topic).bind(if proof.is_some(){"bind"}else{"withdraw"}).bind(old.version).bind(proof.or(old.evidence)).execute(&mut *db).await?;
+        crate::invoice_repository::insert_dao::skill_write_events(
+            &mut *db,
+            &c.topic,
+            if proof.is_some() { "bind" } else { "withdraw" },
+            old.version,
+            proof.or(old.evidence),
+        )
+        .await?;
     }
     record(db, &c.user, &c.topic).await
 }

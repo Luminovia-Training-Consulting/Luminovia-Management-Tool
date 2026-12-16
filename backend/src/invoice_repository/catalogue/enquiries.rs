@@ -389,7 +389,8 @@ pub(super) async fn manage(db: &mut PgConnection, args: Command) -> Result<Value
         &key,
     )
     .await?;
-    sqlx::query("insert into private.intake_write_events(enquiry_id,actor_id,action,reason) values($1::text::uuid,auth.uid(),$2,$3)").bind(&key).bind(action).bind(reason).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::intake_write_events(&mut *db, &key, action, reason)
+        .await?;
     crate::invoice_repository::journal_dao::intake_write_audit(
         db,
         &(format!("enquiry.{action}")),

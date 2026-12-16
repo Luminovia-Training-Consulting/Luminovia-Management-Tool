@@ -1,5 +1,7 @@
 //! A takeover waiver changes only the document gate, never role membership,
 //! activity or availability. Serialize account changes with the role editor.
+#[path = "takeover_dao.rs"]
+mod takeover_dao;
 use super::*;
 #[derive(Deserialize, Clone, Copy)]
 #[serde(rename_all = "snake_case")]
@@ -32,26 +34,7 @@ async fn current(db: &mut PgConnection, key: &str, kind: Kind, write: bool) -> R
     if !flag(&a, "admin")? && !flag(&a, "owner")? {
         return Err(DENIED);
     }
-    let (lock, read) = match kind {
-        Kind::Lecturer => (
-            "select id from private.takeover_write_profiles for no key update",
-            "select exempt from private.takeover_people",
-        ),
-        Kind::Organisation => (
-            "select id from private.takeover_write_companies for no key update",
-            "select exempt from private.takeover_companies",
-        ),
-    };
-    if write {
-        sqlx::query(lock)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
-    }
-    sqlx::query_scalar(read)
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)
+    takeover_dao::current(db, kind, write).await?.ok_or(DENIED)
 }
 pub(super) async fn exemption(db: &mut PgConnection, p: Target) -> Result<Value> {
     Ok(Value::Bool(
@@ -67,31 +50,12 @@ pub(super) async fn change(db: &mut PgConnection, p: Decision) -> Result<Value> 
     if before != p.p_expected {
         return Err(STALE);
     }
-    let (kind, sql) = match (p.p_kind, p.p_exempt) {
-        (Kind::Lecturer, true) => (
-            "lecturer",
-            "insert into private.takeover_write_people(lecturer_id) values($1::text::uuid)",
-        ),
-        (Kind::Lecturer, false) => (
-            "lecturer",
-            "delete from private.takeover_write_people where lecturer_id=$1::text::uuid",
-        ),
-        (Kind::Organisation, true) => (
-            "organisation",
-            "insert into private.takeover_write_orgs(organisation_id) values($1::text::uuid)",
-        ),
-        (Kind::Organisation, false) => (
-            "organisation",
-            "delete from private.takeover_write_orgs where organisation_id=$1::text::uuid",
-        ),
+    let kind = match p.p_kind {
+        Kind::Lecturer => "lecturer",
+        Kind::Organisation => "organisation",
     };
-    if sqlx::query(sql)
-        .bind(&key)
-        .execute(&mut *db)
-        .await?
-        .rows_affected()
-        != 1
-    {
+    let changed = takeover_dao::change(db, p.p_kind, &key, p.p_exempt).await?;
+    if changed != 1 {
         return Err(STALE);
     }
     audit(

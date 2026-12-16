@@ -283,7 +283,12 @@ pub(super) async fn apply(db: &mut PgConnection, p: Patch) -> Result<Value> {
         )
         .await?;
     }
-    sqlx::query("insert into private.catalogue_lock_receipts(actor_id,request_id,request_digest) values(auth.uid(),$1::text::uuid,$2)").bind(req).bind(digest.as_slice()).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::catalogue_lock_receipts(
+        &mut *db,
+        req,
+        digest.as_slice(),
+    )
+    .await?;
     if changed.is_empty() {
         return Ok(current);
     }

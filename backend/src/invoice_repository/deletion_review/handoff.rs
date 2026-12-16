@@ -4,6 +4,8 @@
 use super::*;
 use md5::{Digest, Md5};
 mod fences;
+#[path = "plan_dao.rs"]
+mod plan_dao;
 struct AssignmentSnapshot {
     review: Value,
     versions: BTreeSet<i32>,
@@ -87,9 +89,7 @@ pub(in crate::invoice_repository) async fn run(
     let replacement = replacement.as_deref();
     if !sqlx::query_scalar::<_,bool>("select current_setting('transaction_isolation')='read committed' and current_setting('request.path',true)='/rpc/reassign_organisation_contact'").fetch_one(&mut *db).await?{return Err(INVALID)}
     confirm::lock_actor(db).await?;
-    let (source,raw)=sqlx::query_as::<_,(String,String)>("select target_id::text,snapshot::text from private.deletion_plans
- where id=$1::text::uuid and actor_id=auth.uid() and kind='organisation_contact' and expires_at>clock_timestamp() for update")
- .bind(&plan).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    let (source, raw) = plan_dao::owned_plan(db, &plan).await?.ok_or(BAD)?;
     let source = uuid(&source)?;
     if raw.len() > BYTES {
         return Err(ReadError::TooLarge);
@@ -181,8 +181,7 @@ pub(in crate::invoice_repository) async fn run(
     if m != defaults {
         return Err(CHANGED);
     }
-    let consumed=sqlx::query("delete from private.handover_owned_plan where id=$1::text::uuid and expires_at>clock_timestamp()")
- .bind(&plan).execute(&mut *db).await?.rows_affected();
+    let consumed = plan_dao::consume(db, &plan).await?.rows_affected();
     if consumed != 1 {
         return Err(CHANGED);
     }

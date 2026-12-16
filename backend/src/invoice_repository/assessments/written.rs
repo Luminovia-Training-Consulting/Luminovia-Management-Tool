@@ -186,9 +186,15 @@ async fn answers(
  where exam_revision=$1 and submitted_at is null returning revision")
  .bind(e.revision).bind(next).bind(v["answers"].to_string()).bind(submitted).fetch_optional(db).await?.ok_or(CONFLICT)?;
     } else {
-        sqlx::query("insert into private.assess_text_attempt(run_id,exam_revision,learner_id,revision,answers,submitted_at)
- values($1::text::uuid,$2,auth.uid(),$3,$4::text::jsonb,$5::text::timestamptz)")
- .bind(run).bind(e.revision).bind(next).bind(v["answers"].to_string()).bind(submitted).execute(db).await?;
+        crate::invoice_repository::insert_dao::assess_text_attempt(
+            db,
+            run,
+            e.revision,
+            next,
+            v["answers"].to_string(),
+            submitted,
+        )
+        .await?;
     }
     Ok(next)
 }
@@ -240,7 +246,9 @@ async fn extra(
     {
         return Err(CONFLICT);
     }
-    sqlx::query("insert into private.assess_text_time(run_id,exam_revision,learner_id,revision,extra_minutes)
- values($1::text::uuid,$2,$3::text::uuid,$4,$5)").bind(run).bind(e.revision).bind(target).bind(next).bind(minutes).execute(db).await?;
+    crate::invoice_repository::insert_dao::assess_text_time(
+        db, run, e.revision, target, next, minutes,
+    )
+    .await?;
     Ok(next)
 }

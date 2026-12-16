@@ -64,8 +64,8 @@ pub(super) async fn policy(
     }
     let next = expected.checked_add(1).ok_or(STALE)?;
     let n = if expected == 0 {
-        sqlx::query("insert into private.catalogue_org_policy(organisation_id,mode,lead_hours,revision) values($1::text::uuid,$2,$3,1)")
- .bind(key).bind(mode).bind(hours).execute(&mut *db).await?
+        crate::invoice_repository::insert_dao::catalogue_org_policy(&mut *db, key, mode, hours)
+            .await?
     } else {
         sqlx::query("update private.catalogue_org_policy set mode=$1,lead_hours=$2,revision=$3 where revision=$4")
  .bind(mode).bind(hours).bind(next).bind(expected).execute(&mut *db).await?

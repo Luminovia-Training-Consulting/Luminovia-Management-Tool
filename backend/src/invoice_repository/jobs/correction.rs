@@ -412,8 +412,14 @@ pub(super) async fn write(db: &mut PgConnection, p: Edit) -> Result<Value> {
             .scalar_one(&mut *db)
             .await?;
     let receipt = json!({"job_id":job,"version":version,"assignment_id":view["assignment_id"],"amendment_id":amendment});
-    sqlx::query("insert into private.correct_receipts(actor_id,request_id,request_digest,result,money_scope) values(auth.uid(),$1::text::uuid,$2,$3::text::jsonb,$4)")
- .bind(req).bind(digest).bind(receipt.to_string()).bind(scope).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::correct_receipts(
+        &mut *db,
+        req,
+        digest,
+        receipt.to_string(),
+        scope,
+    )
+    .await?;
     if !keys.is_empty() {
         audit(
             db,

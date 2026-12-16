@@ -1,3 +1,5 @@
+#[path = "event_dao.rs"]
+mod event_dao;
 use super::super::calendar_effects;
 use super::*;
 use std::collections::BTreeSet;
@@ -160,9 +162,8 @@ pub(in super::super) async fn cancel(db: &mut PgConnection, c: Cancel) -> Result
     {
         return Err(DENIED);
     }
-    let saved=sqlx::query("delete from private.planner_write_events where recurrence_series_id=$1::text::uuid and starts_at>$2::text::timestamptz")
- .bind(id).bind(utc(Timestamp::now())).execute(db).await?;
-    Ok(json!(saved.rows_affected()))
+    let saved = event_dao::delete_future(db, &id, &utc(Timestamp::now())).await?;
+    Ok(json!(saved))
 }
 pub(in super::super) async fn import(db: &mut PgConnection, batch: Import) -> Result<Value> {
     let count = batch.p_events.len();

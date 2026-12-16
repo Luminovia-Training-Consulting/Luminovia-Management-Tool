@@ -85,8 +85,16 @@ pub(super) async fn review(db: &mut PgConnection, p: Request) -> Result<Value> {
         if added {
             if let Some(item) = line {
                 validate(item)?;
-                sqlx::query("insert into private.placement_line(registration_id,id,resource_link_id,label,score_maximum,resource_id,tag) values($1::text::uuid,$2::text::uuid,$2::text::uuid,$3,$4::text::numeric,$5,$6)")
- .bind(registration).bind(&link).bind(label.ok_or(BAD)?.trim_matches(' ')).bind(item["scoreMaximum"].to_string()).bind(item["resourceId"].as_str()).bind(item["tag"].as_str()).execute(&mut *db).await?;
+                crate::invoice_repository::insert_dao::placement_line(
+                    &mut *db,
+                    registration,
+                    &link,
+                    label.ok_or(BAD)?.trim_matches(' '),
+                    item["scoreMaximum"].to_string(),
+                    item["resourceId"].as_str(),
+                    item["tag"].as_str(),
+                )
+                .await?;
             }
             audit(
                 db,

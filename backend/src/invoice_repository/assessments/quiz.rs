@@ -183,9 +183,15 @@ pub(super) async fn draft(db: &mut PgConnection, p: Draft) -> Result<Value> {
         if expected != 0 {
             return Err(CONFLICT);
         }
-        sqlx::query("insert into private.assess_own_draft(run_id,quiz_version,user_id,attempt_number,revision,request_id,answers)
- values($1::text::uuid,$2,auth.uid(),$3,1,$4::text::uuid,$5::text::jsonb)")
- .bind(a.run).bind(p.p_quiz_version).bind(a.number).bind(request).bind(p.p_answers.to_string()).execute(db).await?;
+        crate::invoice_repository::insert_dao::assess_own_draft(
+            db,
+            a.run,
+            p.p_quiz_version,
+            a.number,
+            request,
+            p.p_answers.to_string(),
+        )
+        .await?;
     }
     Ok(json!(next))
 }

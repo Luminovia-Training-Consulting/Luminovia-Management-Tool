@@ -126,8 +126,15 @@ async fn review(
     if expected != revision {
         return Err(CONFLICT);
     }
-    sqlx::query("insert into private.assess_text_review(run_id,exam_revision,learner_id,revision,points,feedback,assessed_by)
- values($1::text::uuid,$2,$3::text::uuid,$4,$5::text::jsonb,$6,auth.uid())")
- .bind(&a.run).bind(e.revision).bind(target).bind(next).bind(v["points"].to_string()).bind(feedback).execute(db).await?;
+    crate::invoice_repository::insert_dao::assess_text_review(
+        db,
+        &a.run,
+        e.revision,
+        target,
+        next,
+        v["points"].to_string(),
+        feedback,
+    )
+    .await?;
     Ok(next)
 }

@@ -103,7 +103,8 @@ impl Decision {
         if self.previous.is_some() {
             sqlx::query("update private.decision_write_items set decision=$1,decided_by=auth.uid(),decided_at=$2::text::timestamptz").bind(decision).bind(jiff::Timestamp::now().to_string()).execute(db).await?;
         } else {
-            sqlx::query("insert into private.decision_write_items(claim_id,decision,decided_by) values($1::text::uuid,$2,auth.uid())").bind(&self.claim).bind(decision).execute(db).await?;
+            crate::invoice_repository::insert_dao::decision_write_items(db, &self.claim, decision)
+                .await?;
         }
         Ok(())
     }
@@ -268,7 +269,7 @@ pub(in crate::invoice_repository::jobs) async fn resolve(
             return Err(STALE);
         }
     }
-    sqlx::query("insert into private.decision_write_reviews(claim_id,reviewer_id,note) values($1::text::uuid,auth.uid(),$2)").bind(&d.claim).bind(note).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::decision_write_reviews(&mut *db, &d.claim, note).await?;
     sqlx::query("update private.decision_write_items set decision='rejected' where decision='review_required'").execute(&mut *db).await?;
     d.cancel(db, first, "Company rejection after financial review")
         .await?;

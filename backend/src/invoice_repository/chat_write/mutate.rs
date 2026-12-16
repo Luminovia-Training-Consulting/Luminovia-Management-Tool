@@ -191,15 +191,9 @@ async fn save_revision(
     )
     .await?;
     cipher_writer(db).await?;
-    sqlx::query(
-        "insert into private.chat_write_revisions (id,message_id,actor_id,action,previous_body)
-        values($1::text::uuid,$2::text::uuid,auth.uid(),$3,$4)",
+    crate::invoice_repository::insert_dao::chat_write_revisions(
+        db, &revision, message, action, ciphertext,
     )
-    .bind(&revision)
-    .bind(message)
-    .bind(action)
-    .bind(ciphertext)
-    .execute(db)
     .await?;
     Ok(())
 }

@@ -196,9 +196,15 @@ impl Import {
                 ReadError::Conflict => Failure::Conflict("internal_course_price_conflict"),
                 _ => Failure::Storage(e),
             })?;
-        sqlx::query("insert into private.import_receipts(actor_id,request_id,request_digest,template_id,course_run_id,job_id,published)
-            values(auth.uid(),$1::text::uuid,$2,$3::text::uuid,$4::text::uuid,$5::text::uuid,true)")
-            .bind(&self.request).bind(self.digest.bytes()).bind(&target.template).bind(&target.run).bind(&target.job).execute(&mut *db).await?;
+        crate::invoice_repository::insert_dao::import_receipts(
+            &mut *db,
+            &self.request,
+            self.digest.bytes(),
+            &target.template,
+            &target.run,
+            &target.job,
+        )
+        .await?;
         let result = target.response();
         let mut detail = result.clone();
         detail["file_count"] = json!(self.data.materials.len());

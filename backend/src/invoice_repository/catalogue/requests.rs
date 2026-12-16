@@ -89,7 +89,13 @@ impl Request {
     }
     async fn revision(&self, db: &mut PgConnection, event: &str) -> Result<()> {
         let snapshot = json!({"payload":self.payload,"status":self.status,"job_id":self.job,"brief":self.brief,"brief_version":self.version});
-        sqlx::query("insert into private.request_write_history(request_id,actor_id,event,snapshot) values($1::text::uuid,auth.uid(),$2,$3::text::jsonb)").bind(&self.key).bind(event).bind(snapshot.to_string()).execute(&mut *db).await?;
+        crate::invoice_repository::insert_dao::request_write_history(
+            &mut *db,
+            &self.key,
+            event,
+            snapshot.to_string(),
+        )
+        .await?;
         local_context!(db, "order_receipts" => "").await?;
         Ok(())
     }

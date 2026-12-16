@@ -287,8 +287,15 @@ async fn issue(
         .await?;
     local_context!(&mut *db, "sick_day" => if retired { source.claim.as_str() } else { "" })
         .await?;
-    sqlx::query("insert into private.sick_days(job_id,source_claim_id,teaching_date,released_count,released_gross) values($1::text::uuid,$2::text::uuid,$3::text::date,$4,$5::text::numeric)")
- .bind(&key).bind(&source.claim).bind(day.date.to_string()).bind(count).bind(money(gross)?).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::sick_days(
+        &mut *db,
+        &key,
+        &source.claim,
+        day.date.to_string(),
+        count,
+        money(gross)?,
+    )
+    .await?;
     local_context!(&mut *db, "sick_day" => "").await?;
     sqlx::query("insert into private.release_write_events(claim_id,actor_id,event_type) values($1::text::uuid,auth.uid(),'emergency_day_released')").bind(&source.claim).execute(&mut *db).await?;
     audit(

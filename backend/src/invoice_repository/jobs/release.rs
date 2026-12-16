@@ -222,7 +222,16 @@ pub(super) async fn transfer(db: &mut PgConnection, key: &str, directed: bool) -
     .execute(&mut *db)
     .await?;
     old.leave(db).await?;
-    sqlx::query("insert into private.release_write_events(claim_id,actor_id,event_type) values ($1::text::uuid,auth.uid(),$2)").bind(key).bind(if directed{"substituted_out"}else{"cancelled"}).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::release_write_events(
+        &mut *db,
+        key,
+        if directed {
+            "substituted_out"
+        } else {
+            "cancelled"
+        },
+    )
+    .await?;
     if directed {
         notify(db, "claim_cancelled", key, &[old.teacher]).await?
     }

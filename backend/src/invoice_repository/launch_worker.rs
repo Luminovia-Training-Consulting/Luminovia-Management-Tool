@@ -240,9 +240,15 @@ pub async fn issue(
     let end = now
         .checked_add(jiff::SignedDuration::from_secs(TOKEN_SECONDS))
         .map_err(|_| INVALID)?;
-    sqlx::query("insert into private.lw_tokens(token_hash,registration_id,registration_version,scopes,expires_at)
-        values($1,$2::text::uuid,$3,$4,$5::text::timestamptz)")
-        .bind(Sha256::digest(token.as_bytes()).to_vec()).bind(registration).bind(s.p_version).bind(&s.p_scopes).bind(utc(end)).execute(db).await?;
+    crate::invoice_repository::insert_dao::lw_tokens(
+        db,
+        Sha256::digest(token.as_bytes()).to_vec(),
+        registration,
+        s.p_version,
+        &s.p_scopes,
+        utc(end),
+    )
+    .await?;
     if s.p_token_response {
         let elapsed = jiff::Timestamp::now().as_microsecond() - now.as_microsecond();
         let remaining = TOKEN_SECONDS - elapsed.max(0) / 1_000_000;

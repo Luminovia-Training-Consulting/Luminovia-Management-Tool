@@ -90,7 +90,10 @@ pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option
             .bind(state).bind(minutes).bind(register).bind(&user).bind(&session)
             .bind(next_version(c.expected)?).bind(c.expected).bind(jiff::Timestamp::now().to_string()).fetch_optional(&mut *db).await?.ok_or(STALE)?;
     } else {
-        sqlx::query("insert into private.ws_edit_attendance(session_id,user_id,state,minutes) values($1::text::uuid,$2::text::uuid,$3,$4)").bind(&session).bind(&user).bind(state).bind(minutes).execute(&mut *db).await?;
+        crate::invoice_repository::insert_dao::ws_edit_attendance(
+            &mut *db, &session, &user, state, minutes,
+        )
+        .await?;
     }
     milestone.finish(db, &session).await?;
     if let Some(notice) = notice {

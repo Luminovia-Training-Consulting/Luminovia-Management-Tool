@@ -110,8 +110,8 @@ pub(super) async fn update(
         }
         data["content"].to_string()
     };
-    sqlx::query("insert into private.path_skill_definition(framework_id,revision,content,created_by) values($1::text::uuid,$2,$3::text::jsonb,auth.uid())")
- .bind(&key).bind(next).bind(content).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::path_skill_definition(&mut *db, &key, next, content)
+        .await?;
     sqlx::query(
         "update private.path_skill_framework set revision=$2,archived=$3 where id=$1::text::uuid",
     )
@@ -151,7 +151,6 @@ pub(super) async fn pin(
         return Err(STALE);
     }
     let next = expected.checked_add(1).ok_or(STALE)?;
-    sqlx::query("insert into private.path_skill_pins(run_id,revision,framework_id,framework_revision,created_by) values($1::text::uuid,$2,$3::text::uuid,$4,auth.uid())")
- .bind(run).bind(next).bind(key).bind(version).execute(db).await?;
+    crate::invoice_repository::insert_dao::path_skill_pins(db, run, next, key, version).await?;
     Ok(json!({"revision":next}))
 }

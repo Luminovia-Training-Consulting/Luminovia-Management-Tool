@@ -212,7 +212,15 @@ pub(super) async fn entitle(
     }
     sqlx::query("insert into private.catalogue_org_events(actor_id,organisation_id,request_id,previous_enabled,requested_enabled,previous_version,expected_version,result) values(auth.uid(),$1::text::uuid,$2::text::uuid,$3,$4,$5,$6,$7)").bind(key).bind(req).bind(old).bind(enabled).bind(prior).bind(version).bind(status).execute(&mut *db).await?;
     audit(db,key,&format!("company.premium.{status}"),json!({"requested_enabled":enabled,"previous_enabled":old,"expected_version":version,"actual_version":actual,"request_id":req})).await?;
-    sqlx::query("insert into private.catalogue_org_history(actor_id,request_id,organisation_id,requested_enabled,expected_version,result) values(auth.uid(),$1::text::uuid,$2::text::uuid,$3,$4,$5::text::jsonb)").bind(req).bind(key).bind(enabled).bind(version).bind(result.to_string()).execute(db).await?;
+    crate::invoice_repository::insert_dao::catalogue_org_history(
+        db,
+        req,
+        key,
+        enabled,
+        version,
+        result.to_string(),
+    )
+    .await?;
     Ok(result)
 }
 

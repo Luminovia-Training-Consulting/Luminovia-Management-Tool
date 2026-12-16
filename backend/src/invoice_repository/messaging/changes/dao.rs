@@ -30,14 +30,9 @@ pub(super) async fn write_reaction(
     .execute(&mut *db)
     .await?;
     if updated.rows_affected() == 0 {
-        sqlx::query(
-            "insert into private.messaging_write_reaction(message_id,user_id,emoji,removed_at)
-            values($1::text::uuid,auth.uid(),$2,$3::text::timestamptz)",
+        crate::invoice_repository::insert_dao::messaging_write_reaction(
+            db, message, emoji, removed,
         )
-        .bind(message)
-        .bind(emoji)
-        .bind(removed)
-        .execute(db)
         .await?;
     }
     Ok(())

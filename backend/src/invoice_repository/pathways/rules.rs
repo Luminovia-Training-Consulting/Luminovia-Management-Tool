@@ -150,8 +150,13 @@ pub(super) async fn configure(db: &mut PgConnection, q: Curriculum) -> Result<Va
         return Ok(json!(p.try_get::<i32, _>("version")?));
     }
     let next = revision(db, &p, q.p_expected_version).await?;
-    sqlx::query("insert into private.path_write_curricula(program_id,revision,curriculum) values($1::text::uuid,$2,$3::text::jsonb)")
- .bind(&pid).bind(next).bind(configured.then(||q.p_curriculum.to_string())).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::path_write_curricula(
+        &mut *db,
+        &pid,
+        next,
+        configured.then(|| q.p_curriculum.to_string()),
+    )
+    .await?;
     let result = sqlx::query(
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_PATH_WRITE_PROGRAM_3,
     )
@@ -228,8 +233,16 @@ pub(super) async fn exception(db: &mut PgConnection, q: Exception) -> Result<Val
             return Err(STALE);
         }
     }
-    sqlx::query("insert into private.path_write_exceptions(program_id,user_id,position,revision,active,reason,decided_by) values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,auth.uid())")
- .bind(&pid).bind(&person).bind(q.p_position).bind(next).bind(q.p_active).bind(reason).execute(&mut *db).await?;
+    crate::invoice_repository::insert_dao::path_write_exceptions(
+        &mut *db,
+        &pid,
+        &person,
+        q.p_position,
+        next,
+        q.p_active,
+        reason,
+    )
+    .await?;
     audit(
         db,
         &pid,

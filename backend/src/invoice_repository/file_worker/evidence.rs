@@ -87,15 +87,13 @@ pub(super) async fn execute(
         } else {
             json!({})
         };
-        let receipt = sqlx::query(
-            "insert into private.file_worker_evidence_audit(actor_id,action,resource_id,details)
-            values($1::text::uuid,$2,$3::text::uuid,$4::text::jsonb)",
+        let receipt = crate::invoice_repository::insert_dao::file_worker_evidence_audit(
+            db,
+            actor,
+            p.p_kind.audit()?,
+            target.ok_or(BAD)?,
+            details.to_string(),
         )
-        .bind(actor)
-        .bind(p.p_kind.audit()?)
-        .bind(target.ok_or(BAD)?)
-        .bind(details.to_string())
-        .execute(db)
         .await?;
         if receipt.rows_affected() != 1 {
             return Err(STATE);

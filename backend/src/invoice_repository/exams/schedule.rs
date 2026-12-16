@@ -168,15 +168,13 @@ pub(super) async fn extra(db: &mut PgConnection, input: Extra) -> Result<Value> 
         return Err(STALE);
     }
     let next = revision.checked_add(1).ok_or(STALE)?;
-    sqlx::query(
-        "insert into private.timed_extra_allowances(run_id,participant_id,revision,extra_minutes)
- values($1::text::uuid,$2::text::uuid,$3,$4)",
+    crate::invoice_repository::insert_dao::timed_extra_allowances(
+        &mut *db,
+        &run,
+        participant,
+        next,
+        minutes,
     )
-    .bind(&run)
-    .bind(participant)
-    .bind(next)
-    .bind(minutes)
-    .execute(&mut *db)
     .await?;
     audit(db, &run, "course_exam.time_allowance_revised", None).await?;
     Ok(json!(next))

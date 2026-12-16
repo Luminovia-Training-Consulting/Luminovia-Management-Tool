@@ -62,8 +62,10 @@ pub(super) async fn save(db: &mut PgConnection, req: Update<Quiet>) -> Result<Va
         return Err(BAD);
     }
     let changed = if version == 0 {
-        sqlx::query("insert into private.personal_write_attention(user_id,enabled,starts_minute,ends_minute,time_zone)
- values(auth.uid(),$1,$2,$3,$4)").bind(enabled).bind(start).bind(end).bind(time_zone).execute(&mut *db).await?
+        crate::invoice_repository::insert_dao::personal_write_attention(
+            &mut *db, enabled, start, end, time_zone,
+        )
+        .await?
     } else {
         sqlx::query(
             "update private.personal_write_attention set enabled=$1,starts_minute=$2,

@@ -117,9 +117,10 @@ pub(super) async fn prepare_exam(db: &mut PgConnection, input: Exam) -> Result<V
                 .bind(version).bind(action_time).execute(db).await?;
         }
         None => {
-            sqlx::query("insert into private.comment_teaching_write_preparation(run_id,lecturer_id,exam_version)
-                values($1::text::uuid,auth.uid(),$2)")
-                .bind(&course).bind(version).execute(db).await?;
+            crate::invoice_repository::insert_dao::comment_teaching_write_preparation(
+                db, &course, version,
+            )
+            .await?;
         }
     }
     Ok(json!(version))

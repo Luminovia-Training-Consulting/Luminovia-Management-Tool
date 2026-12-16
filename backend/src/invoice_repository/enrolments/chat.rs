@@ -14,8 +14,8 @@ async fn grant(
         sqlx::query("update private.enrol_write_origins set assignment=true,manual=$2,unknown=$3 where room_id=$1::text::uuid")
  .bind(room).bind(live&&manual).bind(live&&unknown).execute(&mut *db).await?;
     } else {
-        sqlx::query("insert into private.enrol_write_origins(room_id,user_id,assignment,unknown) values($1::text::uuid,$2::text::uuid,true,$3)")
- .bind(room).bind(user).bind(live).execute(&mut *db).await?;
+        crate::invoice_repository::insert_dao::enrol_write_origins(&mut *db, room, user, live)
+            .await?;
     }
     if member.is_none() {
         crate::invoice_repository::insert_dao::enrol_write_members(db, &room, &user).await?;

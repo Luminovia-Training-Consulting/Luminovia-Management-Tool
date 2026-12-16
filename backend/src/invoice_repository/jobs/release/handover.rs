@@ -188,8 +188,10 @@ pub(in crate::invoice_repository::jobs) async fn replace(
     old.release(&mut tx, &cancellation, why, false).await?;
     if allowed.is_some() {
         sqlx::query("update private.handover_write_blocks set authorized_publication=true where job_id=$1::text::uuid and not authorized_publication").bind(&old.job).execute(&mut *tx).await?;
-        sqlx::query("insert into private.handover_write_approvals(job_id,lecturer_id,request_id,approved_by,reason) values($1::text::uuid,$2::text::uuid,$3::text::uuid,auth.uid(),$4)")
- .bind(&old.job).bind(&target).bind(&request).bind(why).execute(&mut *tx).await?;
+        crate::invoice_repository::insert_dao::handover_write_approvals(
+            &mut *tx, &old.job, &target, &request, why,
+        )
+        .await?;
     }
     let version: i32 = sqlx::query_scalar(
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_RELEASE_WRITE_JOBS_3,

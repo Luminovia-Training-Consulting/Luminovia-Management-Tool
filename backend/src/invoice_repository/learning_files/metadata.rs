@@ -329,14 +329,12 @@ async fn save(
         return Err(STALE);
     }
     let next = revision.checked_add(1).ok_or(STALE)?;
-    sqlx::query(
-        "insert into private.material_edit_revisions(resource_id,revision,content,changed_by)
-        values($1::text::uuid,$2,$3::text::jsonb,auth.uid())",
+    crate::invoice_repository::insert_dao::material_edit_revisions(
+        &mut *db,
+        key,
+        next,
+        content.to_string(),
     )
-    .bind(key)
-    .bind(next)
-    .bind(content.to_string())
-    .execute(&mut *db)
     .await?;
     audit(
         db,

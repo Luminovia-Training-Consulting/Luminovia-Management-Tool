@@ -432,14 +432,12 @@ pub(in super::super) async fn apply(db: &mut PgConnection, p: Request) -> Result
         results.push(json!({"action":op.action,"id":id,"version":version}));
     }
     let result = json!({"scope":scope,"results":results});
-    sqlx::query(
-        "insert into private.planner_write_commands(actor_id,request_id,request_digest,result)
- values(auth.uid(),$1::text::uuid,$2,$3::text::jsonb)",
+    crate::invoice_repository::insert_dao::planner_write_commands(
+        db,
+        request,
+        hash,
+        result.to_string(),
     )
-    .bind(request)
-    .bind(hash)
-    .bind(result.to_string())
-    .execute(db)
     .await?;
     Ok(result)
 }

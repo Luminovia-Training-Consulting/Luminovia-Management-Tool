@@ -466,7 +466,13 @@ async fn execute_steps(db: &mut PgConnection, p: Input) -> Result<Value> {
             .await?;
     } else if writes && prior.is_none() {
         super::orders::recorded::flush(db).await?;
-        sqlx::query("insert into private.plan_batch_receipts(actor_id,request_id,request_digest,operation_receipts) values(auth.uid(),$1::text::uuid,$2,$3::text::jsonb)").bind(request).bind(hash).bind(serde_json::to_string(&receipts).map_err(|_|INVALID)?).execute(db).await?;
+        crate::invoice_repository::insert_dao::plan_batch_receipts(
+            db,
+            request,
+            hash,
+            serde_json::to_string(&receipts).map_err(|_| INVALID)?,
+        )
+        .await?;
     }
     Ok(
         json!({"format":"luminovia.platform.result","version":1,"applied":p.p_apply,"results":results}),

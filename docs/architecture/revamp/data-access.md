@@ -17,13 +17,22 @@ precedes the row lock. Request-specific pagination stays separate.
 
 ## Transaction-scoped writes
 
-The shared insert DAO defines 35 single-row operations used at 38 sites.
+The shared insert DAO defines 98 single-row operations used at 101 sites.
 Each declaration pairs a column with its value expression. The macro derives
 both lists from those pairs. The function name identifies a static view.
 A request can supply only the declared parameters. The actor comes from
 the current database session. Course copies can omit a retry ID and job
 drafts can omit a course run. Both cases bind a typed null. The caller
-owns the transaction and decides how to handle a conflict.
+owns the transaction and decides how to handle a conflict. Prefer owned
+arguments for already serialized commands, digests and timestamp strings
+so they move directly into bound values. Keep typed arrays intact.
+
+The takeover DAO chooses the profile or company view from the Rust target
+enum. Its caller authorizes the operation before locking, compares the
+expected flag and audits only a single changed row. The handover DAO
+checks expiration at both lock and consumption using the storage clock.
+This prevents a stale plan from authorizing a contact reassignment even
+when the transaction began before expiry.
 
 - Recorded catalogue offers use the same transaction identity for temporary
   staffing. Cleanup checks the current transaction without allocating a new ID.
@@ -122,17 +131,18 @@ another. Individual files are also checked against their original baseline. Newl
 legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
-The current inventory has 2,807 explicit SQLx query prefixes in 596
-source files. Of these, 977 occur in 180 files named `dao.rs` or ending in
+The current inventory has 2,744 explicit SQLx query prefixes in 599
+source files. Of these, 986 occur in 186 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 925 builder call
-sites in the reviewed DAOs. The remaining 1,882 SQLx markers form the
+markers alone cannot prove use of a builder. There are 935 builder call
+sites in the reviewed DAOs. The remaining 1,809 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
 | --- | ---: | ---: |
 | Fourteen additional DAOs for analytics, integration, planning, learning files, jobs and wiki links | 45 | 0 |
 | Sixteen additional scoped domain DAOs for catalogue, messaging, planner, materials and assignments | 73 | 0 |
+| Takeover exemptions, transfer waiting list, handover plans, planner series, budgets and launch expiry | 10 | 0 |
 | Shared single-row inserts | 1 | 0 |
 | Catalogue directory, enquiries, availability and subscription reads | 8 | 0 |
 | Subject, expertise, assignment release, staffing and material draft DAOs | 9 | 0 |
@@ -324,7 +334,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,124 files for review. Comments, documentation
+The current scan flagged 1,119 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.
