@@ -13,8 +13,8 @@ import {fileURLToPath} from "node:url";
 import {createConfiguration} from "../../../scripts/testing/fixtures/native-selfhost-env.mjs";
 import {assertLocalDocker, cleanEnvironment,} from "../../../scripts/runtime-lib.mjs";
 import {requireReplayMode} from "../../../scripts/migration-history.mjs";
-import {maintenanceInventory, maintenanceJournalQuery, verifiedJournalCount} from "./daily-updates.mjs";
-import {migrationTransaction} from "../../../scripts/migration-transaction.mjs";
+import {maintenanceInventory, maintenanceQueries, migrationWithHistory, verifiedJournalCount} from "./daily-updates.mjs";
+export {migrationWithHistory};
 
 export const ownershipLabel = "org.luminovia.candidate";
 const root = resolve(import.meta.dirname, "../../..");
@@ -32,8 +32,6 @@ const expectedServices = [
 ].sort();
 const immutable = /^[A-Za-z0-9./_-]+(?::[A-Za-z0-9._-]+)?@sha256:[a-f0-9]{64}$/;
 // Match the hosted Python updater. Keep the original SQL in the history row.
-const migrationLockTimeoutMs = 5_000;
-const migrationStatementTimeoutMs = 180_000;
 const migrationTransactionTimeoutMs = 240_000;
 const migrationBatchTimeoutMs = 900_000;
 const migrationReserveBytes = 2n * 1024n ** 3n;
@@ -300,36 +298,6 @@ export function assertCandidateConfiguration(
         configuration.services.db.container_name,
         "supabase_db_" + scope.project,
     );
-}
-
-// Keep source history byte-exact and exercise the server-side limits used on the VPS.
-export function migrationWithHistory(filename, source, transactionTimeoutMs = migrationTransactionTimeoutMs) {
-    assert(
-        Number.isInteger(transactionTimeoutMs) && transactionTimeoutMs > 0 && transactionTimeoutMs <= migrationTransactionTimeoutMs,
-        "Invalid migration transaction budget.",
-    );
-    assert.match(filename, /^\d{14}_[a-z0-9_]+\.sql$/);
-    // Keep the original bytes in the ledger while replaying pinned historical SQL
-    // inside the same transaction as its history entry.
-    const command = migrationTransaction(filename, source);
-    const begin = /^\s*(?:--[^\n]*\n\s*)*begin(?:\s+transaction)?\s*;/i;
-    assert(
-        begin.test(command) && /commit;\s*$/i.test(command),
-        `Migration requires a transaction envelope: ${filename}`,
-    );
-    const version = filename.slice(0, 14),
-        name = filename.slice(15, -4);
-    const delimiter = "$candidate_history_" + version + "$";
-    assert(!source.includes(delimiter));
-    const record = `INSERT INTO supabase_migrations.schema_migrations(version,name,statements) VALUES ('${version}','${name}',ARRAY[${delimiter}${source}${delimiter}]);\n`;
-    const limits = [
-        `SET LOCAL lock_timeout = ${migrationLockTimeoutMs};`,
-        `SET LOCAL statement_timeout = ${Math.min(migrationStatementTimeoutMs, transactionTimeoutMs)};`,
-        `SET LOCAL transaction_timeout = ${transactionTimeoutMs};`,
-        "SELECT pg_advisory_xact_lock(hashtext('luminovia.schema_migrations'));",
-    ].join("\n");
-    return command.replace(/commit;\s*$/i, () => record + "COMMIT;\n")
-        .replace(begin, (opening) => opening + "\n" + limits + "\n");
 }
 
 // Copy allowed source files without private data or unrelated checkout artifacts.
@@ -1071,15 +1039,9 @@ export async function checkCandidate({
                 for (const binding of bindings ?? [])
                     assert.equal(binding.HostIp, "127.0.0.1");
         }
-        assert.equal(
-            await sql(
-                "SELECT (to_regclass('auth.users') IS NOT NULL AND to_regclass('storage.buckets') IS NOT NULL AND EXISTS(SELECT 1 FROM pg_publication WHERE pubname='supabase_realtime'))::text;",
-            ),
-            "true",
-        );
-        await sql(
-            "CREATE SCHEMA IF NOT EXISTS supabase_migrations; CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations(version text PRIMARY KEY, statements text[], name text);",
-        );
+        const queries = maintenanceQueries();
+        assert.equal(await sql(queries.ready), "true");
+        await sql(queries.bootstrap);
         const stagedMigrations = ({migrationInventory}) => {
             const expected = new Map(migrationInventory.map(({path, sha256}) =>
                 [path.slice("supabase/migrations/".length), sha256]));
@@ -1090,7 +1052,6 @@ export async function checkCandidate({
             );
             return expected;
         };
-        const journalQuery = maintenanceJournalQuery();
         let upgradeMigrationBatch;
         const replay = async (expected, migrations, {upgrade = false} = {}) => {
             assert(
@@ -1102,7 +1063,7 @@ export async function checkCandidate({
                 sha256: expected.get(name),
             }));
             const verifyJournal = async complete => {
-                const output = await sql(journalQuery, 180000, true);
+                const output = await sql(queries.journal, 180000, true);
                 let records;
                 try {
                     records = JSON.parse(output);
@@ -1125,7 +1086,7 @@ export async function checkCandidate({
                 let transactionTimeoutMs = migrationTransactionTimeoutMs;
                 if (upgrade) {
                     // This bound uses only the owned candidate's fixed PGDATA bind mount.
-                    const databaseBytes = await sql("SELECT pg_database_size(current_database());");
+                    const databaseBytes = await sql(queries.size);
                     assert.match(databaseBytes, /^[1-9][0-9]{0,18}$/);
                     const filesystem = statfsSync(join(scratch, "runtime-data/postgres"), {bigint: true});
                     assert(
@@ -1215,8 +1176,7 @@ export async function checkCandidate({
                 service.image,
             ]),
         );
-        const roleSnapshotSQL =
-            "SELECT json_build_object('roles',(SELECT json_agg(r ORDER BY r.rolname) FROM (SELECT rolname,rolsuper,rolinherit,rolcreaterole,rolcreatedb,rolcanlogin,rolreplication,rolconnlimit,rolbypassrls,rolvaliduntil FROM pg_roles) r),'memberships',(SELECT json_agg(m ORDER BY m.role,m.member,m.grantor) FROM (SELECT r.rolname AS role,u.rolname AS member,g.rolname AS grantor,a.admin_option,a.inherit_option,a.set_option FROM pg_auth_members a JOIN pg_roles r ON r.oid=a.roleid JOIN pg_roles u ON u.oid=a.member JOIN pg_roles g ON g.oid=a.grantor) m))::text;";
+        const roleSnapshotSQL = queries.roles;
         const baselineRoles = JSON.parse(await sql(roleSnapshotSQL));
         // Stop writers before replacing mounted source; all data, keys and volumes survive.
         await compose(["stop"], {timeout: 120000});

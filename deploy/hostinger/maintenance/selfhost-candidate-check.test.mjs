@@ -14,7 +14,7 @@ import {pathToFileURL} from "node:url";
 import test from "node:test";
 import {packedHistory} from "../../../scripts/testing/packed-history.mjs";
 import {archivePath, migrationSources} from "../../../scripts/migration-history.mjs";
-import {maintenanceInventory, maintenanceJournalQuery, migrationInventory, verifiedJournalCount} from "./daily-updates.mjs";
+import {maintenanceInventory, maintenanceQueries, migrationInventory, verifiedJournalCount} from "./daily-updates.mjs";
 import {acceptedBaselineMigrations, adaptCandidateApiFixture, adaptStagedCandidateApiFixture, allocateCandidatePorts, assertCandidateConfiguration, baselineFixtureMigrations, candidateApiSuites, candidateCommandFailure, candidateContainerHealthDiagnostics, candidateDatabaseCommand, candidateDatabaseMemoryDiagnostics, candidateDatabaseOptions, candidateServiceDiagnostics, changedRuntimeServices, checkCandidate, financialProbeReceipt, migrationWithHistory, ownershipLabel, stageCandidateSource,} from "./selfhost-candidate-check.mjs";
 
 // The local verifier build and fixture subprocesses must never inherit real credentials.
@@ -678,26 +678,43 @@ test("real failing child diagnostics preserve primary and cleanup errors without
     );
 });
 
+// Verify the journal entry separately from the executable historical SQL.
+// The array must contain one entry with the unmodified UTF-8 bytes.
+function assertJournalInsert(replay, filename, source) {
+    const target = 'INSERT INTO "supabase_migrations"."schema_migrations"';
+    const offset = replay.indexOf(target);
+    assert(offset >= 0 && offset === replay.lastIndexOf(target), filename);
+    const insert = replay.slice(offset + target.length).trimStart();
+    assert(/^\("version", "name", "statements"\) VALUES /.test(insert), filename);
+    const values = insert.slice(insert.indexOf("VALUES ")).replaceAll('"', "");
+    const version = filename.slice(0, 14), name = filename.slice(15, -4);
+    const hex = Buffer.from(source, "utf8").toString("hex");
+    const payload = `pg_catalog.convert_from(pg_catalog.decode('${hex}', 'hex'), 'UTF8')`;
+    const expected = `VALUES ('${version}', '${name}', pg_catalog.string_to_array(${payload}, ''));`;
+    assert(values.startsWith(expected), filename);
+    assert.equal(values.slice(expected.length).trim(), "COMMIT;", filename);
+}
+
 test("migration replay preserves every original SQL dollar and exact history source", () => {
     const source =
-        "begin;\ncreate function public.fixture() returns text language sql as $$ select '$1 and $& and $$literal'; $$;\ncommit;\n";
+        "begin;\ncreate function public.fixture() returns text language sql as $$ select 'Prüfung $1 and $& and $$literal'; $$;\ncommit;\n";
     const result = migrationWithHistory("20261115111133_fixture.sql", source);
     const delimiter = "$candidate_history_20261115111133$";
-    assert(result.includes("ARRAY[" + delimiter + source + delimiter + "]"));
+    assertJournalInsert(result, "20261115111133_fixture.sql", source);
     assert(
-        result.startsWith(
+        result.replaceAll('"', "").startsWith(
             "begin;\nSET LOCAL lock_timeout = 5000;\n" +
             "SET LOCAL statement_timeout = 180000;\n" +
             "SET LOCAL transaction_timeout = 240000;\n" +
-            "SELECT pg_advisory_xact_lock(hashtext('luminovia.schema_migrations'));\n",
+            "SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('luminovia.schema_migrations'));\n",
         ),
     );
     assert(result.includes(source.slice(source.indexOf("create function"), source.lastIndexOf("commit;"))));
-    assert.equal(result.match(/INSERT INTO supabase_migrations/g).length, 1);
     for (const [name, sql] of [
         ["../../private.sql", source],
         ["20261115111133_fixture.sql", "select 1;"],
         ["20261115111133_fixture.sql", source + delimiter],
+        ["20261115111133_fixture.sql", "begin;\n-- " + delimiter + "\ncommit;\n"],
     ])
         assert.throws(() => migrationWithHistory(name, sql));
 });
@@ -711,7 +728,7 @@ test("the remaining batch duration can shorten a migration and a spent budget is
 });
 
 test("the maintenance journal reads all statements in version order", () => {
-    const query = maintenanceJournalQuery().replaceAll('"', "");
+    const query = maintenanceQueries().journal.replaceAll('"', "");
     assert.match(query, /\bsupabase_migrations\.schema_migrations\b/i);
     assert.match(query, /\border\s+by\s+(?:\w+\.)?version\b/i);
     assert.match(query, /\bstatements\b/i);
@@ -769,13 +786,7 @@ test("every actual application migration can be atomically replayed with its exa
         assert.deepEqual(staged, bytes, name);
         const source = staged.toString("utf8");
         const replay = migrationWithHistory(name, source);
-        assert(
-            replay.includes(
-                "ARRAY[$candidate_history_" + name.slice(0, 14) + "$" + source,
-            ),
-            name,
-        );
-        assert.match(replay, /COMMIT;\s*$/);
+        assertJournalInsert(replay, name, source);
     }
 });
 
@@ -789,7 +800,7 @@ test("released migrations without envelopes are wrapped only with their exact so
         const replay = migrationWithHistory(name, source);
         assert(replay.startsWith("BEGIN;\nSET LOCAL lock_timeout"));
         assert(replay.includes(source));
-        assert(replay.includes("ARRAY[$candidate_history_" + name.slice(0, 14) + "$" + source));
+        assertJournalInsert(replay, name, source);
         assert.throws(() => migrationWithHistory(name, source + "\n-- modified"), /transaction envelope/);
         assert.throws(() => migrationWithHistory("20261126205001_unreviewed.sql", source), /transaction envelope/);
     }

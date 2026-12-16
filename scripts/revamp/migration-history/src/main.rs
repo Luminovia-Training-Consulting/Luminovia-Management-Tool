@@ -1,6 +1,9 @@
 mod artifacts;
 mod compose;
 mod journal_dao;
+mod readiness_dao;
+mod replay;
+mod roles_dao;
 mod runtime;
 mod summary;
 use migration_history::{History, sha256, write_new};
@@ -71,8 +74,31 @@ fn main() -> io::Result<()> {
         return Ok(());
     }
     let (history, pin) = match args.as_slice() {
-        [cmd] if cmd == "journal-query" => {
-            print!("{}", journal_dao::render());
+        [cmd] if cmd == "maintenance-queries" => {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "journal":journal_dao::render(), "bootstrap":journal_dao::bootstrap(),
+                    "roles":roles_dao::render(), "ready":readiness_dao::ready(), "size":readiness_dao::size()
+                })
+            );
+            return Ok(());
+        }
+        [cmd, filename, timeout] if cmd == "maintenance-replay" => {
+            use io::Read;
+            let mut source = String::new();
+            io::stdin()
+                .lock()
+                .take((32 << 20) + 1)
+                .read_to_string(&mut source)?;
+            let timeout = timeout
+                .to_str()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or_default();
+            print!(
+                "{}",
+                replay::render(filename.to_str().unwrap_or_default(), &source, timeout)?
+            );
             return Ok(());
         }
         [cmd, mode] if cmd == "verify-journal" => {
@@ -140,7 +166,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             return Err(io::Error::other(
-                "usage: journal-query | verify-journal prefix|complete | verify-pg-proof structure|installed|candidate | database-summary | release-summary | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
+                "usage: maintenance-queries | maintenance-replay FILENAME TIMEOUT_MS | verify-journal prefix|complete | verify-pg-proof structure|installed|candidate | database-summary | release-summary | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
             ));
         }
     };

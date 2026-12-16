@@ -770,11 +770,32 @@ function proofVerifier() {
 
 // The query has no caller-supplied SQL fragments. Keep the full journal
 // private, including on failure, and require an acknowledgement for this phase.
-export function maintenanceJournalQuery() {
+export function maintenanceQueries() {
     requireReplayMode();
-    return execFileSync(proofVerifier(), ["journal-query"], {
-        cwd: ROOT, env: {}, timeout: 30000, maxBuffer: 4096, encoding: "utf8",
+    const queries = JSON.parse(execFileSync(proofVerifier(), ["maintenance-queries"], {
+        cwd: ROOT, env: {}, timeout: 30000, maxBuffer: 16384, encoding: "utf8",
+    }));
+    for (const key of ["journal", "bootstrap", "ready", "size", "roles"])
+        assert(typeof queries?.[key] === "string" && queries[key].trim().endsWith(";"),
+            "Invalid maintenance query response.");
+    return queries;
+}
+
+export function migrationWithHistory(filename, source, transactionTimeoutMs = 240000) {
+    requireReplayMode();
+    assert(Number.isSafeInteger(transactionTimeoutMs), "Invalid migration transaction budget.");
+    assert(typeof source === "string" && Buffer.byteLength(source) <= 32 * 1024 ** 2,
+        "Invalid migration source.");
+    const result = spawnSync(proofVerifier(), ["maintenance-replay", filename, String(transactionTimeoutMs)], {
+        cwd: ROOT, env: {}, input: source, timeout: 30000, maxBuffer: 100 * 1024 ** 2, encoding: "utf8",
     });
+    if (result.status === 1 && !result.error) {
+        if (result.stderr.includes("transaction budget")) throw new Error("Invalid migration transaction budget.");
+        if (result.stderr.includes("transaction envelope")) throw new Error("Migration requires a transaction envelope.");
+    }
+    assert(!result.error && result.status === 0 && result.stdout.endsWith("COMMIT;\n"),
+        "Invalid migration replay.");
+    return result.stdout;
 }
 
 export function verifiedJournalCount(expected, records, complete) {
