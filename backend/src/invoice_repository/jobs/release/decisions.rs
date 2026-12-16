@@ -1,6 +1,7 @@
 //! A company decision is independent of payment authority. If a bill
 //! exists only finance can finish the rejection, after resolving every line.
 use super::*;
+mod wire_read_dao;
 use std::collections::BTreeMap;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -23,20 +24,26 @@ pub(in crate::invoice_repository::jobs) async fn reviews(
     db: &mut PgConnection,
     _: Empty,
 ) -> Result<Value> {
-    sqlx::query("select id from private.analytics_actor where finance")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    wire_read_dao::finance(&mut *db).await?.ok_or(DENIED)?;
     let mut bills = BTreeMap::<String, Vec<Value>>::new();
-    for row in bounded(sqlx::query("select claim_id::text,number,status::text from private.decision_invoices order by created_at,id limit 50001").fetch_all(&mut *db).await?)?{
-  bills.entry(row.try_get(0)?).or_default().push(json!({"number":row.try_get::<&str,_>(1)?,"status":row.try_get::<&str,_>(2)?}));
- }
+    for row in bounded(wire_read_dao::invoices(&mut *db).await?)? {
+        bills.entry(row.try_get(0)?).or_default().push(json!({
+            "number": row.try_get::<&str, _>(1)?,
+            "status": row.try_get::<&str, _>(2)?
+        }));
+    }
     let mut items = vec![];
-    for row in bounded(sqlx::query("select id::text,job_id::text,title,display_name,decided_at::text from private.decision_pending d order by d.decided_at,d.id limit 50001").fetch_all(db).await?)?{
-  let key:&str=row.try_get(0)?;
-  items.push(json!({"claim_id":key,"job_id":row.try_get::<&str,_>(1)?,"job_title":row.try_get::<&str,_>(2)?,"lecturer_name":row.try_get::<&str,_>(3)?,
-   "requested_at":instant(row.try_get(4)?)?,"invoices":bills.remove(key).unwrap_or_default()}));
- }
+    for row in bounded(wire_read_dao::pending(db).await?)? {
+        let key: &str = row.try_get(0)?;
+        items.push(json!({
+            "claim_id": key,
+            "job_id": row.try_get::<&str, _>(1)?,
+            "job_title": row.try_get::<&str, _>(2)?,
+            "lecturer_name": row.try_get::<&str, _>(3)?,
+            "requested_at": instant(row.try_get(4)?)?,
+            "invoices": bills.remove(key).unwrap_or_default()
+        }));
+    }
     Ok(Value::Array(items))
 }
 struct Decision {
@@ -61,7 +68,7 @@ impl Decision {
             .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        let t=sqlx::query("select job_id::text,lecturer_id::text,own,billed,emergency from private.decision_target").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let t = wire_read_dao::target(&mut *db).await?.ok_or(DENIED)?;
         let teacher: String = t.try_get(1)?;
         crate::invoice_repository::context_dao::Lock::key(&teacher)
             .acquire(&mut *db)
@@ -250,7 +257,7 @@ pub(in crate::invoice_repository::jobs) async fn resolve(
     if bills.is_empty() {
         return Err(STALE);
     }
-    let rows=bounded(sqlx::query("select status::text,active,paid from private.decision_invoices where claim_id=$1::text::uuid limit 50001").bind(&d.claim).fetch_all(&mut *db).await?)?;
+    let rows = bounded(wire_read_dao::invoice_states(&mut *db, &d.claim).await?)?;
     if rows.len() != bills.len() {
         return Err(STALE);
     }

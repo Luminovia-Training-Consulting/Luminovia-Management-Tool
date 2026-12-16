@@ -1,5 +1,6 @@
 use super::*;
 mod dao;
+mod wire_read_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::invoice_repository::jobs) struct Cases {
@@ -47,7 +48,7 @@ pub(in crate::invoice_repository::jobs) async fn settings(
     db: &mut PgConnection,
     _: Empty,
 ) -> Result<Value> {
-    let (mode, hours, version) = dao::settings(db).await?.ok_or(DENIED)?;
+    let (mode, hours, version) = wire_read_dao::settings(db).await?.ok_or(DENIED)?;
     Ok(json!({"mode":mode,"lead_hours":hours,"revision":version}))
 }
 pub(in crate::invoice_repository::jobs) async fn save(
@@ -74,8 +75,8 @@ pub(in crate::invoice_repository::jobs) async fn cases(
     p: Cases,
 ) -> Result<Value> {
     let (at, key) = cursor(p.p_after_at, p.p_after_id)?;
-    let manager = dao::manager(db).await?.ok_or(DENIED)?;
-    let rows = dao::cases(db, p.p_history, at.zip(key)).await?;
+    let manager = wire_read_dao::manager(db).await?.ok_or(DENIED)?;
+    let rows = wire_read_dao::cases(db, p.p_history, at, key).await?;
     let starts = if manager && !p.p_history {
         super::starts::load(db, &rows, "claim_id").await?
     } else {
@@ -105,7 +106,7 @@ pub(in crate::invoice_repository::jobs) async fn page(
 ) -> Result<Value> {
     authorize(db, Scope::Manager, false).await?;
     let (at, key) = cursor(p.p_before_at, p.p_before_id)?;
-    let rows = dao::history(db, p.p_pending, at.zip(key)).await?;
+    let rows = wire_read_dao::page(db, p.p_pending, at, key).await?;
     let mut items = vec![];
     for r in rows {
         items.push(json!({"claim_id":text(&r,"claim_id")?,"job_id":text(&r,"job_id")?,"title":text(&r,"title")?,"display_name":text(&r,"display_name")?,
@@ -126,7 +127,7 @@ pub(in crate::invoice_repository::jobs) async fn submit(
     let key = id(&p.p_claim_id)?;
     let why = reason(&p.p_reason, 5)?;
     let owner = lock(db, &key, Scope::Teacher).await?;
-    let events = bounded(dao::events(db).await?)?;
+    let events = bounded(wire_read_dao::events(db).await?)?;
     let mut event = None;
     for r in events {
         if r.try_get::<Option<&str>, _>(2)?
@@ -140,7 +141,7 @@ pub(in crate::invoice_repository::jobs) async fn submit(
         }
     }
     let removal = event.ok_or(DENIED)?;
-    if let Some((old, note)) = dao::prior(db).await? {
+    if let Some((old, note)) = wire_read_dao::own(db).await? {
         return if old == removal && note == why {
             Ok(Value::Null)
         } else {

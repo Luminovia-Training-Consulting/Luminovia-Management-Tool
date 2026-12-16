@@ -1,5 +1,5 @@
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Order, Query, UpdateStatement};
+use sea_query::{Expr, ExprTrait, Func, Query, UpdateStatement};
 use sqlx::{PgConnection, postgres::PgRow};
 type Result<T> = std::result::Result<T, sqlx::Error>;
 fn time(at: &str) -> Expr {
@@ -10,14 +10,6 @@ fn time(at: &str) -> Expr {
 async fn update(db: &mut PgConnection, q: &UpdateStatement) -> Result<u64> {
     let (s, a) = statement(q);
     Ok(sqlx::query_with(s, a).execute(db).await?.rows_affected())
-}
-pub(super) async fn settings(db: &mut PgConnection) -> Result<Option<(String, i32, i32)>> {
-    let (s, a) = statement(
-        Query::select()
-            .columns(["mode", "lead_hours", "revision"])
-            .from(("private", "appeal_policy")),
-    );
-    sqlx::query_as_with(s, a).fetch_optional(db).await
 }
 pub(super) async fn save(
     db: &mut PgConnection,
@@ -37,80 +29,6 @@ pub(super) async fn save(
     )
     .await
 }
-pub(super) async fn manager(db: &mut PgConnection) -> Result<Option<bool>> {
-    let (s, a) = statement(
-        Query::select()
-            .column("manager")
-            .from(("private", "market_actor")),
-    );
-    sqlx::query_scalar_with(s, a).fetch_optional(db).await
-}
-pub(super) async fn cases(
-    db: &mut PgConnection,
-    history: bool,
-    cursor: Option<(String, String)>,
-) -> Result<Vec<PgRow>> {
-    let mut q = Query::select();
-    q.expr(text("id"))
-        .expr(text("claim_id"))
-        .expr(text("job_id"))
-        .columns(["title", "display_name", "status"])
-        .expr(text("created_at"))
-        .expr(text("resolved_at"))
-        .columns(["claim_status", "own", "invoiced", "emergency"])
-        .from(("private", "release_items_v2"));
-    let field = if history {
-        q.and_where(Expr::col("status").ne("pending"));
-        "resolved_at"
-    } else {
-        q.and_where(Expr::col("status").eq("pending"));
-        "created_at"
-    };
-    // With descending time and ascending ID, equal timestamps advance to the next larger ID.
-    if let Some((at, key)) = cursor {
-        q.and_where(
-            Expr::col(field).lt(time(&at)).or(Expr::col(field)
-                .eq(time(&at))
-                .and(Expr::col("id").gt(uuid(&key)))),
-        );
-    }
-    let (s, a) = statement(
-        q.order_by(field, Order::Desc)
-            .order_by("id", Order::Asc)
-            .limit(201),
-    );
-    sqlx::query_with(s, a).fetch_all(db).await
-}
-pub(super) async fn history(
-    db: &mut PgConnection,
-    pending: bool,
-    cursor: Option<(String, String)>,
-) -> Result<Vec<PgRow>> {
-    let mut q = Query::select();
-    q.expr(text("claim_id"))
-        .expr(text("job_id"))
-        .columns(["title", "display_name", "removal_reason", "reason"])
-        .expr(text("created_at"))
-        .columns(["decision", "decision_reason"])
-        .from(("private", "appeal_history"))
-        .and_where(if pending {
-            Expr::col("decision").is_null()
-        } else {
-            Expr::col("decision").is_not_null()
-        });
-    if let Some((at, key)) = cursor {
-        q.and_where(
-            Expr::tuple([Expr::col("created_at"), Expr::col("claim_id")])
-                .lt(Expr::tuple([time(&at), uuid(&key)])),
-        );
-    }
-    let (s, a) = statement(
-        q.order_by("created_at", Order::Desc)
-            .order_by("claim_id", Order::Desc)
-            .limit(30),
-    );
-    sqlx::query_with(s, a).fetch_all(db).await
-}
 pub(super) async fn owner(db: &mut PgConnection) -> Result<Option<String>> {
     let (s, a) = statement(
         Query::select()
@@ -119,28 +37,6 @@ pub(super) async fn owner(db: &mut PgConnection) -> Result<Option<String>> {
             .lock_exclusive(),
     );
     sqlx::query_scalar_with(s, a).fetch_optional(db).await
-}
-pub(super) async fn events(db: &mut PgConnection) -> Result<Vec<PgRow>> {
-    let (s, a) = statement(
-        Query::select()
-            .expr(text("id"))
-            .expr(text("actor_id"))
-            .column("reason")
-            .from(("private", "appeal_events"))
-            .order_by("created_at", Order::Desc)
-            .order_by("id", Order::Desc)
-            .limit(50001),
-    );
-    sqlx::query_with(s, a).fetch_all(db).await
-}
-pub(super) async fn prior(db: &mut PgConnection) -> Result<Option<(String, String)>> {
-    let (s, a) = statement(
-        Query::select()
-            .expr(text("removal_event_id"))
-            .column("reason")
-            .from(("private", "appeal_write_own")),
-    );
-    sqlx::query_as_with(s, a).fetch_optional(db).await
 }
 pub(super) async fn submit(
     db: &mut PgConnection,

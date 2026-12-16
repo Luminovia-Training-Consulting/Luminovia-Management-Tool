@@ -1,6 +1,7 @@
 //! Class directories and dispatch defaults. An explicit empty selection
 //! suppresses the automatic single reachable contact.
 use super::*;
+mod wire_read_dao;
 use crate::invoice_repository::{links::reachable, period::bounded, records::instant};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -38,7 +39,7 @@ pub(super) async fn premium_list(db: &mut PgConnection, _: account::Empty) -> Re
     if !flag(&actor(db, None, false, false).await?, "companies")? {
         return Err(DENIED);
     }
-    let rows=bounded(sqlx::query("select id::text,enabled,version,updated_at::text from private.class_premium order by name,id limit 50001").fetch_all(db).await?)?;
+    let rows = bounded(wire_read_dao::premium().all(db).await?)?;
     let mut list = Vec::with_capacity(rows.len());
     for r in &rows {
         list.push(json!({"organisation_id":text(r,"id")?,"enabled":r.try_get::<Option<bool>,_>("enabled")?.unwrap_or_default(),
@@ -48,8 +49,11 @@ pub(super) async fn premium_list(db: &mut PgConnection, _: account::Empty) -> Re
 }
 pub(super) async fn series(db: &mut PgConnection, p: Organisation) -> Result<Value> {
     let key = id(&p.p_organisation_id)?;
-    sqlx::query("select id from private.class_organisations where id=$1::text::uuid and (courses or (edition='internal' and member))").bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let rows=bounded(sqlx::query("select id::text,name from private.class_series where organisation_id=$1::text::uuid limit 50001").bind(key).fetch_all(&mut *db).await?)?;
+    wire_read_dao::organisation_access(&key)
+        .optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    let rows = bounded(wire_read_dao::series(&key).all(&mut *db).await?)?;
     let rows = crate::invoice_repository::text_case::named(rows)?;
     Ok(Value::Array(
         rows.iter()
@@ -61,16 +65,19 @@ pub(super) async fn directory(db: &mut PgConnection, p: Organisation) -> Result<
     read(db, &id(&p.p_organisation_id)?).await
 }
 async fn read(db: &mut PgConnection, key: &str) -> Result<Value> {
-    let selected:Option<Option<String>>=sqlx::query_scalar("select s.contact_id::text from private.class_defaults s where s.organisation_id=$1::text::uuid").bind(key).fetch_optional(&mut *db).await?;
+    let selected: Option<Option<String>> = wire_read_dao::selected_contact(key)
+        .optional(&mut *db)
+        .await?
+        .map(|row| row.try_get("contact_id"))
+        .transpose()?;
     crate::invoice_repository::row_dao::class_directory(key)
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let class_rows=bounded(sqlx::query("select id::text,name,meeting_url from private.class_entries where organisation_id=$1::text::uuid limit 50001")
- .bind(key).fetch_all(&mut *db).await?)?;
+    let class_rows = bounded(wire_read_dao::entries(key).all(&mut *db).await?)?;
     let class_rows = crate::invoice_repository::text_case::named(class_rows)?;
     let classes=class_rows.iter().map(|r|Ok(json!({"id":text(r,"id")?,"name":text(r,"name")?,"meeting_url":r.try_get::<Option<&str>,_>("meeting_url")?}))).collect::<Result<Vec<_>>>()?;
-    let rows=bounded(sqlx::query("select id::text,name,email,phone from private.class_contacts where organisation_id=$1::text::uuid limit 50001").bind(key).fetch_all(&mut *db).await?)?;
+    let rows = bounded(wire_read_dao::contacts(key).all(&mut *db).await?)?;
     let rows = crate::invoice_repository::text_case::named(rows)?;
     let mut contacts = Vec::with_capacity(rows.len());
     let mut options = Vec::new();

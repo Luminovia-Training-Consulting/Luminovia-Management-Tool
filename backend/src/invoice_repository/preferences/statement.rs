@@ -15,6 +15,8 @@ use super::{
 use sha2::{Digest, Sha256};
 use sqlx::postgres::PgRow;
 
+mod wire_read_dao;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Input {
@@ -69,9 +71,9 @@ async fn payments(db: &mut PgConnection, keys: &[String]) -> Result<BTreeMap<Str
     if keys.is_empty() {
         return Ok(ledger);
     }
-    for key in bounded(sqlx::query_scalar("select claim_id::text from private.statement_reservations where claim_id=any($1::text[]::uuid[]) limit $2").bind(keys).bind(LIMIT).fetch_all(&mut *db).await?)? {
-   ledger.entry(key).or_default().reserved=true;
- }
+    for key in wire_read_dao::reservations(db, keys, LIMIT as u64).await? {
+        ledger.entry(key).or_default().reserved = true;
+    }
     let mut bills = BTreeMap::new();
     let query = invoices!(" where claim_id=any($1::text[]::uuid[]) limit $2");
     for row in bounded(
@@ -124,9 +126,11 @@ async fn payments(db: &mut PgConnection, keys: &[String]) -> Result<BTreeMap<Str
         };
         bill.items.push((row.try_get(1)?, weight));
     }
-    for row in bounded(sqlx::query("select invoice_id::text,amount::text from private.statement_payments where invoice_id=any($1::text[]::uuid[]) limit $2").bind(&ids).bind(LIMIT).fetch_all(db).await?)?{
-  bills.get_mut(row.try_get::<&str,_>(0)?).ok_or(INVALID)?.paid+=i128::from(cents(row.try_get(1)?)?);
- }
+    for (id, amount) in wire_read_dao::payments(db, &ids, LIMIT as u64).await? {
+        let id = id.ok_or(ReadError::Unavailable)?;
+        let bill = bills.get_mut(&id).ok_or(INVALID)?;
+        bill.paid += i128::from(cents(amount.as_deref().ok_or(ReadError::Unavailable)?)?);
+    }
     for bill in bills.into_values() {
         bill.distribute(|id, n| {
             if let Some(line) = ledger.get_mut(id) {
@@ -138,10 +142,14 @@ async fn payments(db: &mut PgConnection, keys: &[String]) -> Result<BTreeMap<Str
 }
 async fn minutes(db: &mut PgConnection, ids: &[String], all: bool) -> Result<Vec<Value>> {
     let mut minutes = BTreeMap::<String, i64>::new();
-    for r in bounded(sqlx::query("select claim_id::text,starts_at::text,ends_at::text,break_minutes::bigint from private.statement_time where claim_id=any($1::text[]::uuid[]) and ($2 or lecturer_id=auth.uid()) limit $3").bind(ids).bind(all).bind(LIMIT).fetch_all(db).await?)?{
-   let duration=elapsed(stamp(r.try_get(1)?)?,stamp(r.try_get(2)?)?);
-   *minutes.entry(r.try_get(0)?).or_default()+=duration.div_euclid(60_000_000)-r.try_get::<i64,_>(3)?;
- }
+    for entry in wire_read_dao::minutes(db, ids, all, LIMIT as u64).await? {
+        let duration = elapsed(
+            stamp(entry.start.as_deref().ok_or(ReadError::Unavailable)?)?,
+            stamp(entry.end.as_deref().ok_or(ReadError::Unavailable)?)?,
+        );
+        *minutes.entry(entry.claim.ok_or(ReadError::Unavailable)?).or_default() +=
+            duration.div_euclid(60_000_000) - entry.breaks.ok_or(ReadError::Unavailable)?;
+    }
     Ok(minutes
         .into_iter()
         .map(|(claim_id, n)| json!({"claim_id":claim_id,"minutes":n}))

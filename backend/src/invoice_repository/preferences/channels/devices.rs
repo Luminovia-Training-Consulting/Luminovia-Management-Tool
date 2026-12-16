@@ -1,3 +1,4 @@
+mod wire_read_dao;
 use super::super::super::{parse_uuid_bytes, period::stamp, records::instant};
 use super::super::*;
 use crate::invoice_repository::consent_effects;
@@ -43,17 +44,19 @@ fn endpoint(s: &str) -> bool {
             .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '?' | '#' | '\\'))
 }
 pub(in super::super) async fn list(db: &mut PgConnection, _: Empty) -> Result<Value> {
-    let (enabled, public_key): (bool, Option<String>) =
-        sqlx::query_as("select enabled,public_key from private.notice_push")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(ReadError::Unavailable)?;
-    let rows=sqlx::query("select id::text,label,device_token::text,created_at::text,expires_at::text from private.notice_devices d
- where expires_at>$1::text::timestamptz order by d.created_at,d.id").bind(utc(Timestamp::now())).fetch_all(db).await?;
+    let (enabled, public_key) = wire_read_dao::push_config(&mut *db)
+        .await?
+        .ok_or(ReadError::Unavailable)?;
+    let rows = wire_read_dao::devices(db, utc(Timestamp::now())).await?;
     let mut devices = vec![];
     for r in rows {
-        devices.push(json!({"id":r.try_get::<&str,_>("id")?,"label":r.try_get::<&str,_>("label")?,
- "device_token":r.try_get::<&str,_>("device_token")?,"created_at":instant(r.try_get("created_at")?)?,"expires_at":instant(r.try_get("expires_at")?)?}));
+        devices.push(json!({
+            "id": r.id,
+            "label": r.label,
+            "device_token": r.device_token,
+            "created_at": instant(&r.created_at)?,
+            "expires_at": instant(&r.expires_at)?
+        }));
     }
     Ok(json!({"enabled":enabled,"public_key":public_key,"devices":devices}))
 }
@@ -100,11 +103,9 @@ pub(in super::super) async fn register(
     ))
     .acquire(&mut *db)
     .await?;
-    let (enabled, key): (bool, Option<String>) =
-        sqlx::query_as("select enabled,public_key from private.notice_push")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(ReadError::Unavailable)?;
+    let (enabled, key) = wire_read_dao::push_config(&mut *db)
+        .await?
+        .ok_or(ReadError::Unavailable)?;
     if !enabled || key.is_none() {
         return Err(ReadError::Unavailable);
     }
@@ -124,8 +125,7 @@ pub(in super::super) async fn register(
         false
     };
     if !live {
-        let existing=sqlx::query_scalar::<_,String>("select id::text from private.notice_devices where expires_at>$1::text::timestamptz limit 5")
- .bind(utc(now)).fetch_all(&mut *db).await?;
+        let existing = wire_read_dao::active_ids(&mut *db, utc(now)).await?;
         if existing.len() >= 5 {
             return Err(STALE);
         }

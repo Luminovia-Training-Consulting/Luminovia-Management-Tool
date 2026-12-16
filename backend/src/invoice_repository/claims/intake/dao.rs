@@ -53,8 +53,8 @@ pub(super) async fn page(
         );
     }
     let (s, a) = statement(
-        q.order_by("submitted_at", Order::Desc)
-            .order_by("id", Order::Desc)
+        q.order_by(("receivable_intakes", "submitted_at"), Order::Desc)
+            .order_by(("receivable_intakes", "id"), Order::Desc)
             .limit(cursor.limit as u64 + 1),
     );
     Ok(sqlx::query_with(s, a).fetch_all(db).await?)
@@ -68,8 +68,8 @@ pub(super) async fn pending(db: &mut PgConnection, ids: &[String]) -> Result<Vec
             .columns(["title", "accepted_charge"])
             .from(("private", "receivable_pending"))
             .and_where(uuid_set("intake_id", ids))
-            .order_by("intake_id", Order::Asc)
-            .order_by("claim_id", Order::Asc),
+            .order_by(("receivable_pending", "intake_id"), Order::Asc)
+            .order_by(("receivable_pending", "claim_id"), Order::Asc),
     );
     Ok(sqlx::query_with(s, a).fetch_all(db).await?)
 }
