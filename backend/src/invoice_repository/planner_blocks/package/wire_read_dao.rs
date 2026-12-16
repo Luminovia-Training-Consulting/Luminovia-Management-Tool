@@ -53,3 +53,45 @@ pub(super) async fn schedule(
         .await?;
     Ok(super::super::bounded(rows)?)
 }
+
+fn template_query(title: &str, org: &str) -> sea_query::WithQuery {
+    use crate::invoice_repository::activity_dao::{business, business_write};
+    let write = Query::insert()
+        .into_table(("private", "block_load_templates"))
+        .columns(["title", "owner_organisation_id"])
+        .values_panic([Expr::val(title.to_owned()), uuid(org)])
+        .returning(Query::returning().column("id"))
+        .take();
+    business_write(
+        write,
+        business("course_templates", "created", Expr::col(("c", "id"))),
+        Some(Query::select().expr(text("id")).take()),
+    )
+}
+
+pub(super) async fn create_template(
+    db: &mut PgConnection,
+    title: &str,
+    org: &str,
+) -> Result<String> {
+    let (sql, args) = statement(&template_query(title, org));
+    Ok(sqlx::query_scalar_with(sql, args).fetch_one(db).await?)
+}
+
+type Hook = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+);
+
+pub fn block_load_template_hooks() -> &'static [Hook] {
+    use crate::invoice_repository::activity_dao::wire;
+    use std::sync::LazyLock;
+    static SQL: LazyLock<String> =
+        LazyLock::new(|| wire(template_query("", "00000000-0000-0000-0000-000000000000")));
+    static QUERIES: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
+    static HOOKS: LazyLock<[Hook; 1]> =
+        LazyLock::new(|| [("public.course_templates", "id", "all", &*QUERIES)]);
+    &*HOOKS
+}

@@ -55,9 +55,15 @@ const WRITES: &[(&str, &[&str])] = &[
 ];
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
+    let company = super::business_activity::statement_for(
+        luminovia_backend::invoice_repository::company_create_hooks(),
+        "public.organisations",
+    )?;
     for &(table, commands) in WRITES {
         let hashes = commands
             .iter()
+            .copied()
+            .chain((table == "organisations").then_some(company))
             .map(|sql| format!("'{:x}'", Sha256::digest(sql.as_bytes())))
             .collect::<Vec<_>>()
             .join(",");

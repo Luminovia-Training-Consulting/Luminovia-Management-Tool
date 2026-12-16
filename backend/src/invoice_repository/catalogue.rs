@@ -12,6 +12,7 @@ mod catalogue_activity_dao;
 pub use catalogue_activity_dao::catalogue_hooks;
 pub use classes::class_activity_hooks;
 mod company;
+pub use company::company_create_hooks;
 mod controls;
 pub(super) mod courses;
 mod creator;

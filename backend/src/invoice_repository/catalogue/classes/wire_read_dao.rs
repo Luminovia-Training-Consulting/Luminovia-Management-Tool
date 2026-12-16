@@ -154,8 +154,21 @@ pub fn class_activity_hooks() -> &'static [ActivityHook] {
         crate::invoice_repository::activity_dao::wire(create_class_statement("", "", None))
     });
     static COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
-    static HOOKS: LazyLock<[ActivityHook; 1]> =
-        LazyLock::new(|| [("private.course_classes", "id", "all", &*COMMANDS)]);
+    static DEFAULT_SQL: LazyLock<String> = LazyLock::new(|| {
+        crate::invoice_repository::activity_dao::wire(defaults_statement("", None))
+    });
+    static DEFAULT_COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [DEFAULT_SQL.as_str()]);
+    static HOOKS: LazyLock<[ActivityHook; 2]> = LazyLock::new(|| {
+        [
+            ("private.course_classes", "id", "all", &*COMMANDS),
+            (
+                "private.company_dispatch_settings",
+                "organisation_id",
+                "all",
+                &*DEFAULT_COMMANDS,
+            ),
+        ]
+    });
     &*HOOKS
 }
 
@@ -189,4 +202,68 @@ mod create_tests {
         let (nullable, _) = statement(&create_class_statement("key", "name", None));
         assert_eq!(sql, nullable.0);
     }
+}
+
+fn defaults_statement(key: &str, selected: Option<&str>) -> sea_query::WithQuery {
+    use sea_query::{CommonTableExpression, Func, WithQuery};
+    let write = Query::insert()
+        .into_table(("private", "class_write_defaults"))
+        .columns(["organisation_id", "contact_id"])
+        .values_panic([
+            uuid(key).into(),
+            Expr::val(selected.map(str::to_owned))
+                .cast_as("text")
+                .cast_as("uuid")
+                .into(),
+        ])
+        .returning(Query::returning().exprs([Expr::col("organisation_id")]))
+        .take();
+    let mut changed = CommonTableExpression::new();
+    changed.table_name("changed").query(write);
+    let mut notification = Query::insert();
+    notification
+        .into_table(("private", "command_transitions"))
+        .columns(["actor_id", "action", "resource_id"])
+        .select_from(
+            Query::select()
+                .expr(Func::cust("auth.uid"))
+                .expr(Expr::Constant("company.dispatch_contact_changed".into()))
+                .expr(Expr::col("organisation_id"))
+                .from("changed")
+                .take(),
+        )
+        .expect("fixed transition columns");
+    let mut notified = CommonTableExpression::new();
+    notified.table_name("notified").query(notification);
+    let mut events = Query::insert();
+    events
+        .into_table(("private", "command_business_activity"))
+        .columns(["actor_id", "action", "resource_id", "resource_kind"])
+        .select_from(
+            Query::select()
+                .expr(Func::cust("auth.uid"))
+                .expr(Expr::Constant(
+                    "activity.company_dispatch_settings.created".into(),
+                ))
+                .expr(Expr::col("organisation_id"))
+                .expr(Expr::Constant("company_dispatch_settings".into()))
+                .from("changed")
+                .take(),
+        )
+        .expect("fixed activity columns");
+    let mut q = WithQuery::new();
+    q.cte(changed).cte(notified).query(events);
+    q
+}
+
+pub(super) async fn create_defaults(
+    db: &mut PgConnection,
+    key: &str,
+    selected: Option<&str>,
+) -> Result<u64, Error> {
+    let (sql, args) = statement(&defaults_statement(key, selected));
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected())
 }

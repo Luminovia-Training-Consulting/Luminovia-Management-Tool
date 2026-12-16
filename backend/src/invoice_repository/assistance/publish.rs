@@ -48,21 +48,20 @@ async fn save(db: &mut PgConnection, key: &str, version: i32, payload: Value) ->
     if starts >= ends || !crate::invoice_repository::period::known_zone(&d.time_zone) {
         return Err(BAD);
     }
-    let revision: String = sqlx::query_scalar(
-        crate::invoice_repository::business_activity::CREATED_ASSIST_EDIT_REVISIONS,
+    let revision = wire_read_dao::save_revision(
+        db,
+        key,
+        version,
+        d.title_de.trim_matches(' '),
+        d.title_en.trim_matches(' '),
+        d.body_de.trim_matches(' '),
+        d.body_en.trim_matches(' '),
+        d.important,
+        roles.clone(),
+        starts.to_string(),
+        ends.to_string(),
+        d.time_zone,
     )
-    .bind(key)
-    .bind(version)
-    .bind(d.title_de.trim_matches(' '))
-    .bind(d.title_en.trim_matches(' '))
-    .bind(d.body_de.trim_matches(' '))
-    .bind(d.body_en.trim_matches(' '))
-    .bind(d.important)
-    .bind(&*roles)
-    .bind(starts.to_string())
-    .bind(ends.to_string())
-    .bind(d.time_zone)
-    .fetch_one(&mut *db)
     .await?;
     sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_EDIT_NOTICES)
         .bind(revision)
@@ -89,10 +88,7 @@ async fn publish(
     {
         return Err(BAD);
     }
-    sqlx::query(crate::invoice_repository::business_activity::CREATED_ASSIST_EDIT_PUBLICATIONS)
-        .bind(draft)
-        .execute(&mut *db)
-        .await?;
+    wire_read_dao::publish_revision(db, draft).await?;
     let updated =
         sqlx::query(crate::invoice_repository::business_activity::UPDATED_ASSIST_EDIT_NOTICES)
             .bind(draft)

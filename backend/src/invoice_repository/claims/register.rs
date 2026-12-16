@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct New {
@@ -214,12 +215,7 @@ pub(super) async fn credit(db: &mut PgConnection, p: Credit) -> Result<Value> {
         return Err(BAD);
     }
     let (doc, hash) = proof(db, &version).await?;
-    if sqlx::query("select 1 from private.receivable_original where document_sha256=$1")
-        .bind(&hash)
-        .fetch_optional(&mut *db)
-        .await?
-        .is_some()
-    {
+    if wire_read_dao::original_exists(db, &hash).await? {
         return Err(BAD);
     }
     classify(db).await?;

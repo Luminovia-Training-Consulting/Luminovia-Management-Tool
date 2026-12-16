@@ -9,6 +9,7 @@ mod projection_dao;
 mod row_dao;
 pub use pricing::{PRICING_ROUTES, PricingRequest};
 mod academy;
+pub use academy::academy_manage_delegation_hooks;
 pub use academy::{
     academy_assignment_signatures, academy_enrolment_signature, academy_removal_signature,
     academy_role_hooks,
@@ -19,6 +20,7 @@ pub use academy::seat_revision::advance_installation_seat_revision;
 pub use academy::seats::installation_occupancy;
 mod academy_capacity;
 mod academy_profile;
+pub use academy_profile::academy_customer_settings_hooks;
 mod academy_upload;
 mod access;
 mod access_files;
@@ -51,6 +53,7 @@ mod comments;
 mod course_hooks;
 mod course_ownership;
 mod course_series;
+pub use course_series::copy_template_hooks;
 mod coursework;
 mod deletion_index;
 mod deletion_review;
@@ -61,6 +64,7 @@ mod enrolment_pins;
 mod enrolments;
 mod exam_papers;
 mod exams;
+pub use exams::settings_activity_hooks;
 mod files_admin;
 mod forum;
 mod grading;
@@ -94,6 +98,7 @@ mod pathways;
 mod people;
 mod plan;
 mod planner_blocks;
+pub use planner_blocks::block_load_template_hooks;
 mod png;
 mod portal;
 mod profiles;
@@ -145,7 +150,10 @@ pub use accounting::{ACCOUNTING_ROUTES, AccountingRequest};
 pub use registry::PortalRequest;
 mod catalogue;
 pub use catalogue::catalogue_hooks;
-pub use catalogue::{CATALOGUE_ROUTES, CatalogueRequest, class_activity_hooks, creator_copy_hooks};
+pub use catalogue::{
+    CATALOGUE_ROUTES, CatalogueRequest, class_activity_hooks, company_create_hooks,
+    creator_copy_hooks,
+};
 mod amendments;
 mod jobs;
 mod orders;

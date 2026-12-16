@@ -7,6 +7,10 @@ use std::io::{self, Write};
 type JournalSource<'a> = (&'a str, &'a str, &'a str, &'a str, &'a [&'a str]);
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
+    let defaults = super::business_activity::statement_for(
+        luminovia_backend::invoice_repository::class_activity_hooks(),
+        "private.company_dispatch_settings",
+    )?;
     let hooks: &[JournalSource<'_>] = &[
         (
             "claim",
@@ -27,6 +31,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
             "company.dispatch_contact_changed",
             &[
                 sql::CREATED_CLASS_WRITE_DEFAULTS,
+                defaults,
                 sql::REVIEWED_UPDATED_CLASS_WRITE_DEFAULTS,
             ],
         ),

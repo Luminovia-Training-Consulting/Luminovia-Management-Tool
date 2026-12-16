@@ -61,14 +61,147 @@ type ActivityHook = (
     &'static [&'static str],
 );
 
+fn revision_statement(
+    key: &str,
+    version: i32,
+    title_de: &str,
+    title_en: &str,
+    body_de: &str,
+    body_en: &str,
+    important: bool,
+    roles: Vec<String>,
+    starts: String,
+    ends: String,
+    zone: String,
+) -> sea_query::WithQuery {
+    use crate::invoice_repository::activity_dao::{business, business_write};
+    use sea_query::Func;
+    let write = Query::insert()
+        .into_table(("private", "assist_edit_revisions"))
+        .columns([
+            "announcement_id",
+            "revision",
+            "title_de",
+            "title_en",
+            "body_de",
+            "body_en",
+            "important",
+            "audience_roles",
+            "starts_at",
+            "ends_at",
+            "time_zone",
+            "created_by",
+        ])
+        .values_panic([
+            uuid(key).into(),
+            version.into(),
+            title_de.into(),
+            title_en.into(),
+            body_de.into(),
+            body_en.into(),
+            important.into(),
+            roles.into(),
+            Expr::val(starts)
+                .cast_as("text")
+                .cast_as("timestamptz")
+                .into(),
+            Expr::val(ends)
+                .cast_as("text")
+                .cast_as("timestamptz")
+                .into(),
+            zone.into(),
+            Func::cust("auth.uid").into(),
+        ])
+        .returning(Query::returning().exprs([text("id")]))
+        .take();
+    let events = business(
+        "announcement_revisions",
+        "created",
+        Expr::col(("c", "id")).cast_as("uuid"),
+    );
+    business_write(write, events, Some(Query::select().expr(text("id")).take()))
+}
+
+fn publication_statement(draft: &str) -> sea_query::WithQuery {
+    use crate::invoice_repository::activity_dao::{business, business_write};
+    use sea_query::Func;
+    let write = Query::insert()
+        .into_table(("private", "assist_edit_publications"))
+        .columns(["revision_id", "published_by"])
+        .values_panic([uuid(draft).into(), Func::cust("auth.uid").into()])
+        .returning(Query::returning().exprs([Expr::Constant("1".into())]))
+        .take();
+    let events = business("announcement_publications", "created", uuid(draft));
+    business_write(write, events, None)
+}
+
+pub(super) async fn save_revision(
+    db: &mut PgConnection,
+    key: &str,
+    version: i32,
+    title_de: &str,
+    title_en: &str,
+    body_de: &str,
+    body_en: &str,
+    important: bool,
+    roles: Vec<String>,
+    starts: String,
+    ends: String,
+    zone: String,
+) -> Result<String, sqlx::Error> {
+    let (sql, args) = statement(&revision_statement(
+        key, version, title_de, title_en, body_de, body_en, important, roles, starts, ends, zone,
+    ));
+    sqlx::query_scalar_with(sql, args).fetch_one(db).await
+}
+
+pub(super) async fn publish_revision(
+    db: &mut PgConnection,
+    draft: &str,
+) -> Result<(), sqlx::Error> {
+    let (sql, args) = statement(&publication_statement(draft));
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}
+
 pub fn announcement_activity_hooks() -> &'static [ActivityHook] {
     use std::sync::LazyLock;
 
-    static SQL: LazyLock<String> =
-        LazyLock::new(|| crate::invoice_repository::activity_dao::wire(create_statement()));
-    static COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
-    static HOOKS: LazyLock<[ActivityHook; 1]> =
-        LazyLock::new(|| [("private.portal_announcements", "id", "all", &*COMMANDS)]);
+    use crate::invoice_repository::activity_dao::wire;
+    static SQL: LazyLock<[String; 3]> = LazyLock::new(|| {
+        [
+            wire(create_statement()),
+            wire(revision_statement(
+                "",
+                0,
+                "",
+                "",
+                "",
+                "",
+                false,
+                vec![],
+                String::new(),
+                String::new(),
+                String::new(),
+            )),
+            wire(publication_statement("")),
+        ]
+    });
+    static CREATE: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL[0].as_str()]);
+    static REVISIONS: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL[1].as_str()]);
+    static PUBLICATIONS: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL[2].as_str()]);
+    static HOOKS: LazyLock<[ActivityHook; 3]> = LazyLock::new(|| {
+        [
+            ("private.portal_announcements", "id", "all", &*CREATE),
+            ("private.announcement_revisions", "id", "all", &*REVISIONS),
+            (
+                "private.announcement_publications",
+                "revision_id",
+                "all",
+                &*PUBLICATIONS,
+            ),
+        ]
+    });
     &*HOOKS
 }
 

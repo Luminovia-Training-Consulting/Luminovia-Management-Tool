@@ -1,5 +1,7 @@
 use super::*;
 use md5::{Digest, Md5};
+#[path = "snapshot_dao.rs"]
+mod dao;
 
 pub(super) fn digest(data: &[u8]) -> String {
     super::super::request_keys::fingerprint(data)
@@ -17,14 +19,7 @@ pub(super) fn digest_list(rows: &[String]) -> String {
 
 /// Only use for sources that already have a stable canonical order.
 async fn ordered(db: &mut PgConnection, owner: Option<&str>) -> Result<(usize, String)> {
-    let query = if let Some(id) = owner {
-        sqlx::query("select to_jsonb(r)::text from public.chat_rooms r where r.owner_id=$1::text::uuid order by r.id limit 50001").bind(id)
-    } else {
-        sqlx::query(
-            "select review_hash from private.deletion_account_audit order by review_hash limit 50001",
-        )
-    };
-    let mut rows = query.fetch(db);
+    let mut rows = dao::ordered(db, owner);
     let mut count = 0;
     let mut hash = Md5::new();
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {

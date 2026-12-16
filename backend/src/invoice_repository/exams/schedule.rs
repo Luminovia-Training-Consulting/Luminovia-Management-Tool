@@ -1,6 +1,7 @@
 use super::*;
 
 mod wire_read_dao;
+pub use wire_read_dao::settings_activity_hooks;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -105,10 +106,7 @@ pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
         .execute(&mut *db)
         .await?;
     } else {
-        sqlx::query(crate::invoice_repository::business_activity::CREATED_TIMED_SCHEDULE_SETTINGS)
-            .bind(&run)
-            .execute(&mut *db)
-            .await?;
+        wire_read_dao::create_settings(db, &run).await?;
     }
     milestone.finish(db, &run).await?;
     audit(db, &run, "course_exam.schedule_saved", None).await?;

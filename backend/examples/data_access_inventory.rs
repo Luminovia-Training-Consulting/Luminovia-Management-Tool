@@ -253,7 +253,7 @@ mod tests {
         let mut out = Vec::new();
         worklists(&mut out)?;
         // Independent ceilings prevent progress in one area masking regressions elsewhere.
-        let ceilings = [163, 152, 182, 128, 146, 138];
+        let ceilings = [163, 144, 180, 127, 144, 138];
         let mut totals = [0usize; 6];
         let mut remaining = [0usize; 6];
         for line in std::str::from_utf8(&out).unwrap().lines().skip(1) {
@@ -502,6 +502,10 @@ mod tests {
             ("academy_upload/dao.rs", 0),
             ("academy_upload/status/dao.rs", 0),
             ("access/dao.rs", 0),
+            ("catalogue/company/wire_read_dao.rs", 0),
+            ("catalogue/library/runs/wire_read_dao.rs", 0),
+            ("claims/register/wire_read_dao.rs", 0),
+            ("deletion_review/snapshot_dao.rs", 0),
             ("assessments/dao.rs", 0),
             ("assistance/tickets/dao.rs", 0),
             ("assistance/bulletins/dao.rs", 0),
@@ -831,6 +835,7 @@ mod tests {
                             | r#""pg_catalog.pg_get_triggerdef""#
                             | r#""pg_catalog.set_config""#
                             | r#""to_jsonb""#
+                            | r#""pg_catalog.to_jsonb""#
                             | r#""set_config""#
                             | r#""pg_catalog.obj_description""#
                             | r#""pg_catalog.pg_advisory_xact_lock_shared""#

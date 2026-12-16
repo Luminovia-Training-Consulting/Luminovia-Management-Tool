@@ -18,6 +18,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row};
 mod calendar;
 mod copy;
+pub use copy::copy_template_hooks;
 mod facts;
 mod offer;
 mod plan;

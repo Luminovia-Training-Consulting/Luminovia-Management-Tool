@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 mod manage_dao;
+pub use manage_dao::academy_manage_delegation_hooks;
 mod setup_dao;
 
 fn organisation((id, name, time_zone): setup_dao::Organisation) -> Value {

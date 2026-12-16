@@ -14,6 +14,7 @@ enum Relation {
 }
 
 mod administration;
+pub use administration::academy_manage_delegation_hooks;
 mod chat;
 mod course_write;
 mod courses;
