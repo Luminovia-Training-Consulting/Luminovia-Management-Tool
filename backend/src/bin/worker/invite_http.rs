@@ -273,7 +273,7 @@ async fn reserve_and_send(
     }
     let id = body["invitation_id"]
         .as_str()
-        .filter(|v| super::invite_auth::uuid(v))
+        .filter(|v| super::uuid(v))
         .ok_or(())?;
     let delivery = delivery.ok_or(())?;
     let (sent, args) = match auth.invite(&delivery.email).await {

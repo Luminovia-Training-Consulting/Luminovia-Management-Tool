@@ -1,6 +1,7 @@
 //! Native LTI Deep Linking return endpoint. JWT verification and selection
 //! validation are delegated to the launch worker's existing operations.
 use super::dispatch::Worker;
+use super::uuid as valid_uuid;
 use axum::{
     body::Body,
     http::{HeaderValue, header},
@@ -203,14 +204,6 @@ fn lower_hex_64(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
-fn valid_uuid(value: &str) -> bool {
-    value.len() == 36
-        && value.bytes().enumerate().all(|(index, byte)| match index {
-            8 | 13 | 18 | 23 => byte == b'-',
-            _ => byte.is_ascii_hexdigit(),
-        })
 }
 
 fn valid_origin(value: &str) -> bool {

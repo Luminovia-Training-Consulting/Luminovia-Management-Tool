@@ -1,7 +1,7 @@
 //! Read only the caller's currently selected avatar version. The selected
 //! version is checked on both sides of the object read so stale bytes never
 //! escape after a profile change.
-use super::{document_session::uuid, file_download_http::Service};
+use super::{file_download_http::Service, uuid};
 use serde_json::{Value, json};
 
 const MAX_AVATAR: usize = 2 * 1024 * 1024;

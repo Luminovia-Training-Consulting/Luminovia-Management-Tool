@@ -324,3 +324,31 @@ mod header_tests {
         }
     }
 }
+
+/// Wire identifiers accept either hex case. Canonical lowercase identifiers
+/// used in signed manifests have a separate, stricter contract.
+fn uuid(value: &str) -> bool {
+    value.len() == 36
+        && value.bytes().enumerate().all(|(index, byte)| match index {
+            8 | 13 | 18 | 23 => byte == b'-',
+            _ => byte.is_ascii_hexdigit(),
+        })
+}
+
+#[cfg(test)]
+mod identifier_tests {
+    #[test]
+    fn wire_uuid_accepts_both_cases_and_requires_all_separators() {
+        let id = "e47665a1-a823-4a05-ac77-729327b03923";
+        assert!(super::uuid(id));
+        assert!(super::uuid(&id.to_uppercase()));
+        for invalid in [
+            id.replace('-', ""),
+            id.replace('-', "_"),
+            format!("{id}0"),
+            id.replace('e', "g"),
+        ] {
+            assert!(!super::uuid(&invalid));
+        }
+    }
+}

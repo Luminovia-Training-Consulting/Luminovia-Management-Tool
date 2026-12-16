@@ -1,6 +1,7 @@
 //! Caller-scoped site session for the course-document boundary. This client
 //! carries only the request bearer and never uses a service-role credential.
 
+use super::uuid;
 use serde_json::{Value, json};
 
 const RPCS: &[&str] = &[
@@ -121,11 +122,4 @@ impl super::document_http::Service {
         }
         Ok(result)
     }
-}
-pub(super) fn uuid(value: &str) -> bool {
-    value.len() == 36
-        && value.bytes().enumerate().all(|(index, byte)| match index {
-            8 | 13 | 18 | 23 => byte == b'-',
-            _ => byte.is_ascii_hexdigit(),
-        })
 }

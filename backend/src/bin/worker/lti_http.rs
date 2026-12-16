@@ -153,10 +153,3 @@ pub(super) fn token(headers: &hyper::HeaderMap) -> Option<&str> {
         && value.bytes().all(|b| b.is_ascii_hexdigit()))
     .then_some(value)
 }
-pub(super) fn uuid(value: &str) -> bool {
-    value.len() == 36
-        && value.bytes().enumerate().all(|(i, b)| match i {
-            8 | 13 | 18 | 23 => b == b'-',
-            _ => b.is_ascii_hexdigit(),
-        })
-}

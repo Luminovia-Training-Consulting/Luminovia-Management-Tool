@@ -1,6 +1,6 @@
 //! Download commands share the same verified caller and private files worker.
 //! The client can select a grant but never a bucket, object path or RPC.
-use super::{document_session::uuid, file_download_http::Service};
+use super::{file_download_http::Service, uuid};
 use serde_json::{Value, json};
 
 type Failure = (u16, &'static str);

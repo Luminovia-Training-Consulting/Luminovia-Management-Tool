@@ -1,6 +1,6 @@
 //! Account deletion route contract. Caller identity comes from the already
 //! authenticated account session; plans and operation IDs remain opaque.
-use super::{deletion_http::Service, invite_auth::uuid};
+use super::{deletion_http::Service, uuid};
 use serde_json::{Value, json};
 
 pub(super) async fn handle(

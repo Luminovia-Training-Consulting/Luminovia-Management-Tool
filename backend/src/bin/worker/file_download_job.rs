@@ -1,6 +1,7 @@
 //! Caller scoped job source downloads. The metadata RPC establishes the
 //! authorized source and is rechecked around storage reads and the audit.
 use super::file_download_standard::download_disposition;
+use super::uuid;
 use serde_json::{Value, json};
 
 const MAX_SOURCE_BYTES: usize = 10 * 1024 * 1024;
@@ -116,13 +117,15 @@ async fn select(
         )
         .await
         .ok()?;
+    parse_source(&value)
+}
+
+fn parse_source(value: &Value) -> Option<Source> {
     let object = value.as_object()?;
     let sha256 = object.get("sha256")?.as_str()?;
     let file_name = object.get("file_name")?.as_str()?;
-    if sha256.len() != 64
-        || !sha256
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    if !luminovia_backend::upload_policy::canonical_sha256(sha256)
+        || super::upload_form::safe_name(file_name).is_empty()
     {
         return None;
     }
@@ -154,13 +157,35 @@ fn matches_source(current: Option<&Source>, original: &Source) -> bool {
     })
 }
 
-fn uuid(value: &str) -> bool {
-    value.len() == 36
-        && value.bytes().enumerate().all(|(index, byte)| {
-            if matches!(index, 8 | 13 | 18 | 23) {
-                byte == b'-'
-            } else {
-                byte.is_ascii_hexdigit()
-            }
-        })
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_a_stable_authorized_source_can_be_delivered() {
+        let data = json!({"sha256":"a".repeat(64),"file_name":"source.pdf","max_bytes":512});
+        let original = parse_source(&data).unwrap();
+        assert_eq!(original.limit, 512);
+        assert!(matches_source(parse_source(&data).as_ref(), &original));
+        assert!(!matches_source(None, &original));
+        for (key, value) in [
+            ("file_name", json!("different.pdf")),
+            ("sha256", json!("b".repeat(64))),
+            ("max_bytes", json!(1024)),
+        ] {
+            let mut changed = data.clone();
+            changed[key] = value;
+            assert!(!matches_source(parse_source(&changed).as_ref(), &original));
+        }
+        for (key, value) in [
+            ("sha256", json!("A".repeat(64))),
+            ("file_name", json!("../")),
+            ("max_bytes", json!(0)),
+            ("max_bytes", json!(MAX_SOURCE_BYTES + 1)),
+            ("max_bytes", json!("512")),
+        ] {
+            let mut invalid = data.clone();
+            invalid[key] = value;
+            assert!(parse_source(&invalid).is_none());
+        }
+    }
 }

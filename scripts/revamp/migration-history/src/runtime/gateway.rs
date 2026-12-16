@@ -38,3 +38,42 @@ pub(super) fn verify(raw: &str) -> io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const GATEWAY: &str = include_str!("../../../../../deploy/hostinger/Caddyfile");
+
+    #[test]
+    fn production_gateway_covers_native_entry_points_and_portal_contract() {
+        verify(GATEWAY).unwrap();
+        let groups = storage_gateway::parse(GATEWAY).unwrap();
+        let families = storage_gateway::function_routes(&groups).unwrap();
+        for name in [
+            "accounts",
+            "calendar-feed",
+            "company-integration",
+            "course-documents",
+            "files",
+            "human-login",
+            "human-recovery",
+            "invite-lecturer",
+            "learning-lti",
+            "mail-admin",
+            "portal-api",
+            "website-enquiries",
+        ] {
+            assert!(families.contains_key(name), "{name}");
+        }
+        assert_eq!(families.len(), 12);
+    }
+
+    #[test]
+    fn missing_calendar_route_or_recovery_policy_stops_packaging() {
+        for original in ["/functions/v1/calendar-feed", "email_recovery_required"] {
+            let modified = GATEWAY.replace(original, "not-configured");
+            assert_ne!(modified, GATEWAY);
+            assert!(verify(&modified).is_err(), "{original}");
+        }
+    }
+}

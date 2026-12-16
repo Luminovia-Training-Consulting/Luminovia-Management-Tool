@@ -2,7 +2,7 @@ use super::{invite_auth::InviteAuth, invite_store::InviteStore};
 use serde_json::{Value, json};
 
 fn uuid(value: &Value) -> Option<&str> {
-    value.as_str().filter(|v| super::invite_auth::uuid(v))
+    value.as_str().filter(|v| super::uuid(v))
 }
 
 fn error(status: u16, code: &str) -> (u16, Value) {

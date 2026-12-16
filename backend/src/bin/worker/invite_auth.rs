@@ -1,5 +1,6 @@
 //! Fixed-endpoint Auth invitation delivery. This client owns only the
 //! service-role credential used after a caller-scoped reservation succeeds.
+use super::uuid;
 use luminovia_backend::invoice_repository::identity_worker::definite_rejection;
 use reqwest::{Client, Url, header::HeaderValue};
 use serde::Deserialize;
@@ -198,17 +199,6 @@ fn valid_email(email: &str) -> bool {
         && !email
             .chars()
             .any(|character| character.is_whitespace() || character.is_control())
-}
-
-pub(super) fn uuid(value: &str) -> bool {
-    value.len() == 36
-        && value.bytes().enumerate().all(|(index, byte)| {
-            if matches!(index, 8 | 13 | 18 | 23) {
-                byte == b'-'
-            } else {
-                byte.is_ascii_hexdigit()
-            }
-        })
 }
 
 impl InviteAuth {

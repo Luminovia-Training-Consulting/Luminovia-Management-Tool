@@ -1,6 +1,6 @@
 //! Native LTI NRPS memberships endpoint. Authentication and roster scope checks
 //! remain in the launch worker; this adapter handles HTTP projection only.
-use super::{dispatch::Worker, lti_http::uuid as valid_uuid};
+use super::{dispatch::Worker, uuid as valid_uuid};
 use axum::{
     body::Body,
     http::{HeaderValue, header},

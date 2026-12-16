@@ -1,7 +1,8 @@
+use axum::body::Body;
 use http_body_util::BodyExt;
-use hyper::body::Incoming;
 use multer::Multipart;
 use std::collections::BTreeSet;
+use unicode_normalization::UnicodeNormalization;
 
 pub(super) struct Form {
     pub bytes: Vec<u8>,
@@ -11,19 +12,19 @@ pub(super) struct Form {
 }
 
 pub(super) async fn parse(
-    body: Incoming,
+    body: Body,
     content_type: &str,
     limit: usize,
 ) -> Result<Form, (u16, &'static str)> {
     let boundary = multer::parse_boundary(content_type).map_err(|_| (400, "invalid_request"))?;
-    let stream = http_body_util::Limited::new(body, limit + 16384).into_data_stream();
+    let stream = http_body_util::Limited::new(body, limit.saturating_add(16384)).into_data_stream();
     let mut multipart = Multipart::new(stream, boundary);
     let mut bytes = None;
     let mut name = None;
     let mut mime = None;
     let mut fields = Vec::<(String, Option<String>)>::new();
     let mut seen = BTreeSet::new();
-    let mut total = 0usize;
+    let mut metadata_size = 0usize;
     while let Some(mut field) = multipart
         .next_field()
         .await
@@ -45,8 +46,7 @@ pub(super) async fn parse(
                 .unwrap_or_default();
             let mut data = Vec::new();
             while let Some(chunk) = field.chunk().await.map_err(|_| (400, "invalid_request"))? {
-                total = total.checked_add(chunk.len()).ok_or((413, "file_size"))?;
-                if total > limit.saturating_add(16384) {
+                if chunk.len() > limit.saturating_sub(data.len()) {
                     return Err((413, "file_size"));
                 }
                 data.extend_from_slice(&chunk);
@@ -57,8 +57,10 @@ pub(super) async fn parse(
         } else {
             let mut data = Vec::new();
             while let Some(chunk) = field.chunk().await.map_err(|_| (400, "invalid_request"))? {
-                total = total.checked_add(chunk.len()).ok_or((413, "file_size"))?;
-                if total > limit.saturating_add(16384) || data.len() + chunk.len() > 8192 {
+                metadata_size = metadata_size
+                    .checked_add(chunk.len())
+                    .ok_or((413, "file_size"))?;
+                if metadata_size > 16384 || chunk.len() > 8192usize.saturating_sub(data.len()) {
                     return Err((413, "file_size"));
                 }
                 data.extend_from_slice(&chunk);
@@ -77,23 +79,86 @@ pub(super) async fn parse(
     })
 }
 
-fn safe_name(input: &str) -> String {
-    let base = input.rsplit(['/', '\\']).next().unwrap_or("");
-    let filtered: String = base.chars().filter(|c| !c.is_control()).collect();
-    let base = filtered.trim();
-    if base.chars().count() <= 200 {
-        return base.to_owned();
+/// Match the browser's UTF-16 limit without splitting a Unicode scalar.
+/// Keep an allowed extension intact so the scanner and download agree.
+pub(super) fn safe_name(input: &str) -> String {
+    let mut name: String = input
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_control())
+        .nfc()
+        .collect();
+    let trimmed = name.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    if trimmed.len() != name.len() {
+        name = trimmed.to_owned();
     }
-    let suffix = base
-        .rfind('.')
-        .filter(|&i| {
-            base.len() - i - 1 >= 1
-                && base.len() - i - 1 <= 8
-                && base[i + 1..].bytes().all(|b| b.is_ascii_alphanumeric())
+    if name.encode_utf16().take(201).count() <= 200 {
+        return name;
+    }
+    let suffix = name
+        .rsplit_once('.')
+        .filter(|(_, ext)| {
+            (1..=8).contains(&ext.len()) && ext.bytes().all(|b| b.is_ascii_alphanumeric())
         })
-        .map(|i| &base[i..])
-        .unwrap_or("");
-    let mut out: String = base.chars().take(200 - suffix.chars().count()).collect();
-    out.push_str(suffix);
-    out
+        .map(|(_, ext)| format!(".{ext}"))
+        .unwrap_or_default();
+    let mut remaining = 200 - suffix.len();
+    let end = name
+        .char_indices()
+        .find_map(|(i, c)| {
+            if c.len_utf16() > remaining {
+                return Some(i);
+            }
+            remaining -= c.len_utf16();
+            None
+        })
+        .unwrap_or(name.len());
+    name.truncate(end);
+    name.push_str(&suffix);
+    name
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const TYPE: &str = "multipart/form-data; boundary=example";
+    fn request(extra: &str) -> Body {
+        Body::from(format!(
+            "--example\r\nContent-Disposition: form-data; name=\"file\"; filename=\"notes.pdf\"\r\nContent-Type: application/pdf\r\n\r\n%PDF-\r\n{extra}--example--\r\n"
+        ))
+    }
+
+    #[tokio::test]
+    async fn multipart_enforces_file_size_separately_from_field_overhead() {
+        let form = parse(request(""), TYPE, 5).await.unwrap();
+        assert_eq!(form.bytes, b"%PDF-");
+        assert_eq!(form.mime, "application/pdf");
+        assert_eq!(form.name, "notes.pdf");
+        assert_eq!(
+            parse(request(""), TYPE, 4).await.err(),
+            Some((413, "file_size"))
+        );
+        let extra = "--example\r\nContent-Disposition: form-data; name=\"file\"; filename=\"other.pdf\"\r\n\r\nfile\r\n";
+        assert_eq!(
+            parse(request(extra), TYPE, 5).await.err(),
+            Some((400, "invalid_request"))
+        );
+    }
+
+    #[test]
+    fn upload_and_download_share_normalized_bounded_names() {
+        use super::super::file_download_standard::download_disposition;
+        let input = "../dir\\ Cafe\u{301}\r\n (1).pdf ";
+        assert_eq!(safe_name(input), "Café (1).pdf");
+        assert_eq!(
+            download_disposition(input),
+            "attachment; filename*=UTF-8''Caf%C3%A9%20%281%29.pdf"
+        );
+        let name = safe_name(&format!("{}a.pdf", "🎓".repeat(120)));
+        assert_eq!(name.encode_utf16().count(), 200);
+        assert!(name.ends_with(".pdf"));
+        assert_eq!(safe_name(&name), name);
+    }
 }

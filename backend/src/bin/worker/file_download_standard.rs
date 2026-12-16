@@ -1,9 +1,8 @@
 //! Standard caller-authorized clean-file download, with audit and a final
 //! version/access check before the bytes leave the service.
-use super::{document_session::uuid, file_download_http::Service};
+use super::{file_download_http::Service, uuid};
 use luminovia_backend::upload_policy::canonical_sha256 as valid_digest;
 use serde_json::{Value, json};
-use unicode_normalization::UnicodeNormalization;
 
 use luminovia_backend::upload_policy::MAX_FILE_SIZE;
 
@@ -33,7 +32,7 @@ pub(super) async fn handle(
             None => return Err((400, "invalid_request")),
         },
     };
-    if action != "download" || input.get("version_id").is_some() && requested_version.is_none() {
+    if action != "download" {
         return Err((400, "invalid_request"));
     }
 
@@ -50,7 +49,7 @@ pub(super) async fn handle(
     }
     let document_id = document["id"]
         .as_str()
-        .filter(|value| uuid(value))
+        .filter(|value| value.eq_ignore_ascii_case(id))
         .ok_or((403, "access_denied"))?;
     let version_id = requested_version
         .or_else(|| document["current_version_id"].as_str())
@@ -193,38 +192,7 @@ fn same_version(before: &Value, after: &Value) -> bool {
 }
 
 pub(super) fn download_disposition(input: &str) -> String {
-    let normalized: String = input.nfc().collect();
-    let base = normalized
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or_default()
-        .chars()
-        .filter(|character| !character.is_control())
-        .collect::<String>();
-    let mut name = base.trim().to_owned();
-    if name.encode_utf16().count() > 200 {
-        let suffix = name
-            .rsplit_once('.')
-            .filter(|(_, extension)| {
-                (1..=8).contains(&extension.len())
-                    && extension.bytes().all(|byte| byte.is_ascii_alphanumeric())
-            })
-            .map(|(_, extension)| format!(".{extension}"))
-            .unwrap_or_default();
-        let limit = 200usize.saturating_sub(suffix.encode_utf16().count());
-        let mut truncated = String::new();
-        let mut units = 0;
-        for character in name.chars() {
-            let width = character.len_utf16();
-            if units + width > limit {
-                break;
-            }
-            units += width;
-            truncated.push(character);
-        }
-        truncated.push_str(&suffix);
-        name = truncated;
-    }
+    let name = super::upload_form::safe_name(input);
     let mut encoded = String::new();
     for byte in name.as_bytes() {
         if byte.is_ascii_alphanumeric() || matches!(*byte, b'-' | b'_' | b'.' | b'!' | b'~') {
@@ -235,4 +203,20 @@ pub(super) fn download_disposition(input: &str) -> String {
         }
     }
     format!("attachment; filename*=UTF-8''{encoded}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn final_download_check_rejects_revocation_and_metadata_changes() {
+        let original = json!({"id":"version","object_path":"document/version","sha256":"a".repeat(64),"size_bytes":10,"original_name":"lesson.pdf","mime_type":"application/pdf","status":"clean"});
+        assert!(same_version(&original, &original));
+        assert!(!same_version(&original, &Value::Null));
+        for key in original.as_object().unwrap().keys() {
+            let mut changed = original.clone();
+            changed[key] = Value::Null;
+            assert!(!same_version(&original, &changed), "{key}");
+        }
+    }
 }

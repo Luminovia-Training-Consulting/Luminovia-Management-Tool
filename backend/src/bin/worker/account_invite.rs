@@ -13,7 +13,7 @@ pub(super) async fn handle(
     input: &Value,
     retry: Option<&str>,
 ) -> (u16, Value) {
-    if retry.is_some_and(|id| !super::invite_auth::uuid(id)) {
+    if retry.is_some_and(|id| !super::uuid(id)) {
         return (400, json!({"error":"invalid_request"}));
     }
     let Some(mut invitation) = normalized("account", input) else {
@@ -83,13 +83,11 @@ pub(super) async fn handle(
 
     if retry.is_some() {
         if let (Some(invitation_id), Some(dispatch_id)) = (
-            invitation_id
-                .as_str()
-                .filter(|id| super::invite_auth::uuid(id)),
+            invitation_id.as_str().filter(|id| super::uuid(id)),
             reserved
                 .get("dispatch_id")
                 .and_then(Value::as_str)
-                .filter(|id| super::invite_auth::uuid(id)),
+                .filter(|id| super::uuid(id)),
         ) {
             let outcome = deliver_company(store, auth, dispatch_id).await;
             return (
@@ -111,10 +109,7 @@ pub(super) async fn handle(
         };
         invitation = recovered;
     }
-    let Some(invitation_id) = invitation_id
-        .as_str()
-        .filter(|id| super::invite_auth::uuid(id))
-    else {
+    let Some(invitation_id) = invitation_id.as_str().filter(|id| super::uuid(id)) else {
         return (503, json!({"error":"service_unavailable"}));
     };
     let email = match invitation["email"].as_str() {
@@ -202,9 +197,9 @@ pub(super) async fn deliver_company(
         return "in_progress";
     };
     if delivery.get("deliver") != Some(&Value::Bool(true))
-        || !super::invite_auth::uuid(invitation_id)
-        || !super::invite_auth::uuid(organisation_id)
-        || !super::invite_auth::uuid(key)
+        || !super::uuid(invitation_id)
+        || !super::uuid(organisation_id)
+        || !super::uuid(key)
         || role != "participant"
     {
         return "in_progress";

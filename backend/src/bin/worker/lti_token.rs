@@ -1,5 +1,5 @@
 //! Native LTI Advantage client-credentials token endpoint.
-use super::{dispatch::Worker, lti_http::uuid};
+use super::{dispatch::Worker, uuid};
 use axum::response::Response;
 use http_body_util::BodyExt;
 use hyper::{Request, body::Incoming, header::CONTENT_TYPE};

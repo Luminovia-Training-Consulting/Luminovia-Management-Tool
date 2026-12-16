@@ -3,8 +3,8 @@
 use super::{
     Bound,
     deletion_http::{self, Service},
-    invite_auth::{private_key, uuid},
-    site,
+    invite_auth::private_key,
+    site, uuid,
 };
 use serde_json::Value;
 use std::{env, fs, os::unix::fs::PermissionsExt, path::Path, sync::Arc, time::Duration};

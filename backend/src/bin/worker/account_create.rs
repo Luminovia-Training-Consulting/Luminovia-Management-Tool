@@ -64,15 +64,14 @@ pub(super) async fn handle(
     ) || input_role != Some(role)
         || email.is_empty()
         || display_name.is_empty()
-        || !super::invite_auth::uuid(request_id)
+        || !super::uuid(request_id)
         || if role == "client" {
-            !organisation.as_str().is_some_and(super::invite_auth::uuid)
+            !organisation.as_str().is_some_and(super::uuid)
         } else {
             !organisation.is_null()
         }
-        || participant_company
-            .is_some_and(|id| role != "participant" || !super::invite_auth::uuid(id))
-        || class_id.is_some_and(|id| !super::invite_auth::uuid(id) || participant_company.is_none())
+        || participant_company.is_some_and(|id| role != "participant" || !super::uuid(id))
+        || class_id.is_some_and(|id| !super::uuid(id) || participant_company.is_none())
     {
         return (503, json!({"error":"creation_unavailable"}));
     }
@@ -109,7 +108,7 @@ pub(super) async fn handle(
     let Some(creation_id) = result
         .get("creation_id")
         .and_then(Value::as_str)
-        .filter(|id| super::invite_auth::uuid(id))
+        .filter(|id| super::uuid(id))
     else {
         return (503, json!({"error":"service_unavailable"}));
     };
@@ -167,10 +166,7 @@ pub(super) async fn handle(
     if !failed {
         return (503, json!({"error":"service_unavailable"}));
     }
-    if let Some(user_id) = created_id
-        .as_deref()
-        .filter(|id| super::invite_auth::uuid(id))
-    {
+    if let Some(user_id) = created_id.as_deref().filter(|id| super::uuid(id)) {
         if auth.remove(user_id).await.is_err() {
             return (503, json!({"error":"creation_unavailable"}));
         }

@@ -1,7 +1,7 @@
 //! Storage-only course document orchestration. Caller scoped RPCs authorize
 //! both the initial grant and the final unchanged receipt after slow work.
 use super::document_http::Service;
-use super::{document_render::academy_pdf_brand, document_session::uuid};
+use super::{document_render::academy_pdf_brand, uuid};
 use axum::{
     body::Body,
     http::{HeaderValue, StatusCode, header},

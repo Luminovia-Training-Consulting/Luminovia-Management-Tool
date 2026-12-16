@@ -1,7 +1,8 @@
 //! Academy account invitation and company-scoped participant delivery.
 use super::{
-    invite_auth::{InviteAuth, InviteError, uuid},
+    invite_auth::{InviteAuth, InviteError},
     invite_store::InviteStore,
+    uuid,
 };
 use serde_json::{Value, json};
 

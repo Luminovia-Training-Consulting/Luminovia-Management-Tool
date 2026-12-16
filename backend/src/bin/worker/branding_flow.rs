@@ -1,6 +1,6 @@
 //! The caller and expected version are checked on both sides of the upload.
 //! Only the platform worker can publish the validated raster.
-use super::{branding_http::Service, document_session::uuid};
+use super::{branding_http::Service, uuid};
 use axum::{
     Json,
     http::StatusCode,

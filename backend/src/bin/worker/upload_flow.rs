@@ -2,8 +2,8 @@
 //! Only the version re-read from quarantine may be promoted.
 use super::{
     document_http::Service,
-    document_session::uuid,
     upload_status::{current, terminal},
+    uuid,
 };
 use axum::{
     Json,
@@ -133,7 +133,7 @@ async fn process(
         .map_err(|_| FAILED)?
         .ok_or((401, "authentication_required"))?;
     let (limit, archive) = file_worker::multipart_limits(query).ok_or(BAD)?;
-    let form = super::upload_form::parse(body, content_type, limit).await?;
+    let form = super::upload_form::parse(axum::body::Body::new(body), content_type, limit).await?;
     let size = form.bytes.len();
     let plan =
         file_worker::upload_input_parts(query, &form.name, &form.mime, &form.fields).ok_or(BAD)?;

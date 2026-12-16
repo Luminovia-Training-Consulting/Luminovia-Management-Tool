@@ -118,7 +118,7 @@ impl Signing {
             .as_secs() as i64;
         if exp.checked_sub(iat) != Some(120)
             || exp <= now
-            || !super::lti_http::uuid(jti)
+            || !super::uuid(jti)
             || !claims.is_object()
         {
             return Err(());

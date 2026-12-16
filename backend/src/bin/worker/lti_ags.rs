@@ -1,4 +1,4 @@
-use super::{dispatch::Worker, lti_http::uuid};
+use super::{dispatch::Worker, uuid};
 use axum::{body::Body, http::StatusCode};
 use axum::{
     http::{HeaderValue, header},

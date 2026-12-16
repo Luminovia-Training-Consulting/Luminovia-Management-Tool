@@ -1,11 +1,6 @@
 //! Browser requests use the caller's live portal session. The platform key
 //! signs only the result of a successful, one-use consume operation.
-use super::{
-    lti_claims,
-    lti_http::{json, uuid},
-    lti_sign::Signing,
-    site,
-};
+use super::{lti_claims, lti_http::json, lti_sign::Signing, site, uuid};
 use axum::{body::Body, response::Response};
 use http_body_util::{BodyExt, Limited};
 use hyper::{

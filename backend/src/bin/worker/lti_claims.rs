@@ -21,7 +21,7 @@ pub(super) fn project(base: &str, launch: &Value) -> Result<Value, ()> {
     }
     let id = launch["id"]
         .as_str()
-        .filter(|value| super::lti_http::uuid(value))
+        .filter(|value| super::uuid(value))
         .ok_or(())?;
     let collection = format!("/ags/{id}/lineitems");
     let mut claims = serde_json::Map::new();

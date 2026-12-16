@@ -1,6 +1,7 @@
 //! Response adapter for file downloads on the shared document HTTP service.
 pub(super) use super::document_http::Service;
 
+use super::uuid as valid_uuid;
 use axum::{
     body::Body,
     http::{HeaderValue, StatusCode, header},
@@ -51,14 +52,6 @@ pub(super) async fn handle(service: &Service, token: &str, actor: &str, input: &
             message,
         ),
     }
-}
-
-fn valid_uuid(value: &str) -> bool {
-    value.len() == 36
-        && value.bytes().enumerate().all(|(index, byte)| match index {
-            8 | 13 | 18 | 23 => byte == b'-',
-            _ => byte.is_ascii_hexdigit(),
-        })
 }
 
 fn error(status: StatusCode, message: &str) -> Response {

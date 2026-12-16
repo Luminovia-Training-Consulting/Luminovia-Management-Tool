@@ -1,3 +1,4 @@
+use super::uuid as valid_uuid;
 use serde_json::{Value, json};
 
 impl super::document_http::Service {
@@ -84,15 +85,4 @@ fn worker_error(error: &'static str) -> (u16, &'static str) {
         "PT409" => (409, "version_superseded"),
         _ => (503, "deletion_unavailable"),
     }
-}
-
-fn valid_uuid(value: &str) -> bool {
-    value.len() == 36
-        && value.bytes().enumerate().all(|(i, b)| {
-            if [8, 13, 18, 23].contains(&i) {
-                b == b'-'
-            } else {
-                b.is_ascii_hexdigit()
-            }
-        })
 }

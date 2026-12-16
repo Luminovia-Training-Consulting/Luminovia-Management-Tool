@@ -61,7 +61,7 @@ pub(super) async fn handle(
                 )
                 .await
                 .map_err(|_| (403, "access_denied"))?;
-            if after["version_id"] != version || after["sha256"] != sha {
+            if !same_grant(&grant, &after) {
                 return Err((403, "access_denied"));
             }
             let (name, mime) = if mime == "application/pdf" {
@@ -106,12 +106,7 @@ pub(super) async fn handle(
                 .rpc(token, "expense_receipt_download", &args)
                 .await
                 .map_err(|_| (403, "access_denied"))?;
-            if current["version_id"] != version
-                || current["sha256"] != sha
-                || current["name"] != grant["name"]
-                || current["mime_type"] != grant["mime_type"]
-                || current["size_bytes"] != grant["size_bytes"]
-            {
+            if !same_grant(&grant, &current) {
                 return Err((403, "access_denied"));
             }
             let receipt = service
@@ -132,12 +127,7 @@ pub(super) async fn handle(
                 .rpc(token, "expense_receipt_download", &args)
                 .await
                 .map_err(|_| (403, "access_denied"))?;
-            if final_grant["version_id"] != version
-                || final_grant["sha256"] != sha
-                || final_grant["name"] != grant["name"]
-                || final_grant["mime_type"] != grant["mime_type"]
-                || final_grant["size_bytes"] != grant["size_bytes"]
-            {
+            if !same_grant(&grant, &final_grant) {
                 return Err((403, "access_denied"));
             }
             let name = grant["name"].as_str().ok_or((403, "access_denied"))?;
@@ -174,7 +164,7 @@ pub(super) async fn handle(
                 .rpc(token, rpc, &args)
                 .await
                 .map_err(|_| (403, "access_denied"))?;
-            if after["version_id"] != version || after["sha256"] != sha {
+            if !same_grant(&grant, &after) {
                 return Err((403, "access_denied"));
             }
             let name = grant["name"].as_str().ok_or((403, "access_denied"))?;
@@ -182,6 +172,15 @@ pub(super) async fn handle(
         }
         _ => Err((400, "invalid_request")),
     }
+}
+
+/// Compare all delivery metadata after each remote read or receipt.
+/// A refreshed grant can revoke access independently of a byte change.
+fn same_grant(original: &Value, current: &Value) -> bool {
+    current.is_object()
+        && ["version_id", "sha256", "name", "mime_type", "size_bytes"]
+            .into_iter()
+            .all(|key| original.get(key) == current.get(key))
 }
 
 fn check_grant<'a>(
@@ -257,11 +256,39 @@ async fn verified(
 }
 
 fn uuid(value: Option<&str>) -> bool {
-    value.is_some_and(super::document_session::uuid)
+    value.is_some_and(super::uuid)
 }
 fn lower(value: &str) -> String {
     value.to_ascii_lowercase()
 }
 fn integer(value: &Value, min: u64, max: u64) -> bool {
     value.as_u64().is_some_and(|n| n >= min && n <= max)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rechecks_all_delivery_fields_for_receipts_feedback_and_course_packages() {
+        let mut grant =
+            json!({"version_id":"v","sha256":"a".repeat(64),"size_bytes":4,"name":"content.zip"});
+        assert_eq!(
+            check_grant(&grant, "v", &[], 4).unwrap().1,
+            "application/zip"
+        );
+        assert!(same_grant(&grant, &grant));
+        assert!(check_grant(&grant, "v", &["application/pdf"], 1).is_err());
+        grant["mime_type"] = json!("application/pdf");
+        assert!(check_grant(&grant, "v", &["application/pdf"], 1).is_ok());
+        assert!(!same_grant(&grant, &Value::Null));
+        for key in grant.as_object().unwrap().keys() {
+            let mut revoked = grant.clone();
+            revoked.as_object_mut().unwrap().remove(key);
+            assert!(!same_grant(&grant, &revoked), "{key}");
+        }
+        for size in [0, 3, MAX_BYTES + 1] {
+            grant["size_bytes"] = json!(size);
+            assert!(check_grant(&grant, "v", &[], 4).is_err());
+        }
+    }
 }
