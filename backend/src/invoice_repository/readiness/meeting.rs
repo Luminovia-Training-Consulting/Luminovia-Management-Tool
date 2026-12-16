@@ -1,5 +1,6 @@
 use super::*;
 mod dao;
+pub(super) use dao::signatures;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Link {
@@ -117,16 +118,8 @@ async fn edit(
     let mut version = old;
     if url != before || prior != company {
         version = old.checked_add(1).ok_or(STALE)?;
-        use crate::invoice_repository::business_activity as activity;
         // The run lock above serializes first writes, including absent link rows.
-        let statement = if creating {
-            activity::CREATED_START_LINK_CURRENT
-        } else {
-            activity::UPDATED_START_LINK_CURRENT
-        };
-        if dao::write_current(db, creating, statement, &key, &url, version, company, old).await?
-            == false
-        {
+        if !dao::write_current(db, creating, &key, &url, version, company, old).await? {
             return Err(STALE);
         }
         let mut details = json!({"version":version,"configured":url.is_some()||company});

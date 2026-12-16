@@ -20,19 +20,76 @@ pub(super) async fn access(
         return Ok(BTreeMap::new());
     }
     let names: Vec<_> = tables.into_iter().collect();
-    let rows = sqlx::query_as::<_, (String,i64)>(
-        "select requested.name, t.oid::bigint
-         from unnest($1::text[]) as requested(name)
-         join pg_catalog.pg_class t on t.oid=requested.name::regclass
-         join pg_catalog.pg_class v on v.relname='removal_'||t.oid::text
-          and v.relnamespace='private'::regnamespace and v.relkind='v'
-         where has_table_privilege(current_user,v.oid,'DELETE')
-           and has_table_privilege(current_user,v.oid,'SELECT')
-           and exists(select from pg_catalog.pg_trigger g where g.tgrelid=t.oid and g.tgenabled in ('O','A')
-               and g.tgfoid='private.guard_permanent_deletion()'::regprocedure)
-           and (t.oid<>'public.documents'::regclass or has_column_privilege(current_user,v.oid,'current_version_id','UPDATE'))"
-    ).bind(&names).fetch_all(db).await?;
+    let (sql, args) = crate::invoice_repository::builder::statement(&scope_query(&names));
+    let rows = sqlx::query_as_with(sql, args).fetch_all(db).await?;
     approved_views(&names, rows)
+}
+fn scope_query(names: &[&str]) -> sea_query::SelectStatement {
+    use sea_query::{Expr, ExprTrait, Func, JoinType, Query, extension::postgres::PgExpr};
+    let fixed = |s: &'static str| Expr::Constant(s.into());
+    let current = Expr::from(Func::cust("pg_catalog.current_user"));
+    let relation = Expr::col(("t", "oid"));
+    let view = Expr::col(("v", "oid"));
+    let keys = Query::select()
+        .expr_as(
+            Func::cust("unnest").arg(
+                Expr::val(names.iter().map(|n| n.to_string()).collect::<Vec<_>>())
+                    .cast_as("text[]"),
+            ),
+            "name",
+        )
+        .take();
+    let trigger = Query::select()
+        .column("tgrelid")
+        .from(("pg_catalog", "pg_trigger"))
+        .and_where(Expr::col("tgrelid").eq(relation.clone()))
+        .and_where(Expr::col("tgenabled").is_in(["O", "A"].map(fixed)))
+        .and_where(
+            Expr::col("tgfoid")
+                .eq(fixed("private.guard_permanent_deletion()").cast_as("regprocedure")),
+        )
+        .take();
+    let mut q = Query::select();
+    q.column(("requested", "name"))
+        .expr(relation.clone().cast_as("bigint"))
+        .from_subquery(keys, "requested")
+        .join_as(
+            JoinType::InnerJoin,
+            ("pg_catalog", "pg_class"),
+            "t",
+            relation
+                .clone()
+                .eq(Expr::col(("requested", "name")).cast_as("regclass")),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("pg_catalog", "pg_class"),
+            "v",
+            Expr::col(("v", "relname"))
+                .eq(fixed("removal_").concatenate(relation.clone().cast_as("text")))
+                .and(Expr::col(("v", "relnamespace")).eq(fixed("private").cast_as("regnamespace")))
+                .and(Expr::col(("v", "relkind")).eq(fixed("v"))),
+        );
+    for privilege in ["DELETE", "SELECT"] {
+        q.and_where(
+            Func::cust("pg_catalog.has_table_privilege")
+                .arg(current.clone())
+                .arg(view.clone())
+                .arg(privilege)
+                .into(),
+        );
+    }
+    q.and_where(Expr::exists(trigger))
+        .and_where(
+            relation
+                .ne(fixed("public.documents").cast_as("regclass"))
+                .or(Func::cust("pg_catalog.has_column_privilege")
+                    .arg(current)
+                    .arg(view)
+                    .arg("current_version_id")
+                    .arg("UPDATE")),
+        )
+        .take()
 }
 
 fn approved_views(names: &[&str], rows: Vec<(String, i64)>) -> Result<BTreeMap<String, String>> {

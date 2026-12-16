@@ -3,6 +3,7 @@ use super::*;
 use crate::invoice_repository::learning_remaining::readiness_task_notice;
 #[path = "tasks/dao.rs"]
 mod dao;
+pub(super) use dao::{settings_signatures, task_signatures};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Settings {

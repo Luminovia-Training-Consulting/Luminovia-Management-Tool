@@ -5,6 +5,7 @@ use super::*;
 #[path = "work_edit/dao.rs"]
 mod dao;
 use crate::invoice_repository::write_limits::Capacity;
+pub(super) use dao::signatures;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Save {

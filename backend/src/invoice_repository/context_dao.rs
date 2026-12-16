@@ -21,7 +21,12 @@ fn projection(markers: impl IntoIterator<Item = Marker>) -> SelectStatement {
 }
 fn extend(query: &mut SelectStatement, markers: impl IntoIterator<Item = Marker>) {
     for Marker(key, value) in markers {
-        query.expr(Func::cust("set_config").arg(key).arg(value).arg(true));
+        query.expr(
+            Func::cust("pg_catalog.set_config")
+                .arg(key)
+                .arg(value)
+                .arg(true),
+        );
     }
 }
 

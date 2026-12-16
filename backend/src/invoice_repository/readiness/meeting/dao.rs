@@ -1,7 +1,8 @@
 //! Permission-scoped meeting-link facts and locks.
 use super::super::{DENIED, PgConnection, Result};
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Func, JoinType, LockType, Query};
+use sea_query::{Expr, ExprTrait, Func, JoinType, LockType, Query, WithQuery};
+use std::sync::LazyLock;
 
 pub(super) async fn visit_times(
     db: &mut PgConnection,
@@ -97,25 +98,79 @@ pub(super) async fn current(
     Ok(sqlx::query_as_with(sql, args).fetch_optional(db).await?)
 }
 
+fn write(
+    creating: bool,
+    key: &str,
+    url: Option<String>,
+    version: i32,
+    company: bool,
+    old: i32,
+) -> WithQuery {
+    use crate::invoice_repository::readiness::activity_dao::{business, business_write};
+    let action = if creating { "created" } else { "updated" };
+    let events = business(
+        "course_meeting_links",
+        action,
+        Expr::col(("c", "course_run_id")),
+    );
+    if creating {
+        business_write(
+            Query::insert()
+                .into_table(("private", "start_link_current"))
+                .columns(["course_run_id", "url", "version", "company_platform"])
+                .values_panic([
+                    uuid(key),
+                    Expr::val(url),
+                    Expr::val(version),
+                    Expr::val(company),
+                ])
+                .returning_col("course_run_id")
+                .take(),
+            events,
+            None,
+        )
+    } else {
+        business_write(
+            Query::update()
+                .table(("private", "start_link_current"))
+                .value("url", url)
+                .value("version", version)
+                .value("company_platform", company)
+                .and_where(Expr::col("course_run_id").eq(uuid(key)))
+                .and_where(Expr::col("version").eq(old))
+                .returning_col("course_run_id")
+                .take(),
+            events,
+            None,
+        )
+    }
+}
+
+pub(in crate::invoice_repository) fn signatures() -> &'static [&'static str] {
+    use crate::invoice_repository::readiness::activity_dao::wire;
+    static SQL: LazyLock<[String; 2]> = LazyLock::new(|| {
+        [
+            wire(write(true, "", None, 0, false, 0)),
+            wire(write(false, "", None, 0, false, 0)),
+        ]
+    });
+    static LIST: LazyLock<[&str; 2]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
+    &*LIST
+}
+
 pub(super) async fn write_current(
     db: &mut PgConnection,
     creating: bool,
-    sql: &'static str,
     key: &str,
     url: &Option<String>,
     version: i32,
     company: bool,
     old: i32,
 ) -> Result<bool> {
-    let query = sqlx::query(sql)
-        .bind(key)
-        .bind(url)
-        .bind(version)
-        .bind(company);
-    let result = if creating {
-        query.execute(db).await?
-    } else {
-        query.bind(old).execute(db).await?
-    };
-    Ok(result.rows_affected() == 1)
+    let (sql, args) = statement(&write(creating, key, url.clone(), version, company, old));
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected()
+        == 1)
 }

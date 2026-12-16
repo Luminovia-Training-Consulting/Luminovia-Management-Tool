@@ -16,6 +16,7 @@ pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
         .chain(sql::ADDITIONAL)
         .chain(sql::COMPOUND)
         .chain(luminovia_backend::invoice_repository::accounting_hooks())
+        .chain(luminovia_backend::invoice_repository::readiness_business_hooks())
     {
         tables.insert(table);
     }
@@ -44,6 +45,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         .chain(sql::ADDITIONAL)
         .chain(sql::COMPOUND)
         .chain(luminovia_backend::invoice_repository::accounting_hooks())
+        .chain(luminovia_backend::invoice_repository::readiness_business_hooks())
     {
         let (original_key, original_filter, queries) =
             by_table.entry(table).or_insert((key, filter, Vec::new()));

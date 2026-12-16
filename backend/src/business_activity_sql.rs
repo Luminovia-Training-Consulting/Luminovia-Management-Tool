@@ -198,16 +198,6 @@ commands! {
         CREATED_IMPORT_EXAMS: "created",
             "insert into private.import_exams(run_id,required,updated_by) values($1::text::uuid,true,auth.uid())", "$1::text::uuid";
     }
-    ("private", "course_readiness_tasks", "id", "all") {
-        UPDATED_START_EDIT_TASKS: "updated",
-            "update private.start_edit_tasks set title=$1,responsible_user_id=$2::text::uuid,required=$3,due_at=$4::text::timestamptz,completed_at=$5::text::timestamptz,completed_by=$6::text::uuid,archived_at=$7::text::timestamptz,version=$9 where id=$8::text::uuid and version=$10", "id";
-        CREATED_START_EDIT_TASKS: "created",
-            "insert into private.start_edit_tasks(course_run_id,title,responsible_user_id,required,due_at) values($1::text::uuid,$2,$3::text::uuid,$4,$5::text::timestamptz) returning id::text", "id::uuid", "", "*";
-        UPDATED_START_DONE_TASKS: "updated",
-            "update private.start_done_tasks set completed_at=$4::text::timestamptz,completed_by=auth.uid(),version=$2 where id=$1::text::uuid and version=$3", "id";
-        UPDATED_START_DONE_TASKS_2: "updated",
-            "update private.start_done_tasks set completed_at=null,completed_by=null,version=$2 where id=$1::text::uuid and version=$3", "id";
-    }
     ("private", "course_submission_settings", "run_id", "all") {
         CREATED_CW_SETTINGS_INTAKE: "created",
             "insert into private.cw_settings_intake(run_id,enabled) values($1::text::uuid,$2)", "run_id";
@@ -299,8 +289,6 @@ commands! {
             "insert into private.progress_make_task(creator_id,assignee_id,scope,title,description,state,due_at,time_zone,source_message_id,client_id,request_payload)
  values(auth.uid(),$1::text::uuid,'operations',$2,$3,'open',$4::text::timestamptz,$5,null,$7::text::uuid,$6::text::jsonb)
  returning id::text", "id::uuid", "", "*";
-        CREATED_WORK_EDIT_TASKS: "created",
-            "insert into private.work_edit_tasks(creator_id,assignee_id,scope,title,description,state,due_at,time_zone,source_message_id,client_id,request_payload) values(auth.uid(),$1::text::uuid,$2,$3,$4,$5,$6::text::timestamptz,$7,$8::text::uuid,$9::text::uuid,$10::text::jsonb) returning id::text,scope", "id::uuid", "where scope='operations'", "id";
     }
     ("public", "client_organisation_memberships", "organisation_id", "all") {
         CREATED_ACADEMY_ROLE_CLIENT: "created",

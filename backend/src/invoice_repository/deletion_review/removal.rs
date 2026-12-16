@@ -17,6 +17,7 @@ pub use auth::configure;
 mod assignment;
 mod manifest;
 mod markers;
+mod policy_dao;
 mod preflight;
 pub(super) mod storage;
 
@@ -205,7 +206,10 @@ impl Worker<'_> {
             .transaction(session, false, "/rpc/deletion_execution", false)
             .await?;
         auth.commit().await?;
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self
+            .pool
+            .begin_with(crate::invoice_repository::session_dao::FRESH)
+            .await?;
         preflight::check(&mut tx, session).await?;
         Ok(tx)
     }

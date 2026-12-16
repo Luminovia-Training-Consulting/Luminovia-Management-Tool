@@ -20,6 +20,7 @@ enum Facts {
     Account,
     Alerts,
 }
+use super::activity_dao;
 mod read_dao;
 use read_dao::Source;
 mod batch;
@@ -189,4 +190,45 @@ async fn account(db: &mut PgConnection) -> Result<Actor> {
 use read_dao::{audit, target};
 pub(super) async fn save_task_in_transaction(db: &mut PgConnection, args: Value) -> Result<Value> {
     work_edit::save(db, serde_json::from_value(args).map_err(|_| BAD)?).await
+}
+
+type BusinessHook = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+);
+
+pub fn readiness_business_hooks() -> &'static [BusinessHook] {
+    static HOOKS: std::sync::LazyLock<[BusinessHook; 3]> = std::sync::LazyLock::new(|| {
+        [
+            (
+                "private.course_readiness_tasks",
+                "id",
+                "all",
+                tasks::task_signatures(),
+            ),
+            (
+                "private.course_meeting_links",
+                "course_run_id",
+                "all",
+                meeting::signatures(),
+            ),
+            (
+                "private.work_tasks",
+                "id",
+                "operations_task",
+                work_edit::signatures(),
+            ),
+        ]
+    });
+    &*HOOKS
+}
+
+pub fn readiness_state_statements(table: &str) -> &'static [&'static str] {
+    match table {
+        "course_start_policies" => planning::signatures(),
+        "course_readiness_settings" => tasks::settings_signatures(),
+        _ => &[],
+    }
 }

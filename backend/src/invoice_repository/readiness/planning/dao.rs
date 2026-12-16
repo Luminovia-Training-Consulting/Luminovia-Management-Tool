@@ -1,7 +1,8 @@
 //! Assignment and staff queries for readiness planning.
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, JoinType, Query, SelectStatement};
+use sea_query::{Expr, ExprTrait, Func, JoinType, OnConflict, Query, SelectStatement};
 use sqlx::{PgConnection, postgres::PgRow, query_as_with, query_scalar_with};
+use std::sync::LazyLock;
 
 pub(super) async fn lock_profiles(
     db: &mut PgConnection,
@@ -154,6 +155,33 @@ pub(super) async fn range(
     let (sql, args) = statement(query.limit(50001));
     sqlx::query_with(sql, args).fetch_all(db).await
 }
+fn policy(key: &str, who: &str, backup: Option<String>, version: i32) -> sea_query::WithQuery {
+    use crate::invoice_repository::readiness::activity_dao::state_write;
+    let write = Query::insert()
+        .into_table(("private", "start_assign_policy"))
+        .columns([
+            "course_run_id",
+            "responsible_user_id",
+            "backup_user_id",
+            "version",
+        ])
+        .values_panic([
+            uuid(key),
+            uuid(who),
+            Expr::val(backup).cast_as("text").cast_as("uuid"),
+            Expr::val(version),
+        ])
+        .on_conflict(
+            OnConflict::column("course_run_id")
+                .update_columns(["responsible_user_id", "backup_user_id", "version"])
+                .value("checked_at", Expr::null())
+                .to_owned(),
+        )
+        .returning_col("course_run_id")
+        .take();
+    state_write(write, "course.start_policy_changed", None)
+}
+
 pub(super) async fn save_policy(
     db: &mut PgConnection,
     key: String,
@@ -161,12 +189,13 @@ pub(super) async fn save_policy(
     backup: Option<String>,
     version: i32,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(crate::activity_facts_sql::START_POLICY)
-        .bind(key)
-        .bind(who)
-        .bind(backup)
-        .bind(version)
-        .execute(db)
-        .await
-        .map(|_| ())
+    let (sql, args) = statement(&policy(&key, &who, backup, version));
+    sqlx::query_with(sql, args).execute(db).await.map(|_| ())
+}
+
+pub(in crate::invoice_repository) fn signatures() -> &'static [&'static str] {
+    use crate::invoice_repository::readiness::activity_dao::wire;
+    static SQL: LazyLock<[String; 1]> = LazyLock::new(|| [wire(policy("", "", None, 0))]);
+    static LIST: LazyLock<[&str; 1]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
+    &*LIST
 }

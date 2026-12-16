@@ -151,8 +151,20 @@ fn gate(statements: impl Iterator<Item = &'static str>) -> String {
     )
 }
 
+fn active(hook: &Hook) -> impl Iterator<Item = &'static str> + '_ {
+    hook.statements
+        .iter()
+        .copied()
+        .filter(|stmt| !matches!(*stmt, START_POLICY | SETTINGS_INSERT | SETTINGS_UPDATE))
+        .chain(
+            luminovia_backend::invoice_repository::readiness_state_statements(hook.table)
+                .iter()
+                .copied(),
+        )
+}
+
 pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
-    let permission = gate(HOOKS.iter().flat_map(|h| h.statements.iter().copied()));
+    let permission = gate(HOOKS.iter().flat_map(active));
     c.install(
         "state_activity_",
         &permission,
@@ -171,6 +183,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     // An unknown body, WHEN clause, disabled trigger or different login aborts
     // installation. Matching a version comment alone is not sufficient.
     const PROBE: &str = "luminovia_activity_state_check";
+    const PRIOR_PROBE: &str = "luminovia_activity_state_prior_check";
     for h in HOOKS {
         if worker_transitions::paired(out, login, h)? {
             continue;
@@ -183,7 +196,16 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
             digest,
             statements,
         } = h;
-        let handled = gate(statements.iter().copied());
+        let handled = gate(active(h));
+        let migrating =
+            !luminovia_backend::invoice_repository::readiness_state_statements(table).is_empty();
+        if migrating {
+            let prior = gate(statements.iter().copied());
+            writeln!(
+                out,
+                "create trigger {PRIOR_PROBE} after {event} on private.{table} for each row when ((session_user='{login}'::name and {prior}) is not true) execute function private.{routine}();"
+            )?;
+        }
         let body = format!(
             "after {event} on private.{table} for each row when ((session_user='{login}'::name and {handled}) is not true) execute function private.{routine}()"
         );
@@ -196,12 +218,17 @@ select (case when exists(
  and t.tgfoid=to_regprocedure('private.{routine}()')
  and encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex')='{digest}'
  and (pg_get_triggerdef(t.oid)=$expected$CREATE TRIGGER {name} AFTER {event} ON private.{table} FOR EACH ROW EXECUTE FUNCTION private.{routine}()$expected$
- or pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(probe.oid),'CREATE TRIGGER {PROBE} ','CREATE TRIGGER {name} ')))
+ or pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(probe.oid),'CREATE TRIGGER {PROBE} ','CREATE TRIGGER {name} ')
+ or {migrating} and exists(select from pg_trigger prior where prior.tgrelid=t.tgrelid and prior.tgname='{PRIOR_PROBE}'
+ and pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(prior.oid),'CREATE TRIGGER {PRIOR_PROBE} ','CREATE TRIGGER {name} '))))
  then '{login}' else '' end)::regrole;
 drop trigger {PROBE} on private.{table};
 create or replace trigger {name} {body};
 comment on trigger {name} on private.{table} is 'Luminovia Rust scoped administration activity v1';"#
         )?;
+        if migrating {
+            writeln!(out, "drop trigger {PRIOR_PROBE} on private.{table};")?;
+        }
     }
     Ok(())
 }

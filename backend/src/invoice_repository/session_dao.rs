@@ -71,13 +71,14 @@ pub(super) enum Isolation {
     Write,
     Read,
 }
+pub(super) const FRESH: &str = "begin isolation level read committed, read write";
 pub(super) async fn begin(
     pool: &PgPool,
     isolation: Isolation,
 ) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
     let mut tx = pool
         .begin_with(match isolation {
-            Isolation::Fresh => "begin isolation level read committed, read write",
+            Isolation::Fresh => FRESH,
             Isolation::Write => "begin isolation level serializable, read write",
             Isolation::Read => "begin isolation level repeatable read, read only",
         })

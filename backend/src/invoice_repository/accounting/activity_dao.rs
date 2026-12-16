@@ -1,10 +1,8 @@
 //! The native reader signs the same statements executed by these commands.
 //! A mutation and its activity insert share a statement and transaction.
+use crate::invoice_repository::activity_dao::{business, business_write};
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{
-    CommonTableExpression, Expr, ExprTrait, Func, JoinType, Query, SelectStatement,
-    UpdateStatement, WithQuery,
-};
+use sea_query::{Expr, ExprTrait, Func, JoinType, Query, UpdateStatement, WithQuery};
 use std::sync::LazyLock;
 
 #[derive(Clone, Copy)]
@@ -46,8 +44,7 @@ impl Target {
             ),
         };
         write.table(("private", view)).returning_all();
-        let mut changed = CommonTableExpression::new();
-        changed.table_name("changed").query(write);
+
         let mut join = Expr::col(("c", pk)).equals(("p", pk));
         if matches!(self, Self::Lines) {
             join = join.and(Expr::col(("c", "claim_id")).equals(("p", "claim_id")));
@@ -61,7 +58,7 @@ impl Target {
                 .or(a.clone().is_null().and(b.clone().is_not_null()))
                 .or(a.is_not_null().and(b.is_null()));
         }
-        let mut events = event(table, "updated", Expr::col(("c", pk)));
+        let mut events = business(table, "updated", Expr::col(("c", pk)));
         events
             .join_as(JoinType::LeftJoin, ("private", view), "p", join)
             .and_where(difference);
@@ -74,37 +71,8 @@ impl Target {
                 result.expr(Expr::val(1_i32));
             }
         }
-        journal(changed, events, result)
+        business_write(write, events, Some(result))
     }
-}
-fn event(table: &'static str, op: &'static str, key: Expr) -> SelectStatement {
-    Query::select()
-        .expr(Func::cust("auth.uid"))
-        .expr(Expr::Constant(format!("activity.{table}.{op}").into()))
-        .expr(key)
-        .expr(Expr::Constant(table.into()))
-        .from_as("changed", "c")
-        .take()
-}
-fn journal(
-    changed: CommonTableExpression,
-    events: SelectStatement,
-    mut result: SelectStatement,
-) -> WithQuery {
-    let mut record = Query::insert();
-    record
-        .into_table(("private", "command_business_activity"))
-        .columns(["actor_id", "action", "resource_id", "resource_kind"])
-        .select_from(events)
-        .expect("fixed activity fields");
-    let mut recorded = CommonTableExpression::new();
-    recorded.table_name("recorded").query(record);
-    let mut command = WithQuery::new();
-    command
-        .cte(changed)
-        .cte(recorded)
-        .query(result.from("changed").take());
-    command
 }
 fn timestamp(value: Option<String>) -> Expr {
     Expr::val(value).cast_as("text").cast_as("timestamptz")
@@ -211,12 +179,11 @@ pub(super) fn submission(key: &str, s: Submission<'_>) -> WithQuery {
             timestamp(Some(s.scheduled_end.to_owned())),
         ])
         .returning(Query::returning().column("id"));
-    let mut changed = CommonTableExpression::new();
-    changed.table_name("changed").query(write);
-    journal(
-        changed,
-        event("delivery_submissions", "created", Expr::col(("c", "id"))),
-        Query::select().expr(text("id")).take(),
+
+    business_write(
+        write,
+        business("delivery_submissions", "created", Expr::col(("c", "id"))),
+        Some(Query::select().expr(text("id")).take()),
     )
 }
 type Hook = (

@@ -1,6 +1,7 @@
 //! Receipt and creation-ordered invoice reads. One transaction selects the
 //! page and its children. Each receipt appears once, even with multiple claims
 //! and payments. No payment amounts or dates are aggregated in PostgreSQL.
+mod dao;
 mod history;
 pub(super) use history::day;
 mod timeline;
@@ -11,7 +12,7 @@ use super::{
 use crate::dashboard::money;
 use serde::Deserialize;
 use serde_json::json;
-use sqlx::Row;
+
 use std::collections::HashMap;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 pub use timeline::PaymentRequest;
@@ -88,24 +89,6 @@ impl RecordRequest {
     }
 }
 
-const RECORDS: &str = "
-select i.id::text, i.user_id::text, i.display_name, i.number, i.issued_on::text, i.due_on::text,
-       i.currency, i.total_amount::text, i.status::text, i.document_version_id::text,
-       i.created_at::text, i.note, i.labels
-from private.book_invoices i
-where ($1::uuid is null or i.user_id=$1::uuid)
-  and ($2::uuid is null or i.id=$2::uuid)
-  and ($3::text::timestamptz is null or i.created_at < $3::text::timestamptz
-       or (i.created_at=$3::text::timestamptz and i.id > $4::uuid))
-order by i.created_at desc, i.id limit $5";
-const DOCUMENTS: &str = "select id::text,document_id::text from private.book_documents
- where id=any($1::text[]::uuid[])";
-const CLAIMS: &str = "select invoice_id::text,claim_id::text from private.book_items
- where invoice_id=any($1::text[]::uuid[]) limit $2";
-const PAYMENTS: &str =
-    "select invoice_id::text,amount::text,paid_at::text from private.book_receipts
- where invoice_id=any($1::text[]::uuid[]) and voided_at is null limit $2";
-
 #[derive(Default)]
 struct Activity {
     claims: Vec<String>,
@@ -155,9 +138,7 @@ impl InvoiceRepository {
             "/rpc/invoice_records"
         };
         let mut tx = self.scoped(&session, request.all, path).await?;
-        sqlx::query("set local time zone 'UTC'")
-            .execute(&mut *tx)
-            .await?;
+        super::context_dao::utc(&mut tx).await?;
         let owner = (!request.all).then(|| session.actor.to_string());
         let limit = if request.invoice.is_some() {
             1
@@ -165,24 +146,21 @@ impl InvoiceRepository {
             request
                 .page
                 .p_page_limit
-                .map(i64::from)
-                .unwrap_or(MAX_INVOICES as i64 + 1)
+                .map(u64::from)
+                .unwrap_or(MAX_INVOICES as u64 + 1)
         };
-        let rows = sqlx::query(RECORDS)
-            .bind(owner)
-            .bind(request.invoice)
-            .bind(request.page.p_before_at)
-            .bind(request.page.p_before_id)
-            .bind(limit)
-            .fetch_all(&mut *tx)
-            .await?;
+        let rows = dao::invoices(
+            &mut tx,
+            owner.as_deref(),
+            request.invoice.as_deref(),
+            &request.page,
+            limit,
+        )
+        .await?;
         if rows.len() > MAX_INVOICES {
             return Err(ReadError::TooLarge);
         }
-        let ids = rows
-            .iter()
-            .map(|r| r.try_get::<String, _>("id"))
-            .collect::<Result<Vec<_>, _>>()?;
+        let ids = rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>();
         if ids.is_empty() {
             tx.commit().await?;
             return Ok(if request.history.is_some() {
@@ -195,23 +173,15 @@ impl InvoiceRepository {
         // version once per snapshot, even for invoices sharing a document.
         let versions = rows
             .iter()
-            .map(|row| row.try_get::<&str, _>("document_version_id"))
-            .collect::<Result<std::collections::HashSet<_>, _>>()?;
-        let documents: Vec<(String, String)> = sqlx::query_as(DOCUMENTS)
-            .bind(versions.into_iter().collect::<Vec<_>>())
-            .fetch_all(&mut *tx)
-            .await?;
-        let claims: Vec<(String, String)> = sqlx::query_as(CLAIMS)
-            .bind(&ids)
-            .bind(MAX_PAYMENTS as i64 + 1)
-            .fetch_all(&mut *tx)
-            .await?;
-        let payments: Vec<(String, String, String)> = sqlx::query_as(PAYMENTS)
-            .bind(&ids)
-            .bind(MAX_PAYMENTS as i64 + 1)
-            .fetch_all(&mut *tx)
-            .await?;
-        if claims.len() > MAX_PAYMENTS || payments.len() > MAX_PAYMENTS {
+            .map(|row| row.document_version_id.as_str())
+            .collect::<std::collections::HashSet<_>>();
+        let documents = dao::documents(&mut tx, &versions.into_iter().collect::<Vec<_>>()).await?;
+        let claims = dao::claims(&mut tx, &ids).await?;
+        if claims.len() > MAX_PAYMENTS {
+            return Err(ReadError::TooLarge);
+        }
+        let payments = dao::payments(&mut tx, &ids).await?;
+        if payments.len() > MAX_PAYMENTS {
             return Err(ReadError::TooLarge);
         }
         tx.commit().await?;
@@ -224,7 +194,7 @@ impl InvoiceRepository {
 }
 
 fn render(
-    rows: Vec<sqlx::postgres::PgRow>,
+    rows: Vec<dao::Invoice>,
     history: Option<history::History>,
     documents: Vec<(String, String)>,
     claims: Vec<(String, String)>,
@@ -245,31 +215,27 @@ fn render(
     };
     let mut result = Vec::with_capacity(rows.len());
     for row in rows {
-        let id: String = row.try_get("id")?;
+        let id = row.id;
         let mut details = activity.remove(&id).unwrap_or_default();
         details.claims.sort_unstable();
-        let field = |key: &str| -> Result<&str, ReadError> {
-            row.try_get::<Option<&str>, _>(key)?
-                .ok_or(ReadError::Denied)
-        };
         result.push(json!({
             "id": id,
-            "user_id": field("user_id")?,
-            "user_name": field("display_name")?,
-            "number": field("number")?,
-            "issued_on": field("issued_on")?,
-            "due_on": field("due_on")?,
-            "currency": field("currency")?,
-            "total_amount": money(cents(field("total_amount")?)?).map_err(|_| ReadError::Invalid)?,
+            "user_id": &row.user_id,
+            "user_name": row.display_name.ok_or(ReadError::Denied)?,
+            "number": &row.number,
+            "issued_on": &row.issued_on,
+            "due_on": &row.due_on,
+            "currency": &row.currency,
+            "total_amount": money(cents(&row.total_amount)?).map_err(|_| ReadError::Invalid)?,
             "paid_amount": money(details.cents).map_err(|_| ReadError::Invalid)?,
-            "status": field("status")?,
-            "document_id": documents.get(field("document_version_id")?).ok_or(ReadError::Denied)?,
-            "document_version_id": field("document_version_id")?,
+            "status": &row.status,
+            "document_id": documents.get(&row.document_version_id).ok_or(ReadError::Denied)?,
+            "document_version_id": &row.document_version_id,
             "claim_ids": details.claims,
-            "created_at": instant(field("created_at")?)?,
-            "note": field("note")?,
+            "created_at": instant(&row.created_at)?,
+            "note": &row.note,
             "paid_at": details.last,
-            "labels": row.try_get::<Vec<String>,_>("labels")?,
+            "labels": row.labels,
         }));
     }
     if history.is_some() {

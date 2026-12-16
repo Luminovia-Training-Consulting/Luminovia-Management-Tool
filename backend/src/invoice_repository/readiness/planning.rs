@@ -1,6 +1,7 @@
 use super::*;
 use crate::invoice_repository::period as clock;
 mod dao;
+pub(super) use dao::signatures;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Assign {

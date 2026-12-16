@@ -41,8 +41,8 @@ custom functions, identifiers and expressions before expanding its use.
 
 All nine training DAOs now build statements with SeaQuery. Shared paper lookups use the exam paper DAO. Its
 readiness inputs and some delivery projections still return database rows.
-The inventory test checks for direct SQLx execution calls in the training
-and course readiness modules and the nine jobs areas listed above. It caps dynamic SQL assertions by file. It runs in the standard
+The inventory test checks for direct SQLx execution calls in the training,
+invoice records and course readiness modules and the nine jobs areas listed above. It caps dynamic SQL assertions by file. It runs in the standard
 Cargo test suite. New operations must use DAO methods with bound values.
 Keep business modules independent of SQL, including query strings.
 
@@ -75,11 +75,11 @@ comments and tests, miss aliases and generated code, and do not count
 queries executed in production. Review the reader's view definitions
 separately. A count of zero raw batch calls does not mean zero embedded SQL.
 
-The current inventory has 3,560 explicit SQLx query prefixes in 556
-source files. Of these, 513 occur in 84 files named `dao.rs` or ending in
+The current inventory has 3,557 explicit SQLx query prefixes in 555
+source files. Of these, 523 occur in 86 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 450 builder call
-sites in the reviewed DAOs. The remaining 3,110 SQLx markers form the
+markers alone cannot prove use of a builder. There are 470 builder call
+sites in the reviewed DAOs. The remaining 3,087 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
@@ -87,8 +87,10 @@ upper bound checked by the regression test.
 | Ten jobs DAOs including change listing and detail | 86 | 4 |
 | Nine training DAOs | 29 | 0 |
 | Shared exam paper DAO | 3 | 0 |
-| Seven course readiness DAOs | 59 | 10 |
+| Course readiness DAOs | 69 | 0 |
 | Shared journal DAO | 2 | 0 |
+| Invoice records and payment timeline | 6 | 0 |
+| Removal scope and preflight checks | 4 | 1 |
 | Commission and earnings | 10 | 0 |
 | Academy including roles, courses, reporting and seats | 89 | 30 |
 | Session, invoice overview and transaction context (includes fixture) | 15 | 1 |
@@ -126,7 +128,7 @@ draining lock queries without allocating a row vector. Each projection
 fixes its source, predicate, order and lock mode. A scoped lookup takes
 a UUID argument, with no public constructor for an unfiltered variant.
 The claim-rule job lock still has a separate exact-text gate in the reader.
-The eight remaining Academy profile calls use existing activity or audit
+The six remaining Academy profile calls use existing activity or audit
 statements. Change these together with their installer grants.
 
 The access DAO checks the authenticated role and actor, then reads roles,
@@ -163,10 +165,26 @@ target denies access even if the remaining markers are empty.
 The remaining four jobs calls write matching, briefing and publication
 changes and audit events. The installer fingerprints the activity statements.
 Keep linked activity writes atomic and preserve the reader's exact
-statement checks. The ten remaining readiness calls use existing settings, policy, meeting
-and task statements including the shared task projection. Preserve their
-permissions and activity checks when replacing them. Consent and company
-changes outside the listing DAO still need work.
+statement checks. Consent and company changes outside the listing DAO still need work.
+
+Invoice history decodes each record once. Its page cursor orders by descending
+creation time and ascending ID. The payment timeline requires a visible parent
+and checks ownership or finance permission in one round trip. Reversed payments
+stay visible on the timeline and are excluded from receipt totals.
+
+Removal checks combine the login privilege checks and trigger definitions in
+one catalogue snapshot. The dedicated login keeps its own role. The session
+DAO supplies the transaction opening mode. Eight transaction settings use one
+bound context call. The fixed immediate-constraint command in the policy DAO
+uses SQLx directly because SeaQuery does not model this transaction control.
+It makes any deferred constraint failure visible before the storage handoff.
+Other deletion adapters and the policy fingerprint still need migration.
+
+Eleven readiness writes share their generated statements with the installer.
+The previous three state statements are used only to compare an existing
+trigger with its exact previous definition during upgrade. The active event
+gate admits the new statements. Accounting and readiness share the activity
+writer so the mutation and event use one statement.
 
 Course readiness now uses a closed set of batch sources. The teaching
 DAO limits each owner’s page separately and streams excess rows. The
@@ -200,7 +218,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,199 files for review. Comments, documentation
+The current scan flagged 1,195 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

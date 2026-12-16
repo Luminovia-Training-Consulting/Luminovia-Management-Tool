@@ -270,6 +270,7 @@ mod tests {
             "access",
             "access_files",
             "accounting",
+            "records",
             "notice_policy",
             "consent_effects",
             "orders/recorded",
@@ -283,6 +284,7 @@ mod tests {
             if matches!(
                 module,
                 "accounting"
+                    | "records"
                     | "academy_capacity"
                     | "academy_profile"
                     | "academy_upload"
@@ -365,6 +367,10 @@ mod tests {
             ("accounting/claims/dao.rs", 0),
             ("row_dao.rs", 0),
             ("session_dao.rs", 1),
+            ("records/dao.rs", 0),
+            ("deletion_review/removal/dao.rs", 0),
+            ("deletion_review/removal/policy_dao.rs", 1),
+            ("activity_dao.rs", 0),
             ("context_dao.rs", 0),
             ("academy/chat/dao.rs", 3),
             ("academy/course_write/dao.rs", 5),
@@ -399,11 +405,11 @@ mod tests {
             ("journal_dao.rs", 0),
             ("readiness/read_dao.rs", 0),
             ("readiness/confirmations/dao.rs", 0),
-            ("readiness/meeting/dao.rs", 1),
-            ("readiness/planning/dao.rs", 1),
-            ("readiness/tasks/dao.rs", 5),
+            ("readiness/meeting/dao.rs", 0),
+            ("readiness/planning/dao.rs", 0),
+            ("readiness/tasks/dao.rs", 0),
             ("readiness/teaching/dao.rs", 0),
-            ("readiness/work_edit/dao.rs", 3),
+            ("readiness/work_edit/dao.rs", 0),
             ("training/dao.rs", 0),
             ("training/capacity/dao.rs", 0),
             ("training/overview/dao.rs", 0),
@@ -449,6 +455,17 @@ mod tests {
                             | r#""pg_catalog.hashtextextended""#
                             | r#""pg_catalog.pg_advisory_xact_lock""#
                             | r#""current_setting""#
+                            | r#""pg_catalog.clock_timestamp""#
+                            | r#""pg_catalog.current_database""#
+                            | r#""pg_catalog.current_setting""#
+                            | r#""pg_catalog.has_any_column_privilege""#
+                            | r#""pg_catalog.has_column_privilege""#
+                            | r#""pg_catalog.has_database_privilege""#
+                            | r#""pg_catalog.has_schema_privilege""#
+                            | r#""pg_catalog.has_table_privilege""#
+                            | r#""pg_catalog.pg_get_triggerdef""#
+                            | r#""pg_catalog.set_config""#
+                            | r#""to_jsonb""#
                             | r#""set_config""#
                             | r#""pg_catalog.obj_description""#
                             | r#""pg_catalog.pg_advisory_xact_lock_shared""#
@@ -512,7 +529,7 @@ mod tests {
             legacy += counts.queries - counts.bound_statements;
             Ok(())
         })?;
-        assert!(legacy <= 3110, "legacy SQLx markers increased to {legacy}");
+        assert!(legacy <= 3087, "legacy SQLx markers increased to {legacy}");
         Ok(())
     }
 

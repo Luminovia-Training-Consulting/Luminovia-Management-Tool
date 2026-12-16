@@ -5,18 +5,35 @@ use sqlx::postgres::PgRow;
 
 use super::super::{DENIED, Result, decode};
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, LockType, Order, Query};
+use crate::invoice_repository::readiness::activity_dao::{
+    business, business_write, state_write, wire,
+};
+use sea_query::{
+    Expr, ExprTrait, Func, LockType, OnConflict, Order, Query, SelectStatement, WithQuery,
+};
+use std::sync::LazyLock;
 
 pub(super) struct Receipt {
     pub(super) payload: Value,
     pub(super) result: String,
 }
 
+fn insert_settings(run: &str) -> WithQuery {
+    state_write(
+        Query::insert()
+            .into_table(("private", "start_settings_row"))
+            .columns(["course_run_id"])
+            .values_panic([uuid(run)])
+            .on_conflict(OnConflict::new().do_nothing().to_owned())
+            .returning_col("course_run_id")
+            .take(),
+        "course.readiness_changed",
+        None,
+    )
+}
 pub(super) async fn settings_insert(db: &mut PgConnection, run: &str) -> Result<()> {
-    sqlx::query(crate::activity_facts_sql::SETTINGS_INSERT)
-        .bind(run)
-        .execute(db)
-        .await?;
+    let (sql, args) = statement(&insert_settings(run));
+    sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
 }
 
@@ -62,22 +79,124 @@ pub(super) async fn settings_update(
     expected: i32,
     now: &str,
 ) -> Result<Option<PgRow>> {
-    Ok(sqlx::query(crate::activity_facts_sql::SETTINGS_UPDATE)
-        .bind(run)
-        .bind(materials)
-        .bind(customer)
-        .bind(contact)
-        .bind(agreement)
-        .bind(required)
-        .bind(instruction_version)
-        .bind(instructions)
-        .bind(meeting_url)
-        .bind(deadline)
-        .bind(next)
-        .bind(expected)
-        .bind(now)
-        .fetch_optional(db)
-        .await?)
+    let query = update_settings(
+        run,
+        materials,
+        customer,
+        contact,
+        agreement,
+        required,
+        instruction_version,
+        instructions,
+        meeting_url,
+        deadline,
+        next,
+        expected,
+        now,
+    );
+    let (sql, args) = statement(&query);
+    Ok(sqlx::query_with(sql, args).fetch_optional(db).await?)
+}
+
+fn update_settings(
+    run: &str,
+    materials: bool,
+    customer: bool,
+    contact: bool,
+    agreement: bool,
+    required: bool,
+    instruction_version: i32,
+    instructions: String,
+    meeting_url: &str,
+    deadline: Option<String>,
+    next: i32,
+    expected: i32,
+    now: &str,
+) -> WithQuery {
+    let flags = [
+        "materials_required",
+        "customer_required",
+        "contact_required",
+        "agreement_required",
+        "instructions_required",
+    ];
+    let cols = [
+        "course_run_id",
+        "version",
+        "materials_required",
+        "customer_required",
+        "contact_required",
+        "agreement_required",
+        "instructions_required",
+        "instructions",
+        "instruction_version",
+        "meeting_url",
+        "preparation_deadline",
+        "confirmed_schedule",
+        "confirmed_staffing",
+        "confirmed_by",
+        "confirmed_at",
+        "updated_at",
+    ];
+    let changed = Query::update()
+        .table(("private", "start_settings_row"))
+        .value("version", next)
+        .values(
+            flags
+                .into_iter()
+                .zip([materials, customer, contact, agreement, required].map(Expr::val)),
+        )
+        .value("instruction_version", instruction_version)
+        .value("instructions", instructions)
+        .value("meeting_url", meeting_url.to_owned())
+        .value("preparation_deadline", timestamp(deadline))
+        .value("updated_at", timestamp(Some(now.to_owned())))
+        .and_where(Expr::col("course_run_id").eq(uuid(run)))
+        .and_where(Expr::col("version").eq(expected))
+        .returning(Query::returning().columns(cols))
+        .take();
+    let mut result = Query::select();
+    result.expr_as(Expr::col("course_run_id"), "target");
+    for column in cols {
+        if matches!(
+            column,
+            "course_run_id"
+                | "preparation_deadline"
+                | "confirmed_by"
+                | "confirmed_at"
+                | "updated_at"
+        ) {
+            result.expr_as(text(column), column);
+        } else {
+            result.column(column);
+        }
+    }
+    state_write(changed, "course.readiness_changed", Some(result))
+}
+
+pub(in crate::invoice_repository) fn settings_signatures() -> &'static [&'static str] {
+    static SQL: LazyLock<[String; 2]> = LazyLock::new(|| {
+        [
+            wire(insert_settings("")),
+            wire(update_settings(
+                "",
+                false,
+                false,
+                false,
+                false,
+                false,
+                0,
+                String::new(),
+                "",
+                None,
+                0,
+                0,
+                "",
+            )),
+        ]
+    });
+    static LIST: LazyLock<[&str; 2]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
+    &*LIST
 }
 
 pub(super) async fn lock_run(db: &mut PgConnection, run: &str) -> Result<()> {
@@ -431,22 +550,74 @@ pub(super) async fn update_task(
     next: i32,
     prior: i32,
 ) -> Result<bool> {
-    Ok(
-        sqlx::query(crate::invoice_repository::business_activity::UPDATED_START_EDIT_TASKS)
-            .bind(edit.title)
-            .bind(edit.responsible)
-            .bind(edit.required)
-            .bind(edit.due)
-            .bind(edit.completed)
-            .bind(edit.owner)
-            .bind(edit.archived)
-            .bind(key)
-            .bind(next)
-            .bind(prior)
-            .execute(db)
-            .await?
-            .rows_affected()
-            == 1,
+    let (sql, args) = statement(&update_task_query(key, edit, next, prior));
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected()
+        == 1)
+}
+
+fn timestamp(value: Option<String>) -> Expr {
+    Expr::val(value).cast_as("text").cast_as("timestamptz")
+}
+
+fn task_events(action: &'static str) -> SelectStatement {
+    business("course_readiness_tasks", action, Expr::col(("c", "id")))
+}
+
+fn update_task_query(key: &str, edit: TaskEdit<'_>, next: i32, prior: i32) -> WithQuery {
+    let write = Query::update()
+        .table(("private", "start_edit_tasks"))
+        .value("title", edit.title.to_owned())
+        .value("responsible_user_id", uuid(edit.responsible))
+        .value("required", edit.required)
+        .value("due_at", timestamp(edit.due))
+        .value("completed_at", timestamp(edit.completed.map(str::to_owned)))
+        .value(
+            "completed_by",
+            Expr::val(edit.owner.map(str::to_owned))
+                .cast_as("text")
+                .cast_as("uuid"),
+        )
+        .value("archived_at", timestamp(edit.archived))
+        .value("version", next)
+        .and_where(Expr::col("id").eq(uuid(key)))
+        .and_where(Expr::col("version").eq(prior))
+        .returning_col("id")
+        .take();
+    business_write(write, task_events("updated"), None)
+}
+
+fn create_task_query(
+    run: &str,
+    title: &str,
+    responsible: &str,
+    required: bool,
+    due: Option<String>,
+) -> WithQuery {
+    let write = Query::insert()
+        .into_table(("private", "start_edit_tasks"))
+        .columns([
+            "course_run_id",
+            "title",
+            "responsible_user_id",
+            "required",
+            "due_at",
+        ])
+        .values_panic([
+            uuid(run),
+            Expr::val(title.to_owned()),
+            uuid(responsible),
+            Expr::val(required),
+            timestamp(due),
+        ])
+        .returning_col("id")
+        .take();
+    business_write(
+        write,
+        task_events("created"),
+        Some(Query::select().expr(text("id")).take()),
     )
 }
 
@@ -458,16 +629,28 @@ pub(super) async fn create_task(
     required: bool,
     due: Option<String>,
 ) -> Result<String> {
-    Ok(
-        sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_START_EDIT_TASKS)
-            .bind(run)
-            .bind(title)
-            .bind(responsible)
-            .bind(required)
-            .bind(due)
-            .fetch_one(db)
-            .await?,
-    )
+    let (sql, args) = statement(&create_task_query(run, title, responsible, required, due));
+    Ok(sqlx::query_scalar_with(sql, args).fetch_one(db).await?)
+}
+
+fn completion_query(key: &str, next: i32, prior: i32, completed: Option<String>) -> WithQuery {
+    let mut write = Query::update();
+    write.table(("private", "start_done_tasks"));
+    if completed.is_some() {
+        write
+            .value("completed_at", timestamp(completed))
+            .value("completed_by", Func::cust("auth.uid"));
+    } else {
+        write
+            .value("completed_at", Expr::null())
+            .value("completed_by", Expr::null());
+    }
+    write
+        .value("version", next)
+        .and_where(Expr::col("id").eq(uuid(key)))
+        .and_where(Expr::col("version").eq(prior))
+        .returning_col("id");
+    business_write(write, task_events("updated"), None)
 }
 
 pub(super) async fn complete_task(
@@ -477,18 +660,38 @@ pub(super) async fn complete_task(
     prior: i32,
     completed: Option<String>,
 ) -> Result<bool> {
-    let sql = if completed.is_some() {
-        crate::invoice_repository::business_activity::UPDATED_START_DONE_TASKS
-    } else {
-        crate::invoice_repository::business_activity::UPDATED_START_DONE_TASKS_2
-    };
-    let query = sqlx::query(sql).bind(key).bind(next).bind(prior);
-    let query = if let Some(completed) = completed {
-        query.bind(completed)
-    } else {
-        query
-    };
-    Ok(query.execute(db).await?.rows_affected() == 1)
+    let (sql, args) = statement(&completion_query(key, next, prior, completed));
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected()
+        == 1)
+}
+
+pub(in crate::invoice_repository) fn task_signatures() -> &'static [&'static str] {
+    static SQL: LazyLock<[String; 4]> = LazyLock::new(|| {
+        [
+            wire(update_task_query(
+                "",
+                TaskEdit {
+                    title: "",
+                    responsible: "",
+                    required: false,
+                    due: None,
+                    completed: None,
+                    owner: None,
+                    archived: None,
+                },
+                0,
+                0,
+            )),
+            wire(create_task_query("", "", "", false, None)),
+            wire(completion_query("", 0, 0, Some(String::new()))),
+            wire(completion_query("", 0, 0, None)),
+        ]
+    });
+    static LIST: LazyLock<[&str; 4]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
+    &*LIST
 }
 
 pub(super) async fn escalations(

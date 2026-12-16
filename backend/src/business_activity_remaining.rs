@@ -141,12 +141,6 @@ more_commands! {
         REVIEWED_UPDATED_TIMED_WITHOUT_SETTINGS: "'updated'",
             "update private.timed_without_settings set without_exam_version=$1,version=$1,updated_by=auth.uid(),updated_at=$2::text::timestamptz returning *", "c.run_id", "timed_without_settings", "run_id", "1", "";
     }
-    ("private", "course_meeting_links", "course_run_id", "all") {
-        CREATED_START_LINK_CURRENT: "created",
-            "insert into private.start_link_current(course_run_id,url,version,company_platform) values($1::text::uuid,$2,$3,$4)", "course_run_id";
-        UPDATED_START_LINK_CURRENT: "updated",
-            "update private.start_link_current set url=$2,version=$3,company_platform=$4 where course_run_id=$1::text::uuid and version=$5", "course_run_id";
-    }
     ("private", "course_submission_settings", "run_id", "all") {
         REVIEWED_UPDATED_CW_SETTINGS_INTAKE: "'updated'",
             "update private.cw_settings_intake set enabled=$1 returning *", "c.run_id", "cw_settings_intake", "run_id", "1", "";
@@ -255,10 +249,6 @@ more_commands! {
         REVIEWED_UPDATED_WORKFLOW_TEMPLATE_WRITE_ROW: "'updated'",
             "update private.workflow_template_write_row set title=$1,shared=$2,archived=$3,items=$4::text::jsonb,
             version=$5 returning *", "c.id", "workflow_template_write_row", "id", "id::text,version", "and c.shared";
-    }
-    ("private", "work_tasks", "id", "operations_task") {
-        REVIEWED_UPDATED_WORK_EDIT_TASKS: "'updated'",
-            "update private.work_edit_tasks set title=$1,description=$2,state=$3,due_at=$4::text::timestamptz,time_zone=$5,scope=$6,assignee_id=$7::text::uuid,version=$8,updated_at=$9::text::timestamptz where id=$10::text::uuid returning *", "c.id", "work_edit_tasks", "id", "id", "and c.scope='operations'";
     }
     ("public", "client_organisation_memberships", "organisation_id", "all") {
         REVIEWED_UPDATED_ACADEMY_ROLE_CLIENT: "'updated'",

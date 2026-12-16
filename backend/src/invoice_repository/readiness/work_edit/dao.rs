@@ -1,6 +1,8 @@
 use super::super::{PgConnection, Result};
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Query};
+use crate::invoice_repository::readiness::activity_dao::{business, business_write, wire};
+use sea_query::{Expr, ExprTrait, Func, JoinType, Query, WithQuery};
+use std::sync::LazyLock;
 
 pub(super) async fn actor(db: &mut PgConnection) -> Result<Option<(String, bool, bool)>> {
     let (sql, args) = statement(
@@ -127,10 +129,34 @@ pub(super) async fn task(
     db: &mut PgConnection,
     key: &str,
 ) -> Result<Option<sqlx::postgres::PgRow>> {
-    Ok(sqlx::query(crate::invoice_repository::work::ONE_TASK)
-        .bind(key)
-        .fetch_optional(db)
-        .await?)
+    let mut query = Query::select();
+    for column in [
+        "id",
+        "due_at",
+        "creator_id",
+        "assignee_id",
+        "source_message_id",
+        "room_id",
+        "created_at",
+        "updated_at",
+    ] {
+        query.expr_as(text(column), column);
+    }
+    let (sql, args) = statement(
+        query
+            .columns([
+                "title",
+                "description",
+                "scope",
+                "state",
+                "time_zone",
+                "version",
+                "display_name",
+            ])
+            .from(("private", "work_visible"))
+            .and_where(Expr::col("id").eq(uuid(key))),
+    );
+    Ok(sqlx::query_with(sql, args).fetch_optional(db).await?)
 }
 
 pub(super) struct TaskFields<'a> {
@@ -142,6 +168,58 @@ pub(super) struct TaskFields<'a> {
     pub(super) scope: String,
     pub(super) target: &'a str,
 }
+fn update(key: &str, f: TaskFields<'_>, version: i32, now: String) -> WithQuery {
+    let write = Query::update()
+        .table(("private", "work_edit_tasks"))
+        .value("title", f.title.to_owned())
+        .value("description", f.description)
+        .value("state", f.state)
+        .value(
+            "due_at",
+            Expr::val(f.due).cast_as("text").cast_as("timestamptz"),
+        )
+        .value("time_zone", f.time_zone)
+        .value("scope", f.scope)
+        .value("assignee_id", uuid(f.target))
+        .value("version", version)
+        .value(
+            "updated_at",
+            Expr::val(now).cast_as("text").cast_as("timestamptz"),
+        )
+        .and_where(Expr::col("id").eq(uuid(key)))
+        .returning_all()
+        .take();
+    let mut events = business("work_tasks", "updated", Expr::col(("c", "id")));
+    // Compare the entire restricted-view row, except the two clock fields
+    // excluded by the existing journal contract.
+    let comparable = |row| {
+        Expr::from(Func::cust("to_jsonb").arg(Expr::col(row))).sub(
+            Expr::val(vec!["updated_at".to_owned(), "last_seen_at".to_owned()]).cast_as("text[]"),
+        )
+    };
+    let current = comparable("c");
+    let previous = comparable("previous");
+    events
+        .join_as(
+            JoinType::LeftJoin,
+            ("private", "work_edit_tasks"),
+            "previous",
+            Expr::col(("c", "id")).equals(("previous", "id")),
+        )
+        .and_where(
+            current
+                .clone()
+                .ne(previous.clone())
+                .or(current
+                    .clone()
+                    .is_null()
+                    .and(previous.clone().is_not_null()))
+                .or(current.is_not_null().and(previous.is_null())),
+        )
+        .and_where(Expr::col(("c", "scope")).eq(Expr::Constant("operations".into())));
+    business_write(write, events, Some(Query::select().column("id").take()))
+}
+
 pub(super) async fn update_task(
     db: &mut PgConnection,
     key: &str,
@@ -149,22 +227,47 @@ pub(super) async fn update_task(
     version: i32,
     now: String,
 ) -> Result<bool> {
-    Ok(
-        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_WORK_EDIT_TASKS)
-            .bind(f.title)
-            .bind(f.description)
-            .bind(f.state)
-            .bind(f.due)
-            .bind(f.time_zone)
-            .bind(f.scope)
-            .bind(f.target)
-            .bind(version)
-            .bind(now)
-            .bind(key)
-            .fetch_optional(db)
-            .await?
-            .is_some(),
-    )
+    let (sql, args) = statement(&update(key, f, version, now));
+    Ok(sqlx::query_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .is_some())
+}
+
+fn create(f: TaskFields<'_>, source: Option<String>, client: String, payload: String) -> WithQuery {
+    let write = Query::insert()
+        .into_table(("private", "work_edit_tasks"))
+        .columns([
+            "creator_id",
+            "assignee_id",
+            "scope",
+            "title",
+            "description",
+            "state",
+            "due_at",
+            "time_zone",
+            "source_message_id",
+            "client_id",
+            "request_payload",
+        ])
+        .values_panic([
+            Func::cust("auth.uid").into(),
+            uuid(f.target),
+            Expr::val(f.scope),
+            Expr::val(f.title.to_owned()),
+            Expr::val(f.description),
+            Expr::val(f.state),
+            Expr::val(f.due).cast_as("text").cast_as("timestamptz"),
+            Expr::val(f.time_zone),
+            Expr::val(source).cast_as("text").cast_as("uuid"),
+            uuid(&client),
+            Expr::val(payload).cast_as("text").cast_as("jsonb"),
+        ])
+        .returning(Query::returning().columns(["id", "scope"]))
+        .take();
+    let mut events = business("work_tasks", "created", Expr::col(("c", "id")));
+    events.and_where(Expr::col(("c", "scope")).eq(Expr::Constant("operations".into())));
+    business_write(write, events, Some(Query::select().expr(text("id")).take()))
 }
 
 pub(super) async fn create_task(
@@ -174,19 +277,28 @@ pub(super) async fn create_task(
     client: String,
     payload: String,
 ) -> Result<String> {
-    Ok(
-        sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_WORK_EDIT_TASKS)
-            .bind(f.target)
-            .bind(f.scope)
-            .bind(f.title)
-            .bind(f.description)
-            .bind(f.state)
-            .bind(f.due)
-            .bind(f.time_zone)
-            .bind(source)
-            .bind(client)
-            .bind(payload)
-            .fetch_one(db)
-            .await?,
-    )
+    let (sql, args) = statement(&create(f, source, client, payload));
+    Ok(sqlx::query_scalar_with(sql, args).fetch_one(db).await?)
+}
+
+pub(in crate::invoice_repository) fn signatures() -> &'static [&'static str] {
+    fn fields() -> TaskFields<'static> {
+        TaskFields {
+            title: "",
+            description: String::new(),
+            state: String::new(),
+            due: None,
+            time_zone: String::new(),
+            scope: String::new(),
+            target: "",
+        }
+    }
+    static SQL: LazyLock<[String; 2]> = LazyLock::new(|| {
+        [
+            wire(update("", fields(), 0, String::new())),
+            wire(create(fields(), None, String::new(), String::new())),
+        ]
+    });
+    static LIST: LazyLock<[&str; 2]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
+    &*LIST
 }

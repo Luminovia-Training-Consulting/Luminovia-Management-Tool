@@ -1,8 +1,8 @@
 //! Filter and rank an authorized snapshot before serializing a page.
+use super::dao::Invoice;
 use super::{Activity, Page, ReadError, cents, instant, parse_uuid_bytes};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::{Row, postgres::PgRow};
 use std::{cmp::Reverse, collections::HashMap};
 use time::{Date, OffsetDateTime, format_description::well_known::Rfc3339};
 
@@ -150,46 +150,38 @@ impl History {
 
     pub(super) fn select(
         &self,
-        rows: Vec<PgRow>,
+        rows: Vec<Invoice>,
         activity: &HashMap<String, Activity>,
-    ) -> Result<(Vec<PgRow>, Value), ReadError> {
+    ) -> Result<(Vec<Invoice>, Value), ReadError> {
         let mut selected = Vec::new();
         let f = &self.filters;
         for row in rows {
-            let status: &str = row.try_get("status")?;
+            let status: &str = row.status.as_str();
             if (!f.status.is_empty() && f.status != status)
-                || (!f.currency.is_empty() && f.currency != row.try_get::<&str, _>("currency")?)
-                || (!f.label.is_empty()
-                    && !row.try_get::<Vec<String>, _>("labels")?.contains(&f.label))
+                || (!f.currency.is_empty() && f.currency != row.currency.as_str())
+                || (!f.label.is_empty() && !row.labels.contains(&f.label))
             {
                 continue;
             }
             if !f.search.is_empty() {
-                let name = row
-                    .try_get::<Option<&str>, _>("display_name")?
-                    .ok_or(ReadError::Denied)?;
-                let text = format!(
-                    "{} {} {}",
-                    row.try_get::<&str, _>("number")?,
-                    name,
-                    row.try_get::<&str, _>("note")?
-                );
+                let name = row.display_name.as_deref().ok_or(ReadError::Denied)?;
+                let text = format!("{} {} {}", row.number.as_str(), name, row.note.as_str());
                 if !text.to_lowercase().contains(&f.search) {
                     continue;
                 }
             }
-            let id: String = row.try_get("id")?;
+            let id = row.id.clone();
             let (rank, due) = if let Some(today) = self.today {
-                let due: &str = row.try_get("due_on")?;
+                let due: &str = row.due_on.as_str();
                 let paid = activity.get(&id).map_or(0, |a| a.cents);
-                let total = cents(row.try_get("total_amount")?)?;
+                let total = cents(row.total_amount.as_str())?;
                 (
                     priority(
                         status,
                         total,
                         paid,
                         today,
-                        day(row.try_get("issued_on")?),
+                        day(row.issued_on.as_str()),
                         day(due),
                     ),
                     due,
@@ -200,7 +192,7 @@ impl History {
             let key = (
                 rank,
                 due.to_owned(),
-                Reverse(micros(&instant(row.try_get("created_at")?)?).ok_or(ReadError::Invalid)?),
+                Reverse(micros(&instant(row.created_at.as_str())?).ok_or(ReadError::Invalid)?),
                 id,
             );
             if self.after.as_ref().is_none_or(|after| key > *after) {
@@ -214,7 +206,7 @@ impl History {
         }
         selected.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         let next = if more {
-            let at = instant(selected[self.limit - 1].1.try_get("created_at")?)?;
+            let at = instant(&selected[self.limit - 1].1.created_at)?;
             let (rank, due, _, id) = &selected[self.limit - 1].0;
             json!({"rank":rank,"due":due,"created_at":at,"id":id})
         } else {
