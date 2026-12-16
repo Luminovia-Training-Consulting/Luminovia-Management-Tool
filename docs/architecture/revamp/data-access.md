@@ -1,5 +1,12 @@
 # Rust data access
 
+## Shared read projections
+
+The closed projection DAO shares 380 fixed statement shapes across 387
+read sites. Each shape fixes the view, field order, casts, sort order,
+limit and lock mode. Only immutable statement text and fixed limits
+are cached. Session claims, rows and transactions stay request scoped.
+
 ## Where a change belongs
 
 Start at the scoped transaction in `backend/src/invoice_repository`.
@@ -75,15 +82,17 @@ comments and tests, miss aliases and generated code, and do not count
 queries executed in production. Review the reader's view definitions
 separately. A count of zero raw batch calls does not mean zero embedded SQL.
 
-The current inventory has 3,520 explicit SQLx query prefixes in 571
-source files. Of these, 821 occur in 127 files named `dao.rs` or ending in
+The current inventory has 3,142 explicit SQLx query prefixes in 560
+source files. Of these, 836 occur in 134 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 767 builder call
-sites in the reviewed DAOs. The remaining 2,753 SQLx markers form the
+markers alone cannot prove use of a builder. There are 782 builder call
+sites in the reviewed DAOs. The remaining 2,360 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
 | --- | ---: | ---: |
+| Closed scoped projections | 9 | 0 |
+| Role, transport, address and learning pin lookups | 6 | 0 |
 | Eleven jobs DAOs including change listing, detail and appeal writes | 90 | 4 |
 | Replacement marketplace and signed offer transitions | 18 | 0 |
 | Coursework moderation | 13 | 0 |
@@ -269,7 +278,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,167 files for review. Comments, documentation
+The current scan flagged 1,145 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

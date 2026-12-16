@@ -37,11 +37,10 @@ pub(super) async fn linked(
             )
             .await?;
     }
-    let t: String =
-        sqlx::query_scalar("select template_id::text from private.plan_cat_runs for update")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let t: String = crate::invoice_repository::projection_dao::plan_cat_runs()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     template(db, &json!(t)).await?;
     company(db, &json!(dest)).await?;
     let s = call(

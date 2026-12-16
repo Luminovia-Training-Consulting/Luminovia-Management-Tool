@@ -55,9 +55,9 @@ pub(super) async fn read(db: &mut PgConnection, p: Run) -> Result<Value> {
     if a.staff {
         result["draft_base_version"] = json!(version);
         result["review"] = Value::Null;
-        let draft = sqlx::query(
-            "select version,base_version,content::text,state,publish_at::text from private.materials_draft"
-        ).fetch_optional(db).await?;
+        let draft = crate::invoice_repository::projection_dao::materials_draft()
+            .row_optional(db)
+            .await?;
         if let Some(row) = draft {
             result["draft_version"] = json!(row.try_get::<i32, _>("version")?);
             result["draft_base_version"] = json!(row.try_get::<i32, _>("base_version")?);

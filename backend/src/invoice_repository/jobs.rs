@@ -4,6 +4,7 @@ use crate::identifiers::parse_uuid_bytes;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
+mod actor_dao;
 mod allocate;
 use super::amendments;
 mod briefing;
@@ -141,11 +142,7 @@ async fn authorize(db: &mut PgConnection, scope: Scope, write: bool) -> Result<(
             .await?
             .ok_or(DENIED)?;
     }
-    let (teacher, manager): (bool, bool) =
-        sqlx::query_as("select teacher,manager from private.market_actor")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let (teacher, manager): (bool, bool) = actor_dao::actor(db).await?.ok_or(DENIED)?;
     if !match scope {
         Scope::Teacher => teacher,
         Scope::Manager => manager,

@@ -118,8 +118,10 @@ async fn scope(
     Ok(jiff::Timestamp::now())
 }
 async fn tool(db: &mut PgConnection) -> Result<PgRow> {
-    sqlx::query("select id::text,version,context_id::text,target_uri,ags_enabled,nrps_enabled,deep_link_uri is not null picker from private.lw_tool for share")
-    .fetch_optional(db).await?.ok_or(DENIED)
+    crate::invoice_repository::projection_dao::lw_tool()
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -165,10 +167,9 @@ async fn lookup(
     deployment: Option<&str>,
 ) -> Result<Value> {
     scope(db, installation, "lookup", deployment, None, Some(client)).await?;
-    let rows =
-        sqlx::query("select id::text,version,tool_public_key::text from private.lw_tool limit 2")
-            .fetch_all(db)
-            .await?;
+    let rows = crate::invoice_repository::projection_dao::lw_tool_by_id()
+        .row_all(db)
+        .await?;
     let [r] = rows.as_slice() else {
         return Ok(Value::Null);
     };
@@ -210,8 +211,10 @@ pub async fn issue(
     {
         return Err(BAD);
     }
-    let t=sqlx::query("select id::text,version,nrps_enabled,ags_enabled,registration_scopes from private.lw_tool for update")
-        .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let t = crate::invoice_repository::projection_dao::lw_tool_by_id_locked()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let roster = t.try_get("nrps_enabled")?;
     let grades = t.try_get("ags_enabled")?;
     let granted: Option<Vec<String>> = t.try_get("registration_scopes")?;

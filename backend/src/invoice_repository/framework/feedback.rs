@@ -121,8 +121,8 @@ pub(super) async fn company(db: &mut PgConnection, q: Query) -> Result<Value> {
     if q.p_search.chars().count() > 100 || (q.p_user_id.is_some() && !q.p_search.is_empty()) {
         return Err(BAD);
     }
-    sqlx::query("select organisation_id from private.dashboard_memberships limit 1")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::projection_dao::dashboard_memberships()
+        .row_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let Some(user) = q.p_user_id else {

@@ -59,12 +59,11 @@ async fn require(
     Ok(())
 }
 async fn lock(db: &mut PgConnection, dynamic: bool) -> Result<()> {
-    let internal =
-        sqlx::query_scalar::<_, String>("select edition::text from private.launch_scope")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?
-            == "internal";
+    let internal = crate::invoice_repository::projection_dao::launch_scope()
+        .scalar_optional::<String>(&mut *db)
+        .await?
+        .ok_or(DENIED)?
+        == "internal";
     if !internal {
         require(
             db,
@@ -118,9 +117,10 @@ async fn lock(db: &mut PgConnection, dynamic: bool) -> Result<()> {
 
 async fn tool(db: &mut PgConnection) -> Result<PgRow> {
     lock(db, false).await?;
-    sqlx::query("select id::text,version::int,client_id,login_uri,target_uri,redirect_uri,context_id::text,deep_link_uri,pinned,ags_enabled,nrps_enabled,
- registration_scopes,premium,manager,teacher,learner,portal_origin,resource_link_id::text from private.launch_registration")
- .fetch_optional(db).await?.ok_or(DENIED)
+    crate::invoice_repository::projection_dao::launch_registration()
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)
 }
 struct Placement {
     role: &'static str,

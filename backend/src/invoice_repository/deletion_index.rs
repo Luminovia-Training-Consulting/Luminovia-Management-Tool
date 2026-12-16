@@ -61,8 +61,10 @@ const KINDS: &[&str] = &[
 ];
 
 async fn actor(db: &mut PgConnection) -> Result<sqlx::postgres::PgRow> {
-    sqlx::query("select manager,roles,contracts,finance,client,companies,courses from private.deletion_index_actor")
- .fetch_optional(db).await?.ok_or(DENIED)
+    crate::invoice_repository::projection_dao::deletion_index_actor()
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)
 }
 async fn access(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let a = actor(db).await?;

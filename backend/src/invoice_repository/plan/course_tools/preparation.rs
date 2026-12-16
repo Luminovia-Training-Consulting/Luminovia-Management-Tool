@@ -10,8 +10,8 @@ const SETTINGS: [&str; 6] = [
 ];
 
 pub(super) async fn outline(db: &mut PgConnection, run: &str) -> Result<Value> {
-    let course = sqlx::query("select manager,outline_revision from private.plan_tool_scope")
-        .fetch_optional(&mut *db)
+    let course = crate::invoice_repository::projection_dao::plan_tool_scope()
+        .row_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let manager: bool = course.try_get("manager")?;
@@ -32,12 +32,9 @@ pub(super) async fn outline(db: &mut PgConnection, run: &str) -> Result<Value> {
     let mut people = vec![];
     let mut assigned = false;
     let mut own_file = None;
-    for r in sqlx::query(
-        "select id::text,display_name,own,revision,file_id::text,original_name
-         from private.plan_tool_staff order by display_name,id",
-    )
-    .fetch_all(db)
-    .await?
+    for r in crate::invoice_repository::projection_dao::plan_tool_staff()
+        .row_all(db)
+        .await?
     {
         let own: bool = r.try_get("own")?;
         let file = r.try_get::<Option<&str>, _>("file_id")?;
@@ -93,7 +90,10 @@ pub(super) async fn outline_change(
     Ok(())
 }
 pub(super) async fn readiness(db: &mut PgConnection, run: &str) -> Result<(Value, Value)> {
-    let r=sqlx::query("select version,materials_required,customer_required,contact_required,agreement_required,instructions_required,preparation_deadline::text,meeting_url,instructions from private.plan_tool_readiness").fetch_optional(db).await?.ok_or(DENIED)?;
+    let r = crate::invoice_repository::projection_dao::plan_tool_readiness()
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)?;
     let version = r.try_get::<Option<i32>, _>("version")?.unwrap_or_default();
     let mut values = json!({"preparation_deadline":r.try_get::<Option<&str>,_>("preparation_deadline")?.map(instant).transpose()?});
     for field in &SETTINGS[..5] {

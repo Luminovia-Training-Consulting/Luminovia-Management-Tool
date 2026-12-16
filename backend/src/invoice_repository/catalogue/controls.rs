@@ -104,8 +104,8 @@ pub(super) async fn change(db: &mut PgConnection, p: Decision) -> Result<Value> 
     Ok(json!(p.p_exempt))
 }
 pub(super) async fn protect_admin(db: &mut PgConnection) -> Result<()> {
-    if !sqlx::query_scalar::<_, bool>("select available from private.other_active_admin")
-        .fetch_optional(db)
+    if !crate::invoice_repository::projection_dao::other_active_admin()
+        .scalar_optional::<bool>(db)
         .await?
         .unwrap_or(false)
     {
@@ -119,11 +119,10 @@ pub(super) async fn activate(db: &mut PgConnection, p: Activation) -> Result<Val
     if !flag(&a, "users")? || !flag(&a, "roles")? || text(&a, "id")? == user {
         return Err(DENIED);
     }
-    let previous =
-        sqlx::query_scalar::<_, bool>("select active from private.activation_profile for update")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let previous = crate::invoice_repository::projection_dao::activation_profile()
+        .scalar_optional::<bool>(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     profile::load(db, &a, false, false).await?;
     if previous == p.p_active {
         return Ok(Value::Null);

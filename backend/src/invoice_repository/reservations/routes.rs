@@ -132,11 +132,10 @@ async fn reserve_chat(db: &mut PgConnection, form: Message, course_only: bool) -
         message_only: true,
     };
     allocation::selection(db, &input, &actor).await?;
-    let course: bool =
-        sqlx::query_scalar("select participant_course from private.reservation_room_target")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let course: bool = crate::invoice_repository::projection_dao::reservation_room_target()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     if course_only && !course {
         return Err(DENIED);
     }
@@ -158,11 +157,10 @@ pub(super) async fn contract(db: &mut PgConnection, form: Contract) -> Result<Va
     let actor = allocation::actor(db).await?;
     let org = id(form.p_organisation_id.as_deref().ok_or(DENIED)?)?;
     context(db, "luminovia.resv_organisation", &org).await?;
-    let shared: bool =
-        sqlx::query_scalar("select company_shared from private.reservation_contract_target")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let shared: bool = crate::invoice_repository::projection_dao::reservation_contract_target()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let hash = form
         .p_sha256
         .as_deref()
@@ -300,8 +298,8 @@ pub(super) async fn portfolio(db: &mut PgConnection, form: Evidence) -> Result<V
     .execute(&mut *db)
     .await?;
     let previous: String =
-        sqlx::query_scalar("select expected_sha256 from private.reservation_portfolio_binding")
-            .fetch_optional(db)
+        crate::invoice_repository::projection_dao::reservation_portfolio_binding()
+            .scalar_optional(db)
             .await?
             .ok_or(CONFLICT)?;
     if previous != hash {

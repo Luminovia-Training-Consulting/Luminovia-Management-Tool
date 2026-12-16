@@ -77,8 +77,9 @@ pub(super) async fn read(db: &mut PgConnection, p: Read) -> Result<Value> {
     if s.staff {
         let mut items = Vec::new();
         if stage == "collecting" {
-            let entries=sqlx::query("select id::text,body,revision,approved,attachment_version::text,mime_type from private.coursework_entries order by id limit 60")
-                .fetch_all(db).await?;
+            let entries = crate::invoice_repository::projection_dao::coursework_entries()
+                .row_all(db)
+                .await?;
             for e in entries {
                 let mut value = entry(&e)?;
                 value["id"] = json!(text(&e, "id")?);
@@ -86,8 +87,9 @@ pub(super) async fn read(db: &mut PgConnection, p: Read) -> Result<Value> {
             }
             result["entries"] = Value::Array(items);
         } else {
-            let reviews=sqlx::query("select id::text,approved,feedback,scores::text,dispute,resolution from private.coursework_moderation order by id limit 60")
-                .fetch_all(db).await?;
+            let reviews = crate::invoice_repository::projection_dao::coursework_moderation()
+                .row_all(db)
+                .await?;
             for e in reviews {
                 let mut value = feedback(&e)?;
                 value["id"] = json!(text(&e, "id")?);
@@ -97,17 +99,21 @@ pub(super) async fn read(db: &mut PgConnection, p: Read) -> Result<Value> {
             result["reviews"] = Value::Array(items);
         }
     } else {
-        if let Some(e)=sqlx::query("select body,revision,approved,attachment_version::text,mime_type from private.coursework_entries").fetch_optional(&mut *db).await?{
-            result["own_entry"]=entry(&e)?;
+        if let Some(e) = crate::invoice_repository::projection_dao::coursework_entries_by_body()
+            .row_optional(&mut *db)
+            .await?
+        {
+            result["own_entry"] = entry(&e)?;
         }
-        if let Some(e)=sqlx::query("select body,feedback,scores::text,attachment_version::text,mime_type from private.coursework_outgoing").fetch_optional(&mut *db).await?{
-            result["assignment"]=json!({"body":text(&e,"body")?,"feedback":optional(&e,"feedback")?,"scores":data(&e,"scores")?,"attachment":attachment(&e)?});
+        if let Some(e) = crate::invoice_repository::projection_dao::coursework_outgoing()
+            .row_optional(&mut *db)
+            .await?
+        {
+            result["assignment"] = json!({"body":text(&e,"body")?,"feedback":optional(&e,"feedback")?,"scores":data(&e,"scores")?,"attachment":attachment(&e)?});
         }
-        if let Some(e) = sqlx::query(
-            "select feedback,scores::text,dispute,resolution from private.coursework_incoming",
-        )
-        .fetch_optional(db)
-        .await?
+        if let Some(e) = crate::invoice_repository::projection_dao::coursework_incoming()
+            .row_optional(db)
+            .await?
         {
             result["received"] = feedback(&e)?;
         }

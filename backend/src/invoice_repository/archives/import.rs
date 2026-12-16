@@ -85,8 +85,9 @@ async fn duplicate(
     request: &str,
     apply: bool,
 ) -> Result<Option<Value>> {
-    let mut rows=sqlx::query("select id::text,source,source_exported_at::text,request_id::text,fingerprint from private.archives_owned
- order by id").fetch_all(&mut *db).await?;
+    let mut rows = crate::invoice_repository::projection_dao::archives_owned()
+        .row_all(&mut *db)
+        .await?;
     // The owner/request pair is unique. Preserve the UUID order of all
     // earlier requests when checking the exact retry first.
     for index in 0..rows.len() {
@@ -203,11 +204,10 @@ pub(super) async fn upload(db: &mut PgConnection, q: Upload) -> Result<Value> {
     if source == "legacy" {
         legacy(db, &scope, items).await?;
     }
-    let quota: Vec<(i32, bool, String)> = sqlx::query_as(
-        "select byte_count::int,same_room,request_id::text from private.archives_quota",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let quota: Vec<(i32, bool, String)> =
+        crate::invoice_repository::projection_dao::archives_quota()
+            .record_all(&mut *db)
+            .await?;
     if quota.iter().any(|r| !r.1 && r.2 == request) {
         return Err(CONFLICT);
     }

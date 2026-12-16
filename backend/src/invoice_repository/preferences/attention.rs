@@ -29,8 +29,10 @@ fn clock(m: i32) -> String {
     format!("{:02}:{:02}", m / 60, m % 60)
 }
 pub(super) async fn read(db: &mut PgConnection, _: Empty) -> Result<Value> {
-    let r=sqlx::query("select enabled,starts_minute,ends_minute,time_zone,version,default_zone from private.personal_attention")
- .fetch_optional(db).await?.ok_or(ReadError::Denied)?;
+    let r = crate::invoice_repository::projection_dao::personal_attention()
+        .row_optional(db)
+        .await?
+        .ok_or(ReadError::Denied)?;
     let enabled = r.try_get::<Option<bool>, _>("enabled")?.unwrap_or(false);
     let start = r
         .try_get::<Option<i32>, _>("starts_minute")?

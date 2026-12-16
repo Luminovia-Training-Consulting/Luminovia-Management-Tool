@@ -70,9 +70,12 @@ async fn permission(db: &mut PgConnection, v: Version) -> Result<Value> {
 }
 async fn status(db: &mut PgConnection, v: Version) -> Result<Value> {
     select(db, &v.p_document_id, &v.p_version_id).await?;
-    let Some(r)=sqlx::query("select id::text,scope,kind,owner_id::text,uploaded_by::text,room_id::text,job_id::text,
- original_name,mime_type,size_bytes::bigint,status::text,version_id::text,created_at::text,expected_sha256 from private.billing_upload_status")
- .fetch_optional(db).await? else{return Ok(Value::Null)};
+    let Some(r) = crate::invoice_repository::projection_dao::billing_upload_status()
+        .row_optional(db)
+        .await?
+    else {
+        return Ok(Value::Null);
+    };
     let mut doc = json!({"current_version_id":r.try_get::<String,_>("version_id")?,"deleted_at":null,
  "size_bytes":r.try_get::<i64,_>("size_bytes")?,"created_at":instant(r.try_get("created_at")?)?});
     for field in [

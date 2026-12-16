@@ -24,14 +24,10 @@ fn date(row: &PgRow, field: &str) -> Result<Option<Timestamp>> {
 }
 
 pub(super) async fn load(db: &mut PgConnection) -> Result<Licence> {
-    let row = sqlx::query(
-        "select edition,route,release_matches,licence_starts_at::text,licence_expires_at::text,
-         licence_grace_until::text
-         from private.file_worker_installation",
-    )
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)?;
+    let row = crate::invoice_repository::projection_dao::file_worker_installation()
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)?;
     let edition: String = row.try_get("edition")?;
     if edition == "internal" {
         return Ok(Licence {

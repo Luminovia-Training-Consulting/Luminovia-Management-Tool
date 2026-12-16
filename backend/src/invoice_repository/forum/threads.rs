@@ -79,12 +79,11 @@ pub(super) async fn moderate(db: &mut PgConnection, input: Moderate) -> Result<V
     moderator(db).await?;
     let thread = id(&input.p_thread_id)?;
     context(db, &thread, "").await?;
-    let (locked, pinned, archived): (bool, bool, bool) = sqlx::query_as(
-        "select locked,pinned,archived from private.forum_moderate_thread for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(BAD)?;
+    let (locked, pinned, archived): (bool, bool, bool) =
+        crate::invoice_repository::projection_dao::forum_moderate_thread()
+            .record_optional(&mut *db)
+            .await?
+            .ok_or(BAD)?;
     let changed = sqlx::query(
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_FORUM_MODERATE_THREAD,
     )

@@ -61,7 +61,12 @@ impl Saved {
         json!({"template_id":self.template,"course_run_id":self.run,"client_request_id":self.request,"job_id":null,"published":false})
     }
     async fn replay(db: &mut PgConnection, digest: &CourseDigest) -> Result<Option<Self>> {
-        let Some(row)=sqlx::query("select request_digest,same_company,available,template_id::text,course_run_id::text,client_request_id::text from private.order_import_replay").fetch_optional(db).await? else{return Ok(None)};
+        let Some(row) = crate::invoice_repository::projection_dao::order_import_replay()
+            .row_optional(db)
+            .await?
+        else {
+            return Ok(None);
+        };
         if !digest.matches(row.try_get::<&[u8], _>("request_digest")?)
             || row.try_get::<Option<bool>, _>("same_company")? != Some(true)
             || !row.try_get::<bool, _>("available")?

@@ -171,10 +171,9 @@ impl Authority {
         .await?
         .ok_or(DENIED)?;
         let roles=sqlx::query_scalar("select role::text from private.identity_roles where user_id=$1::text::uuid order by role for share").bind(actor).fetch_all(&mut *db).await?;
-        let permissions =
-            sqlx::query_as("select role::text,permission::text from private.identity_authority")
-                .fetch_all(db)
-                .await?;
+        let permissions = crate::invoice_repository::projection_dao::identity_authority()
+            .record_all(db)
+            .await?;
         Ok(Self { roles, permissions })
     }
     fn has(&self, permission: &str) -> bool {

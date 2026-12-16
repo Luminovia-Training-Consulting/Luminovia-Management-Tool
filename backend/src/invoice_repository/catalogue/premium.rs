@@ -30,12 +30,10 @@ pub(super) async fn read(db: &mut PgConnection, p: Organisation) -> Result<Value
     state(db).await
 }
 pub(super) async fn state(db: &mut PgConnection) -> Result<Value> {
-    let row = sqlx::query(
-        "select enabled,activation,self_service,version,staff from private.catalogue_licence",
-    )
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)?;
+    let row = crate::invoice_repository::projection_dao::catalogue_licence()
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)?;
     let enabled = row
         .try_get::<Option<bool>, _>("enabled")?
         .unwrap_or_default();

@@ -98,11 +98,9 @@ async fn persist_enquiry(
         .acquire(&mut *db)
         .await?;
     // Retries remain valid even after the sender reaches a rate limit.
-    if let Some((id, data)) = sqlx::query_as::<_, (String, String)>(
-        "select id::text,payload::text from private.entry_worker_enquiry",
-    )
-    .fetch_optional(&mut *db)
-    .await?
+    if let Some((id, data)) = crate::invoice_repository::projection_dao::entry_worker_enquiry()
+        .record_optional::<(String, String)>(&mut *db)
+        .await?
     {
         if serde_json::from_str::<Value>(&data).map_err(|_| Unavailable)? != payload {
             return Err(WorkerError::Conflict);

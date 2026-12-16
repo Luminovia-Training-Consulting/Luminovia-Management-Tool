@@ -68,11 +68,10 @@ pub(super) async fn membership(db: &mut PgConnection, p: Membership) -> Result<V
     if !(a.manages(&user, &roles) || user == a.id && (a.authority == 3 || a.owner)) {
         return Err(DENIED);
     }
-    let active: bool =
-        sqlx::query_scalar("select active from private.staff_accounts_target for share")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(BAD)?;
+    let active: bool = crate::invoice_repository::projection_dao::staff_accounts_target()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(BAD)?;
     if !p.p_remove && (!active || !roles.iter().any(|r| r == "client")) {
         return Err(BAD);
     }

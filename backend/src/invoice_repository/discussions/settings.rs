@@ -31,12 +31,11 @@ async fn context(db: &mut PgConnection, run: Option<String>, global: bool) -> Re
         "discussion_global" => global.to_string(),
     )
     .await?;
-    let (org, admin, writable, internal) = sqlx::query_as(
-        "select organisation_id::text,admin,writable,internal from private.discussion_protection",
-    )
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)?;
+    let (org, admin, writable, internal) =
+        crate::invoice_repository::projection_dao::discussion_protection()
+            .record_optional(db)
+            .await?
+            .ok_or(DENIED)?;
     Ok(Scope {
         org,
         admin,
@@ -104,8 +103,8 @@ pub(super) async fn change(db: &mut PgConnection, p: Change) -> Result<Value> {
     };
     sqlx::query("insert into private.discussion_change(organisation_id) values($1::text::uuid) on conflict do nothing").bind(target).execute(&mut *db).await?;
     let (enabled, version): (bool, i32) =
-        sqlx::query_as("select enabled,version from private.discussion_change for update")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::projection_dao::discussion_change()
+            .record_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     if version != p.p_expected_version {
@@ -144,8 +143,8 @@ pub(super) async fn resolve(db: &mut PgConnection, p: Origin) -> Result<Value> {
     .await?;
     require(db, crate::invoice_repository::row_dao::discussion_manage()).await?;
     let (owned, assigned, enrolled): (Option<bool>, bool, bool) =
-        sqlx::query_as("select owned,assigned,enrolled from private.discussion_assignment")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::projection_dao::discussion_assignment()
+            .record_optional(&mut *db)
             .await?
             .ok_or(BAD)?;
     let related = assigned || enrolled;

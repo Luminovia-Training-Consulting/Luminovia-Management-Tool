@@ -154,11 +154,10 @@ async fn persist(
         }
     }
     if publish {
-        let outcomes: Vec<(bool, bool)> = sqlx::query_as(
-            "select score is not null,submitted_at is not null from private.timed_roster_base",
-        )
-        .fetch_all(&mut *db)
-        .await?;
+        let outcomes: Vec<(bool, bool)> =
+            crate::invoice_repository::projection_dao::timed_roster_base_by_score()
+                .record_all(&mut *db)
+                .await?;
         if !outcomes.iter().any(|(scored, _)| *scored)
             || outcomes
                 .iter()

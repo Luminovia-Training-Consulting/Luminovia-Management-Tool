@@ -80,11 +80,9 @@ pub(in crate::invoice_repository::deletion_review) async fn extend(
         }
     }
     let installed = checked(
-        sqlx::query_scalar::<_, String>(
-            "select relation from private.removal_account_inventory limit 50001",
-        )
-        .fetch_all(&mut *db)
-        .await?,
+        crate::invoice_repository::projection_dao::removal_account_inventory()
+            .scalar_all::<String>(&mut *db)
+            .await?,
     )?
     .into_iter()
     .collect::<BTreeSet<_>>();

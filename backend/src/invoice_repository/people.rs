@@ -70,12 +70,10 @@ async fn active(db: &mut PgConnection) -> Result<()> {
 async fn contact(db: &mut PgConnection, p: Contact) -> Result<Value> {
     active(db).await?;
     target(db, "luminovia.people_user", &p.p_user_id).await?;
-    let (email, phone) = sqlx::query_as::<_, (Option<String>, Option<String>)>(
-        "select email::text,phone::text from private.people_contacts",
-    )
-    .fetch_optional(db)
-    .await?
-    .unwrap_or_default();
+    let (email, phone) = crate::invoice_repository::projection_dao::people_contacts()
+        .record_optional::<(Option<String>, Option<String>)>(db)
+        .await?
+        .unwrap_or_default();
     Ok(json!({"email":email.filter(|v|!v.is_empty()),"phone":phone.filter(|v|!v.is_empty())}))
 }
 
@@ -85,17 +83,17 @@ async fn permissions(db: &mut PgConnection, id: &str) -> Result<(bool, bool)> {
 }
 
 async fn authored(db: &mut PgConnection) -> Result<Option<(i32, String)>> {
-    Ok(
-        sqlx::query_as("select stars::int,comment from private.people_authored")
-            .fetch_optional(db)
-            .await?,
-    )
+    Ok(crate::invoice_repository::projection_dao::people_authored()
+        .record_optional(db)
+        .await?)
 }
 
 async fn rating(db: &mut PgConnection, p: Person) -> Result<Value> {
     let (own, allowed) = permissions(db, &p.p_person_id).await?;
     if own {
-        let items=sqlx::query_as::<_,(String,i32,String)>("select id::text,stars::int,comment from private.people_received order by updated_at desc,id desc limit 30").fetch_all(db).await?;
+        let items = crate::invoice_repository::projection_dao::people_received()
+            .record_all::<(String, i32, String)>(db)
+            .await?;
         let received: Vec<_> = items
             .into_iter()
             .map(|(id, stars, comment)| json!({"id":id,"stars":stars,"comment":comment}))

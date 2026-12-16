@@ -1,8 +1,12 @@
 use super::*;
 use crate::invoice_repository::invoice_item::{Activation, Authority};
 pub(super) async fn previous(db: &mut PgConnection, req: &Request) -> Result<Option<String>> {
-    let Some(row)=sqlx::query("select id::text,number,document_version_id::text,issued_on::text,due_on::text,series_approval_id::text,exception_approval_id::text from private.submission_previous")
- .fetch_optional(&mut *db).await? else{return Ok(None)};
+    let Some(row) = crate::invoice_repository::projection_dao::submission_previous()
+        .row_optional(&mut *db)
+        .await?
+    else {
+        return Ok(None);
+    };
     let key = text(&row, "id")?;
     if text(&row, "number")? != req.number
         || text(&row, "document_version_id")? != req.version
@@ -16,11 +20,10 @@ pub(super) async fn previous(db: &mut PgConnection, req: &Request) -> Result<Opt
         Source::Series(id) => exception.is_none() && series == Some(id.as_str()),
         Source::Exception(id) => series.is_none() && exception == Some(id.as_str()),
         Source::Claims { ids, due } => {
-            let previous: Vec<String> = sqlx::query_scalar(
-                "select claim_id::text from private.submission_items order by claim_id",
-            )
-            .fetch_all(db)
-            .await?;
+            let previous: Vec<String> =
+                crate::invoice_repository::projection_dao::submission_items()
+                    .scalar_all(db)
+                    .await?;
             series.is_none()
                 && exception.is_none()
                 && row.try_get::<&str, _>("due_on")? == due.as_str()

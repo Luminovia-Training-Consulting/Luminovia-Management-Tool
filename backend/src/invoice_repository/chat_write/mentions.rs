@@ -40,8 +40,9 @@ impl Mentions {
         crate::invoice_repository::row_dao::chat_write_lock_profiles()
             .drain(&mut *db)
             .await?;
-        sqlx::query("select user_id,role from private.chat_write_lock_roles order by user_id,role for share")
-            .fetch_all(&mut *db).await?;
+        crate::invoice_repository::projection_dao::chat_write_lock_roles()
+            .row_all(&mut *db)
+            .await?;
         crate::invoice_repository::row_dao::chat_write_lock_room()
             .optional(&mut *db)
             .await?
@@ -51,11 +52,9 @@ impl Mentions {
             .await?;
         // A single false row is an authorized room with no mentions.
         // An empty result means the room or route is no longer authorized.
-        let targets = sqlx::query_scalar::<_, bool>(
-            "select eligible from private.chat_write_mention_facts limit 21",
-        )
-        .fetch_all(db)
-        .await?;
+        let targets = crate::invoice_repository::projection_dao::chat_write_mention_facts()
+            .scalar_all::<bool>(db)
+            .await?;
         if targets.is_empty() || targets.into_iter().filter(|v| *v).count() != self.sorted.len() {
             return Err(DENIED);
         }
@@ -119,10 +118,9 @@ pub(super) async fn prior(
     request: &str,
     parameters: &Value,
 ) -> Result<Option<Value>> {
-    let row =
-        sqlx::query("select payload::text,result::text from private.chat_write_mention_receipt")
-            .fetch_optional(&mut *db)
-            .await?;
+    let row = crate::invoice_repository::projection_dao::chat_write_mention_receipt()
+        .row_optional(&mut *db)
+        .await?;
     if let Some(row) = row {
         let ciphertext = envelope(row.try_get("payload")?)?;
         check_receipt(
@@ -170,10 +168,9 @@ pub(super) async fn prior_reply(
     request: &str,
     parameters: &Value,
 ) -> Result<Option<String>> {
-    let row =
-        sqlx::query("select payload::text,reply_id::text from private.chat_write_reply_receipt")
-            .fetch_optional(&mut *db)
-            .await?;
+    let row = crate::invoice_repository::projection_dao::chat_write_reply_receipt()
+        .row_optional(&mut *db)
+        .await?;
     if let Some(row) = row {
         let ciphertext = envelope(row.try_get("payload")?)?;
         check_receipt(

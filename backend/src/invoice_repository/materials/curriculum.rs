@@ -30,11 +30,10 @@ async fn current(db: &mut PgConnection, v: &Value, published: i32) -> Result<Dra
     if expected != published {
         return Err(CONFLICT);
     }
-    let row: Option<(i32, i32, String)> = sqlx::query_as(
-        "select version,base_version,content::text from private.materials_edit_draft for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?;
+    let row: Option<(i32, i32, String)> =
+        crate::invoice_repository::projection_dao::materials_edit_draft()
+            .record_optional(&mut *db)
+            .await?;
     let content = match row {
         Some((n, base, text)) if n == version && base == published => Some(text),
         None if version == 0 => None,

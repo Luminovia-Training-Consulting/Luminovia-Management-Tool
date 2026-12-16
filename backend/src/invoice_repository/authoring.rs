@@ -93,8 +93,8 @@ pub(super) async fn template(
         "author_existing" => run.as_deref().unwrap_or(""),
     )
     .await?;
-    let linked: Option<bool> = sqlx::query_scalar("select linked from private.authoring_template")
-        .fetch_optional(&mut *db)
+    let linked: Option<bool> = crate::invoice_repository::projection_dao::authoring_template()
+        .scalar_optional(&mut *db)
         .await?;
     match linked {
         Some(true) => return Err(BAD),
@@ -190,8 +190,8 @@ pub(super) async fn offer(db: &mut PgConnection, job: &str, status: &str) -> Res
                 .await?
                 .ok_or(BAD)?;
             let (direct, roster): (bool, bool) =
-                sqlx::query_as("select direct,roster from private.authoring_staff")
-                    .fetch_one(&mut *db)
+                crate::invoice_repository::projection_dao::authoring_staff()
+                    .record_one(&mut *db)
                     .await?;
             if !direct && !roster {
                 return Err(BAD);

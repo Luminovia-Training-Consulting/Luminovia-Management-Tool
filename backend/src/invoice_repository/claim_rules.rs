@@ -109,8 +109,8 @@ pub(super) async fn check(
     }
     // Take the job mutex before the membership read, including for recorded
     // courses. A released or cancelled claim does not occupy a position.
-    sqlx::query("select id from private.claim_rule_locked_job for update")
-        .fetch_optional(&mut *db)
+    crate::invoice_repository::projection_dao::claim_rule_locked_job()
+        .row_optional(&mut *db)
         .await?
         .ok_or(ReadError::Denied)?;
     let mut windows = sqlx::query(CLAIM_WINDOWS).fetch(&mut *db);

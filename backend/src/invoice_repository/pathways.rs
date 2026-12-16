@@ -73,13 +73,16 @@ async fn scope(db: &mut PgConnection, program: &str, org: &str, person: &str) ->
     Ok(())
 }
 async fn actor(db: &mut PgConnection) -> Result<PgRow> {
-    sqlx::query("select id::text,display_name,edition,staff,writable from private.paths_actor")
-        .fetch_optional(db)
+    crate::invoice_repository::projection_dao::paths_actor()
+        .row_optional(db)
         .await?
         .ok_or(DENIED)
 }
 async fn selected(db: &mut PgConnection) -> Result<PgRow> {
-    sqlx::query("select id::text,organisation_id::text,title,description,sequential,version::int,archived_at is not null archived,path_rules::text,name,manager,learner,grades from private.paths_selected").fetch_optional(db).await?.ok_or(DENIED)
+    crate::invoice_repository::projection_dao::paths_selected()
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)
 }
 pub(super) async fn curriculum_snapshot(
     db: &mut PgConnection,

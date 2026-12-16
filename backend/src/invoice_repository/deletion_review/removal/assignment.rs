@@ -22,12 +22,10 @@ pub(super) async fn capture(db: &mut PgConnection, op: &Operation) -> Result<Opt
     }
     // The operation/permit fence is already set and the graph is locked.
     // Validate the retained parent before losing the only trusted link.
-    let row = sqlx::query(
-        "select id::text,status,capacity from private.removal_assignment_job for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(CHANGED)?;
+    let row = crate::invoice_repository::projection_dao::removal_assignment_job()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(CHANGED)?;
     let job: String = row.try_get(0)?;
     let status: String = row.try_get(1)?;
     let capacity = usize::try_from(row.try_get::<i32, _>(2)?).map_err(|_| INVALID)?;
@@ -56,9 +54,11 @@ pub(super) async fn capture(db: &mut PgConnection, op: &Operation) -> Result<Opt
 impl Assignment {
     pub(super) async fn reconcile(self, db: &mut PgConnection, op: &Operation) -> Result<()> {
         // Lock rooms before touching their memberships, matching cancellation.
-        let rooms=checked(sqlx::query_as::<_,(String,Option<String>)>(
-            "select id::text,owner_id::text from private.removal_assignment_rooms order by id limit 50001 for update")
-            .fetch_all(&mut *db).await?)?;
+        let rooms = checked(
+            crate::invoice_repository::projection_dao::removal_assignment_rooms()
+                .record_all::<(String, Option<String>)>(&mut *db)
+                .await?,
+        )?;
         let remaining=checked(sqlx::query_scalar::<_,String>(
             "select lecturer_id::text from public.job_claims where job_id=$1::text::uuid and status='confirmed' order by created_at,id limit 50001")
             .bind(&self.job).fetch_all(&mut *db).await?)?;

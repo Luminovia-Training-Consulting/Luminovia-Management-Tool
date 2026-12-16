@@ -16,9 +16,11 @@ pub(super) async fn capture(db: &mut PgConnection, op: &Operation) -> Result<Opt
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let jobs=checked(sqlx::query_scalar::<_,String>(
-        "select id::text from private.removal_dependent_jobs order by id limit 50001 for update")
-        .fetch_all(&mut *db).await?)?;
+    let jobs = checked(
+        crate::invoice_repository::projection_dao::removal_dependent_jobs()
+            .scalar_all::<String>(&mut *db)
+            .await?,
+    )?;
     // The mapping is admissible only while the matching claim still exists.
     // Bind all statuses, including historical cancelled allocations.
     if !jobs.is_empty() {
@@ -34,9 +36,11 @@ pub(super) async fn capture(db: &mut PgConnection, op: &Operation) -> Result<Opt
             return Err(CHANGED);
         }
     }
-    let rooms=checked(sqlx::query_scalar::<_,String>(
-        "select id::text from private.removal_dependent_rooms order by id limit 50001 for update")
-        .fetch_all(&mut *db).await?)?;
+    let rooms = checked(
+        crate::invoice_repository::projection_dao::removal_dependent_rooms()
+            .scalar_all::<String>(&mut *db)
+            .await?,
+    )?;
     let (owned_room_count, owned_room_hash) = snapshot::owned_rooms(db, id).await?;
     if expected["counts"]["released_chat_ownership"].as_u64() != Some(rooms.len() as u64)
         || owned_room_count != rooms.len()
@@ -46,12 +50,9 @@ pub(super) async fn capture(db: &mut PgConnection, op: &Operation) -> Result<Opt
     }
     if !rooms.is_empty() {
         let eligible = checked(
-            sqlx::query_as::<_, (String, String)>(
-                "select room_id::text,user_id::text from private.removal_dependent_staff
-             order by room_id,user_id limit 50001",
-            )
-            .fetch_all(&mut *db)
-            .await?,
+            crate::invoice_repository::projection_dao::removal_dependent_staff()
+                .record_all::<(String, String)>(&mut *db)
+                .await?,
         )?;
         let mut next = BTreeMap::new();
         for (room, user) in eligible {

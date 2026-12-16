@@ -145,13 +145,10 @@ pub(super) async fn sign(db: &mut PgConnection, input: Sign) -> Result<Value> {
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let current = sqlx::query(
-        "select course_run_id::text,organisation_id::text,starts_at::text,ends_at::text,
- time_zone,blocked from private.att_sign_scope",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let current = crate::invoice_repository::projection_dao::att_sign_scope()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let run = text(&current, "course_run_id")?;
     let org = current.try_get::<Option<&str>, _>("organisation_id")?;
     let rev = expected.checked_add(1).ok_or(STALE)?;

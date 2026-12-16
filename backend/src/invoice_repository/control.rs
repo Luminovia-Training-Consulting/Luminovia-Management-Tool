@@ -176,7 +176,10 @@ impl InvoiceRepository {
             "/rpc/control_center"
         };
         let mut tx = self.scoped(&session, exceptions, path).await?;
-        let actor:Option<(String,bool,bool,bool,bool,bool)>=sqlx::query_as("select time_zone,jobs,courses,contracts,qualifications,exceptions from private.control_actor").fetch_optional(&mut *tx).await?;
+        let actor: Option<(String, bool, bool, bool, bool, bool)> =
+            crate::invoice_repository::projection_dao::control_actor()
+                .record_optional(&mut *tx)
+                .await?;
         let (name, jobs, courses, contracts, qualifications, finance) =
             actor.ok_or(ReadError::Denied)?;
         let value = match request {

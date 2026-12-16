@@ -146,9 +146,9 @@ pub(super) async fn add(db: &mut PgConnection, input: Add) -> Result<Value> {
     crate::invoice_repository::context_dao::Lock::actor("resource-comment:", "")
         .acquire(&mut *db)
         .await?;
-    let old=sqlx::query(
-        "select id::text,job_id::text,template_id::text,body,version from private.comment_actor_receipt",
-    ).fetch_optional(&mut *db).await?;
+    let old = crate::invoice_repository::projection_dao::comment_actor_receipt()
+        .row_optional(&mut *db)
+        .await?;
     let job = (kind == "job").then_some(target.as_str());
     let template = (kind == "template").then_some(target.as_str());
     if let Some(old) = old {

@@ -63,10 +63,9 @@ async fn authorize(db: &mut PgConnection, installation: &str, k: Key<'_>) -> Res
         "TimeZone" => @fixed: "UTC",
     )
     .await?;
-    let Some(edition) =
-        sqlx::query_scalar::<_, String>("select edition::text from private.ciw_identity for share")
-            .fetch_optional(&mut *db)
-            .await?
+    let Some(edition) = crate::invoice_repository::projection_dao::ciw_identity()
+        .scalar_optional::<String>(&mut *db)
+        .await?
     else {
         return Ok(Access::Denied);
     };
@@ -207,10 +206,9 @@ async fn enrol(db: &mut PgConnection, course: &str, person: &str, key: &str) -> 
             return Ok(status("not_found"));
         }
     }
-    let previous: Option<String> =
-        sqlx::query_scalar("select status::text from private.ciw_prior for update")
-            .fetch_optional(&mut *db)
-            .await?;
+    let previous: Option<String> = crate::invoice_repository::projection_dao::ciw_prior()
+        .scalar_optional(&mut *db)
+        .await?;
     match previous.as_deref() {
         // Do not reopen a removed or completed registration on a retry.
         Some("enrolled") => {}
@@ -253,8 +251,8 @@ fn changed(rows: sqlx::postgres::PgQueryResult) -> WriteResult {
 }
 async fn create(db: &mut PgConnection, key: &str) -> WriteResult {
     let (course, user, actor): (String, String, String) =
-        sqlx::query_as("select course::text,user_id::text,issued_by::text from private.ciw_target")
-            .fetch_one(&mut *db)
+        crate::invoice_repository::projection_dao::ciw_target()
+            .record_one(&mut *db)
             .await?;
     changed(
         sqlx::query(enrolment_sql::INTEGRATION_ENROL)

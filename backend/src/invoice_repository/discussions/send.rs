@@ -1,4 +1,5 @@
 use super::*;
+mod poster_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Message {
@@ -23,10 +24,7 @@ pub(in crate::invoice_repository) async fn lock_course_poster(
     room_id: &str,
 ) -> Result<()> {
     local_context!(&mut *db, "discussion_room" => id(room_id)?).await?;
-    let internal: bool = sqlx::query_scalar("select internal from private.discussion_poster")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    let internal = poster_dao::internal(db).await?.ok_or(DENIED)?;
     if !internal {
         require(
             db,

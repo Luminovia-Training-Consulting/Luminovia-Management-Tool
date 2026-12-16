@@ -19,11 +19,10 @@ fn next(version: i32) -> Result<i32> {
     version.checked_add(1).ok_or(STALE)
 }
 pub(super) async fn personal(db: &mut PgConnection, _: Empty) -> Result<Value> {
-    let r =
-        sqlx::query("select locale,theme,sidebar_collapsed,version from private.account_personal")
-            .fetch_optional(db)
-            .await?
-            .ok_or(DENIED)?;
+    let r = crate::invoice_repository::projection_dao::account_personal()
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)?;
     Ok(
         json!({"language":text(&r,"locale")?,"theme":r.try_get::<Option<&str>,_>("theme")?.unwrap_or("system"),
  "sidebar_collapsed":r.try_get::<Option<bool>,_>("sidebar_collapsed")?.unwrap_or(false),
@@ -51,10 +50,9 @@ pub(super) async fn patch(db: &mut PgConnection, p: Patch) -> Result<Value> {
     )
     .execute(&mut *db)
     .await?;
-    let row =
-        sqlx::query("select theme,sidebar_collapsed,version from private.settings_ui for update")
-            .fetch_one(&mut *db)
-            .await?;
+    let row = crate::invoice_repository::projection_dao::settings_ui()
+        .row_one(&mut *db)
+        .await?;
     let theme = v["theme"].as_str().unwrap_or(text(&row, "theme")?);
     let collapsed = v["sidebar_collapsed"]
         .as_bool()
@@ -80,10 +78,9 @@ const WIDGETS: [&str; 5] = [
     "followups",
 ];
 pub(super) async fn widgets(db: &mut PgConnection, _: Empty) -> Result<Value> {
-    let Some(r) =
-        sqlx::query("select widget_order,hidden_widgets,version from private.account_dashboard")
-            .fetch_optional(db)
-            .await?
+    let Some(r) = crate::invoice_repository::projection_dao::account_dashboard()
+        .row_optional(db)
+        .await?
     else {
         return Ok(json!({"widget_order":WIDGETS,"hidden_widgets":[],"version":0}));
     };
@@ -126,7 +123,10 @@ pub(super) async fn save_widgets(db: &mut PgConnection, p: Edit) -> Result<Value
     Ok(json!({"widget_order":order,"hidden_widgets":hidden,"version":version}))
 }
 pub(super) async fn visibility(db: &mut PgConnection, _: Empty) -> Result<Value> {
-    let r=sqlx::query("select phone,email,version,phone_visible,email_visible,staff from private.account_contacts").fetch_optional(db).await?.ok_or(DENIED)?;
+    let r = crate::invoice_repository::projection_dao::account_contacts()
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)?;
     let field = |k: &str| -> Result<Option<&str>> {
         Ok(r.try_get::<Option<&str>, _>(k)?.filter(|s| !s.is_empty()))
     };

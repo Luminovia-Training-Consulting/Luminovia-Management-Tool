@@ -465,8 +465,8 @@ pub(super) async fn in_plan(db: &mut PgConnection, path: &str, args: Value) -> R
         ACCESS if args.as_object().is_some_and(|map| map.is_empty()) => policy::access(db).await,
         DEFAULTS => {
             let input = super::nested::decode(args).ok_or(BAD)?;
-            if sqlx::query_scalar::<_, bool>("select allowed from private.pricing_writer")
-                .fetch_optional(&mut *db)
+            if crate::invoice_repository::projection_dao::pricing_writer()
+                .scalar_optional::<bool>(&mut *db)
                 .await?
                 != Some(true)
             {

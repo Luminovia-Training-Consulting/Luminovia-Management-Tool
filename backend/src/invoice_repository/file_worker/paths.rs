@@ -120,12 +120,10 @@ pub(super) async fn learning(
         "file_worker_round" => input.p_round_number.map(|v|v.to_string()).unwrap_or_default(),
     )
     .await?;
-    let row: Option<(String, String, String, bool, bool)> = sqlx::query_as(
-        "select object_path,scanner_version,edition,operation_fence,storage_fence
-        from private.file_worker_learning_path",
-    )
-    .fetch_optional(&mut *db)
-    .await?;
+    let row: Option<(String, String, String, bool, bool)> =
+        crate::invoice_repository::projection_dao::file_worker_learning_path()
+            .record_optional(&mut *db)
+            .await?;
     if let Some((path, scanner, edition, false, false)) = row {
         if accepted_file_receipt(&scanner, &edition) {
             return Ok(json!(path));
@@ -149,11 +147,10 @@ pub(super) async fn submission(
         "file_worker_run" => run,
     )
     .await?;
-    let row: Option<(String, bool, bool)> = sqlx::query_as(
-        "select object_path,operation_fence,storage_fence from private.file_worker_submission_path",
-    )
-    .fetch_optional(&mut *db)
-    .await?;
+    let row: Option<(String, bool, bool)> =
+        crate::invoice_repository::projection_dao::file_worker_submission_path()
+            .record_optional(&mut *db)
+            .await?;
     if let Some((path, false, false)) = row {
         return Ok(json!(path));
     }
@@ -166,11 +163,10 @@ pub(super) async fn wiki(db: &mut PgConnection, input: Wiki) -> Result<Value> {
         "file_worker_attachment" => id(&input.p_id)?,
     )
     .await?;
-    let row: Option<(String, bool, bool)> = sqlx::query_as(
-        "select object_path,allocated,academy_evidence from private.file_worker_wiki_path",
-    )
-    .fetch_optional(db)
-    .await?;
+    let row: Option<(String, bool, bool)> =
+        crate::invoice_repository::projection_dao::file_worker_wiki_path()
+            .record_optional(db)
+            .await?;
     Ok(match row {
         Some((path, false, false)) => json!(path),
         _ => Value::Null,

@@ -58,7 +58,10 @@ async fn load(db: &mut PgConnection, key: &str, write: bool) -> Result<Access> {
             .await?
             .ok_or(DENIED)?;
     }
-    let row=sqlx::query("select active,verified,deleted_at,banned_until,pending,planner,admin,mode,scopes,enrolled from private.api_account").fetch_optional(db).await?.ok_or(DENIED)?;
+    let row = crate::invoice_repository::projection_dao::api_account()
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)?;
     let banned = row
         .try_get::<Option<&str>, _>("banned_until")?
         .map(stamp)

@@ -94,8 +94,8 @@ impl Session {
 
 pub(super) async fn read(db: &mut PgConnection, p: Period) -> Result<Value> {
     let (zone, review): (String, bool) =
-        sqlx::query_as("select time_zone,review from private.staff_time_actor")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::projection_dao::staff_time_actor()
+            .record_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     if p.p_all && !review {

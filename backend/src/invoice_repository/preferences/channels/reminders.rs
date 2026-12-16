@@ -7,9 +7,13 @@ use crate::invoice_repository::period::stamp;
 use crate::invoice_repository::reminder_sources::Window;
 
 pub(in super::super) async fn refresh(db: &mut PgConnection, _: Empty) -> Result<Value> {
-    let Some((enabled,last))=sqlx::query_as::<_,(bool,Option<String>)>(
- "select reminders,last_refresh_at::text from private.personal_write_notifications for update")
- .fetch_optional(&mut *db).await? else{return Ok(json!(0))};
+    let Some((enabled, last)) =
+        crate::invoice_repository::projection_dao::personal_write_notifications()
+            .record_optional::<(bool, Option<String>)>(&mut *db)
+            .await?
+    else {
+        return Ok(json!(0));
+    };
     let now = Timestamp::now();
     if last
         .as_deref()
@@ -64,8 +68,8 @@ async fn enqueue(db: &mut PgConnection, ids: &[String], now: Timestamp) -> Resul
         }
     }
     if !allowed.push.is_empty()
-        && sqlx::query_scalar::<_, bool>("select enabled from private.notice_push")
-            .fetch_optional(&mut *db)
+        && crate::invoice_repository::projection_dao::notice_push()
+            .scalar_optional::<bool>(&mut *db)
             .await?
             .unwrap_or_default()
     {

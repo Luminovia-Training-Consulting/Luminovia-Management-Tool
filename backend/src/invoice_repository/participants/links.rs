@@ -45,14 +45,13 @@ pub(super) async fn link(db: &mut PgConnection, p: Link) -> Result<Value> {
     // No target identity, membership state or rate-limit status leaves this transaction.
     local_context!(&mut *db, "participant_code" => &code).await?;
     let candidate: Option<String> =
-        sqlx::query_scalar("select id::text from private.participant_invite_candidate")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::projection_dao::participant_invite_candidate()
+            .scalar_optional(&mut *db)
             .await?;
-    let membership: Option<(String, i32)> = sqlx::query_as(
-        "select status::text,version from private.participant_invite_membership for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?;
+    let membership: Option<(String, i32)> =
+        crate::invoice_repository::projection_dao::participant_invite_membership()
+            .record_optional(&mut *db)
+            .await?;
     let status = match (&candidate, &membership) {
         (None, _) => "unmatched",
         (_, Some((s, _))) if s == "active" => "already_member",
@@ -100,8 +99,8 @@ pub(super) struct Remove {
 }
 
 pub(super) async fn accept(db: &mut PgConnection, p: Accept) -> Result<Value> {
-    let user: String = sqlx::query_scalar("select id::text from private.participant_learner")
-        .fetch_optional(&mut *db)
+    let user: String = crate::invoice_repository::projection_dao::participant_learner()
+        .scalar_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     change(db, p, user, true).await
@@ -127,8 +126,10 @@ async fn change(db: &mut PgConnection, p: Accept, user: String, accepting: bool)
     changes::require(db, crate::invoice_repository::row_dao::participant_writer()).await?;
     membership_lock(db, &user).await?;
     local_context!(&mut *db, "participant_request" => &req).await?;
-    let prior:Option<(String,String,String,String)>=sqlx::query_as("select organisation_id::text,user_id::text,command,result::text from private.participant_change_receipt")
-        .fetch_optional(&mut *db).await?;
+    let prior: Option<(String, String, String, String)> =
+        crate::invoice_repository::projection_dao::participant_change_receipt()
+            .record_optional(&mut *db)
+            .await?;
     if let Some((company, person, action, result)) = prior {
         if company != org || person != user || action != command {
             return Err(BAD);
@@ -136,8 +137,10 @@ async fn change(db: &mut PgConnection, p: Accept, user: String, accepting: bool)
         return serde_json::from_str(&result).map_err(|_| INVALID);
     }
     company_lock(db).await?;
-    let row=sqlx::query("select status,version,invitation_id::text,link_request_id::text from private.participant_change_membership for update")
-        .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let row = crate::invoice_repository::projection_dao::participant_change_membership()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let status = row.try_get::<&str, _>("status")?;
     if accepting && status != "pending" {
         return Err(DENIED);
@@ -195,11 +198,10 @@ async fn change(db: &mut PgConnection, p: Accept, user: String, accepting: bool)
 async fn verify(db: &mut PgConnection, email: bool, link: bool) -> Result<()> {
     let at = Timestamp::now();
     if email {
-        let sent: String =
-            sqlx::query_scalar("select created_at::text from private.participant_change_email")
-                .fetch_optional(&mut *db)
-                .await?
-                .ok_or(DENIED)?;
+        let sent: String = crate::invoice_repository::projection_dao::participant_change_email()
+            .scalar_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
         if stamp(&sent)? <= at.checked_sub(WINDOW).map_err(|_| INVALID)? {
             return Err(DENIED);
         }

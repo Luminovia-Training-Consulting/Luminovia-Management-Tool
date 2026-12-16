@@ -99,8 +99,10 @@ async fn subscribe(
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let candidate=sqlx::query("select version,purpose,issuer_authorized,revoked,expires_at::text from private.integration_candidates")
-        .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let candidate = crate::invoice_repository::projection_dao::integration_candidates()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     if flag(&candidate, "revoked")? || !s.eligible(&candidate)? {
         return Err(DENIED);
     }
@@ -181,11 +183,10 @@ async fn revoke(db: &mut PgConnection, p: Cancel, academy: bool) -> Result<Value
     )
     .await?;
     if academy {
-        let version: i32 =
-            sqlx::query_scalar("select version from private.integration_academy_revoke for update")
-                .fetch_optional(&mut *db)
-                .await?
-                .ok_or(DENIED)?;
+        let version: i32 = crate::invoice_repository::projection_dao::integration_academy_revoke()
+            .scalar_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
         let changed=sqlx::query("update private.integration_academy_revoke set revoked_at=$1::text::timestamptz,version=$2 where version=$3")
             .bind(action_at).bind(version.checked_add(1).ok_or(STALE)?).bind(version).execute(db).await?;
         if changed.rows_affected() != 1 {

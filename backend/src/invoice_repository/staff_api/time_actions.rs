@@ -76,10 +76,10 @@ async fn scope(db: &mut PgConnection, key: &str) -> Result<(String, bool, bool)>
         .fetch_optional(db).await?.ok_or(DENIED)
 }
 async fn item(db: &mut PgConnection) -> Result<Value> {
-    let row=sqlx::query("select id::text,session_id::text,lecturer_id::text,starts_at::text,ends_at::text,break_minutes,
-        note,state,version,reviewed_by::text,reviewed_at::text,review_note,created_at::text,updated_at::text,
-        claim_id::text,job_id::text,title,lecturer_name,time_zone from private.staff_time_items")
-        .fetch_optional(db).await?.ok_or(DENIED)?;
+    let row = crate::invoice_repository::projection_dao::staff_time_items()
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)?;
     serde_json::to_value(Timesheet::read(row)?).map_err(|_| INVALID)
 }
 pub(super) async fn history(db: &mut PgConnection, p: History) -> Result<Value> {
@@ -120,11 +120,10 @@ async fn lock(
     session: &str,
     request: Option<&str>,
 ) -> Result<()> {
-    let people: Vec<(String, bool)> = sqlx::query_as(
-        "select id::text,active from private.staff_clock_profiles order by id for share",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let people: Vec<(String, bool)> =
+        crate::invoice_repository::projection_dao::staff_clock_profiles()
+            .record_all(&mut *db)
+            .await?;
     if !people.iter().any(|(i, a)| i == actor && *a) || !people.iter().any(|(i, _)| i == owner) {
         return Err(DENIED);
     }
@@ -150,14 +149,14 @@ async fn locked(
     owner: &str,
     interval: Option<(Timestamp, Timestamp)>,
 ) -> Result<Option<PgRow>> {
-    let claim = sqlx::query(
-        "select status::text,lecturer_id::text from private.staff_clock_claims for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
-    let session=sqlx::query("select starts_at::text,ends_at::text,released_at is not null from private.staff_clock_sessions")
-        .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let claim = crate::invoice_repository::projection_dao::staff_clock_claims()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    let session = crate::invoice_repository::projection_dao::staff_clock_sessions()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     if claim.try_get::<&str, _>(1)? != owner {
         return Err(DENIED);
     }
@@ -169,16 +168,18 @@ async fn locked(
     {
         return Err(BAD);
     }
-    if sqlx::query("select claim_id from private.staff_clock_billed limit 1")
-        .fetch_optional(&mut *db)
+    if crate::invoice_repository::projection_dao::staff_clock_billed()
+        .row_optional(&mut *db)
         .await?
         .is_some()
     {
         return Err(BAD);
     }
-    Ok(sqlx::query("select id::text,session_id::text,lecturer_id::text,starts_at::text,ends_at::text,break_minutes,note,
-        state,version,reviewed_by::text,reviewed_at::text,review_note,created_at::text,updated_at::text from private.staff_clock_rows for update")
-        .fetch_optional(db).await?)
+    Ok(
+        crate::invoice_repository::projection_dao::staff_clock_rows()
+            .row_optional(db)
+            .await?,
+    )
 }
 fn prior(r: &PgRow) -> Result<Value> {
     Ok(
@@ -310,8 +311,8 @@ pub(super) async fn manage(db: &mut PgConnection, p: Manage) -> Result<Value> {
         return Err(BAD);
     }
     let (owner, session): (String, String) =
-        sqlx::query_as("select lecturer_id::text,session_id::text from private.staff_time_items")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::projection_dao::staff_time_items_by_lecturer_id()
+            .record_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     let submit = p.p_action == "submit";
@@ -321,11 +322,9 @@ pub(super) async fn manage(db: &mut PgConnection, p: Manage) -> Result<Value> {
     lock(db, &actor, &owner, &session, Some(&req)).await?;
     let payload =
         json!({"id":key,"action":p.p_action,"version":p.p_expected_version,"reason":p.p_reason});
-    if let Some((saved, result)) = sqlx::query_as::<_, (String, String)>(
-        "select payload::text,result::text from private.staff_clock_requests",
-    )
-    .fetch_optional(&mut *db)
-    .await?
+    if let Some((saved, result)) = crate::invoice_repository::projection_dao::staff_clock_requests()
+        .record_optional::<(String, String)>(&mut *db)
+        .await?
     {
         if serde_json::from_str::<Value>(&saved).map_err(|_| INVALID)? != payload {
             return Err(BAD);

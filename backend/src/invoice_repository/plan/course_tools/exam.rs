@@ -1,6 +1,9 @@
 use super::*;
 pub(super) async fn read(db: &mut PgConnection, run: &str) -> Result<Value> {
-    let r=sqlx::query("select settings_version,required,schedule_version,title,visible_from::text,starts_at::text,ends_at::text,pass_percent::int,published,results,submitted from private.plan_tool_exam").fetch_optional(db).await?.ok_or(DENIED)?;
+    let r = crate::invoice_repository::projection_dao::plan_tool_exam()
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)?;
     let settings = r
         .try_get::<Option<i32>, _>("settings_version")?
         .unwrap_or(0);

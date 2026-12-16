@@ -71,14 +71,10 @@ async fn editable(db: &mut PgConnection, observed: Timestamp) -> Result<Option<S
     if !group.editable() {
         return Ok(None);
     }
-    let source = sqlx::query(
-        "select archived,
-         foreign_offer,completed,active,premium,certificates,attempts,documents,exam,ready
-         from private.organisation_schedule_state",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let source = crate::invoice_repository::projection_dao::organisation_schedule_state()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     if flag(&source, "archived")?
         || flag(&source, "foreign_offer")?
         || flag(&source, "certificates")?
@@ -155,11 +151,10 @@ async fn editable(db: &mut PgConnection, observed: Timestamp) -> Result<Option<S
 pub(super) async fn read(db: &mut PgConnection, input: Course) -> Result<Value> {
     let key = uuid(input.p_course_run_id.as_deref().ok_or(DENIED)?)?;
     context(db, "luminovia.organisation_target", &key).await?;
-    let archived: bool =
-        sqlx::query_scalar("select archived from private.organisation_company_course")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let archived: bool = crate::invoice_repository::projection_dao::organisation_company_course()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let rows = sqlx::query(
         "select j.id::text,j.title,j.status::text,j.capacity::integer,j.actor_jobs
          from private.organisation_course_jobs_v2 j order by j.created_at desc,j.id",

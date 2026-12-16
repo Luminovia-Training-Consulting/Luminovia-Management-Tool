@@ -16,11 +16,9 @@ struct Membership {
 
 impl Membership {
     async fn lock(db: &mut PgConnection) -> Result<Option<Self>> {
-        let current = sqlx::query_as::<_, (String, Option<String>, i32)>(
-            "select status,class_id::text,version from private.identity_membership for update",
-        )
-        .fetch_optional(db)
-        .await?;
+        let current = crate::invoice_repository::projection_dao::identity_membership()
+            .record_optional::<(String, Option<String>, i32)>(db)
+            .await?;
         Ok(current.map(|(status, class_id, version)| Self {
             status,
             class_id,
@@ -97,7 +95,9 @@ pub(super) async fn invited(
     org: &str,
     invitation: &str,
 ) -> Result<()> {
-    let dispatch=sqlx::query("select class_id::text,delivery_class_bound,organisation_id::text from private.identity_dispatch order by id limit 2 for share").fetch_all(&mut *db).await?;
+    let dispatch = crate::invoice_repository::projection_dao::identity_dispatch()
+        .row_all(&mut *db)
+        .await?;
     let [d] = dispatch.as_slice() else {
         return Err(DENIED);
     };
@@ -137,12 +137,9 @@ fn after(value: Option<&str>, cutoff: jiff::Timestamp) -> Result<bool> {
 // The membership is already locked. Its primary key and the two optional
 // foreign keys select at most one pair of invitation and link facts.
 async fn keep_pending(db: &mut PgConnection, at: jiff::Timestamp) -> Result<bool> {
-    let Some(row) = sqlx::query(
-        "select invitation_status,created_at::text,link_status,expires_at::text
-        from private.identity_pending",
-    )
-    .fetch_optional(db)
-    .await?
+    let Some(row) = crate::invoice_repository::projection_dao::identity_pending()
+        .row_optional(db)
+        .await?
     else {
         return Ok(false);
     };

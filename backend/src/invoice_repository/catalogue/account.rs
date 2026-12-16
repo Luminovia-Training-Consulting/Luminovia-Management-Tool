@@ -28,15 +28,14 @@ pub(super) struct Version {
     p_version_id: Option<String>,
 }
 async fn lock(db: &mut PgConnection) -> Result<String> {
-    sqlx::query_scalar("select id::text from private.account_write_actor for update")
-        .fetch_optional(db)
+    crate::invoice_repository::projection_dao::account_write_actor()
+        .scalar_optional(db)
         .await?
         .ok_or(DENIED)
 }
 pub(super) async fn authenticator(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let (mode, privileged): (String, bool) =
-        wire_read_dao::authenticator(db).await?
-            .ok_or(DENIED)?;
+        wire_read_dao::authenticator(db).await?.ok_or(DENIED)?;
     Ok(json!(
         privileged && matches!(mode.as_str(), "enrolment" | "required")
     ))
@@ -57,8 +56,7 @@ pub(super) async fn name(db: &mut PgConnection, p: Name) -> Result<Value> {
 }
 pub(super) async fn topics(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let (staff, visible, version): (bool, Option<bool>, Option<i32>) =
-        wire_read_dao::topics(db).await?
-            .ok_or(DENIED)?;
+        wire_read_dao::topics(db).await?.ok_or(DENIED)?;
     Ok(json!({"can_share":staff,"visible":visible.unwrap_or(true),"version":version.unwrap_or(0)}))
 }
 pub(super) async fn set_topics(db: &mut PgConnection, p: Choice) -> Result<Value> {

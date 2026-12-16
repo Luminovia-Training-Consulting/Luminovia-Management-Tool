@@ -39,8 +39,8 @@ async fn lock_actor(db: &mut PgConnection) -> Result<PgRow> {
     crate::invoice_repository::row_dao::exam_lock_roles()
         .drain(&mut *db)
         .await?;
-    sqlx::query("select manager,internal,enquiries from private.creator_actor")
-        .fetch_optional(db)
+    crate::invoice_repository::projection_dao::creator_actor()
+        .row_optional(db)
         .await?
         .ok_or(DENIED)
 }

@@ -50,12 +50,10 @@ impl Snapshot {
         {
             Value::Null
         } else {
-            let (version, url) = sqlx::query_as::<_, (i32, String)>(
-                "select version,meeting_url from private.correct_readiness for update",
-            )
-            .fetch_optional(&mut *db)
-            .await?
-            .unwrap_or_default();
+            let (version, url) = crate::invoice_repository::projection_dao::correct_readiness()
+                .record_optional::<(i32, String)>(&mut *db)
+                .await?
+                .unwrap_or_default();
             json!({"version":version,"meeting_url":url})
         };
         let change = self.propose(c, changes, &dates, readiness)?;

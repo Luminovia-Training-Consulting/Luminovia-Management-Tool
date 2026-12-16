@@ -301,11 +301,10 @@ async fn execute_steps(db: &mut PgConnection, p: Input) -> Result<Value> {
     }
     drop(unique);
     let writes = doc.operations.iter().any(|op| op.action != "read");
-    let actor: String =
-        sqlx::query_scalar("select id::text from private.plan_batch_account for share")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let actor: String = crate::invoice_repository::projection_dao::plan_batch_account()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     if crate::invoice_repository::row_dao::plan_batch_roles()
         .all(&mut *db)
         .await?
@@ -314,11 +313,9 @@ async fn execute_steps(db: &mut PgConnection, p: Input) -> Result<Value> {
         return Err(DENIED);
     }
     if doc.operations.iter().any(Step::lms)
-        && sqlx::query_scalar::<_, bool>(
-            "select enabled from private.plan_batch_platform for share",
-        )
-        .fetch_optional(&mut *db)
-        .await?
+        && crate::invoice_repository::projection_dao::plan_batch_platform()
+            .scalar_optional::<bool>(&mut *db)
+            .await?
             != Some(true)
     {
         return Err(DENIED);

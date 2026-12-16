@@ -103,7 +103,10 @@ struct Passport {
 }
 
 async fn passport(db: &mut PgConnection, p: Passport) -> Result<Value> {
-    let owner=sqlx::query("select display_name,time_zone,declared,country,languages,teaching_experience from private.passport_owner").fetch_optional(&mut *db).await?.ok_or(ReadError::Denied)?;
+    let owner = crate::invoice_repository::projection_dao::passport_owner()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(ReadError::Denied)?;
     let observed = jiff::Timestamp::now();
     let issued = OffsetDateTime::parse(&p.p_as_of, &Rfc3339).map_err(|_| BAD)?;
     let age = i128::from(observed.as_microsecond()) * 1000 - issued.unix_timestamp_nanos();

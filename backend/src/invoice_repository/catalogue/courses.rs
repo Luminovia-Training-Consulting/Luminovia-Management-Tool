@@ -272,12 +272,10 @@ pub(super) async fn exam(db: &mut PgConnection, p: Exam) -> Result<Value> {
         return Err(BAD);
     }
     context(db, &key).await?;
-    let edition = sqlx::query_scalar::<_, String>(
-        "select edition::text from private.exam_lock_installation for share",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let edition = crate::invoice_repository::projection_dao::exam_lock_installation()
+        .scalar_optional::<String>(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     crate::invoice_repository::row_dao::exam_lock_profile()
         .optional(&mut *db)
         .await?
@@ -306,7 +304,9 @@ pub(super) async fn exam(db: &mut PgConnection, p: Exam) -> Result<Value> {
             .drain(&mut *db)
             .await?;
     }
-    let expires = wire_read_dao::editor_expiry(db, &key).await?.ok_or(DENIED)?;
+    let expires = wire_read_dao::editor_expiry(db, &key)
+        .await?
+        .ok_or(DENIED)?;
     if edition != "internal" && stamp(&expires.ok_or(DENIED)?)? <= Timestamp::now() {
         return Err(DENIED);
     }

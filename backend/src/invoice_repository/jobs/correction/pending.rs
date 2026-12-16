@@ -125,11 +125,10 @@ impl Snapshot {
                 scope = Some(if gross { "gross" } else { "daily_platform" });
             }
         }
-        let (life, terms) = sqlx::query_as::<_, (i32, i32)>(
-            "select lifecycle_version,terms_version from private.correct_jobs",
-        )
-        .fetch_one(&mut *db)
-        .await?;
+        let (life, terms) =
+            crate::invoice_repository::projection_dao::correct_jobs_by_lifecycle_version_list()
+                .record_one::<(i32, i32)>(&mut *db)
+                .await?;
         let bump = has("currency")
             || has("rate_unit")
             || has("requires_contract")

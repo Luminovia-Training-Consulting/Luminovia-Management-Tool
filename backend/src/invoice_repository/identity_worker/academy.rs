@@ -7,12 +7,10 @@ pub(super) async fn authorize(
     company_invitation: bool,
     role: &str,
 ) -> Result<()> {
-    let licence = sqlx::query(
-        "select licensed,installed,starts_at::text,expires_at::text from private.identity_licence",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let licence = crate::invoice_repository::projection_dao::identity_licence()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let observed = jiff::Timestamp::now();
     if licence.try_get::<Option<&str>, _>("licensed")?
         != Some(licence.try_get::<&str, _>("installed")?)
@@ -92,8 +90,10 @@ pub async fn finish_academy_account(
     let db = &mut **tx;
     let creation = begin(db, installation, "academy", creation).await?;
     let user = user.map(uuid).transpose()?;
-    let r=sqlx::query("select actor_id::text,user_id::text,email,display_name,role,organisation_id::text,mode,status,company_invitation,delivery_course_bound,delivery_course_id::text,
- created_at::text from private.identity_academy for update").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let r = crate::invoice_repository::projection_dao::identity_academy()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let actor = r.try_get::<&str, _>("actor_id")?;
     let stored = r.try_get::<Option<&str>, _>("user_id")?;
     let role = r.try_get::<&str, _>("role")?;

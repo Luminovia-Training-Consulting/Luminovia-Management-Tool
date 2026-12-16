@@ -44,7 +44,12 @@ async fn select(db: &mut PgConnection, d: &str, v: &str) -> Result<()> {
 }
 async fn portfolio(db: &mut PgConnection, v: Version) -> Result<Value> {
     select(db, &v.p_document_id, &v.p_version_id).await?;
-    let Some(r)=sqlx::query("select id::text,scope,kind,owner_id::text,uploaded_by::text,room_id::text,job_id::text,original_name,mime_type,size_bytes::bigint,status,current_version_id::text,created_at::text,expected_sha256 from private.scan_portfolio").fetch_optional(db).await? else{return Ok(Value::Null)};
+    let Some(r) = crate::invoice_repository::projection_dao::scan_portfolio()
+        .row_optional(db)
+        .await?
+    else {
+        return Ok(Value::Null);
+    };
     let mut d = json!({"size_bytes":r.try_get::<i64,_>("size_bytes")?,"created_at":instant(r.try_get("created_at")?)?,"deleted_at":null});
     for key in [
         "id",
@@ -70,11 +75,9 @@ async fn contract(db: &mut PgConnection, c: Contract) -> Result<Value> {
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let Some(r) = sqlx::query(
-        "select document::text,status,scanner_version,sha256 from private.scan_contract",
-    )
-    .fetch_optional(db)
-    .await?
+    let Some(r) = crate::invoice_repository::projection_dao::scan_contract()
+        .row_optional(db)
+        .await?
     else {
         return Ok(Value::Null);
     };

@@ -63,13 +63,10 @@ async fn scope(
     )
     .await?
     .ok_or(DENIED)?;
-    let r = sqlx::query(
-        "select internal,starts_at::text,expires_at::text,grace_until::text,
- release_matches matching from private.relay_scope",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let r = crate::invoice_repository::projection_dao::relay_scope()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let internal: bool = r.try_get("internal")?;
     if !internal {
         let period = if r.try_get::<Option<bool>, _>("matching")? == Some(true) {
@@ -177,8 +174,12 @@ pub enum TestClaim {
 }
 
 async fn credentials(db: &mut PgConnection) -> Result<Option<Transport>> {
-    let Some(r)=sqlx::query("select version::int,host,port::int,security,sender_email,sender_name,username,password from private.relay_credentials")
- .fetch_optional(db).await? else{return Ok(None)};
+    let Some(r) = crate::invoice_repository::projection_dao::relay_credentials()
+        .row_optional(db)
+        .await?
+    else {
+        return Ok(None);
+    };
     Ok(Some(Transport {
         version: r.try_get("version")?,
         host: r.try_get("host")?,
@@ -198,8 +199,8 @@ pub async fn get_mail_delivery_transport(
     if let Some(t) = credentials(tx).await? {
         return Ok(DeliveryTransport::Enabled(t));
     }
-    let version = sqlx::query_scalar("select version::int from private.relay_config")
-        .fetch_one(&mut **tx)
+    let version = crate::invoice_repository::projection_dao::relay_config()
+        .scalar_one(&mut **tx)
         .await?;
     Ok(DeliveryTransport::Disabled { version })
 }
@@ -224,12 +225,9 @@ pub async fn claim_mail_connection_test(
             .await?
             .ok_or(DENIED)?;
     }
-    let candidate = sqlx::query(
-        "select protocol::text,settings_version::int,status::text,expires_at::text
-         from private.relay_test for update",
-    )
-    .fetch_optional(&mut **tx)
-    .await?;
+    let candidate = crate::invoice_repository::projection_dao::relay_test()
+        .row_optional(&mut **tx)
+        .await?;
     let unavailable = || TestClaim::Failed {
         error_code: "configuration_changed",
     };
@@ -264,8 +262,8 @@ pub async fn claim_mail_connection_test(
         }
     }
     let (current, smtp, imap): (i32, bool, bool) =
-        sqlx::query_as("select version::int,smtp_enabled,imap_enabled from private.relay_config")
-            .fetch_one(&mut **tx)
+        crate::invoice_repository::projection_dao::relay_config_by_version()
+            .record_one(&mut **tx)
             .await?;
     if version != current {
         return failed(tx, "configuration_changed").await;

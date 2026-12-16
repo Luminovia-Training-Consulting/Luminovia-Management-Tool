@@ -365,11 +365,9 @@ async fn score(
     }
     // The line item lock serializes all scores on this column. Late events are
     // acknowledged without overwriting newer results or clearing their comments.
-    let previous = sqlx::query(
-        "select source_at::text,score_ratio::text from private.lw_scores for no key update",
-    )
-    .fetch_optional(&mut *db)
-    .await?;
+    let previous = crate::invoice_repository::projection_dao::lw_scores()
+        .row_optional(&mut *db)
+        .await?;
     let ratio = if grading == "FullyGraded" {
         ratio
     } else {

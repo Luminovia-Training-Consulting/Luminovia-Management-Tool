@@ -148,16 +148,13 @@ pub(super) async fn apply(db: &mut PgConnection, p: Apply) -> Result<Value> {
     if !flag(&actor, "roles")? || placement.is_some() && (own || !flag(&actor, "courses")?) {
         return Err(DENIED);
     }
-    let profile =
-        sqlx::query("select active,luminovia_user_id from private.grant_edit_profiles for update")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
-    let before = sqlx::query_scalar::<_, String>(
-        "select role::text from private.grant_edit_roles order by role",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let profile = crate::invoice_repository::projection_dao::grant_edit_profiles()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    let before = crate::invoice_repository::projection_dao::grant_edit_roles()
+        .scalar_all::<String>(&mut *db)
+        .await?;
     if own {
         if !admin(&before) || fixed(&roles) != fixed(&before) {
             return Err(DENIED);
@@ -255,11 +252,9 @@ async fn place(
             .await?
             .ok_or(DENIED)?;
     }
-    let row = sqlx::query(
-        "select version,status,class_id::text from private.grant_place_membership for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?;
+    let row = crate::invoice_repository::projection_dao::grant_place_membership()
+        .row_optional(&mut *db)
+        .await?;
     let at = Timestamp::now();
     let next = row
         .as_ref()

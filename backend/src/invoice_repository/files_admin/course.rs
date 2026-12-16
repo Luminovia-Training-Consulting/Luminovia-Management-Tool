@@ -27,8 +27,8 @@ pub(super) async fn outline(db: &mut PgConnection, p: Outline) -> Result<Value> 
     file(db).await?;
     require(db, crate::invoice_repository::row_dao::filing_outline()).await?;
     let previous: Option<(String, i32)> =
-        sqlx::query_as("select version_id::text,revision from private.filing_outlines for update")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::projection_dao::filing_outlines()
+            .record_optional(&mut *db)
             .await?;
     if let Some((old, revision)) = &previous
         && old == &version
@@ -69,8 +69,8 @@ pub(super) struct Evidence {
 }
 
 async fn lock_course(db: &mut PgConnection) -> Result<bool> {
-    let internal: bool = sqlx::query_scalar("select internal from private.filing_course")
-        .fetch_optional(&mut *db)
+    let internal: bool = crate::invoice_repository::projection_dao::filing_course()
+        .scalar_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if !internal {
@@ -107,10 +107,9 @@ async fn lock_course(db: &mut PgConnection) -> Result<bool> {
     Ok(internal)
 }
 async fn share(db: &mut PgConnection, run: &str, version: &str) -> Result<String> {
-    let previous: Option<String> =
-        sqlx::query_scalar("select id::text from private.filing_resources for update")
-            .fetch_optional(&mut *db)
-            .await?;
+    let previous: Option<String> = crate::invoice_repository::projection_dao::filing_resources()
+        .scalar_optional(&mut *db)
+        .await?;
     crate::invoice_repository::course_ownership::sharing(db, run, version).await?;
     let key = if let Some(key) = previous {
         let changed = sqlx::query(
@@ -161,8 +160,8 @@ pub(super) async fn attach(db: &mut PgConnection, p: Evidence) -> Result<Value> 
         .await?;
         key
     } else {
-        sqlx::query_scalar("select id::text from private.filing_attachments")
-            .fetch_optional(db)
+        crate::invoice_repository::projection_dao::filing_attachments()
+            .scalar_optional(db)
             .await?
             .ok_or(DENIED)?
     };

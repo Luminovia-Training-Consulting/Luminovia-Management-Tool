@@ -148,8 +148,8 @@ pub async fn register(
     }
     let db = &mut **tx;
     scope(db, installation, "register", None, Some(&s.p_token), None).await?;
-    let edition: String = sqlx::query_scalar("select edition::text from private.lw_course")
-        .fetch_optional(&mut *db)
+    let edition: String = crate::invoice_repository::projection_dao::lw_course()
+        .scalar_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let internal = edition == "internal";
@@ -161,8 +161,10 @@ pub async fn register(
     if internal {
         lock(db, crate::invoice_repository::row_dao::lw_premium()).await?;
     }
-    let grant=sqlx::query("select provider_origin,jwks_uri,allow_roster,allow_grades from private.lw_grant for update")
-        .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let grant = crate::invoice_repository::projection_dao::lw_grant()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     lock(db, crate::invoice_repository::row_dao::lw_session()).await?;
     lock(db, crate::invoice_repository::row_dao::lw_profile()).await?;
     crate::invoice_repository::row_dao::lw_roles()

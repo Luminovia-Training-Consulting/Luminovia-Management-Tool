@@ -98,11 +98,9 @@ pub(super) async fn validate(
     {
         return Err(STALE);
     }
-    let ids = sqlx::query_scalar::<_, String>(
-        "select id::text from private.replan_claims order by id limit 21",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let ids = crate::invoice_repository::projection_dao::replan_claims()
+        .scalar_all::<String>(&mut *db)
+        .await?;
     let mut claims = cases.iter().map(|r| r.claim.as_str()).collect::<Vec<_>>();
     claims.sort_unstable();
     if claims != ids {
@@ -130,11 +128,9 @@ pub(super) async fn validate(
 }
 pub(super) async fn announce(db: &mut PgConnection, run: &str) -> Result<()> {
     let recipients = bounded(
-        sqlx::query_scalar::<_, String>(
-            "select user_id::text from private.replan_students limit 50001",
-        )
-        .fetch_all(&mut *db)
-        .await?,
+        crate::invoice_repository::projection_dao::replan_students()
+            .scalar_all::<String>(&mut *db)
+            .await?,
     )?;
     notify(db, run, recipients.into_iter().collect(), true).await
 }

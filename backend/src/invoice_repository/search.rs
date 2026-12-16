@@ -5,6 +5,7 @@ use super::{InvoiceRepository, InvoiceSession, ReadError, arguments, parse_uuid_
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
+mod actor_dao;
 mod records;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
@@ -76,10 +77,7 @@ struct Hit {
     sort_key: String,
 }
 async fn page(db: &mut PgConnection, q: Query) -> Result<Value> {
-    let operational: bool = sqlx::query_scalar("select operational from private.search_actor")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    let operational: bool = actor_dao::operational(db).await?.ok_or(DENIED)?;
     if !operational && !matches!(q.p_kind.as_str(), "courses" | "chats") {
         return Err(DENIED);
     }

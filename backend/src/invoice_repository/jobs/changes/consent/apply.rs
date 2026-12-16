@@ -1,11 +1,9 @@
 use super::*;
 use crate::invoice_repository::records::cents;
 pub(super) async fn lock(db: &mut PgConnection, run: Option<&str>) -> Result<()> {
-    let teachers = sqlx::query_scalar::<_, String>(
-        "select lecturer_id::text from private.consent_requests order by lecturer_id limit 21",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let teachers = crate::invoice_repository::projection_dao::consent_requests()
+        .scalar_all::<String>(&mut *db)
+        .await?;
     if teachers.is_empty() || teachers.len() > 20 {
         return Err(STALE);
     }
@@ -13,8 +11,8 @@ pub(super) async fn lock(db: &mut PgConnection, run: Option<&str>) -> Result<()>
         advisory(db, &teacher).await?;
         advisory(db, &format!("invoice:{teacher}")).await?;
     }
-    sqlx::query("select user_id from private.replan_topics order by user_id,topic_id for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::projection_dao::replan_topics()
+        .row_all(&mut *db)
         .await?;
     crate::invoice_repository::row_dao::replan_jobs()
         .drain(&mut *db)
@@ -99,11 +97,9 @@ async fn update(db: &mut PgConnection, c: &Case, shared: bool, commissioned: boo
     let p = &c.proposed;
     let field = |k: &str| p[k].as_str().ok_or(BAD);
     local_context!(&mut *db, "offer_revision" => "rust-v1").await?;
-    let rows = sqlx::query(
-        "select id::text,lifecycle_version,terms_version from private.replan_jobs order by id",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let rows = crate::invoice_repository::projection_dao::replan_jobs()
+        .row_all(&mut *db)
+        .await?;
     if rows.is_empty() || !shared && rows.len() != 1 {
         return Err(STALE);
     }
@@ -177,11 +173,9 @@ async fn update(db: &mut PgConnection, c: &Case, shared: bool, commissioned: boo
             .execute(&mut *db)
             .await?;
         if c.original["delivery_type"] == "online" && p["location"] != c.original["location"] {
-            let old = sqlx::query_scalar::<_, i32>(
-                "select version from private.replan_readiness for update",
-            )
-            .fetch_optional(&mut *db)
-            .await?;
+            let old = crate::invoice_repository::projection_dao::replan_readiness()
+                .scalar_optional::<i32>(&mut *db)
+                .await?;
             if let Some(n) = old {
                 sqlx::query(crate::activity_facts_sql::REPLAN_UPDATE)
                     .bind(field("location")?)

@@ -138,9 +138,10 @@ pub(super) fn licence_period(r: &sqlx::postgres::PgRow) -> Result<&'static str> 
 }
 impl Installation {
     async fn load(db: &mut PgConnection) -> Result<Self> {
-        let r=sqlx::query("select installation_id::text,edition::text,enabled,licensed,starts_at::text,expires_at::text,
- grace_until::text,matching_release,standard_modules from private.portal_installation")
-.fetch_optional(db).await?.ok_or(DENIED)?;
+        let r = crate::invoice_repository::projection_dao::portal_installation()
+            .row_optional(db)
+            .await?
+            .ok_or(DENIED)?;
         let edition: String = r.try_get("edition")?;
         let status = if edition == "internal" {
             "not-required"

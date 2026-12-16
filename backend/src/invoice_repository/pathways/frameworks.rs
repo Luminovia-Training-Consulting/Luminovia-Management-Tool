@@ -59,8 +59,8 @@ pub(super) async fn update(
         crate::invoice_repository::context_dao::Lock::key(format!("competency-framework:{}", org))
             .acquire(&mut *db)
             .await?;
-        let all: Vec<String> = sqlx::query_scalar("select id::text from private.paths_frameworks")
-            .fetch_all(&mut *db)
+        let all: Vec<String> = crate::invoice_repository::projection_dao::paths_frameworks()
+            .scalar_all(&mut *db)
             .await?;
         if !all.contains(&key) {
             if all.len() >= 20 {

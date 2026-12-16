@@ -128,8 +128,8 @@ pub(super) async fn apply(db: &mut PgConnection, op: Operation<'_>) -> Result<Va
     if key.is_some() != (op.kind == "announcement_publication") {
         return Err(BAD);
     }
-    let actor: String = sqlx::query_scalar("select id::text from private.plan_preferences_actor")
-        .fetch_optional(&mut *db)
+    let actor: String = crate::invoice_repository::projection_dao::plan_preferences_actor()
+        .scalar_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if op.action == "read" {

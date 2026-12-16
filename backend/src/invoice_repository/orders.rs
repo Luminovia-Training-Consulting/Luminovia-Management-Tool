@@ -92,11 +92,9 @@ fn valid(email: &str) -> bool {
         && host.as_bytes()[1..host.len() - 1].contains(&b'.')
 }
 async fn recipient(db: &mut PgConnection, actor: Option<&str>) -> Result<Option<String>> {
-    let preferred = sqlx::query_scalar::<_, Option<String>>(
-        "select contact_id::text from private.order_settings",
-    )
-    .fetch_optional(&mut *db)
-    .await?;
+    let preferred = crate::invoice_repository::projection_dao::order_settings()
+        .scalar_optional::<Option<String>>(&mut *db)
+        .await?;
     // Explicitly clearing the contact disables the implicit default.
     let target = match preferred {
         Some(configured) => configured,

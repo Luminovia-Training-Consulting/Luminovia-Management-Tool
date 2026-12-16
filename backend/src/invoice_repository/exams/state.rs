@@ -95,8 +95,8 @@ pub(super) async fn read(db: &mut PgConnection, input: Request) -> Result<Value>
     if nav {
         let has_rows = required
             && (grader || client)
-            && sqlx::query("select participant_id from private.timed_roster_base limit 1")
-                .fetch_optional(db)
+            && crate::invoice_repository::projection_dao::timed_roster_base()
+                .row_optional(db)
                 .await?
                 .is_some();
         return Ok(

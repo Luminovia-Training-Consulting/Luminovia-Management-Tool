@@ -41,8 +41,8 @@ async fn lock(db: &mut PgConnection) -> Result<()> {
     crate::invoice_repository::row_dao::path_enrol_profile()
         .drain(&mut *db)
         .await?;
-    sqlx::query("select user_id from private.path_enrol_role order by user_id,role for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::projection_dao::path_enrol_role()
+        .row_all(&mut *db)
         .await?;
     crate::invoice_repository::row_dao::path_enrol_placement()
         .optional(&mut *db)
@@ -159,10 +159,9 @@ async fn audit(db: &mut PgConnection, action: &str, key: &str, data: Value) -> R
     Ok(())
 }
 async fn activate(db: &mut PgConnection, course: &str, person: &str) -> Result<()> {
-    let old: Option<String> =
-        sqlx::query_scalar("select status::text from private.path_enrol_courses for update")
-            .fetch_optional(&mut *db)
-            .await?;
+    let old: Option<String> = crate::invoice_repository::projection_dao::path_enrol_courses()
+        .scalar_optional(&mut *db)
+        .await?;
     match old.as_deref() {
         Some("enrolled" | "completed") => return Ok(()),
         Some(_) => return Err(STALE),
@@ -189,10 +188,9 @@ async fn activate(db: &mut PgConnection, course: &str, person: &str) -> Result<(
         json!({"user_id":person,"previous":null,"status":"enrolled"}),
     )
     .await?;
-    let rooms: Vec<String> =
-        sqlx::query_scalar("select id::text from private.path_enrol_rooms order by id for update")
-            .fetch_all(&mut *db)
-            .await?;
+    let rooms: Vec<String> = crate::invoice_repository::projection_dao::path_enrol_rooms()
+        .scalar_all(&mut *db)
+        .await?;
     for room in rooms {
         let state = crate::invoice_repository::participants::membership_state(
             db,

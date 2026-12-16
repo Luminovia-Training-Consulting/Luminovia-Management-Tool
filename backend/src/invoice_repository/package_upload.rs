@@ -93,8 +93,8 @@ async fn require(
 }
 async fn lock(db: &mut PgConnection, run: &str, client: &str, submission: bool) -> Result<()> {
     context(db, run, "", client).await?;
-    let internal: bool = sqlx::query_scalar("select internal from private.upload_scope")
-        .fetch_optional(&mut *db)
+    let internal: bool = crate::invoice_repository::projection_dao::upload_scope()
+        .scalar_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if !internal {
@@ -189,11 +189,10 @@ async fn reserve(db: &mut PgConnection, p: Package, h5p: bool) -> Result<Value> 
     .await?;
     let version = result["version_id"].as_str().ok_or(INVALID)?;
     context(db, &run, version, &client).await?;
-    let bound: Option<(String, String, bool)> = sqlx::query_as(
-        "select run_id::text,expected_sha256,withdrawn_at is not null from private.upload_packages",
-    )
-    .fetch_optional(&mut *db)
-    .await?;
+    let bound: Option<(String, String, bool)> =
+        crate::invoice_repository::projection_dao::upload_packages()
+            .record_optional(&mut *db)
+            .await?;
     if let Some((existing, sha, withdrawn)) = bound {
         if existing != run || sha != p.p_sha256 || withdrawn {
             return Err(CONFLICT);

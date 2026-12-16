@@ -23,7 +23,10 @@ fn step(key: &str, purpose: &str) -> String {
     crate::invoice_repository::request_keys::stable(&format!("course-json-offer-{purpose}:{key}"))
 }
 async fn current(db: &mut PgConnection) -> Result<PgRow> {
-    sqlx::query("select status::text,lifecycle_version::int,terms_version::int,commissioned from private.plan_cat_job").fetch_optional(db).await?.ok_or(STALE)
+    crate::invoice_repository::projection_dao::plan_cat_job()
+        .row_optional(db)
+        .await?
+        .ok_or(STALE)
 }
 pub(super) async fn complete(
     db: &mut PgConnection,
@@ -60,8 +63,8 @@ pub(super) async fn complete(
                 .with(db, [Marker::text("luminovia.plan_lecturer", &person)])
                 .await?;
         }
-        let q = sqlx::query("select version,senior,blocked from private.plan_cat_quote")
-            .fetch_optional(&mut *db)
+        let q = crate::invoice_repository::projection_dao::plan_cat_quote()
+            .row_optional(&mut *db)
             .await?
             .ok_or(BAD)?;
         if q.try_get::<bool, _>("blocked")? {

@@ -43,8 +43,8 @@ pub(super) async fn save(db: &mut PgConnection, s: Save) -> Result<Value> {
     {
         return Err(BAD);
     }
-    let previous = sqlx::query("select client_id,version from private.placement_save for update")
-        .fetch_optional(&mut *db)
+    let previous = crate::invoice_repository::projection_dao::placement_save()
+        .row_optional(&mut *db)
         .await?;
     let next: i32 = if let Some(row) = previous {
         crate::invoice_repository::row_dao::placement_visible(&reg)

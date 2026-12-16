@@ -190,10 +190,9 @@ impl Price {
         if copied.rows_affected() != day.ids.len() as u64 {
             return Err(STALE);
         }
-        let selected: Vec<String> =
-            sqlx::query_scalar("select topic_id::text from private.sick_topics limit 50001")
-                .fetch_all(&mut *db)
-                .await?;
+        let selected: Vec<String> = crate::invoice_repository::projection_dao::sick_topics()
+            .scalar_all(&mut *db)
+            .await?;
         sqlx::query(
             crate::invoice_repository::taxonomy::topics(
                 db,
@@ -230,8 +229,8 @@ async fn detach(db: &mut PgConnection, source: &Locked, day: &Day) -> Result<()>
     close_assignment(db, &source.claim).await?;
     let capacity = source.capacity.saturating_sub(1).max(1);
     let retained = bounded(
-        sqlx::query("select id from private.emergency_positions limit 50001")
-            .fetch_all(&mut *db)
+        crate::invoice_repository::projection_dao::emergency_positions()
+            .row_all(&mut *db)
             .await?,
     )?
     .len();
@@ -283,8 +282,8 @@ async fn issue(
     let count = i32::try_from(day.ids.len()).map_err(|_| INVALID)?;
     // An inconsistent withdrawal outside the lecturer view must still
     // be handled by the original, claim-wide retirement hook.
-    let retired: bool = sqlx::query_scalar("select allowed from private.release_retired")
-        .fetch_one(&mut *db)
+    let retired: bool = crate::invoice_repository::projection_dao::release_retired()
+        .scalar_one(&mut *db)
         .await?;
     local_context!(&mut *db, "sick_day" => if retired { source.claim.as_str() } else { "" })
         .await?;
@@ -328,10 +327,21 @@ pub(in crate::invoice_repository::jobs) async fn report(
     }
     let mut replay = None;
     let mut used = 0_i64;
-    for entry in bounded(sqlx::query("select job_id::text,teaching_date::text,released_count,released_gross::text from private.sick_days limit 50001").fetch_all(&mut *db).await?)?{
- if text(&entry,"teaching_date")?==date{replay=Some((entry.try_get::<String,_>("job_id")?,entry.try_get::<i32,_>("released_count")?));}
- used=used.checked_add(number(&entry,"released_gross")?).ok_or(REVIEW)?;
- }
+    for entry in bounded(
+        crate::invoice_repository::projection_dao::sick_days()
+            .row_all(&mut *db)
+            .await?,
+    )? {
+        if text(&entry, "teaching_date")? == date {
+            replay = Some((
+                entry.try_get::<String, _>("job_id")?,
+                entry.try_get::<i32, _>("released_count")?,
+            ));
+        }
+        used = used
+            .checked_add(number(&entry, "released_gross")?)
+            .ok_or(REVIEW)?;
+    }
     let (key, count) = match replay {
         Some(pair) => pair,
         None if prior.is_some() => return Err(STALE),

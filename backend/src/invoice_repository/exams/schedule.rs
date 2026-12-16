@@ -72,10 +72,9 @@ pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
     {
         return Err(BAD);
     }
-    let current: Option<i32> =
-        sqlx::query_scalar("select version from private.timed_schedule_exam for update")
-            .fetch_optional(&mut *db)
-            .await?;
+    let current: Option<i32> = crate::invoice_repository::projection_dao::timed_schedule_exam()
+        .scalar_optional(&mut *db)
+        .await?;
     if current.unwrap_or(0) != input.p_version
         || crate::invoice_repository::row_dao::timed_schedule_evidence()
             .optional(&mut *db)
@@ -108,8 +107,8 @@ pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
             .await?;
     }
     let revision: Option<(i32, bool)> =
-        sqlx::query_as("select version,required from private.timed_schedule_settings for update")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::projection_dao::timed_schedule_settings()
+            .record_optional(&mut *db)
             .await?;
     let milestone = crate::invoice_repository::course_hooks::Milestone::ExamSetting
         .arm(db, revision.is_none_or(|v| !v.1))
@@ -149,13 +148,11 @@ pub(super) async fn extra(db: &mut PgConnection, input: Extra) -> Result<Value> 
         crate::invoice_repository::row_dao::timed_extra_enrolment(),
     )
     .await?;
-    let (start, published): (String, bool) = sqlx::query_as(
-        "select starts_at::text,
- published_at is not null from private.timed_extra_exam for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(STALE)?;
+    let (start, published): (String, bool) =
+        crate::invoice_repository::projection_dao::timed_extra_exam()
+            .record_optional(&mut *db)
+            .await?
+            .ok_or(STALE)?;
     if published || jiff::Timestamp::now() >= stamp(&start)? {
         return Err(STALE);
     }
@@ -203,8 +200,10 @@ pub(super) async fn without(db: &mut PgConnection, input: Without) -> Result<Val
         .bind(&run)
         .execute(&mut *db)
         .await?;
-    let (version,required,prior):(i32,bool,Option<i32>)=sqlx::query_as("select version,required,without_exam_version from private.timed_without_settings for update")
- .fetch_one(&mut *db).await?;
+    let (version, required, prior): (i32, bool, Option<i32>) =
+        crate::invoice_repository::projection_dao::timed_without_settings()
+            .record_one(&mut *db)
+            .await?;
     if required {
         return Err(STALE);
     }

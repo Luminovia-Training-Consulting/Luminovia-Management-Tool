@@ -7,7 +7,9 @@ pub(super) async fn change(
     remove: bool,
 ) -> Result<String> {
     let team = value_id(v, "team_id")?;
-    let rows=sqlx::query("select id::text,version,locked,max_attempts::int,rubric::text from private.coursework_teams limit 51").fetch_all(&mut *db).await?;
+    let rows = crate::invoice_repository::projection_dao::coursework_teams_by_id()
+        .row_all(&mut *db)
+        .await?;
     let previous = rows
         .iter()
         .find(|r| text(r, "id").ok() == Some(team.as_str()));

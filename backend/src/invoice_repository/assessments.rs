@@ -30,9 +30,10 @@ pub(super) const OWN_TIME: &str =
 pub(super) async fn submission_window(
     db: &mut PgConnection,
 ) -> Result<Option<std::ops::Range<Timestamp>>> {
-    let times:Option<(String,String,bool,bool)>=sqlx::query_as(
-        "select starts_at::text,ends_at::text,required,published_at is not null from private.assessment_clock")
-        .fetch_optional(&mut *db).await?;
+    let times: Option<(String, String, bool, bool)> =
+        crate::invoice_repository::projection_dao::assessment_clock()
+            .record_optional(&mut *db)
+            .await?;
     let Some((start, end, true, false)) = times else {
         return Ok(None);
     };

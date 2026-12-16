@@ -9,12 +9,12 @@ async fn facts(
     internal: bool,
 ) -> Result<Option<Value>> {
     use super::super::{period::stamp, reminder_sources::contract_due};
-    let Some(row)=sqlx::query("select id::text,user_id::text,resource_id::text,kind,locale,email,assignment_change_state,
-        time_zone,quiet_start::text,quiet_end::text,email_enabled,version,has_preferences,delivery_channels::text,
-        chat,events,invoices,reminders,forum,job_updates,academy_release_commit,release_commit,licence,
-        recipient_roles,owner_invoice,unmuted,mail_duplicate,push_duplicate,contract_start_at,contract_expires_at,
-        reminder_start::text,published_offer,offer_deadline::text from private.relay_recipient")
-        .fetch_optional(db).await? else{return Ok(None)};
+    let Some(row) = crate::invoice_repository::projection_dao::relay_recipient()
+        .row_optional(db)
+        .await?
+    else {
+        return Ok(None);
+    };
     // Keep scoped role names local to this worker. Only the two policy
     // decisions are passed on to recipient filtering.
     let roles: Vec<String> = row.try_get("recipient_roles")?;
@@ -138,11 +138,9 @@ fn endpoint(s: &str) -> bool {
             .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '?' | '#' | '\\'))
 }
 async fn device(db: &mut PgConnection, out: &mut Value) -> Result<bool> {
-    let Some(row) = sqlx::query(
-        "select device_token::text,endpoint,p256dh,auth_secret from private.relay_device",
-    )
-    .fetch_optional(db)
-    .await?
+    let Some(row) = crate::invoice_repository::projection_dao::relay_device()
+        .row_optional(db)
+        .await?
     else {
         return Ok(false);
     };
@@ -155,11 +153,9 @@ async fn device(db: &mut PgConnection, out: &mut Value) -> Result<bool> {
     Ok(true)
 }
 async fn heading(db: &mut PgConnection, n: &Value, out: &mut Value) -> Result<()> {
-    if let Some((title, job)) = sqlx::query_as::<_, (String, Option<String>)>(
-        "select title,job_id::text from private.relay_heading",
-    )
-    .fetch_optional(db)
-    .await?
+    if let Some((title, job)) = crate::invoice_repository::projection_dao::relay_heading()
+        .record_optional::<(String, Option<String>)>(db)
+        .await?
     {
         out["course_heading"] = json!(
             title
@@ -307,11 +303,9 @@ pub async fn authorize_academy_notification_email(
     if !delivery.active("sending") || delivery.authorized || !delivery.release_bound {
         return Ok(false);
     }
-    let config = sqlx::query_as::<_, (i32, Option<bool>, Option<bool>)>(
-        "select version::int,smtp_enabled,configured from private.relay_config",
-    )
-    .fetch_optional(&mut **tx)
-    .await?;
+    let config = crate::invoice_repository::projection_dao::relay_config_by_version_list()
+        .record_optional::<(i32, Option<bool>, Option<bool>)>(&mut **tx)
+        .await?;
     if config != Some((transport_version, Some(true), Some(true))) {
         return Ok(false);
     }

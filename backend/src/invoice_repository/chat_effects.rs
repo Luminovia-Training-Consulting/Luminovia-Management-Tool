@@ -51,12 +51,10 @@ impl Mutation {
     }
     pub(super) async fn finish(self, db: &mut PgConnection) -> Result<()> {
         local_context!(&mut *db, "chat_effect_write" => "").await?;
-        let (version, course) = sqlx::query_as::<_, (i32, bool)>(
-            "select content_version,course from private.chat_effect_message",
-        )
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(ReadError::Denied)?;
+        let (version, course) = crate::invoice_repository::projection_dao::chat_effect_message()
+            .record_optional::<(i32, bool)>(&mut *db)
+            .await?
+            .ok_or(ReadError::Denied)?;
         match self {
             Self::Send if version != 1 => return Err(ReadError::Invalid),
             Self::Edit(expected) | Self::Delete(expected) if version != expected => {

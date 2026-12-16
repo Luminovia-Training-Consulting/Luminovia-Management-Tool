@@ -117,7 +117,13 @@ async fn download(db: &mut PgConnection, p: Document) -> Result<Value> {
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let Some((id,version,hash,name))=sqlx::query_as::<_,(String,String,String,String)>("select id::text,version_id::text,sha256::text,original_name from private.handover_download").fetch_optional(db).await? else{return Ok(Value::Null)};
+    let Some((id, version, hash, name)) =
+        crate::invoice_repository::projection_dao::handover_download()
+            .record_optional::<(String, String, String, String)>(db)
+            .await?
+    else {
+        return Ok(Value::Null);
+    };
     Ok(json!({"document_id":id,"version_id":version,"sha256":hash,"file_name":name}))
 }
 struct Months {

@@ -39,12 +39,10 @@ pub(super) async fn restore(db: &mut PgConnection, p: Restore) -> Result<Value> 
         crate::invoice_repository::row_dao::material_restore_actor(),
     )
     .await?;
-    let archived: bool = sqlx::query_scalar(
-        "select deleted_at is not null from private.material_restore_file for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let archived: bool = crate::invoice_repository::projection_dao::material_restore_file()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     if archived {
         let change = sqlx::query(
             crate::invoice_repository::business_activity::REVIEWED_UPDATED_MATERIAL_RESTORE_FILE,

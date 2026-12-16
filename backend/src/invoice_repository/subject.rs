@@ -70,18 +70,27 @@ impl Profile {
         selected: Vec<(String, String)>,
     ) -> Result<Self> {
         let mut credentials = BTreeMap::<String, PgRow>::new();
-        for r in sqlx::query("select topic_id::text,verified,valid_until::text,evidence from private.notice_credentials").fetch_all(&mut *db).await?{
- credentials.insert(r.try_get("topic_id")?,r);
- }
+        for r in crate::invoice_repository::projection_dao::notice_credentials()
+            .row_all(&mut *db)
+            .await?
+        {
+            credentials.insert(r.try_get("topic_id")?, r);
+        }
         let mut areas = BTreeSet::new();
         let mut offers = BTreeMap::<String, BTreeSet<u8>>::new();
         if !selected.is_empty() {
             let mut topics = Topics::new();
             let mut active = vec![];
-            for (id,parent,archived) in sqlx::query_as::<_,(String,Option<String>,bool)>("select id::text,parent_id::text,archived_at is not null from private.notice_taxonomy").fetch_all(db).await?{
- if !archived&&credentials.contains_key(&id){active.push(id.clone())}
- topics.insert(id,parent);
- }
+            for (id, parent, archived) in
+                crate::invoice_repository::projection_dao::notice_taxonomy()
+                    .record_all::<(String, Option<String>, bool)>(db)
+                    .await?
+            {
+                if !archived && credentials.contains_key(&id) {
+                    active.push(id.clone())
+                }
+                topics.insert(id, parent);
+            }
             let index = Areas::new(&topics);
             for k in active {
                 areas.insert(index.get(&k));

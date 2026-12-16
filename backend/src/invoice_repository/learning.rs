@@ -96,8 +96,8 @@ impl InvoiceRepository {
         };
         let mut tx = self.scoped(&session, false, path).await?;
         let actor: Option<(String, bool, bool)> =
-            sqlx::query_as("select time_zone,personal,staff from private.learning_actor")
-                .fetch_optional(&mut *tx)
+            crate::invoice_repository::projection_dao::learning_actor()
+                .record_optional(&mut *tx)
                 .await?;
         let Some((name, personal, staff)) = actor else {
             if request.0.is_some() {

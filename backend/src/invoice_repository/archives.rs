@@ -84,7 +84,10 @@ impl Scope {
     async fn load(db: &mut PgConnection, id: &str) -> Result<Self> {
         let id = uuid(id)?;
         local_context!(&mut *db, "archive_room" => &id).await?;
-        let r=sqlx::query("select actor::text,installation_id::text,kind::text,title,peer_title,job_title,hours::int from private.archives_room").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let r = crate::invoice_repository::projection_dao::archives_room()
+            .row_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
         let observed = super::period::calendar_precision(jiff::Timestamp::now())?;
         // Reinstall after acquiring the archive lock. A concurrent change in
         // the room/default lifetime invalidates this scope rather than letting

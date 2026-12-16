@@ -32,11 +32,10 @@ async fn selected(db: &mut PgConnection, message: &str) -> Result<()> {
 pub(super) async fn with_mentions(db: &mut PgConnection, input: WithMentions) -> Result<Value> {
     let message = id(input.p_message_id.as_deref().ok_or(DENIED)?)?;
     selected(db, &message).await?;
-    let actor: String =
-        sqlx::query_scalar("select sender_id::text from private.chat_write_edit_row")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let actor: String = crate::invoice_repository::projection_dao::chat_write_edit_row()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let request = id(input.p_client_id.as_deref().ok_or(BAD)?)?;
     let expected = input.p_expected_version.ok_or(BAD)?;
     context(db, "luminovia.chat_write_request", &request).await?;
@@ -79,21 +78,17 @@ async fn edit(
     proposed: Option<&str>,
     requested: Option<i32>,
 ) -> Result<i32> {
-    let current = sqlx::query(
-        "select room_id::text,body,content_version,edited_at::text,document_id is not null attached,
-       deleted_at is not null deleted,created_at::text
-       from private.chat_write_edit_row for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let current = crate::invoice_repository::projection_dao::chat_write_edit_row_by_room_id()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let expected = current.try_get::<i32, _>("content_version")?;
     if requested.is_some_and(|v| v != expected) {
         return Err(STALE);
     }
-    let times = sqlx::query_scalar::<_, Option<String>>(
-        "select created_at::text from private.chat_write_edit_times order by created_at desc limit 30")
-        .fetch_all(&mut *db).await?;
+    let times = crate::invoice_repository::projection_dao::chat_write_edit_times()
+        .scalar_all::<Option<String>>(&mut *db)
+        .await?;
     if times.is_empty() {
         return Err(DENIED);
     }
@@ -142,13 +137,10 @@ async fn edit(
 pub(super) async fn delete(db: &mut PgConnection, input: Message) -> Result<Value> {
     let message = id(input.p_message_id.as_deref().ok_or(DENIED)?)?;
     selected(db, &message).await?;
-    let current = sqlx::query(
-        "select room_id::text,body,content_version,deleted_at is not null deleted
-       from private.chat_write_delete_row for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let current = crate::invoice_repository::projection_dao::chat_write_delete_row()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     if current.try_get::<bool, _>("deleted")? {
         return Ok(Value::Null);
     }

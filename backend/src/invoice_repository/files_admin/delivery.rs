@@ -14,13 +14,9 @@ pub(super) async fn lookup(db: &mut PgConnection, p: Lookup) -> Result<Value> {
     let key = id(&p.p_document_id)?;
     let version = p.p_version_id.as_deref().map(id).transpose()?;
     target(db, &key, version.as_deref(), None).await?;
-    let Some(row) = sqlx::query(
-        "select id::text,owner_id::text,scope,kind,room_id::text,job_id::text,
-        current_version_id::text,original_name,mime_type,size_bytes,status,object_path,sha256
-        from private.filing_delivery",
-    )
-    .fetch_optional(db)
-    .await?
+    let Some(row) = crate::invoice_repository::projection_dao::filing_delivery()
+        .row_optional(db)
+        .await?
     else {
         return Ok(Value::Null);
     };

@@ -160,8 +160,8 @@ impl Import {
     }
 
     async fn execute(&self, db: &mut PgConnection) -> Result<Value> {
-        let allowed: bool = sqlx::query_scalar("select allowed from private.import_writer")
-            .fetch_one(&mut *db)
+        let allowed: bool = crate::invoice_repository::projection_dao::import_writer()
+            .scalar_one(&mut *db)
             .await?;
         if !allowed {
             return Err(DENIED);

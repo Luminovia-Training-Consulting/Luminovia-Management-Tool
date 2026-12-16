@@ -22,10 +22,16 @@ pub(super) fn attendance_register_status<'a>(
 }
 
 pub(super) async fn completion_pdf_brand(db: &mut PgConnection) -> Result<Option<String>> {
-    let source=sqlx::query_as::<_,(Option<String>,Option<String>,Option<String>,Option<String>,Option<String>,Option<String>)>(
-        "select override_name,override_short_name,override_theme_color,release_name,release_short_name,release_theme_color
-         from private.learning_completion_brand_facts"
-    ).fetch_optional(db).await?;
+    let source = crate::invoice_repository::projection_dao::learning_completion_brand_facts()
+        .record_optional::<(
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        )>(db)
+        .await?;
     Ok(source.map(|(name, short_name, theme_color, release_name, release_short_name, release_theme_color)|{
         json!({
             "name":name.or(release_name).unwrap_or_else(||"Academy".to_owned()),

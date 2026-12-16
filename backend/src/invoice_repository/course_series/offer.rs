@@ -96,8 +96,8 @@ pub(super) async fn create(
         .fetch_one(&mut *db)
         .await?;
         route(db, "/rpc/training_offer_compensation").await?;
-        if !sqlx::query_scalar::<_, bool>("select allowed from private.pricing_writer")
-            .fetch_one(&mut *db)
+        if !crate::invoice_repository::projection_dao::pricing_writer()
+            .scalar_one::<bool>(&mut *db)
             .await?
         {
             return Err(DENIED);

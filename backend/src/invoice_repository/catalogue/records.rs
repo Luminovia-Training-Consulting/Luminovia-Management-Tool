@@ -55,7 +55,10 @@ async fn load(
 ) -> Result<Value> {
     let record = match kind {
         "company" => {
-            let r=sqlx::query("select name,country,time_zone,industry,city,tags,archived_at is not null archived,private_notes from private.catalogue_company").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+            let r = crate::invoice_repository::projection_dao::catalogue_company()
+                .row_optional(&mut *db)
+                .await?
+                .ok_or(DENIED)?;
             let mut v = Record::new(
                 vec![
                     "name",
@@ -107,7 +110,11 @@ async fn load(
                 profile::load(db, a, true, write).await?,
             );
             if flag(a, "verify")? {
-                let topics=bounded(sqlx::query_as::<_,(String,bool)>("select topic_id::text,verified from private.catalogue_topics order by topic_id limit 50001").fetch_all(&mut *db).await?)?;
+                let topics = bounded(
+                    crate::invoice_repository::projection_dao::catalogue_topics()
+                        .record_all::<(String, bool)>(&mut *db)
+                        .await?,
+                )?;
                 v.values["expertise_topic_ids"] =
                     json!(topics.iter().map(|(id, _)| id).collect::<Vec<_>>());
                 v.dependencies["verified_topic_ids"] = json!(

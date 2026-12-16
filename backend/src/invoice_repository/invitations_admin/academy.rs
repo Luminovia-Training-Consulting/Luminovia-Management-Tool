@@ -14,8 +14,8 @@ async fn admin(db: &mut PgConnection) -> Result<bool> {
         .await?;
     actor(db).await?;
     lock(db, "academy-local-account:").await?;
-    sqlx::query_scalar("select admin from private.invite_academy")
-        .fetch_optional(db)
+    crate::invoice_repository::projection_dao::invite_academy()
+        .scalar_optional(db)
         .await?
         .ok_or(DENIED)
 }

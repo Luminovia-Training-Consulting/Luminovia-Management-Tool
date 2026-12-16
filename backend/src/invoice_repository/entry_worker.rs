@@ -108,10 +108,9 @@ pub async fn human_login_profile_active_user(
         None,
     )
     .await?;
-    let Some(row) =
-        sqlx::query("select active,confirmed,has_email from private.entry_worker_active")
-            .fetch_optional(&mut **tx)
-            .await?
+    let Some(row) = crate::invoice_repository::projection_dao::entry_worker_active()
+        .row_optional(&mut **tx)
+        .await?
     else {
         return Ok(false);
     };

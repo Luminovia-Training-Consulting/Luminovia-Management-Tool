@@ -92,8 +92,8 @@ impl Session {
     async fn lock(db: &mut PgConnection, run: &str, key: String) -> Result<Self> {
         context(db, run, &key).await?;
         let (edition, manager): (String, bool) =
-            sqlx::query_as("select edition::text,manager from private.att_session")
-                .fetch_optional(&mut *db)
+            crate::invoice_repository::projection_dao::att_session_by_edition()
+                .record_optional(&mut *db)
                 .await?
                 .ok_or(DENIED)?;
         let internal = edition == "internal";
@@ -128,8 +128,8 @@ impl Session {
                 .ok_or(DENIED)?;
         }
         let (start, end): (String, String) =
-            sqlx::query_as("select starts_at::text,ends_at::text from private.att_session")
-                .fetch_optional(db)
+            crate::invoice_repository::projection_dao::att_session_by_starts_at()
+                .record_optional(db)
                 .await?
                 .ok_or(DENIED)?;
         let start = stamp(&start)?;
@@ -245,13 +245,9 @@ impl Mark {
         }
         advisory(db, &format!("attendance:{}:{}", session.key, self.user_id)).await?;
         let old = AttendanceSnapshot::read(
-            sqlx::query(
-                "select session_id::text,user_id::text,state,minutes,version,updated_at::text,
-             register_status,arrival_at::text,departure_at::text,staff_note
-             from private.att_write_mark for update",
-            )
-            .fetch_optional(&mut *db)
-            .await?,
+            crate::invoice_repository::projection_dao::att_write_mark()
+                .row_optional(&mut *db)
+                .await?,
         )?;
         let previous = old.version.unwrap_or_default();
         if previous != self.expected_version {

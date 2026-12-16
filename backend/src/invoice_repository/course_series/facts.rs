@@ -20,13 +20,9 @@ struct Template {
 }
 
 pub(super) async fn template(db: &mut PgConnection) -> Result<Value> {
-    let row = sqlx::query(
-        "select id::text,title,description,created_at::text,syllabus,prerequisites,
-         archived_at::text,building_block_id::text,building_block_source_id::text,
-         owner_organisation_id::text,exam_required from private.copy_template",
-    )
-    .fetch_one(db)
-    .await?;
+    let row = crate::invoice_repository::projection_dao::copy_template()
+        .row_one(db)
+        .await?;
     let source = Template {
         id: row.try_get("id")?,
         title: row.try_get("title")?,

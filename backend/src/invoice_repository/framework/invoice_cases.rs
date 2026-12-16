@@ -65,8 +65,8 @@ impl Request {
     }
     pub(super) async fn execute(self, db: &mut PgConnection) -> Result<Value> {
         let (teacher, finance): (bool, bool) =
-            sqlx::query_as("select lecturer,finance from private.case_actor")
-                .fetch_optional(&mut *db)
+            crate::invoice_repository::projection_dao::case_actor()
+                .record_optional(&mut *db)
                 .await?
                 .ok_or(DENIED)?;
         match self {

@@ -87,11 +87,10 @@ async fn apply(
     publish: Option<bool>,
     archive: bool,
 ) -> Result<()> {
-    let edition: String =
-        sqlx::query_scalar("select edition::text from private.exam_lock_installation for share")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let edition: String = crate::invoice_repository::projection_dao::exam_lock_installation()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     crate::invoice_repository::row_dao::exam_lock_profile()
         .optional(&mut *db)
         .await?
@@ -104,11 +103,9 @@ async fn apply(
         .await?
         .ok_or(DENIED)?;
     local_context!(&mut *db, "archive_ids" => format!("{{{}}}", keys.join(","))).await?;
-    let jobs = sqlx::query_scalar::<_, String>(
-        "select status::text from private.archive_write_offers order by id for update",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let jobs = crate::invoice_repository::projection_dao::archive_write_offers()
+        .scalar_all::<String>(&mut *db)
+        .await?;
     if archive
         && jobs
             .iter()
@@ -122,13 +119,11 @@ async fn apply(
     }
     let orgs = if edition != "internal" {
         Some(
-            sqlx::query_scalar::<_, String>(
-                "select id::text from private.archive_write_company order by id for share",
-            )
-            .fetch_all(&mut *db)
-            .await?
-            .into_iter()
-            .collect::<BTreeSet<_>>(),
+            crate::invoice_repository::projection_dao::archive_write_company()
+                .scalar_all::<String>(&mut *db)
+                .await?
+                .into_iter()
+                .collect::<BTreeSet<_>>(),
         )
     } else {
         None

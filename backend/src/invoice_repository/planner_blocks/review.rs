@@ -389,8 +389,8 @@ async fn publish(db: &mut PgConnection, key: &str, data: &Value, provisional: bo
         .await?;
     use crate::invoice_repository::schedule_webhooks as webhooks;
     let existing: Option<(String, String)> =
-        sqlx::query_as("select id::text,title from private.block_edit_templates for update")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::projection_dao::block_edit_templates()
+            .record_optional(&mut *db)
             .await?;
     let renamed = existing
         .filter(|(_, prior)| prior != &title)

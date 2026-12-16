@@ -62,11 +62,10 @@ pub(super) async fn write(db: &mut PgConnection, p: Change) -> Result<Value> {
     }
     parse_uuid_bytes(&p.p_id).map_err(|_| BAD)?;
     let id = p.p_id.to_ascii_lowercase();
-    let actor: String =
-        sqlx::query_scalar("select id::text from private.favourite_write_profile for share")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let actor: String = crate::invoice_repository::projection_dao::favourite_write_profile()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     crate::invoice_repository::context_dao::Lock::key(format!("favourites:{actor}"))
         .acquire(&mut *db)
         .await?;

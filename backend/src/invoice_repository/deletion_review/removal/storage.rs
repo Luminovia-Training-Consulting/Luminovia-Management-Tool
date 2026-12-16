@@ -48,11 +48,9 @@ pub struct ObjectStorage {
 /// Check the pinned Storage role, closed policy and private bucket state
 /// before accepting a new operation.
 pub async fn verify_storage(db: &mut PgConnection) -> Result<()> {
-    let buckets = sqlx::query_as::<_, (String, Option<bool>, Option<String>)>(
-        "select id,public,versioning_status from private.removal_storage_buckets order by id",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let buckets = crate::invoice_repository::projection_dao::removal_storage_buckets()
+        .record_all::<(String, Option<bool>, Option<String>)>(&mut *db)
+        .await?;
     if !buckets.iter().map(|row| row.0.as_str()).eq(BUCKETS)
         || buckets.iter().any(|(_, public, state)| {
             public.unwrap_or(false) || state.as_deref().is_some_and(|v| v != "DISABLED")

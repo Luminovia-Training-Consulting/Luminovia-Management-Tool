@@ -35,11 +35,13 @@ pub(super) async fn save(db: &mut PgConnection, p: Input) -> Result<Value> {
             .await?
             .ok_or(DENIED)?;
     }
-    let row=sqlx::query("select version,company_reference,company_reference_written_version,company_reference_written_by::text
-        from private.participant_edit_membership for update").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let row = crate::invoice_repository::projection_dao::participant_edit_membership()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let (actor, org): (String, String) =
-        sqlx::query_as("select id::text,org::text from private.participant_target")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::projection_dao::participant_target()
+            .record_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     let version: i32 = row.try_get("version")?;

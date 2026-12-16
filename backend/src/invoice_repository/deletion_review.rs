@@ -166,7 +166,9 @@ impl InvoiceRepository {
         }
         let data = match request.0 {
             Action::Jobs => {
-                let rows=sqlx::query_as::<_,(String,String,String,String)>("select id::text,title,organisation_id::text,organisation_name from private.deletion_company_jobs order by created_at desc,id limit 500").fetch_all(&mut *db).await?;
+                let rows = crate::invoice_repository::projection_dao::deletion_company_jobs()
+                    .record_all::<(String, String, String, String)>(&mut *db)
+                    .await?;
                 Value::Array(rows.into_iter().map(|(id,title,org,name)|json!({"id":id,"title":title,"organisation_id":org,"organisation_name":name,"can_delete":true})).collect())
             }
             Action::Confirm(input) => confirm::scoped(&mut db, input, request.1.is_some()).await?,

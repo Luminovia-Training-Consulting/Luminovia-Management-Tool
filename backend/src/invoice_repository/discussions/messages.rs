@@ -56,8 +56,8 @@ pub(super) async fn inspect(db: &mut PgConnection, p: Inspect) -> Result<Value> 
         "discussion_org" => &org,
     )
     .await?;
-    let premium: bool = sqlx::query_scalar("select premium from private.discussion_inspection")
-        .fetch_optional(&mut *db)
+    let premium: bool = crate::invoice_repository::projection_dao::discussion_inspection()
+        .scalar_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let reason = p.p_reason.trim_matches(' ');

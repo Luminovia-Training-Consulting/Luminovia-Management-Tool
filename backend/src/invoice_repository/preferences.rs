@@ -104,8 +104,12 @@ const GROUPS: [&str; 6] = [
     "invoices",
 ];
 async fn preferences(db: &mut PgConnection, _: Empty) -> Result<Value> {
-    let Some(row)=sqlx::query("select chat,forum,job_updates,reminders,events,invoices,version from private.personal_notifications")
-        .fetch_optional(db).await? else{return Ok(Value::Null)};
+    let Some(row) = crate::invoice_repository::projection_dao::personal_notifications()
+        .row_optional(db)
+        .await?
+    else {
+        return Ok(Value::Null);
+    };
     let mut result = json!({"version":row.try_get::<i32,_>("version")?});
     for group in GROUPS {
         result[group] = json!(row.try_get::<bool, _>(group)?)
@@ -150,8 +154,11 @@ fn categories(name: &str) -> impl Iterator<Item = &'static str> {
     .chain((name == "email").then_some("company_orders"))
 }
 async fn channels(db: &mut PgConnection, _: Empty) -> Result<Value> {
-    let row=sqlx::query_as::<_,(Option<String>,Option<i32>)>("select delivery_channels::text,delivery_channels_version from private.personal_notifications")
-        .fetch_optional(db).await?.unwrap_or_default();
+    let row =
+        crate::invoice_repository::projection_dao::personal_notifications_by_delivery_channels()
+            .record_optional::<(Option<String>, Option<i32>)>(db)
+            .await?
+            .unwrap_or_default();
     let stored: Value =
         serde_json::from_str(row.0.as_deref().unwrap_or("{}")).map_err(|_| INVALID)?;
     let mut result = json!({"version":row.1.unwrap_or(0),"channels":{}});
@@ -197,13 +204,10 @@ const COLORS: [&str; 7] = [
 ];
 async fn colors(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let (personal, assignment, customer, version) =
-        sqlx::query_as::<_, (String, String, String, i32)>(
-            "select personal_event_color,assignment_event_color,
-        customer_event_color,version from private.personal_colors",
-        )
-        .fetch_optional(db)
-        .await?
-        .unwrap_or_else(|| (COLORS[0].into(), COLORS[0].into(), COLORS[0].into(), 0));
+        crate::invoice_repository::projection_dao::personal_colors()
+            .record_optional::<(String, String, String, i32)>(db)
+            .await?
+            .unwrap_or_else(|| (COLORS[0].into(), COLORS[0].into(), COLORS[0].into(), 0));
     Ok(
         json!({"personal_event_color":personal,"assignment_event_color":assignment,"customer_event_color":customer,"version":version}),
     )

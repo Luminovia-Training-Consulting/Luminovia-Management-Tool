@@ -65,7 +65,10 @@ impl Request {
                 .await?
                 .ok_or(DENIED)?;
         }
-        let r=sqlx::query("select status::text,job_id::text,payload::text,portable_offer::text,version,content::text from private.request_selection").fetch_optional(db).await?.ok_or(DENIED)?;
+        let r = crate::invoice_repository::projection_dao::request_selection()
+            .row_optional(db)
+            .await?
+            .ok_or(DENIED)?;
         Ok(Self {
             key,
             status: r.try_get(0)?,

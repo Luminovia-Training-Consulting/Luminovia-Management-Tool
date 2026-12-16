@@ -73,11 +73,20 @@ pub(super) async fn read(
             let v = version(&n, "policy_version")?;
             // Numeric scale is part of PostgreSQL jsonb::text. The native JSON number
             // may already have lost trailing zeros after passing through serde_json.
-            if let Some((regular,senior,revision))=sqlx::query_as::<_,(String,String,i32)>("select regular_percent::text,senior_percent::text,version from private.pricing_policy")
- .fetch_optional(&mut *db).await?{
- if revision!=v{return Err(STALE)}
- scaled=Some(format!(r#"{{"senior_lecturer_percent": {senior}, "regular_lecturer_percent": {regular}}}"#));
- }else if v!=0{return Err(INVALID)}
+            if let Some((regular, senior, revision)) =
+                crate::invoice_repository::projection_dao::pricing_policy()
+                    .record_optional::<(String, String, i32)>(&mut *db)
+                    .await?
+            {
+                if revision != v {
+                    return Err(STALE);
+                }
+                scaled = Some(format!(
+                    r#"{{"senior_lecturer_percent": {senior}, "regular_lecturer_percent": {regular}}}"#
+                ));
+            } else if v != 0 {
+                return Err(INVALID);
+            }
             (
                 v,
                 select(&n, &["regular_lecturer_percent", "senior_lecturer_percent"])?,

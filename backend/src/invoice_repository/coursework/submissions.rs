@@ -90,11 +90,10 @@ pub(super) async fn withdraw(db: &mut PgConnection, p: Withdraw) -> Result<Value
     setting(db, "file", &key).await?;
     if !s.manager {
         if s.client {
-            let owner: String =
-                sqlx::query_scalar("select uploaded_by::text from private.cw_remove_uploader")
-                    .fetch_optional(&mut *db)
-                    .await?
-                    .ok_or(DENIED)?;
+            let owner: String = crate::invoice_repository::projection_dao::cw_remove_uploader()
+                .scalar_optional(&mut *db)
+                .await?
+                .ok_or(DENIED)?;
             if owner != s.actor {
                 subject(db, &owner).await?;
             }

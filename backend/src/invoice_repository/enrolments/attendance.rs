@@ -42,9 +42,12 @@ pub(super) async fn candidates(db: &mut PgConnection, q: Search) -> Result<Value
 pub(super) async fn roster(db: &mut PgConnection, q: Course) -> Result<Value> {
     Context::load(db, &q.p_course_run_id).await?.management()?;
     let mut rows = Vec::new();
-    for r in sqlx::query("select user_id::text,display_name,status::text,updated_at::text from private.enrol_roster order by display_name").fetch_all(db).await?{
- rows.push(json!({"user_id":text(&r,"user_id")?,"display_name":text(&r,"display_name")?,"status":text(&r,"status")?,"updated_at":instant(&text(&r,"updated_at")?)?}));
- }
+    for r in crate::invoice_repository::projection_dao::enrol_roster()
+        .row_all(db)
+        .await?
+    {
+        rows.push(json!({"user_id":text(&r,"user_id")?,"display_name":text(&r,"display_name")?,"status":text(&r,"status")?,"updated_at":instant(&text(&r,"updated_at")?)?}));
+    }
     Ok(Value::Array(rows))
 }
 async fn deadline(db: &mut PgConnection) -> Result<Option<Timestamp>> {
@@ -125,8 +128,8 @@ async fn lock(
             .await?;
     }
     Ok(
-        sqlx::query_as("select status::text,course_content_version from private.enrol_write_registration for update")
-            .fetch_optional(db)
+        crate::invoice_repository::projection_dao::enrol_write_registration()
+            .record_optional(db)
             .await?,
     )
 }

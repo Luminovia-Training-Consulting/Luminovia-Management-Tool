@@ -245,10 +245,9 @@ pub(super) async fn organise(db: &mut PgConnection, p: Organise) -> Result<Value
     crate::invoice_repository::context_dao::Lock::actor("document-organisation:", &key)
         .acquire(&mut *db)
         .await?;
-    let previous: Option<i32> =
-        sqlx::query_scalar("select version from private.filing_labels for update")
-            .fetch_optional(&mut *db)
-            .await?;
+    let previous: Option<i32> = crate::invoice_repository::projection_dao::filing_labels()
+        .scalar_optional(&mut *db)
+        .await?;
     if previous.unwrap_or_default() != p.p_expected_version {
         return Err(STALE);
     }

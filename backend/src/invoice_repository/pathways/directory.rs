@@ -121,10 +121,9 @@ async fn describe(db: &mut PgConnection, p: &PgRow, a: &PgRow, term: &str) -> Re
     if manager {
         detail["path_rules"] = parse(&text(p, "path_rules")?)?;
         let mut steps = Vec::new();
-        for r in
-            sqlx::query("select course_id::text,title from private.paths_steps order by position")
-                .fetch_all(&mut *db)
-                .await?
+        for r in crate::invoice_repository::projection_dao::paths_steps_by_course_id()
+            .row_all(&mut *db)
+            .await?
         {
             steps.push(json!({"course_id":optional(&r,"course_id")?,"title":text(&r,"title")?}));
         }
@@ -164,8 +163,8 @@ async fn describe(db: &mut PgConnection, p: &PgRow, a: &PgRow, term: &str) -> Re
 }
 
 pub(super) async fn sorted_classes(db: &mut PgConnection) -> Result<Vec<PgRow>> {
-    let rows = sqlx::query("select id::text,name from private.paths_classes")
-        .fetch_all(db)
+    let rows = crate::invoice_repository::projection_dao::paths_classes()
+        .row_all(db)
         .await?;
     crate::invoice_repository::text_case::named(rows)
 }

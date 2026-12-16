@@ -180,12 +180,11 @@ async fn settings(db: &mut PgConnection, p: Room) -> Result<Value> {
 }
 
 async fn policy(db: &mut PgConnection, p: Policy) -> Result<Value> {
-    let (default, version, admin, moderator): (i32, i32, bool, bool) = sqlx::query_as(
-        "select hours::int,version::int,administrator,moderator from private.messaging_retention",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let (default, version, admin, moderator): (i32, i32, bool, bool) =
+        crate::invoice_repository::projection_dao::messaging_retention()
+            .record_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     let (hours, version, edit) = if let Some(room) = p.p_room_id {
         let row = sqlx::query(
             "select kind,owned,retention_hours::int,retention_version::int

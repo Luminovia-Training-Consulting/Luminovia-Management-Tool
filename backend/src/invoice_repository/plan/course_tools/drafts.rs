@@ -3,7 +3,10 @@ use std::collections::BTreeSet;
 const QUIZ_FIELDS: [&str; 3] = ["questions", "pass_percent", "max_attempts"];
 
 pub(super) async fn quiz(db: &mut PgConnection, run: &str) -> Result<Value> {
-    let r=sqlx::query("select version,questions::text,pass_percent::int,max_attempts::int,published,sourced,pooled from private.plan_tool_quiz").fetch_optional(db).await?.ok_or(DENIED)?;
+    let r = crate::invoice_repository::projection_dao::plan_tool_quiz()
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)?;
     let version = r.try_get::<Option<i32>, _>("version")?.unwrap_or_default();
     let published = r.try_get::<Option<bool>, _>("published")?.unwrap_or(false);
     let writable =

@@ -152,11 +152,9 @@ impl Calendar {
                     return Err(BAD);
                 }
             }
-            let links = sqlx::query(
-                "select id from private.correct_offer_links order by id limit 61 for update",
-            )
-            .fetch_all(&mut *db)
-            .await?;
+            let links = crate::invoice_repository::projection_dao::correct_offer_links()
+                .row_all(&mut *db)
+                .await?;
             if links.len() != course.len() {
                 return Err(BAD);
             }

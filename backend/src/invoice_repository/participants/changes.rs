@@ -15,11 +15,10 @@ pub(super) async fn require(
     Ok(())
 }
 pub(super) async fn company_lock(db: &mut PgConnection) -> Result<bool> {
-    let edition: String =
-        sqlx::query_scalar("select edition::text from private.participant_writable")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let edition: String = crate::invoice_repository::projection_dao::participant_writable()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let internal = edition == "internal";
     if internal {
         require(
@@ -59,11 +58,10 @@ pub(super) struct Class {
 pub(super) async fn class(db: &mut PgConnection, p: Class) -> Result<Value> {
     let user = uuid(&p.p_user_id)?;
     scope(db, &p.p_organisation_id, Some(&user)).await?;
-    let edition: String =
-        sqlx::query_scalar("select edition::text from private.participant_writable")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let edition: String = crate::invoice_repository::projection_dao::participant_writable()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     if edition != "internal" {
         require(
             db,
@@ -84,7 +82,9 @@ pub(super) async fn class(db: &mut PgConnection, p: Class) -> Result<Value> {
         crate::invoice_repository::row_dao::participant_lock_people_on_id_sorted_share()
             .drain(&mut *db)
             .await?;
-        sqlx::query("select user_id,role from private.participant_lock_roles order by user_id,role for share").fetch_all(&mut *db).await?;
+        crate::invoice_repository::projection_dao::participant_lock_roles()
+            .row_all(&mut *db)
+            .await?;
         require(
             db,
             crate::invoice_repository::row_dao::participant_class_membership(),
@@ -92,12 +92,11 @@ pub(super) async fn class(db: &mut PgConnection, p: Class) -> Result<Value> {
         .await?;
         client_lock(db).await?;
     }
-    let (version, previous): (i32, Option<String>) = sqlx::query_as(
-        "select version,class_id::text from private.participant_class_membership for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let (version, previous): (i32, Option<String>) =
+        crate::invoice_repository::projection_dao::participant_class_membership()
+            .record_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     if let Some(id) = &selected {
         crate::invoice_repository::row_dao::participant_class_options(id)
             .optional(&mut *db)
@@ -155,12 +154,10 @@ pub(super) async fn save(db: &mut PgConnection, p: Profile) -> Result<Value> {
         .drain(&mut *db)
         .await?;
     client_lock(db).await?;
-    let current = sqlx::query(
-        "select display_name,locale::text,time_zone from private.participant_profile_write",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let current = crate::invoice_repository::projection_dao::participant_profile_write()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     if p.p_expected
         != json!({"display_name":current.try_get::<&str,_>("display_name")?,
         "locale":current.try_get::<&str,_>("locale")?,"time_zone":current.try_get::<&str,_>("time_zone")?})

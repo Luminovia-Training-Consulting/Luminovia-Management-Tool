@@ -123,8 +123,8 @@ pub(in crate::invoice_repository) async fn apply(
     expected: i32,
     scope: Value,
 ) -> Result<Value> {
-    let actor = sqlx::query_scalar("select actor::text from private.ws_writer")
-        .fetch_optional(&mut *db)
+    let actor = crate::invoice_repository::projection_dao::ws_writer()
+        .scalar_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let change = Change {
@@ -257,10 +257,9 @@ pub(in crate::invoice_repository) async fn apply(
         "attendance_report" | "attendance_verify" => attendance::mark(db, &change).await?,
         "completion_issue" if change.has("learner") => {
             serial(db, format!("completion:{}:{}", change.run, change.actor)).await?;
-            if let Some(existing) =
-                sqlx::query_scalar::<_, String>("select id::text from private.ws_completion")
-                    .fetch_optional(&mut *db)
-                    .await?
+            if let Some(existing) = crate::invoice_repository::projection_dao::ws_completion()
+                .scalar_optional::<String>(&mut *db)
+                .await?
             {
                 return Ok(json!({"id":existing}));
             }

@@ -18,12 +18,10 @@ pub(super) struct Command {
 
 async fn context(db: &mut PgConnection, run: &str) -> Result<PgRow> {
     local_context!(&mut *db, "path_course" => run).await?;
-    sqlx::query(
-        "select organisation_id::text,manager,assessor,writable,edition from private.paths_skills",
-    )
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)
+    crate::invoice_repository::projection_dao::paths_skills()
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)
 }
 pub(super) async fn pin(db: &mut PgConnection) -> Result<(i32, Value)> {
     let Some(pin) = super::super::ordered_rows::number(

@@ -79,11 +79,9 @@ async fn shift(
 
 pub(super) async fn plan(db: &mut PgConnection, c: &Case) -> Result<()> {
     let next = spans(&c.proposed["sessions"], true)?;
-    let jobs = sqlx::query_scalar::<_, String>(
-        "select id::text from private.replan_jobs order by id limit 21",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let jobs = crate::invoice_repository::projection_dao::replan_jobs_by_id()
+        .scalar_all::<String>(&mut *db)
+        .await?;
     if jobs.is_empty() || jobs.len() > 20 {
         return Err(STALE);
     }

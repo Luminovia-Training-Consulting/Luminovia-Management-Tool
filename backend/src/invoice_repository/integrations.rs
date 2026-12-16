@@ -90,8 +90,8 @@ impl CompanyScope {
         let mut locked_edition = None;
         if write {
             let (admin, internal): (bool, bool) =
-                sqlx::query_as("select administrator,internal from private.integration_company")
-                    .fetch_optional(&mut *db)
+                crate::invoice_repository::projection_dao::integration_company()
+                    .record_optional(&mut *db)
                     .await?
                     .ok_or(DENIED)?;
             if webhook && !admin {
@@ -116,9 +116,10 @@ impl CompanyScope {
                 .await?
                 .ok_or(DENIED)?;
         }
-        let row=sqlx::query("select id::text,internal,administrator,accounting,premium_admin,archived_at is not null archived,platform,enabled,activation,
-            webhook_access_epoch::int,version::int,installed_release from private.integration_company")
-            .fetch_optional(db).await?.ok_or(DENIED)?;
+        let row = crate::invoice_repository::projection_dao::integration_company_by_id()
+            .row_optional(db)
+            .await?
+            .ok_or(DENIED)?;
         let internal: bool = row.try_get("internal")?;
         let admin = flag(&row, "administrator")?;
         if locked_edition.is_some_and(|v| v != internal) || (webhook && !admin) {

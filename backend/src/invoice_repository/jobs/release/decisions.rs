@@ -73,16 +73,17 @@ impl Decision {
         crate::invoice_repository::context_dao::Lock::key(&teacher)
             .acquire(&mut *db)
             .await?;
-        let job=sqlx::query("select status,capacity::int,lifecycle_version,claim_deadline::text from private.release_write_jobs for update").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-        let status =
-            sqlx::query_scalar("select status from private.release_write_claims for update")
-                .fetch_optional(&mut *db)
-                .await?
-                .ok_or(DENIED)?;
-        let previous =
-            sqlx::query_scalar("select decision from private.decision_write_items for update")
-                .fetch_optional(db)
-                .await?;
+        let job = crate::invoice_repository::projection_dao::release_write_jobs()
+            .row_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+        let status = crate::invoice_repository::projection_dao::release_write_claims()
+            .scalar_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+        let previous = crate::invoice_repository::projection_dao::decision_write_items()
+            .scalar_optional(db)
+            .await?;
         Ok(Self {
             claim,
             job: t.try_get(0)?,
@@ -248,11 +249,9 @@ pub(in crate::invoice_repository::jobs) async fn resolve(
     }
     let first = d.future(db).await?;
     let bills = bounded(
-        sqlx::query(
-            "select id from private.decision_write_invoices order by id limit 50001 for update",
-        )
-        .fetch_all(&mut *db)
-        .await?,
+        crate::invoice_repository::projection_dao::decision_write_invoices()
+            .row_all(&mut *db)
+            .await?,
     )?;
     if bills.is_empty() {
         return Err(STALE);

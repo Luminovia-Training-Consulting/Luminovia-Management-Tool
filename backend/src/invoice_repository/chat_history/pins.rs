@@ -22,11 +22,10 @@ pub(super) async fn list(db: &mut PgConnection, p: Room) -> Result<Value> {
 pub(super) async fn set(db: &mut PgConnection, p: Change) -> Result<Value> {
     let target = id(&p.p_message_id)?;
     local_context!(&mut *db, "history_pin" => &target).await?;
-    let room =
-        sqlx::query_scalar::<_, String>("select room_id::text from private.history_pin_target")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let room = crate::invoice_repository::projection_dao::history_pin_target()
+        .scalar_optional::<String>(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     // Keep the same profile/role/room/member order as message sends, then
     // serialize room capacity and lock the visible target before changing it.
     for lock in [
@@ -42,11 +41,10 @@ pub(super) async fn set(db: &mut PgConnection, p: Change) -> Result<Value> {
     crate::invoice_repository::context_dao::Lock::key(format!("topic-message-pins:{}", room))
         .acquire(&mut *db)
         .await?;
-    let generation: i64 =
-        sqlx::query_scalar("select pin_generation from private.history_write_message for update")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let generation: i64 = crate::invoice_repository::projection_dao::history_write_message()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let exists = crate::invoice_repository::row_dao::history_write_pin()
         .optional(&mut *db)
         .await?

@@ -54,8 +54,8 @@ async fn scope(
         "placement_intent" => intent,
     )
     .await?;
-    sqlx::query("select id::text,manager,teacher,learner,writable from private.lti_placement_scope")
-        .fetch_optional(db)
+    crate::invoice_repository::projection_dao::lti_placement_scope()
+        .row_optional(db)
         .await?
         .ok_or(DENIED)
 }

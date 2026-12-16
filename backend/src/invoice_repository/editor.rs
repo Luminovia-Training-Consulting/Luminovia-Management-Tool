@@ -76,8 +76,8 @@ async fn audit(db: &mut PgConnection, action: &str, key: &str, details: Value) -
     Ok(())
 }
 async fn manager(db: &mut PgConnection, company: Option<&str>) -> Result<bool> {
-    let manager: bool = sqlx::query_scalar("select manager from private.editor_actor")
-        .fetch_optional(&mut *db)
+    let manager: bool = crate::invoice_repository::projection_dao::editor_actor()
+        .scalar_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if let Some(org) = company {

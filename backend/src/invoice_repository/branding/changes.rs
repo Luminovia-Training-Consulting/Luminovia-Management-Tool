@@ -33,8 +33,8 @@ async fn admin(db: &mut PgConnection) -> Result<String> {
             return Err(DENIED);
         }
     }
-    sqlx::query_scalar("select installation_id::text from private.branding_admin")
-        .fetch_optional(db)
+    crate::invoice_repository::projection_dao::branding_admin()
+        .scalar_optional(db)
         .await?
         .ok_or(DENIED)
 }

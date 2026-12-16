@@ -58,8 +58,8 @@ fn text<'a>(item: &'a Value, field: &str) -> Result<&'a str> {
     item[field].as_str().ok_or(BAD)
 }
 async fn actor(db: &mut PgConnection) -> Result<(String, bool, bool)> {
-    sqlx::query_as("select id::text,manager,teacher from private.block_actor")
-        .fetch_optional(db)
+    crate::invoice_repository::projection_dao::block_actor()
+        .record_optional(db)
         .await?
         .ok_or(DENIED)
 }

@@ -440,8 +440,8 @@ impl InvoiceRepository {
             Query::People(_) => "/rpc/course_json_lecturer_candidates",
         };
         let mut tx = self.scoped(&session, false, path).await?;
-        let scope = sqlx::query("select staff,jobs,client from private.exchange_scope")
-            .fetch_optional(&mut *tx)
+        let scope = crate::invoice_repository::projection_dao::exchange_scope()
+            .row_optional(&mut *tx)
             .await?
             .ok_or(ReadError::Denied)?;
         let staff = scope.try_get::<bool, _>("staff")?;

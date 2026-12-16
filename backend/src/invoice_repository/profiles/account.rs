@@ -6,17 +6,16 @@ pub(super) struct Save {
 }
 pub(super) async fn get(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let (operational, raw, email): (bool, String, Option<String>) =
-        sqlx::query_as("select operational,profile::text,email from private.profiles_account")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::projection_dao::profiles_account()
+            .record_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     let mut profile: Value = serde_json::from_str(&raw).map_err(|_| INVALID)?;
     profile["email"] = json!(email);
     let (roles, permissions) = if operational {
-        let roles: Vec<String> =
-            sqlx::query_scalar("select role::text from private.reader_roles order by role")
-                .fetch_all(&mut *db)
-                .await?;
+        let roles: Vec<String> = crate::invoice_repository::projection_dao::reader_roles()
+            .scalar_all(&mut *db)
+            .await?;
         let permissions: Vec<String> = sqlx::query_scalar(
             "select distinct permission::text from private.reader_grants order by 1",
         )

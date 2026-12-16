@@ -7,10 +7,9 @@ pub(in super::super) async fn links(db: &mut PgConnection, resources: &[&str]) -
     if resources.is_empty() {
         return Ok(out);
     }
-    let Some((teacher, manager)) =
-        sqlx::query_as::<_, (bool, bool)>("select lecturer,finance from private.case_actor")
-            .fetch_optional(&mut *db)
-            .await?
+    let Some((teacher, manager)) = crate::invoice_repository::projection_dao::case_actor()
+        .record_optional::<(bool, bool)>(&mut *db)
+        .await?
     else {
         return Ok(out);
     };

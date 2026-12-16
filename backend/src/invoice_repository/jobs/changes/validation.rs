@@ -230,7 +230,11 @@ pub(super) async fn validate(
     let first = desired.first().ok_or(BAD)?.0;
     let last = desired.last().ok_or(BAD)?.1;
     if flag(r, "requires_contract")? {
-        let contracts=bounded(sqlx::query("select id::text,parent_contract_id::text,version as contract_version,effective_from::text,expires_at::text,status,revoked_at is not null revoked from private.amend_agreements limit 50001").fetch_all(&mut *db).await?)?;
+        let contracts = bounded(
+            crate::invoice_repository::projection_dao::amend_agreements()
+                .row_all(&mut *db)
+                .await?,
+        )?;
         if coverage(&contracts, first, last)?.is_none() {
             return Err(BAD);
         }

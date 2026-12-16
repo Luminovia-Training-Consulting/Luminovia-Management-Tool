@@ -25,8 +25,8 @@ pub(super) struct Registration {
     p_expires_at: Option<String>,
 }
 async fn authorized(db: &mut PgConnection) -> Result<()> {
-    if !sqlx::query_scalar::<_, bool>("select allowed from private.contract_staff")
-        .fetch_one(db)
+    if !crate::invoice_repository::projection_dao::contract_staff()
+        .scalar_one::<bool>(db)
         .await?
     {
         return Err(DENIED);

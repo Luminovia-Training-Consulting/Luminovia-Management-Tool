@@ -24,12 +24,9 @@ async fn authorize(db: &mut PgConnection, t: &Target, retry: bool) -> Result<()>
     if let Some(org) = t.org.as_deref() {
         if t.role == "participant" && retry {
             scope(db, org).await?;
-            let rows = sqlx::query(
-                "select status,delivery_class_bound,has_class
-      from private.invite_retry_scope limit 2",
-            )
-            .fetch_all(db)
-            .await?;
+            let rows = crate::invoice_repository::projection_dao::invite_retry_scope()
+                .row_all(db)
+                .await?;
             let [r] = rows.as_slice() else {
                 return Err(DENIED);
             };
@@ -203,10 +200,10 @@ async fn reserve(db: &mut PgConnection, req: &Request, t: &Target) -> Result<Val
 pub(super) async fn retry(db: &mut PgConnection, p: Retry) -> Result<Value> {
     let req = Request::new(db, p.p_email, p.p_request_id, Some(p.p_invitation_id)).await?;
     lock(db, "invite:").await?;
-    let r=sqlx::query(
-"select display_name,requested_role,organisation_id::text,superseded_at is not null superseded
-      from private.invite_source for update",
-).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let r = crate::invoice_repository::projection_dao::invite_source()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let t = Target::new(
         r.try_get("display_name")?,
         r.try_get("requested_role")?,

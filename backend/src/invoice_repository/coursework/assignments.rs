@@ -133,12 +133,17 @@ async fn extensions(db: &mut PgConnection) -> Result<Value> {
 async fn teams(db: &mut PgConnection, staff: bool) -> Result<Value> {
     let mut members: BTreeMap<String, Vec<String>> = BTreeMap::new();
     if staff {
-        let rows:Vec<(String,String)>=sqlx::query_as("select team_id::text,user_id::text from private.coursework_members order by user_id limit 1001").fetch_all(&mut *db).await?;
+        let rows: Vec<(String, String)> =
+            crate::invoice_repository::projection_dao::coursework_members()
+                .record_all(&mut *db)
+                .await?;
         for (team, user) in rows {
             members.entry(team).or_default().push(user)
         }
     }
-    let rows=sqlx::query("select id::text,title,due_at::text,version,max_attempts::int,rubric::text,locked from private.coursework_teams order by title,id limit 50").fetch_all(db).await?;
+    let rows = crate::invoice_repository::projection_dao::coursework_teams()
+        .row_all(db)
+        .await?;
     let mut items = Vec::new();
     for r in rows {
         let key = text(&r, "id")?;

@@ -60,12 +60,10 @@ fn mark(row: &PgRow, retained: bool) -> Result<Value> {
 pub(super) async fn read(db: &mut PgConnection, input: Session) -> Result<Value> {
     use super::super::records::instant;
     context(db, &id(&input.p_run_id)?, &id(&input.p_session_id)?).await?;
-    let slot = sqlx::query(
-        "select id::text,starts_at::text,ends_at::text,time_zone from private.att_session",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let slot = crate::invoice_repository::projection_dao::att_session()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let members=sqlx::query("select m.user_id::text,m.name,a.state,a.register_status,a.arrival_at::text,a.departure_at::text,
     a.staff_note note,a.version from private.att_members m left join private.att_marks a on a.user_id=m.user_id and a.run_id=m.run_id
     order by m.name,m.user_id").fetch_all(&mut *db).await?;

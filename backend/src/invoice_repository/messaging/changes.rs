@@ -66,8 +66,8 @@ pub(super) async fn general(db: &mut PgConnection, _: Empty) -> Result<Value> {
         .acquire(&mut *db)
         .await?;
     let existing: Option<String> =
-        sqlx::query_scalar("select id::text from private.messaging_write_general")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::projection_dao::messaging_write_general()
+            .scalar_optional(&mut *db)
             .await?;
     let room: String = match existing {
         Some(id) => id,

@@ -3,7 +3,12 @@ use jiff::Timestamp;
 mod identity;
 pub(super) async fn monitor(db: &mut PgConnection, p: Run) -> Result<Value> {
     scope(db, Some(&p.p_run_id), None, "").await?;
-    let Some(row)=sqlx::query("select through::text,reported_at::text,submitted,retries,failure from private.placement_delivery").fetch_optional(db).await? else{return Ok(Value::Null)};
+    let Some(row) = crate::invoice_repository::projection_dao::placement_delivery()
+        .row_optional(db)
+        .await?
+    else {
+        return Ok(Value::Null);
+    };
     let time = |key: &str| -> Result<Option<String>> {
         row.try_get::<Option<&str>, _>(key)?
             .map(instant)
@@ -34,7 +39,9 @@ pub(super) async fn statements(db: &mut PgConnection, p: Window) -> Result<Value
         "xapi_end" => end.to_string(),
     )
     .await?;
-    let facts=sqlx::query("select happened::text,kind,version::text,data::text,source_id::text,user_id::text,organisation_id::text,part,score,passed,option_count,correct::text,maximums::text,threshold from private.placement_statement_facts limit 2001").fetch_all(db).await?;
+    let facts = crate::invoice_repository::projection_dao::placement_statement_facts()
+        .row_all(db)
+        .await?;
     if facts.len() > 2000 {
         return Err(ReadError::TooLarge);
     }

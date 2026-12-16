@@ -34,11 +34,10 @@ pub(super) fn public_read(path: &str) -> bool {
 }
 
 async fn read(db: &mut PgConnection, path: &str) -> Result<Value> {
-    let edition =
-        sqlx::query_scalar::<_, String>("select edition::text from private.branding_installation")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let edition = crate::invoice_repository::projection_dao::branding_installation()
+        .scalar_optional::<String>(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     if edition == "internal" {
         return Ok(Value::Null);
     }

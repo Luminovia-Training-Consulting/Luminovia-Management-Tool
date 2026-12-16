@@ -14,7 +14,9 @@ async fn eligible(db: &mut PgConnection, explicit: bool) -> Result<()> {
     if q.try_get::<bool, _>("blocked")? || !explicit && !q.try_get::<bool, _>("roster")? {
         return Err(BAD);
     }
-    let slots=sqlx::query_as::<_,(String,String)>("select starts_at::text,ends_at::text from private.plan_cat_sessions order by starts_at limit 61").fetch_all(&mut *db).await?;
+    let slots = crate::invoice_repository::projection_dao::plan_cat_sessions()
+        .record_all::<(String, String)>(&mut *db)
+        .await?;
     if slots.len() > 60 {
         return Err(BAD);
     }
@@ -45,11 +47,13 @@ async fn eligible(db: &mut PgConnection, explicit: bool) -> Result<()> {
             .await?
             .is_none()
         {
-            sqlx::query("select owner_id from private.plan_cat_cv limit 1")
-                .fetch_optional(&mut *db)
+            crate::invoice_repository::projection_dao::plan_cat_cv()
+                .row_optional(&mut *db)
                 .await?
                 .ok_or(BAD)?;
-            let list=sqlx::query("select id::text,parent_contract_id::text,version as contract_version,effective_from::text,expires_at::text,status,revoked_at is not null as revoked from private.plan_cat_contracts limit 4097").fetch_all(db).await?;
+            let list = crate::invoice_repository::projection_dao::plan_cat_contracts()
+                .row_all(db)
+                .await?;
             if list.len() > 4096 || contracts::coverage(&list, first, last)?.is_none() {
                 return Err(BAD);
             }
@@ -151,11 +155,9 @@ pub(super) async fn save(db: &mut PgConnection, input: Offer<'_>) -> Result<Stri
     crate::invoice_repository::assignment_snapshot::capture(db, &claim).await?;
     crate::invoice_repository::claim_rules::clear(db).await?;
     crate::invoice_repository::orders::recorded::defer(db, &claim).await?;
-    let sessions = sqlx::query_as(
-        "select starts_at::text,ends_at::text from private.plan_cat_slots limit 50001",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let sessions = crate::invoice_repository::projection_dao::plan_cat_slots()
+        .record_all(&mut *db)
+        .await?;
     crate::invoice_repository::slot_write::Target::Recorded
         .write(db, &claim, &person, sessions)
         .await?;

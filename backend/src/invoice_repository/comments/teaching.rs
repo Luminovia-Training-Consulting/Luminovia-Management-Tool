@@ -70,8 +70,10 @@ pub(super) async fn outline(db: &mut PgConnection, input: Outline) -> Result<Val
     context(db, "luminovia.comment_teaching_run", &course).await?;
     context(db, "luminovia.comment_teaching_version", &version).await?;
     authorize_day(db).await?;
-    let file=sqlx::query("select version_id::text,name,mime_type,size_bytes,sha256 from private.comment_teaching_outline")
-        .fetch_optional(db).await?.ok_or(DENIED)?;
+    let file = crate::invoice_repository::projection_dao::comment_teaching_outline()
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)?;
     Ok(json!({
         "version_id":file.try_get::<&str,_>("version_id")?,
         "name":file.try_get::<&str,_>("name")?,
@@ -96,19 +98,17 @@ pub(super) async fn prepare_exam(db: &mut PgConnection, input: Exam) -> Result<V
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let version: i32 =
-        sqlx::query_scalar("select version from private.comment_teaching_write_exam for share")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(CONFLICT)?;
+    let version: i32 = crate::invoice_repository::projection_dao::comment_teaching_write_exam()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(CONFLICT)?;
     if input.p_version != Some(version) {
         return Err(CONFLICT);
     }
-    let previous: Option<i32> = sqlx::query_scalar(
-        "select exam_version from private.comment_teaching_write_preparation for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?;
+    let previous: Option<i32> =
+        crate::invoice_repository::projection_dao::comment_teaching_write_preparation()
+            .scalar_optional(&mut *db)
+            .await?;
     match previous {
         Some(current) if current == version => {}
         Some(_) => {

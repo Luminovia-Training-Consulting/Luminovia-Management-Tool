@@ -124,8 +124,8 @@ impl Request {
         match self {
             Self::Access => {
                 let (manage, finance, lecturer): (bool, bool, bool) =
-                    sqlx::query_as("select manage,finance,lecturer from private.commercial_scope")
-                        .fetch_optional(db)
+                    crate::invoice_repository::projection_dao::commercial_scope()
+                        .record_optional(db)
                         .await?
                         .ok_or(DENIED)?;
                 Ok(
@@ -161,8 +161,8 @@ impl Request {
 async fn contracts(db: &mut PgConnection, all: bool, page: Window) -> Result<Value> {
     if all {
         let (manage, records): (bool, bool) =
-            sqlx::query_as("select manage,records from private.commercial_scope")
-                .fetch_optional(&mut *db)
+            crate::invoice_repository::projection_dao::commercial_scope_by_manage()
+                .record_optional(&mut *db)
                 .await?
                 .ok_or(DENIED)?;
         if !manage && !records {

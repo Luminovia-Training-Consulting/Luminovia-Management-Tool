@@ -113,8 +113,8 @@ pub(in crate::invoice_repository::jobs) async fn respond(
     if !p.p_accept_terms || p.p_quote_hash.as_deref() != Some(text(&offer, "quote_hash")?) {
         return Err(BAD);
     }
-    if !sqlx::query_scalar::<_, bool>("select teacher from private.market_actor")
-        .fetch_one(&mut *db)
+    if !crate::invoice_repository::projection_dao::market_actor_by_teacher()
+        .scalar_one::<bool>(&mut *db)
         .await?
     {
         return Ok(status("not_eligible"));

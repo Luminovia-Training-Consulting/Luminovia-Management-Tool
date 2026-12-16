@@ -126,11 +126,9 @@ impl Case {
         }
         if notify_managers {
             targets.extend(bounded(
-                sqlx::query_scalar::<_, String>(
-                    "select id::text from private.consent_managers limit 50001",
-                )
-                .fetch_all(&mut *db)
-                .await?,
+                crate::invoice_repository::projection_dao::consent_managers()
+                    .scalar_all::<String>(&mut *db)
+                    .await?,
             )?);
         }
         notify(db, &self.key, targets, false).await

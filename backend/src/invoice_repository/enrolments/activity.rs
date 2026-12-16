@@ -57,8 +57,8 @@ pub(super) async fn destinations(db: &mut PgConnection, q: Run) -> Result<Value>
     }
     ctx.content()?;
     let (company, name): (String, String) =
-        sqlx::query_as("select organisation_id::text,name from private.enrol_premium")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::projection_dao::enrol_premium()
+            .record_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     let teachers: Vec<(String, String)> = sqlx::query_as(

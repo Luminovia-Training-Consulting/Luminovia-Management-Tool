@@ -30,11 +30,9 @@ pub(super) async fn company(db: &mut PgConnection, input: Company) -> Result<Val
     )
     .acquire(&mut *db)
     .await?;
-    if let Some(prior) = sqlx::query(
-        "select name_fingerprint,organisation_id::text from private.organisation_create_receipt",
-    )
-    .fetch_optional(&mut *db)
-    .await?
+    if let Some(prior) = crate::invoice_repository::projection_dao::organisation_create_receipt()
+        .row_optional(&mut *db)
+        .await?
     {
         if prior.try_get::<Vec<u8>, _>("name_fingerprint")? != fingerprint {
             return Err(BAD);

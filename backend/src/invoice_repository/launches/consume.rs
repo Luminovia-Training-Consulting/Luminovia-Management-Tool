@@ -86,11 +86,10 @@ pub(super) async fn consume(db: &mut PgConnection, q: Authorization) -> Result<V
  values($1::text::uuid,$2,$3,$4::text::timestamptz)").bind(reg).bind(hash(&q.p_nonce)).bind(hash(&q.p_state)).bind(expiry).execute(&mut *db).await?;
     sqlx::query("insert into private.launch_consume_subject(registration_id,user_id) values($1::text::uuid,auth.uid())
  on conflict(registration_id,user_id) do nothing").bind(reg).execute(&mut *db).await?;
-    let subject: String =
-        sqlx::query_scalar("select subject_id::text from private.launch_consume_subject")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let subject: String = crate::invoice_repository::projection_dao::launch_consume_subject()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let mut out = json!({"id":reg,"subject":subject,"client_id":q.p_client_id,
  "context_id":text(&tool,"context_id")?,"target_uri":selection.target,"redirect_uri":q.p_redirect_uri,"role":selection.role});
     if portal.is_some() {
@@ -115,10 +114,9 @@ pub(super) async fn consume(db: &mut PgConnection, q: Authorization) -> Result<V
     }
     if flag(&tool, "ags_enabled")? {
         out["ags_enabled"] = Value::Bool(true);
-        let lines: Vec<String> =
-            sqlx::query_scalar("select id::text from private.launch_columns limit 2")
-                .fetch_all(&mut *db)
-                .await?;
+        let lines: Vec<String> = crate::invoice_repository::projection_dao::launch_columns()
+            .scalar_all(&mut *db)
+            .await?;
         if let [line] = lines.as_slice() {
             out["ags_lineitem"] = json!(line)
         }

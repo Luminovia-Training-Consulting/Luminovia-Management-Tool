@@ -160,7 +160,7 @@ impl Command {
             )
             .await?;
         }
-        if let Some(run)=sqlx::query_scalar::<_,String>("select id::text from private.allocate_runs for no key update").fetch_optional(&mut *db).await?
+        if let Some(run)=crate::invoice_repository::projection_dao::allocate_runs().scalar_optional::<String>(&mut *db).await?
  &&let Some(room)=sqlx::query_scalar::<_,String>("select id::text from private.allocate_rooms where course_run_id=$1::text::uuid and kind='participant_course' for update")
  .bind(run).fetch_optional(&mut *db).await?{
  self.join(db,&room,true).await?;

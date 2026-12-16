@@ -147,8 +147,10 @@ impl Command {
         crate::invoice_repository::context_dao::Lock::key(&self.person)
             .acquire(&mut *db)
             .await?;
-        let person=sqlx::query("select senior,teacher,admin,mode,percent::text,daily_rate::text,currency,compensation_version,exempt,cv from private.allocation_person")
- .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let person = crate::invoice_repository::projection_dao::allocation_person()
+            .row_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
         let admin = self.review.is_none() && flag(&person, "admin")?;
         if !admin && !flag(&person, "teacher")? {
             return Ok(status("not_eligible"));
@@ -201,8 +203,8 @@ impl Command {
             return Ok(status("terms_changed"));
         }
         let existing: Vec<bool> = bounded(
-            sqlx::query_scalar("select own from private.allocation_position limit 50001")
-                .fetch_all(&mut *db)
+            crate::invoice_repository::projection_dao::allocation_position()
+                .scalar_all(&mut *db)
                 .await?,
         )?;
         let capacity = job.try_get::<i32, _>("capacity")? as usize;
@@ -212,7 +214,11 @@ impl Command {
         if existing.contains(&true) {
             return Ok(status("already_assigned"));
         }
-        let slots=bounded(sqlx::query("select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode from private.allocation_slots limit 50001").fetch_all(&mut *db).await?)?;
+        let slots = bounded(
+            crate::invoice_repository::projection_dao::allocation_slots()
+                .row_all(&mut *db)
+                .await?,
+        )?;
         let crate::invoice_repository::scheduled::OrderedSlots { rows: slots, times } =
             crate::invoice_repository::scheduled::OrderedSlots::new(slots)?;
         let Some(dates) = Dates::new(&times).filter(|d| d.first > now.as_microsecond()) else {
@@ -221,8 +227,11 @@ impl Command {
         let contract = if admin {
             None
         } else {
-            let versions=bounded(sqlx::query("select id::text,parent_contract_id::text,version as contract_version,status,effective_from::text,expires_at::text,revoked_at is not null as revoked
- from private.allocation_contracts limit 50001").fetch_all(&mut *db).await?)?;
+            let versions = bounded(
+                crate::invoice_repository::projection_dao::allocation_contracts()
+                    .row_all(&mut *db)
+                    .await?,
+            )?;
             let contract = coverage(&versions, dates.first, dates.last)?;
             if !self.override_missing
                 && !Prerequisites::person(&person)?.satisfied(contract.is_some())
@@ -322,11 +331,9 @@ pub(super) async fn transfer(
     let claim = cmd
         .insert(db, job, quote.net, quote.contract.as_deref())
         .await?;
-    let spans = sqlx::query_as(
-        "select starts_at::text,ends_at::text from private.handoff_dates limit 50001",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let spans = crate::invoice_repository::projection_dao::handoff_dates()
+        .record_all(&mut *db)
+        .await?;
     let n = crate::invoice_repository::slot_write::Target::Allocate
         .write(db, &claim, &cmd.person, spans)
         .await?;

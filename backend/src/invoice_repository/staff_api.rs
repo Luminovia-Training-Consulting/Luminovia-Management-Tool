@@ -98,7 +98,10 @@ async fn mail(db: &mut PgConnection, p: Mail) -> Result<Value> {
             return Err(DENIED);
         }
     }
-    let row=sqlx::query("select version::int,smtp_enabled,smtp_configured,imap_enabled,imap_configured from private.oversight_transport").fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    let row = crate::invoice_repository::projection_dao::oversight_transport_by_version()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(BAD)?;
     let ready = match p.p_protocol.as_str() {
         "smtp" => {
             row.try_get::<bool, _>("smtp_enabled")? && row.try_get::<bool, _>("smtp_configured")?

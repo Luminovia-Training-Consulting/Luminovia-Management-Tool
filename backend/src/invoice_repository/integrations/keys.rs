@@ -160,11 +160,10 @@ pub(super) struct Revoke {
 pub(super) async fn revoke(db: &mut PgConnection, p: Revoke) -> Result<Value> {
     let key = id(&p.p_id)?;
     setting(db, "key", &key).await?;
-    let company: String =
-        sqlx::query_scalar("select organisation_id::text from private.integration_target")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let company: String = crate::invoice_repository::projection_dao::integration_target()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     CompanyScope::load(db, &company, false, true).await?;
     let next = p.p_expected_version.checked_add(1).ok_or(STALE)?;
     let change=sqlx::query("update private.integration_revoke_key set revoked_at=$3::text::timestamptz,version=$1 where version=$2 and revoked_at is null")

@@ -96,14 +96,14 @@ async fn memberships(db: &mut PgConnection, installation: &str, s: Members) -> R
         result["resource_custom"] = parse(text(&row, "custom")?)?;
     }
     let mut roster = BTreeMap::<String, (bool, bool)>::new();
-    for u in sqlx::query_scalar::<_, String>("select user_id::text from private.lw_learners")
-        .fetch_all(&mut *db)
+    for u in crate::invoice_repository::projection_dao::lw_learners()
+        .scalar_all::<String>(&mut *db)
         .await?
     {
         roster.entry(u).or_default().0 = true;
     }
-    for u in sqlx::query_scalar::<_, String>("select user_id::text from private.lw_teachers")
-        .fetch_all(&mut *db)
+    for u in crate::invoice_repository::projection_dao::lw_teachers()
+        .scalar_all::<String>(&mut *db)
         .await?
     {
         roster.entry(u).or_default().1 = true;

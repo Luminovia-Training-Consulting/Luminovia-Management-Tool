@@ -78,8 +78,8 @@ pub(super) async fn submit(db: &mut PgConnection, c: &Change<'_>) -> Result<Valu
         return Err(BAD);
     }
     let list = decode(
-        sqlx::query_scalar("select questions::text from private.ws_scoring")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::projection_dao::ws_scoring()
+            .scalar_optional(&mut *db)
             .await?
             .ok_or(DENIED)?,
     )?;

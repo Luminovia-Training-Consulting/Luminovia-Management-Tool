@@ -57,12 +57,10 @@ pub(super) async fn review(db: &mut PgConnection, p: Request) -> Result<Value> {
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let stage = sqlx::query(
-        "select registration_id::text,selection::text,ags_enabled from private.placement_stage",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let stage = crate::invoice_repository::projection_dao::placement_stage()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let registration = text(&stage, "registration_id")?;
     let selection = parse(
         stage

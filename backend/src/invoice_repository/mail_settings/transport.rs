@@ -187,11 +187,10 @@ pub(super) async fn save(db: &mut PgConnection, p: Input) -> Result<Value> {
     if p.p_expected_version < 0 {
         return Err(BAD);
     }
-    let version: i32 =
-        sqlx::query_scalar("select version from private.mail_save_settings for update")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(CONFLICT)?;
+    let version: i32 = crate::invoice_repository::projection_dao::mail_save_settings()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(CONFLICT)?;
     if version != p.p_expected_version {
         return Err(CONFLICT);
     }

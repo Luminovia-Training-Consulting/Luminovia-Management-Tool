@@ -29,8 +29,8 @@ impl Prerequisites {
         self == Self::Exempt || (self == Self::CheckContract && covered)
     }
     pub(super) async fn current(db: &mut sqlx::PgConnection) -> Result<Self, ReadError> {
-        let (exempt, cv) = sqlx::query_as("select exempt,cv from private.notice_teacher")
-            .fetch_one(db)
+        let (exempt, cv) = crate::invoice_repository::projection_dao::notice_teacher()
+            .record_one(db)
             .await?;
         Ok(Self::new(exempt, cv))
     }
@@ -38,13 +38,9 @@ impl Prerequisites {
 
 pub(super) async fn current_versions(db: &mut sqlx::PgConnection) -> Result<Vec<PgRow>, ReadError> {
     super::period::bounded(
-        sqlx::query(
-            "select id::text,parent_contract_id::text,version as contract_version,
-        effective_from::text,expires_at::text,status,revoked_at is not null as revoked
-        from private.notice_agreements limit 50001",
-        )
-        .fetch_all(db)
-        .await?,
+        crate::invoice_repository::projection_dao::notice_agreements()
+            .row_all(db)
+            .await?,
     )
 }
 

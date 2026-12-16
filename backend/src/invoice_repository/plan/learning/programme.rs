@@ -16,9 +16,10 @@ pub(super) async fn snapshot(db: &mut PgConnection) -> Result<(String, Value)> {
             })
         })
         .collect::<Vec<_>>();
-    let steps:Vec<(Option<String>,Option<String>)>=sqlx::query_as(
- "select course_id::text,curriculum_course_id::text from private.paths_steps order by position")
- .fetch_all(&mut *db).await?;
+    let steps: Vec<(Option<String>, Option<String>)> =
+        crate::invoice_repository::projection_dao::paths_steps_by_course_id_list()
+            .record_all(&mut *db)
+            .await?;
     let snapshot = crate::invoice_repository::pathways::curriculum_snapshot(db).await?;
     let mut curriculum = match snapshot.and_then(|(_, body)| body) {
         Some(s) => serde_json::from_str::<Value>(&s).map_err(|_| INVALID)?,

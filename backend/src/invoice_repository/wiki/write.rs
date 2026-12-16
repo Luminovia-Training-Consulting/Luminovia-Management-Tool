@@ -39,12 +39,11 @@ async fn head(
 ) -> Result<(String, i32, Option<i32>)> {
     if let Some(key) = page {
         context(db, &key, None, None).await?;
-        let (current, published): (i32, Option<i32>) = sqlx::query_as(
-            "select current_version,published_version from private.wiki_author_page for update",
-        )
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+        let (current, published): (i32, Option<i32>) =
+            crate::invoice_repository::projection_dao::wiki_author_page()
+                .record_optional(db)
+                .await?
+                .ok_or(DENIED)?;
         if expected != Some(current) {
             return Err(STALE);
         }
@@ -63,8 +62,8 @@ async fn head(
 }
 
 pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
-    let manager: bool = sqlx::query_scalar("select wiki from private.wiki_reader_actor")
-        .fetch_optional(&mut *db)
+    let manager: bool = crate::invoice_repository::projection_dao::wiki_reader_actor()
+        .scalar_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let title = p.p_title.trim_matches(' ');
@@ -163,12 +162,11 @@ pub(super) async fn attach(db: &mut PgConnection, p: Attach) -> Result<Value> {
     let page = id(&p.p_page_id)?;
     let version = id(&p.p_version_id)?;
     context(db, &page, None, Some(&version)).await?;
-    let (current, published): (i32, Option<i32>) = sqlx::query_as(
-        "select current_version,published_version from private.wiki_edit_page for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let (current, published): (i32, Option<i32>) =
+        crate::invoice_repository::projection_dao::wiki_edit_page()
+            .record_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     if current != p.p_revision || Some(current) == published {
         return Err(STALE);
     }

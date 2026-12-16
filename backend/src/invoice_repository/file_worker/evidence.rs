@@ -102,12 +102,9 @@ pub(super) async fn execute(
         }
         return Ok(Value::Bool(true));
     }
-    let Some(row) = sqlx::query(
-        "select document_id::text,owner_id::text,scope,document_kind,object_path,
-                original_name,mime_type,size_bytes,sha256 from private.file_worker_evidence",
-    )
-    .fetch_optional(db)
-    .await?
+    let Some(row) = crate::invoice_repository::projection_dao::file_worker_evidence()
+        .row_optional(db)
+        .await?
     else {
         return Ok(Value::Null);
     };

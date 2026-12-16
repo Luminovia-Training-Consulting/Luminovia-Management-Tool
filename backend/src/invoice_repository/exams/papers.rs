@@ -44,13 +44,10 @@ pub(super) async fn share(db: &mut PgConnection, input: Share) -> Result<Value> 
     if !editor.internal {
         files(db, true).await?
     }
-    let source = sqlx::query(
-        "select required,untimed,scheduled,scanned,registered,resource,other_intake,other_exam,
- key_intake,key_conflict,student_conflict from private.timed_exam_source",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let source = crate::invoice_repository::projection_dao::timed_exam_source()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let required = exam_setting(&source, "required")?;
     if !editor.internal {
         if !required
@@ -127,11 +124,10 @@ pub(super) async fn remove(db: &mut PgConnection, input: Remove) -> Result<Value
     let editor = lock(db, &run, true).await?;
     keys(db, "", &key).await?;
     if !editor.internal {
-        let version: String =
-            sqlx::query_scalar("select version_id::text from private.timed_owned_pdf")
-                .fetch_optional(&mut *db)
-                .await?
-                .ok_or(DENIED)?;
+        let version: String = crate::invoice_repository::projection_dao::timed_owned_pdf()
+            .scalar_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
         keys(db, &version, &key).await?;
         files(db, false).await?;
     }

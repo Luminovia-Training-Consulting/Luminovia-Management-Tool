@@ -413,6 +413,13 @@ mod tests {
             ("workflow/templates/dao.rs", 0),
             ("workflow_activity_dao.rs", 0),
             ("swap_dao.rs", 0),
+            ("projection_dao.rs", 0),
+            ("jobs/actor_dao.rs", 0),
+            ("oversight/transport_dao.rs", 0),
+            ("search/actor_dao.rs", 0),
+            ("enrolment_pins/pin_dao.rs", 0),
+            ("discussions/send/poster_dao.rs", 0),
+            ("invitations_admin/address_dao.rs", 0),
             ("topics/dao.rs", 0),
             ("topics/groups/dao.rs", 0),
             ("topics/invitations/dao.rs", 0),
@@ -599,7 +606,7 @@ mod tests {
             legacy += counts.queries - counts.bound_statements;
             Ok(())
         })?;
-        assert!(legacy <= 2753, "legacy SQLx markers increased to {legacy}");
+        assert!(legacy <= 2360, "legacy SQLx markers increased to {legacy}");
         Ok(())
     }
 

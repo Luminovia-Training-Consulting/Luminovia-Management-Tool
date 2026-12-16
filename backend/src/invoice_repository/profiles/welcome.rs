@@ -9,8 +9,8 @@ pub(super) struct Save {
 
 pub(super) async fn get(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let (step, status, version): (Option<String>, Option<String>, Option<i32>) =
-        sqlx::query_as("select step::text,status::text,version::int from private.profiles_welcome")
-            .fetch_optional(db)
+        crate::invoice_repository::projection_dao::profiles_welcome()
+            .record_optional(db)
             .await?
             .ok_or(DENIED)?;
     Ok(

@@ -129,19 +129,20 @@ async fn set_target(db: &mut PgConnection, key: &str) -> Result<()> {
 async fn snapshot(db: &mut PgConnection, kind: &str, key: &str) -> Result<Value> {
     let (revision, values): (String, Value) = match kind {
         "company_class" => {
-            let r = sqlx::query(
-                "select organisation_id::text,name,revision from private.plan_learning_class",
-            )
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+            let r = crate::invoice_repository::projection_dao::plan_learning_class()
+                .row_optional(&mut *db)
+                .await?
+                .ok_or(DENIED)?;
             (
                 r.try_get("revision")?,
                 json!({"organisation_id":r.try_get::<String,_>("organisation_id")?,"name":r.try_get::<String,_>("name")?}),
             )
         }
         "company_contact" => {
-            let r=sqlx::query("select organisation_id::text,name,position,email,phone,archived_at is not null as archived,revision from private.plan_learning_contact").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+            let r = crate::invoice_repository::projection_dao::plan_learning_contact()
+                .row_optional(&mut *db)
+                .await?
+                .ok_or(DENIED)?;
             let mut values = json!({"archived":r.try_get::<bool,_>("archived")?});
             for field in ["organisation_id", "name", "position", "email", "phone"] {
                 values[field] = json!(r.try_get::<Option<String>, _>(field)?);

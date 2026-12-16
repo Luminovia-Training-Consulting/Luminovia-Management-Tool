@@ -188,11 +188,10 @@ impl InvoiceRepository {
                 return Err(DENIED);
             }
         }
-        let installation: String =
-            sqlx::query_scalar("select installation_id::text from private.pwa_publisher")
-                .fetch_optional(&mut *tx)
-                .await?
-                .ok_or(DENIED)?;
+        let installation: String = crate::invoice_repository::projection_dao::pwa_publisher()
+            .scalar_optional(&mut *tx)
+            .await?
+            .ok_or(DENIED)?;
         if !installation.eq_ignore_ascii_case(tenant) {
             return Err(DENIED);
         }

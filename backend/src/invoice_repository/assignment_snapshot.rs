@@ -125,12 +125,10 @@ async fn save(db: &mut PgConnection, claim: &str) -> Result<()> {
 
 pub(super) async fn capture(db: &mut PgConnection, claim: &str) -> Result<()> {
     local_context!(&mut *db, "delivery_claim" => @identifier: claim).await?;
-    let run = sqlx::query_scalar::<_, Option<String>>(
-        "select course_run_id::text from private.assignment_snapshot_claim",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(ReadError::Denied)?;
+    let run = crate::invoice_repository::projection_dao::assignment_snapshot_claim()
+        .scalar_optional::<Option<String>>(&mut *db)
+        .await?
+        .ok_or(ReadError::Denied)?;
     if let Some(run) = run {
         authoring::lock_delivery(db, &run).await?;
         save(db, claim).await?;

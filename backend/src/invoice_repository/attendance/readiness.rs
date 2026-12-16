@@ -34,10 +34,9 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
         .bind(&run)
         .execute(&mut *db)
         .await?;
-    let version: i32 =
-        sqlx::query_scalar("select version from private.att_ready_settings for update")
-            .fetch_one(&mut *db)
-            .await?;
+    let version: i32 = crate::invoice_repository::projection_dao::att_ready_settings()
+        .scalar_one(&mut *db)
+        .await?;
     if version != input.p_expected_version {
         return Err(STALE);
     }

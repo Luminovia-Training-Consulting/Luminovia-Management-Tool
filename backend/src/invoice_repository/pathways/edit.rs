@@ -54,8 +54,8 @@ pub(super) async fn lock_scope(db: &mut PgConnection, participant: bool) -> Resu
     crate::invoice_repository::row_dao::path_lock_profile_on_id_sorted_share()
         .drain(&mut *db)
         .await?;
-    sqlx::query("select user_id from private.path_lock_role order by user_id,role for share")
-        .fetch_all(&mut *db)
+    crate::invoice_repository::projection_dao::path_lock_role()
+        .row_all(&mut *db)
         .await?;
     if participant {
         crate::invoice_repository::row_dao::path_lock_placement()
@@ -82,11 +82,9 @@ pub(super) async fn audit(
     Ok(())
 }
 pub(super) async fn steps(db: &mut PgConnection) -> Result<Vec<(i32, Option<String>)>> {
-    Ok(sqlx::query_as(
-        "select position::int,course_id::text from private.paths_steps order by position",
-    )
-    .fetch_all(db)
-    .await?)
+    Ok(crate::invoice_repository::projection_dao::paths_steps()
+        .record_all(db)
+        .await?)
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

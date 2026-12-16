@@ -3,11 +3,10 @@ use crate::invoice_repository::course_hooks::Milestone;
 
 pub(super) async fn lock(db: &mut PgConnection, runs: &[&str]) -> Result<()> {
     setting(db, "runs", &format!("{{{}}}", runs.join(","))).await?;
-    let edition: String =
-        sqlx::query_scalar("select edition::text from private.learning_file_writer limit 1")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let edition: String = crate::invoice_repository::projection_dao::learning_file_writer()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     if edition != "internal" {
         require(
             db,

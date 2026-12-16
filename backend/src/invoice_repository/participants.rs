@@ -100,7 +100,10 @@ fn page(mut items: Vec<Value>, limit: i64) -> Value {
 }
 async fn access(db: &mut PgConnection, p: Company) -> Result<Value> {
     scope(db, &p.p_organisation_id, None).await?;
-    let r=sqlx::query("select org::text,standard,platform,edition,enabled,activation from private.participant_access").fetch_optional(db).await?.ok_or(DENIED)?;
+    let r = crate::invoice_repository::projection_dao::participant_access()
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)?;
     let enabled = |k: &str| -> Result<bool> { Ok(r.try_get::<Option<bool>, _>(k)? == Some(true)) };
     let platform = r.try_get::<&str, _>("edition")? != "internal" || enabled("platform")?;
     Ok(
@@ -125,11 +128,10 @@ async fn roster(db: &mut PgConnection, p: Company) -> Result<Value> {
 }
 async fn profile(db: &mut PgConnection, p: Person) -> Result<Value> {
     scope(db, &p.p_organisation_id, Some(&p.p_user_id)).await?;
-    let r =
-        sqlx::query("select display_name,locale::text,time_zone from private.participant_profile")
-            .fetch_optional(db)
-            .await?
-            .ok_or(DENIED)?;
+    let r = crate::invoice_repository::projection_dao::participant_profile()
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)?;
     Ok(
         json!({"display_name":r.try_get::<&str,_>("display_name")?,"locale":r.try_get::<&str,_>("locale")?,"time_zone":r.try_get::<&str,_>("time_zone")?}),
     )
@@ -137,8 +139,8 @@ async fn profile(db: &mut PgConnection, p: Person) -> Result<Value> {
 async fn employees(db: &mut PgConnection, p: Page) -> Result<Value> {
     scope(db, &p.p_organisation_id, None).await?;
     let (actor, admin, management): (String, bool, bool) =
-        sqlx::query_as("select id::text,admin,management from private.participant_employer")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::projection_dao::participant_employer()
+            .record_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     let c = p.cursor(50)?;

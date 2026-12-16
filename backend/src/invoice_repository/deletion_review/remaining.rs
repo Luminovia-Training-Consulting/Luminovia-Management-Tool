@@ -91,8 +91,8 @@ pub(super) async fn authorize(
         return Ok(true);
     }
     if kind == "building_block" {
-        a.label = sqlx::query_scalar("select title from private.deletion_block_label")
-            .fetch_optional(db)
+        a.label = crate::invoice_repository::projection_dao::deletion_block_label()
+            .scalar_optional(db)
             .await?;
         return Ok(a.label.is_some());
     }
@@ -146,11 +146,11 @@ async fn scoped(db: &mut PgConnection, a: &Actor, kind: &str, id: &str) -> Resul
     }
 }
 async fn room_access(db: &mut PgConnection) -> Result<Option<(String, String, bool, bool)>> {
-    Ok(sqlx::query_as(
-        "select id::text,kind::text,owned,authored from private.deletion_visible_room",
+    Ok(
+        crate::invoice_repository::projection_dao::deletion_visible_room()
+            .record_optional(db)
+            .await?,
     )
-    .fetch_optional(db)
-    .await?)
 }
 
 pub(super) async fn replay(

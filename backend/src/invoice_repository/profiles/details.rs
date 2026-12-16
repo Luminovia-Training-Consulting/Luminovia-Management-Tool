@@ -92,8 +92,10 @@ pub(super) async fn person(db: &mut PgConnection, q: Person) -> Result<Value> {
 }
 async fn read(db: &mut PgConnection, full: bool) -> Result<Value> {
     let observed_at = jiff::Timestamp::now();
-    let r=sqlx::query("select id::text,lecturer,moderator,luminovia_user_id::text,display_name,bio_de,bio_en,time_zone,country,teaching_experience,languages,labels from private.profiles_details")
- .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let r = crate::invoice_repository::projection_dao::profiles_details()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let minutes = if r.try_get::<bool, _>("lecturer")? {
         Some(minutes(&mut *db).await?)
     } else {

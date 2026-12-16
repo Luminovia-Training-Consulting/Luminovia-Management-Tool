@@ -29,8 +29,8 @@ impl Scope {
 
     async fn authorize(self, db: &mut PgConnection) -> Result<()> {
         let (staff, manager): (bool, bool) =
-            sqlx::query_as("select staff,manager from private.planner_access")
-                .fetch_optional(db)
+            crate::invoice_repository::projection_dao::planner_access_by_staff()
+                .record_optional(db)
                 .await?
                 .ok_or(DENIED)?;
         if (self == Self::Availability && !staff) || (self == Self::Global && !manager) {

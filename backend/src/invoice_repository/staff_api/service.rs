@@ -102,11 +102,9 @@ async fn process(db: &mut PgConnection, p: Envelope) -> Result<Value> {
         "service_digest" => &p.p_secret_hash,
     )
     .await?;
-    let Some(user) = sqlx::query_scalar::<_, String>(
-        "select id::text from private.staff_token_profile for share",
-    )
-    .fetch_optional(&mut *db)
-    .await?
+    let Some(user) = crate::invoice_repository::projection_dao::staff_token_profile()
+        .scalar_optional::<String>(&mut *db)
+        .await?
     else {
         return Ok(unauthorized);
     };

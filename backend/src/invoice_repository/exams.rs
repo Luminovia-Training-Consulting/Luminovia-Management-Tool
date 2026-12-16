@@ -129,8 +129,8 @@ impl Editor {
 async fn lock(db: &mut PgConnection, run: &str, paper: bool) -> Result<Editor> {
     context(db, run).await?;
     let (internal, manager, teacher): (bool, bool, bool) =
-        sqlx::query_as("select internal,manager,teacher from private.timed_writer")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::projection_dao::timed_writer()
+            .record_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     if !internal {

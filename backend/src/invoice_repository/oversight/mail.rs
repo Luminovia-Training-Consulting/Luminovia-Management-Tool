@@ -3,9 +3,10 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 
 pub(super) async fn configuration(db: &mut PgConnection, _: Empty) -> Result<Value> {
-    let settings=sqlx::query("select version::int,smtp_enabled,smtp_host,smtp_port::int,smtp_security,smtp_sender_email,smtp_sender_name,
- smtp_configured,imap_enabled,imap_host,imap_port::int,imap_security,imap_configured from private.oversight_transport")
- .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let settings = crate::invoice_repository::projection_dao::oversight_transport()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let mut tests = HashMap::new();
     let rows=super::super::ordered_rows::first(db,sqlx::query("select protocol::text,status::text,error_code,created_at::text,finished_at::text from private.oversight_tests t order by t.protocol,t.created_at desc")).await?;
     for r in rows {

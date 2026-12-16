@@ -90,8 +90,8 @@ pub(super) async fn save(db: &mut PgConnection, job: &str, plan: &Value) -> Resu
     if plan.is_null() {
         return Ok(());
     }
-    if !sqlx::query_scalar::<_, bool>("select allowed from private.pricing_writer")
-        .fetch_one(&mut *db)
+    if !crate::invoice_repository::projection_dao::pricing_writer()
+        .scalar_one::<bool>(&mut *db)
         .await?
     {
         return Err(DENIED);

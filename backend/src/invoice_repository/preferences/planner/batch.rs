@@ -13,8 +13,8 @@ enum Scope {
 impl Scope {
     async fn authorize(self, db: &mut PgConnection) -> Result<String> {
         let (actor, staff, manager): (String, bool, bool) =
-            sqlx::query_as("select id::text,staff,manager from private.planner_access")
-                .fetch_optional(db)
+            crate::invoice_repository::projection_dao::planner_access()
+                .record_optional(db)
                 .await?
                 .ok_or(DENIED)?;
         if (self == Self::Global && !manager) || (self == Self::Availability && !staff) {

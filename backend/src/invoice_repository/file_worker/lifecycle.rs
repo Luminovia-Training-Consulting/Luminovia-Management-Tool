@@ -54,8 +54,8 @@ pub(super) async fn begin(db: &mut PgConnection, input: Target) -> Result<Value>
         .acquire(&mut *db)
         .await?;
     let document: Option<String> =
-        sqlx::query_scalar("select id::text from private.file_worker_begin_document for share")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::projection_dao::file_worker_begin_document()
+            .scalar_optional(&mut *db)
             .await?;
     let document = document.ok_or(STATE)?;
     // The global deletion lock and the document lock were acquired in
@@ -120,9 +120,10 @@ pub(super) async fn scan(
         Some((&input.p_lease_id, state)),
     )
     .await?;
-    let origin=sqlx::query("select document_id::text,uploader_id::text,kind,academy_intake,course_submission,
-        portfolio_sha,scorm_sha,h5p_sha,expense_sha,package_withdrawn from private.file_worker_origin")
-        .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let origin = crate::invoice_repository::projection_dao::file_worker_origin()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let document: &str = origin.try_get("document_id")?;
     let kind: &str = origin.try_get("kind")?;
     if let Scan::Clean(hash, _) = operation {
@@ -164,8 +165,8 @@ pub(super) async fn scan(
     .await?;
     present(db, crate::invoice_repository::row_dao::file_worker_lease()).await?;
     let document_state: Option<String> =
-        sqlx::query_scalar("select status from private.file_worker_scan_document for update")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::projection_dao::file_worker_scan_document()
+            .scalar_optional(&mut *db)
             .await?;
     let document_state = document_state.ok_or(STALE)?;
     if fenced(db, document).await? {
@@ -177,12 +178,10 @@ pub(super) async fn scan(
     {
         return Err(DENIED);
     }
-    let version = sqlx::query(
-        "select status,sha256,scanner_version from private.file_worker_scan_version for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let version = crate::invoice_repository::projection_dao::file_worker_scan_version()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let version_state: &str = version.try_get("status")?;
     let prior_hash: Option<&str> = version.try_get("sha256")?;
     let prior_scanner: Option<&str> = version.try_get("scanner_version")?;
@@ -215,8 +214,8 @@ pub(super) async fn scan(
     // the entire history. Commercial records freeze only the linked version
     // and permit a retry that leaves every field unchanged.
     let (retained, linked): (bool, bool) =
-        sqlx::query_as("select retained,linked from private.file_worker_version_guards")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::projection_dao::file_worker_version_guards()
+            .record_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     if retained {
@@ -273,13 +272,10 @@ async fn contract(db: &mut PgConnection, hash: &str, edition: &str) -> Result<()
     crate::invoice_repository::context_dao::Lock::key(DELETION_LOCK)
         .shared(db)
         .await?;
-    let binding = sqlx::query(
-        "select expected_sha256,retained_at::text,shared_with_company
-        from private.file_worker_contract",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(STALE)?;
+    let binding = crate::invoice_repository::projection_dao::file_worker_contract()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(STALE)?;
     if binding.try_get::<&str, _>("expected_sha256")? != hash {
         return Err(STALE);
     }
@@ -294,11 +290,10 @@ async fn contract(db: &mut PgConnection, hash: &str, edition: &str) -> Result<()
     if edition != "internal" {
         return Err(DENIED);
     }
-    let roles: Vec<String> = sqlx::query_scalar(
-        "select role from private.file_worker_contract_roles order by role for share",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let roles: Vec<String> =
+        crate::invoice_repository::projection_dao::file_worker_contract_roles()
+            .scalar_all(&mut *db)
+            .await?;
     let client = roles.iter().any(|role| role == "client");
     if binding.try_get::<bool, _>("shared_with_company")? {
         if !client {
@@ -320,12 +315,10 @@ async fn contract(db: &mut PgConnection, hash: &str, edition: &str) -> Result<()
         {
             return Err(DENIED);
         }
-        let permissions: Vec<String> = sqlx::query_scalar(
-            "select permission from private.file_worker_contract_permissions
-            order by role,permission for share",
-        )
-        .fetch_all(&mut *db)
-        .await?;
+        let permissions: Vec<String> =
+            crate::invoice_repository::projection_dao::file_worker_contract_permissions()
+                .scalar_all(&mut *db)
+                .await?;
         if !["organisations.manage", "contracts.manage"]
             .into_iter()
             .all(|required| permissions.iter().any(|granted| granted == required))

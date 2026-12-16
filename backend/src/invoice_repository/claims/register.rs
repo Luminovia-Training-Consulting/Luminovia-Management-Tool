@@ -100,8 +100,8 @@ pub(super) async fn proof(db: &mut PgConnection, version: &str) -> Result<(Strin
         crate::invoice_repository::row_dao::receivable_versions(),
     )
     .await?;
-    sqlx::query_as("select id::text,sha256 from private.receivable_proof")
-        .fetch_optional(db)
+    crate::invoice_repository::projection_dao::receivable_proof()
+        .record_optional(db)
         .await?
         .ok_or(DENIED)
 }
@@ -196,7 +196,10 @@ pub(super) async fn credit(db: &mut PgConnection, p: Credit) -> Result<Value> {
     if let Some(result) = retry(db, &request, &command).await? {
         return Ok(result);
     }
-    let row=sqlx::query("select organisation_id::text,currency,issued_on::text,total_amount::text from private.receivable_invoice_lock for update").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let row = crate::invoice_repository::projection_dao::receivable_invoice_lock()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     if f.currency != text(&row, "currency")? || issued < date(text(&row, "issued_on")?)? {
         return Err(BAD);
     }

@@ -58,8 +58,8 @@ fn valid(s: &str) -> bool {
 }
 async fn actor(db: &mut PgConnection, write: bool) -> Result<(bool, bool, bool)> {
     let (manager, internal, active): (bool, bool, bool) =
-        sqlx::query_as("select manager,internal,active from private.calendar_actor")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::projection_dao::calendar_actor_by_manager()
+            .record_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     if write {
@@ -78,8 +78,8 @@ async fn actor(db: &mut PgConnection, write: bool) -> Result<(bool, bool, bool)>
 }
 async fn company(db: &mut PgConnection, org: &str) -> Result<()> {
     local_context!(&mut *db, "series_org" => org).await?;
-    if !sqlx::query_scalar::<_, bool>("select manager from private.calendar_actor")
-        .fetch_one(&mut *db)
+    if !crate::invoice_repository::projection_dao::calendar_actor_by_manager_list()
+        .scalar_one::<bool>(&mut *db)
         .await?
     {
         crate::invoice_repository::row_dao::calendar_membership()

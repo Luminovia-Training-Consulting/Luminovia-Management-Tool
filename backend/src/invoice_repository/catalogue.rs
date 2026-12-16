@@ -153,7 +153,10 @@ async fn actor(
             .await?;
     }
     local_context!(&mut *db, "catalogue_id" => key.unwrap_or_default()).await?;
-    Ok(sqlx::query("select id::text,admin,management,owner,jobs,lms,users,roles,verify,companies,courses from private.catalogue_actor").fetch_optional(db).await?.ok_or(DENIED)?)
+    Ok(crate::invoice_repository::projection_dao::catalogue_actor()
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)?)
 }
 async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -> Result<()> {
     crate::invoice_repository::journal_dao::CATALOGUE_LOCK_AUDIT

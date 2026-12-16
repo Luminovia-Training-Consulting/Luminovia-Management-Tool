@@ -140,13 +140,10 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: Scope) -> R
     if scope == Scope::Submission {
         super::submission::admit(db).await?;
     }
-    let r = sqlx::query(
-        "select edition,expected_sha256,kind,purpose,manager,teacher,client,
-                   mixed,verified,learner,premium from private.learning_worker_authorized",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let r = crate::invoice_repository::projection_dao::learning_worker_authorized()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     scope.admit(&r)?;
     let expected: &str = r.try_get("expected_sha256")?;
     if hash.is_some_and(|value| value != expected) {
@@ -186,17 +183,15 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: Scope) -> R
         local_context!(&mut *db, "scan_lease" => &token).await?;
         token
     };
-    let current: String =
-        sqlx::query_scalar("select status from private.learning_worker_document for update")
-            .fetch_optional(&mut *db)
+    let current: String = crate::invoice_repository::projection_dao::learning_worker_document()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    let (previous, stored, receipt): (String, Option<String>, Option<String>) =
+        crate::invoice_repository::projection_dao::learning_worker_version()
+            .record_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-    let (previous, stored, receipt): (String, Option<String>, Option<String>) = sqlx::query_as(
-        "select status,sha256,scanner_version from private.learning_worker_version for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
     if scope == Scope::Learning
         && current == state
         && previous == state
@@ -220,8 +215,8 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: Scope) -> R
     // Read protection only after authorization, lease acquisition and both
     // row locks. Exact retries above have no pending mutation to protect.
     let (retained, linked): (bool, bool) =
-        sqlx::query_as("select retained,linked from private.learning_worker_version_guards")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::projection_dao::learning_worker_version_guards()
+            .record_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     if retained {
@@ -345,8 +340,8 @@ pub(crate) async fn verified_uploader(
     let db = &mut **tx;
     select(db, document, version).await?;
     local_context!(&mut *db, "scan_installation" => id(installation)?).await?;
-    sqlx::query_scalar("select actor::text from private.scan_worker_uploader")
-        .fetch_optional(db)
+    crate::invoice_repository::projection_dao::scan_worker_uploader()
+        .scalar_optional(db)
         .await?
         .ok_or(DENIED)
 }

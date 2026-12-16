@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 mod academy;
+mod address_dao;
 mod company;
 mod internal;
 type Result<T> = std::result::Result<T, ReadError>;
@@ -178,10 +179,5 @@ async fn organisation(db: &mut PgConnection, org: &str) -> Result<()> {
     Ok(())
 }
 async fn taken(db: &mut PgConnection) -> Result<bool> {
-    Ok(
-        sqlx::query("select taken from private.invite_address_taken limit 1")
-            .fetch_optional(db)
-            .await?
-            .is_some(),
-    )
+    address_dao::taken(db).await
 }

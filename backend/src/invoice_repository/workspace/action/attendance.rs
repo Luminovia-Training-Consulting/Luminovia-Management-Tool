@@ -146,8 +146,8 @@ pub(super) async fn certificate(db: &mut PgConnection, c: &Change<'_>) -> Result
     if status["state"] != "ready" {
         return Err(BAD);
     }
-    let name: String = sqlx::query_scalar("select display_name from private.ws_writer")
-        .fetch_one(&mut *db)
+    let name: String = crate::invoice_repository::projection_dao::ws_writer_by_display_name()
+        .scalar_one(&mut *db)
         .await?;
     let attendance: Vec<i64> = sqlx::query_scalar(
         "select minutes::bigint from private.ws_session_facts where minutes is not null",

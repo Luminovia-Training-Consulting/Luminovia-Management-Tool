@@ -24,8 +24,8 @@ fn state(enabled: bool, version: i32) -> Value {
 
 pub(super) async fn settings(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let (enabled, version): (bool, i32) =
-        sqlx::query_as("select enabled,version from private.organisation_platform_read")
-            .fetch_optional(db)
+        crate::invoice_repository::projection_dao::organisation_platform_read()
+            .record_optional(db)
             .await?
             .ok_or(DENIED)?;
     Ok(state(enabled, version))
@@ -44,20 +44,17 @@ pub(super) async fn set(db: &mut PgConnection, input: Set) -> Result<Value> {
         crate::invoice_repository::row_dao::organisation_platform_write_actor(),
     )
     .await?;
-    let roles = sqlx::query_scalar::<_, String>(
-        "select role from private.organisation_platform_write_roles order by role for share",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let roles = crate::invoice_repository::projection_dao::organisation_platform_write_roles()
+        .scalar_all::<String>(&mut *db)
+        .await?;
     if !roles.iter().any(|role| role == "admin") {
         return Err(DENIED);
     }
-    let (current, version): (bool, i32) = sqlx::query_as(
-        "select enabled,version from private.organisation_platform_write_flag for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let (current, version): (bool, i32) =
+        crate::invoice_repository::projection_dao::organisation_platform_write_flag()
+            .record_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     if version != expected {
         if current == desired && expected.checked_add(1) == Some(version) {
             return Ok(state(current, version));
@@ -112,10 +109,9 @@ pub(super) async fn retained(db: &mut PgConnection, input: Company) -> Result<Va
     }
     let mut resources: HashMap<String, Vec<Value>> = HashMap::new();
     if !courses.is_empty() {
-        let files=sqlx::query(
-            "select run_id::text,name,version,audience::text,removed from private.organisation_retained_resources
-             order by run_id,name,version",
-        ).fetch_all(&mut *db).await?;
+        let files = crate::invoice_repository::projection_dao::organisation_retained_resources()
+            .row_all(&mut *db)
+            .await?;
         for file in files {
             resources
                 .entry(file.try_get("run_id")?)

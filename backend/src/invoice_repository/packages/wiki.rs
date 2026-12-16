@@ -35,12 +35,11 @@ pub(super) async fn reference(db: &mut PgConnection, p: Reference) -> Result<Val
             .await?
             .ok_or(DENIED)?;
     }
-    let (current, published): (i32, Option<i32>) = sqlx::query_as(
-        "select current_version,published_version from private.package_wiki_pages for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let (current, published): (i32, Option<i32>) =
+        crate::invoice_repository::projection_dao::package_wiki_pages()
+            .record_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     if current != p.p_revision || Some(current) == published {
         return Err(CONFLICT);
     }
@@ -51,7 +50,10 @@ pub(super) async fn reference(db: &mut PgConnection, p: Reference) -> Result<Val
     .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
-    let r=sqlx::query("select owner_organisation_id::text,courses,client,building_block,company_run,owned,exclusive_client,current_teacher,learner from private.package_wiki_scope").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let r = crate::invoice_repository::projection_dao::package_wiki_scope()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let owner = r.try_get::<Option<&str>, _>(0)?;
     let allowed = if let Some(company) = org.as_deref() {
         owner == Some(company)

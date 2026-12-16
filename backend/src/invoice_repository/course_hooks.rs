@@ -81,13 +81,9 @@ impl Pending {
 }
 
 async fn enqueue(db: &mut PgConnection, kind: Milestone) -> Result<(), ReadError> {
-    let Some(row) = sqlx::query(
-        "select course_id::text, internal, standard_only, installed_release,
-         enabled,activation,webhook_access_epoch,version,audience,clean,required
-         from private.course_hook_source",
-    )
-    .fetch_optional(&mut *db)
-    .await?
+    let Some(row) = crate::invoice_repository::projection_dao::course_hook_source()
+        .row_optional(&mut *db)
+        .await?
     else {
         return Ok(());
     };

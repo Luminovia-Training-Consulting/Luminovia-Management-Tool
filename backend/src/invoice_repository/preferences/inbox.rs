@@ -50,8 +50,8 @@ struct Scope {
 impl Scope {
     async fn load(db: &mut PgConnection) -> Result<Self> {
         let (edition, participant, actor, locale): (String, bool, String, String) =
-            sqlx::query_as("select edition,participant,id::text,locale from private.notice_actor")
-                .fetch_optional(db)
+            crate::invoice_repository::projection_dao::notice_actor()
+                .record_optional(db)
                 .await?
                 .ok_or(DENIED)?;
         Ok(Self {

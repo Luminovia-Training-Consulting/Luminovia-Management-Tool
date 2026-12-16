@@ -173,8 +173,10 @@ impl Scope {
                 .drain(&mut *db)
                 .await?;
         }
-        let r=sqlx::query("select actor::text,staff,manager,client,learner,editor,status,intake,writable from private.coursework_actor")
-            .fetch_optional(db).await?.ok_or(DENIED)?;
+        let r = crate::invoice_repository::projection_dao::coursework_actor()
+            .row_optional(db)
+            .await?
+            .ok_or(DENIED)?;
         Ok(Self {
             run,
             actor: r.try_get("actor")?,

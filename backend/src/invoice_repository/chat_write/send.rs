@@ -179,8 +179,8 @@ async fn selection(
 }
 
 async fn actor(db: &mut PgConnection) -> Result<String> {
-    sqlx::query_scalar("select actor_id::text from private.chat_write_room_scope")
-        .fetch_optional(db)
+    crate::invoice_repository::projection_dao::chat_write_room_scope()
+        .scalar_optional(db)
         .await?
         .ok_or(DENIED)
 }
@@ -221,11 +221,9 @@ pub(in crate::invoice_repository) async fn send_message(
         "{body}|{}",
         document.unwrap_or("")
     ));
-    let old = sqlx::query(
-        "select id::text,room_id::text,request_hash from private.chat_write_message_receipt",
-    )
-    .fetch_optional(&mut *db)
-    .await?;
+    let old = crate::invoice_repository::projection_dao::chat_write_message_receipt()
+        .row_optional(&mut *db)
+        .await?;
     if let Some(old) = old {
         let old_hash = old.try_get::<&str, _>("request_hash")?;
         let key = fingerprint_version(old_hash).ok_or(BAD)?;

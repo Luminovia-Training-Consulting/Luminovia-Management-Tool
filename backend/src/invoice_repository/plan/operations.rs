@@ -435,8 +435,8 @@ async fn write(
     }
 }
 pub(super) async fn apply(db: &mut PgConnection, op: Operation<'_>) -> Result<Value> {
-    let courses: bool = sqlx::query_scalar("select courses from private.plan_ops_actor")
-        .fetch_optional(&mut *db)
+    let courses: bool = crate::invoice_repository::projection_dao::plan_ops_actor()
+        .scalar_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let kind = op.kind;

@@ -47,8 +47,8 @@ impl Locked {
             return Err(BAD);
         }
         close_assignment(db, &self.claim).await?;
-        let other_draft: bool = sqlx::query_scalar("select other_draft from private.release_facts")
-            .fetch_one(&mut *db)
+        let other_draft: bool = crate::invoice_repository::projection_dao::release_facts()
+            .scalar_one(&mut *db)
             .await?;
         // Never expose an unpublished draft as a side effect of a cancellation.
         let recipients = if reopen && matches!(self.state.as_str(), "published" | "filled") {
@@ -150,8 +150,8 @@ impl Locked {
             return Ok(());
         }
         let (teaches, enrolled): (bool, bool) =
-            sqlx::query_as("select teaches,enrolled from private.release_facts")
-                .fetch_one(&mut *db)
+            crate::invoice_repository::projection_dao::release_facts_by_teaches()
+                .record_one(&mut *db)
                 .await?;
         if teaches || enrolled {
             return Ok(());

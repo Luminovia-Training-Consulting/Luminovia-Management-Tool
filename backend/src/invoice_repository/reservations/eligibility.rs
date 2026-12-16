@@ -12,11 +12,10 @@ pub(super) async fn require(db: &mut PgConnection, input: &Input<'_>, actor: &Ac
     let delegated = owner != actor.id;
     if input.kind == "invoice" {
         // Lock both active profiles in stable order before evaluating rights.
-        let profiles: Vec<String> = sqlx::query_scalar(
-            "select id::text from private.reservation_invoice_profiles order by id for share",
-        )
-        .fetch_all(&mut *db)
-        .await?;
+        let profiles: Vec<String> =
+            crate::invoice_repository::projection_dao::reservation_invoice_profiles()
+                .scalar_all(&mut *db)
+                .await?;
         if !profiles.contains(&actor.id) || !profiles.iter().any(|p| p == owner) {
             return Err(DENIED);
         }
@@ -30,13 +29,10 @@ pub(super) async fn require(db: &mut PgConnection, input: &Input<'_>, actor: &Ac
     {
         return Err(BAD);
     }
-    let access = sqlx::query(
-        "select id::text,owner_id::text,users,verify,roles,finance,contracts,jobs
-        from private.reservation_scope",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let access = crate::invoice_repository::projection_dao::reservation_scope()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     if access.try_get::<&str, _>("id")? != actor.id
         || access.try_get::<&str, _>("owner_id")? != owner
         || (matches!(input.scope, "job_before" | "job_after")
@@ -62,8 +58,8 @@ pub(super) async fn require(db: &mut PgConnection, input: &Input<'_>, actor: &Ac
     }
     if input.kind == "invoice" || (delegated && input.kind == "certificate") {
         let rows: Vec<(String, String)> =
-            sqlx::query_as("select user_id::text,role::text from private.reservation_upload_roles")
-                .fetch_all(db)
+            crate::invoice_repository::projection_dao::reservation_upload_roles()
+                .record_all(db)
                 .await?;
         let mut teacher = false;
         let (mut authority, mut subject) = (0, 0);

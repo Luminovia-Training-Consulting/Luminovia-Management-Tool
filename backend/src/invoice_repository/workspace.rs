@@ -110,8 +110,8 @@ async fn context(db: &mut PgConnection, run: &str) -> Result<Value> {
     facts::course(db, false).await
 }
 async fn premium(db: &mut PgConnection) -> Result<bool> {
-    sqlx::query_scalar("select premium from private.ws_course_base")
-        .fetch_optional(db)
+    crate::invoice_repository::projection_dao::ws_course_base()
+        .scalar_optional(db)
         .await?
         .ok_or(DENIED)
 }

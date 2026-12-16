@@ -33,13 +33,12 @@ pub(super) async fn load(
             .await?
             .ok_or(DENIED)?;
     }
-    let p =
-        sqlx::query("select display_name,locale,time_zone,active from private.catalogue_people")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
-    let roles = sqlx::query_scalar::<_, String>("select role::text from private.catalogue_roles")
-        .fetch_all(db)
+    let p = crate::invoice_repository::projection_dao::catalogue_people()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    let roles = crate::invoice_repository::projection_dao::catalogue_roles()
+        .scalar_all::<String>(db)
         .await?;
     // Administrators may manage their peers. Management must not edit a
     // management or admin profile, even if it also has a lecturer role.
@@ -129,11 +128,10 @@ pub(super) async fn save_own(db: &mut PgConnection, p: OwnExpertise) -> Result<V
     let topic = id(&p.p_topic_id)?;
     // Serialize even when the link does not exist yet. Management changes
     // and evidence commands take this profile lock before the topic link.
-    let key: String =
-        sqlx::query_scalar("select id::text from private.catalogue_lock_profile for no key update")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let key: String = crate::invoice_repository::projection_dao::catalogue_lock_profile()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let roles = crate::invoice_repository::row_dao::catalogue_lock_roles()
         .all(&mut *db)
         .await?;

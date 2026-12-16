@@ -10,6 +10,7 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 mod actions;
 mod audit;
 mod mail;
+mod transport_dao;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;
@@ -52,10 +53,7 @@ impl InvoiceRepository {
         let mut tx = self
             .request_transaction(&session, false, "/rpc/get_mail_configuration", false, false)
             .await?;
-        sqlx::query("select 1 from private.oversight_transport limit 1")
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(DENIED)?;
+        transport_dao::available(&mut tx).await?.ok_or(DENIED)?;
         tx.commit().await?;
         Ok(())
     }

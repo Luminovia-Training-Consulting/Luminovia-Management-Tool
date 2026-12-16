@@ -34,13 +34,10 @@ pub(super) async fn retry(db: &mut PgConnection, p: Input) -> Result<Value> {
     let request = id(&p.p_request_id)?;
     let failed = calendar_precision(p.p_failed_at.parse().map_err(|_| BAD)?)?;
     local_context!(&mut *db, "mail_delivery" => &key).await?;
-    let row = sqlx::query(
-        "select state::text,finished_at::text,attempts::int,error_code
-         from private.mail_retry_item for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let row = crate::invoice_repository::projection_dao::mail_retry_item()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
 
     // Read after locking the delivery so a concurrent retry has committed
     // its receipt before this statement takes its snapshot. The left join
@@ -98,13 +95,10 @@ pub(super) async fn retry(db: &mut PgConnection, p: Input) -> Result<Value> {
         }
         local_context!(&mut *db, "retry_category" => category).await?;
     }
-    let recipient = sqlx::query(
-        "select opted,implicit,reminders,events,job_updates,chat,release_current,
-        email_choice::text,preference_version from private.mail_retry_recipient",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(CONFLICT)?;
+    let recipient = crate::invoice_repository::projection_dao::mail_retry_recipient()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(CONFLICT)?;
     let opted = recipient
         .try_get::<Option<bool>, _>("opted")?
         .unwrap_or(false);

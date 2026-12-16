@@ -25,11 +25,9 @@ pub(super) async fn settings(db: &mut PgConnection, p: Organisation) -> Result<V
     visibility(db).await?.ok_or(DENIED)
 }
 pub(super) async fn visibility(db: &mut PgConnection) -> Result<Option<Value>> {
-    let Some(r) = sqlx::query(
-        "select default_hours,mode,lead_hours,revision from private.catalogue_visibility",
-    )
-    .fetch_optional(db)
-    .await?
+    let Some(r) = crate::invoice_repository::projection_dao::catalogue_visibility()
+        .row_optional(db)
+        .await?
     else {
         return Ok(None);
     };
@@ -175,8 +173,8 @@ pub(super) async fn store(db: &mut PgConnection, key: &str, v: &Value, create: b
     let old: Option<String> = if create {
         None
     } else {
-        sqlx::query_scalar("select archived_at::text from private.catalogue_org_company")
-            .fetch_one(&mut *db)
+        crate::invoice_repository::projection_dao::catalogue_org_company()
+            .scalar_one(&mut *db)
             .await?
     };
     let date = archived.then(|| old.unwrap_or_else(|| utc(Timestamp::now())));

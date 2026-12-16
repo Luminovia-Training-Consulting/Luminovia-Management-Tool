@@ -40,11 +40,10 @@ pub(super) struct Corrections {
     p_claim_id: Option<String>,
 }
 async fn authorize(db: &mut PgConnection, all: bool) -> Result<()> {
-    let (teacher, finance): (bool, bool) =
-        sqlx::query_as("select lecturer,finance from private.case_actor")
-            .fetch_optional(db)
-            .await?
-            .ok_or(DENIED)?;
+    let (teacher, finance): (bool, bool) = crate::invoice_repository::projection_dao::case_actor()
+        .record_optional(db)
+        .await?
+        .ok_or(DENIED)?;
     if if all { finance } else { teacher } {
         Ok(())
     } else {

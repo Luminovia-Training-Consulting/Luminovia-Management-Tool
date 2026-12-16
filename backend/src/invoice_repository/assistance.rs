@@ -63,8 +63,8 @@ fn search(term: &str, max: usize) -> Result<()> {
     Ok(())
 }
 async fn actor(db: &mut PgConnection) -> Result<(bool, bool)> {
-    sqlx::query_as("select support,announcements from private.assist_actor")
-        .fetch_optional(db)
+    crate::invoice_repository::projection_dao::assist_actor()
+        .record_optional(db)
         .await?
         .ok_or(DENIED)
 }

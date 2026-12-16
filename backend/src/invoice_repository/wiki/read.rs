@@ -101,7 +101,9 @@ pub(super) async fn page(db: &mut PgConnection, p: Key) -> Result<Value> {
 }
 pub(super) async fn history(db: &mut PgConnection, p: Key) -> Result<Value> {
     visible(db, &p.p_id, None).await?;
-    let rows=sqlx::query("select version,title,locale,editor_name,created_at::text,published,content::text from private.wiki_reader_history order by version desc").fetch_all(db).await?;
+    let rows = crate::invoice_repository::projection_dao::wiki_reader_history()
+        .row_all(db)
+        .await?;
     let mut history = Vec::with_capacity(rows.len());
     for row in rows {
         history.push(json!({"version":row.try_get::<i32,_>("version")?,"title":row.try_get::<&str,_>("title")?,"locale":row.try_get::<&str,_>("locale")?,
@@ -120,7 +122,10 @@ pub(super) async fn attachments(db: &mut PgConnection, p: Links) -> Result<Value
 }
 pub(super) async fn access(db: &mut PgConnection, p: Key) -> Result<Value> {
     local_context!(&mut *db, "wiki_link" => id(&p.p_id)?).await?;
-    let row=sqlx::query("select id::text,version_id::text,name,mime_type,sha256 from private.wiki_reader_attachments").fetch_optional(db).await?.ok_or(DENIED)?;
+    let row = crate::invoice_repository::projection_dao::wiki_reader_attachments()
+        .row_optional(db)
+        .await?
+        .ok_or(DENIED)?;
     let mut item = json!({});
     for field in ["id", "version_id", "name", "mime_type", "sha256"] {
         item[field] = json!(row.try_get::<Option<&str>, _>(field)?);

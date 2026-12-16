@@ -32,9 +32,10 @@ pub(super) async fn choices(db: &mut PgConnection, input: Page) -> Result<Value>
     }
     let plan = uuid(input.p_plan_id.as_deref().ok_or(BAD)?)?;
     context(db, "luminovia.organisation_deletion_plan", &plan).await?;
-    let current = sqlx::query(
-        "select authorised,confirmed,source_id::text,reassignment::text from private.organisation_contact_plan",
-    ).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    let current = crate::invoice_repository::projection_dao::organisation_contact_plan()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(BAD)?;
     if !current.try_get::<bool, _>("authorised")? {
         return Err(DENIED);
     }

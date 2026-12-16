@@ -123,13 +123,9 @@ async fn reserve(
     {
         return Err(DENIED);
     }
-    let replay = sqlx::query(
-        "select id::text,document_id::text,object_path,status::text,original_name,mime_type,
- size_bytes::bigint,expected_sha256,assignment_id::text,assignment_version::int,is_exam
- from private.upload_retry",
-    )
-    .fetch_optional(&mut *db)
-    .await?;
+    let replay = crate::invoice_repository::projection_dao::upload_retry()
+        .row_optional(&mut *db)
+        .await?;
     if let Some(row) = replay {
         if row.try_get::<&str, _>("original_name")? != p.p_name
             || row.try_get::<&str, _>("mime_type")? != p.p_mime
@@ -196,9 +192,10 @@ pub(super) async fn status(db: &mut PgConnection, p: Status) -> Result<Value> {
 pub(super) async fn access(db: &mut PgConnection, p: Access) -> Result<Value> {
     let version = id(&p.p_version_id)?;
     context(db, &id(&p.p_run_id)?, &version, "").await?;
-    let row=sqlx::query(
-        "select version_id::text,name,mime_type,size_bytes,sha256,review from private.upload_download"
-    ).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let row = crate::invoice_repository::projection_dao::upload_download()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     if p.p_record.unwrap_or(false) && row.try_get::<bool, _>("review")? {
         crate::invoice_repository::journal_dao::upload_review_audit(db, &version).await?;
     }

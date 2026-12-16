@@ -30,10 +30,9 @@ pub(super) async fn sources(db: &mut PgConnection) -> Result<Vec<Value>> {
         .into_iter()
         .map(|key| json!({"key":key,"label":null}))
         .collect();
-    let rows: Vec<(String, String)> =
-        sqlx::query_as("select id::text,title from private.grading_sources order by title,id")
-            .fetch_all(db)
-            .await?;
+    let rows: Vec<(String, String)> = crate::invoice_repository::projection_dao::grading_sources()
+        .record_all(db)
+        .await?;
     for (key, label) in rows {
         out.push(json!({"key":key,"label":label}));
     }

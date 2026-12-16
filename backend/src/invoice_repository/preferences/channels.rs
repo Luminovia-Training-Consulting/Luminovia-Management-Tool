@@ -28,8 +28,10 @@ struct Mail {
 }
 impl Mail {
     async fn load(db: &mut PgConnection) -> Result<Self> {
-        let r=sqlx::query("select email_enabled,quiet_start::text,quiet_end::text,time_zone,version,edition,verified
- from private.notice_delivery_options").fetch_optional(db).await?.ok_or(ReadError::Denied)?;
+        let r = crate::invoice_repository::projection_dao::notice_delivery_options()
+            .row_optional(db)
+            .await?
+            .ok_or(ReadError::Denied)?;
         let version: i32 = r.try_get("version")?;
         let time = |column: &str| -> Result<Option<String>> {
             r.try_get::<Option<&str>, _>(column)?
@@ -73,8 +75,8 @@ pub(super) async fn save(db: &mut PgConnection, p: Update<Settings>) -> Result<V
     if TimeZone::get(&time_zone).is_err() {
         return Err(BAD);
     }
-    let edition: String = sqlx::query_scalar("select edition::text from private.notice_actor")
-        .fetch_one(&mut *db)
+    let edition: String = crate::invoice_repository::projection_dao::notice_actor_by_edition()
+        .scalar_one(&mut *db)
         .await?;
     if edition != "internal" {
         crate::invoice_repository::row_dao::notice_write_identity()

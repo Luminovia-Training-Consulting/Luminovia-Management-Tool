@@ -56,8 +56,8 @@ fn fields(v: &mut Value, keys: &str) -> Value {
 async fn scope(db: &mut PgConnection, room: &str) -> Result<Scope> {
     local_context!(&mut *db, "history_room" => id(room)?).await?;
     let (kind, owner, moderator): (String, bool, bool) =
-        sqlx::query_as("select kind::text,owned,moderator from private.history_room")
-            .fetch_optional(db)
+        crate::invoice_repository::projection_dao::history_room()
+            .record_optional(db)
             .await?
             .ok_or(DENIED)?;
     Ok(Scope {

@@ -68,11 +68,10 @@ async fn complete(
     )
     .await?
     .ok_or(DENIED)?;
-    let owner: String =
-        sqlx::query_scalar("select owner_id::text from private.billing_worker_scope")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let owner: String = crate::invoice_repository::projection_dao::billing_worker_scope()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let profiles =
         sqlx::query("select p.id from private.billing_worker_profile p order by p.id for share")
             .fetch_all(&mut *db)

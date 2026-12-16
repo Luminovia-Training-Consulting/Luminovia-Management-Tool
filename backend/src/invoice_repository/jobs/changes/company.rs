@@ -133,11 +133,10 @@ pub(in crate::invoice_repository::jobs) async fn submit(
             .with(db, [Marker::text("luminovia.amend_claim", &claim)])
             .await?;
     }
-    let company =
-        sqlx::query_scalar::<_, String>("select id::text from private.amend_company for share")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let company = crate::invoice_repository::projection_dao::amend_company()
+        .scalar_optional::<String>(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let payload = json!({"action":"company_submit","claim":claim,"company":company,"values":data});
     if let Some(result) = draft::retry(db, &req, &payload).await? {
         return Ok(result);
@@ -214,7 +213,10 @@ pub(in crate::invoice_repository::jobs) async fn decide(
         return Err(DENIED);
     }
     local_context!(&mut *db, "proposal_id" => &key).await?;
-    let r=sqlx::query("select status,version,company_review_patch::text,claim_id::text,company_review_organisation_id::text,source_hash,reason from private.proposal_review").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let r = crate::invoice_repository::projection_dao::proposal_review()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let payload =
         json!({"action":format!("company_{action}"),"id":key,"version":version,"note":note});
     if let Some(result) = draft::retry(db, &req, &payload).await? {

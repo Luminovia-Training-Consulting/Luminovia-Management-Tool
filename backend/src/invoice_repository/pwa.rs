@@ -56,7 +56,12 @@ impl PwaRequest {
 }
 
 async fn manifest(db: &mut PgConnection, _: Empty) -> Result<Value> {
-    let Some(row)=sqlx::query("select version,name,short_name,theme_color,release_name,release_short_name,release_theme_color from private.pwa_manifest").fetch_optional(db).await? else{return Ok(Value::Null)};
+    let Some(row) = crate::invoice_repository::projection_dao::pwa_manifest()
+        .row_optional(db)
+        .await?
+    else {
+        return Ok(Value::Null);
+    };
     let value = |key: &str, release: &str, fallback: &str| -> Result<String> {
         Ok(row
             .try_get::<Option<String>, _>(key)?

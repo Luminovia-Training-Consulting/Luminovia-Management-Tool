@@ -49,7 +49,10 @@ struct Actor {
 }
 impl Actor {
     async fn load(db: &mut PgConnection) -> Result<Self> {
-        let r=sqlx::query("select id::text,admin,management,owner,ordinary,users,roles,memberships,courses from private.staff_accounts_actor").fetch_optional(db).await?.ok_or(DENIED)?;
+        let r = crate::invoice_repository::projection_dao::staff_accounts_actor()
+            .row_optional(db)
+            .await?
+            .ok_or(DENIED)?;
         Ok(Self {
             id: r.try_get("id")?,
             authority: if r.try_get("admin")? {
@@ -80,7 +83,9 @@ async fn catalog(db: &mut PgConnection, _: Empty) -> Result<Value> {
     if !actor.users {
         return Err(DENIED);
     }
-    let rows=sqlx::query_as::<_,(String,String)>("select role::text,permission::text from private.staff_accounts_permissions order by role,permission").fetch_all(db).await?;
+    let rows = crate::invoice_repository::projection_dao::staff_accounts_permissions()
+        .record_all::<(String, String)>(db)
+        .await?;
     let mut result = Vec::new();
     for role in ROLES {
         let permissions = rows

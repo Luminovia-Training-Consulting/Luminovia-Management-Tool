@@ -24,12 +24,12 @@ pub(super) async fn save_if_linked(
     }
     context(db, key).await?;
     lock_run(db).await?;
-    let jobs = sqlx::query_scalar::<_, String>(
-        "select id::text from private.catalogue_course_offers order by id limit 2",
-    )
-    .fetch_all(&mut *db)
-    .await?;
-    let row=sqlx::query("select template_id::text,organisation_id::text,time_zone,delivery_type,teaching_language from private.catalogue_runs").fetch_one(&mut *db).await?;
+    let jobs = crate::invoice_repository::projection_dao::catalogue_course_offers()
+        .scalar_all::<String>(&mut *db)
+        .await?;
+    let row = crate::invoice_repository::projection_dao::catalogue_runs()
+        .row_one(&mut *db)
+        .await?;
     let current = row.try_get::<Option<&str>, _>("organisation_id")?;
     let next = optional(&p.organisation_id)?;
     if jobs.is_empty() {

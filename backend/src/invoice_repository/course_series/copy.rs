@@ -232,8 +232,8 @@ pub(super) async fn copy(db: &mut PgConnection, p: Input) -> Result<Value> {
     }
     let selected = o.offer_id.as_deref().map(id).transpose()?;
     if selected.is_some()
-        && !sqlx::query_scalar::<_, bool>("select offers from private.calendar_actor")
-            .fetch_one(&mut *db)
+        && !crate::invoice_repository::projection_dao::calendar_actor()
+            .scalar_one::<bool>(&mut *db)
             .await?
     {
         return Err(DENIED);
@@ -256,7 +256,10 @@ pub(super) async fn copy(db: &mut PgConnection, p: Input) -> Result<Value> {
             return Ok(result);
         }
     }
-    let run=sqlx::query("select organisation_id::text,template_id::text,time_zone,teaching_language,delivery_type,defaults::text,overrides_enabled,contact::text from private.copy_source").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let run = crate::invoice_repository::projection_dao::copy_source()
+        .row_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let org = run.try_get::<Option<&str>, _>(0)?;
     if let Some(key) = org {
         company(db, key).await?

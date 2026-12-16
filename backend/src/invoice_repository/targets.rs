@@ -22,12 +22,11 @@ struct Search {
     p_limit: Option<i32>,
 }
 async fn search(db: &mut PgConnection, p: Search) -> Result<Value> {
-    let enabled =
-        sqlx::query_scalar::<_, Option<bool>>("select lms from private.target_catalogue_actor")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?
-            .unwrap_or(false);
+    let enabled = crate::invoice_repository::projection_dao::target_catalogue_actor()
+        .scalar_optional::<Option<bool>>(&mut *db)
+        .await?
+        .ok_or(DENIED)?
+        .unwrap_or(false);
     match p.p_kind.as_str() {
         "company_lms" | "company_class" | "learning_program" if !enabled => return Err(DENIED),
         "company"

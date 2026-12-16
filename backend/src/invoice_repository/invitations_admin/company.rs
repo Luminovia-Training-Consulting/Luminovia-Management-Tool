@@ -45,12 +45,9 @@ pub(super) async fn retry(db: &mut PgConnection, req: &Request, t: &Target) -> R
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let rs = sqlx::query(
-        "select class_id::text,delivery_class_bound,status
-      from private.invite_lock_dispatch limit 2 for share",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let rs = crate::invoice_repository::projection_dao::invite_lock_dispatch()
+        .row_all(&mut *db)
+        .await?;
     let [r] = rs.as_slice() else {
         return Err(DENIED);
     };

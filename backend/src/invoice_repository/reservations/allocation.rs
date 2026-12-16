@@ -97,8 +97,8 @@ pub(super) struct Actor {
 }
 
 pub(super) async fn actor(db: &mut PgConnection) -> Result<Actor> {
-    let (id, internal) = sqlx::query_as("select id::text,internal from private.reservation_actor")
-        .fetch_optional(db)
+    let (id, internal) = crate::invoice_repository::projection_dao::reservation_actor()
+        .record_optional(db)
         .await?
         .ok_or(DENIED)?;
     Ok(Actor { id, internal })
@@ -139,13 +139,11 @@ pub(super) async fn locks(db: &mut PgConnection, actor: &str, owner: &str) -> Re
 }
 
 pub(super) async fn previous(db: &mut PgConnection) -> Result<Option<PgRow>> {
-    Ok(sqlx::query(
-        "select document_id::text,version_id::text,version,object_path,status,
-        original_name,mime_type,size_bytes,owner_id::text,kind,scope,room_id::text,job_id::text,
-        message_only,accessible from private.reservation_prior",
+    Ok(
+        crate::invoice_repository::projection_dao::reservation_prior()
+            .row_optional(db)
+            .await?,
     )
-    .fetch_optional(db)
-    .await?)
 }
 
 pub(super) fn receipt(row: &PgRow) -> Result<Value> {
@@ -209,9 +207,10 @@ pub(super) async fn reserve(
     )
     .await?;
     let version = if input.replace.is_some() {
-        let row=sqlx::query(
-            "select scope,kind,room_id::text,job_id::text,uploaded_by::text from private.reservation_replace_row for update",
-        ).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let row = crate::invoice_repository::projection_dao::reservation_replace_row()
+            .row_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
         if input.kind == "avatar" && row.try_get::<&str, _>("uploaded_by")? != actor.id.as_str() {
             return Err(DENIED);
         }
@@ -294,14 +293,15 @@ async fn quota(db: &mut PgConnection, size: i64) -> Result<()> {
     if Rate::Reservation.reached(db, None).await? {
         return Err(ReadError::RateLimited);
     }
-    let (owner_max,total_max):(i64,i64)=sqlx::query_as(
-        "select owner_quota_bytes,total_quota_bytes from private.reservation_write_limits for share",
-    ).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let licensed: Option<i64> =
-        sqlx::query_scalar("select licensed_limit from private.reservation_usage")
-            .fetch_optional(&mut *db)
+    let (owner_max, total_max): (i64, i64) =
+        crate::invoice_repository::projection_dao::reservation_write_limits()
+            .record_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
+    let licensed: Option<i64> = crate::invoice_repository::projection_dao::reservation_usage()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     use crate::invoice_repository::storage_usage::{self, Scope};
     let remaining = |limit: i64| {
         limit

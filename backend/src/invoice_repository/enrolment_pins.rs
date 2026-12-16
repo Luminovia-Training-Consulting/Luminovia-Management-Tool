@@ -2,6 +2,7 @@
 //! existing course lock. The completion policy is pinned only on creation.
 use super::{ReadError, academy_capacity::Writer};
 use sqlx::PgConnection;
+mod pin_dao;
 type Result<T> = std::result::Result<T, ReadError>;
 
 pub(super) async fn on_insert(
@@ -56,17 +57,13 @@ async fn heads(db: &mut PgConnection) -> Result<(Option<i32>, Option<i32>)> {
     // A permitted course with no revisions has one (NULL,NULL) row.
     // Missing scope yields zero rows and must still fail closed.
     let mut result: Option<(Option<i32>, Option<i32>)> = None;
-    super::period::bounded_rows(
-        db,
-        sqlx::query("select content,completion_policy from private.learning_pin_versions limit $1"),
-        |row| {
-            use sqlx::Row;
-            let (content, policy) = result.get_or_insert((None, None));
-            *content = (*content).max(row.try_get(0)?);
-            *policy = (*policy).max(row.try_get(1)?);
-            Ok(())
-        },
-    )
+    super::period::visit_limited(db, pin_dao::versions(), |row| {
+        use sqlx::Row;
+        let (content, policy) = result.get_or_insert((None, None));
+        *content = (*content).max(row.try_get(0)?);
+        *policy = (*policy).max(row.try_get(1)?);
+        Ok(())
+    })
     .await?;
     result.ok_or(ReadError::Denied)
 }

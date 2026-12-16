@@ -128,12 +128,9 @@ use exchange::intake::Failure;
 type ExchangeResult<T> = std::result::Result<T, Failure>;
 
 async fn replay(db: &mut PgConnection, digest: &CourseDigest) -> ExchangeResult<Option<Value>> {
-    let Some(row) = sqlx::query(
-        "select request_digest,template_id::text,course_run_id::text,job_id::text,
-        published,template_present,run_present,job_present from private.plan_cat_previous",
-    )
-    .fetch_optional(db)
-    .await?
+    let Some(row) = crate::invoice_repository::projection_dao::plan_cat_previous()
+        .row_optional(db)
+        .await?
     else {
         return Ok(None);
     };

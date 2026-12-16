@@ -57,8 +57,8 @@ fn flag(r: &PgRow, key: &str) -> Result<bool> {
 pub(super) async fn list(db: &mut PgConnection, p: Page) -> Result<Value> {
     let key = p.p_job_id.as_deref().map(id).transpose()?;
     let (manager, teacher): (bool, bool) =
-        sqlx::query_as("select manager,teacher from private.market_actor")
-            .fetch_optional(&mut *db)
+        crate::invoice_repository::projection_dao::market_actor()
+            .record_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
     let now = Timestamp::now();
@@ -142,18 +142,20 @@ impl Locked {
     async fn acquire(db: &mut PgConnection, claim: String, day: bool) -> Result<Self> {
         local_context!(&mut *db, "release_id" => &claim).await?;
         let (job, teacher): (String, String) =
-            sqlx::query_as("select job_id::text,lecturer_id::text from private.release_target")
-                .fetch_optional(&mut *db)
+            crate::invoice_repository::projection_dao::release_target()
+                .record_optional(&mut *db)
                 .await?
                 .ok_or(DENIED)?;
         crate::invoice_repository::context_dao::Lock::key(&teacher)
             .acquire(&mut *db)
             .await?;
-        let (state,capacity,version)=sqlx::query_as::<_,(String,i32,i32)>("select status,capacity::int,lifecycle_version from private.release_write_jobs for update").fetch_one(&mut *db).await?;
-        let current: String =
-            sqlx::query_scalar("select status from private.release_write_claims for update")
-                .fetch_one(&mut *db)
+        let (state, capacity, version) =
+            crate::invoice_repository::projection_dao::release_write_jobs_by_status()
+                .record_one::<(String, i32, i32)>(&mut *db)
                 .await?;
+        let current: String = crate::invoice_repository::projection_dao::release_write_claims()
+            .scalar_one(&mut *db)
+            .await?;
         if current != "confirmed" && !day {
             return Err(STALE);
         }

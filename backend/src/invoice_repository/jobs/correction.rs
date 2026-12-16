@@ -33,9 +33,10 @@ struct Snapshot {
 impl Snapshot {
     async fn load(db: &mut PgConnection, key: &str) -> Result<Self> {
         local_context!(&mut *db, "edit_job" => key).await?;
-        let job=sqlx::query("select id::text,course_run_id::text,status,title,description,time_zone,delivery_type,location,lifecycle_version,terms_version,terms,requires_contract,claim_deadline::text,capacity::int,company_internal,owned,
- amount::text,total_amount::text,currency,rate_unit,gross,finance,management,price_own,commissioned,gross_amount::text,gross_total_amount::text,platform_percent_override::text,platform_share_per_teaching_day::text,structured,sibling,history
- from private.correction_source").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let job = crate::invoice_repository::projection_dao::correction_source()
+            .row_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
         let claims = amendments::selected_terms(db, amendments::TermsFor::Correction).await?;
         let first_start = if let [claim] = claims.as_slice() {
             let id = text(claim, "id")?;
@@ -49,7 +50,11 @@ impl Snapshot {
             None
         };
         let sessions=bounded(sqlx::query("select id::text,starts_at::text,ends_at::text,course_session_id::text from private.correction_sessions s order by s.starts_at,s.id limit 50001").fetch_all(&mut *db).await?)?;
-        let topics=bounded(sqlx::query_scalar("select topic_id::text from private.correction_topics order by topic_id limit 50001").fetch_all(db).await?)?;
+        let topics = bounded(
+            crate::invoice_repository::projection_dao::correction_topics()
+                .scalar_all(db)
+                .await?,
+        )?;
         Ok(Self {
             job,
             claims,
@@ -259,11 +264,9 @@ async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -
     Ok(())
 }
 async fn first_correct_claim(db: &mut PgConnection) -> Result<Option<(String, String)>> {
-    let rows = sqlx::query_as::<_, (String, String)>(
-        "select id::text,lecturer_id::text from private.correct_claims",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let rows = crate::invoice_repository::projection_dao::correct_claims()
+        .record_all::<(String, String)>(&mut *db)
+        .await?;
     Ok(rows.into_iter().min_by(|a, b| a.0.cmp(&b.0)))
 }
 async fn lock(db: &mut PgConnection, key: &str, version: i32) -> Result<Snapshot> {
@@ -285,11 +288,10 @@ async fn lock(db: &mut PgConnection, key: &str, version: i32) -> Result<Snapshot
             .drain(&mut *db)
             .await?;
     }
-    let actual: i32 =
-        sqlx::query_scalar("select lifecycle_version from private.correct_jobs for update")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let actual: i32 = crate::invoice_repository::projection_dao::correct_jobs()
+        .scalar_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     if actual != version {
         return Err(STALE);
     }
@@ -309,10 +311,9 @@ async fn lock(db: &mut PgConnection, key: &str, version: i32) -> Result<Snapshot
         return Err(STALE);
     }
     if pending.is_some()
-        && let Some(run) =
-            sqlx::query_scalar::<_, String>("select id::text from private.correct_runs for update")
-                .fetch_optional(&mut *db)
-                .await?
+        && let Some(run) = crate::invoice_repository::projection_dao::correct_runs()
+            .scalar_optional::<String>(&mut *db)
+            .await?
     {
         for ns in ["course-readiness", "training-delivery"] {
             crate::invoice_repository::context_dao::Lock::key(format!("{ns}:{run}"))
@@ -395,9 +396,10 @@ pub(super) async fn write(db: &mut PgConnection, p: Edit) -> Result<Value> {
         )
         .await?;
     }
-    let version: i32 = sqlx::query_scalar("select lifecycle_version from private.correct_jobs")
-        .fetch_one(&mut *db)
-        .await?;
+    let version: i32 =
+        crate::invoice_repository::projection_dao::correct_jobs_by_lifecycle_version()
+            .scalar_one(&mut *db)
+            .await?;
     let receipt = json!({"job_id":job,"version":version,"assignment_id":view["assignment_id"],"amendment_id":amendment});
     sqlx::query("insert into private.correct_receipts(actor_id,request_id,request_digest,result,money_scope) values(auth.uid(),$1::text::uuid,$2,$3::text::jsonb,$4)")
  .bind(req).bind(digest).bind(receipt.to_string()).bind(scope).execute(&mut *db).await?;
