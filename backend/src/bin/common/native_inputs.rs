@@ -117,6 +117,7 @@ pub(super) fn inventory<'a>(
             .map(|(_, ext)| ext.to_ascii_lowercase());
         if !path.starts_with("deploy/hostinger/")
             || LEGACY_RESET.contains(&path)
+            || path == "deploy/hostinger/reset-queries.json"
             || !files.insert(path)
             || path.split('/').any(|p| matches!(p, "" | "." | ".."))
             || path.contains(['\\', '\0'])
@@ -207,6 +208,7 @@ mod tests {
         assert!(inventory(base.clone().chain([CATALOGUE, HISTORICAL_CATALOGUE]), None).is_err());
         assert!(inventory(base.clone(), None).is_err());
         for path in [
+            "deploy/hostinger/reset-queries.json",
             "deploy/hostinger/backups/other.sql",
             "deploy/hostinger/backups/database-summary.sql.gz",
             "deploy/hostinger/backups/database-summary.SQL",

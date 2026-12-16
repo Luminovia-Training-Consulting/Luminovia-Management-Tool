@@ -2,7 +2,10 @@
 """Reset the single owned CMS instance after live administrator confirmation."""
 import argparse
 import base64
+from datetime import datetime, timedelta
+from functools import lru_cache
 import getpass
+import hashlib
 from http.server import BaseHTTPRequestHandler
 import ipaddress
 import json
@@ -89,19 +92,54 @@ def auth_request(gateway, key, route, body=None, token=None):
         raise UpdateError("auth_request_failed") from error
 
 
+RESET_PLAN = "deploy/hostinger/reset-queries.json"
+PLAN_SHA256 = "ee16124c62bc1dbcf6f3a5419565efe3af6ac1059ba21ceab8100336c51d55c2"
+
+
+@lru_cache(maxsize=1)
+def reset_plan(source):
+    # Bind one immutable set of reviewed operations for this single-use
+    # process before authorizing a reset or moving any data directory.
+    try:
+        fd = os.open(source / RESET_PLAN, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(fd)
+            require(stat.S_ISREG(info.st_mode) and info.st_size <= 65536, "unsafe_reset_plan")
+            data = stream.read(65537)
+        require(hashlib.sha256(data).hexdigest() == PLAN_SHA256, "unverified_reset_plan")
+        return json.loads(data)
+    except (OSError, ValueError):
+        raise UpdateError("invalid_reset_plan") from None
+
+
+def session_valid(raw, fresh):
+    try:
+        info = json.loads(raw)
+        created = datetime.fromisoformat(info["created_at"])
+        observed = datetime.fromisoformat(info["observed_at"])
+        if created.tzinfo is None or observed.tzinfo is None or created > observed:
+            return False
+        if fresh and observed - created >= timedelta(minutes=5):
+            return False
+        return info["not_after"] is None or datetime.fromisoformat(info["not_after"]) > observed
+    except (ValueError, KeyError, TypeError, OverflowError):
+        return False
+
+
 def assert_current_admin(updater, user, session, *, fresh=True):
-    age_check = "and s.created_at > statement_timestamp() - interval '5 minutes'" if fresh else ""
-    allowed = updater.sql(f"""
-      select exists (
-        select 1 from public.user_roles r
-        join public.profiles p on p.id=r.user_id and p.active
-        join auth.users u on u.id=r.user_id and u.email_confirmed_at is not null
-        join auth.sessions s on s.user_id=u.id and s.id='{session}'::uuid
-        where u.id='{user}'::uuid and r.role='admin'
-          {age_check}
-          and (s.not_after is null or s.not_after > statement_timestamp())
-      );""")
-    require(allowed == "t", "current_administrator_required")
+    require(type(user) is UUID and type(session) is UUID, "invalid_reset_identity")
+    start, middle, end = reset_plan(updater.source)["identity"]
+    raw = updater.sql(start + str(user) + middle + str(session) + end)
+    require(session_valid(raw, fresh), "current_administrator_required")
+
+
+def clean_inventory(raw, user):
+    try:
+        rows = [json.loads(line) for line in raw.split("\n")]
+    except ValueError:
+        return False
+    return (len(rows) == 2 and ["users", str(user)] in rows
+            and ["user_roles", str(user), "admin"] in rows)
 
 
 def verified_identity(gateway, key, token):
@@ -193,26 +231,25 @@ def preflight(updater):
         flags = updater.command(["docker", "inspect", "--type=container", "--format", probe,
                                  f"luminovia-supabase-{service}-1"]).decode().strip().splitlines()
         require(flags in ([], [STORAGE_ONLY + "=0"]), "storage_only_reset_unavailable")
+    reset_plan(updater.source)
     updater.require_fresh_complete_backup(updater.source)
     return env, data, active, installed_migrations(updater)
 
 
 def start_backend(updater):
     updater.compose("backend", ["up", "-d", "--wait", "--force-recreate"])
-    updater.sql("NOTIFY pgrst, 'reload schema';")
+    updater.sql(reset_plan(updater.source)["reload"])
 
 
 def recreate(updater, env, migrations, email, password):
     # Start the full backend so Auth, Storage and Realtime apply their own migrations.
+    plan = reset_plan(updater.source)
     start_backend(updater)
-    updater.sql("""CREATE SCHEMA IF NOT EXISTS supabase_migrations;
-      CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations
-      (version text PRIMARY KEY, statements text[], name text);""")
+    updater.sql(plan["bootstrap"])
     for migration in migrations:
         updater.sql(migration)
-    updater.sql("""UPDATE private.document_storage_limits SET
-      total_quota_bytes=10737418240, owner_quota_bytes=1073741824 WHERE singleton;
-      NOTIFY pgrst, 'reload schema';""")
+    require(updater.sql(plan["quota"]) == "t", "reset_quota_missing")
+    updater.sql(plan["reload"])
     gateway = private_gateway(updater)
     key = env["SERVICE_ROLE_KEY"]
     administrator = auth_request(gateway, key, "/admin/users", {
@@ -220,13 +257,9 @@ def recreate(updater, env, migrations, email, password):
         "user_metadata": {"display_name": "Portal Administrator"},
     }, key)
     user = UUID(administrator["id"])
-    updater.sql(f"""INSERT INTO public.user_roles(user_id,role) VALUES ('{user}'::uuid,'admin')
-      ON CONFLICT DO NOTHING;""")
-    require(updater.sql(f"""SELECT (SELECT count(*) FROM auth.users)=1
-      AND (SELECT count(*) FROM storage.objects)=0
-      AND (SELECT count(*) FROM public.organisations)=0
-      AND (SELECT count(*) FROM public.user_roles)=1
-      AND EXISTS (SELECT 1 FROM public.user_roles WHERE user_id='{user}'::uuid AND role='admin');""") == "t", "reset_database_not_clean")
+    prefix, suffix = plan["admin"]
+    updater.sql(prefix + str(user) + suffix)
+    require(clean_inventory(updater.sql(plan["inventory"]), user), "reset_database_not_clean")
     login = auth_request(gateway, env["SUPABASE_PUBLISHABLE_KEY"], "/token?grant_type=password",
                          {"email": email, "password": password})
     require(UUID(login["user"]["id"]) == user, "new_administrator_login_failed")

@@ -167,6 +167,7 @@ function fixture(t) {
         "deploy/hostinger/supabase/upstream/volumes/api/envoy/docker-entrypoint.sh",
         "#!/bin/sh\nexec envoy\n",
     );
+    put("deploy/hostinger/reset-live.py", "print('fixture reset')\n");
     put("deploy/hostinger/updates/updater.py", "print('fixture updater')\n");
     for (const name of newRuntimeFiles)
         put(name, "# fictional selected runtime fixture\n");
@@ -387,6 +388,8 @@ test("real archive and manifest contain only runtime files with exact byte hashe
         names.includes("deploy/hostinger/mail-templates/authenticator-unenrolled.html"),
     );
     for (const name of newRuntimeFiles) assert(names.includes(name));
+    const resetPlan = result.manifest.files.find(file => file.path === "deploy/hostinger/reset-queries.json");
+    assert.equal(resetPlan.sha256, "ee16124c62bc1dbcf6f3a5419565efe3af6ac1059ba21ceab8100336c51d55c2");
     const summary = result.manifest.files.find(file => file.path === "deploy/hostinger/backups/database-queries.json");
     assert.equal(summary.sha256, "504bfdedcc30464ade763cb6e68768cdb36237bec30ccd08df810b806551f87f");
     for (const name of deploymentMonitorFiles) assert(names.includes(name));

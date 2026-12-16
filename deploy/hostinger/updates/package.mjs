@@ -431,6 +431,15 @@ function renderRuntime(run, inputs, nativeCompose) {
     return plan;
 }
 
+const RESET_PLAN_PATH = "deploy/hostinger/reset-queries.json";
+const RESET_PLAN_HASH = "ee16124c62bc1dbcf6f3a5419565efe3af6ac1059ba21ceab8100336c51d55c2";
+
+function resetQueries() {
+    const bytes = Buffer.from(JSON.stringify(checkoutPlanner("reset-plan")) + "\n", "utf8");
+    if (hash(bytes) !== RESET_PLAN_HASH) throw new Error("Unreviewed reset operations.");
+    return bytes;
+}
+
 const PLAN_PATH = "deploy/hostinger/backups/database-queries.json";
 const PLAN_HASH = "504bfdedcc30464ade763cb6e68768cdb36237bec30ccd08df810b806551f87f";
 
@@ -1017,6 +1026,8 @@ export function createRelease(options) {
         }
         const generated = deliveryOnly ? new Map() : workerArtifacts(sourceRoot, tracked);
         if (!rust) generated.set(PLAN_PATH, checkoutCapturePlan());
+        if (!storageOnly && collected.has("deploy/hostinger/reset-live.py"))
+            generated.set(RESET_PLAN_PATH, resetQueries());
         let nativeRuntime;
         const runtimeInputs = {installed: history.installed, switches};
         if (rust) {

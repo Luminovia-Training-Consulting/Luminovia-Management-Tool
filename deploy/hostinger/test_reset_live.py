@@ -6,6 +6,8 @@ import importlib.util
 import json
 from pathlib import Path
 import socket
+import subprocess
+from functools import cache
 import tempfile
 import unittest
 from threading import Thread
@@ -17,8 +19,22 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 
+@cache
+def plan_bytes():
+    crate = Path(__file__).resolve().parents[2] / "scripts/revamp/migration-history"
+    return subprocess.check_output(["cargo", "run", "--quiet", "--frozen", "--", "reset-plan"], cwd=crate)
+
+
+def session(created="2026-03-26T12:00:00+00:00", expires=None):
+    return json.dumps({"created_at": created, "not_after": expires, "observed_at": "2026-03-26T12:01:00+00:00"})
+
+
 class RecordedUpdater:
     def __init__(self, root):
+        self.source = root / "source"
+        path = self.source / module.RESET_PLAN
+        path.parent.mkdir(parents=True)
+        path.write_bytes(plan_bytes())
         self.private = root / "private"
         self.private.mkdir()
         self.maintenance = root / "maintenance.enabled"
@@ -29,8 +45,8 @@ class RecordedUpdater:
 
     def sql(self, statement):
         self.statements.append(statement)
-        self.commands.append("authorize" if "auth.sessions" in statement else "reload")
-        return "t" if self.authorized else "f"
+        self.commands.append("authorize" if '"auth"."sessions"' in statement else "reload")
+        return session() if self.authorized else ""
 
     def compose(self, kind, args):
         self.commands.append((kind, args[0]))
@@ -108,13 +124,17 @@ class ResetTest(unittest.TestCase):
         self.assertEqual([call.args[2] for call in request.call_args_list],
                          ["/token?grant_type=password", "/user"])
         self.assertEqual(self.updater.commands, ["authorize"])
-        self.assertIn("r.role='admin'", self.updater.statements[0])
+        self.assertIn("\"r\".\"role\" = 'admin'", self.updater.statements[0])
+        for identity in self.actor:
+            self.assertIn(str(identity), self.updater.statements[0])
         self.assertNotIn("'owner'", self.updater.statements[0])
 
     def test_recreate_assigns_and_verifies_only_the_new_admin_role(self):
         user = self.actor[0]
         updater = Mock()
-        updater.sql.return_value = "t"
+        updater.source = self.updater.source
+        facts = json.dumps(["users", str(user)]) + "\n" + json.dumps(["user_roles", str(user), "admin"])
+        updater.sql.side_effect = ["", "t", "", "", facts]
         env = {"SERVICE_ROLE_KEY": "fictional-service", "SUPABASE_PUBLISHABLE_KEY": "fictional"}
         email = "admin@example.invalid"
         with patch.object(module, "start_backend"), \
@@ -123,16 +143,56 @@ class ResetTest(unittest.TestCase):
                     {"id": str(user)}, {"user": {"id": str(user)}},
                 ]) as auth:
             module.recreate(updater, env, [], email, "synthetic")
-        assignment, verification = [
-            call.args[0] for call in updater.sql.call_args_list
-            if "public.user_roles" in call.args[0]
-        ]
-        self.assertIn(f"VALUES ('{user}'::uuid,'admin')", assignment)
-        self.assertIn(f"user_id='{user}'::uuid AND role='admin'", verification)
-        self.assertNotIn("'owner'", assignment + verification)
+        plan = module.reset_plan(updater.source)
+        assignment = str(user).join(plan["admin"])
+        self.assertEqual([call.args[0] for call in updater.sql.call_args_list],
+                         [plan["bootstrap"], plan["quota"], plan["reload"], assignment, plan["inventory"]])
+        self.assertIn(f"CAST('{user}' AS uuid), 'admin'", assignment)
+        self.assertNotIn("'owner'", assignment)
         self.assertEqual(auth.call_args_list[0].args[3]["user_metadata"],
                          {"display_name": "Portal Administrator"})
         self.assertEqual(auth.call_args_list[1].args[2], "/token?grant_type=password")
+
+    def test_missing_modified_and_linked_plans_stop_before_any_action(self):
+        path = self.updater.source / module.RESET_PLAN
+        path.unlink()
+        for state in ("missing", "changed", "symlink"):
+            if state == "changed":
+                path.write_bytes(plan_bytes() + b" ")
+            if state == "symlink":
+                target = path.rename(self.root / "other")
+                target.write_bytes(plan_bytes())
+                path.symlink_to(target)
+            with self.assertRaises(module.UpdateError):
+                self.perform(lambda *args: self.fail("unexpected reset"))
+            self.assertFalse(self.updater.commands)
+            self.assertFalse(self.updater.maintenance.exists())
+
+    def test_session_age_expiry_and_ambiguous_evidence(self):
+        self.assertTrue(module.session_valid(session("2026-03-26T13:56:01+02:00"), True))
+        boundary = session("2026-03-26T11:56:00+00:00")
+        self.assertFalse(module.session_valid(boundary, True))
+        self.assertTrue(module.session_valid(boundary, False))
+        for bad in ["", "null", "{}", session() + "\n" + session(), session("2026-03-26T12:01:01+00:00"),
+                    session("2026-03-26T12:00:00"), session(expires="2026-03-26T12:01:00+00:00")]:
+            for fresh in (True, False):
+                self.assertFalse(module.session_valid(bad, fresh))
+
+    def test_postcondition_refuses_extra_rows_or_different_identity(self):
+        user = self.actor[0]
+        account = json.dumps(["users", str(user)])
+        role = json.dumps(["user_roles", str(user), "admin"])
+        good = role + "\n" + account
+        self.assertTrue(module.clean_inventory(good, user))
+        for bad in [account, good + "\n" + role, good + '\n["objects"]', good + '\n["organisations"]',
+                    good.replace("admin", "lecturer"), "not-json"]:
+            self.assertFalse(module.clean_inventory(bad, user))
+        self.assertFalse(module.clean_inventory(good, uuid4()))
+
+    def test_identity_accepts_only_uuid_values(self):
+        with self.assertRaisesRegex(module.UpdateError, "invalid_reset_identity"):
+            module.assert_current_admin(self.updater, str(self.actor[0]), self.actor[1])
+        self.assertFalse(self.updater.commands)
 
     def test_rechecks_live_admin_before_removing_data(self):
         self.updater.authorized = False

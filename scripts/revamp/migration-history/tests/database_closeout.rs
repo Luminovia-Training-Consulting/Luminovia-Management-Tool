@@ -153,6 +153,18 @@ fn summary_commands_and_consumers_share_one_reviewed_digest() {
         assert!(out.status.success(), "{arg} failed");
         out.stdout
     };
+    let reset = sha256(&run("reset-plan"));
+    for consumer in [
+        "deploy/hostinger/reset-live.py",
+        "deploy/hostinger/updates/package.mjs",
+    ] {
+        assert!(
+            fs::read_to_string(root().join(consumer))
+                .unwrap()
+                .contains(&reset),
+            "stale reset pin in {consumer}"
+        );
+    }
     let bytes = run("capture-plan");
     let release: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(

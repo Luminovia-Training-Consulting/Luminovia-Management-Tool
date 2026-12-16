@@ -105,3 +105,9 @@ Die Paketprüfung prüft die Dateiliste und die tatsächlichen Einbindungen in d
 ### Technische Befehle des Updatecontrollers
 
 `backend/src/bin/maintenance/probe_queries.rs` erzeugt die Abfragen des nativen Dienstes und des Releasepakets. Der Kompatibilitätspfad prüft die gelesenen Kollationsversionen im Controller. Das native Profil verlangt weiterhin den verifizierten Rust-Prüfer. PostgreSQL-spezifische Transaktionsgrenzen und lokale Zeitlimits bleiben Teil der Ausführung historischer Skripte. `REINDEX DATABASE` und `ALTER DATABASE … REFRESH COLLATION VERSION` benötigen eine ausdrücklich freigegebene Datenbankliste und einen erneuten Katalogabgleich. Das Neuladen des PostgREST-Schemas verwendet weiterhin `NOTIFY`. Diese Betriebsbefehle und die historische Wiedereinspielung sind noch keine vollständig SQL-freie Installation.
+
+### Zurücksetzen im gemischten Profil
+
+`reset_dao.rs` erzeugt die sechs Operationen für Rollen- und Sitzungsprüfung, Journal, Kontingent, Schemaaktualisierung, Administratorzuweisung und Abschlussprüfung. Der Aufrufer setzt nur kanonische UUID-Werte in die dafür vorgesehenen Felder ein. Die Sitzungsprüfung nutzt den Zeitpunkt der Datenbankabfrage. Das Prüfprogramm wertet Beginn und Ablauf aus und verlangt für die neue Anmeldung ein Alter unter fünf Minuten. Eine begrenzte Abfrage prüft Konten, Rollen, Storage-Einträge und Unternehmen mit einem gemeinsamen Datenstand.
+
+Auf PostgreSQL 17 wurden diese Operationen gegen isolierte Testtabellen ausgeführt. Die 14 Controller-Tests verwenden temporäre Verzeichnisse und simulierte Systemdienste. Es wurde kein Reset einer Installation durchgeführt. Die Freigabe für einen nativen Reset ohne historische Migration steht aus.
