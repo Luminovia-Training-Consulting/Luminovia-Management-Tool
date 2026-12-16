@@ -52,14 +52,18 @@ impl Calendar {
             }
             offers.push(v);
         }
-        for r in bounded(sqlx::query("select s.id::text,starts_at::text,ends_at::text from private.correct_slots s where released_at is null order by s.starts_at,s.id limit 61 for update")
- .fetch_all(&mut *db).await?)?{
- let t=span(&r)?;
- let mut v=session(t)?;
- v["id"]=json!(text(&r,"id")?);v["claim_id"]=json!(claim);v["lecturer_id"]=json!(teacher);v["released_at"]=Value::Null;
- if assigned.insert(t,text(&r,"id")?.to_owned()).is_some(){return Err(BAD)}
- original.push(v);
- }
+        for r in bounded(wire_read_dao::locked_slots(db).await?)? {
+            let t = span(&r)?;
+            let mut v = session(t)?;
+            v["id"] = json!(text(&r, "id")?);
+            v["claim_id"] = json!(claim);
+            v["lecturer_id"] = json!(teacher);
+            v["released_at"] = Value::Null;
+            if assigned.insert(t, text(&r, "id")?.to_owned()).is_some() {
+                return Err(BAD);
+            }
+            original.push(v);
+        }
         if assigned.is_empty() || assigned.len() > 60 || assigned.keys().ne(planned.keys()) {
             return Err(BAD);
         }
@@ -135,7 +139,7 @@ impl Calendar {
             {
                 return Err(BAD);
             }
-            let rows=sqlx::query("select id::text,starts_at::text,ends_at::text from private.correct_courses s order by s.id limit 61 for update").fetch_all(&mut *db).await?;
+            let rows = wire_read_dao::locked_courses(db).await?;
             if rows.len() != assigned.len() {
                 return Err(BAD);
             }
@@ -239,7 +243,9 @@ impl Calendar {
                 }
                 schedule_changed = true;
             }
-            if sqlx::query("update private.correct_slots set released_at=$1::text::timestamptz where id=$2::text::uuid and released_at is null").bind(&now).bind(slot).execute(&mut *db).await?.rows_affected()!=1{return Err(STALE)}
+            if wire_read_dao::release_slot(db, &now, slot).await? != 1 {
+                return Err(STALE);
+            }
             crate::invoice_repository::insert_dao::correct_outdated(&mut *db, &slot, &amendment)
                 .await?;
         }

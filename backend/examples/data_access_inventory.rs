@@ -253,7 +253,7 @@ mod tests {
         let mut out = Vec::new();
         worklists(&mut out)?;
         // Independent ceilings prevent progress in one area masking regressions elsewhere.
-        let ceilings = [260, 290, 339, 279, 351, 290];
+        let ceilings = [249, 282, 315, 279, 343, 290];
         let mut totals = [0usize; 6];
         let mut remaining = [0usize; 6];
         for line in std::str::from_utf8(&out).unwrap().lines().skip(1) {
@@ -469,6 +469,18 @@ mod tests {
             ("academy_upload/status/dao.rs", 0),
             ("access/dao.rs", 0),
             ("access_files/dao.rs", 0),
+            ("control/wire_read_dao.rs", 0),
+            ("coursework/teams/wire_read_dao.rs", 0),
+            ("deletion_review/confirm/wire_read_dao.rs", 0),
+            ("file_worker/lifecycle/wire_read_dao.rs", 0),
+            ("identity_worker/internal/wire_read_dao.rs", 0),
+            ("jobs/changes/consent/apply/wire_read_dao.rs", 0),
+            ("jobs/creation/write/wire_read_dao.rs", 0),
+            ("jobs/release/emergency/wire_read_dao.rs", 0),
+            ("jobs/release/wire_read_dao.rs", 0),
+            ("launch_worker/ags/wire_read_dao.rs", 0),
+            ("orders/wire_read_dao.rs", 0),
+            ("staff_api/time_actions/wire_read_dao.rs", 0),
             ("analytics/wire_read_dao.rs", 0),
             ("attendance/register/wire_read_dao.rs", 0),
             ("catalogue/creator/wire_read_dao.rs", 0),

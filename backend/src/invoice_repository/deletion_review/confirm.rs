@@ -1,22 +1,23 @@
 use super::*;
 #[path = "operation_dao.rs"]
 mod operation_dao;
+#[path = "confirm/wire_read_dao.rs"]
+mod wire_read_dao;
 pub(super) async fn lock_actor(db: &mut PgConnection) -> Result<()> {
     for key in ["permanent-deletion", "portal-user-activation"] {
         crate::invoice_repository::context_dao::Lock::key(key)
             .acquire(db)
             .await?;
     }
-    for sql in [
-        "select id from public.profiles where id=auth.uid() and active for share",
-        "select role from public.user_roles where user_id=auth.uid() order by role for share",
-        "select organisation_id from public.client_organisation_memberships where user_id=auth.uid() order by organisation_id for share",
-        "select id from public.organisations where id in(select organisation_id from public.client_organisation_memberships where user_id=auth.uid()) order by id for share",
+    for gate in [
+        wire_read_dao::ActorGate::Profile,
+        wire_read_dao::ActorGate::Roles,
+        wire_read_dao::ActorGate::Memberships,
+        wire_read_dao::ActorGate::Organisations,
     ] {
-        sqlx::query(sql).execute(&mut *db).await?;
+        wire_read_dao::lock_actor_gate(db, gate).await?;
     }
-    sqlx::query("select id from public.profiles where id=auth.uid() and active")
-        .fetch_optional(db)
+    wire_read_dao::require_active_actor(db)
         .await?
         .ok_or(DENIED)?;
     Ok(())
@@ -115,12 +116,7 @@ pub(super) async fn scoped(
         return Err(CHANGED);
     }
     if kind == "job" {
-        for q in [
-            "select id from public.jobs where id=$1::text::uuid for share",
-            "select id from public.course_runs where id in(select course_run_id from public.jobs where id=$1::text::uuid) for share",
-        ] {
-            sqlx::query(q).bind(&id).execute(&mut *db).await?;
-        }
+        wire_read_dao::lock_job_scope(db, &id).await?;
     }
     let actor = authority::authorize(db, &kind, &id).await?.ok_or(DENIED)?;
     let cat = Catalog::load(db).await?;

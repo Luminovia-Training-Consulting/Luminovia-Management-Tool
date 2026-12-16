@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 pub(super) async fn change(
     db: &mut PgConnection,
     key: &str,
@@ -27,10 +28,7 @@ pub(super) async fn change(
         if locked {
             return Err(STALE);
         }
-        sqlx::query("delete from private.cw_assign_teams where id=$1::text::uuid")
-            .bind(&team)
-            .execute(db)
-            .await?;
+        wire_read_dao::remove(db, &team).await?;
         return Ok(team);
     }
     let title = string(v, "title", 1, 100)?;
@@ -74,15 +72,16 @@ pub(super) async fn change(
             .scalar_all(&mut *db)
             .await?;
     if prior != ids {
-        if locked||sqlx::query("select id from private.coursework_attempts where team_id is null and user_id=any($1::text[]::uuid[]) limit 1")
-            .bind(&ids).fetch_optional(&mut *db).await?.is_some(){return Err(STALE)}
-        let active=sqlx::query("select user_id from private.cw_lock_enrolment where status='enrolled' and user_id=any($1::text[]::uuid[]) order by user_id for share")
-            .bind(&ids).fetch_all(&mut *db).await?;
-        if active.len() != ids.len() {
+        if locked || wire_read_dao::attempted(&mut *db, &ids).await? {
+            return Err(STALE);
+        }
+        let active = wire_read_dao::enrolled(&mut *db, &ids).await?;
+        if active != ids.len() {
             return Err(DENIED);
         }
-        if sqlx::query("select user_id from private.coursework_members where team_id<>$1::text::uuid and user_id=any($2::text[]::uuid[]) limit 1")
-            .bind(&team).bind(&ids).fetch_optional(&mut *db).await?.is_some(){return Err(STALE)}
+        if wire_read_dao::other_team(&mut *db, &team, &ids).await? {
+            return Err(STALE);
+        }
     }
     if previous.is_none() {
         if rows.len() >= 50 {
@@ -93,20 +92,24 @@ pub(super) async fn change(
         )
         .await?;
     } else {
-        let change=sqlx::query("update private.cw_assign_teams set title=$1,due_at=$2::text::timestamptz,max_attempts=$3,rubric=$4::text::jsonb,version=$5
-            where id=$6::text::uuid and version=$7")
-            .bind(title).bind(due).bind(limit).bind(rubric).bind(expected.checked_add(1).ok_or(STALE)?).bind(&team).bind(expected).execute(&mut *db).await?;
-        if change.rows_affected() != 1 {
+        let changed = wire_read_dao::update(
+            &mut *db,
+            &team,
+            title,
+            due,
+            limit,
+            rubric,
+            expected.checked_add(1).ok_or(STALE)?,
+            expected,
+        )
+        .await?;
+        if changed != 1 {
             return Err(STALE);
         }
     }
     if prior != ids {
-        sqlx::query("delete from private.cw_assign_members where team_id=$1::text::uuid")
-            .bind(&team)
-            .execute(&mut *db)
-            .await?;
-        sqlx::query("insert into private.cw_assign_members(assignment_id,team_id,user_id) select $1::text::uuid,$2::text::uuid,u from unnest($3::text[]::uuid[]) u")
-            .bind(key).bind(&team).bind(ids).execute(db).await?;
+        wire_read_dao::remove_members(&mut *db, &team).await?;
+        wire_read_dao::insert_members(db, &team, key, ids).await?;
     }
     Ok(team)
 }
