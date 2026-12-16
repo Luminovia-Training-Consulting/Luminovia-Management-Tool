@@ -214,11 +214,8 @@ pub(super) async fn scan(
     let updated = if matches!(operation, Scan::Start) {
         wire_read_dao::scanning_version(db, state).await?
     } else {
-        sqlx::query(crate::admin_activity::FILE)
-            .bind(state)
-            .bind(hash)
-            .bind(scanner)
-            .execute(&mut *db)
+        crate::invoice_repository::scoped_worker_dao::ScanWrite::File
+            .save(db, state, hash, scanner)
             .await?
             .rows_affected()
     };
@@ -237,11 +234,8 @@ pub(super) async fn scan(
     }
     if let Some(action) = audit {
         let user: &str = origin.try_get("uploader_id")?;
-        sqlx::query(crate::admin_activity::FILE_SCAN)
-            .bind(user)
-            .bind(action)
-            .bind(document)
-            .execute(db)
+        crate::invoice_repository::scoped_worker_dao::ScanWrite::File
+            .log(db, user, action, document)
             .await?;
     }
     Ok(Value::Null)

@@ -157,7 +157,11 @@ pub fn class_activity_hooks() -> &'static [ActivityHook] {
     static DEFAULT_SQL: LazyLock<String> = LazyLock::new(|| {
         crate::invoice_repository::activity_dao::wire(defaults_statement("", None))
     });
-    static DEFAULT_COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [DEFAULT_SQL.as_str()]);
+    static EDIT_SQL: LazyLock<String> = LazyLock::new(|| {
+        crate::invoice_repository::activity_dao::wire(update_defaults_query("", None))
+    });
+    static DEFAULT_COMMANDS: LazyLock<[&str; 2]> =
+        LazyLock::new(|| [DEFAULT_SQL.as_str(), EDIT_SQL.as_str()]);
     static HOOKS: LazyLock<[ActivityHook; 2]> = LazyLock::new(|| {
         [
             ("private.course_classes", "id", "all", &*COMMANDS),
@@ -266,4 +270,76 @@ pub(super) async fn create_defaults(
         .execute(db)
         .await?
         .rows_affected())
+}
+
+fn update_defaults_query(key: &str, selected: Option<&str>) -> sea_query::WithQuery {
+    use sea_query::{CommonTableExpression, Func, JoinType};
+    let view = "class_write_defaults";
+    let id = "organisation_id";
+    let write = Query::update()
+        .table(("private", view))
+        .value(
+            "contact_id",
+            Expr::val(selected.map(str::to_owned))
+                .cast_as("text")
+                .cast_as("uuid"),
+        )
+        .and_where(Expr::col(id).eq(uuid(key)))
+        .take();
+    let mut query = crate::invoice_repository::activity_dao::revised_by(
+        write,
+        "company_dispatch_settings",
+        view,
+        id,
+        Expr::col(id),
+    );
+    let a = Expr::col(("c", "contact_id"));
+    let b = Expr::col(("previous", "contact_id"));
+    let different = a
+        .clone()
+        .ne(b.clone())
+        .or(a.clone().is_null().and(b.clone().is_not_null()))
+        .or(a.is_not_null().and(b.is_null()));
+    let difference = Query::select()
+        .expr(Func::cust("auth.uid"))
+        .expr(Expr::Constant("company.dispatch_contact_changed".into()))
+        .column(("c", id))
+        .from_as("changed", "c")
+        .join_as(
+            JoinType::InnerJoin,
+            ("private", view),
+            "previous",
+            Expr::col(("c", id)).equals(("previous", id)),
+        )
+        .and_where(different)
+        .take();
+    let mut transition = Query::insert();
+    transition
+        .into_table(("private", "command_transitions"))
+        .columns(["actor_id", "action", "resource_id"])
+        .select_from(difference)
+        .expect("fixed transition projection");
+    let mut notified = CommonTableExpression::new();
+    notified.table_name("notified").query(transition);
+    query.cte(notified);
+    query
+}
+pub(super) async fn update_defaults(
+    db: &mut PgConnection,
+    key: &str,
+    selected: Option<&str>,
+) -> Result<bool, Error> {
+    let (sql, args) = statement(&update_defaults_query(key, selected));
+    Ok(sqlx::query_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .is_some())
+}
+#[test]
+fn clearing_and_setting_contact_share_the_transition_signature() {
+    let sql = statement(&update_defaults_query("org", Some("contact")))
+        .0
+        .0;
+    assert_eq!(sql, class_activity_hooks()[1].3[1]);
+    assert!(sql.contains("IS NOT NULL") && sql.contains("company.dispatch_contact_changed"));
 }

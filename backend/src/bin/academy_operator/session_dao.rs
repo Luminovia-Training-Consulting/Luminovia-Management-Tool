@@ -1,4 +1,4 @@
-//! The admission transaction requires PostgreSQL SET TRANSACTION and
+//! The admission transaction uses SQLx transaction options and
 //! SHARE ROW EXCLUSIVE locks. These grammar forms have no SeaQuery
 //! representation. Only fixed statements are permitted here.
 use super::{PgConnection, Result};
@@ -6,17 +6,19 @@ use luminovia_backend::invoice_repository::builder::{statement, text};
 use sea_query::{Expr, ExprTrait, Func, LockType, Query};
 use sqlx::postgres::PgRow;
 
-pub(super) async fn configure(
-    db: &mut PgConnection,
+pub(super) async fn begin<'a>(
+    connection: &'a mut PgConnection,
     read_only: bool,
     name: &str,
     user: &str,
-) -> Result<()> {
-    if read_only {
-        sqlx::query("set transaction isolation level repeatable read, read only")
-            .execute(&mut *db)
-            .await?;
-    }
+) -> Result<sqlx::Transaction<'a, sqlx::Postgres>> {
+    use sqlx::Connection;
+    let mut tx = if read_only {
+        connection.begin_with("begin isolation level repeatable read, read only").await?
+    } else {
+        connection.begin().await?
+    };
+    let db = &mut *tx;
     // Configure the transaction locally in one round trip. Keep admission in a
     // separate statement to guarantee it runs with the selected search path.
     let mut settings = Query::select();
@@ -61,7 +63,7 @@ pub(super) async fn configure(
         .fetch_optional(db)
         .await?
         .ok_or("target")?;
-    Ok(())
+    Ok(tx)
 }
 pub(super) async fn identity(db: &mut PgConnection) -> Result<PgRow> {
     let (sql, args) = statement(

@@ -46,10 +46,15 @@ fn changed(events: &mut SelectStatement, key: &'static str) {
     );
 }
 fn file(view: &'static str, field: &'static str, value: Expr) -> WithQuery {
+    let condition = if view == "act_receivable_classify" {
+        Expr::col("kind").eq("material")
+    } else {
+        Expr::col("deleted_at").is_null()
+    };
     let write = Query::update()
         .table(("private", view))
         .value(field, value)
-        .and_where(Expr::col("deleted_at").is_null())
+        .and_where(condition)
         .returning_all()
         .take();
     let mut events = business("documents", "updated", Expr::col(("c", "id")));
@@ -368,6 +373,7 @@ fn revoke(now: &str) -> WithQuery {
     enrol(write, "updated", false, now)
 }
 pub(super) enum Scoped<'a> {
+    Classify,
     Delete,
     Rename(&'a str),
     Archive,
@@ -388,6 +394,11 @@ pub(super) enum Scoped<'a> {
 impl Scoped<'_> {
     fn query(self) -> WithQuery {
         match self {
+            Self::Classify => file(
+                "act_receivable_classify",
+                "kind",
+                Expr::Constant("invoice".into()),
+            ),
             Self::Delete => file("act_filing_owned", "deleted_at", clock(&write_time())),
             Self::Rename(n) => file("act_filing_owned", "original_name", Expr::val(n)),
             Self::Archive => file("act_filing_archive", "deleted_at", clock(&write_time())),
@@ -415,6 +426,7 @@ impl Scoped<'_> {
 }
 #[derive(Clone, Copy)]
 pub enum ScopedWrite {
+    Classify,
     Delete,
     Rename,
     Archive,
@@ -432,9 +444,10 @@ pub enum ScopedWrite {
     Class,
     Remove,
 }
-static SIGNED: LazyLock<[String; 16]> = LazyLock::new(|| {
+static SIGNED: LazyLock<[String; 17]> = LazyLock::new(|| {
     use Scoped::*;
     [
+        Classify,
         Delete,
         Rename(""),
         Archive,
@@ -466,35 +479,35 @@ type Hook = (
     &'static [&'static str],
 );
 pub fn scoped_activity_hooks() -> &'static [Hook] {
-    static SQL: LazyLock<[&str; 16]> = LazyLock::new(|| SIGNED.each_ref().map(String::as_str));
+    static SQL: LazyLock<[&str; 17]> = LazyLock::new(|| SIGNED.each_ref().map(String::as_str));
     static HOOKS: LazyLock<[Hook; 7]> = LazyLock::new(|| {
         [
-            ("public.documents", "id", "job_material", &SQL[..3]),
+            ("public.documents", "id", "job_material", &SQL[..4]),
             (
                 "public.course_enrolments",
                 "course_run_id",
                 "all",
-                &SQL[3..8],
+                &SQL[4..9],
             ),
             (
                 "private.company_lecturers",
                 "organisation_id",
                 "all",
-                &SQL[8..10],
+                &SQL[9..11],
             ),
-            ("public.organisations", "id", "all", &SQL[10..11]),
+            ("public.organisations", "id", "all", &SQL[11..12]),
             (
                 "public.organisation_private_details",
                 "organisation_id",
                 "all",
-                &SQL[11..13],
+                &SQL[12..14],
             ),
-            ("public.profiles", "id", "all", &SQL[13..14]),
+            ("public.profiles", "id", "all", &SQL[14..15]),
             (
                 "private.company_participant_memberships",
                 "organisation_id",
                 "all",
-                &SQL[14..],
+                &SQL[15..],
             ),
         ]
     });
@@ -506,7 +519,7 @@ fn scoped_commands_preserve_journals_and_signatures() {
         .iter()
         .flat_map(|h| h.3)
         .collect::<std::collections::HashSet<_>>();
-    assert_eq!(all.len(), 16);
+    assert_eq!(all.len(), 17);
     assert!(all.iter().all(|q| q.contains("command_business_activity")));
     for (kind, q) in [
         (
@@ -572,4 +585,12 @@ fn separate_path_enrolment_scope() {
         )),
         ScopedWrite::path_signature()
     );
+}
+
+#[test]
+fn classification_only_updates_materials() {
+    let sql = ScopedWrite::Classify.signature();
+    assert!(sql.contains("act_receivable_classify") && sql.contains("'invoice'"));
+    assert!(!sql.contains("deleted_at"));
+    assert!(scoped_activity_hooks()[0].3.contains(&sql));
 }

@@ -62,8 +62,7 @@ async fn keys() -> Result<Arc<Vec<Key>>> {
         .try_with(|s| s.pool.clone())
         .map_err(|_| UNAVAILABLE)?
         .ok_or(UNAVAILABLE)?;
-    let (sql, args) = wire_read_dao::key_query();
-    let rows = sqlx::query_with(sql, args).fetch_all(&pool).await?;
+    let rows = wire_read_dao::load_keys(&pool).await?;
     if rows.is_empty() || rows.len() > 256 {
         return Err(UNAVAILABLE);
     }
@@ -167,18 +166,11 @@ pub(super) async fn search_messages(
     // Reject oversized searches before fetching bodies or doing any costly
     // OpenPGP work. Both reads use the same actor-bound transaction snapshot.
     let cap = usize::try_from(limit).map_err(|_| INVALID)?;
-    let (sql, args) = wire_read_dao::overflow_query(limit as u64);
-    if sqlx::query_with(sql, args)
-        .fetch_optional(&mut *db)
-        .await?
-        .is_some()
-    {
+    if wire_read_dao::oversized(db, limit as u64).await? {
         return Err(ReadError::TooLarge);
     }
 
-    let (sql, args) =
-        wire_read_dao::search_query(limit.checked_add(1).ok_or(INVALID)? as u64);
-    let mut stream = sqlx::query_with(sql, args).fetch(db);
+    let mut stream = wire_read_dao::messages(db, limit.checked_add(1).ok_or(INVALID)? as u64);
     let mut seen = 0;
     loop {
         let mut batch = Vec::with_capacity(100);

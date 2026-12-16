@@ -12,6 +12,7 @@ mod exams;
 use dao::{Gate, lock};
 mod personal;
 mod support;
+pub use support::support_grant_signatures;
 
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;

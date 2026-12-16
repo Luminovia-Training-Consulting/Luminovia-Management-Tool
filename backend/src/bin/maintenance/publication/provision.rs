@@ -204,24 +204,27 @@ insert into portal_publication.schedule(family) values ('course'),('job');"#
  where e.course_run_id=t.target and (e.course_content_version is null or e.course_content_version=r.version)) with local check option"#,
         "select,update(course_content_version)",
     )?;
-    let rows = r#"select actor_id,action,resource_id,details from public.audit_events a
+    view(w, "audit", AUDIT_ROWS, "insert")?;
+    audit_views(w)?;
+    super::job_views::install(w)?;
+    writeln!(w, "commit;")
+}
+const AUDIT_ROWS: &str = r#"select actor_id,action,resource_id,details from public.audit_events a
  where exists(select from portal_publication.target t where t.target=a.resource_id
  and ((a.actor_id is null and ((t.family='course' and a.action='course.content.review_blocked') or
  (t.family='job' and a.action='job.publication.blocked'))) or (a.actor_id=t.actor and
  ((t.family='course' and a.action='course.content.published') or (t.family='job' and a.action='job.lifecycle.published')))))
  with local check option"#;
-    view(w, "audit", rows, "insert")?;
+fn audit_views(w: &mut impl Write) -> io::Result<()> {
     audit_producers::PUBLICATION.source(
         w,
         LOGIN,
         "portal_publication.journal_source",
-        rows,
+        AUDIT_ROWS,
         luminovia_backend::admin_activity::PUBLICATION,
     )?;
     audit_producers::PUBLICATION.target(w, LOGIN)?;
-    audit_producers::install(w, LOGIN)?;
-    super::job_views::install(w)?;
-    writeln!(w, "commit;")
+    audit_producers::install(w, LOGIN)
 }
 pub(super) fn view(w: &mut impl Write, name: &str, body: &str, rights: &str) -> io::Result<()> {
     writeln!(
@@ -236,7 +239,8 @@ pub(super) fn view(w: &mut impl Write, name: &str, body: &str, rights: &str) -> 
 }
 
 /// Print an atomic update for an existing, paused scheduler. Never recreate
-/// the schema, schedule, cursor, grants on unrelated views or journal.
+/// the schema, schedule, cursor or journal rows. Refresh the audit gates
+/// together with the job views so both writer generations remain usable.
 pub(crate) fn refresh_job_views(w: &mut impl Write) -> io::Result<()> {
     writeln!(
         w,
@@ -275,6 +279,24 @@ select (case when current_user=session_user and exists(select from pg_roles wher
     ] {
         writeln!(w, "drop view if exists portal_publication.{view} restrict;")?;
     }
+    audit_views(w)?;
     super::job_views::install(w)?;
     writeln!(w, "commit;")
+}
+
+#[test]
+fn refresh_keeps_legacy_and_bound_receipts_without_touching_scheduler_state() {
+    use sha2::{Digest, Sha256};
+    let mut bytes = Vec::new();
+    refresh_job_views(&mut bytes).unwrap();
+    let script = String::from_utf8(bytes).unwrap();
+    for q in [
+        luminovia_backend::admin_activity::PUBLICATION,
+        luminovia_backend::invoice_repository::worker_receipts_dao::publication_audit_signature(),
+    ] {
+        let hash = format!("{:x}", Sha256::digest(q.as_bytes()));
+        // One signature each in source view, journal target and trigger fence.
+        assert!(script.matches(&hash).count() >= 3);
+    }
+    assert!(!script.contains("update portal_publication.schedule"));
 }

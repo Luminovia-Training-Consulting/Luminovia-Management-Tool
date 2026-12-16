@@ -1,7 +1,11 @@
 use super::{PgConnection, Result, Subject};
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Order, Query, SelectStatement};
+use sea_query::{
+    CommonTableExpression, Expr, ExprTrait, Func, OnConflict, Order, Query, SelectStatement,
+    SubQueryStatement, WithQuery,
+};
 use sqlx::postgres::PgRow;
+use std::sync::LazyLock;
 
 pub(super) async fn subject(db: &mut PgConnection) -> Result<Option<Subject>> {
     let (sql, args) = statement(
@@ -113,9 +117,11 @@ pub(super) async fn recipient(db: &mut PgConnection) -> Result<Option<String>> {
         .await?)
 }
 
+#[derive(Default)]
 pub(super) struct Issue<'a> {
     pub(super) id: &'a str,
-    pub(super) subject: &'a Subject,
+    pub(super) installation: &'a str,
+    pub(super) actor: &'a str,
     pub(super) recipient: &'a str,
     pub(super) email: &'a str,
     pub(super) scope: &'a str,
@@ -126,32 +132,127 @@ pub(super) struct Issue<'a> {
     pub(super) expires: String,
 }
 
+fn timestamp(value: String) -> Expr {
+    Expr::val(value).cast_as("text").cast_as("timestamptz")
+}
+// Only an accepted write can create a receipt. The issue view has no
+// SELECT permission, so only return a constant on that path.
+fn journal(
+    write: impl Into<SubQueryStatement>,
+    actor: Expr,
+    action: &'static str,
+    grant: Expr,
+) -> WithQuery {
+    let mut changed = CommonTableExpression::new();
+    changed.table_name("changed").query(write);
+    let events = Query::select()
+        .expr(actor)
+        .expr(Expr::Constant(action.into()))
+        .expr(grant)
+        .from("changed")
+        .take();
+    let record = Query::insert()
+        .into_table(("private", "journal_support"))
+        .columns(["actor_id", "action", "resource_id"])
+        .select_from(events)
+        .expect("fixed support journal fields")
+        .on_conflict(OnConflict::new().do_nothing().to_owned())
+        .take();
+    let mut q = WithQuery::new();
+    q.cte(changed).query(record);
+    q
+}
+fn issue_query(i: Issue<'_>) -> WithQuery {
+    let write = Query::insert()
+        .into_table(("private", "academy_support_mutate_issue"))
+        .columns([
+            "id",
+            "installation_id",
+            "grantee_id",
+            "grantee_email",
+            "granted_by",
+            "scope",
+            "course_id",
+            "purpose",
+            "duration_minutes",
+            "granted_at",
+            "expires_at",
+        ])
+        .values_panic([
+            uuid(i.id),
+            uuid(i.installation),
+            uuid(i.recipient),
+            Expr::val(i.email),
+            uuid(i.actor),
+            Expr::val(i.scope),
+            Expr::val(i.course.map(str::to_owned))
+                .cast_as("text")
+                .cast_as("uuid"),
+            Expr::val(i.purpose),
+            Expr::val(i.minutes),
+            timestamp(i.now),
+            timestamp(i.expires),
+        ])
+        .on_conflict(OnConflict::new().do_nothing().to_owned())
+        .returning(Query::returning().expr(Expr::Constant(1.into())))
+        .take();
+    journal(
+        write,
+        Func::cust("auth.uid").into(),
+        "academy.support.granted",
+        uuid(i.id),
+    )
+}
+fn revoke_query(now: String) -> WithQuery {
+    let write = Query::update()
+        .table(("private", "academy_support_mutate_revoke"))
+        .value("revoked_at", timestamp(now))
+        .value("revoked_by", Func::cust("auth.uid"))
+        .and_where(Expr::col("revoked_at").is_null())
+        .returning(Query::returning().columns(["id", "revoked_by"]))
+        .take();
+    journal(
+        write,
+        Expr::col("revoked_by"),
+        "academy.support.revoked",
+        Expr::col("id"),
+    )
+}
 pub(super) async fn issue(db: &mut PgConnection, i: Issue<'_>) -> Result<()> {
-    sqlx::query(crate::admin_activity::ISSUE)
-        .bind(i.id)
-        .bind(&i.subject.installation)
-        .bind(i.recipient)
-        .bind(i.email)
-        .bind(&i.subject.id)
-        .bind(i.scope)
-        .bind(i.course)
-        .bind(i.purpose)
-        .bind(i.minutes)
-        .bind(i.now)
-        .bind(i.expires)
-        .execute(db)
-        .await?;
+    let (s, a) = statement(&issue_query(i));
+    sqlx::query_with(s, a).execute(db).await?;
     Ok(())
 }
-
 pub(super) async fn revoke(db: &mut PgConnection, now: String) -> Result<()> {
-    sqlx::query(crate::admin_activity::REVOKE)
-        .bind(now)
-        .execute(db)
-        .await?;
+    let (s, a) = statement(&revoke_query(now));
+    sqlx::query_with(s, a).execute(db).await?;
     Ok(())
 }
-
+pub fn support_grant_signatures() -> [&'static str; 2] {
+    use crate::invoice_repository::activity_dao::wire;
+    static SQL: LazyLock<[String; 2]> = LazyLock::new(|| {
+        [
+            wire(issue_query(Issue::default())),
+            wire(revoke_query(String::new())),
+        ]
+    });
+    [&SQL[0], &SQL[1]]
+}
+#[test]
+fn course_grants_do_not_leak_fields_or_change_signatures() {
+    use crate::invoice_repository::activity_dao::wire;
+    let [issue, revoke] = support_grant_signatures();
+    let sample = Issue {
+        course: Some("course"),
+        email: "confidential@example.org",
+        minutes: 90,
+        ..Issue::default()
+    };
+    assert_eq!(wire(issue_query(sample)), issue);
+    assert_eq!(wire(revoke_query("later".into())), revoke);
+    assert!(revoke.contains("IS NULL"));
+    assert_eq!(issue.matches("ON CONFLICT").count(), 2);
+}
 pub(super) async fn reads(db: &mut PgConnection) -> Result<Vec<(i64, String, String)>> {
     let (sql, args) = statement(
         Query::select()

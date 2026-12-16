@@ -3,8 +3,8 @@
 use super::{ReadError, authoring, period::bounded, records::instant};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
-#[path = "../assignment_snapshot_sql.rs"]
-mod sql;
+mod dao;
+pub use dao::assignment_snapshot_signatures;
 
 type Result<T> = std::result::Result<T, ReadError>;
 
@@ -84,15 +84,15 @@ impl Slot {
             sealed,
         }))
     }
-    fn envelope(self) -> Value {
-        json!({"slot":self.data,"position":self.order.2,
+    fn envelope(self, index: usize) -> Value {
+        json!({"index":index,"slot":self.data,"position":self.order.2,
              "omit_base":self.omit_base,"omit_delta":self.omit_delta})
     }
 }
 
 async fn save(db: &mut PgConnection, claim: &str) -> Result<()> {
     let mut slots = Vec::new();
-    for row in bounded(sqlx::query(sql::CHECK).fetch_all(&mut *db).await?)? {
+    for row in bounded(dao::facts(db).await?)? {
         if let Some(slot) = Slot::read(row)? {
             slots.push(slot);
         }
@@ -101,23 +101,21 @@ async fn save(db: &mut PgConnection, claim: &str) -> Result<()> {
         return Ok(());
     }
     slots.sort_unstable_by(|a, b| a.order.cmp(&b.order));
-    let (query, payload) = if slots.iter().any(|s| s.sealed) {
-        (
-            sql::COPY,
-            Value::Array(slots.into_iter().map(Slot::envelope).collect()),
-        )
-    } else {
-        (
-            sql::SAVE,
-            Value::Array(slots.into_iter().map(|s| s.data).collect()),
-        )
-    };
-    let saved = sqlx::query(query)
-        .bind(claim)
-        .bind(payload.to_string())
-        .execute(db)
-        .await?;
-    if saved.rows_affected() != 1 {
+    let sealed = slots.iter().any(|s| s.sealed);
+    let payload = Value::Array(
+        slots
+            .into_iter()
+            .enumerate()
+            .map(|(index, slot)| {
+                if sealed {
+                    slot.envelope(index)
+                } else {
+                    slot.data
+                }
+            })
+            .collect(),
+    );
+    if !dao::persist(db, claim, payload.to_string(), sealed).await? {
         return Err(ReadError::Conflict);
     }
     Ok(())

@@ -51,13 +51,12 @@ pub(super) async fn rotate(
     old: Vec<i64>,
     next: Vec<i64>,
 ) -> Result<u64> {
-    Ok(sqlx::query(luminovia_backend::PUSH_KEY_ROTATION)
-        .bind(ids)
-        .bind(old)
-        .bind(next)
-        .execute(db)
-        .await?
-        .rows_affected())
+    Ok(
+        luminovia_backend::invoice_repository::worker_receipts_dao::rotate_devices(
+            db, ids, old, next,
+        )
+        .await?,
+    )
 }
 pub(super) async fn save(db: &mut PgConnection, key: String, enabled: bool) -> Result<u64> {
     let (s, v) = statement(

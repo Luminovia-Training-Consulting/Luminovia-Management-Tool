@@ -107,12 +107,10 @@ pub(super) async fn proof(db: &mut PgConnection, version: &str) -> Result<(Strin
         .ok_or(DENIED)
 }
 async fn classify(db: &mut PgConnection) -> Result<()> {
-    if sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_RECEIVABLE_CLASSIFY,
-    )
-    .execute(db)
-    .await?
-    .rows_affected()
+    if crate::invoice_repository::scoped_activity_dao::Scoped::Classify
+        .execute(db)
+        .await?
+        .rows_affected()
         != 1
     {
         return Err(DENIED);
@@ -142,23 +140,22 @@ pub(super) async fn register(
         return Err(DENIED);
     }
     classify(db).await?;
-    let event = commerce::Event::begin(db, &commerce::source::INVOICE, false).await?;
-    let entry: String = sqlx::query_scalar(event.command_text())
-        .bind(group.org)
-        .bind(bill.number)
-        .bind(bill.issued)
-        .bind(bill.due)
-        .bind(bill.currency)
-        .bind(decimal(bill.total))
-        .bind(decimal(group.accepted))
-        .bind(bill.reason)
-        .bind(group.refs.to_string())
-        .bind(doc)
-        .bind(bill.version)
-        .bind(hash)
-        .fetch_one(&mut *db)
-        .await?;
-    event.enqueue(db, &entry).await?;
+    let entry = commerce::Command::Register(commerce::Invoice {
+        org: &group.org,
+        number: &bill.number,
+        issued: &bill.issued,
+        due: &bill.due,
+        currency: &bill.currency,
+        total: decimal(bill.total),
+        accepted: decimal(group.accepted),
+        reason: &bill.reason,
+        refs: group.refs.to_string(),
+        document: &doc,
+        version: &bill.version,
+        hash: &hash,
+    })
+    .record(db)
+    .await?;
     let n = ledger_dao::invoice_items(db, &entry, &bill.ids).await?;
     if n != bill.ids.len() as u64 {
         return Err(STALE);

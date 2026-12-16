@@ -124,7 +124,13 @@ pub(super) async fn publication(db: &mut PgConnection) -> Result<Option<PgRow>, 
     );
     sqlx::query_with(sql, args).fetch_optional(db).await
 }
-pub(super) fn slots() -> SelectStatement {
+pub(super) async fn last_request_slot(
+    db: &mut PgConnection,
+) -> super::Result<Option<jiff::Timestamp>> {
+    let (sql, args) = statement(&slots());
+    crate::invoice_repository::period::final_end(db, sqlx::query_with(sql, args)).await
+}
+fn slots() -> SelectStatement {
     Query::select()
         .expr(text("ends_at"))
         .from(("private", "request_write_slots"))

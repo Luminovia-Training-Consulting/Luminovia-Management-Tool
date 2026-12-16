@@ -4,7 +4,7 @@
 //! and the SHA-256 of the immutable bytes processed by the scanner.
 use super::{BAD, DENIED, ReadError, Result, id, policy::Scope, select};
 use crate::invoice_repository::file_worker::{Verdict, digest};
-use sqlx::{PgConnection, Postgres, Row, Transaction};
+use sqlx::{Postgres, Row, Transaction};
 mod wire_read_dao;
 pub struct Scan<'a> {
     pub installation: &'a str,
@@ -53,43 +53,6 @@ pub async fn learning_upload_scan(
 ) -> Result<String> {
     run(tx, s, Scope::Learning).await
 }
-async fn lock(db: &mut PgConnection, scope: Scope) -> Result<()> {
-    // Match the respective reservation's actor/course lock order.
-    // Sequential statements retain lock ordering and independent snapshots.
-    // Returning only a constant avoids transferring private row contents.
-    const PERSON: &str = "
-        select 1 from private.learning_worker_identity for share;
-        select 1 from private.learning_worker_profile for share;
-        select 1 from private.learning_worker_roles order by role for share;";
-    const COURSE: &str = "
-        select 1 from private.learning_worker_course for no key update;
-        select 1 from private.learning_worker_company for share;
-        select 1 from private.learning_worker_premium for share;";
-    const INSTALLATION: &str = "
-        select 1 from private.learning_worker_installation for share;
-        select 1 from private.learning_worker_platform for share;";
-    const TARGET: &str = "
-        select 1 from private.learning_worker_client for share;
-        select 1 from private.learning_worker_participant for share;
-        select 1 from private.learning_worker_enrolment for share;
-        select 1 from private.learning_worker_room for share;
-        select 1 from private.learning_worker_member for share;
-        select 1 from private.learning_worker_session for share;
-        select 1 from private.learning_worker_portfolio for share;
-        select 1 from private.learning_worker_h5p for share;
-        select 1 from private.learning_worker_scorm for share;
-        select 1 from private.learning_worker_submission for share;
-        select 1 from private.learning_worker_academy for share;";
-    let (first, second) = if scope == Scope::Academy {
-        (PERSON, COURSE)
-    } else {
-        (COURSE, PERSON)
-    };
-    for group in [INSTALLATION, first, second, TARGET] {
-        sqlx::Executor::execute(&mut *db, group).await?;
-    }
-    Ok(())
-}
 async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: Scope) -> Result<String> {
     let db = &mut **tx;
     if !super::dao::service(db).await? {
@@ -136,7 +99,7 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: Scope) -> R
             .acquire(&mut *db)
             .await?;
     }
-    lock(db, scope).await?;
+    super::dao::lock(db, scope).await?;
     if scope == Scope::Submission {
         super::submission::admit(db).await?;
     }
@@ -228,13 +191,10 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: Scope) -> R
     {
         return Err(BAD);
     }
-    let ver = sqlx::query(crate::admin_activity::LEARNING)
-        .bind(state)
-        .bind(next_hash)
-        .bind(scanner)
-        .bind(previous)
-        .execute(&mut *db)
-        .await?;
+    let write = crate::invoice_repository::scoped_worker_dao::ScanWrite::Learning {
+        previous: &previous,
+    };
+    let ver = write.save(db, state, next_hash, scanner).await?;
     if ver.rows_affected() != 1 {
         return Err(DENIED);
     }
@@ -246,12 +206,7 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: Scope) -> R
         return Err(DENIED);
     }
     if let Some(action) = action {
-        sqlx::query(crate::admin_activity::LEARNING_SCAN)
-            .bind(actor)
-            .bind(action)
-            .bind(doc)
-            .execute(db)
-            .await?;
+        write.log(db, &actor, action, &doc).await?;
     }
     Ok(lease)
 }

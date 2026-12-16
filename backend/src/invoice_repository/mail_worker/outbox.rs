@@ -79,7 +79,7 @@ async fn lease(
         } else {
             None
         };
-        signed_dao::expired(db, uncertain, &at, events).await?;
+        transition_dao::expired(db, uncertain, &at, events).await?;
     }
     let rows = dao::candidates(db, push, limit, &at).await?;
     if rows.is_empty() {
@@ -210,10 +210,10 @@ async fn finish(
     } else {
         None
     };
-    signed_dao::finish(
+    transition_dao::finish(
         db,
         push,
-        signed_dao::Outcome {
+        transition_dao::Outcome {
             state,
             delay,
             outcome,

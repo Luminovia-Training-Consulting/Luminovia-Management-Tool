@@ -303,9 +303,7 @@ pub(in crate::invoice_repository::catalogue) async fn repeat(
 ) -> Result<Value> {
     let source = Request::select(db, &a.p_request_id, false).await?;
     let company = wire_read_dao::company(&mut *db).await?.ok_or(DENIED)?;
-    let (sql, args) = crate::invoice_repository::builder::statement(&operations_dao::slots());
-    let last =
-        crate::invoice_repository::period::final_end(db, sqlx::query_with(sql, args)).await?;
+    let last = operations_dao::last_request_slot(db).await?;
     if last.ok_or(DENIED)? > Timestamp::now() {
         return Err(DENIED);
     }

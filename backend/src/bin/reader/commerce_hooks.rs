@@ -64,7 +64,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
  and obj_description(t.oid,'pg_trigger')=({seal}))))
  then '{login}' else '' end)::regrole;
 {shape} when ((session_user='{login}'::name and current_user='authenticated'::name
- and pg_trigger_depth()=0 and current_query()=$command${}$command$
+ and pg_trigger_depth()=0 and (current_query()=$command${}$command$ or encode(sha256(convert_to(current_query(),'UTF8')),'hex')='{}')
  and current_setting('luminovia.commerce_query',true)=current_query()
  and nullif(current_setting('luminovia.commerce_batch',true),'') is not null
  and ({scope})) is not true)
@@ -72,7 +72,8 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
 select format('comment on trigger {name} on {table} is %L',{seal})
  from pg_trigger t where t.tgrelid='{table}'::regclass and t.tgname='{name}'
  \gexec"#,
-            source.query
+            super::current(source),
+            super::previous(source)
         )?;
     }
     Ok(())

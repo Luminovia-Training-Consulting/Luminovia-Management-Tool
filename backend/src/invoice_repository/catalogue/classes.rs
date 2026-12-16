@@ -239,15 +239,7 @@ pub(super) async fn contact(db: &mut PgConnection, p: Selection) -> Result<Value
         }
         (None, None) => None,
     };
-    if sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_CLASS_WRITE_DEFAULTS,
-    )
-    .bind(&selected)
-    .bind(&key)
-    .fetch_optional(&mut *db)
-    .await?
-    .is_none()
-    {
+    if !wire_read_dao::update_defaults(db, &key, selected.as_deref()).await? {
         wire_read_dao::create_defaults(db, &key, selected.as_deref()).await?;
     }
     read(db, &key).await

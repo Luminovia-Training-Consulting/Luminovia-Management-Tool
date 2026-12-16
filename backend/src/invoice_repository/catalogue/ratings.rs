@@ -24,18 +24,10 @@ struct Assignment {
     org: String,
 }
 async fn load(db: &mut PgConnection, class: &str, job: &str) -> Result<Assignment> {
-    let (sql, args) =
-        crate::invoice_repository::builder::statement(&wire_read_dao::assignment(class, job));
-    let (claim, course, org) = sqlx::query_as_with(sql, args)
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
-    Ok(Assignment { claim, course, org })
+    wire_read_dao::load(db, class, job).await?.ok_or(DENIED)
 }
 async fn complete(db: &mut PgConnection, claim: &str) -> Result<bool> {
-    let (sql, args) = crate::invoice_repository::builder::statement(&wire_read_dao::ends(claim));
-    let last =
-        crate::invoice_repository::period::final_end(db, sqlx::query_with(sql, args)).await?;
+    let last = wire_read_dao::last_slot(db, claim).await?;
     Ok(last.is_some_and(|t| t < Timestamp::now()))
 }
 pub(super) async fn read(db: &mut PgConnection, p: Query) -> Result<Value> {
@@ -61,11 +53,7 @@ pub(super) async fn read(db: &mut PgConnection, p: Query) -> Result<Value> {
     for row in &scores {
         let score = row.try_get::<i32, _>("score")?;
         if flag(row, "mine")? && Some(text(row, "run_id")?) == course.as_deref() {
-            let (sql, args) = crate::invoice_repository::builder::statement(
-                &wire_read_dao::comment(text(row, "id")?),
-            );
-            let comment: String = sqlx::query_scalar_with(sql, args)
-                .fetch_optional(&mut *db)
+            let comment = wire_read_dao::own_comment(db, text(row, "id")?)
                 .await?
                 .ok_or(STALE)?;
             rating =

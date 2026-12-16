@@ -155,3 +155,131 @@ pub(super) async fn link(
     );
     sqlx::query_scalar_with(s, a).fetch_optional(db).await
 }
+
+fn optional_uuid(value: Option<&str>) -> Expr {
+    Expr::val(value.map(str::to_owned))
+        .cast_as("text")
+        .cast_as("uuid")
+}
+pub(super) enum Origin<'a> {
+    Invitation(&'a str),
+    Link(&'a str),
+}
+
+pub(super) async fn change_class(
+    db: &mut PgConnection,
+    class_id: Option<&str>,
+    version: i32,
+    next: i32,
+) -> Result<Option<i32>, Error> {
+    let (sql, args) = statement(
+        Query::update()
+            .table(("private", "identity_membership"))
+            .value("class_id", optional_uuid(class_id))
+            .value("version", next)
+            .and_where(Expr::col("version").eq(version))
+            .returning(Query::returning().column("version")),
+    );
+    sqlx::query_scalar_with::<_, i32, _>(sql, args)
+        .fetch_optional(db)
+        .await
+}
+pub(super) struct Pending<'a> {
+    pub actor: &'a str,
+    pub user: &'a str,
+    pub org: &'a str,
+    pub class_id: Option<&'a str>,
+    pub origin: Origin<'a>,
+}
+pub(super) async fn pending(
+    db: &mut PgConnection,
+    previous: Option<i32>,
+    next: i32,
+    placement: Pending<'_>,
+) -> Result<Option<i32>, Error> {
+    let Pending {
+        actor,
+        user,
+        org,
+        class_id,
+        origin,
+    } = placement;
+    let (invite, link) = match origin {
+        Origin::Invitation(id) => (Some(id), None),
+        Origin::Link(id) => (None, Some(id)),
+    };
+    let (sql, args) = if let Some(version) = previous {
+        statement(
+            Query::update()
+                .table(("private", "identity_membership"))
+                .value("status", Expr::Constant("pending".into()))
+                .value("invitation_id", optional_uuid(invite))
+                .value("link_request_id", optional_uuid(link))
+                .value("invited_by", uuid(actor))
+                .value("class_id", optional_uuid(class_id))
+                .value("joined_at", Expr::Constant(sea_query::Value::String(None)))
+                .value("removed_at", Expr::Constant(sea_query::Value::String(None)))
+                .value("version", next)
+                .and_where(Expr::col("version").eq(version))
+                .returning(Query::returning().column("version")),
+        )
+    } else {
+        statement(
+            Query::insert()
+                .into_table(("private", "identity_membership"))
+                .columns([
+                    "organisation_id",
+                    "user_id",
+                    "status",
+                    "invitation_id",
+                    "link_request_id",
+                    "invited_by",
+                    "class_id",
+                    "version",
+                ])
+                .values_panic([
+                    uuid(org),
+                    uuid(user),
+                    Expr::Constant("pending".into()),
+                    optional_uuid(invite),
+                    optional_uuid(link),
+                    uuid(actor),
+                    optional_uuid(class_id),
+                    Expr::Constant(1.into()),
+                ])
+                .returning(Query::returning().column("version")),
+        )
+    };
+    sqlx::query_scalar_with(sql, args).fetch_optional(db).await
+}
+pub(super) async fn join_academy(
+    db: &mut PgConnection,
+    org: &str,
+    user: &str,
+    link: &str,
+    actor: &str,
+    joined: String,
+) -> Result<(), Error> {
+    let (sql, args) = statement(
+        Query::insert()
+            .into_table(("private", "identity_membership"))
+            .columns([
+                "organisation_id",
+                "user_id",
+                "status",
+                "link_request_id",
+                "invited_by",
+                "joined_at",
+            ])
+            .values_panic([
+                uuid(org),
+                uuid(user),
+                Expr::Constant("active".into()),
+                uuid(link),
+                uuid(actor),
+                Expr::val(joined).cast_as("text").cast_as("timestamptz"),
+            ]),
+    );
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}

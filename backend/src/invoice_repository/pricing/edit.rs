@@ -149,9 +149,7 @@ async fn terms(db: &mut PgConnection, r: &Request, row: &PgRow) -> Result<Terms>
 
 #[path = "edit_dao.rs"]
 mod dao;
-#[path = "../../commission_sql.rs"]
-mod statements;
-use statements::{INSERT, UPDATE};
+pub use dao::commission_quote_signatures;
 
 pub(super) async fn save(db: &mut PgConnection, mut r: Request) -> Result<Value> {
     let version = crate::invoice_repository::projection_dao::commission_job_for_id(&r.id)
@@ -200,31 +198,21 @@ pub(super) async fn save(db: &mut PgConnection, mut r: Request) -> Result<Value>
         )
         .await?;
     }
-    let result = sqlx::query(if exists { UPDATE } else { INSERT })
-        .bind(&r.id)
-        .bind(text(&row, "organisation_id")?)
-        .bind(decimal(r.budget.rate))
-        .bind(decimal(r.budget.total))
-        .bind(decimal(t.split.platform_basis_points.into()))
-        .bind(decimal(t.split.platform_total))
-        .bind(decimal(t.split.lecturer.rate))
-        .bind(decimal(t.split.lecturer.total))
-        .bind(text(&row, "currency")?)
-        .bind(decimal(t.regular))
-        .bind(decimal(t.senior))
-        .bind(t.policy)
-        .bind(r.percent.map(decimal))
-        .bind(r.daily.map(decimal))
-        .bind(r.fixed.map(decimal))
-        .bind(jiff::Timestamp::now().to_string())
-        .execute(&mut *db)
-        .await?;
+    let saved = dao::save_quote(
+        db,
+        &r,
+        &t,
+        text(&row, "organisation_id")?,
+        text(&row, "currency")?,
+        exists,
+    )
+    .await?;
     local_context!(&mut *db,
         "commission_job" => "",
         "commission_org" => "",
     )
     .await?;
-    if result.rows_affected() != 1 {
+    if !saved {
         return Err(ReadError::Conflict);
     }
     crate::invoice_repository::journal_dao::commission_audit(db, &r.id).await?;

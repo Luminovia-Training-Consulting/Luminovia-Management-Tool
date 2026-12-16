@@ -1,4 +1,4 @@
-use crate::invoice_repository::builder::statement;
+use crate::invoice_repository::builder::{statement, text as column_text, uuid_set};
 use sea_query::{Expr, ExprTrait, Func, Order, Query};
 use sqlx::{PgConnection, postgres::PgRow};
 
@@ -77,5 +77,68 @@ pub(super) async fn page(
                 .order_by(("r", "id"), Order::Asc)
                 .limit(50),
         );
+    Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
+}
+
+pub(super) async fn slots(db: &mut PgConnection, ids: &[String]) -> Result<Vec<PgRow>> {
+    let (sql, args) = statement(
+        Query::select()
+            .expr(column_text("course_run_id"))
+            .expr(column_text("id"))
+            .expr(column_text("starts_at"))
+            .expr(column_text("ends_at"))
+            .from(("private", "library_slots"))
+            .and_where(uuid_set("course_run_id", ids))
+            .order_by("course_run_id", Order::Asc)
+            .order_by("starts_at", Order::Asc)
+            .order_by("id", Order::Asc)
+            .limit(10001),
+    );
+    Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
+}
+
+pub(super) async fn offers(
+    db: &mut PgConnection,
+    ids: &[String],
+    internal: bool,
+) -> Result<Vec<PgRow>> {
+    let (sql, args) = statement(
+        Query::select()
+            .expr(column_text("id"))
+            .expr(column_text("course_run_id"))
+            .columns(["title", "status", "company_internal"])
+            .expr(column_text("claim_deadline"))
+            .columns(["capacity", "mine"])
+            .from(("private", "library_offers_v2"))
+            .and_where(uuid_set("course_run_id", ids))
+            .and_where(
+                Expr::val(!internal).or(Expr::col("company_internal").and(Expr::col("mine"))),
+            )
+            .order_by("course_run_id", Order::Asc)
+            .order_by("id", Order::Asc)
+            .limit(2001),
+    );
+    Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
+}
+
+pub(super) async fn templates(db: &mut PgConnection, keys: &[String]) -> Result<Vec<PgRow>> {
+    let (sql, args) = statement(
+        Query::select()
+            .expr(column_text("id"))
+            .columns([
+                "title",
+                "description",
+                "syllabus",
+                "prerequisites",
+                "exam_required",
+            ])
+            .expr(column_text("archived_at"))
+            .expr(column_text("owner_organisation_id"))
+            .expr(column_text("building_block_id"))
+            .expr(column_text("building_block_source_id"))
+            .from(("private", "library_templates"))
+            .and_where(uuid_set("id", keys))
+            .order_by("id", Order::Asc),
+    );
     Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
 }

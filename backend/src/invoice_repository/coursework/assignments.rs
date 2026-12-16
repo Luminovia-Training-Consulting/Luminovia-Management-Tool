@@ -115,16 +115,12 @@ pub(super) async fn current_extension(
     db: &mut PgConnection,
     user: &str,
 ) -> Result<Option<(i32, Timestamp)>> {
-    let (sql, args) =
-        crate::invoice_repository::builder::statement(&wire_read_dao::extension(user));
-    let row =
-        super::super::ordered_rows::latest(db, sqlx::query_with(sql, args), "version").await?;
+    let row = wire_read_dao::latest_extension(db, user).await?;
     row.map(|r| Ok((n(&r, "version")?, stamp(text(&r, "due_at")?)?)))
         .transpose()
 }
 async fn extensions(db: &mut PgConnection) -> Result<Value> {
-    let (sql, args) = crate::invoice_repository::builder::statement(&wire_read_dao::extensions());
-    let rows = super::super::ordered_rows::first(db, sqlx::query_with(sql, args)).await?;
+    let rows = wire_read_dao::current_extensions(db).await?;
     let mut items = Vec::new();
     for r in rows {
         items.push(json!({"user_id":text(&r,"user_id")?,"version":n(&r,"version")?,"due_at":instant(text(&r,"due_at")?)?}));
@@ -162,9 +158,7 @@ async fn attempts(db: &mut PgConnection, s: &Scope, offset: i32) -> Result<Value
         .collect::<Result<Vec<_>>>()?;
     let mut reviews = BTreeMap::<String, PgRow>::new();
     if !ids.is_empty() {
-        let (sql, args) =
-            crate::invoice_repository::builder::statement(&wire_read_dao::review_versions(&ids));
-        let current = super::super::ordered_rows::first(db, sqlx::query_with(sql, args)).await?;
+        let current = wire_read_dao::latest_reviews(db, &ids).await?;
         if !current.is_empty() {
             let attempts: Vec<String> = current
                 .iter()

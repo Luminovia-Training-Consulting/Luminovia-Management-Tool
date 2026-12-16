@@ -9,7 +9,6 @@ const WEBHOOK: &str =
        select $5::text::uuid,$6,id,$7::text::timestamptz from changed where $5::text is not null
        on conflict(id) do nothing) select 1 from changed";
 
-
 include!("../maintenance/auth_events/policy.rs");
 
 pub(super) fn install(out: &mut impl Write, login: &str, push: bool) -> io::Result<()> {
@@ -33,10 +32,17 @@ pub(super) fn install(out: &mut impl Write, login: &str, push: bool) -> io::Resu
             format!(r#""{login}""#),
             "webhook.delivery_",
             &["delivered", "failed", "cancelled"][..],
-            &[WEBHOOK, luminovia_backend::invoice_repository::webhook_finish_signature()][..],
+            &[
+                WEBHOOK,
+                luminovia_backend::invoice_repository::webhook_finish_signature(),
+            ][..],
         )
     };
-    let eligible = format!("{role} and {}", fingerprint(queries));
+    let mut signed = queries.to_vec();
+    if push {
+        signed.extend(luminovia_backend::invoice_repository::mail_worker::relay_signatures().push);
+    }
+    let eligible = format!("{role} and {}", fingerprint(&signed));
     // Pin only the legacy definition chain that registered delivery actions.
     // Never invoke the legacy audit policy during native provisioning.
     let actions = states

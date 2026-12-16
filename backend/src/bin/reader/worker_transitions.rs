@@ -4,6 +4,7 @@
 use super::{ACCOUNT, ACCOUNT_HASH, HOOKS, Hook, STATE, STATE_HASH, gate};
 use crate::participant_hooks::{Trigger, fingerprint};
 use luminovia_backend::invoice_repository::identity_worker::identity_transition_signatures;
+use luminovia_backend::invoice_repository::mail_worker::relay_signatures;
 use luminovia_backend::worker_transitions as sql;
 use std::io::{self, Write};
 
@@ -46,7 +47,9 @@ pub(super) fn paired(out: &mut impl Write, login: &str, h: &Hook) -> io::Result<
     let api = fingerprint(&active);
     let old_worker = fingerprint(queries);
     let next = identity_transition_signatures(table);
-    let new_worker = if next.is_empty() {
+    let new_worker = if *table == "mail_configuration_audit" {
+        fingerprint(&[sql::CONNECTION, relay_signatures().connection])
+    } else if next.is_empty() {
         old_worker.clone()
     } else {
         fingerprint(next)
@@ -61,6 +64,8 @@ pub(super) fn paired(out: &mut impl Write, login: &str, h: &Hook) -> io::Result<
     };
     let handler = render(api.clone(), &new_worker);
     let prior = render(fingerprint(statements), &old_worker);
+    // Accept the last mail-worker release with the active API signatures.
+    let prior_worker = render(api.clone(), &old_worker);
     // The previous mail release already used the bound settings receipt,
     // with the original SMTP/IMAP signatures for test requests.
     let mixed = if *table == "mail_configuration_audit" {
@@ -79,17 +84,19 @@ create trigger luminovia_state_v1 after {event} on private.{table} for each row
  when ((session_user=:'state_api'::name and {original_gate}) is not true) execute function private.{routine}();
 create trigger luminovia_state_mixed {mixed};
 create trigger luminovia_state_prior {prior};
+create trigger luminovia_state_legacy_worker {prior_worker};
 create trigger luminovia_state_next {handler};
 select (case when exists(select from pg_trigger t where t.tgrelid='private.{table}'::regclass and t.tgname='{name}'
  and t.tgenabled='O' and not t.tgisinternal and t.tgfoid='private.{routine}()'::regprocedure
  and encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex')='{digest}'
  and (pg_get_triggerdef(t.oid)=$original$CREATE TRIGGER {name} AFTER {event} ON private.{table} FOR EACH ROW EXECUTE FUNCTION private.{routine}()$original$
- or exists(select from pg_trigger p where p.tgrelid=t.tgrelid and p.tgname in('luminovia_state_v1','luminovia_state_mixed','luminovia_state_prior','luminovia_state_next')
+ or exists(select from pg_trigger p where p.tgrelid=t.tgrelid and p.tgname in('luminovia_state_v1','luminovia_state_mixed','luminovia_state_prior','luminovia_state_legacy_worker','luminovia_state_next')
  and pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(p.oid),'CREATE TRIGGER '||p.tgname||' ','CREATE TRIGGER {name} '))))
  then '{login}' else '' end)::regrole;
 drop trigger luminovia_state_v1 on private.{table};
 drop trigger luminovia_state_mixed on private.{table};
 drop trigger luminovia_state_prior on private.{table};
+drop trigger luminovia_state_legacy_worker on private.{table};
 drop trigger luminovia_state_next on private.{table};
 create or replace trigger {name} {handler};
 comment on trigger {name} on private.{table} is 'Luminovia Rust scoped administration activity v2';"#
@@ -123,7 +130,12 @@ pub(crate) fn install(out: &mut impl Write, login: &str, mail: bool) -> io::Resu
         )
     };
     let mut signed = queries.to_vec();
-    if !mail {
+    if mail {
+        signed.extend(relay_signatures().email);
+        signed.push(relay_signatures().connection);
+    } else {
+        signed.extend_from_slice(identity_transition_signatures("account_creation_requests"));
+        signed.extend_from_slice(identity_transition_signatures("invitation_requests"));
         signed.extend_from_slice(identity_transition_signatures("academy_account_requests"));
         signed.extend_from_slice(identity_transition_signatures(
             "company_participant_invitation_dispatches",
@@ -169,7 +181,14 @@ pub(crate) fn install(out: &mut impl Write, login: &str, mail: bool) -> io::Resu
             "administration_activity_mail_outcome",
             STATE,
             STATE_HASH,
-            fingerprint(&[sql::FINISHED, sql::SUPPRESSED, sql::EXPIRED]),
+            fingerprint(&[
+                sql::FINISHED,
+                sql::SUPPRESSED,
+                sql::EXPIRED,
+                relay_signatures().email[0],
+                relay_signatures().email[1],
+                relay_signatures().email[2],
+            ]),
         ));
     } else {
         triggers.push((
@@ -178,7 +197,7 @@ pub(crate) fn install(out: &mut impl Write, login: &str, mail: bool) -> io::Resu
             "administration_activity_failed_account",
             STATE,
             STATE_HASH,
-            fingerprint(&[sql::CREATE_FAILED]),
+            fingerprint(&[sql::CREATE_FAILED,identity_transition_signatures("account_creation_requests")[0]]),
         ));
         triggers.push((
             "public.invitation_requests",
@@ -186,7 +205,7 @@ pub(crate) fn install(out: &mut impl Write, login: &str, mail: bool) -> io::Resu
             ACCOUNT,
             ACCOUNT,
             ACCOUNT_HASH,
-            fingerprint(&[sql::INVITED]),
+            fingerprint(&[sql::INVITED,identity_transition_signatures("invitation_requests")[0]]),
         ));
     }
     for (table, event, name, function, digest, signed) in triggers {

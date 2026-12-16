@@ -61,3 +61,97 @@ pub(super) async fn admission(db: &mut PgConnection) -> sqlx::Result<Option<PgRo
     let (sql, args) = statement(&q);
     sqlx::query_with(sql, args).fetch_optional(db).await
 }
+
+use super::policy::Scope;
+use sea_query::{LockType, Order, SelectStatement};
+
+const INSTALLATION: &[&str] = &["learning_worker_installation", "learning_worker_platform"];
+const PERSON: &[&str] = &[
+    "learning_worker_identity",
+    "learning_worker_profile",
+    "learning_worker_roles",
+];
+const COURSE: &[&str] = &[
+    "learning_worker_course",
+    "learning_worker_company",
+    "learning_worker_premium",
+];
+const TARGET: &[&str] = &[
+    "learning_worker_client",
+    "learning_worker_participant",
+    "learning_worker_enrolment",
+    "learning_worker_room",
+    "learning_worker_member",
+    "learning_worker_session",
+    "learning_worker_portfolio",
+    "learning_worker_h5p",
+    "learning_worker_scorm",
+    "learning_worker_submission",
+    "learning_worker_academy",
+];
+
+fn sequence(scope: Scope) -> impl Iterator<Item = &'static str> {
+    let (a, b) = if scope == Scope::Academy {
+        (PERSON, COURSE)
+    } else {
+        (COURSE, PERSON)
+    };
+    [INSTALLATION, a, b, TARGET].into_iter().flatten().copied()
+}
+fn row_lock(view: &'static str) -> SelectStatement {
+    let mut q = Query::select()
+        .expr(Expr::val(1))
+        .from(("private", view))
+        .take();
+    if view == "learning_worker_roles" {
+        q.order_by("role", Order::Asc);
+    }
+    q.lock(if view == "learning_worker_course" {
+        LockType::NoKeyUpdate
+    } else {
+        LockType::Share
+    });
+    q
+}
+pub(super) async fn lock(db: &mut PgConnection, scope: Scope) -> sqlx::Result<()> {
+    // Match reservation order. Keep statement snapshots separate so a wait
+    // on one relation cannot hide changes to a subsequent permission check.
+    for view in sequence(scope) {
+        let (sql, args) = statement(&row_lock(view));
+        sqlx::query_with(sql, args).execute(&mut *db).await?;
+    }
+    Ok(())
+}
+#[test]
+fn scan_locks_follow_the_matching_reservation_order() {
+    for scope in [Scope::Academy, Scope::Submission, Scope::Learning] {
+        let views = sequence(scope).collect::<Vec<_>>();
+        assert_eq!(views.len(), 19);
+        assert_eq!(
+            views
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+            19
+        );
+        assert_eq!(&views[..2], INSTALLATION);
+        assert_eq!(
+            &views[2..5],
+            if scope == Scope::Academy {
+                PERSON
+            } else {
+                COURSE
+            }
+        );
+        assert_eq!(&views[8..], TARGET);
+        for view in views {
+            let (sql, _) = statement(&row_lock(view));
+            assert!(sql.0.ends_with(if view == "learning_worker_course" {
+                "FOR NO KEY UPDATE"
+            } else {
+                "FOR SHARE"
+            }));
+            assert_eq!(sql.0.contains("ORDER BY"), view == "learning_worker_roles");
+        }
+    }
+}

@@ -1,18 +1,6 @@
+use super::dao::Origin;
 use super::*;
-use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, ExprTrait, Query};
-
-fn optional_uuid(value: Option<&str>) -> Expr {
-    Expr::val(value.map(str::to_owned))
-        .cast_as("text")
-        .cast_as("uuid")
-}
 use crate::invoice_repository::{period as clock, request_keys};
-
-enum Origin<'a> {
-    Invitation(&'a str),
-    Link(&'a str),
-}
 
 // The worker view binds the organisation and user to a single reservation.
 // Preserve the locked version even for no-op and pending-link decisions.
@@ -36,17 +24,7 @@ impl Membership {
 
     async fn change_class(&self, db: &mut PgConnection, class_id: Option<&str>) -> Result<()> {
         let next = self.version.checked_add(1).ok_or(CONFLICT)?;
-        let (sql, args) = statement(
-            Query::update()
-                .table(("private", "identity_membership"))
-                .value("class_id", optional_uuid(class_id))
-                .value("version", next)
-                .and_where(Expr::col("version").eq(self.version))
-                .returning(Query::returning().column("version")),
-        );
-        let stored = sqlx::query_scalar_with::<_, i32, _>(sql, args)
-            .fetch_optional(db)
-            .await?;
+        let stored = dao::change_class(db, class_id, self.version, next).await?;
         if stored != Some(next) {
             return Err(CONFLICT);
         }
@@ -63,61 +41,21 @@ async fn pending(
     class_id: Option<&str>,
     origin: Origin<'_>,
 ) -> Result<()> {
-    let (invite, link) = match origin {
-        Origin::Invitation(id) => (Some(id), None),
-        Origin::Link(id) => (None, Some(id)),
-    };
-    let (next, stored) = if let Some(row) = previous {
-        let next = row.version.checked_add(1).ok_or(CONFLICT)?;
-        let (sql, args) = statement(
-            Query::update()
-                .table(("private", "identity_membership"))
-                .value("status", Expr::Constant("pending".into()))
-                .value("invitation_id", optional_uuid(invite))
-                .value("link_request_id", optional_uuid(link))
-                .value("invited_by", uuid(actor))
-                .value("class_id", optional_uuid(class_id))
-                .value("joined_at", Expr::Constant(sea_query::Value::String(None)))
-                .value("removed_at", Expr::Constant(sea_query::Value::String(None)))
-                .value("version", next)
-                .and_where(Expr::col("version").eq(row.version))
-                .returning(Query::returning().column("version")),
-        );
-        let stored = sqlx::query_scalar_with::<_, i32, _>(sql, args)
-            .fetch_optional(db)
-            .await?;
-        (next, stored)
-    } else {
-        let (sql, args) = statement(
-            Query::insert()
-                .into_table(("private", "identity_membership"))
-                .columns([
-                    "organisation_id",
-                    "user_id",
-                    "status",
-                    "invitation_id",
-                    "link_request_id",
-                    "invited_by",
-                    "class_id",
-                    "version",
-                ])
-                .values_panic([
-                    uuid(org),
-                    uuid(user),
-                    Expr::Constant("pending".into()),
-                    optional_uuid(invite),
-                    optional_uuid(link),
-                    uuid(actor),
-                    optional_uuid(class_id),
-                    Expr::Constant(1.into()),
-                ])
-                .returning(Query::returning().column("version")),
-        );
-        let stored = sqlx::query_scalar_with::<_, i32, _>(sql, args)
-            .fetch_optional(db)
-            .await?;
-        (1, stored)
-    };
+    let version = previous.map(|row| row.version);
+    let next = version.unwrap_or(0).checked_add(1).ok_or(CONFLICT)?;
+    let stored = dao::pending(
+        db,
+        version,
+        next,
+        dao::Pending {
+            actor,
+            user,
+            org,
+            class_id,
+            origin,
+        },
+    )
+    .await?;
     if stored != Some(next) {
         return Err(CONFLICT);
     }
@@ -267,28 +205,6 @@ pub(super) async fn academy(
     )
     .await?
     .ok_or(DENIED)?;
-    let (sql, args) = statement(
-        Query::insert()
-            .into_table(("private", "identity_membership"))
-            .columns([
-                "organisation_id",
-                "user_id",
-                "status",
-                "link_request_id",
-                "invited_by",
-                "joined_at",
-            ])
-            .values_panic([
-                uuid(org),
-                uuid(user),
-                Expr::Constant("active".into()),
-                uuid(&link),
-                uuid(actor),
-                Expr::val(clock::utc(joined))
-                    .cast_as("text")
-                    .cast_as("timestamptz"),
-            ]),
-    );
-    sqlx::query_with(sql, args).execute(db).await?;
+    dao::join_academy(db, org, user, &link, actor, clock::utc(joined)).await?;
     Ok(())
 }

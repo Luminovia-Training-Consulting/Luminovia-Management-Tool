@@ -107,15 +107,14 @@ async fn credit(
         balance.check_credit(&note, i128::from(cents(&amount)?))?;
         note
     };
-    let event = commerce::Event::begin(db, &commerce::source::CREDIT, prior.is_some()).await?;
-    let entry: String = sqlx::query_scalar(event.command_text())
-        .bind(key)
-        .bind(note)
-        .bind(prior)
-        .bind(reason.trim_matches(' '))
-        .fetch_one(&mut *db)
-        .await?;
-    event.enqueue(db, &entry).await?;
+    let entry = commerce::Command::Credit {
+        invoice: &key,
+        note: &note,
+        prior: prior.as_deref(),
+        reason: reason.trim_matches(' '),
+    }
+    .record(db)
+    .await?;
     finish(
         db,
         &request,
@@ -237,24 +236,19 @@ async fn cash(
         balance.check_cash(memo, n, at.as_deref().ok_or(BAD)?)?;
         n
     };
-    let source = if refund {
-        &commerce::source::REFUND
-    } else {
-        &commerce::source::PAYMENT
-    };
-    let event = commerce::Event::begin(db, source, prior.is_some()).await?;
     // The generated reversal time must never enter the replay fingerprint.
     // Refund reversals keep the original nullable timestamp contract.
     let at = at.or_else(|| (!refund).then(|| utc(Timestamp::now())));
-    let entry: String = sqlx::query_scalar(event.command_text())
-        .bind(key)
-        .bind(decimal(n))
-        .bind(at)
-        .bind(memo)
-        .bind(prior)
-        .fetch_one(&mut *db)
-        .await?;
-    event.enqueue(db, &entry).await?;
+    let entry = commerce::Command::Cash {
+        invoice: &key,
+        amount: decimal(n),
+        at,
+        memo,
+        prior: prior.as_deref(),
+        refund,
+    }
+    .record(db)
+    .await?;
     finish(
         db,
         &request,

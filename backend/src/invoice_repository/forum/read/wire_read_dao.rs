@@ -101,7 +101,14 @@ pub(super) async fn reports(
 }
 
 /// Stream one key per live post so the caller can count only visible threads.
-pub(super) fn counts_statement(
+pub(super) fn live_post_threads(
+    db: &mut PgConnection,
+    keys: Vec<String>,
+) -> futures_core::stream::BoxStream<'_, sqlx::Result<String>> {
+    let (sql, args) = counts_statement(keys);
+    sqlx::query_scalar_with::<_, String, _>(sql, args).fetch(db)
+}
+fn counts_statement(
     keys: Vec<String>,
 ) -> (sqlx::AssertSqlSafe<String>, sea_query_sqlx::SqlxValues) {
     use sea_query::extension::postgres::PgFunc;
@@ -202,4 +209,13 @@ fn empty_search_skips_entry_scan() {
     assert!(filtered.0.contains(r#""p"."deleted_at" IS NULL"#));
     assert!(!filtered.0.contains("hidden-needle"));
     assert!(!filtered.0.contains("category-key"));
+}
+
+#[test]
+fn live_post_stream_uses_one_bound_key_set() {
+    let (single, _) = counts_statement(vec!["first".into()]);
+    let (batch, args) = counts_statement(vec!["first".into(), "second".into()]);
+    assert_eq!(single.0, batch.0);
+    assert_eq!(args.0.0.len(), 1);
+    assert!(batch.0.contains("forum_live_post_facts"));
 }

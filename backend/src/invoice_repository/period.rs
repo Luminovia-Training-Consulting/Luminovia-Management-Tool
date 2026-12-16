@@ -22,8 +22,7 @@ pub(super) async fn earliest(
     }
     ids.sort_unstable();
     ids.dedup();
-    let (sql, args) = super::builder::statement(&starts_dao::starts(source, &ids));
-    claim_starts(db, sqlx::query_with(sql, args)).await
+    starts_dao::earliest(db, source, &ids).await
 }
 
 pub(super) async fn future_session_start(

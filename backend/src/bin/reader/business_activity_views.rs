@@ -583,7 +583,7 @@ pub(crate) fn activity_view(
             ("public.documents", "id,kind", "select,update(kind)"),
             "scope",
             "select,update(kind)",
-            &[sql::REVIEWED_UPDATED_RECEIVABLE_CLASSIFY],
+            &[sql::REVIEWED_UPDATED_RECEIVABLE_CLASSIFY, luminovia_backend::invoice_repository::ScopedWrite::Classify.signature()],
         ),
         "sick_times" => (
             (

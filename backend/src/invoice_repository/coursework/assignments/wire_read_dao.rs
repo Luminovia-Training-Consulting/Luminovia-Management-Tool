@@ -1,5 +1,6 @@
 //! Bound coursework assignment reads.
 use crate::invoice_repository::builder::{statement, text, uuid};
+use crate::invoice_repository::{ReadError, ordered_rows};
 use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement};
 use sqlx::{PgConnection, postgres::PgRow};
 
@@ -56,7 +57,7 @@ pub(super) async fn published(
     sqlx::query_with(sql, args).fetch_optional(db).await
 }
 
-pub(super) fn extension(user: &str) -> SelectStatement {
+fn extension(user: &str) -> SelectStatement {
     Query::select()
         .expr_as(Expr::col("version").cast_as("int"), "version")
         .expr_as(text("due_at"), "due_at")
@@ -65,7 +66,7 @@ pub(super) fn extension(user: &str) -> SelectStatement {
         .to_owned()
 }
 
-pub(super) fn extensions() -> SelectStatement {
+fn extensions() -> SelectStatement {
     Query::select()
         .expr_as(
             Expr::col(("coursework_extensions", "user_id")).cast_as("text"),
@@ -82,7 +83,7 @@ pub(super) fn extensions() -> SelectStatement {
         .to_owned()
 }
 
-pub(super) fn review_versions(ids: &[impl AsRef<str>]) -> SelectStatement {
+fn review_versions(ids: &[impl AsRef<str>]) -> SelectStatement {
     Query::select()
         .expr_as(text("attempt_id"), "attempt_id")
         .column("version")
@@ -94,4 +95,40 @@ pub(super) fn review_versions(ids: &[impl AsRef<str>]) -> SelectStatement {
         .order_by("attempt_id", Order::Asc)
         .order_by("version", Order::Desc)
         .to_owned()
+}
+
+pub(super) async fn latest_extension(
+    db: &mut PgConnection,
+    user: &str,
+) -> Result<Option<PgRow>, ReadError> {
+    let (sql, args) = statement(&extension(user));
+    ordered_rows::latest(db, sqlx::query_with(sql, args), "version").await
+}
+pub(super) async fn current_extensions(db: &mut PgConnection) -> Result<Vec<PgRow>, ReadError> {
+    let (sql, args) = statement(&extensions());
+    ordered_rows::first(db, sqlx::query_with(sql, args)).await
+}
+pub(super) async fn latest_reviews(
+    db: &mut PgConnection,
+    ids: &[&str],
+) -> Result<Vec<PgRow>, ReadError> {
+    let (sql, args) = statement(&review_versions(ids));
+    ordered_rows::first(db, sqlx::query_with(sql, args)).await
+}
+#[test]
+fn latest_reads_preserve_group_order_and_bind_scope() {
+    let (sql, args) = statement(&review_versions(&["first", "second"]));
+    assert!(
+        sql.0
+            .ends_with(r#"ORDER BY "attempt_id" ASC, "version" DESC"#)
+    );
+    assert_eq!(args.0.0.len(), 1);
+    let (sql, _) = statement(&extensions());
+    assert!(sql.0.ends_with(
+        r#"ORDER BY "coursework_extensions"."user_id" ASC, "coursework_extensions"."version" DESC"#
+    ));
+    assert_eq!(
+        statement(&extension("a")).0.0,
+        statement(&extension("b")).0.0
+    );
 }

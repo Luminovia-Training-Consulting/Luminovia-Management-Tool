@@ -14,10 +14,12 @@ mod invitation_rejection;
 mod mail_test_input;
 mod password;
 mod placement;
+mod profile_dao;
 mod provision;
+pub use profile_dao::identity_profile_signature;
 mod reserve;
 mod transition_dao;
-pub use transition_dao::identity_transition_signatures;
+pub use transition_dao::{identity_journal_signature, identity_transition_signatures};
 mod roles_input;
 pub use academy::{academy_reject_invitation_delivery, finish_academy_account};
 pub use execute::{IDENTITY_WORKER_ROUTES, execute};
@@ -226,14 +228,7 @@ async fn audit(
     resource: &str,
     details: Value,
 ) -> Result<()> {
-    sqlx::query(crate::admin_activity::IDENTITY)
-        .bind(actor)
-        .bind(event)
-        .bind(resource)
-        .bind(details.to_string())
-        .execute(db)
-        .await?;
-    Ok(())
+    transition_dao::audit(db, actor, event, resource, details.to_string()).await
 }
 async fn roles(db: &mut PgConnection, user: &str) -> Result<Vec<String>> {
     Ok(

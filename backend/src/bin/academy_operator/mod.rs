@@ -185,10 +185,9 @@ pub(super) async fn run() -> Result<Value> {
         .username(&user)
         .application_name("luminovia-academy");
     let mut connection = PgConnection::connect_with(&options).await?;
-    let mut tx = connection.begin().await?;
     let read_only = matches!(cmd.action.as_str(), "status" | "exact_status" | "inventory");
+    let mut tx = session_dao::begin(&mut connection, read_only, &name, &user).await?;
     let db = &mut *tx;
-    session_dao::configure(db, read_only, &name, &user).await?;
     if read_only {
         let exact = (cmd.action != "status").then_some(raw.as_str());
         let receipt = status::read(db, &terms, exact, cmd.action == "inventory").await?;

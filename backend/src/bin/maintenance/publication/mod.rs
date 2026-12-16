@@ -59,11 +59,8 @@ async fn cycle(
     slot: i64,
 ) -> Result<Option<u32>> {
     let mut conn = PgConnection::connect_with(options).await?;
-    let mut tx = conn.begin().await?;
+    let mut tx = super::TransactionProfile::Delivery.start(&mut conn, LOGIN).await?;
     let db = &mut *tx;
-    super::TransactionProfile::Delivery
-        .prepare(db, LOGIN)
-        .await?;
     let (ready, internal, last) = dao::begin(db, installation, kind).await?;
     if !ready {
         return Err(refused());

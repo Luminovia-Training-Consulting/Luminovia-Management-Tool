@@ -150,3 +150,60 @@ mod tests {
         }
     }
 }
+
+/// Enumerate visible revision numbers under the caller's transaction and scope.
+pub(in crate::invoice_repository) async fn latest(db: &mut sqlx::PgConnection, scope: super::ScopeFor<'_>) -> super::Result<super::Versions> {
+    use super::{ScopeFor, reduce};
+    use crate::invoice_repository::builder::statement;
+
+    let mut query = Query::select().to_owned();
+    match scope {
+        ScopeFor::OwnJobs { actor, jobs } => {
+            query
+                .expr(Expr::col(("v", "id")).cast_as("text"))
+                .column(("v", "version"))
+                .from_as(("private", "discovery_versions"), "v")
+                .join_as(
+                    JoinType::InnerJoin,
+                    ("private", "discovery_owned_index"),
+                    "o",
+                    Expr::col(("o", "id")).equals(("v", "id")),
+                )
+                .and_where(Expr::from(Func::cust("auth.uid")).eq(uuid(actor)))
+                .and_where(Expr::col(("o", "job_id")).eq(
+                    sea_query::extension::postgres::PgFunc::any(
+                        Expr::val(jobs.to_vec()).cast_as("text[]").cast_as("uuid[]"),
+                    ),
+                ));
+        }
+        ScopeFor::Dashboard(ids) => {
+            query
+                .expr(Expr::col(("v", "id")).cast_as("text"))
+                .column(("v", "version"))
+                .from_as(("private", "discovery_versions"), "v")
+                .join_as(
+                    JoinType::InnerJoin,
+                    ("private", "discovery_owned_index"),
+                    "o",
+                    Expr::col(("o", "id")).equals(("v", "id")),
+                )
+                .and_where(
+                    Expr::col(("o", "id")).eq(sea_query::extension::postgres::PgFunc::any(
+                        Expr::val(ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>())
+                            .cast_as("text[]")
+                            .cast_as("uuid[]"),
+                    )),
+                );
+        }
+        ScopeFor::Confirmation(id) => {
+            query
+                .expr(Expr::col("id").cast_as("text"))
+                .column("version")
+                .from(("private", "discovery_versions"))
+                .and_where(Expr::col("id").eq(uuid(id)));
+        }
+    }
+    query.limit(50001);
+    let (sql, args) = statement(&query);
+    reduce(db, sqlx::query_with(sql, args), 250).await
+}

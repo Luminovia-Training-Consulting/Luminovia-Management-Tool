@@ -67,8 +67,7 @@ pub(super) async fn retry(db: &mut PgConnection, p: Retry) -> Result<Value> {
         .ok_or(DENIED)?;
     }
     // Keep retry_of as the indexed lookup and compare the idempotency tuple in Rust.
-    let (sql, args) = wire_read_dao::attempts(&req.source);
-    let mut attempts = sqlx::query_with(sql, args).fetch(&mut *db);
+    let mut attempts = wire_read_dao::attempts(db, &req.source);
     while let Some(previous) = std::future::poll_fn(|cx| attempts.as_mut().poll_next(cx)).await {
         let previous = previous?;
         if previous.try_get::<Option<&str>, _>("actor_id")? != Some(previous.try_get("actor")?)
@@ -183,13 +182,12 @@ impl InvoiceRepository {
         let invite_cutoff = observed
             .checked_sub(jiff::SignedDuration::from_secs(INVITE_WINDOW))
             .map_err(|_| INVALID)?;
-        let (sql, args) = wire_read_dao::limits(worker);
         let mut requests = 0usize;
         let mut local = 0usize;
         let mut actor = 0usize;
         let mut address = false;
         let mut pending = false;
-        let mut rows = sqlx::query_with(sql, args).fetch(db);
+        let mut rows = wire_read_dao::limits(db, worker);
         while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
             let row = row?;
             let yes = |name: &str| {

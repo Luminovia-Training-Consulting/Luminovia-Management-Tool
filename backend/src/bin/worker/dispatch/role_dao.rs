@@ -78,3 +78,92 @@ fn login_guard_has_fixed_privilege_checks() {
         assert!(sql.0.contains(field));
     }
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Profile {
+    Identity,
+    Webhook,
+    Service,
+}
+impl Profile {
+    fn for_family(family: &str) -> Option<Self> {
+        match family {
+            "identity" => Some(Self::Identity),
+            "webhook" => Some(Self::Webhook),
+            "entry" | "integration" | "launch" | "files" | "mail" => Some(Self::Service),
+            _ => None,
+        }
+    }
+    fn isolation(self) -> &'static str {
+        match self {
+            Self::Identity => "begin isolation level serializable, read write",
+            Self::Webhook | Self::Service => "begin isolation level read committed, read write",
+        }
+    }
+    fn settings(self) -> SelectStatement {
+        let mut q = Query::select();
+        let mut add = |name: &'static str, value: &'static str| {
+            q.expr(
+                Func::cust("pg_catalog.set_config")
+                    .arg(name)
+                    .arg(value)
+                    .arg(true),
+            );
+        };
+        if self == Self::Service {
+            add("role", "service_role");
+        }
+        for (name, value) in [
+            ("statement_timeout", "5s"),
+            ("lock_timeout", "2s"),
+            ("DateStyle", "ISO, YMD"),
+            ("TimeZone", "UTC"),
+            ("search_path", "pg_catalog"),
+        ] {
+            add(name, value);
+        }
+        q
+    }
+}
+pub(super) async fn begin(
+    pool: &sqlx::PgPool,
+    family: &str,
+) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, &'static str> {
+    let mode = Profile::for_family(family).ok_or(super::ACCESS)?;
+    let mut tx = pool
+        .begin_with(mode.isolation())
+        .await
+        .map_err(|_| super::STORAGE)?;
+    let (sql, args) = statement(&mode.settings());
+    sqlx::query_with(sql, args)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| super::STORAGE)?;
+    Ok(tx)
+}
+#[test]
+fn transaction_profile_is_closed_and_service_only() {
+    for family in [
+        "identity",
+        "webhook",
+        "entry",
+        "integration",
+        "launch",
+        "files",
+        "mail",
+    ] {
+        let mode = Profile::for_family(family).unwrap();
+        assert_eq!(
+            mode.isolation().contains("serializable"),
+            family == "identity"
+        );
+        let (sql, _) = statement(&mode.settings());
+        let service = !matches!(family, "identity" | "webhook");
+        assert_eq!(
+            sql.0.matches("set_config").count(),
+            if service { 6 } else { 5 }
+        );
+        assert!(!sql.0.contains("service_role"));
+    }
+    assert!(Profile::for_family("other").is_none());
+}

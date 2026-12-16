@@ -209,10 +209,7 @@ impl Worker<'_> {
             .transaction(session, false, "/rpc/deletion_execution", false)
             .await?;
         auth.commit().await?;
-        let mut tx = self
-            .pool
-            .begin_with(crate::invoice_repository::session_dao::FRESH)
-            .await?;
+        let mut tx = policy_dao::begin_worker(&self.pool).await?;
         preflight::check(&mut tx, session).await?;
         Ok(tx)
     }

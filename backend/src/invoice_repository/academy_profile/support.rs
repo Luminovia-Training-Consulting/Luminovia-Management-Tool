@@ -15,6 +15,7 @@ pub(super) struct Command {
 }
 
 mod dao;
+pub use dao::support_grant_signatures;
 
 fn empty() -> Value {
     json!({})
@@ -209,7 +210,8 @@ async fn grant(db: &mut PgConnection, id: &str, payload: Value) -> Result<Value>
         db,
         dao::Issue {
             id,
-            subject: &subject,
+            installation: &subject.installation,
+            actor: &subject.id,
             recipient: &recipient,
             email: &email,
             scope,

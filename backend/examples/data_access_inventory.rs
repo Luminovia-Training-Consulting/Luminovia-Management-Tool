@@ -258,7 +258,7 @@ mod tests {
         let mut out = Vec::new();
         worklists(&mut out)?;
         // Independent ceilings prevent progress in one area masking regressions elsewhere.
-        let ceilings = [2, 13, 9, 7, 10, 4];
+        let ceilings = [0, 2, 2, 1, 4, 3];
         let mut totals = [0usize; 6];
         let mut remaining = [0usize; 6];
         for line in std::str::from_utf8(&out).unwrap().lines().skip(1) {
@@ -523,15 +523,50 @@ mod tests {
     }
 
     #[test]
+    fn every_sqlx_call_has_a_dao_and_a_reviewed_mode() -> io::Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        visit(&root, &root, &mut |path, source| {
+            let name = path.to_string_lossy().replace('\\', "/");
+            let counts = markers(source);
+            if !name.ends_with("/dao.rs") && !name.ends_with("_dao.rs") {
+                assert_eq!(counts.queries, 0, "{name}");
+                assert!(!source.contains(".begin_with("), "{name}");
+            }
+            for token in ["sqlx::Executor::", "Executor::execute(", "sqlx::query!(",
+                          "sqlx::query_as!(", "sqlx::query_scalar!(", "sqlx::raw_sql("] {
+                assert!(!source.contains(token), "{token} in {name}");
+            }
+            let ceiling = match name.as_str() {
+                "bin/academy_operator/session_dao.rs" => 3,
+                "bin/maintenance/alerts/dao.rs" => 1,
+                "bin/maintenance/auth_events/dao.rs" => 1,
+                "bin/maintenance/dao.rs" => 1,
+                "bin/maintenance/publication/dao.rs" => 1,
+                "invoice_repository/catalogue/knowledge/dao.rs" => 1,
+                "invoice_repository/deletion_review/graph_dao.rs" => 1,
+                "invoice_repository/deletion_review/removal/policy_dao.rs" => 1,
+                "invoice_repository/mail_worker/recipient/snapshot_dao.rs" => 1,
+                "invoice_repository/oversight/audit/wire_read_dao.rs" => 1,
+                _ => 0,
+            };
+            assert!(counts.queries - counts.bound_statements <= ceiling, "{name}");
+            Ok(())
+        })
+    }
+
+    #[test]
     fn binary_dao_exceptions_are_bounded() -> io::Result<()> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin");
-        // Fixed transaction commands, plus three signed auth-event statements.
+        // Table locks and one historical statement subscript.
         for (file, ceiling) in [
             ("calendar/dao.rs", 0),
             ("worker/dispatch/role_dao.rs", 0),
-            ("academy_operator/session_dao.rs", 4),
-            ("maintenance/dao.rs", 2),
-            ("maintenance/auth_events/dao.rs", 4),
+            ("academy_operator/session_dao.rs", 3),
+            ("maintenance/dao.rs", 1),
+            ("maintenance/auth_events/dao.rs", 1),
+            ("maintenance/alerts/dao.rs", 1),
+            ("maintenance/publication/dao.rs", 1),
+            ("maintenance/push/dao.rs", 0),
         ] {
             let source = fs::read_to_string(root.join(file))?;
             let calls = markers(&source);
@@ -564,7 +599,7 @@ mod tests {
             ("academy_profile/dao.rs", 0),
             ("academy_profile/exams/dao.rs", 0),
             ("academy_profile/personal/dao.rs", 0),
-            ("academy_profile/support/dao.rs", 2),
+            ("academy_profile/support/dao.rs", 0),
             ("academy_upload/allocation/dao.rs", 0),
             ("academy_upload/dao.rs", 0),
             ("academy_upload/status/dao.rs", 0),
@@ -813,7 +848,7 @@ mod tests {
             ("accounting/browser/dao.rs", 0),
             ("accounting/claims/dao.rs", 0),
             ("row_dao.rs", 0),
-            ("session_dao.rs", 1),
+            ("session_dao.rs", 0),
             ("work/dao.rs", 0),
             ("workflow/dao.rs", 0),
             ("workflow/templates/dao.rs", 0),
@@ -930,6 +965,12 @@ mod tests {
             ("training/receipts/dao.rs", 0),
             ("exam_papers/dao.rs", 0),
             ("amendments/dao.rs", 0),
+            ("assignment_snapshot/dao.rs", 0),
+            ("chat/wire_read_dao.rs", 0),
+            ("claims/commerce/write_dao.rs", 0),
+            ("forum/read/wire_read_dao.rs", 0),
+            ("identity_worker/profile_dao.rs", 0),
+            ("mail_worker/transition_dao.rs", 0),
             ("chat/login_dao.rs", 0),
             ("course_edit_dao.rs", 0),
             ("deletion_index/dao.rs", 0),
@@ -942,7 +983,7 @@ mod tests {
             ("jobs/author_dao.rs", 0),
             ("learning_files/write_dao.rs", 0),
             ("learning_notices/dao.rs", 0),
-            ("mail_worker/outbox/signed_dao.rs", 2),
+            ("mail_worker/outbox/signed_dao.rs", 0),
             ("mail_worker/reminder_delivery/signed_dao.rs", 0),
             ("mail_worker/reminders/signed_dao.rs", 0),
             ("package_upload/dao.rs", 0),
@@ -997,7 +1038,11 @@ mod tests {
             // SQL literals even when a helper or alias hides the SQLx call.
             // These six old select constants are installer signatures only.
             // Check every other line under the standard zero-inline-SQL rule.
-            let inline_budget = if file == "period/starts_dao.rs" {
+            let inline_budget = if file == "chat/wire_read_dao.rs" {
+                let (_, tests) = source.split_once("#[cfg(test)]").unwrap();
+                assert!(tests.contains(r##".contains(r#"SELECT 1 FROM "private"."chat_search_rows" LIMIT $1 OFFSET $2"#)"##));
+                1
+            } else if file == "period/starts_dao.rs" {
                 assert!(!source.contains("sqlx::query("));
                 let signatures: Vec<_> = source.lines()
                     .filter(|s| s.starts_with("const ") && s.contains(": &str = \"select "))
@@ -1073,6 +1118,7 @@ mod tests {
                             | r#""concat""#
                             | r#""hashtextextended""#
                             | r#""pg_advisory_xact_lock""#
+                    ) || (file == "assignment_snapshot/dao.rs" && matches!(function, r#""array_agg""# | r#""jsonb_agg""# | r#""jsonb_array_elements""# | r#""jsonb_array_elements_text""# | r#""jsonb_set""#)
                     ) || (file == "deletion_review/removal/policy_dao.rs"
                         && matches!(
                             function,
@@ -1085,7 +1131,7 @@ mod tests {
                         || (file == "search/records_dao.rs" && matches!(function, r#""concat_ws""# | r#""strpos""#))
                         || (file == "staff_accounts/dao.rs" && function == r#""strpos""#)
                         || (file == "webhook_worker/dao.rs" && function == r#""statement_timestamp""#)
-                        || (file == "mail_worker/outbox/signed_dao.rs" && function == r#""now""#)
+                        || (["identity_worker/transition_dao.rs", "mail_worker/outbox/signed_dao.rs", "mail_worker/prepare/transition_dao.rs"].contains(&file) && function == r#""now""#)
                         || (file == "deletion_index/dao.rs" && matches!(function, r#""concat""# | r#""nullif""# | r#""strpos""#))
                         || (file == "import_orders/dao.rs" && matches!(function, r#""convert_to""# | r#""generate_series""#))
                         || (file == "deletion_review/selection_dao.rs"

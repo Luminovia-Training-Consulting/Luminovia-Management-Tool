@@ -102,3 +102,12 @@ const REVEAL_STARTS: &str = "select claim_id::text as claim_id,starts_at::text f
 const RELEASE_STARTS: &str = "select claim_id::text,starts_at::text from private.release_session_times where claim_id=any($1::text[]::uuid[])";
 
 const SWAP_STARTS: &str = "select job_id::text as claim_id,starts_at::text from private.swap_job_times where job_id=any($1::text[]::uuid[])";
+
+pub(super) async fn earliest(
+    db: &mut sqlx::PgConnection,
+    source: Source,
+    ids: &[&str],
+) -> Result<std::collections::HashMap<String, jiff::Timestamp>, super::ReadError> {
+    let (sql, args) = statement(&starts(source, ids));
+    super::claim_starts(db, sqlx::query_with(sql, args)).await
+}

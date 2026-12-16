@@ -43,8 +43,8 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
             out,
             "select i.id invoice_id,i.organisation_id,a.kind event_type from {source}
  and x.xmin=pg_current_xact_id_if_assigned()::xid
- and current_setting('luminovia.commerce_query',true)=$statement${}$statement$",
-            s.query
+ and (current_setting('luminovia.commerce_query',true)=$statement${}$statement$ or encode(sha256(convert_to(current_setting('luminovia.commerce_query',true),'UTF8')),'hex')='{}')",
+            current(s),previous(s)
         )?;
     }
     writeln!(
@@ -71,4 +71,29 @@ grant select(invoice_id,event_type) on private.commerce_entry to authenticated;
 grant select(subscription_id) on private.commerce_eligible to authenticated;
 grant insert(event_id,subscription_id,invoice_id,event_type) on private.commerce_deliveries to authenticated;"#
     )
+}
+
+// Retain only the prior writer's digest for rolling upgrades.
+fn previous(s: &source::Source) -> &'static str {
+    match s.name {
+        "invoice" => "2fe5c333ec8104815e37982792e97558ee6b66b145a253e62eecac5cdb8d5fc7",
+        "credit" => "b35f69975179878420317d17e79fed933fbf982dcb4a9785946c07b467422d28",
+        "payment" => "89dc3d8f558bcca865098be75c2ce8ab68c53530b17bdb1b172977ee6d280d27",
+        "refund" => "43491609c5731bacf0597d9e027b5047481c033248f99c20f37fb07f6ae025fa",
+        _ => unreachable!("fixed accounting producer"),
+    }
+}
+fn current(s: &source::Source) -> &'static str {
+    luminovia_backend::invoice_repository::commerce_signature(s.name)
+        .expect("fixed accounting producer")
+}
+#[test]
+fn both_ledger_and_hook_accept_the_exact_previous_and_current_writer() {
+    let mut output = Vec::new();
+    install(&mut output, "writer").unwrap();
+    let sql = String::from_utf8(output).unwrap();
+    for source in SOURCES {
+        assert_eq!(sql.matches(current(source)).count(), 2);
+        assert_eq!(sql.matches(previous(source)).count(), 2);
+    }
 }

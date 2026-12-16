@@ -108,11 +108,14 @@ impl Assignment {
             )
             .await?)?;
             let details = json!({"operation_id":op.result.operation_id,"remaining_confirmed":remaining.len()});
-            one(sqlx::query(crate::admin_activity::ASSIGNMENT)
-                .bind(&self.job)
-                .bind(details.to_string())
-                .execute(&mut *db)
-                .await?)?;
+            one(
+                crate::invoice_repository::scoped_worker_dao::record_assignment(
+                    db,
+                    &self.job,
+                    details.to_string(),
+                )
+                .await?,
+            )?;
         }
         one(assignment_dao::clear_release(db, &op.result.operation_id).await?)
     }

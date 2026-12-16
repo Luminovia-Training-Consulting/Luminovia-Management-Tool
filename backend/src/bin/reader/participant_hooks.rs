@@ -3,9 +3,20 @@ use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 
 pub(super) fn fingerprint(queries: &[&str]) -> String {
+    rolling_fingerprint(queries, &[])
+}
+
+pub(super) fn rolling_fingerprint(queries: &[&str], prior: &[&'static str]) -> String {
     let values = queries
         .iter()
         .map(|q| format!("'{:x}'", Sha256::digest(q.as_bytes())))
+        .chain(prior.iter().map(|hash| {
+            assert!(
+                hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()),
+                "invalid legacy command digest"
+            );
+            format!("'{hash}'")
+        }))
         .collect::<Vec<_>>()
         .join(",");
     format!("encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ({values})")

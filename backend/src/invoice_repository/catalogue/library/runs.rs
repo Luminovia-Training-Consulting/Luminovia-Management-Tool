@@ -3,8 +3,6 @@
 mod wire_read_dao;
 use super::super::*;
 use super::instant;
-use crate::invoice_repository::builder::{statement, text as column_text, uuid_set};
-use sea_query::{Expr, ExprTrait, Order, Query};
 use std::collections::HashMap;
 
 #[derive(Deserialize)]
@@ -74,20 +72,7 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
         items.push(row);
     }
     let ids = index.keys().cloned().collect::<Vec<_>>();
-    let (sql, args) = statement(
-        Query::select()
-            .expr(column_text("course_run_id"))
-            .expr(column_text("id"))
-            .expr(column_text("starts_at"))
-            .expr(column_text("ends_at"))
-            .from(("private", "library_slots"))
-            .and_where(uuid_set("course_run_id", &ids))
-            .order_by("course_run_id", Order::Asc)
-            .order_by("starts_at", Order::Asc)
-            .order_by("id", Order::Asc)
-            .limit(10001),
-    );
-    let slots = sqlx::query_with(sql, args).fetch_all(&mut *db).await?;
+    let slots = wire_read_dao::slots(db, &ids).await?;
     if slots.len() > 10000 {
         return Err(ReadError::TooLarge);
     }
@@ -99,23 +84,7 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
             json!({"id":text(&slot,"id")?,"starts_at":instant(text(&slot,"starts_at")?)?,"ends_at":instant(text(&slot,"ends_at")?)?}),
         )?;
     }
-    let (sql, args) = statement(
-        Query::select()
-            .expr(column_text("id"))
-            .expr(column_text("course_run_id"))
-            .columns(["title", "status", "company_internal"])
-            .expr(column_text("claim_deadline"))
-            .columns(["capacity", "mine"])
-            .from(("private", "library_offers_v2"))
-            .and_where(uuid_set("course_run_id", &ids))
-            .and_where(
-                Expr::val(!q.internal).or(Expr::col("company_internal").and(Expr::col("mine"))),
-            )
-            .order_by("course_run_id", Order::Asc)
-            .order_by("id", Order::Asc)
-            .limit(2001),
-    );
-    let offers = sqlx::query_with(sql, args).fetch_all(&mut *db).await?;
+    let offers = wire_read_dao::offers(db, &ids, q.internal).await?;
     if offers.len() > 2000 {
         return Err(ReadError::TooLarge);
     }
@@ -200,25 +169,7 @@ async fn metadata(db: &mut PgConnection, items: &mut [Value], full: bool) -> Res
         .iter()
         .filter_map(|row| row["template_id"].as_str().map(str::to_owned))
         .collect::<Vec<_>>();
-    let (sql, args) = statement(
-        Query::select()
-            .expr(column_text("id"))
-            .columns([
-                "title",
-                "description",
-                "syllabus",
-                "prerequisites",
-                "exam_required",
-            ])
-            .expr(column_text("archived_at"))
-            .expr(column_text("owner_organisation_id"))
-            .expr(column_text("building_block_id"))
-            .expr(column_text("building_block_source_id"))
-            .from(("private", "library_templates"))
-            .and_where(uuid_set("id", &keys))
-            .order_by("id", Order::Asc),
-    );
-    let rows = sqlx::query_with(sql, args).fetch_all(&mut *db).await?;
+    let rows = wire_read_dao::templates(db, &keys).await?;
     let mut templates = HashMap::new();
     for mut template in super::templates(db, rows).await? {
         if !full {

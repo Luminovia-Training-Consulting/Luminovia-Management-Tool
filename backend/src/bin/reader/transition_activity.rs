@@ -7,7 +7,7 @@ use std::io::{self, Write};
 type JournalSource<'a> = (&'a str, &'a str, &'a str, &'a str, &'a [&'a str]);
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
-    let defaults = super::business_activity::statement_for(
+    let defaults = super::business_activity::statements_for(
         luminovia_backend::invoice_repository::class_activity_hooks(),
         "private.company_dispatch_settings",
     )?;
@@ -43,7 +43,8 @@ luminovia_backend::invoice_repository::JobCommand::Claim.signature(),
             "company.dispatch_contact_changed",
             &[
                 sql::CREATED_CLASS_WRITE_DEFAULTS,
-                defaults,
+                defaults[0],
+                defaults[1],
                 sql::REVIEWED_UPDATED_CLASS_WRITE_DEFAULTS,
             ],
         ),
@@ -54,6 +55,7 @@ luminovia_backend::invoice_repository::JobCommand::Claim.signature(),
             "course.contact_changed",
             &[
                 sql::CREATED_OPERATIONAL_WORKSPACE,
+                luminovia_backend::invoice_repository::CourseWrite::operational_signature(),
                 sql::CREATED_CALENDAR_WORKSPACE,
                 luminovia_backend::invoice_repository::CourseWrite::workspace_signature(),
                 sql::CREATED_WS_EDIT_SETTINGS,

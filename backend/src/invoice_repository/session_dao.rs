@@ -83,10 +83,7 @@ pub(super) async fn begin(
             Isolation::Read => "begin isolation level repeatable read, read only",
         })
         .await?;
-    sqlx::query("set local role authenticated")
-        .execute(&mut *tx)
-        .await?;
-    local_context!(&mut *tx,"statement_timeout"=>@fixed:"3000ms","DateStyle"=>@fixed:"ISO, YMD")
+    local_context!(&mut *tx,"role"=>@fixed:"authenticated","statement_timeout"=>@fixed:"3000ms","DateStyle"=>@fixed:"ISO, YMD")
         .await?;
     Ok(tx)
 }

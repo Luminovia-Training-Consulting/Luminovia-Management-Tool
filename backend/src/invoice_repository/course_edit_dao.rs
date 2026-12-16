@@ -124,6 +124,7 @@ impl CourseWrite {
     pub fn replacement(previous: &str) -> Option<&'static str> {
         let op = match previous {
             legacy::CREATED_PATH_ENROL_COURSES => return Some(super::ScopedWrite::path_signature()),
+            legacy::CREATED_OPERATIONAL_WORKSPACE => return Some(Self::operational_signature()),
             legacy::CREATED_CALENDAR_WORKSPACE => return Some(Self::workspace_signature()),
             legacy::REVIEWED_UPDATED_CATALOGUE_COURSE_MOVE => Move,
             legacy::REVIEWED_UPDATED_CATALOGUE_COURSE_RUNS_2 => Venue,
@@ -212,17 +213,32 @@ pub(super) fn contact_events(write: sea_query::InsertStatement) -> WithQuery {
 }
 
 impl CourseWrite {
-    fn contact(run: &str, key: &str) -> WithQuery {
+    fn contact(view: &'static str, run: &str, key: &str) -> WithQuery {
         let write = Query::insert()
-            .into_table(("private", "calendar_workspace"))
+            .into_table(("private", view))
             .columns(["run_id", "contact_id", "version"])
             .values_panic([uuid(run), uuid(key), Expr::Constant(1.into())])
             .returning(Query::returning().expr(uuid(run)))
             .take();
         contact_events(write)
     }
+    pub fn operational_signature() -> &'static str {
+        static SQL: LazyLock<String> =
+            LazyLock::new(|| wire(CourseWrite::contact("operational_workspace", "", "")));
+        &SQL
+    }
+    pub(super) async fn operational_workspace(
+        db: &mut PgConnection,
+        run: &str,
+        key: &str,
+    ) -> Result<(), sqlx::Error> {
+        let (sql, args) = statement(&Self::contact("operational_workspace", run, key));
+        sqlx::query_with(sql, args).execute(db).await?;
+        Ok(())
+    }
     pub fn workspace_signature() -> &'static str {
-        static SQL: LazyLock<String> = LazyLock::new(|| wire(CourseWrite::contact("", "")));
+        static SQL: LazyLock<String> =
+            LazyLock::new(|| wire(CourseWrite::contact("calendar_workspace", "", "")));
         &SQL
     }
     pub(super) async fn workspace(
@@ -230,8 +246,23 @@ impl CourseWrite {
         run: &str,
         key: &str,
     ) -> Result<(), sqlx::Error> {
-        let (sql, args) = statement(&Self::contact(run, key));
+        let (sql, args) = statement(&Self::contact("calendar_workspace", run, key));
         sqlx::query_with(sql, args).execute(db).await?;
         Ok(())
     }
+}
+
+#[test]
+fn operational_workspace_uses_its_own_signed_contact_view() {
+    let sql = wire(CourseWrite::contact(
+        "operational_workspace",
+        "run",
+        "contact",
+    ));
+    assert_eq!(
+        Some(sql.as_str()),
+        CourseWrite::replacement(legacy::CREATED_OPERATIONAL_WORKSPACE)
+    );
+    assert_ne!(sql, CourseWrite::workspace_signature());
+    assert!(sql.contains("course.contact_changed") && sql.contains("command_business_activity"));
 }

@@ -72,9 +72,8 @@ pub(crate) async fn configure() -> std::result::Result<(), &'static str> {
 }
 
 async fn apply(conn: &mut PgConnection, installation: &str, change: Change) -> Result<u64> {
-    let mut tx = conn.begin().await?;
+    let mut tx = super::TransactionProfile::Push.start(conn, LOGIN).await?;
     let db = &mut *tx;
-    super::TransactionProfile::Push.prepare(db, LOGIN).await?;
     let (key, enabled) = dao::configuration(db, installation).await?;
     let changed = key.as_deref() != Some(&change.p_public_key);
     if !changed && enabled == change.p_enabled {

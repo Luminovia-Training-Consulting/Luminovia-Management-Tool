@@ -200,13 +200,16 @@ pub(super) async fn audit(
     id: &str,
     details: Value,
 ) -> Result<()> {
-    one(sqlx::query(luminovia_backend::admin_activity::PUBLICATION)
-        .bind(actor)
-        .bind(action)
-        .bind(id)
-        .bind(details.to_string())
-        .execute(db)
-        .await?)
+    one(
+        luminovia_backend::invoice_repository::worker_receipts_dao::record_publication(
+            db,
+            actor,
+            action,
+            id,
+            details.to_string(),
+        )
+        .await?,
+    )
 }
 
 use luminovia_backend::invoice_repository::builder::uuid_set;

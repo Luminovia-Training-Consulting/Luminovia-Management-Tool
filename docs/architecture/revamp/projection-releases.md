@@ -24,7 +24,17 @@ The following list describes controller selectors and their ownership. Uppercase
 
 ## Preserved operator decisions
 
-The generic identity refresh compares PostgreSQL's canonical view definitions for the configured login in the same transaction. A fresh or pre-profile installation starts with profile creation off. Active profile creation requires the original approved statement digest, guarded preference triggers and existing insert grants. Inconsistent state aborts the update. Use `--identity-worker-profiles LOGIN` only for separately reviewed provisioning and `--identity-worker-no-profiles LOGIN` only for an explicit shutdown of this feature. Neither command belongs to the update plan. The normal signup hook and the existing profile rows remain in place.
+Before switching to the typed worker statements, refresh the reader and
+mail projections, including consent and assignment signatures. On installations
+already using optional profile provisioning with only the previous digest,
+review and apply owner output from `luminovia-reader --identity-worker-profiles LOGIN`
+before managed refresh. Leave disabled installations disabled. For installed
+auth-event and publication timers review and apply the owner output from
+`luminovia-maintenance --refresh-auth-events-views` and
+`luminovia-maintenance --refresh-publication-views` respectively before restarting
+the workers. These commands print definitions and do not apply them.
+
+The generic identity refresh compares PostgreSQL's canonical view definitions for the configured login in the same transaction. A fresh or pre-profile installation starts with profile creation off. Active profile creation requires both the preceding and the typed initialization statement digests, guarded preference triggers and existing insert grants. Inconsistent state aborts the update. Use `--identity-worker-profiles LOGIN` only for separately reviewed provisioning and `--identity-worker-no-profiles LOGIN` only for an explicit shutdown of this feature. Neither command belongs to the update plan. The normal signup hook and the existing profile rows remain in place.
 
 With [native removal](edge-removal.md), a standalone review refresh would overwrite execution-specific branches. Keep the reviewer, executor, Storage policy and any account additions under one operator approval. The controller validates the reviewer login but skips its standalone refresh. Older controllers invoking the generic selector against a paired database leave that pair untouched. For a separately approved rebuild, first fence and drain requests and reconcile all pending receipts. Use `--deletion-review-only REVIEW` to explicitly rebuild standalone review, followed by the approved executor and matching Storage installer if retaining execution. This reset alone does not revoke all executor permissions. Keep traffic closed until grants, guards and the independently reviewed policy digest match the intended profile. Never use automatic retries to transfer an operation.
 

@@ -1,5 +1,5 @@
 //! Transaction setup, role verification and restricted retention views.
-//! SET TRANSACTION and LOCK TABLE NOWAIT require fixed PostgreSQL syntax.
+//! LOCK TABLE NOWAIT requires fixed PostgreSQL syntax.
 use super::{PgConnection, Result, TransactionProfile, refused};
 use luminovia_backend::invoice_repository::builder::statement;
 use sea_query::{Expr, ExprTrait, Func, JoinType, LockBehavior, LockType, Order, Query};
@@ -107,10 +107,16 @@ async fn restricted(db: &mut PgConnection, login: &str) -> Result<bool> {
     sqlx::query_scalar_with(s, a).fetch_one(db).await
 }
 impl TransactionProfile {
-    pub(super) async fn prepare(self, db: &mut PgConnection, login: &str) -> Result<()> {
-        sqlx::query("set transaction isolation level read committed, read write")
-            .execute(&mut *db)
+    pub(super) async fn start<'a>(
+        self,
+        connection: &'a mut PgConnection,
+        login: &str,
+    ) -> Result<sqlx::Transaction<'a, sqlx::Postgres>> {
+        use sqlx::Connection;
+        let mut tx = connection
+            .begin_with("begin isolation level read committed, read write")
             .await?;
+        let db = &mut *tx;
         let (path, lock, timeout) = match self {
             Self::Retention => ("", "2s", "30s"),
             Self::Delivery => ("", "2s", "20s"),
@@ -133,7 +139,7 @@ impl TransactionProfile {
         if !restricted(db, login).await? {
             return Err(refused());
         }
-        Ok(())
+        Ok(tx)
     }
 }
 pub(super) async fn begin(

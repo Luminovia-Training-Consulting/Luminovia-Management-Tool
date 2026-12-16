@@ -605,3 +605,12 @@ impl Definition {
         Ok(rows)
     }
 }
+
+pub(super) async fn begin_worker(pool: &sqlx::PgPool) -> sqlx::Result<super::Tx> {
+    pool.begin_with(crate::invoice_repository::session_dao::FRESH).await
+}
+
+pub(super) async fn begin_check(db: &mut PgConnection) -> sqlx::Result<sqlx::Transaction<'_, sqlx::Postgres>> {
+    use sqlx::Connection;
+    db.begin_with(crate::invoice_repository::session_dao::FRESH).await
+}

@@ -101,7 +101,7 @@ pub(super) fn commands(out: &mut impl Write, login: &str) -> io::Result<()> {
     let signed = gate(
         &writer,
         "authenticated",
-        [sql::ISSUE, sql::REVOKE].into_iter(),
+        [sql::ISSUE, sql::REVOKE].into_iter().chain(luminovia_backend::invoice_repository::support_grant_signatures()),
     );
     writeln!(
         out,
@@ -170,7 +170,8 @@ pub(super) fn upload(out: &mut impl Write, login: &str) -> io::Result<()> {
             sql::BILLING,
             luminovia_backend::invoice_repository::scoped_worker_dao::scan_signature(),
         ]
-        .into_iter(),
+        .into_iter()
+        .chain(luminovia_backend::invoice_repository::scoped_worker_dao::upload_signatures()),
     );
     writeln!(
         out,

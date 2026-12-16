@@ -3,6 +3,7 @@
 mod components;
 mod defaults;
 mod edit;
+pub use edit::commission_quote_signatures;
 pub(super) use edit::percent_split;
 mod internal;
 mod policy;

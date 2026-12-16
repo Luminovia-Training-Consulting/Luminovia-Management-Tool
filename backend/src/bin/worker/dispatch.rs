@@ -172,33 +172,7 @@ impl Worker {
         &self,
         pool: &PgPool,
     ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, &'static str> {
-        let mut tx = pool.begin().await.map_err(|_| STORAGE)?;
-        // A single simple-protocol message, with no request data. Establish
-        // isolation before any read and keep all settings transaction-local.
-        macro_rules! setup {
-            ($mode:literal) => {
-                concat!(
-                    $mode,
-                    "set local statement_timeout='5s';",
-                    "set local lock_timeout='2s';",
-                    "set local datestyle='ISO, YMD';",
-                    "set local time zone 'UTC';",
-                    "set local search_path=pg_catalog;"
-                )
-            };
-        }
-        let settings = match self.family.as_str() {
-            "identity" => setup!("set transaction isolation level serializable, read write;"),
-            "webhook" => setup!("set transaction isolation level read committed, read write;"),
-            "entry" | "integration" | "launch" | "files" | "mail" => setup!(
-                "set transaction isolation level read committed, read write;set local role service_role;"
-            ),
-            _ => return Err(ACCESS),
-        };
-        sqlx::Executor::execute(&mut *tx, settings)
-            .await
-            .map_err(|_| STORAGE)?;
-        Ok(tx)
+        role_dao::begin(pool, &self.family).await
     }
     async fn queue(
         &self,

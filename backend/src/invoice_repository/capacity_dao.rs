@@ -138,3 +138,12 @@ fn separate_price_and_removal_pins() {
     assert_ne!(Price.signature(), Commission.signature());
     assert_ne!(Dependents.signature(), Defaults.signature());
 }
+
+pub(super) fn occupied<'a>(
+    db: &'a mut PgConnection,
+    source: super::single_capacity::Source,
+    job: &str,
+) -> futures_core::stream::BoxStream<'a, sqlx::Result<sqlx::postgres::PgRow>> {
+    let (sql, args) = statement(&source.retained_query(job));
+    sqlx::query_with(sql, args).fetch(db)
+}

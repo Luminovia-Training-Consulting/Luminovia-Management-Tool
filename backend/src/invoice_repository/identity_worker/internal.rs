@@ -48,10 +48,7 @@ pub async fn complete_account_creation(
     begin(db, installation, "creation", creation).await?;
     let r = wire_read_dao::creation(&mut *db).await?.ok_or(BAD)?;
     if !success {
-        let failed = sqlx::query(crate::worker_transitions::CREATE_FAILED)
-            .execute(db)
-            .await?;
-        if failed.rows_affected() != 1 {
+        if !transition_dao::apply(db, transition_dao::Action::CreationFailed).await? {
             return Err(CONFLICT);
         }
         return Ok(());
@@ -180,15 +177,7 @@ async fn complete(
             placement::invited(db, actor, target, company, &id).await?;
         }
     }
-    if sqlx::query(crate::worker_transitions::INVITED)
-        .bind(if success { "sent" } else { "failed" })
-        .bind(user)
-        .bind(rejected)
-        .execute(&mut *db)
-        .await?
-        .rows_affected()
-        != 1
-    {
+    if !transition_dao::apply(db, transition_dao::Action::Invited(success, user, rejected)).await? {
         return Err(CONFLICT);
     }
     audit(

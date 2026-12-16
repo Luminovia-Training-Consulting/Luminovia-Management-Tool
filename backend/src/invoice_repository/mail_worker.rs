@@ -6,6 +6,8 @@ use serde_json::json;
 use sqlx::{PgConnection, Postgres, Row, Transaction};
 use zeroize::Zeroizing;
 mod prepare;
+mod transition_dao;
+pub use transition_dao::{RelaySignatures, relay_signatures};
 pub(super) mod recipient;
 mod wire_read_dao;
 pub use prepare::{
@@ -319,13 +321,14 @@ pub async fn complete_mail_connection_test(
         jiff::Timestamp::now().to_string(),
     )
     .await?;
-    sqlx::query(crate::worker_transitions::CONNECTION)
-        .bind(actor)
-        .bind(version)
-        .bind(format!("{protocol}_tested"))
-        .bind(json!({"status":status,"error_code":error}).to_string())
-        .execute(&mut **tx)
-        .await?;
+    transition_dao::connection(
+        tx,
+        &actor,
+        version,
+        &protocol,
+        json!({"status":status,"error_code":error}).to_string(),
+    )
+    .await?;
     Ok(error.is_none())
 }
 

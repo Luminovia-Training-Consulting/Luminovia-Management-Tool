@@ -87,11 +87,8 @@ async fn cycle(options: &PgConnectOptions, installation: &str) -> Result<Option<
         return Ok(None);
     }
     let mut conn = PgConnection::connect_with(options).await?;
-    let mut tx = conn.begin().await?;
+    let mut tx = super::TransactionProfile::Delivery.start(&mut conn, LOGIN).await?;
     let db = &mut *tx;
-    super::TransactionProfile::Delivery
-        .prepare(db, LOGIN)
-        .await?;
     // Keep the Rust classification and database write policy on one clock.
     let (clock, last) = dao::acquire(db, installation).await?;
     let window = Window::new(timestamp(&clock)?)?;

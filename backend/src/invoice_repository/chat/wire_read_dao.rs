@@ -77,3 +77,21 @@ mod tests {
         );
     }
 }
+
+pub(super) async fn load_keys(pool: &sqlx::PgPool) -> sqlx::Result<Vec<sqlx::postgres::PgRow>> {
+    let (sql, args) = key_query();
+    sqlx::query_with(sql, args).fetch_all(pool).await
+}
+
+pub(super) async fn oversized(db: &mut sqlx::PgConnection, offset: u64) -> sqlx::Result<bool> {
+    let (sql, args) = overflow_query(offset);
+    Ok(sqlx::query_with(sql, args).fetch_optional(db).await?.is_some())
+}
+
+pub(super) fn messages(
+    db: &mut sqlx::PgConnection,
+    limit: u64,
+) -> futures_core::stream::BoxStream<'_, sqlx::Result<sqlx::postgres::PgRow>> {
+    let (sql, args) = search_query(limit);
+    sqlx::query_with(sql, args).fetch(db)
+}

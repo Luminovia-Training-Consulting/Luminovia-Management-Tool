@@ -94,7 +94,10 @@ impl Producer {
     fn service_signature(&self) -> Option<&'static str> {
         use luminovia_backend::invoice_repository::scoped_worker_dao;
         match self.view {
+            "portal_publication.journal_event" => Some(luminovia_backend::invoice_repository::worker_receipts_dao::publication_audit_signature()),
+            "private.identity_journal_event" => Some(luminovia_backend::invoice_repository::identity_worker::identity_journal_signature()),
             "private.ciw_journal_event" => Some(scoped_worker_dao::integration_signature()),
+            "private.removal_journal_event" => Some(scoped_worker_dao::assignment_signature()),
             "private.billing_worker_audit" => Some(scoped_worker_dao::audit_signature()),
             _ => None,
         }
@@ -103,11 +106,14 @@ impl Producer {
         let current = luminovia_backend::invoice_repository::deletion_audit_statements(self.view);
         let launch = (self.view == "private.lw_audit")
             .then(luminovia_backend::invoice_repository::worker_receipts_dao::staged_signature);
+        let scans = (self.view == "private.file_worker_scan_audit")
+            .then(luminovia_backend::invoice_repository::scoped_worker_dao::scan_audit_signatures);
         let signed = signature(
             self.statements
                 .iter()
                 .chain(current.iter())
                 .copied()
+                .chain(scans.into_iter().flatten())
                 .chain(launch)
                 .chain(self.service_signature()),
         );
@@ -285,5 +291,22 @@ select format('comment on trigger {name} on {table} is %L',{seal})
  from pg_trigger t where t.tgrelid='{table}'::regclass and t.tgname='{name}'
  \gexec"#
         )
+    }
+}
+
+#[test]
+fn signed_scan_and_assignment_receipts_are_scoped_to_their_producers() {
+    use luminovia_backend::invoice_repository::scoped_worker_dao;
+    for (producer, queries) in [
+        (FILES, [sql::FILE_SCAN, sql::LEARNING_SCAN].into_iter()
+            .chain(scoped_worker_dao::scan_audit_signatures()).collect::<Vec<_>>()),
+        (REMOVAL, vec![sql::ASSIGNMENT, scoped_worker_dao::assignment_signature()]),
+    ] {
+        for query in queries {
+            let hash = format!("{:x}", Sha256::digest(query.as_bytes()));
+            for other in WORKERS {
+                assert_eq!(other.signatures().contains(&hash), other.view == producer.view);
+            }
+        }
     }
 }

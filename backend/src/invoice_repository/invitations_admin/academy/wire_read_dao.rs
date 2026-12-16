@@ -30,10 +30,10 @@ pub(super) async fn retry_source(
     Ok(sqlx::query_with(sql, args).fetch_optional(db).await?)
 }
 
-pub(super) fn attempts(
-    id: &Option<String>,
-) -> (sqlx::AssertSqlSafe<String>, sea_query_sqlx::SqlxValues) {
-    statement(
+type Rows<'a> = futures_core::stream::BoxStream<'a, sqlx::Result<PgRow>>;
+
+pub(super) fn attempts<'a>(db: &'a mut PgConnection, id: &Option<String>) -> Rows<'a> {
+    let (sql, args) = statement(
         Query::select()
             .expr_as(Expr::col("actor_id").cast_as("text"), "actor_id")
             .expr_as(Expr::col("request_id").cast_as("text"), "request_id")
@@ -43,7 +43,8 @@ pub(super) fn attempts(
             .and_where(
                 Expr::col("retry_of").eq(Expr::val(id.clone()).cast_as("text").cast_as("uuid")),
             ),
-    )
+    );
+    sqlx::query_with(sql, args).fetch(db)
 }
 
 pub(super) async fn reservation(db: &mut PgConnection, key: &str) -> Result<Option<PgRow>> {
@@ -68,18 +69,19 @@ pub(super) async fn reservation(db: &mut PgConnection, key: &str) -> Result<Opti
     Ok(sqlx::query_with(sql, args).fetch_optional(db).await?)
 }
 
-pub(super) fn limits(worker: bool) -> (sqlx::AssertSqlSafe<String>, sea_query_sqlx::SqlxValues) {
+pub(super) fn limits(db: &mut PgConnection, worker: bool) -> Rows<'_> {
     let view = if worker {
         "identity_recent"
     } else {
         "invite_academy_activity"
     };
-    statement(
+    let (sql, args) = statement(
         Query::select()
             .columns(["own", "destination", "local_installation"])
             .expr_as(Expr::col("mode").cast_as("text"), "mode")
             .expr_as(Expr::col("status").cast_as("text"), "status")
             .expr_as(Expr::col("created_at").cast_as("text"), "created_at")
             .from(("private", view)),
-    )
+    );
+    sqlx::query_with(sql, args).fetch(db)
 }

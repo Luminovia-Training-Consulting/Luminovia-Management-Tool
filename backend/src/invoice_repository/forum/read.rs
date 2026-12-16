@@ -141,8 +141,7 @@ async fn attach_counts(db: &mut PgConnection, threads: &mut [Value]) -> Result<(
         .map(|t| t["id"].as_str().map(str::to_owned).ok_or(INVALID))
         .collect::<Result<Vec<_>>>()?;
     let mut totals = std::collections::HashMap::<String, i64>::new();
-    let (sql, args) = wire_read_dao::counts_statement(keys.clone());
-    let mut facts = sqlx::query_scalar_with::<_, String, _>(sql, args).fetch(db);
+    let mut facts = wire_read_dao::live_post_threads(db, keys.clone());
     while let Some(row) = std::future::poll_fn(|cx| facts.as_mut().poll_next(cx)).await {
         *totals.entry(row?).or_default() += 1;
     }

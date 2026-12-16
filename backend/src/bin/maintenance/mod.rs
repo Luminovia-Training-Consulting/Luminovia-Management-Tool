@@ -123,9 +123,8 @@ async fn run(
     slot: i64,
 ) -> Result<Option<u64>> {
     let mut connection = PgConnection::connect_with(options).await?;
-    let mut tx = connection.begin().await?;
+    let mut tx = TransactionProfile::Retention.start(&mut connection, LOGIN).await?;
     let db = &mut *tx;
-    TransactionProfile::Retention.prepare(db, LOGIN).await?;
     let (ready, last) = dao::begin(db, installation, job).await?;
     if !ready {
         return Err(refused());

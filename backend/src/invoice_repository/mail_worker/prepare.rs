@@ -1,4 +1,3 @@
-mod signed_dao;
 use super::super::InvoiceRepository;
 use super::*;
 use jiff::civil::Time;
@@ -233,7 +232,7 @@ async fn prepare(
         || push && !device(db, &mut out).await?
     {
         let event = push.then(super::super::request_keys::fresh).transpose()?;
-        signed_dao::suppress(db, super::super::period::utc(now), event).await?;
+        super::transition_dao::suppress(db, super::super::period::utc(now), event).await?;
         return Ok(None);
     }
     if let Some(until) = quiet(now, &n)? {

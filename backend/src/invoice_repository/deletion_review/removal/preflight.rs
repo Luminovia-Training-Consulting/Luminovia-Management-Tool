@@ -25,10 +25,7 @@ pub(super) fn enabled() -> Result<()> {
     APPROVED.get().map(|_| ()).ok_or(ReadError::Unavailable)
 }
 pub async fn verify(db: &mut PgConnection) -> Result<()> {
-    use sqlx::Connection;
-    let mut tx = db
-        .begin_with(crate::invoice_repository::session_dao::FRESH)
-        .await?;
+    let mut tx = super::policy_dao::begin_check(db).await?;
     check_policy(&mut tx).await?;
     tx.rollback().await?;
     Ok(())

@@ -3,7 +3,7 @@
 mod provision;
 use super::{Connection, Duration, PgConnection, Result, SignedDuration, env, refused, timestamp};
 use luminovia_backend::identifiers::UserId;
-pub(crate) use provision::{emit, handoff};
+pub(crate) use provision::{emit, handoff, refresh};
 
 const LOGIN: &str = "luminovia_auth_events";
 // Keep the private projection allowlists and the worker's tag dispatch
@@ -47,7 +47,6 @@ auth_events![
 ];
 
 mod dao;
-use dao::{ACK, READ, WRITE};
 
 pub(crate) async fn tick() -> std::result::Result<(), &'static str> {
     if env::var("LUMINOVIA_AUTH_EVENTS").as_deref() != Ok("auth-audit-v1") {
@@ -76,11 +75,8 @@ pub(crate) async fn tick() -> std::result::Result<(), &'static str> {
 }
 async fn run(options: &super::PgConnectOptions, installation: &str) -> Result<(usize, usize)> {
     let mut conn = PgConnection::connect_with(options).await?;
-    let mut tx = conn.begin().await?;
+    let mut tx = super::TransactionProfile::AuthEvents.start(&mut conn, LOGIN).await?;
     let db = &mut *tx;
-    super::TransactionProfile::AuthEvents
-        .prepare(db, LOGIN)
-        .await?;
     let raw = dao::begin(db, installation).await?;
     let now = timestamp(&raw)?;
     let cutoff = now

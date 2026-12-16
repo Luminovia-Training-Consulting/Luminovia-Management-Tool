@@ -2,7 +2,7 @@ use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{Expr, ExprTrait, LockType, Query, SelectStatement};
 use sqlx::{Error, PgConnection};
 
-pub(super) fn assignment(class: &str, job: &str) -> SelectStatement {
+fn assignment(class: &str, job: &str) -> SelectStatement {
     let mut q = Query::select();
     q.expr(text("id"))
         .expr(text("course_id"))
@@ -13,7 +13,7 @@ pub(super) fn assignment(class: &str, job: &str) -> SelectStatement {
     q
 }
 
-pub(super) fn ends(claim: &str) -> SelectStatement {
+fn ends(claim: &str) -> SelectStatement {
     let mut q = Query::select();
     q.expr(text("ends_at"))
         .from(("private", "class_slots"))
@@ -30,13 +30,36 @@ pub(super) fn scope(class: &str) -> SelectStatement {
     q
 }
 
-pub(super) fn comment(id: &str) -> SelectStatement {
+fn comment(id: &str) -> SelectStatement {
     let mut q = Query::select();
     q.column("comment")
         .from(("private", "class_ratings"))
         .and_where(Expr::col("id").eq(uuid(id)))
         .and_where(Expr::col("mine"));
     q
+}
+
+pub(super) async fn load(
+    db: &mut PgConnection,
+    class: &str,
+    job: &str,
+) -> Result<Option<super::Assignment>, Error> {
+    let (sql, args) = statement(&assignment(class, job));
+    Ok(sqlx::query_as_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .map(|(claim, course, org)| super::Assignment { claim, course, org }))
+}
+pub(super) async fn last_slot(
+    db: &mut PgConnection,
+    claim: &str,
+) -> super::Result<Option<jiff::Timestamp>> {
+    let (sql, args) = statement(&ends(claim));
+    crate::invoice_repository::period::final_end(db, sqlx::query_with(sql, args)).await
+}
+pub(super) async fn own_comment(db: &mut PgConnection, id: &str) -> Result<Option<String>, Error> {
+    let (sql, args) = statement(&comment(id));
+    sqlx::query_scalar_with(sql, args).fetch_optional(db).await
 }
 
 pub(super) enum VoteLock {

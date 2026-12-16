@@ -28,8 +28,7 @@ impl Source {
         db: &mut PgConnection,
         job: &str,
     ) -> Result<Retained, ReadError> {
-        let (sql, args) = super::builder::statement(&self.retained_query(job));
-        let mut rows = sqlx::query_with(sql, args).fetch(db);
+        let mut rows = super::capacity_dao::occupied(db, self, job);
         let mut count = 0;
         while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
             row?;

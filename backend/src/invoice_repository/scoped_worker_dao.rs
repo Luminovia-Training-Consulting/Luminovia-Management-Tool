@@ -53,8 +53,31 @@ fn enrol(course: &str, user: &str, actor: &str, at: String) -> WithQuery {
         .take();
     recorded(source, receipt)
 }
-fn integration(actor: &str, course: &str, details: String) -> WithQuery {
+/// Derive a journal receipt strictly from data accepted by the scoped
+/// source projection. The original source count survives filtered actions.
+pub(super) fn receipt(
+    mut source: InsertStatement,
+    schema: &'static str,
+    journal: &'static str,
+    allowed: Expr,
+) -> WithQuery {
     let columns = ["id", "actor_id", "action", "resource_id", "created_at"];
+    source.returning(Query::returning().columns(columns));
+    let rows = Query::select()
+        .columns(columns)
+        .from("changed")
+        .and_where(allowed)
+        .take();
+    let event = Query::insert()
+        .into_table((schema, journal))
+        .columns(columns)
+        .select_from(rows)
+        .expect("fixed journal columns")
+        .on_conflict(OnConflict::new().do_nothing().to_owned())
+        .take();
+    recorded(source, event)
+}
+fn integration(actor: &str, course: &str, details: String) -> WithQuery {
     let source = Query::insert()
         .into_table(("private", "ciw_journal_source"))
         .columns(["actor_id", "action", "resource_id", "details"])
@@ -64,21 +87,45 @@ fn integration(actor: &str, course: &str, details: String) -> WithQuery {
             uuid(course),
             Expr::val(details).cast_as("text").cast_as("jsonb"),
         ])
-        .returning(Query::returning().columns(columns))
         .take();
-    let rows = Query::select()
-        .columns(columns)
-        .from("changed")
-        .and_where(Expr::col("action").eq(fixed("course.enrolment.changed")))
+    receipt(
+        source,
+        "private",
+        "ciw_journal_event",
+        Expr::col("action").eq(fixed("course.enrolment.changed")),
+    )
+}
+
+fn assignment(job: &str, details: String) -> WithQuery {
+    let action = fixed("assignment.deletion.applied");
+    let source = Query::insert()
+        .into_table(("private", "removal_assignment_journal_source"))
+        .columns(["actor_id", "action", "resource_id", "details"])
+        .values_panic([
+            sea_query::Func::cust("auth.uid").into(),
+            action.clone(),
+            uuid(job),
+            Expr::val(details).cast_as("text").cast_as("jsonb"),
+        ])
         .take();
-    let receipt = Query::insert()
-        .into_table(("private", "ciw_journal_event"))
-        .columns(columns)
-        .select_from(rows)
-        .expect("fixed journal columns")
-        .on_conflict(OnConflict::new().do_nothing().to_owned())
-        .take();
-    recorded(source, receipt)
+    receipt(
+        source,
+        "private",
+        "removal_journal_event",
+        Expr::col("action").eq(action),
+    )
+}
+pub fn assignment_signature() -> &'static str {
+    static SQL: LazyLock<String> = LazyLock::new(|| statement(&assignment("", String::new())).0.0);
+    &SQL
+}
+pub(super) async fn record_assignment(
+    db: &mut PgConnection,
+    job: &str,
+    details: String,
+) -> Result<PgQueryResult, Error> {
+    let (sql, args) = statement(&assignment(job, details));
+    sqlx::query_with(sql, args).execute(db).await
 }
 fn scan(hash: &str, scanner: &str, version: &str, document: &str) -> WithQuery {
     let source = Query::update()
@@ -91,6 +138,12 @@ fn scan(hash: &str, scanner: &str, version: &str, document: &str) -> WithQuery {
         .and_where(Expr::col("status").eq(fixed("scanning")))
         .returning(Query::returning().columns(["id", "status", "sha256", "scanner_version"]))
         .take();
+    upload(source)
+}
+
+// The row count comes from the guarded version UPDATE even for a rejected
+// file or an empty upload-origin scope. Only clean, verified rows are logged.
+fn upload(source: sea_query::UpdateStatement) -> WithQuery {
     let rows = Query::select()
         .column(("v", "uploaded_by"))
         .expr(fixed("document.uploaded"))
@@ -118,12 +171,79 @@ fn scan(hash: &str, scanner: &str, version: &str, document: &str) -> WithQuery {
     recorded(source, receipt)
 }
 fn audit(actor: &str, action: &str, document: &str) -> InsertStatement {
+    audit_row("billing_worker_audit", actor, action, document)
+}
+fn audit_row(view: &'static str, actor: &str, action: &str, document: &str) -> InsertStatement {
     Query::insert()
-        .into_table(("private", "billing_worker_audit"))
+        .into_table(("private", view))
         .columns(["actor_id", "action", "resource_id"])
         .values_panic([uuid(actor), Expr::val(action.to_owned()), uuid(document)])
         .take()
 }
+
+pub(super) enum ScanWrite<'a> {
+    File,
+    Learning { previous: &'a str },
+}
+impl ScanWrite<'_> {
+    fn query(&self, state: &str, hash: Option<&str>, scanner: Option<&str>) -> WithQuery {
+        let view = match self {
+            Self::File => "file_worker_scan_version",
+            Self::Learning { .. } => "learning_worker_version",
+        };
+        let mut write = Query::update();
+        write
+            .table(("private", view))
+            .value("status", state.to_owned())
+            .value("sha256", hash.map(str::to_owned))
+            .value("scanner_version", scanner.map(str::to_owned))
+            .returning(Query::returning().columns(["id", "status", "sha256", "scanner_version"]));
+        if let Self::Learning { previous } = self {
+            write.and_where(Expr::col("status").eq((*previous).to_owned()));
+        }
+        upload(write)
+    }
+    fn audit(&self, actor: &str, action: &str, document: &str) -> InsertStatement {
+        let view = match self {
+            Self::File => "file_worker_scan_audit",
+            Self::Learning { .. } => "learning_worker_audit",
+        };
+        audit_row(view, actor, action, document)
+    }
+    pub(super) async fn save(
+        &self,
+        db: &mut PgConnection,
+        state: &str,
+        hash: Option<&str>,
+        scanner: Option<&str>,
+    ) -> Result<PgQueryResult, Error> {
+        let (sql, args) = statement(&self.query(state, hash, scanner));
+        sqlx::query_with(sql, args).execute(db).await
+    }
+    pub(super) async fn log(
+        &self,
+        db: &mut PgConnection,
+        actor: &str,
+        action: &str,
+        document: &str,
+    ) -> Result<(), Error> {
+        let (sql, args) = statement(&self.audit(actor, action, document));
+        sqlx::query_with(sql, args).execute(db).await?;
+        Ok(())
+    }
+}
+const SCANNERS: [ScanWrite<'static>; 2] = [ScanWrite::File, ScanWrite::Learning { previous: "" }];
+pub fn upload_signatures() -> [&'static str; 2] {
+    static SQL: LazyLock<[String; 2]> =
+        LazyLock::new(|| SCANNERS.map(|scope| statement(&scope.query("", None, None)).0.0));
+    SQL.each_ref().map(String::as_str)
+}
+pub fn scan_audit_signatures() -> [&'static str; 2] {
+    static SQL: LazyLock<[String; 2]> =
+        LazyLock::new(|| SCANNERS.map(|scope| statement(&scope.audit("", "", "")).0.0));
+    SQL.each_ref().map(String::as_str)
+}
+
 pub fn enrol_signature() -> &'static str {
     static SQL: LazyLock<String> =
         LazyLock::new(|| statement(&enrol("", "", "", String::new())).0.0);
@@ -203,4 +323,57 @@ fn worker_scopes_sign_only_the_bound_shape() {
             .0
             .0
     );
+}
+
+#[test]
+fn signed_uploads_preserve_the_guard_on_learning_versions() {
+    let [file, learning] = upload_signatures();
+    assert!(file.contains("file_worker_scan_version"));
+    assert!(learning.contains("learning_worker_version"));
+    let source = |q: &'static str| q.split_once("RETURNING").unwrap().0;
+    assert!(!source(file).contains("WHERE"));
+    assert!(source(learning).contains("WHERE"));
+    let scopes = [
+        ScanWrite::File,
+        ScanWrite::Learning {
+            previous: "secret prior state",
+        },
+    ];
+    for ((scope, signature), audit) in scopes
+        .into_iter()
+        .zip(upload_signatures())
+        .zip(scan_audit_signatures())
+    {
+        for (hash, scanner) in [(None, None), (Some("secret hash"), Some("secret scanner"))] {
+            let (sql, _) = statement(&scope.query("secret state", hash, scanner));
+            assert_eq!(sql.0, signature);
+            assert!(!signature.contains("secret"));
+            assert!(
+                signature.contains("journal_upload_origin")
+                    && signature.contains("scanner_version")
+                    && signature.contains("ON CONFLICT")
+                    && signature.contains("DO NOTHING")
+            );
+        }
+        assert_eq!(
+            statement(&scope.audit("secret actor", "secret action", "secret doc"))
+                .0
+                .0,
+            audit
+        );
+        assert!(!audit.contains("secret"));
+    }
+    let [file, learning] = scan_audit_signatures();
+    assert!(file.contains("file_worker_scan_audit"));
+    assert!(learning.contains("learning_worker_audit"));
+}
+#[test]
+fn assignment_details_are_not_copied_into_the_receipt() {
+    let (sql, _) = statement(&assignment("secret job", "secret details".into()));
+    assert_eq!(sql.0, assignment_signature());
+    assert!(!sql.0.contains("secret"));
+    assert!(sql.0.contains("assignment.deletion.applied"));
+    assert!(sql.0.contains("removal_assignment_journal_source"));
+    assert!(sql.0.contains("removal_journal_event"));
+    assert_eq!(sql.0.matches("\"details\"").count(), 1);
 }

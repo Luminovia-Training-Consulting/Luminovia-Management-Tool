@@ -184,13 +184,21 @@ legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
 The inventory excludes Rust type references to `sqlx::query::Query`.
-This removes three false positives from the previous 276 outstanding markers.
-The current inventory has 2,334 explicit SQLx query prefixes in 487
-source files. Of these, 2,292 occur in 463 files named `dao.rs` or ending in
-`_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 2,289 bound statement calls,
-including 2,266 in DAOs. The remaining 45 SQLx markers form the
-upper bound checked by the regression test.
+All 2,322 explicit SQLx query prefixes occur in 469 files named `dao.rs`
+or ending in `_dao.rs`. The last column tracks the SQLx `query*_with`
+family (2,310 calls). The regression test rejects new sites outside DAOs,
+direct executor batches, and increases above per-file exception limits.
+The six historical worklists have ceilings of 0, 2, 2, 1, 4 and 3.
+
+The twelve exceptions are nine table locks (including the deletion graph
+with validated numeric identifiers), immediate constraint checking, mail
+snapshot import and a fixed Academy history projection. The latter reads
+only the first statement per version. SeaQuery lacks PostgreSQL array
+subscripting and fetching entire historical arrays would transfer unnecessary
+data. Transaction openers use closed isolation profiles via `begin_with`
+and are checked separately. Worker role, search path, and timeout settings
+are transaction-local bound values. The learning scanner locks 19 relations
+sequentially to preserve permission checks after lock waits.
 
 Install the reader rules before enabling the new DAO statements. The installer
 accepts the previous and current signatures during rollout, including both
@@ -220,7 +228,7 @@ journal rules for class dispatch defaults and the organisation time-zone rule.
 | Support change facts, alerts and receipts | 13 | 0 |
 | Knowledge permissions, topics, related courses and qualifications | 12 | 0 |
 | Series approvals, revocations, corrections and repayments | 16 | 0 |
-| Notification recipient facts and snapshot | 6 | 2 |
+| Notification recipient facts and snapshot | 6 | 1 |
 | Catalogue, job and preference reads including appeal history | 42 | 0 |
 | Topic ownership, groups and invitations | 38 | 0 |
 | Coursework actions and question bank | 24 | 0 |
@@ -238,14 +246,14 @@ journal rules for class dispatch defaults and the organisation time-zone rule.
 | Removal scope and preflight checks | 4 | 1 |
 | Commission and earnings | 10 | 0 |
 | Academy including roles, courses, reporting and seats | 89 | 30 |
-| Session, invoice overview and transaction context (includes fixture) | 15 | 1 |
+| Session, invoice overview and transaction context (includes fixture) | 15 | 0 |
 | Notice policy and consent effects | 9 | 0 |
 | Commerce queue and recorded orders | 4 | 0 |
 | Submission and payment locking | 7 | 0 |
 | Notification creation and outbox batch | 10 | 0 |
 | Single-column projections and locks | 4 | 0 |
 | Identity, installation and access files | 14 | 0 |
-| Academy capacity, profile and uploads | 40 | 6 |
+| Academy capacity, profile and uploads | 44 | 0 |
 | Accounting access, search, notes, approval, invoice browser and claims | 13 | 0 |
 | Accounting evidence, expenses, exports, journal, payments and register (excluding three payment calls above) | 56 | 0 |
 
@@ -316,7 +324,7 @@ release before enabling this build.
 
 The session DAO starts each transaction at the required isolation level
 in one round trip. It checks login capabilities through the builder and retains
-a fixed role change. The inventory counts SQLx query calls, so it excludes the
+a transaction-local authenticated role. The inventory counts SQLx query calls, so it excludes the
 three fixed transaction opening commands. The context DAO binds marker
 values, restores nested request paths and keeps advisory lock keys
 compatible with the previous release. The fixture checks contention
@@ -392,8 +400,8 @@ The capacity DAO shares five statement signatures with the reader.
 Commission and price edits require the previous terms version. Batched
 policy updates and retained teacher counts bind equal-length key and value
 arrays. The reader accepts the prior and current signatures during rollout.
-The query inventory still includes 23 bound call sites outside files named
-as DAOs. The unconverted marker count alone cannot certify layer isolation.
+A textual scan cannot certify the origin of every builder expression,
+coverage of aliased calls or the behavior of installed views and functions.
 
 The removal DAO validates the numeric view suffix and binds an array of
 reviewed keys. It breaks document version cycles, retries only foreign key
@@ -558,7 +566,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 755 files for review. Comments, documentation
+The current scan flagged 749 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.
@@ -583,8 +591,7 @@ read transaction, imports the snapshot before any query, then assumes the
 authenticated role and sets a transaction-scoped timeout. PostgreSQL requires
 a string literal for snapshot import. Only a server-issued identifier with
 two eight-digit hexadecimal fields and a decimal sequence is accepted.
-Snapshot imports bypass statement caching. The fixed role change is the
-second utility statement. A failed import must abort the read, since a
+Snapshot imports bypass statement caching. The role and timeout use one bound settings call. A failed import must abort the read, since a
 new snapshot could give a stale or inconsistent authorization decision.
 
 ## Disposable local checks

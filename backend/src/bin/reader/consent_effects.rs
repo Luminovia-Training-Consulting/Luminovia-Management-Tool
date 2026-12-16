@@ -27,7 +27,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let writer = format!(
         "session_user='{login}'::name and current_user='authenticated' and current_setting('request.method',true)='POST'"
     );
-    let rotation = super::participant_hooks::fingerprint(&[luminovia_backend::PUSH_KEY_ROTATION]);
+    let rotation = super::participant_hooks::fingerprint(&[luminovia_backend::PUSH_KEY_ROTATION, luminovia_backend::invoice_repository::worker_receipts_dao::rotation_signature()]);
     use luminovia_backend::invoice_repository::mail_worker::{RelayChannel, disable_signature};
     let relay = super::participant_hooks::fingerprint(&[
         disable_signature(),
