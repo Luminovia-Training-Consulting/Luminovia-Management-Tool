@@ -153,9 +153,12 @@ fn summary_commands_and_consumers_share_one_reviewed_digest() {
         assert!(out.status.success(), "{arg} failed");
         out.stdout
     };
-    let bytes = run("database-summary");
-    let release: serde_json::Value = serde_json::from_slice(&run("release-summary")).unwrap();
-    assert_eq!(release["query"].as_str().unwrap().as_bytes(), bytes);
+    let bytes = run("capture-plan");
+    let release: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        release["summary"].as_str().unwrap().as_bytes(),
+        run("database-summary")
+    );
     let digest = sha256(&bytes);
     for consumer in [
         "deploy/hostinger/backups/complete_backup.py",

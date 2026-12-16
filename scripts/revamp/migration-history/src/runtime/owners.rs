@@ -15,7 +15,8 @@ mod native_inputs;
 #[path = "../../../../../backend/src/bin/common/release_paths.rs"]
 mod release_paths;
 use native_inputs::{BOOTSTRAP, MIXED_ONLY};
-const CATALOGUE_HASH: &str = "3d61275808ecf0a67d10887f7a1435aa75603a4c8f0e597728b8966c31ba109b";
+const PLAN_PATH: &str = "deploy/hostinger/backups/database-queries.json";
+const CATALOGUE_HASH: &str = "8b91f7ae86603f71ab1f6f520dfabf582c5ac663671154ae40d55d74f56d7076";
 
 pub(super) fn retired_bootstrap_pin(path: &str) -> Option<&'static str> {
     let file = path.strip_prefix("deploy/hostinger/supabase/upstream/volumes/db/")?;
@@ -88,16 +89,18 @@ pub(super) fn render(
         .get("paths")
         .and_then(Value::as_array)
         .ok_or_else(invalid)?;
-    if paths.iter().any(|value| {
-        !value.as_str().is_some_and(|path| {
-            release_paths::allowed::<true>(path)
-                && !(standalone
-                    && path
-                        .rsplit('/')
-                        .next()
-                        .is_some_and(|file| MIXED_ONLY.contains(&file)))
+    if !paths.iter().any(|value| value.as_str() == Some(PLAN_PATH))
+        || paths.iter().any(|value| {
+            !value.as_str().is_some_and(|path| {
+                release_paths::allowed::<true>(path)
+                    && !(standalone
+                        && path
+                            .rsplit('/')
+                            .next()
+                            .is_some_and(|file| MIXED_ONLY.contains(&file)))
+            })
         })
-    }) {
+    {
         return Err(invalid());
     }
     native_inputs::validate(
@@ -151,9 +154,10 @@ pub(super) fn database(input: &serde_json::Map<String, Value>, standalone: bool)
 }
 pub(super) fn storage_paths<'a>(paths: impl Iterator<Item = &'a str>) -> io::Result<()> {
     let files = native_inputs::inventory(paths, Some(false)).map_err(io::Error::other)?;
-    if files
-        .into_iter()
-        .any(|path| !release_paths::allowed::<true>(path))
+    if !files.contains(PLAN_PATH)
+        || files
+            .into_iter()
+            .any(|path| !release_paths::allowed::<true>(path))
     {
         return Err(io::Error::other("unsafe native package path"));
     }
@@ -164,9 +168,9 @@ pub(super) fn storage_paths<'a>(paths: impl Iterator<Item = &'a str>) -> io::Res
 mod tests {
     use super::*;
     #[test]
-    fn database_summary_matches_deployment_pin() {
+    fn capture_plan_matches_deployment_pin() {
         assert_eq!(
-            migration_history::sha256(crate::summary::render().as_bytes()),
+            migration_history::sha256(format!("{}\n", crate::capture_dao::plan()).as_bytes()),
             CATALOGUE_HASH
         );
     }
@@ -208,7 +212,7 @@ mod tests {
             .collect();
         files.extend(
             [
-                "deploy/hostinger/backups/database-summary.sql",
+                "deploy/hostinger/backups/database-queries.json",
                 "deploy/hostinger/Caddyfile",
                 "deploy/hostinger/compose.yml",
                 "deploy/hostinger/updates/updater.py",

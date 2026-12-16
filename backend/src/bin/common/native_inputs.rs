@@ -8,7 +8,8 @@ use std::collections::BTreeSet;
 // New standalone releases have no pg_net, Logflare or Supavisor service.
 // Installed inventories can still carry either complete historical set.
 // Keep the system database itself for backups and PostgreSQL upgrades.
-const CATALOGUE: &str = "deploy/hostinger/backups/database-summary.sql";
+const CATALOGUE: &str = "deploy/hostinger/backups/database-queries.json";
+const HISTORICAL_CATALOGUE: &str = "deploy/hostinger/backups/database-summary.sql";
 const DB: &str = "deploy/hostinger/supabase/upstream/volumes/db/";
 const WEBHOOK: &str = "webhooks.sql";
 const ANALYTICS: &str = "logs.sql";
@@ -130,7 +131,7 @@ pub(super) fn inventory<'a>(
             || match path.strip_prefix(DB) {
                 Some(file) => !BOOTSTRAP.iter().any(|(name, _)| *name == file),
                 None => {
-                    path != CATALOGUE
+                    path != HISTORICAL_CATALOGUE
                         && matches!(
                             extension.as_deref(),
                             Some(
@@ -173,11 +174,13 @@ pub(super) fn inventory<'a>(
         [false, true, true] | [false, false, false] if !mixed => {}
         _ => return Err("inconsistent Supabase initialization scripts"),
     }
-    for required in [
-        CATALOGUE,
-        "deploy/hostinger/Caddyfile",
-        "deploy/hostinger/compose.yml",
-    ] {
+    if files.contains(CATALOGUE) && files.contains(HISTORICAL_CATALOGUE) {
+        return Err("invalid database backup query inventory");
+    }
+    if !files.contains(CATALOGUE) && !files.contains(HISTORICAL_CATALOGUE) {
+        return Err("incomplete native runtime inputs");
+    }
+    for required in ["deploy/hostinger/Caddyfile", "deploy/hostinger/compose.yml"] {
         if !files.contains(required) {
             return Err("incomplete native runtime inputs");
         }
@@ -188,6 +191,29 @@ pub(super) fn inventory<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn backup_query_catalogue_is_exclusive_and_the_sql_exception_is_exact() {
+        let bootstrap: Vec<_> = BOOTSTRAP
+            .iter()
+            .map(|(file, _)| format!("{DB}{file}"))
+            .collect();
+        let base = bootstrap
+            .iter()
+            .map(String::as_str)
+            .chain(["deploy/hostinger/Caddyfile", "deploy/hostinger/compose.yml"]);
+        assert!(inventory(base.clone().chain([CATALOGUE]), None).is_ok());
+        assert!(inventory(base.clone().chain([HISTORICAL_CATALOGUE]), None).is_ok());
+        assert!(inventory(base.clone().chain([CATALOGUE, HISTORICAL_CATALOGUE]), None).is_err());
+        assert!(inventory(base.clone(), None).is_err());
+        for path in [
+            "deploy/hostinger/backups/other.sql",
+            "deploy/hostinger/backups/database-summary.sql.gz",
+            "deploy/hostinger/backups/database-summary.SQL",
+        ] {
+            assert!(inventory(base.clone().chain([CATALOGUE, path]), None).is_err());
+        }
+    }
 
     #[test]
     fn only_complete_historical_and_current_bootstraps_are_installable() {

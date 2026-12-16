@@ -792,6 +792,32 @@ class InstallationTests(unittest.TestCase):
             with self.assertRaisesRegex(u.UpdateError, "invalid_native_activation_plan"):
                 u.Updater.activation_inventory(bad, files)
 
+    def test_capture_upgrade_requires_recorded_unchanged_source_and_replacement(self):
+        for owned, unchanged, replacing in [(True, True, True), (False, True, True),
+                                             (True, False, True), (True, True, False)]:
+            with self.subTest(case=(owned, unchanged, replacing)), tempfile.TemporaryDirectory() as directory:
+                host = FakeUpdater(instance(directory))
+                host.native_only = SimpleNamespace(storage_only=True, no_edge=True)
+                host.state["installedRuntimeFiles"] = [u.OLD_SUMMARY] if owned else []
+                old = host.source / u.OLD_SUMMARY
+                old.parent.mkdir(parents=True, exist_ok=True)
+                old.write_bytes(b"original")
+                tree = Path(directory) / "release"
+                new = tree / u.CAPTURE_PLAN
+                new.parent.mkdir(parents=True)
+                new.write_bytes(b"fixture")
+                files = [{"path": u.CAPTURE_PLAN, "sha256": u.digest(new)}] if replacing else []
+                rollback = Path(directory) / "old"
+                original = {}
+                with patch.object(u, "OLD_SUMMARY_HASH", u.digest(old)):
+                    if not unchanged:
+                        old.write_bytes(b"operator change")
+                    host.copy_runtime(tree, {"files": files}, rollback, original, omitted=set(), deferred={})
+                self.assertEqual(old.exists(), not (owned and unchanged and replacing))
+                host.rollback_runtime(original, rollback)
+                self.assertEqual(old.read_bytes(), b"original" if unchanged else b"operator change")
+                self.assertFalse((host.source / u.CAPTURE_PLAN).exists())
+
     def test_native_compose_retires_only_recorded_unmodified_initializer(self):
         db = "deploy/hostinger/supabase/upstream/volumes/db/"
         names = [db + file for file in ("webhooks.sql", "logs.sql", "pooler.sql")]

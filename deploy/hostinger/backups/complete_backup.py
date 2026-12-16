@@ -39,32 +39,40 @@ LEGACY_IMAGES = {
     "supabase/postgres:17.6.1.136@sha256:f371b5f3f2ac0a05703f33d6e6134515fb2498cab708fb948a0aeb7481467c00",
     "supabase/postgres:17.12.0.000@sha256:8630950b489ecc70563300180287a98c192a4a48f5ae00b4febdaeea1abe85de",
 }
-SUMMARY_PATH = Path(__file__).with_name("database-summary.sql")
-SUMMARY_SHA256 = "3d61275808ecf0a67d10887f7a1435aa75603a4c8f0e597728b8966c31ba109b"
+PLAN_PATH = Path(__file__).with_name("database-queries.json")
+PLAN_SHA256 = "8b91f7ae86603f71ab1f6f520dfabf582c5ac663671154ae40d55d74f56d7076"
 
 
 class BackupError(Exception):
     pass
 
 
-def verify_database_summary(payload: bytes) -> str:
+def verify_capture_plan(payload: bytes) -> dict[str, str]:
     """Authenticate the exact release bytes, including the final newline."""
-    if hashlib.sha256(payload).hexdigest() != SUMMARY_SHA256:
-        raise BackupError("database_summary_integrity_failed")
-    return payload.decode("utf-8")
+    if hashlib.sha256(payload).hexdigest() != PLAN_SHA256:
+        raise BackupError("capture_plan_integrity_failed")
+    try:
+        queries = json.loads(payload)
+    except (ValueError, UnicodeError) as error:
+        raise BackupError("invalid_capture_plan") from error
+    if (not isinstance(queries, dict) or set(queries) != {
+            "summary", "clients", "configuration", "settings", "databases", "tablespaces", "journal"}
+            or any(not isinstance(query, str) or not query.strip() for query in queries.values())):
+        raise BackupError("invalid_capture_plan")
+    return queries
 
 
-def database_summary() -> str:
+def capture_plan() -> dict[str, str]:
     """Only capture needs the installed artifact. Do not compile code on the VPS."""
     try:
-        fd = os.open(SUMMARY_PATH, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        fd = os.open(PLAN_PATH, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as stream:
             info = os.fstat(stream.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_size > 1024 ** 2:
-                raise BackupError("unsafe_database_summary")
-            return verify_database_summary(stream.read(1024 ** 2 + 1))
+                raise BackupError("unsafe_capture_plan")
+            return verify_capture_plan(stream.read(1024 ** 2 + 1))
     except OSError as error:
-        raise BackupError("database_summary_unavailable") from error
+        raise BackupError("capture_plan_unavailable") from error
 
 
 # Return a UTC timestamp for the backup catalog and freshness checks.
@@ -415,6 +423,7 @@ class CompleteBackup:
         self.flag_owned = False
         self.started = None
         self.runtime_profile = "legacy-compose"
+        self.queries = {}
 
     def native_compose_profile(self, rows):
         # Schema 5 transfers Compose ownership to native packaging. Only that
@@ -459,9 +468,52 @@ class CompleteBackup:
             raise BackupError("native_compose_handoff_not_active")
         return True
 
-    # Query known databases through the fixed container connection with an explicit database name.
-    def sql(self, query, *, database="postgres"):
-        return run(["docker", "exec", "-i", DB, "psql", "-U", "supabase_admin", "-d", database, "-X", "-qAt", "-v", "ON_ERROR_STOP=1"], data=query.encode()).decode().strip()
+    @staticmethod
+    def validate_database(database):
+        if (not isinstance(database, str) or not 0 < len(database.encode()) <= 63
+                or "=" in database or database.startswith(("postgres://", "postgresql://"))
+                or any(ord(char) < 32 for char in database)):
+            raise BackupError("invalid_capture_database")
+
+    def database_inventory(self):
+        databases = self.rows("databases")
+        names = set()
+        total = 0
+        for database in databases:
+            name = database.get("name")
+            self.validate_database(name)
+            if name in names:
+                raise BackupError("duplicate_capture_database")
+            names.add(name)
+            size = database.pop("sizeBytes", None)
+            if type(size) is not int or size < 0:
+                raise BackupError("invalid_capture_database_size")
+            total += size
+        if not {"postgres", "_supabase", "template1"}.issubset(names):
+            raise BackupError("required_databases_missing")
+        return databases, total
+
+    # Only the trusted, hash-verified Rust plan supplies database operations.
+    def sql(self, operation, *, database="postgres"):
+        query = self.queries.get(operation)
+        if not query:
+            raise BackupError("unknown_capture_operation")
+        self.validate_database(database)
+        return run(["docker", "exec", "-i", "-e", "PGOPTIONS=-c default_transaction_read_only=on",
+                    DB, "psql", "-U", "supabase_admin", "-d", database,
+                    "-X", "-qAt", "-v", "ON_ERROR_STOP=1"], data=query.encode()).decode().strip()
+
+    def rows(self, operation):
+        output = self.sql(operation)
+        if not output:
+            return []
+        try:
+            rows = [json.loads(line) for line in output.split("\n")]
+        except ValueError:
+            raise BackupError("invalid_capture_response") from None
+        if not all(isinstance(row, dict) for row in rows):
+            raise BackupError("invalid_capture_response")
+        return rows
 
     # Check the expected service inventory and running immutable database image.
     def inspect(self):
@@ -509,15 +561,31 @@ class CompleteBackup:
                 and proof.get("validation", {}).get("kind") == "isolated-selfhost-upgrade-fixture"
                 and all(proof["validation"].get(k) is True for k in flags)):
             raise BackupError("invalid_installed_postgres_recovery_proof")
-        history = json.loads(self.sql("select json_agg(json_build_object('version',version,'source',statements[1],'statementCount',cardinality(statements)) order by version) from supabase_migrations.schema_migrations;"))
+        history = self.rows("journal")
+        if not 0 < len(history) <= 10000:
+            raise BackupError("invalid_live_migration_recovery_inventory")
+        directory = self.root / "source/supabase/migrations"
+        if directory.is_symlink() or not directory.is_dir():
+            raise BackupError("live_migration_recovery_source_differs")
+        by_version = {}
+        for file in directory.glob("*.sql"):
+            by_version.setdefault(file.name[:14], []).append(file)
         inventory = []
-        for entry in history or []:
-            if not re.fullmatch(r"\d{14}", str(entry.get("version", ""))) or entry.get("statementCount") != 1 or not isinstance(entry.get("source"), str):
+        previous = ""
+        for entry in history:
+            version, statements = entry.get("version"), entry.get("statements")
+            if (not isinstance(version, str) or not re.fullmatch(r"[0-9]{14}", version) or version <= previous
+                    or not isinstance(statements, list) or len(statements) != 1 or not isinstance(statements[0], str)):
                 raise BackupError("invalid_live_migration_recovery_inventory")
-            matches = list((self.root / "source/supabase/migrations").glob(entry["version"] + "_*.sql"))
-            if len(matches) != 1 or matches[0].is_symlink() or not matches[0].is_file() or matches[0].read_bytes() != entry["source"].encode():
+            matches = by_version.get(version, [])
+            if (len(matches) != 1 or not re.fullmatch(r"[0-9]{14}_[a-z0-9_]+\.sql", matches[0].name)
+                    or matches[0].is_symlink() or not matches[0].is_file()):
                 raise BackupError("live_migration_recovery_source_differs")
-            inventory.append({"path": "supabase/migrations/" + matches[0].name, "sha256": hashlib.sha256(entry["source"].encode()).hexdigest()})
+            data = statements[0].encode()
+            if matches[0].read_bytes() != data:
+                raise BackupError("live_migration_recovery_source_differs")
+            inventory.append({"path": "supabase/migrations/" + matches[0].name, "sha256": hashlib.sha256(data).hexdigest()})
+            previous = version
         proven = proof.get("migrationInventory")
         if not isinstance(proven, list) or not 0 < len(proven) <= len(inventory) or proven != inventory[:len(proven)] or any(set(e) != {"path", "sha256"} for e in proven):
             raise BackupError("postgres_recovery_proof_history_differs")
@@ -622,7 +690,7 @@ class CompleteBackup:
                 name = row["Name"].lstrip("/")
                 self.stopped.append(name)
                 run(["docker", "stop", "--time", "45", name], timeout=90)
-        writers = json.loads(self.sql("select coalesce(json_agg(json_build_object('state',state,'type',backend_type)),'[]'::json) from pg_stat_activity where backend_type='client backend' and pid<>pg_backend_pid();"))
+        writers = self.rows("clients")
         if writers:
             raise BackupError("database_clients_remain_after_quiescence")
 
@@ -706,7 +774,7 @@ class CompleteBackup:
 
     # Capture the complete encrypted set under quiescence and accept it only with a completed final manifest.
     def create(self):
-        summary_sql = database_summary()
+        self.queries = capture_plan()
         private_dir(self.control)
         private_dir(self.destination)
         recipient_file = self.control / "recipient.txt"
@@ -717,13 +785,10 @@ class CompleteBackup:
         image = self.inspect()
         recovery_evidence = self.recovery_image_evidence(image)
         roots, volumes, excluded = self.paths()
-        databases = json.loads(self.sql("select json_agg(json_build_object('name',datname,'owner',pg_get_userbyid(datdba),'template',datistemplate,'encoding',pg_encoding_to_char(encoding),'localeProvider',datlocprovider,'locale',to_jsonb(d)->>'datlocale','collate',datcollate,'ctype',datctype,'collationVersion',datcollversion) order by datname) from pg_database d where datallowconn;"))
-        if not {"postgres", "_supabase", "template1"}.issubset({d["name"] for d in databases}):
-            raise BackupError("required_databases_missing")
-        if self.sql("select count(*) from pg_tablespace where spcname not in('pg_default','pg_global');") != "0":
+        databases, database_bytes = self.database_inventory()
+        if self.rows("tablespaces"):
             raise BackupError("custom_tablespaces_require_reviewed_coverage")
         file_bytes = sum(state.st_size for _, state in self.walk(roots) if stat.S_ISREG(state.st_mode))
-        database_bytes = int(self.sql("select sum(pg_database_size(oid)) from pg_database where datallowconn;"))
         make_room(self.destination, int((file_bytes + 2 * database_bytes) * 1.1) + 16 * 1024 ** 2, reserve=self.reserve)
         name = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:12]
         partial = self.destination / (name + ".partial")
@@ -749,8 +814,8 @@ class CompleteBackup:
             signal.setitimer(signal.ITIMER_REAL, 180)
             self.quiesce()
             catalog["containerConfiguration"] = self.containers
-            catalog["postgresConfiguration"] = json.loads(self.sql("select json_agg(json_build_object('path',path,'contents',pg_read_file(path))) from(select distinct sourcefile path from pg_file_settings where sourcefile is not null union select current_setting('config_file') union select current_setting('hba_file') union select current_setting('ident_file')) f;"))
-            catalog["postgresEffectiveSettings"] = json.loads(self.sql("select json_agg(json_build_object('name',name,'value',setting,'unit',unit,'source',source,'context',context) order by name) from pg_settings;"))
+            catalog["postgresConfiguration"] = self.rows("configuration")
+            catalog["postgresEffectiveSettings"] = self.rows("settings")
             catalog["packageInventory"] = run(["dpkg-query", "-W", "-f=${binary:Package}\\t${Version}\\t${Architecture}\\n"]).decode()
             catalog["manualPackages"] = run(["apt-mark", "showmanual"]).decode()
             catalog["unitInventory"] = run(["systemctl", "list-unit-files", "--no-pager", "--no-legend"]).decode()
@@ -759,9 +824,9 @@ class CompleteBackup:
             for index, database in enumerate(databases):
                 part_name = "database-" + str(index).zfill(3) + ".dump.age"
                 database["part"] = part_name
-                database["summary"] = json.loads(self.sql(summary_sql, database=database["name"]))
+                database["summary"] = json.loads(self.sql("summary", database=database["name"]))
                 catalog["parts"][part_name] = encrypt_command(["docker", "exec", DB, "pg_dump", "-U", "supabase_admin", "-d", database["name"], "--format=custom", "--no-password"], partial / part_name, recipient, age=self.age, reserve=self.reserve)
-                if database["summary"] != json.loads(self.sql(summary_sql, database=database["name"])):
+                if database["summary"] != json.loads(self.sql("summary", database=database["name"])):
                     raise BackupError("database_changed_during_quiescent_backup")
             metadata, files = self.archive_files(roots, partial / "files.tar.gz.age", recipient)
             catalog["parts"]["files.tar.gz.age"] = metadata

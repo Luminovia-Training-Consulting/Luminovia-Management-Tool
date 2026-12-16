@@ -79,8 +79,8 @@ class BackupSafetyTests(unittest.TestCase):
         for version, title in [("20260101000000", "first"), ("20260102000000", "second")]:
             text = "-- Fictional " + title + " SQL\n"
             (directory / (version + "_" + title + ".sql")).write_text(text)
-            history.append({"version": version, "source": text, "statementCount": 1})
-        inventory = [{"path": "supabase/migrations/20260101000000_first.sql", "sha256": hashlib.sha256(history[0]["source"].encode()).hexdigest()}]
+            history.append({"version": version, "statements": [text]})
+        inventory = [{"path": "supabase/migrations/20260101000000_first.sql", "sha256": hashlib.sha256(history[0]["statements"][0].encode()).hexdigest()}]
         target = "supabase/postgres:17.13.0.000@sha256:" + "a" * 64
         proof = {"schemaVersion": 1, "postgresMajor": 17, "requiresLiveDataPreflight": True, "sourceCommit": "b" * 40,
                  "sourceImage": "supabase/postgres:17.12.0.000@sha256:" + "c" * 64, "targetImage": target,
@@ -93,15 +93,19 @@ class BackupSafetyTests(unittest.TestCase):
 
     def test_future_image_requires_installed_completed_proof_and_exact_live_sources(self):
         target, proof, path, history = self.postgres_proof_fixture()
-        with patch.object(self.backup, "sql", return_value=json.dumps(history)):
+        with patch.object(self.backup, "sql", return_value="\n".join(map(json.dumps, history))):
             witness = self.backup.recovery_image_evidence(target)
             self.assertEqual(len(witness["appliedMigrationInventory"]), 2)
             self.assertEqual(witness["proofSha256"], b.digest(path))
             self.assertEqual(witness["proofPath"], "opt/luminovia-portal/source/deploy/hostinger/selfhost/postgres-candidate-proof.json")
-            history[1]["source"] += "changed"
-            with patch.object(self.backup, "sql", return_value=json.dumps(history)):
-                with self.assertRaisesRegex(b.BackupError, "live_migration_recovery_source_differs"):
+        for invalid in [history[::-1], history + history, [dict(history[0], statements=["a", "b"])]]:
+            with patch.object(self.backup, "sql", return_value="\n".join(map(json.dumps, invalid))):
+                with self.assertRaisesRegex(b.BackupError, "invalid_live_migration_recovery_inventory"):
                     self.backup.recovery_image_evidence(target)
+        history[1]["statements"][0] += "changed"
+        with patch.object(self.backup, "sql", return_value="\n".join(map(json.dumps, history))):
+            with self.assertRaisesRegex(b.BackupError, "live_migration_recovery_source_differs"):
+                self.backup.recovery_image_evidence(target)
 
     def test_future_image_rejects_incomplete_or_rewritten_historical_proof(self):
         target, proof, path, history = self.postgres_proof_fixture()
@@ -112,7 +116,7 @@ class BackupSafetyTests(unittest.TestCase):
         proof["validation"]["passed"] = True
         proof["migrationInventory"][0]["sha256"] = "d" * 64
         path.write_text(json.dumps(proof))
-        with patch.object(self.backup, "sql", return_value=json.dumps(history)):
+        with patch.object(self.backup, "sql", return_value="\n".join(map(json.dumps, history))):
             with self.assertRaisesRegex(b.BackupError, "postgres_recovery_proof_history_differs"):
                 self.backup.recovery_image_evidence(target)
 
@@ -464,7 +468,7 @@ class BackupSafetyTests(unittest.TestCase):
                 return json.dumps([{"State": {"Running": True, "Health": {"Status": "healthy"}}}]).encode()
             return b""
 
-        with patch.object(b, "run", fake), patch.object(self.backup, "sql", return_value="[]"):
+        with patch.object(b, "run", fake), patch.object(self.backup, "rows", return_value=[]):
             self.backup.quiesce()
             self.assertTrue(self.backup.flag_owned)
             self.assertEqual(stat.S_IMODE(self.backup.maintenance.lstat().st_mode), 0o600)
@@ -507,24 +511,39 @@ class BackupSafetyTests(unittest.TestCase):
             )
         )
 
-    def test_capture_requires_exact_installed_summary_before_maintenance(self):
-        path = self.root / "database-summary.sql"
-        payload = b"fixture digest with final newline\n"
-        with (patch.object(b, "SUMMARY_PATH", path),
-              patch.object(b, "SUMMARY_SHA256", hashlib.sha256(payload).hexdigest()),
+    def test_capture_plan_requires_exact_installed_bytes_before_maintenance(self):
+        path = self.root / "database-queries.json"
+        payload = json.dumps({key: key for key in ("clients", "configuration", "settings",
+                                                   "databases", "tablespaces", "journal", "summary")}).encode()
+        with (patch.object(b, "PLAN_PATH", path),
+              patch.object(b, "PLAN_SHA256", hashlib.sha256(payload).hexdigest()),
               patch.object(self.backup, "quiesce") as quiesce):
-            with self.assertRaisesRegex(b.BackupError, "database_summary_unavailable"):
+            with self.assertRaisesRegex(b.BackupError, "capture_plan_unavailable"):
                 self.backup.create()
-            path.write_bytes(payload.rstrip())
-            with self.assertRaisesRegex(b.BackupError, "database_summary_integrity_failed"):
+            path.write_bytes(payload + b" ")
+            with self.assertRaisesRegex(b.BackupError, "capture_plan_integrity_failed"):
                 self.backup.create()
             path.write_bytes(payload)
-            self.assertEqual(b.database_summary(), payload.decode())
+            self.assertEqual(b.capture_plan(), json.loads(payload))
             target = path.rename(self.root / "other")
             path.symlink_to(target)
-            with self.assertRaisesRegex(b.BackupError, "database_summary_unavailable"):
+            with self.assertRaisesRegex(b.BackupError, "capture_plan_unavailable"):
                 self.backup.create()
             quiesce.assert_not_called()
+
+    def test_capture_rejects_bad_rows_and_unsafe_connection_names_before_dump(self):
+        with patch.object(b, "run") as run:
+            self.backup.queries = {"databases": "fixture"}
+            with self.assertRaisesRegex(b.BackupError, "unknown_capture_operation"):
+                self.backup.sql("unreviewed")
+            for name in [None, "", "host=elsewhere", "postgresql://remote/db", "bad\nname", "ü" * 32]:
+                with self.assertRaisesRegex(b.BackupError, "invalid_capture_database"):
+                    self.backup.sql("databases", database=name)
+            run.assert_not_called()
+        for bad in ["null", "[]", "{", '{"sizeBytes":0}', '{"name":"postgres","sizeBytes":true}',
+                    '{"name":"postgres","sizeBytes":-1}', '{"name":"postgres","sizeBytes":0}\n' * 2]:
+            with patch.object(self.backup, "sql", return_value=bad.strip()), self.assertRaises(b.BackupError):
+                self.backup.database_inventory()
 
     def test_failed_quiescence_resumes_and_preserves_existing_valid_backup(self):
         valid = synthetic_set(self.destination, 1)
@@ -533,16 +552,11 @@ class BackupSafetyTests(unittest.TestCase):
         (self.backup.control / "recipient.txt").chmod(0o600)
         resumed = []
 
-        def fake_sql(query, **_kwargs):
-            if "json_agg(json_build_object('name'" in query:
-                return json.dumps([{"name": n} for n in ["postgres", "_supabase", "template1"]])
-            return "0"
-
         with (fixture_disk_headroom(self.destination),
-              patch.object(b, "database_summary", return_value=""),
+              patch.object(b, "capture_plan", return_value={"summary":"s", "clients":"c", "configuration":"c", "settings":"s", "databases":"d", "tablespaces":"t", "journal":"j"}),
               patch.object(self.backup, "inspect", return_value=next(iter(b.LEGACY_IMAGES))),
               patch.object(self.backup, "paths", return_value=([], [], [])),
-              patch.object(self.backup, "sql", fake_sql),
+              patch.object(self.backup, "rows", side_effect=lambda op: [{"name": n, "sizeBytes": 0} for n in ["postgres", "_supabase", "template1"]] if op == "databases" else []),
               patch.object(self.backup, "quiesce", side_effect=b.BackupError("controlled_failure")),
               patch.object(self.backup, "resume", side_effect=lambda: resumed.append(True))):
             with self.assertRaisesRegex(b.BackupError, "controlled_failure"):

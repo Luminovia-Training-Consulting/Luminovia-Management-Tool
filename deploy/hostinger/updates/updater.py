@@ -77,6 +77,9 @@ MIGRATION_LOCK_TIMEOUT_MS = 5_000
 MIGRATION_STATEMENT_TIMEOUT_MS = 180_000
 MIGRATION_TRANSACTION_TIMEOUT_MS = 240_000
 MIGRATION_BATCH_TIMEOUT_SECONDS = 900
+CAPTURE_PLAN = "deploy/hostinger/backups/database-queries.json"
+OLD_SUMMARY = "deploy/hostinger/backups/database-summary.sql"
+OLD_SUMMARY_HASH = "3d61275808ecf0a67d10887f7a1435aa75603a4c8f0e597728b8966c31ba109b"
 NATIVE_COMPOSE_RETIREMENTS = {
     "deploy/hostinger/finance/native-compose.yml": "c733fa40d88cbfa56b33d2d847d592ac08d57f2ead098750a418bf05e3bcbd9e",
     # Schema 5 does not run Logflare or Supavisor. These are source mounts,
@@ -3691,6 +3694,10 @@ class Updater:
             edge = (RETIRED_EDGE_MODULES | omitted) - LEGACY_DELIVERY_FILES - LEGACY_RELAY_INPUTS
             candidates = {name: previous[name] for name in edge.intersection(installed, previous)}
             candidates.update(self.legacy_pdf_assets(installed, incoming))
+            # The signed release replaces this generated file only for a
+            # recorded installation. Local changes never match the old pin.
+            if CAPTURE_PLAN in incoming and OLD_SUMMARY in installed:
+                candidates[OLD_SUMMARY] = OLD_SUMMARY_HASH
             native_compose = self.native_compose_tree(tree)
             for name, expected in deferred.items():
                 if name in NATIVE_COMPOSE_RETIREMENTS and (

@@ -431,12 +431,13 @@ function renderRuntime(run, inputs, nativeCompose) {
     return plan;
 }
 
-const SUMMARY_PATH = "deploy/hostinger/backups/database-summary.sql";
-const SUMMARY_HASH = "3d61275808ecf0a67d10887f7a1435aa75603a4c8f0e597728b8966c31ba109b";
+const PLAN_PATH = "deploy/hostinger/backups/database-queries.json";
+const PLAN_HASH = "8b91f7ae86603f71ab1f6f520dfabf582c5ac663671154ae40d55d74f56d7076";
 
-function reviewedSummary(bytes) {
-    if (hash(bytes) !== SUMMARY_HASH)
-        throw new Error("Unreviewed database summary.");
+function reviewedCapturePlan(plan) {
+    const bytes = Buffer.from(JSON.stringify(plan) + "\n", "utf8");
+    if (hash(bytes) !== PLAN_HASH)
+        throw new Error("Unreviewed database capture plan.");
     return bytes;
 }
 
@@ -484,13 +485,10 @@ function checkoutPlanner(command, input, ...args) {
     }
 }
 
-let summaryBytes;
-function legacySummary() {
-    if (!summaryBytes) {
-        const {query} = checkoutPlanner("release-summary");
-        summaryBytes = reviewedSummary(Buffer.from(query, "utf8"));
-    }
-    return Buffer.from(summaryBytes);
+let planBytes;
+function checkoutCapturePlan() {
+    planBytes ??= reviewedCapturePlan(checkoutPlanner("capture-plan"));
+    return Buffer.from(planBytes);
 }
 
 const COMPOSE_TOOL = "scripts/revamp/migration-history";
@@ -534,11 +532,11 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, 
         const artifacts = new Map();
         rustSources(sourceRoot, commit, workspace, COMPOSE_TOOL);
         const plan = preparePlanner(workspace, cargo, build);
-        const summary = reviewedSummary(Buffer.from(plan("release-summary").query));
-        artifacts.set(SUMMARY_PATH, summary);
+        const capture = reviewedCapturePlan(plan("capture-plan"));
+        artifacts.set(PLAN_PATH, capture);
         if (inputs.paths) {
-            inputs.paths.push(SUMMARY_PATH);
-            inputs.catalogueSha256 = hash(summary);
+            inputs.paths.push(PLAN_PATH);
+            inputs.catalogueSha256 = hash(capture);
         }
         const {groups, services} = plan("release-targets", {nativeCompose});
         serviceInputs(sourceRoot, workspace, commit, services, artifacts, inputs, plan, nativeCompose);
@@ -1018,7 +1016,7 @@ export function createRelease(options) {
             );
         }
         const generated = deliveryOnly ? new Map() : workerArtifacts(sourceRoot, tracked);
-        if (!rust) generated.set(SUMMARY_PATH, legacySummary());
+        if (!rust) generated.set(PLAN_PATH, checkoutCapturePlan());
         let nativeRuntime;
         const runtimeInputs = {installed: history.installed, switches};
         if (rust) {

@@ -50,25 +50,25 @@ Daily VPS verification checks successful age producer exits, ciphertext headers,
 
 ## Install and first actual acceptance
 
-Install the distribution's official `age` package during coordinated maintenance. The release builder installs the generated `database-summary.sql` next to the reviewed Python controller and the required public `extension-recovery.json`. Capture verifies its exact SHA-256 before maintenance. Verification of existing ciphertext does not need this artifact. A missing or changed file stops capture. No Rust toolchain is required on the VPS.
+Install the distribution's official `age` package during coordinated maintenance. The release builder installs the generated `database-queries.json` next to the reviewed Python controller and the required public `extension-recovery.json`. Capture verifies the query bundle’s exact SHA-256 before maintenance. Verification of existing ciphertext does not need this artifact. A missing or changed file stops capture. No Rust toolchain is required on the VPS.
 
 For a manual release, run the following in a trusted checkout on the build machine. Set `stage` to the operator-owned backups directory of the **inactive** release containing the matching controller. The temporary file and destination must share a filesystem. The final rename publishes only the checked bytes.
 
 ```bash
 set -eu
 stage=/path/to/inactive-release/deploy/hostinger/backups
-tmp=$(mktemp "$stage/.database-summary.XXXXXXXX")
+tmp=$(mktemp "$stage/.database-queries.XXXXXXXX")
 trap 'rm -f -- "$tmp"' EXIT
-cargo run --quiet --locked --manifest-path scripts/revamp/migration-history/Cargo.toml -- database-summary > "$tmp"
-printf '%s  %s\n' '3d61275808ecf0a67d10887f7a1435aa75603a4c8f0e597728b8966c31ba109b' "$tmp" | sha256sum --check --status -
+cargo run --quiet --locked --manifest-path scripts/revamp/migration-history/Cargo.toml -- capture-plan > "$tmp"
+printf '%s  %s\n' '8b91f7ae86603f71ab1f6f520dfabf582c5ac663671154ae40d55d74f56d7076' "$tmp" | sha256sum --check --status -
 chmod 0644 "$tmp"
-mv -fT -- "$tmp" "$stage/database-summary.sql"
+mv -fT -- "$tmp" "$stage/database-queries.json"
 trap - EXIT
 ```
 
 Transfer and activate the reviewed release together. Do not copy the query from a recovered archive or adjust a failed digest. For desktop recovery from a trusted source checkout, install Cargo and the locked tool dependencies. The helper runs the same command from its own checkout only when the sibling artifact is absent. Both paths verify the digest before unpacking.
 
-The complete desktop rehearsal also uses the trusted checkout's Rust planner for image evidence, database metadata, extension settings, ACLs and the streamed journal comparison. Prepare its offline cache with `cargo +1.100.1 fetch --locked --manifest-path scripts/revamp/migration-history/Cargo.toml`. A standalone copy of the JavaScript launcher and report query is insufficient. New reports use the shared PostgreSQL catalog for database comments. An older archive cannot supply a comment omitted at capture time.
+The complete desktop rehearsal also uses the trusted checkout's Rust planner for image evidence, database metadata, extension settings, ACLs and the streamed journal comparison. Prepare its offline cache with `cargo +1.100.1 fetch --locked --manifest-path scripts/revamp/migration-history/Cargo.toml`. A standalone copy of the JavaScript launcher and query bundle is insufficient. New reports use the shared PostgreSQL catalog for database comments. An older archive cannot supply a comment omitted at capture time.
 
 Before activating the strict systemd sandbox, create the root-owned 0700 directories:
 

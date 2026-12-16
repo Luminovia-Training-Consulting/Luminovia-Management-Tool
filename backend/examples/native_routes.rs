@@ -202,7 +202,7 @@ fn check_entries(root: &Path, families: &BTreeSet<&str>) {
         .map(|(name, _)| format!("deploy/hostinger/supabase/upstream/volumes/db/{name}"))
         .collect();
     baseline.extend(
-        ["backups/database-summary.sql", "Caddyfile", "compose.yml"]
+        ["backups/database-queries.json", "Caddyfile", "compose.yml"]
             .map(|p| format!("deploy/hostinger/{p}")),
     );
     let inputs = baseline.iter().map(String::as_str);

@@ -18,7 +18,7 @@ Der [Rust-Test](../../../scripts/revamp/migration-history/tests/database_closeou
 | --- | ---: | --- |
 | `deploy/hostinger/supabase/upstream/` | 7 | Supabase-Initialisierung. Darunter sind Rollen, Realtime, Pooler, JWT und Webhooks. Änderungen mit der eingesetzten Upstream-Version abgleichen. |
 
-Der Betriebsbericht entsteht mit `migration-history database-summary` aus typisierten SeaQuery-Abfragen in `scripts/revamp/migration-history/src/summary/`. Die installierten Verbraucher erhalten weiterhin die generierte Datei `database-summary.sql`. Paketbau und Verbraucher prüfen den freigegebenen SHA-256-Wert. Die technische Tabellenzählung verwendet weiterhin PostgreSQL-Katalogfunktionen und `query_to_xml` mit maskierten Bezeichnern aus dem Katalog. Die Ausführung in PostgreSQL entfällt erst mit dem Ersatz dieser Verbraucher.
+Der Betriebsbericht entsteht mit `migration-history database-summary` aus typisierten SeaQuery-Abfragen in `scripts/revamp/migration-history/src/summary/`. Der Paketbau liefert mit `migration-history capture-plan` die Zusammenfassung und sechs benannte Leseoperationen als `database-queries.json` aus. Paketbau und Verbraucher prüfen den freigegebenen SHA-256-Wert des Abfragepakets. Die technische Tabellenzählung verwendet weiterhin PostgreSQL-Katalogfunktionen und `query_to_xml` mit maskierten Bezeichnern aus dem Katalog. Die Ausführung in PostgreSQL entfällt erst mit dem Ersatz dieser Verbraucher.
 
 Lokal lieferten die frühere und die generierte Abfrage auf PostgreSQL 17 identische JSON-Daten in einer leeren und einer befüllten Datenbank mit Partitionen, Sonderzeichen, Richtlinien, überladenen Routinen und rollenspezifischen Einstellungen. Der Abgleich auf KVM 1 ist offen.
 

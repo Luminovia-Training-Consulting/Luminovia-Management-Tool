@@ -17,8 +17,8 @@ import {verifyRecoveredCredentials} from "./credential_recovery.mjs";
 import {verifyRestoredRecoveryInventory} from "./postgres_recovery_witness.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const summaryDigest = "3d61275808ecf0a67d10887f7a1435aa75603a4c8f0e597728b8966c31ba109b";
-const summaryLimit = 1024 * 1024;
+const planDigest = "8b91f7ae86603f71ab1f6f520dfabf582c5ac663671154ae40d55d74f56d7076";
+const planLimit = 1024 * 1024;
 
 // In a source checkout, build only from the tool beside this module. Neither
 // the caller's working directory nor any recovery payload selects the project.
@@ -26,33 +26,35 @@ async function databaseSummary() {
     let file;
     let bytes;
     try {
-        file = await open(resolve(here, "database-summary.sql"),
+        file = await open(resolve(here, "database-queries.json"),
             constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     } catch (error) {
         if (error.code !== "ENOENT") throw error;
         const checkout = resolve(here, "../../..");
         const manifest = "scripts/revamp/migration-history/Cargo.toml";
-        assert((await lstat(resolve(checkout, manifest))).isFile(), "Missing local summary generator");
+        assert((await lstat(resolve(checkout, manifest))).isFile(), "Missing local capture planner");
         const env = {CARGO_PROFILE_DEV_DEBUG: "0", CARGO_INCREMENTAL: "0"};
         for (const key of ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME", "TMPDIR"])
             if (process.env[key]) env[key] = process.env[key];
         const {stdout} = await promisify(execFile)("cargo", [
-            "run", "--quiet", "--locked", "--manifest-path", manifest, "--", "database-summary",
-        ], {cwd: checkout, env, timeout: 300000, encoding: "buffer", maxBuffer: summaryLimit});
+            "run", "--quiet", "--locked", "--manifest-path", manifest, "--", "capture-plan",
+        ], {cwd: checkout, env, timeout: 300000, encoding: "buffer", maxBuffer: planLimit});
         bytes = stdout;
     }
     if (file) {
         try {
             const info = await file.stat();
-            assert(info.isFile() && info.size <= summaryLimit, "Unsafe database summary");
+            assert(info.isFile() && info.size <= planLimit, "Unsafe database capture plan");
             bytes = await file.readFile();
         } finally {
             await file.close();
         }
     }
-    assert.equal(createHash("sha256").update(bytes).digest("hex"), summaryDigest,
-        "Database summary does not match the reviewed release");
-    return bytes.toString("utf8");
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), planDigest,
+        "Database capture plan does not match the reviewed release");
+    const {summary} = JSON.parse(bytes.toString("utf8"));
+    assert(typeof summary === "string" && summary.trim(), "Missing database summary");
+    return summary;
 }
 
 // The local Rust planner validates all database settings before creating
