@@ -8,9 +8,11 @@ use sqlx::{PgConnection, Row};
 mod dao;
 pub(super) mod document;
 mod posts;
+pub use posts::forum_creation_hooks;
 mod read;
 mod reports;
 mod threads;
+pub use threads::metadata_activity_hooks;
 
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;

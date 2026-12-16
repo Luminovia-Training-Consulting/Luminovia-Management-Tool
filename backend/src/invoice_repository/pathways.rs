@@ -11,6 +11,7 @@ mod competency;
 mod dao;
 mod directory;
 mod edit;
+pub use edit::path_program_create_hooks;
 mod enrol;
 mod frameworks;
 mod portfolio;

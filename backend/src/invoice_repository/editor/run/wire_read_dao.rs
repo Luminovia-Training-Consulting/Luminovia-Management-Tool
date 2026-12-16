@@ -23,3 +23,48 @@ pub(super) async fn template(
     );
     sqlx::query_with(sql, args).fetch_optional(db).await
 }
+
+fn exam_statement(run: &str) -> sea_query::WithQuery {
+    use crate::invoice_repository::activity_dao::{business, business_write};
+    use sea_query::Func;
+
+    // The edit view permits INSERT only. Return a constant so the command
+    // does not require SELECT privileges on any of its columns.
+    let write = Query::insert()
+        .into_table(("private", "edit_exam"))
+        .columns(["run_id", "required", "updated_by"])
+        .values_panic([
+            uuid(run).into(),
+            Expr::Constant(true.into()).into(),
+            Func::cust("auth.uid").into(),
+        ])
+        .returning(Query::returning().expr(Expr::Constant(1.into())))
+        .take();
+    business_write(
+        write,
+        business("course_exam_settings", "created", uuid(run)),
+        None,
+    )
+}
+
+pub fn exam_activity_hooks() -> &'static [(
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+)] {
+    use crate::invoice_repository::activity_dao::wire;
+    use std::sync::LazyLock;
+
+    static SQL: LazyLock<String> = LazyLock::new(|| wire(exam_statement("")));
+    static COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
+    static HOOKS: LazyLock<[(&str, &str, &str, &[&str]); 1]> =
+        LazyLock::new(|| [("private.course_exam_settings", "run_id", "all", &*COMMANDS)]);
+    &*HOOKS
+}
+
+pub(super) async fn create_exam(db: &mut PgConnection, run: &str) -> Result<(), sqlx::Error> {
+    let (sql, args) = statement(&exam_statement(run));
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}

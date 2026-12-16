@@ -1,6 +1,7 @@
 use super::*;
 
 mod wire_read_dao;
+pub use wire_read_dao::path_program_create_hooks;
 
 pub(super) async fn begin(
     db: &mut PgConnection,
@@ -189,14 +190,7 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
             return Err(STALE);
         }
     } else {
-        sqlx::query(crate::invoice_repository::business_activity::CREATED_PATH_WRITE_PROGRAM)
-            .bind(&pid)
-            .bind(&org)
-            .bind(title)
-            .bind(description)
-            .bind(q.p_sequential)
-            .bind(at)
-            .execute(&mut *db)
+        wire_read_dao::create_program(db, &pid, &org, title, description, q.p_sequential, at.as_deref())
             .await?;
     }
     if !same {

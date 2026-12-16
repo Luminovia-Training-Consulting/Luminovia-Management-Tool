@@ -1,6 +1,7 @@
 use super::*;
 use crate::invoice_repository::consent_effects;
 mod wire_read_dao;
+pub use wire_read_dao::premium_create_hooks;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -62,7 +63,7 @@ async fn ensure(db: &mut PgConnection, key: &str) -> Result<(bool, bool, i32, Op
     if let Some(row) = wire_read_dao::settings(&mut *db).await? {
         return Ok(row);
     }
-    catalogue_activity_dao::create_settings(db, key).await?;
+    wire_read_dao::create_settings(&mut *db, key).await?;
     wire_read_dao::settings(db)
         .await?
         .ok_or_else(|| sqlx::Error::RowNotFound.into())

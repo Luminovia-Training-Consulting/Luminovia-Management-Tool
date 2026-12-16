@@ -89,15 +89,8 @@ async fn publish(
         return Err(BAD);
     }
     wire_read_dao::publish_revision(db, draft).await?;
-    let updated =
-        sqlx::query(crate::invoice_repository::business_activity::UPDATED_ASSIST_EDIT_NOTICES)
-            .bind(draft)
-            .bind(key)
-            .bind(next)
-            .bind(version)
-            .bind(now.to_string())
-            .execute(&mut *db)
-            .await?;
+    let updated = wire_read_dao::update_publication(db, draft, key, next, version, now.to_string())
+        .await?;
     if updated.rows_affected() != 1 {
         return Err(ReadError::Conflict);
     }

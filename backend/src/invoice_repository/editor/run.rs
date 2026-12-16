@@ -6,6 +6,7 @@ use crate::invoice_repository::schedule_webhooks as webhooks;
 use std::collections::BTreeMap;
 
 mod wire_read_dao;
+pub use wire_read_dao::exam_activity_hooks;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Run {
@@ -207,10 +208,7 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
     };
     update_slots(db, &run, &slots).await?;
     if creating && input.exam_required.unwrap_or(t.try_get("exam_required")?) {
-        sqlx::query(crate::invoice_repository::business_activity::CREATED_EDIT_EXAM)
-            .bind(&run)
-            .execute(&mut *db)
-            .await?;
+        wire_read_dao::create_exam(db, &run).await?;
     }
     if input.published {
         crate::invoice_repository::authoring::publish_run(db, &run).await?;

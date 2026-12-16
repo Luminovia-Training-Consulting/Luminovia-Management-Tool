@@ -4,6 +4,7 @@ use super::*;
 use crate::invoice_repository::pricing::money;
 use jiff::SignedDuration;
 mod wire_read_dao;
+pub use wire_read_dao::submission_hooks;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::invoice_repository::catalogue) struct Input {
@@ -261,14 +262,7 @@ async fn submit(db: &mut PgConnection, args: Input, brief: Option<Brief>) -> Res
         return Err(ReadError::TooLarge);
     }
     orders::begin(db).await?;
-    let key: String = sqlx::query_scalar(
-        crate::invoice_repository::business_activity::CREATED_REQUEST_WRITE_SUBMISSIONS,
-    )
-    .bind(&company)
-    .bind(&client)
-    .bind(payload.to_string())
-    .fetch_one(&mut *db)
-    .await?;
+    let key = wire_read_dao::submit(db, &company, &client, payload.to_string()).await?;
     orders::revision(db, &key, &payload, None).await?;
     let mut request = Request::select(db, &key, true).await?;
     if let Some(b) = brief {

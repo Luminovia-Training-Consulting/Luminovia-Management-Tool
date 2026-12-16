@@ -1,6 +1,4 @@
 use super::*;
-#[path = "confirm_dao.rs"]
-mod confirm_dao;
 #[path = "graph_dao.rs"]
 mod graph_dao;
 #[path = "operation_dao.rs"]

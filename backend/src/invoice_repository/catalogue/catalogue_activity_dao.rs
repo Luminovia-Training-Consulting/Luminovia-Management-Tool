@@ -462,23 +462,6 @@ pub(super) async fn save_notes(
     }
     Ok(())
 }
-fn lms_query(key: &str) -> WithQuery {
-    create(
-        Query::insert()
-            .into_table(("private", "catalogue_lms_settings"))
-            .columns(["organisation_id"])
-            .values_panic([uuid(key)])
-            .returning_col("organisation_id")
-            .take(),
-        "company_premium_settings",
-        "organisation_id",
-    )
-}
-pub(super) async fn create_settings(db: &mut PgConnection, key: &str) -> Result<(), sqlx::Error> {
-    let (sql, args) = statement(&lms_query(key));
-    sqlx::query_with(sql, args).execute(db).await?;
-    Ok(())
-}
 
 type Hook = (
     &'static str,
@@ -487,7 +470,7 @@ type Hook = (
     &'static [&'static str],
 );
 pub fn catalogue_hooks() -> &'static [Hook] {
-    static SQL: LazyLock<[String; 16]> = LazyLock::new(|| {
+    static SQL: LazyLock<[String; 15]> = LazyLock::new(|| {
         [
             wire(category_query(None, "", "", "", false, "")),
             wire(category_query(Some(""), "", "", "", false, "")),
@@ -504,11 +487,10 @@ pub fn catalogue_hooks() -> &'static [Hook] {
             wire(update_assignment("", None, 1, 2)),
             wire(add_notes("", "")),
             wire(edit_notes("")),
-            wire(lms_query("")),
         ]
     });
-    static TEXT: LazyLock<[&str; 16]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
-    static HOOKS: LazyLock<[Hook; 11]> = LazyLock::new(|| {
+    static TEXT: LazyLock<[&str; 15]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
+    static HOOKS: LazyLock<[Hook; 10]> = LazyLock::new(|| {
         [
             ("public.knowledge_categories", "id", "all", &TEXT[0..2]),
             ("private.course_classes", "id", "all", &TEXT[2..3]),
@@ -545,12 +527,6 @@ pub fn catalogue_hooks() -> &'static [Hook] {
                 "all",
                 &TEXT[13..15],
             ),
-            (
-                "private.company_premium_settings",
-                "organisation_id",
-                "all",
-                &TEXT[15..16],
-            ),
         ]
     });
     &*HOOKS
@@ -568,7 +544,6 @@ fn signed_shapes_bind_all_data() {
         hooks[8].3[1]
     );
     assert_eq!(wire(edit_notes("private")), hooks[9].3[1]);
-    assert_eq!(wire(lms_query("org")), hooks[10].3[0]);
     assert_eq!(wire(account_name_query("Müller")), hooks[5].3[0]);
     assert_eq!(wire(deselect_query("user", "topic", 18, 19)), hooks[6].3[0]);
     assert_eq!(

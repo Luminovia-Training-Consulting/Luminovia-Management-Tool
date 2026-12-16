@@ -183,11 +183,11 @@ another. Individual files are also checked against their original baseline. Newl
 legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
-The current inventory has 2,552 explicit SQLx query prefixes in 629
-source files. Of these, 1,855 occur in 365 files named `dao.rs` or ending in
+The current inventory has 2,517 explicit SQLx query prefixes in 608
+source files. Of these, 1,972 occur in 382 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 1,805 bound statement calls,
-including 1,785 in DAOs. The remaining 747 SQLx markers form the
+markers alone cannot prove use of a builder. There are 1,932 bound statement calls,
+including 1,911 in DAOs. The remaining 585 SQLx markers form the
 upper bound checked by the regression test.
 
 Install the reader rules before enabling the new DAO statements. The installer
@@ -367,6 +367,21 @@ in a single statement. The document selector uses the login-scoped target,
 the uploading owner and the acknowledgement check even in nested scopes.
 Other deletion adapters and the policy fingerprint still need migration.
 
+The plan preview runs in a nested SQLx transaction. Rollback discards all
+writes and queued publication events. Only the apply path can flush an
+announcement. Operation replay rechecks the actor, request, resource kind,
+target and operation ID. Physical deletion checks use the base relation even
+when a restricted view supplies the preview. Company draft removal excludes
+started sessions, attendance, curriculum links and readiness records.
+
+The workspace projection DAO builds separate queries for summaries and full
+details. Refresh the reader before enabling updated writers for corrections,
+catalogue entries, jobs, imports, team discussions and course templates.
+Older fingerprints in the installer keep the previous release compatible.
+The mail transport DAO calls Supabase Vault to rotate an encrypted secret.
+This is a storage operation restricted to that adapter. It never writes
+plaintext to the activity journal.
+
 The shared forecast DAO reads revision sources from a fixed allowlist.
 Chat deletion compares the expected version before writing the new version.
 Calendar reads, learning packages, file access, preferences, contact
@@ -480,7 +495,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 914 files for review. Comments, documentation
+The current scan flagged 862 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

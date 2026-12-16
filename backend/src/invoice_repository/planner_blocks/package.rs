@@ -3,7 +3,7 @@ mod wire_read_dao;
 use super::*;
 use sha2::{Digest, Sha256};
 use validation::Times;
-pub use wire_read_dao::block_load_template_hooks;
+pub use wire_read_dao::{block_load_template_hooks, block_load_times_hooks};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Preview {
@@ -283,12 +283,7 @@ async fn insert(
 
     let starts = times.iter().map(|s| utc(s.0)).collect::<Vec<_>>();
     let ends = times.iter().map(|s| utc(s.1)).collect::<Vec<_>>();
-    sqlx::query(crate::invoice_repository::business_activity::CREATED_BLOCK_LOAD_TIMES)
-        .bind(&run)
-        .bind(starts)
-        .bind(ends)
-        .execute(&mut *db)
-        .await?;
+    wire_read_dao::create_times(db, &run, starts, ends).await?;
     let key: String =
         sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_BLOCK_LOAD_JOBS)
             .bind(&run)

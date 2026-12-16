@@ -1,7 +1,54 @@
 //! Bound catalogue premium settings locks and request history writes.
+use crate::invoice_repository::activity_dao::{business, business_write, wire};
 use crate::invoice_repository::builder::{statement, uuid};
-use sea_query::{Expr, Func, LockType, Query};
+use sea_query::{Expr, Func, LockType, Query, WithQuery};
 use sqlx::PgConnection;
+use std::sync::LazyLock;
+
+fn create_settings_statement(key: &str) -> WithQuery {
+    let write = Query::insert()
+        .into_table(("private", "catalogue_lms_settings"))
+        .columns(["organisation_id"])
+        .values_panic([uuid(key).into()])
+        .returning_col("organisation_id")
+        .take();
+    business_write(
+        write,
+        business(
+            "company_premium_settings",
+            "created",
+            Expr::col(("c", "organisation_id")),
+        ),
+        None,
+    )
+}
+
+pub(super) async fn create_settings(db: &mut PgConnection, key: &str) -> Result<(), sqlx::Error> {
+    let (sql, args) = statement(&create_settings_statement(key));
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}
+
+type Hook = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+);
+
+pub fn premium_create_hooks() -> &'static [Hook] {
+    static SQL: LazyLock<String> = LazyLock::new(|| wire(create_settings_statement("")));
+    static QUERIES: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
+    static HOOKS: LazyLock<[Hook; 1]> = LazyLock::new(|| {
+        [(
+            "private.company_premium_settings",
+            "organisation_id",
+            "all",
+            &*QUERIES,
+        )]
+    });
+    &*HOOKS
+}
 
 /// Lock the same settings row for both the initial probe and the post-insert read.
 pub(super) async fn settings(

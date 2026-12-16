@@ -359,7 +359,7 @@ lane	baseline	file
 5	4	invoice_repository/summary.rs
 5	4	invoice_repository/pathways/assessments.rs
 5	4	invoice_repository/chat_history/messages.rs
-5	3	invoice_repository/workspace/projection.rs
+5	3	invoice_repository/workspace/projection_dao.rs
 5	3	invoice_repository/publication_material.rs
 5	3	invoice_repository/editor.rs
 5	3	invoice_repository/discussions/messages.rs
