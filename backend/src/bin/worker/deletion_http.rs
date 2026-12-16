@@ -1,5 +1,5 @@
 //! Caller authenticated account deletion HTTP adapter.
-use super::owned_header as single_header;
+use super::single_header;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::{
@@ -38,10 +38,9 @@ pub(super) async fn serve(stream: UnixStream, service: Arc<Service>) {
 }
 
 async fn handle(service: &Service, request: Request<Incoming>) -> Response<Full<Bytes>> {
-    let uri = request.uri();
-    let path_owned = uri.path().to_owned();
-    let query_owned = uri.query().unwrap_or("").to_owned();
-    let method = request.method().as_str().to_owned();
+    let (parts, body) = request.into_parts();
+    let uri = &parts.uri;
+    let method = parts.method.as_str();
     if uri.scheme().is_some()
         || uri.authority().is_some()
         || uri.path().len() > 256
@@ -55,8 +54,8 @@ async fn handle(service: &Service, request: Request<Incoming>) -> Response<Full<
             header::CONTENT_ENCODING,
         ]
         .iter()
-        .any(|name| request.headers().get_all(name).iter().nth(1).is_some())
-        || request.headers().contains_key(header::CONTENT_ENCODING)
+        .any(|name| parts.headers.get_all(name).iter().nth(1).is_some())
+        || parts.headers.contains_key(header::CONTENT_ENCODING)
     {
         return reply(
             StatusCode::BAD_REQUEST,
@@ -64,34 +63,30 @@ async fn handle(service: &Service, request: Request<Incoming>) -> Response<Full<
             None,
         );
     }
-    let Some(path) = path_owned.strip_prefix(PREFIX) else {
+    let Some(path) = uri.path().strip_prefix(PREFIX) else {
         return reply(StatusCode::NOT_FOUND, json!({"error":"not_found"}), None);
     };
-    let origin = single_header(request.headers(), header::ORIGIN.as_str());
+    let origin = single_header(&parts.headers, header::ORIGIN.as_str());
     let expected_origin = service.root.origin().ascii_serialization();
-    if request.headers().contains_key(header::ORIGIN) && origin.is_none() {
+    if parts.headers.contains_key(header::ORIGIN) && origin.is_none() {
         return reply(
             StatusCode::FORBIDDEN,
             json!({"error":"origin_not_allowed"}),
             None,
         );
     }
-    if origin
-        .as_deref()
-        .is_some_and(|origin| origin != expected_origin)
-    {
+    if origin.is_some_and(|origin| origin != expected_origin) {
         return reply(
             StatusCode::FORBIDDEN,
             json!({"error":"origin_not_allowed"}),
             None,
         );
     }
-    let mut cors = origin.as_deref().map(cors_headers).unwrap_or_default();
+    let mut cors = origin.map(cors_headers).unwrap_or_default();
     if method == "OPTIONS" {
         return response(StatusCode::NO_CONTENT, Bytes::new(), cors);
     }
-    let token = match single_header(request.headers(), header::AUTHORIZATION.as_str())
-        .as_deref()
+    let token = match single_header(&parts.headers, header::AUTHORIZATION.as_str())
         .and_then(|value| value.strip_prefix("Bearer "))
         .filter(|value| {
             !value.is_empty()
@@ -101,7 +96,7 @@ async fn handle(service: &Service, request: Request<Incoming>) -> Response<Full<
                     .bytes()
                     .any(|byte| byte.is_ascii_whitespace() || byte.is_ascii_control())
         }) {
-        Some(token) => token.to_owned(),
+        Some(token) => token,
         None => {
             return json_response(
                 StatusCode::UNAUTHORIZED,
@@ -111,7 +106,7 @@ async fn handle(service: &Service, request: Request<Incoming>) -> Response<Full<
         }
     };
 
-    match service.read(&token, "account_me", &json!({})).await {
+    match service.operation(token, "account_me", &json!({})).await {
         Ok(value) if value.get("authenticated") == Some(&Value::Bool(true)) => {}
         Err(401 | 403) | Ok(_) => {
             return json_response(
@@ -131,7 +126,7 @@ async fn handle(service: &Service, request: Request<Incoming>) -> Response<Full<
     if !valid_path(path) {
         return json_response(StatusCode::NOT_FOUND, json!({"error":"not_found"}), cors);
     }
-    if !matches!(method.as_str(), "GET" | "POST" | "DELETE") {
+    if !matches!(method, "GET" | "POST" | "DELETE") {
         cors.insert(
             header::ALLOW,
             HeaderValue::from_static("GET, POST, DELETE, OPTIONS"),
@@ -142,9 +137,9 @@ async fn handle(service: &Service, request: Request<Incoming>) -> Response<Full<
             cors,
         );
     }
-    let input = if matches!(method.as_str(), "POST" | "DELETE") {
-        let is_json = single_header(request.headers(), header::CONTENT_TYPE.as_str())
-            .and_then(|value| value.split(';').next().map(str::trim).map(str::to_owned))
+    let input = if matches!(method, "POST" | "DELETE") {
+        let is_json = single_header(&parts.headers, header::CONTENT_TYPE.as_str())
+            .and_then(|value| value.split(';').next().map(str::trim))
             .is_some_and(|value| value.eq_ignore_ascii_case("application/json"));
         if !is_json {
             return json_response(
@@ -153,7 +148,7 @@ async fn handle(service: &Service, request: Request<Incoming>) -> Response<Full<
                 cors,
             );
         }
-        match read_json(request.into_body()).await {
+        match read_json(body).await {
             Ok(value) if value.is_object() => value,
             Err(ReadError::TooLarge) => {
                 return json_response(
@@ -173,8 +168,15 @@ async fn handle(service: &Service, request: Request<Incoming>) -> Response<Full<
     } else {
         Value::Null
     };
-    let (status, data) =
-        super::deletion_flow::handle(service, &token, &method, path, &query_owned, &input).await;
+    let (status, data) = super::deletion_flow::handle(
+        service,
+        token,
+        method,
+        path,
+        uri.query().unwrap_or_default(),
+        &input,
+    )
+    .await;
     json_response(
         StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
         data,

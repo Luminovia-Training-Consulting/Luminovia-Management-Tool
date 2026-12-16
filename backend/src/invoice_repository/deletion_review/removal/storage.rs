@@ -2,8 +2,7 @@ use super::*;
 use reqwest::{Client, StatusCode, Url, header::HeaderValue};
 use std::time::Duration;
 
-pub(in crate::invoice_repository::deletion_review) const BUCKETS: [&str; 2] =
-    ["portal-clean", "portal-quarantine"];
+pub(in crate::invoice_repository::deletion_review) use crate::deletion_worker::BUCKETS;
 
 /// Reject manifests that the executor could not safely consume before
 /// creating any fences or deactivating an account. Measure the JSONB text
@@ -208,21 +207,11 @@ impl ObjectStorage {
     }
 }
 pub(super) fn validate(item: &DeletionObject) -> Result<()> {
-    if !BUCKETS.contains(&item.bucket.as_str()) {
-        return Err(INVALID);
-    }
-    validate_path(&item.path)
+    item.valid().then_some(()).ok_or(INVALID)
 }
 
 fn validate_path(path: &str) -> Result<()> {
-    if path.encode_utf16().count() > 1024
-        || path.split('/').any(|p| {
-            matches!(p, "" | "." | "..")
-                || p.chars()
-                    .any(|c| c.is_control() || matches!(c, '\\' | '%' | '?' | '#'))
-        })
-    {
-        return Err(INVALID);
-    }
-    Ok(())
+    crate::deletion_worker::valid_path(path)
+        .then_some(())
+        .ok_or(INVALID)
 }

@@ -42,24 +42,9 @@ pub(super) async fn operation(
     if raw.len() > BYTES {
         return Err(ReadError::TooLarge);
     }
-    let mut objects = Vec::new();
-    let mut unique = BTreeSet::new();
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Entry {
-        bucket: String,
-        path: String,
-    }
-    for entry in checked(serde_json::from_str::<Vec<Entry>>(raw).map_err(|_| INVALID)?)? {
-        let item = DeletionObject {
-            bucket: entry.bucket,
-            path: entry.path,
-        };
-        storage::validate(&item)?;
-        if !unique.insert((item.bucket.clone(), item.path.clone())) {
-            return Err(INVALID);
-        }
-        objects.push(item);
+    let objects = checked(serde_json::from_str::<Vec<DeletionObject>>(raw).map_err(|_| INVALID)?)?;
+    if !crate::deletion_worker::valid_objects(&objects) {
+        return Err(INVALID);
     }
     let expected = if status == DeletionStatus::Completed {
         if !applied || !objects.is_empty() {
@@ -259,27 +244,34 @@ pub(super) async fn objects(
     op: &Operation,
     scope: Option<&Scope>,
 ) -> Result<()> {
-    let mut paths = BTreeSet::new();
-    let mut expected = BTreeSet::new();
-    for obj in &op.objects {
-        paths.insert(obj.path.clone());
-        expected.insert((obj.bucket.clone(), obj.path.clone()));
-    }
-    if expected.len() != storage::BUCKETS.len() * paths.len() {
-        return Err(CHANGED);
-    }
-    let keys: Vec<_> = paths.iter().map(String::as_str).collect();
-    let fences = checked(
-        sqlx::query_as::<_, (String, String)>(
-            "select bucket,path from private.deletion_storage_fences
+    // The operation decoder has already checked every bucket and object
+    // pair. An empty path set cannot match either of the ANY queries, but
+    // the scoped document query must still detect a newly attached version.
+    let paths = paired_paths(&op.objects)?;
+    let keys: Vec<_> = paths.iter().copied().collect();
+    if !keys.is_empty() {
+        let fences = checked(
+            sqlx::query_as::<_, (String, String)>(
+                "select bucket,path from private.deletion_storage_fences
  where path=any($1::text[]) and bucket in ('portal-clean','portal-quarantine') limit 50001",
-        )
-        .bind(&keys)
-        .fetch_all(&mut *db)
-        .await?,
-    )?;
-    if fences.into_iter().collect::<BTreeSet<_>>() != expected {
-        return Err(CHANGED);
+            )
+            .bind(&keys)
+            .fetch_all(&mut *db)
+            .await?,
+        )?;
+        let mut expected = op
+            .objects
+            .iter()
+            .map(|obj| (obj.bucket.as_str(), obj.path.as_str()))
+            .collect::<BTreeSet<_>>();
+        for (bucket, path) in &fences {
+            if !expected.remove(&(bucket.as_str(), path.as_str())) {
+                return Err(CHANGED);
+            }
+        }
+        if !expected.is_empty() {
+            return Err(CHANGED);
+        }
     }
     if let Some(s) = scope {
         let actual = if let Some(pred) = s.selector("public.document_versions") {
@@ -295,28 +287,78 @@ pub(super) async fn objects(
         } else {
             vec![]
         };
-        if actual.len() != paths.len() || actual.into_iter().collect::<BTreeSet<_>>() != paths {
+        if actual.len() != paths.len()
+            || actual.iter().map(String::as_str).collect::<BTreeSet<_>>() != paths
+        {
             return Err(CHANGED);
         }
     }
-    // A key shared with a version outside this review is never eligible.
-    let versions=checked(sqlx::query_scalar::<_,String>("select object_path from public.document_versions where object_path=any($1::text[]) limit 50001")
- .bind(&keys).fetch_all(db).await?)?;
-    if versions.len() != if op.applied { 0 } else { paths.len() } {
+    if keys.is_empty() {
+        return Ok(());
+    }
+    // Scoped membership was checked above. A single additional matching
+    // version is enough to reject an object shared outside the review.
+    let expected = if op.applied { 0 } else { paths.len() };
+    let versions = sqlx::query(
+        "select 1 from public.document_versions where object_path=any($1::text[]) limit $2",
+    )
+    .bind(&keys)
+    .bind((expected + 1) as i64)
+    .fetch_all(db)
+    .await?;
+    if versions.len() != expected {
         return Err(CHANGED);
     }
     Ok(())
 }
-pub(super) async fn storage_absent(db: &mut PgConnection, op: &Operation) -> Result<()> {
-    let paths = op
-        .objects
+
+fn paired_paths(objects: &[DeletionObject]) -> Result<BTreeSet<&str>> {
+    let paths = objects
         .iter()
-        .map(|o| o.path.as_str())
-        .collect::<Vec<_>>();
-    let present=sqlx::query("select name from storage.objects where bucket_id in ('portal-clean','portal-quarantine') and name=any($1::text[]) limit 1")
+        .map(|obj| obj.path.as_str())
+        .collect::<BTreeSet<_>>();
+    if objects.len() != storage::BUCKETS.len() * paths.len() {
+        return Err(CHANGED);
+    }
+    Ok(paths)
+}
+
+pub(super) async fn storage_absent(db: &mut PgConnection, op: &Operation) -> Result<()> {
+    if op.objects.is_empty() {
+        return Ok(());
+    }
+    let paths = paired_paths(&op.objects)?.into_iter().collect::<Vec<_>>();
+    let present=sqlx::query("select 1 from storage.objects where bucket_id in ('portal-clean','portal-quarantine') and name=any($1::text[]) limit 1")
  .bind(paths).fetch_optional(db).await?;
     if present.is_some() {
         return Err(CHANGED);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reviewed_objects_require_both_buckets_for_each_unique_key() {
+        let object = |bucket: &str, path: &str| DeletionObject {
+            bucket: bucket.to_owned(),
+            path: path.to_owned(),
+        };
+        let mut objects = vec![];
+        assert!(paired_paths(&objects).is_ok_and(|keys| keys.is_empty()));
+        for name in ["file/a", "file/b"] {
+            objects.push(object("portal-clean", name));
+            assert!(paired_paths(&objects).is_err());
+            objects.push(object("portal-quarantine", name));
+            assert!(crate::deletion_worker::valid_objects(&objects));
+        }
+        objects.reverse();
+        assert_eq!(
+            paired_paths(&objects).ok(),
+            Some(BTreeSet::from(["file/a", "file/b"]))
+        );
+        objects[0].path = "file/c".into();
+        assert!(paired_paths(&objects).is_err());
+    }
 }

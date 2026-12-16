@@ -11,172 +11,155 @@ pub(super) async fn handle(
     query: &str,
     input: &Value,
 ) -> (u16, Value) {
-    match (path, method) {
-        ("access", "GET") => match service.read(token, "deletion_access", &json!({})).await {
-            Ok(data) => (200, data),
-            Err(status) => mapped(status),
-        },
-        ("operations", "GET") => {
-            match service.read(token, "deletion_operations", &json!({})).await {
-                Ok(data) => (200, data),
-                Err(status) => mapped(status),
+    route(method, path, query, input, Session { service, token }).await
+}
+
+struct Session<'a> {
+    service: &'a Service,
+    token: &'a str,
+}
+
+trait Caller {
+    async fn call(&self, name: &'static str, args: &Value) -> Result<Value, u16>;
+}
+
+impl Caller for Session<'_> {
+    async fn call(&self, name: &'static str, args: &Value) -> Result<Value, u16> {
+        self.service.operation(self.token, name, args).await
+    }
+}
+
+// The caller and its credential are captured once by the transport. Only
+// these fixed commands can cross the private removal boundary.
+async fn route(
+    method: &str,
+    path: &str,
+    query: &str,
+    input: &Value,
+    caller: impl Caller,
+) -> (u16, Value) {
+    let (name, args) = match (path, method) {
+        ("access", "GET") => ("deletion_access", json!({})),
+        ("operations", "GET") => ("deletion_operations", json!({})),
+        ("resources", "GET") => {
+            let Some(args) = resources(query) else {
+                return mapped(400);
+            };
+            ("deletion_resources", args)
+        }
+        ("preview", "POST") => {
+            if input.as_object().map(|m| m.len()) != Some(2)
+                || !input["kind"].as_str().is_some_and(valid_kind)
+                || !input["id"].as_str().is_some_and(uuid)
+            {
+                return mapped(400);
             }
+            (
+                "deletion_preview",
+                json!({"p_kind":input["kind"],"p_id":input["id"]}),
+            )
         }
-        ("resources", "GET") => resources(service, token, query).await,
-        ("access" | "operations" | "resources", _) => (405, json!({"error":"method_not_allowed"})),
-        ("preview", "POST") => preview(service, token, input).await,
-        ("confirm", "POST" | "DELETE") => confirm(service, token, input).await,
-        ("preview" | "confirm", _) => (405, json!({"error":"method_not_allowed"})),
-        (path, "POST") if path.starts_with("operations/") => {
-            let id = &path["operations/".len()..];
-            if !input.as_object().is_some_and(|obj| obj.is_empty()) {
-                return (400, json!({"error":"invalid_request"}));
+        ("confirm", "POST" | "DELETE") => {
+            if input.as_object().map(|m| m.len()) != Some(3)
+                || !input["plan_id"].as_str().is_some_and(uuid)
+                || !input["request_id"].as_str().is_some_and(uuid)
+                || input["confirmation"] != "DELETE"
+            {
+                return mapped(400);
             }
-            execute(service, token, id).await
+            (
+                "deletion_confirm",
+                json!({"p_plan_id":input["plan_id"],"p_request_id":input["request_id"],"p_confirmation":"DELETE"}),
+            )
         }
-        (path, _) if path.starts_with("operations/") => {
-            (405, json!({"error":"method_not_allowed"}))
+        ("access" | "operations" | "resources" | "preview" | "confirm", _) => {
+            return (405, json!({"error":"method_not_allowed"}));
         }
-        _ => (404, json!({"error":"not_found"})),
-    }
-}
-
-async fn resources(service: &Service, token: &str, query: &str) -> (u16, Value) {
-    let pairs = form_urlencoded::parse(query.trim_start_matches('?').as_bytes())
-        .into_owned()
-        .collect::<Vec<_>>();
-    let kind = first(&pairs, "kind").unwrap_or("");
-    let search = first(&pairs, "q").unwrap_or("");
-    let cursor = first(&pairs, "cursor");
-    let limit = first(&pairs, "limit").map_or(25.0, js_number);
-    if !valid_kind(kind)
-        || search.encode_utf16().count() > 120
-        || cursor.is_some_and(|id| !uuid(id))
-        || !limit.is_finite()
-        || limit.fract() != 0.0
-        || !(1.0..=100.0).contains(&limit)
-    {
-        return (400, json!({"error":"invalid_request"}));
-    }
-    let args = json!({
-        "p_kind":kind,
-        "p_query":search,
-        "p_cursor":cursor,
-        "p_limit":limit as i32
-    });
-    match service.read(token, "deletion_resources", &args).await {
-        Ok(data) => (200, data),
-        Err(status) => mapped(status),
-    }
-}
-
-async fn preview(service: &Service, token: &str, input: &Value) -> (u16, Value) {
-    let Some(fields) = input.as_object() else {
-        return (400, json!({"error":"invalid_request"}));
+        _ => {
+            let Some(id) = path.strip_prefix("operations/") else {
+                return (404, json!({"error":"not_found"}));
+            };
+            if method != "POST" {
+                return (405, json!({"error":"method_not_allowed"}));
+            }
+            if !uuid(id) || !input.as_object().is_some_and(|obj| obj.is_empty()) {
+                return mapped(400);
+            }
+            ("deletion_execution", json!({"p_operation_id":id}))
+        }
     };
-    if fields
-        .keys()
-        .any(|key| !matches!(key.as_str(), "kind" | "id"))
-    {
-        return (400, json!({"error":"invalid_request"}));
-    }
-    let (Some(kind), Some(id)) = (
-        input.get("kind").and_then(Value::as_str),
-        input.get("id").and_then(Value::as_str),
-    ) else {
-        return (400, json!({"error":"invalid_request"}));
-    };
-    if !valid_kind(kind) || !uuid(id) {
-        return (400, json!({"error":"invalid_request"}));
-    }
-    match service
-        .removal(token, "deletion_preview", &json!({"p_kind":kind,"p_id":id}))
-        .await
-    {
-        Ok(data) => (200, data),
-        Err(status) => mapped(status),
-    }
-}
-
-async fn confirm(service: &Service, token: &str, input: &Value) -> (u16, Value) {
-    let Some(fields) = input.as_object() else {
-        return (400, json!({"error":"invalid_request"}));
-    };
-    if fields
-        .keys()
-        .any(|key| !matches!(key.as_str(), "plan_id" | "request_id" | "confirmation"))
-    {
-        return (400, json!({"error":"invalid_request"}));
-    }
-    let (Some(plan_id), Some(request_id), Some(confirmation)) = (
-        input.get("plan_id").and_then(Value::as_str),
-        input.get("request_id").and_then(Value::as_str),
-        input.get("confirmation").and_then(Value::as_str),
-    ) else {
-        return (400, json!({"error":"invalid_request"}));
-    };
-    if !uuid(plan_id) || !uuid(request_id) || confirmation != "DELETE" {
-        return (400, json!({"error":"invalid_request"}));
-    }
-    let confirmed = match service
-        .removal(
-            token,
-            "deletion_confirm",
-            &json!({
-                "p_plan_id":plan_id,
-                "p_request_id":request_id,
-                "p_confirmation":confirmation
-            }),
-        )
-        .await
-    {
-        Ok(data) => data,
+    let mut result = match caller.call(name, &args).await {
+        Ok(value) => value,
         Err(status) => return mapped(status),
     };
-    if !confirmed.is_object() || !confirmed["operation_id"].as_str().is_some_and(uuid) {
-        return (503, json!({"error":"deletion_unavailable"}));
+    if !matches!(
+        name,
+        "deletion_confirm" | "deletion_execution" | "deletion_preview"
+    ) {
+        return (200, result);
     }
-    if confirmed["status"] == "completed" {
-        return (200, confirmed);
+    if !valid_result(&result, name, &args) {
+        return mapped(503);
     }
-    let operation = confirmed["operation_id"].as_str().unwrap_or_default();
-    match service
-        .removal(
-            token,
-            "deletion_execution",
-            &json!({"p_operation_id":operation}),
-        )
-        .await
-    {
-        Ok(result) => status_result(result),
+    if name == "deletion_preview" || result["status"] == "completed" {
+        return (200, result);
+    }
+    if name == "deletion_execution" {
+        return (202, result);
+    }
+
+    // Preserve the durable confirmation on a transport failure. A reply
+    // for a different operation or target can never complete this request.
+    let args = json!({"p_operation_id":result["operation_id"]});
+    match caller.call("deletion_execution", &args).await {
         Err(403) => mapped(403),
         Err(_) => {
-            let mut pending = confirmed;
-            pending["status"] = json!("pending");
-            (202, pending)
+            result["status"] = json!("pending");
+            (202, result)
         }
+        Ok(done)
+            if valid_result(&done, "deletion_execution", &args)
+                && done["kind"] == result["kind"]
+                && done["id"] == result["id"] =>
+        {
+            (
+                if done["status"] == "completed" {
+                    200
+                } else {
+                    202
+                },
+                done,
+            )
+        }
+        Ok(_) => mapped(503),
     }
 }
 
-async fn execute(service: &Service, token: &str, id: &str) -> (u16, Value) {
-    if !uuid(id) {
-        return (400, json!({"error":"invalid_request"}));
+fn resources(query: &str) -> Option<Value> {
+    let (mut kind, mut search, mut cursor, mut limit) = (None, None, None, None);
+    for (name, value) in form_urlencoded::parse(query.trim_start_matches('?').as_bytes()) {
+        let slot = match name.as_ref() {
+            "kind" => &mut kind,
+            "q" => &mut search,
+            "cursor" => &mut cursor,
+            "limit" => &mut limit,
+            _ => continue,
+        };
+        // Preserve URLSearchParams.get semantics without retaining all pairs.
+        slot.get_or_insert(value);
     }
-    match service
-        .removal(token, "deletion_execution", &json!({"p_operation_id":id}))
-        .await
+    let kind = kind?;
+    let search = search.unwrap_or_default();
+    let limit = limit.as_deref().map_or(25.0, js_number);
+    if !valid_kind(&kind)
+        || search.encode_utf16().take(121).count() > 120
+        || cursor.as_deref().is_some_and(|id| !uuid(id))
+        || !(1.0..=100.0).contains(&limit)
+        || limit.fract() != 0.0
     {
-        Ok(result) => status_result(result),
-        Err(status) => mapped(status),
+        return None;
     }
-}
-
-fn status_result(result: Value) -> (u16, Value) {
-    if result["status"] == "completed" {
-        (200, result)
-    } else {
-        (202, result)
-    }
+    Some(json!({"p_kind":kind,"p_query":search,"p_cursor":cursor,"p_limit":limit as i32}))
 }
 
 fn mapped(status: u16) -> (u16, Value) {
@@ -186,13 +169,6 @@ fn mapped(status: u16) -> (u16, Value) {
         409 => (409, json!({"error":"deletion_conflict"})),
         _ => (503, json!({"error":"deletion_unavailable"})),
     }
-}
-
-fn first<'a>(pairs: &'a [(String, String)], name: &str) -> Option<&'a str> {
-    pairs
-        .iter()
-        .find(|(key, _)| key == name)
-        .map(|(_, value)| value.as_str())
 }
 
 fn valid_kind(value: &str) -> bool {
@@ -227,3 +203,55 @@ fn js_number(value: &str) -> f64 {
     }
     value.parse().unwrap_or(f64::NAN)
 }
+
+fn valid_result(data: &Value, name: &str, args: &Value) -> bool {
+    let Some(fields) = data.as_object() else {
+        return false;
+    };
+    if !data["id"].as_str().is_some_and(uuid) || !data["kind"].as_str().is_some_and(valid_kind) {
+        return false;
+    }
+    if name == "deletion_preview" {
+        return data["plan_id"].as_str().is_some_and(uuid)
+            && args["p_id"]
+                .as_str()
+                .is_some_and(|id| data["id"] == id.to_ascii_lowercase())
+            && data["kind"] == args["p_kind"]
+            && data["label"].is_string()
+            && data["expires_at"].is_string()
+            && data["counts"].is_object()
+            && data["blockers"]
+                .as_array()
+                .is_some_and(|b| data["can_confirm"] == b.is_empty())
+            && fields.keys().all(|key| {
+                matches!(
+                    key.as_str(),
+                    "plan_id"
+                        | "id"
+                        | "kind"
+                        | "label"
+                        | "counts"
+                        | "blockers"
+                        | "can_confirm"
+                        | "expires_at"
+                        | "contact_reassignment"
+                        | "course_reference_links"
+                )
+            });
+    }
+    fields.len() == 4
+        && data["operation_id"].as_str().is_some_and(uuid)
+        && matches!(
+            data["status"].as_str(),
+            Some("pending" | "failed" | "completed")
+        )
+        && (name == "deletion_confirm"
+            || (name == "deletion_execution"
+                && args["p_operation_id"]
+                    .as_str()
+                    .is_some_and(|id| data["operation_id"] == id.to_ascii_lowercase())))
+}
+
+#[cfg(test)]
+#[path = "deletion_tests.rs"]
+mod tests;

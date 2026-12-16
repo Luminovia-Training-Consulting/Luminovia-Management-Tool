@@ -35,6 +35,11 @@ pub enum DeletionStatus {
 
 /// Exact immutable-version object identity from the manifest.
 #[derive(Clone, Eq, PartialEq)]
+#[cfg_attr(
+    feature = "finance-db",
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct DeletionObject {
     pub bucket: String,
     pub path: String,
@@ -146,19 +151,16 @@ pub async fn execute_deletion<S: DeletionServices>(
     let permit = fresh_permit(caller, operation_id, services).await?;
     let work = services.work(&permit).await?;
     validate_work(operation_id, &work)?;
-    let initial = DeletionResult {
-        operation_id: work.operation_id.clone(),
-        status: work.status,
-        kind: work.kind.clone(),
-        id: work.id.clone(),
-    };
-    if work.status == DeletionStatus::Completed {
-        return Ok(initial);
-    }
-    if work.pending_uploads > 0 {
+    if work.status == DeletionStatus::Completed || work.pending_uploads > 0 {
         return Ok(DeletionResult {
-            status: DeletionStatus::Pending,
-            ..initial
+            operation_id: work.operation_id,
+            status: if work.pending_uploads > 0 {
+                DeletionStatus::Pending
+            } else {
+                work.status
+            },
+            kind: work.kind,
+            id: work.id,
         });
     }
 
@@ -212,17 +214,36 @@ fn validate_work(operation_id: &str, work: &DeletionWork) -> Result<(), Deletion
     {
         return Err(DeletionError::Unavailable);
     }
-    for object in &work.objects {
-        if !matches!(object.bucket.as_str(), "portal-clean" | "portal-quarantine")
-            || object.path.is_empty()
-            || object.path.encode_utf16().count() > 1024
-            || object.path.starts_with('/')
-            || object.path.split('/').any(|part| part == "..")
-        {
-            return Err(DeletionError::Unavailable);
-        }
+    if !valid_objects(&work.objects) {
+        return Err(DeletionError::Unavailable);
     }
     Ok(())
+}
+
+pub(crate) const BUCKETS: [&str; 2] = ["portal-clean", "portal-quarantine"];
+
+pub(crate) fn valid_path(path: &str) -> bool {
+    path.encode_utf16().take(1025).count() <= 1024
+        && path.split('/').all(|part| {
+            !matches!(part, "" | "." | "..")
+                && !part
+                    .chars()
+                    .any(|c| c.is_control() || matches!(c, '\\' | '%' | '?' | '#'))
+        })
+}
+
+impl DeletionObject {
+    pub(crate) fn valid(&self) -> bool {
+        BUCKETS.contains(&self.bucket.as_str()) && valid_path(&self.path)
+    }
+}
+
+/// A version can exist in both buckets, but each exact object must be unique.
+pub(crate) fn valid_objects(objects: &[DeletionObject]) -> bool {
+    let mut keys = std::collections::HashSet::with_capacity(objects.len());
+    objects
+        .iter()
+        .all(|obj| obj.valid() && keys.insert((obj.bucket.as_str(), obj.path.as_str())))
 }
 
 fn valid_kind(value: &str) -> bool {
@@ -233,15 +254,8 @@ fn valid_kind(value: &str) -> bool {
 
 /// Mirrors the TypeScript UUID regex: RFC variant and version 1–8.
 fn valid_uuid(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    bytes.len() == 36
-        && [8, 13, 18, 23].into_iter().all(|i| bytes[i] == b'-')
-        && bytes
-            .iter()
-            .enumerate()
-            .all(|(i, b)| matches!(i, 8 | 13 | 18 | 23) || b.is_ascii_hexdigit())
-        && matches!(bytes[14].to_ascii_lowercase(), b'1'..=b'8')
-        && matches!(bytes[19].to_ascii_lowercase(), b'8' | b'9' | b'a' | b'b')
+    crate::identifiers::parse_uuid_bytes(value)
+        .is_ok_and(|bytes| matches!(bytes[6] >> 4, 1..=8) && bytes[8] >> 6 == 2)
 }
 
 #[cfg(test)]
@@ -511,6 +525,37 @@ mod tests {
                 .any(|x| x.starts_with("remove:"))
         );
     }
+    #[test]
+    fn ambiguous_paths_and_duplicate_objects_stop_before_the_first_write() {
+        for path in [
+            "", "/leading", "a//b", "a/./b", "a/../b", "a/b/", "a%2fb", "a?b", "a#b", "a\\b",
+            "a\nb",
+        ] {
+            let mut w = work();
+            w.objects[1].path = path.into();
+            let (caller, services, state) = fixture(w);
+            assert!(
+                matches!(
+                    run(execute_deletion(&caller, OP, &services)),
+                    Err(DeletionError::Unavailable)
+                ),
+                "{path:?}"
+            );
+            assert_eq!(state.lock().unwrap().calls, ["authorize", "work"]);
+        }
+        let mut w = work();
+        w.objects[1].path = w.objects[0].path.clone();
+        assert!(valid_objects(&w.objects));
+        w.objects[1] = w.objects[0].clone();
+        let (caller, services, state) = fixture(w);
+        assert!(matches!(
+            run(execute_deletion(&caller, OP, &services)),
+            Err(DeletionError::Unavailable)
+        ));
+        assert_eq!(state.lock().unwrap().calls, ["authorize", "work"]);
+        assert!(valid_path(&"🦀".repeat(512)));
+    }
+
     #[test]
     fn validates_uuid_kind_bucket_utf16_and_completed_fence() {
         let mut cases = Vec::new();
