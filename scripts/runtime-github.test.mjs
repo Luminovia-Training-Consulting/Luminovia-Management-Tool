@@ -98,11 +98,6 @@ function fixture() {
         join(seed, "supabase/migrations/20260101000000_first.sql"),
         "begin;\ncreate table public.preview_fixture(id uuid);\ncommit;\n",
     );
-    mkdirSync(join(checkout, "deploy/hostinger/updates"), {recursive: true});
-    copyFileSync(
-        join(root, "deploy/hostinger/updates/updater.py"),
-        join(checkout, "deploy/hostinger/updates/updater.py"),
-    );
     git(seed, "remote", "add", "origin", pathToFileURL(remote).href);
 
     /** Creates the next fictional source revision whose exact SHA is checked by the preview contract. */
@@ -519,6 +514,8 @@ test("new risky migrations require the exact current plan before any stop/update
         f.commit();
         const plan = await f.preview.fetchLatest();
         assert.equal(plan.review.length, 1);
+        assert.equal(plan.review[0].reason, "migration_requires_operator_review");
+        assert.equal(existsSync(join(f.preview.base, "migration-sources.json")), false);
         await assert.rejects(f.preview.apply(plan), /require review/);
         await assert.rejects(
             f.preview.apply(plan, "0".repeat(64)),

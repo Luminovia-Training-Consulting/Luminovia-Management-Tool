@@ -116,14 +116,6 @@ export function requireReplayMode() {
     throw new Error("Storage-only mode forbids SQL replay. Use a separate isolated rehearsal.");
 }
 
-/** Git identity for comparing packed bytes with the original tracked files. */
-export function migrationBlobId(bytes) {
-  return createHash("sha1")
-    .update(`blob ${bytes.length}\0`)
-    .update(bytes)
-    .digest("hex");
-}
-
 // Use the planner from this checkout even when the source is a disposable
 // fixture. The child never needs database credentials or application secrets.
 async function stage(command, root, destination) {

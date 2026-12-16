@@ -5,7 +5,7 @@ use migration_history::{migration_version, sha256};
 use std::io::{self, Error, ErrorKind};
 
 // These releases relied on the original CLI to open their transaction.
-const UNWRAPPED: [(&str, &str); 5] = [
+pub(crate) const UNWRAPPED: [(&str, &str); 5] = [
     (
         "20261123021230_job_material_archiving.sql",
         "6f818242ba0b1da6f4e001f1ca1b374940cc329c36be49564a6c0e9fe59fafd2",
