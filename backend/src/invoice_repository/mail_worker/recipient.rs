@@ -1,7 +1,8 @@
 use super::super::{InvoiceRepository, period::utc, preferences::inbox, pricing::quote::Offer};
 use super::*;
 use serde_json::Value;
-use sqlx::AssertSqlSafe;
+mod dao;
+mod snapshot_dao;
 
 fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
     v[key].as_str().ok_or(INVALID)
@@ -150,10 +151,7 @@ pub(super) async fn target(
         kind,
         "claim_confirmed" | "claim_cancelled" | "contract_available"
     ) {
-        sqlx::query("select id from private.notice_actor where not participant")
-            .fetch_optional(&mut *tx)
-            .await?
-            .is_some()
+        dao::visible(&mut tx).await?
     } else {
         match inbox::delivery_target(&mut tx, key).await {
             Err(ReadError::Denied) => false,
@@ -172,12 +170,7 @@ pub(super) async fn target(
                 payload["offer"] = offer;
             }
             "customer_order_submitted" | "customer_order_lecturer_confirmed" => {
-                let (request, linked) = sqlx::query_as::<_, (Option<String>, Option<String>)>(
-                    "select request_id::text,linked_id::text from private.notice_orders where id=$1::text::uuid",
-                )
-                .bind(key)
-                .fetch_one(&mut *tx)
-                .await?;
+                let (request, linked) = dao::order(&mut tx, key).await?;
                 if let Some(id) = request.or(linked) {
                     payload["customer_order_request_id"] = json!(id)
                 }
@@ -190,12 +183,10 @@ pub(super) async fn target(
 }
 
 async fn offer(db: &mut PgConnection, key: &str) -> Result<Option<Value>> {
-    let Some(job)=sqlx::query("select j.title,j.description,j.delivery_type,j.time_zone,j.currency,j.rate_unit,j.capacity::int,j.company_internal,
- t.amount::text,t.total_amount::text,t.pricing_mode,t.gross_amount::text,t.gross_total_amount::text,t.regular_percent::text,
- t.senior_percent::text,t.platform_percent_override::text,t.platform_share_fixed_total::text,t.platform_share_per_teaching_day::text,t.training_components::text
- from private.discovery_jobs j join private.discovery_terms t using(id)
- where j.visible and j.id=$1::text::uuid and j.status='published'").bind(key).fetch_optional(&mut *db).await? else{return Ok(None)};
-    let slots=sqlx::query("select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode from private.discovery_times s where job_id=$1::text::uuid limit 50001").bind(key).fetch_all(&mut *db).await?;
+    let Some(job) = dao::job(db, key).await? else {
+        return Ok(None);
+    };
+    let slots = dao::slots(db, key).await?;
     let slots = crate::invoice_repository::scheduled::OrderedSlots::new(slots)?;
     let Some((start, end)) = slots.period() else {
         return Ok(None);
@@ -203,7 +194,7 @@ async fn offer(db: &mut PgConnection, key: &str) -> Result<Option<Value>> {
     let internal: bool = job.try_get("company_internal")?;
     let mut quote = Value::Null;
     if !internal {
-        let teacher=sqlx::query("select senior,mode,percent::text,daily_rate::text,currency from private.discovery_identity where teacher").fetch_optional(db).await?.ok_or(DENIED)?;
+        let teacher = dao::teacher(db).await?.ok_or(DENIED)?;
         if let Some(budget) =
             Offer::from_times(&job, &slots.rows, &slots.times)?.for_teacher(&teacher)?
         {
@@ -222,28 +213,8 @@ pub(super) async fn as_recipient(
     reader: &InvoiceRepository,
     user: &str,
 ) -> Result<Tx<'static>> {
-    let snapshot: String = sqlx::query_scalar("select pg_export_snapshot()")
-        .fetch_one(db)
-        .await?;
-    if snapshot.len() > 64 || !snapshot.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-') {
-        return Err(INVALID);
-    }
-    let mut tx = reader.reader.begin().await?;
-    sqlx::query("set transaction isolation level repeatable read,read only")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query(AssertSqlSafe(format!(
-        "set transaction snapshot '{snapshot}'"
-    )))
-    .persistent(false)
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query("set local role authenticated")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("set local statement_timeout='3s'")
-        .execute(&mut *tx)
-        .await?;
+    let snapshot = dao::snapshot(db).await?;
+    let mut tx = snapshot_dao::import(&reader.reader, &snapshot).await?;
     crate::invoice_repository::session_dao::request(
         &mut *tx,
         json!({"sub":user,"role":"authenticated","aal":"aal1"}).to_string(),

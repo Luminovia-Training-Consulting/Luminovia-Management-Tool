@@ -120,12 +120,17 @@ pub(in crate::invoice_repository::preferences) async fn approve(
     let due = day(&q.p_due_on)?.to_string();
     let note = note(&q.p_note)?;
     let (claim, state, reason) = dao::resolve_case(db, &request).await?.ok_or(BAD)?;
-    if let Some(old)=sqlx::query("select id::text,request_id::text,contract_id::text,amount::text,due_on::text,approved_by=auth.uid() as mine,approval_note
-        from private.series_write_exception where claim_id=$1::text::uuid and revoked_at is null")
-        .bind(&claim).fetch_optional(&mut *db).await?{
-        if flag(&old,"mine")?&&text(&old,"request_id")?==request&&text(&old,"contract_id")?==contract&&cash(&old,"amount")?==total&&
-            text(&old,"due_on")?==due&&text(&old,"approval_note")?==note{return Ok(Value::String(old.try_get("id")?))}
-        return Err(STALE)
+    if let Some(old) = dao::Approval::Exception.prior(db, &claim).await? {
+        if flag(&old, "mine")?
+            && text(&old, "request_id")? == request
+            && text(&old, "contract_id")? == contract
+            && cash(&old, "amount")? == total
+            && text(&old, "due_on")? == due
+            && text(&old, "approval_note")? == note
+        {
+            return Ok(Value::String(old.try_get("id")?));
+        }
+        return Err(STALE);
     }
     let f = facts(db, &claim).await?;
     if f.internal
@@ -142,10 +147,18 @@ pub(in crate::invoice_repository::preferences) async fn approve(
         return Err(BAD);
     }
     let v = version(db, &claim, &contract, &f).await?;
-    let id:String=sqlx::query_scalar("insert into private.series_write_exception(request_id,claim_id,contract_id,contract_version,basis,amount,currency,due_on,approved_by,approval_note)
-        values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,$5::text::jsonb,$6::text::numeric,$7,$8::text::date,auth.uid(),$9) returning id::text")
-        .bind(&request).bind(&claim).bind(contract).bind(v).bind(f.basis()?.to_string()).bind(decimal(total)).bind(&f.currency).bind(&due).bind(note)
-        .fetch_one(&mut *db).await?;
+    let id = dao::Terms {
+        claim: &claim,
+        contract: &contract,
+        version: v,
+        basis: f.basis()?.to_string(),
+        amount: decimal(total),
+        currency: &f.currency,
+        due: &due,
+        note,
+    }
+    .exception(db, &request)
+    .await?;
     crate::invoice_repository::framework::resolve(db, request.clone(), note.into()).await?;
     audit(
         db,
@@ -172,14 +185,7 @@ pub(in crate::invoice_repository::preferences) async fn entry(
     if !matches!(kind.as_str(), "interim" | "final") {
         return Err(BAD);
     }
-    if let Some(old) = sqlx::query(
-        "select id::text,claim_id::text,contract_id::text,kind,gross_amount::text,due_on::text,note
-        from private.series_write_entry where approved_by=auth.uid() and client_id=$1::text::uuid",
-    )
-    .bind(&client)
-    .fetch_optional(&mut *db)
-    .await?
-    {
+    if let Some(old) = dao::Approval::Entry.prior(db, &client).await? {
         if text(&old, "claim_id")? == claim
             && text(&old, "contract_id")? == contract
             && text(&old, "kind")? == kind
@@ -207,11 +213,18 @@ pub(in crate::invoice_repository::preferences) async fn entry(
         }
         (0, &[][..])
     };
-    let id:String=sqlx::query_scalar("insert into private.series_write_entry(claim_id,contract_id,contract_version,kind,currency,gross_amount,
-        credit_amount,credited_payment_ids,due_on,basis,note,approved_by,client_id)
-        values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6::text::numeric,$7::text::numeric,$8::text[]::uuid[],$9::text::date,$10::text::jsonb,$11,auth.uid(),$12::text::uuid)
-        returning id::text").bind(&claim).bind(contract).bind(v).bind(&kind).bind(&f.currency).bind(decimal(total))
-        .bind(decimal(credit)).bind(ids).bind(&due).bind(f.basis()?.to_string()).bind(note).bind(client).fetch_one(&mut *db).await?;
+    let id = dao::Terms {
+        claim: &claim,
+        contract: &contract,
+        version: v,
+        basis: f.basis()?.to_string(),
+        amount: decimal(total),
+        currency: &f.currency,
+        due: &due,
+        note,
+    }
+    .entry(db, &kind, decimal(credit), ids, &client)
+    .await?;
     audit(
         db,
         "invoice.series_approved",
@@ -236,22 +249,12 @@ pub(in crate::invoice_repository::preferences) async fn revoke_entry(
 }
 async fn revoke(db: &mut PgConnection, id: String, note: &str, exception: bool) -> Result<Value> {
     authorize(db, true).await?;
-    let (read, write, event) = if exception {
-        ("select request_id::text,claim_id::text,revoked_at is not null as done,revoked_by=auth.uid() as mine,revocation_note
-          from private.series_write_exception where id=$1::text::uuid for update",
-         "update private.series_write_exception set revoked_at=$2::text::timestamptz,revoked_by=auth.uid(),revocation_note=$3 where id=$1::text::uuid",
-         "invoice.exception_revoked")
+    let (approval, event) = if exception {
+        (dao::Approval::Exception, "invoice.exception_revoked")
     } else {
-        ("select claim_id::text,revoked_at is not null as done,revoked_by=auth.uid() as mine,revocation_note
-          from private.series_write_entry where id=$1::text::uuid for update",
-         "update private.series_write_entry set revoked_at=$2::text::timestamptz,revoked_by=auth.uid(),revocation_note=$3 where id=$1::text::uuid",
-         "invoice.series_revoked")
+        (dao::Approval::Entry, "invoice.series_revoked")
     };
-    let row = sqlx::query(read)
-        .bind(&id)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(BAD)?;
+    let row = approval.lock(db, &id).await?.ok_or(BAD)?;
     if flag(&row, "done")? {
         if flag(&row, "mine")? && optional(&row, "revocation_note")? == Some(note) {
             return Ok(Value::Null);
@@ -267,23 +270,19 @@ async fn revoke(db: &mut PgConnection, id: String, note: &str, exception: bool) 
     } {
         return Err(STALE);
     }
-    let result = sqlx::query(write)
-        .bind(&id)
-        .bind(utc(Timestamp::now()))
-        .bind(note)
-        .execute(&mut *db)
-        .await?;
-    if result.rows_affected() != 1 {
+    if !approval
+        .revoke(db, &id, utc(Timestamp::now()), note)
+        .await?
+    {
         return Err(STALE);
     }
     let mut details = json!({"claim_id":claim});
     if exception {
         let request = text(&row, "request_id")?;
-        let pending=sqlx::query("select id from private.case_requests where claim_id=$1::text::uuid and status='pending'")
-            .bind(claim).fetch_optional(&mut *db).await?;
-        if pending.is_none() {
-            sqlx::query("update private.case_resolve set status='pending',resolved_by=null,resolved_at=null,resolution_note=null where id=$1::text::uuid")
-                .bind(request).execute(&mut *db).await?;
+        if !dao::pending(db, claim).await? {
+            if !dao::reopen(db, request).await? {
+                return Err(STALE);
+            }
             crate::invoice_repository::receipts::review(db, request, true).await?;
         }
         details["review_id"] = json!(request);

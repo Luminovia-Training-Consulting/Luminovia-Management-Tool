@@ -283,6 +283,8 @@ mod tests {
             "orders/recorded",
             "jobs/transfer/market",
             "coursework/moderation",
+            "preferences/series/write",
+            "mail_worker/recipient",
             "pathways/portfolio_write",
             "claims/commerce",
             "submission",
@@ -392,6 +394,7 @@ mod tests {
             ("workflow/templates/dao.rs", 0),
             ("workflow_activity_dao.rs", 0),
             ("swap_dao.rs", 0),
+            ("mail_worker/recipient/dao.rs", 0),
             ("coursework/moderation/dao.rs", 0),
             ("pathways/portfolio_write/dao.rs", 0),
             ("assistance/changes/dao.rs", 0),
@@ -507,6 +510,7 @@ mod tests {
                             | r#""pg_catalog.pg_advisory_xact_lock_shared""#
                             | r#""pg_catalog.pg_trigger_depth""#
                             | r#""pg_catalog.pg_has_role""#
+                            | r#""pg_catalog.pg_export_snapshot""#
                             | r#""pg_catalog.row_security_active""#
                             | r#""pg_catalog.pg_try_advisory_xact_lock""#
                             | r#""pg_catalog.session_user""#
@@ -565,7 +569,7 @@ mod tests {
             legacy += counts.queries - counts.bound_statements;
             Ok(())
         })?;
-        assert!(legacy <= 2924, "legacy SQLx markers increased to {legacy}");
+        assert!(legacy <= 2897, "legacy SQLx markers increased to {legacy}");
         Ok(())
     }
 
@@ -580,7 +584,7 @@ mod tests {
                 | "deletion_review/removal/cleanup.rs"
                 | "deletion_review/snapshot.rs" => 2,
                 "deletion_review/confirm.rs" | "deletion_review/removal/manifest.rs" => 3,
-                "deletion_review/removal/account.rs" | "mail_worker/recipient.rs" => 1,
+                "deletion_review/removal/account.rs" | "mail_worker/recipient/snapshot_dao.rs" => 1,
                 "deletion_review/removal/apply.rs" => 5,
                 _ => 0,
             };

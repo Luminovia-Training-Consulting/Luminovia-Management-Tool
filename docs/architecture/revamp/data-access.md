@@ -42,7 +42,7 @@ custom functions, identifiers and expressions before expanding its use.
 All nine training DAOs now build statements with SeaQuery. Shared paper lookups use the exam paper DAO. Its
 readiness inputs and some delivery projections still return database rows.
 The inventory test checks for direct SQLx execution calls in the training,
-invoice records, work, workflow, progress and course readiness modules and the nine jobs areas listed above. It caps dynamic SQL assertions by file. It runs in the standard
+invoice records, work, workflow, progress, course readiness, recipient visibility, portfolio writes, series writes and coursework moderation modules and the nine jobs areas listed above. It caps dynamic SQL assertions by file. It runs in the standard
 Cargo test suite. New operations must use DAO methods with bound values.
 Keep business modules independent of SQL, including query strings.
 
@@ -75,11 +75,11 @@ comments and tests, miss aliases and generated code, and do not count
 queries executed in production. Review the reader's view definitions
 separately. A count of zero raw batch calls does not mean zero embedded SQL.
 
-The current inventory has 3,538 explicit SQLx query prefixes in 560
-source files. Of these, 667 occur in 106 files named `dao.rs` or ending in
+The current inventory has 3,534 explicit SQLx query prefixes in 560
+source files. Of these, 692 occur in 108 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 614 builder call
-sites in the reviewed DAOs. The remaining 2,924 SQLx markers form the
+markers alone cannot prove use of a builder. There are 637 builder call
+sites in the reviewed DAOs. The remaining 2,897 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
@@ -89,8 +89,9 @@ upper bound checked by the regression test.
 | Coursework moderation | 13 | 0 |
 | Portfolio writes and evidence | 20 | 0 |
 | Support change facts, alerts and receipts | 13 | 0 |
-| Knowledge actor and categories | 2 | 0 |
-| Series case lookup, corrections and repayments | 9 | 0 |
+| Knowledge permissions, topics, related courses and qualifications | 12 | 0 |
+| Series approvals, revocations, corrections and repayments | 16 | 0 |
+| Notification recipient facts and snapshot | 6 | 2 |
 | Nine training DAOs | 29 | 0 |
 | Shared exam paper DAO | 3 | 0 |
 | Course readiness DAOs | 68 | 0 |
@@ -125,7 +126,7 @@ its contents in one ordered lookup. Archiving revokes active shares.
 Deletion removes revision content and marks the existing opaque entry as
 deleted. Support throttling loads only the timestamp at the threshold and
 Rust evaluates the time window. Signed support changes, taxonomy mutations
-and parts of series billing still need conversion.
+and series fact reads still need conversion.
 
 Accounting executes all its SQLx calls through builders. Seven statements
 also record activity within the mutation. Unchanged rows still count toward
@@ -256,7 +257,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,179 files for review. Comments, documentation
+The current scan flagged 1,176 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.
@@ -274,6 +275,16 @@ locking, and one imports a validated mail snapshot. PostgreSQL
 does not accept a bound value in every identifier or utility statement
 position. Review the origin of each fragment before changing those paths.
 Never put request strings in an assertion.
+
+The recipient DAO exports the snapshot on the sender transaction. The
+isolated `mail_worker/recipient/snapshot_dao.rs` opens a read-only repeatable
+read transaction, imports the snapshot before any query, then assumes the
+authenticated role and sets a transaction-scoped timeout. PostgreSQL requires
+a string literal for snapshot import. Only a server-issued identifier with
+two eight-digit hexadecimal fields and a decimal sequence is accepted.
+Snapshot imports bypass statement caching. The fixed role change is the
+second utility statement. A failed import must abort the read, since a
+new snapshot could give a stale or inconsistent authorization decision.
 
 ## Disposable local checks
 

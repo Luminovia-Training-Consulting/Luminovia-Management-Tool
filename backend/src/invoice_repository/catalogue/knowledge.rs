@@ -124,14 +124,9 @@ pub(super) async fn catalogue(db: &mut PgConnection, p: Filter) -> Result<Value>
     let needle = search.to_lowercase();
     let mut items = Vec::new();
     let mut keys = Vec::new();
-    let mut after: Option<String> = None;
-    let mut cursor: Option<String> = None;
+    let mut cursor = None;
     loop {
-        let rows=sqlx::query("select id::text,label_de,label_en,kind,parent_id::text,aliases,archived_at::text,version,description_de,description_en
- from private.knowledge_topics t where ($1 or archived_at is null) and ($2='' or kind=$2)
- and ($3::text is null or (label_de,t.id)>($3,$4::text::uuid)) order by label_de,t.id limit 500")
- .bind(p.p_include_archived).bind(&p.p_kind).bind(&after).bind(&cursor)
- .fetch_all(&mut *db).await?;
+        let rows = dao::topics(db, p.p_include_archived, &p.p_kind, cursor.as_ref()).await?;
         for r in &rows {
             let de = text(r, "label_de")?;
             let en = text(r, "label_en")?;
@@ -157,14 +152,19 @@ pub(super) async fn catalogue(db: &mut PgConnection, p: Filter) -> Result<Value>
             break;
         }
         let tail = rows.last().ok_or(INVALID)?;
-        after = Some(text(tail, "label_de")?.to_owned());
-        cursor = Some(text(tail, "id")?.to_owned());
+        cursor = Some((
+            text(tail, "label_de")?.to_owned(),
+            text(tail, "id")?.to_owned(),
+        ));
     }
     let mut related: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     if !keys.is_empty() {
-        for (topic,key,title) in bounded(sqlx::query_as::<_,(String,String,String)>("select topic_id::text,id::text,title from private.knowledge_courses where topic_id=any($1::text[]::uuid[]) order by title,id limit 50001").bind(&keys).fetch_all(db).await?)?{
- related.entry(topic).or_default().push(json!({"id":key,"title":title}));
- }
+        for (topic, key, title) in bounded(dao::related(db, &keys).await?)? {
+            related
+                .entry(topic)
+                .or_default()
+                .push(json!({"id":key,"title":title}));
+        }
     }
     for (item, key) in items.iter_mut().zip(keys) {
         item["related_courses"] = Value::Array(related.remove(&key).unwrap_or_default());
@@ -172,10 +172,7 @@ pub(super) async fn catalogue(db: &mut PgConnection, p: Filter) -> Result<Value>
     Ok(Value::Array(items))
 }
 async fn editor(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select id from private.knowledge_actor where editor")
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+    dao::editor(db).await?.ok_or(DENIED)?;
     Ok(())
 }
 async fn lock(db: &mut PgConnection) -> Result<()> {
@@ -241,8 +238,7 @@ pub(super) async fn edit(db: &mut PgConnection, p: Topic) -> Result<Value> {
         description("description_en")?,
     );
     lock(db).await?;
-    let all=bounded(sqlx::query("select id::text,label_de,parent_id::text,kind,archived_at is null active from private.knowledge_write_topics order by id limit 50001 for update")
- .fetch_all(&mut *db).await?)?;
+    let all = bounded(dao::tree(db, true).await?)?;
     let mut parents = BTreeMap::new();
     let folded = de.to_lowercase();
     for r in &all {
@@ -315,11 +311,9 @@ pub(super) async fn edit(db: &mut PgConnection, p: Topic) -> Result<Value> {
 pub(super) async fn archive(db: &mut PgConnection, p: Archive) -> Result<Value> {
     let key = id(&p.p_id)?;
     lock(db).await?;
-    let old=sqlx::query_scalar::<_,bool>("select archived_at is not null from private.knowledge_write_topics where id=$1::text::uuid and version=$2 for update")
- .bind(&key).bind(p.p_version).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+    let old = dao::archived(db, &key, p.p_version).await?.ok_or(STALE)?;
     if old != p.p_archived {
-        let rows = bounded(sqlx::query("select id::text,parent_id::text,archived_at is null active from private.knowledge_write_topics order by id limit 50001 for update")
-            .fetch_all(&mut *db).await?)?;
+        let rows = bounded(dao::tree(db, false).await?)?;
         let mut tree = BTreeMap::new();
         for row in &rows {
             tree.insert(
@@ -375,33 +369,18 @@ pub(super) async fn qualify(db: &mut PgConnection, p: Qualify) -> Result<Value> 
             .with(db, [Marker::text("luminovia.module_job", &job)])
             .await?;
     }
-    let module = sqlx::query(
-        "select organisation_id::text,module_key,teacher from private.knowledge_module",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(BAD)?;
+    let module = dao::module(db).await?.ok_or(BAD)?;
     if state != "revoked" && !flag(&module, "teacher")? {
         return Err(DENIED);
     }
-    let previous = sqlx::query_scalar::<_, String>(
-        "select state from private.knowledge_write_qualifications for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?;
+    let previous = dao::qualification(db).await?;
     if state == "completed" {
         if matches!(previous.as_deref(), None | Some("revoked")) {
             return Err(BAD);
         }
         let mut completed = BTreeMap::new();
         let now = Timestamp::now();
-        for (claim, end) in bounded(
-            sqlx::query_as::<_, (String, String)>(
-                "select id::text,ends_at::text from private.knowledge_activity limit 50001",
-            )
-            .fetch_all(&mut *db)
-            .await?,
-        )? {
+        for (claim, end) in bounded(dao::activity(db).await?)? {
             *completed.entry(claim).or_insert(true) &= stamp(&end)? <= now;
         }
         if !completed.into_values().any(|b| b) {
@@ -410,15 +389,16 @@ pub(super) async fn qualify(db: &mut PgConnection, p: Qualify) -> Result<Value> 
     }
     if previous.as_deref() != Some(state) {
         if previous.is_some() {
-            sqlx::query(
-                "update private.knowledge_write_qualifications set state=$1 returning state",
-            )
-            .bind(state)
-            .fetch_one(&mut *db)
-            .await?;
+            dao::revise(db, state).await?;
         } else {
-            sqlx::query("insert into private.knowledge_write_qualifications(organisation_id,module_key,lecturer_id,state) values($1::text::uuid,$2,$3::text::uuid,$4)")
- .bind(text(&module,"organisation_id")?).bind(text(&module,"module_key")?).bind(&teacher).bind(state).execute(&mut *db).await?;
+            dao::qualify(
+                db,
+                text(&module, "organisation_id")?,
+                text(&module, "module_key")?,
+                &teacher,
+                state,
+            )
+            .await?;
         }
         audit(
             db,
