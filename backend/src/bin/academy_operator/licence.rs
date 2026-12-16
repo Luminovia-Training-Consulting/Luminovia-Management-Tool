@@ -1,3 +1,4 @@
+use super::contract::state;
 use super::*;
 
 pub(super) async fn pin(db: &mut PgConnection, t: &Terms) -> Result<()> {
@@ -19,24 +20,6 @@ pub(super) fn now() -> Result<OffsetDateTime> {
     Ok(OffsetDateTime::from_unix_timestamp_nanos(
         jiff::Timestamp::now().as_nanosecond(),
     )?)
-}
-
-pub(super) fn state(
-    starts: OffsetDateTime,
-    expires: OffsetDateTime,
-    until: OffsetDateTime,
-    observed: OffsetDateTime,
-) -> Result<&'static str> {
-    require(starts < expires && expires <= until)?;
-    Ok(if observed < starts {
-        "scheduled"
-    } else if observed < expires {
-        "active"
-    } else if observed < until {
-        "grace"
-    } else {
-        "expired"
-    })
 }
 
 pub(super) fn signed_state(t: &Terms, observed: OffsetDateTime) -> Result<&'static str> {

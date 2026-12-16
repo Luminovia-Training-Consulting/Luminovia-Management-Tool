@@ -194,3 +194,8 @@ test = true
 [[example]]
 name = "native_routes"
 test = true
+
+[[example]]
+name = "academy_inventory_fixture"
+required-features = ["finance-db"]
+test = true

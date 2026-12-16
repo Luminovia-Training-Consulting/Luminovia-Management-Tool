@@ -1,12 +1,18 @@
 //! Read-only historical snapshot. A bounded JSON header is followed by the
 //! original psql lines. No credentials, source statements or signed terms.
-pub(super) mod ledger;
+#[path = "../../src/bin/academy_operator/contract.rs"]
+mod contract;
+#[path = "../../src/bin/academy_operator/ledger.rs"]
+mod ledger;
+#[path = "../../src/bin/academy_operator/ledger_dao.rs"]
+mod ledger_dao;
 pub(crate) mod plan;
 mod quota;
-use super::{OffsetDateTime, Rfc3339, licence};
+mod snapshot;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::io::Read;
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -41,7 +47,7 @@ pub(crate) fn read() -> Option<Value> {
         return None;
     }
     let instant = |key: &str| OffsetDateTime::parse(row.get(key)?.as_str()?, &Rfc3339).ok();
-    let state = licence::state(
+    let state = contract::state(
         instant("licence_starts_at")?,
         instant("licence_expires_at")?,
         instant("licence_grace_until")?,
@@ -52,10 +58,23 @@ pub(crate) fn read() -> Option<Value> {
         "installation_id":h.installation_id,"edition":h.edition,"release_commit":h.release_commit,
         "licence_status":state,"licence_expires_at":row["licence_expires_at"],"licence_grace_until":row["licence_grace_until"],
         "course_access_status":(row["access_release"]==h.release_commit).then_some(state),
-        "migration_ledger":ledger::read(&mut lines,h.operational)?
+        "migration_ledger":snapshot::read(&mut lines,h.operational)?
     });
     if h.operational {
         result["quota_usage"] = quota::read(&mut lines)?;
     }
     (lines.next()? == "inventory-end" && lines.next().is_none()).then_some(result)
+}
+
+fn main() {
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    let result = match args.as_slice() {
+        [mode] if mode == "--inventory-plan" => plan::build(),
+        [mode] if mode == "--read-inventory" => read(),
+        _ => None,
+    };
+    let Some(value) = result else {
+        std::process::exit(1)
+    };
+    println!("{value}");
 }

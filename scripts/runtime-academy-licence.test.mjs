@@ -1,6 +1,11 @@
 /** A disposable vendor key verifies authenticity and expiry without provisioning an installation. */
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import {
+  offlineAcademyOperator,
+  buildOfflineRustTool,
+} from "./academy-operator-bin.mjs";
 import test from "node:test";
 import { prepareAcademyInstallation } from "./testing/academy-installation.mjs";
 import {
@@ -36,7 +41,10 @@ test("valid signature binds an exact dedicated installation, edition and artefac
     { edition: "customer-managed" },
     { release_commit: "12".repeat(20) },
   ])
-    assert.throws(() => read({ ...terms, ...change }), /^Error: academy_licence_rejected$/);
+    assert.throws(
+      () => read({ ...terms, ...change }),
+      /^Error: academy_licence_rejected$/,
+    );
 });
 
 test("reject untrusted signer, tampered payload and unsupported modules", () => {
@@ -124,4 +132,49 @@ test("first administrator setup requires a UUID and the exact database receipt",
     }),
     expected,
   );
+});
+
+test("the deployed operator cannot generate or read a psql fixture", () => {
+  const snapshot = [
+    JSON.stringify({
+      installation_id: terms.installation_id,
+      edition: terms.edition,
+      release_commit: terms.release_commit,
+      operational: false,
+    }),
+    JSON.stringify({
+      ...terms,
+      licence_starts_at: terms.starts_at,
+      licence_expires_at: terms.expires_at,
+      licence_grace_until: terms.grace_until,
+      access_release: terms.release_commit,
+      database_time: terms.starts_at,
+    }),
+    "absent",
+    "inventory-end",
+  ];
+  const commands = [
+    [
+      "--inventory-plan",
+      JSON.stringify({ terms, exact: true, operational: false }),
+    ],
+    ["--read-inventory", snapshot.join("\n")],
+  ];
+  const fixture = buildOfflineRustTool(
+    "--example",
+    "academy_inventory_fixture",
+  );
+  for (const [mode, input] of commands) {
+    const run = (binary) =>
+      spawnSync(binary, [mode], { input, encoding: "utf8", env: {} });
+    const isolated = run(fixture);
+    assert.equal(isolated.status, 0, isolated.stderr);
+    const result = JSON.parse(isolated.stdout);
+    if (mode === "--read-inventory")
+      assert.equal(result.licence_status, "active");
+    else assert.ok(result.sql.length > 0);
+    const deployed = run(offlineAcademyOperator());
+    assert.equal(deployed.status, 1);
+    assert.equal(deployed.stdout, "");
+  }
 });

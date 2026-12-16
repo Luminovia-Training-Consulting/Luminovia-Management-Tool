@@ -6,8 +6,11 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 mod access;
 mod access_dao;
 mod administrator;
+mod contract;
 mod first_profile;
-pub(super) mod inventory;
+mod ledger;
+mod ledger_dao;
+use contract::{Result, Terms, require, validate_terms};
 mod licence;
 mod licence_dao;
 mod profile_dao;
@@ -16,7 +19,6 @@ mod status;
 mod status_dao;
 mod verify;
 
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 // Only a successful read of a different (or absent) target may produce this
 // error. It intentionally carries no installation identifiers or terms.
 #[derive(Debug)]
@@ -27,13 +29,6 @@ impl std::fmt::Display for StatusTargetMismatch {
     }
 }
 impl std::error::Error for StatusTargetMismatch {}
-
-fn require(ok: bool) -> Result<()> {
-    if !ok {
-        return Err("academy_operator_rejected".into());
-    }
-    Ok(())
-}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -56,31 +51,10 @@ struct Brand {
     short_name: String,
     theme_color: String,
 }
-#[derive(Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-struct Terms {
-    installation_id: String,
-    edition: String,
-    release_commit: String,
-    issued_at: String,
-    starts_at: String,
-    expires_at: String,
-    grace_until: String,
-    modules: [String; 1],
-    limits: Limits,
-}
-#[derive(Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-struct Limits {
-    seat_count: i64,
-    storage_bytes: i64,
-    api_requests_per_minute: i64,
-}
-
 // Field order is part of the vendor's v1 signed JSON wire format.
 pub(super) fn planned_terms(value: Value) -> Option<String> {
     let terms: Terms = serde_json::from_value(value).ok()?;
-    verify::validate_terms(&terms).ok()?;
+    validate_terms(&terms).ok()?;
     serde_json::to_string(&terms).ok()
 }
 
@@ -109,7 +83,7 @@ pub(super) fn inspect_terms() -> Result<Value> {
     let value: Value = serde_json::from_slice(&bytes)?;
     require(value["limits"].is_object())?;
     let terms: Terms = serde_json::from_slice(&bytes)?;
-    let [starts, expires, grace] = verify::validate_terms(&terms)?;
+    let [starts, expires, grace] = validate_terms(&terms)?;
     Ok(json!({"starts":starts,"expires":expires,"grace":grace}))
 }
 

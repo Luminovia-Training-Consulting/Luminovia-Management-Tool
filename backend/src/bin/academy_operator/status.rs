@@ -73,7 +73,7 @@ async fn ledger(db: &mut PgConnection, inventory: bool) -> Result<(Value, Option
     } else {
         status_dao::versions(db)
     };
-    let mut ledger = inventory::ledger::Ledger::default();
+    let mut ledger = ledger::Ledger::default();
     let mut baseline = inventory.then(storage_baseline::Baseline::default);
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
         let row = row?;
@@ -85,6 +85,11 @@ async fn ledger(db: &mut PgConnection, inventory: bool) -> Result<(Value, Option
             None
         };
         ledger.push(version, hash.as_deref()).ok_or("ledger")?;
+        // The historical digest covers element one. A strict baseline must
+        // also reject appended statements and shifted lower bounds.
+        if baseline.is_some() && row.try_get::<Option<&str>, _>("dimensions")? != Some("[1:1]") {
+            baseline = None;
+        }
         if let Some(current) = &mut baseline {
             if hash
                 .as_deref()

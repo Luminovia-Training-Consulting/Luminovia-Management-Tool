@@ -1,6 +1,6 @@
 //! Historical Compose snapshots only. No database connection, credentials,
 //! or mutable statements. The native operator uses parameterized SQLx reads.
-use super::super::{Terms, verify};
+use super::contract::{Terms, validate_terms};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::io::Read;
@@ -32,7 +32,7 @@ fn render(request: Request) -> Option<Value> {
         exact,
         operational,
     } = request;
-    verify::validate_terms(&terms).ok()?;
+    validate_terms(&terms).ok()?;
     let wire = exact
         .then(|| serde_json::to_string(&terms))
         .transpose()

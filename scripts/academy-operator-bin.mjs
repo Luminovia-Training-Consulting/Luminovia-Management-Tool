@@ -16,50 +16,58 @@ export function offlineAcademyOperator() {
     requireAcademyOperator(configured);
     return configured;
   }
-  if (!sourceOperator) {
-    const env = {
-      CARGO_PROFILE_DEV_DEBUG: "0",
-      CARGO_INCREMENTAL: "0",
-      CARGO_BUILD_JOBS: "3",
-    };
-    for (const name of ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME", "TMPDIR"])
-      if (process.env[name] !== undefined) env[name] = process.env[name];
-    const build = spawnSync(
-      "cargo",
-      [
-        "build",
-        "--locked",
-        "--offline",
-        "--message-format=json",
-        "--features",
-        "finance-db",
-        "--bin",
-        "luminovia-academy",
-      ],
-      {
-        cwd: fileURLToPath(new URL("../backend/", import.meta.url)),
-        env,
-        encoding: "utf8",
-        maxBuffer: 16 * 1024 * 1024,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    if (build.error || build.status !== 0)
-      throw new Error("academy_native_operator_required");
-    const artifact = build.stdout
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line))
-      .find(
-        (row) =>
-          row.reason === "compiler-artifact" &&
-          row.target?.name === "luminovia-academy" &&
-          row.executable,
-      );
-    sourceOperator = artifact?.executable;
-  }
+  sourceOperator ??= buildOfflineRustTool("--bin", "luminovia-academy");
   requireAcademyOperator(sourceOperator);
   return sourceOperator;
+}
+
+export function buildOfflineRustTool(kind, name) {
+  if (
+    !["--bin", "--example"].includes(kind) ||
+    !/^[a-z][a-z0-9_-]+$/.test(name)
+  )
+    throw new Error("academy_native_operator_required");
+  const env = {
+    CARGO_PROFILE_DEV_DEBUG: "0",
+    CARGO_INCREMENTAL: "0",
+    CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS ?? "3",
+  };
+  for (const name of ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME", "TMPDIR"])
+    if (process.env[name] !== undefined) env[name] = process.env[name];
+  const build = spawnSync(
+    "cargo",
+    [
+      "build",
+      "--locked",
+      "--offline",
+      "--message-format=json",
+      "--features",
+      "finance-db",
+      kind,
+      name,
+    ],
+    {
+      cwd: fileURLToPath(new URL("../backend/", import.meta.url)),
+      env,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  if (build.error || build.status !== 0)
+    throw new Error("academy_native_operator_required");
+  const artifact = build.stdout
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line))
+    .find(
+      (row) =>
+        row.reason === "compiler-artifact" &&
+        row.target?.name === name &&
+        row.executable,
+    );
+  requireAcademyOperator(artifact?.executable);
+  return artifact.executable;
 }
 
 export function requireAcademyOperator(binary) {

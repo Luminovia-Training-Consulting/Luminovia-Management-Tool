@@ -82,6 +82,12 @@ Für jeden Punkt einen datierten Beleg mit Commit, Umgebung, Prüfbefehl, Ergebn
 - Zwei Verbindungen auf lokalem PostgreSQL 17 bestätigten das Überspringen gesperrter Aufträge und Pläne, eine Terminverschiebung und geänderte Prüferdaten sowie Öffnen und Schließen. Der Versuch verwendete vereinfachte Testansichten. Ein echter Serialisierungskonflikt bleibt wiederholbar. Eine veraltete Auftragsversion blockiert die Veröffentlichung.
 - Im lokalen Test mit voreingestelltem REPEATABLE READ sah die Academy-Schreibtransaktion den zwischenzeitlich gespeicherten Nutzer. Die Löschprüfung bestätigte die Zuordnung von Tabellenname und Objekt-ID nach der Sperre. Ein kollidierender Schreibzugriff löste bei der Wartung wie vorgesehen SQLSTATE 55P03 aus. Der Abgleich mit den installierten Ansichten und Rollen auf KVM 1 ist offen.
 
+### Academy-Status und Zustandsprüfung
+
+Der produktive Operator liest Status und Kontingente über Rust-DAOs. Der Zugriff auf eine Compose-Installation setzt einen zum ausgewählten Container gehörenden Unix-Socket voraus. Die frühere Übergabe von Abfragen an psql und die historischen Antwortformate liegen ausschließlich im Testwerkzeug `academy_inventory_fixture`. Die Befehle `--inventory-plan` und `--read-inventory` werden vom produktiven Operator abgelehnt. Beim strikten Abgleich des Migrationsjournals muss je Version genau ein Element an Position eins vorliegen.
+
+Eine temporäre PostgreSQL-17-Datenbank mit vereinfachten Tabellen und signierten Testdaten bestätigte `status`, `exact_status` und `inventory`. Zwei Dokumentversionen mit 60 und 30 Bytes erreichten das Kontingent von 90 Bytes. Eine abweichende Lizenz und eine fehlende Identität ergaben jeweils Exitcode 42, ein fehlendes Tabellenobjekt Exitcode 1. Die Tests für den Compose-Socket verwenden eine simulierte Docker-Antwort. Die installierten Profile und Produktionsdaten auf KVM 1 sind separat zu prüfen.
+
 ### Academy-Datenexport
 
 Der [Linux-Operator](../../../deploy/academy/OFFBOARDING.md) führt die Übergabe mit `luminovia-academy --offboard` aus. Die Installation bleibt während des Exports gegen eine parallele Sicherung gesperrt. Docker liefert nur die zur Prüfung nötigen Felder. Der Operator prüft die Identität und den privaten Storage-Mount vor und nach dem Export. Erst nach erfolgreichem Abschluss aller Datenbankprozesse beginnt der Abruf der Dateien. Sie werden einzeln gegen Größe und SHA-256 geprüft. Das ZIP geht direkt an Age. Empfängerformat und Inhalt der Übergabe bleiben erhalten.

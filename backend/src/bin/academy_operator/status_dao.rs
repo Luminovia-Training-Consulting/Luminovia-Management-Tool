@@ -1,3 +1,4 @@
+use super::ledger_dao::source_at_one;
 use super::{PgConnection, Result, Terms};
 use futures_core::stream::BoxStream;
 use luminovia_backend::invoice_repository::builder::{statement, uuid};
@@ -60,28 +61,8 @@ pub(super) fn sizes(db: &mut PgConnection) -> Rows<'_, i64> {
     sqlx::query_scalar_with(sql, args).fetch(db)
 }
 
-// PostgreSQL evaluates set-returning select items in lockstep. Pair each
-// statement with its true subscript and stop at 1, including NULL elements.
-// A single subscript on a multidimensional array produces NULL.
-pub(super) fn source_at_one() -> Expr {
-    let statements = || Expr::col(("ledger", "statements"));
-    let pairs = Query::select()
-        .expr_as(Func::cust("pg_catalog.unnest").arg(statements()), "item")
-        .expr_as(
-            Func::cust("pg_catalog.generate_subscripts")
-                .arg(statements())
-                .arg(1),
-            "idx",
-        )
-        .take();
-    let source = Query::select()
-        .column("item")
-        .from_subquery(pairs, "entries")
-        .and_where(Expr::col("idx").eq(1))
-        .and_where(Expr::from(Func::cust("pg_catalog.array_ndims").arg(statements())).eq(1))
-        .limit(1)
-        .take();
-    Expr::SubQuery(None, Box::new(source.into()))
+fn dimensions() -> sea_query::FunctionCall {
+    Func::cust("pg_catalog.array_dims").arg(Expr::col(("ledger", "statements")))
 }
 
 pub(super) fn inventory(db: &mut PgConnection) -> Rows<'_, PgRow> {
@@ -89,6 +70,7 @@ pub(super) fn inventory(db: &mut PgConnection) -> Rows<'_, PgRow> {
         Query::select()
             .column("version")
             .expr_as(source_at_one(), "source")
+            .expr_as(dimensions(), "dimensions")
             .from_as(("supabase_migrations", "schema_migrations"), "ledger")
             .order_by("version", Order::Asc),
     );
@@ -110,6 +92,7 @@ async fn ledger_uses_exact_subscript_without_transmitting_the_full_array() -> Re
     for (input, expected) in [
         (None, None),
         (Some("{}"), None),
+        (Some("{first}"), Some("first")),
         (Some("{first,second}"), Some("first")),
         (Some("{NULL,next}"), None),
         (Some("[0:1]={zero,one}"), Some("one")),
@@ -123,12 +106,13 @@ async fn ledger_uses_exact_subscript_without_transmitting_the_full_array() -> Re
         let (sql, args) = statement(
             Query::select()
                 .expr(source_at_one())
+                .expr(dimensions())
                 .from_subquery(ledger, "ledger"),
         );
-        let actual: Option<String> = sqlx::query_scalar_with(sql, args)
-            .fetch_one(&mut db)
-            .await?;
+        let (actual, shape): (Option<String>, Option<String>) =
+            sqlx::query_as_with(sql, args).fetch_one(&mut db).await?;
         assert_eq!(actual.as_deref(), expected, "{input:?}");
+        assert_eq!(shape.as_deref() == Some("[1:1]"), input == Some("{first}"));
     }
     Ok(())
 }

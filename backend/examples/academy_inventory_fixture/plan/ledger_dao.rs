@@ -1,6 +1,6 @@
 //! Historical psql evidence uses the native status projection. Keep full
 //! migration contents in the offline cluster and export only their digest.
-use super::super::super::status_dao::source_at_one;
+use crate::ledger_dao::source_at_one;
 use sea_query::{Expr, ExprTrait, Func, Order, PostgresQueryBuilder, Query};
 
 pub(super) fn present() -> String {

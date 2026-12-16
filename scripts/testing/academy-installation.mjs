@@ -1,21 +1,16 @@
 /** Disposable historical schema fixtures only. Production installation
  * commands use the signed operator over a private Unix socket. */
 import { spawnSync } from "node:child_process";
-import {
-  offlineAcademyOperator,
-  verifyAcademyLicence,
-} from "../academy-licence.mjs";
+import { verifyAcademyLicence } from "../academy-licence.mjs";
 import { verifyAcademyLicenceRenewal } from "../academy-install-browser.mjs";
+import { buildOfflineRustTool } from "../academy-operator-bin.mjs";
 import { cleanReceipt } from "../academy-installation.mjs";
 import {
   academyBrandColor,
   academyBrandName,
   academyBrandShortName,
 } from "../../src/features/branding/academy-branding-schema.ts";
-export {
-  readStagedAcademyDocumentBrand,
-  academyDatabaseComposeArguments,
-} from "../academy-installation.mjs";
+export { readStagedAcademyDocumentBrand } from "../academy-installation.mjs";
 const sqlText = (value) => "'" + String(value).replaceAll("'", "''") + "'";
 const authIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -32,8 +27,10 @@ const invalid = () => {
   throw new Error("academy_status_target_mismatch");
 };
 
+let fixture;
 function inventoryCommand(mode, input) {
-  const result = spawnSync(offlineAcademyOperator(), [mode], {
+  fixture ??= buildOfflineRustTool("--example", "academy_inventory_fixture");
+  const result = spawnSync(fixture, [mode], {
     env: {},
     encoding: "utf8",
     timeout: 15000,

@@ -266,7 +266,9 @@ the private Unix socket before running the installer, status command or
 monitor. This also applies to installations that retain schema replay.
 An unavailable operator or socket prevents a successful database check.
 The status and health commands never fall back to psql. Only disposable
-historical tests use the psql inventory adapter. The separate schema
+historical tests use the psql inventory adapter. The test runner builds
+`academy_inventory_fixture` as a separate Cargo example with locked offline
+dependencies. Do not include the example in a release. The separate schema
 upgrade procedure below still requires psql inside the database container.
 
 Offline licence verification, customer registry decisions, runtime handoff
