@@ -6,6 +6,8 @@ use crate::invoice_repository::learning_remaining::{
 use crate::invoice_repository::period::stamp;
 #[path = "cert_dao.rs"]
 mod cert_dao;
+#[path = "attendance/wire_read_dao.rs"]
+mod wire_read_dao;
 pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option<String>> {
     let report = c.kind == "attendance_report";
     require(c.has(if report { "learner" } else { "staff" }))?;
@@ -49,15 +51,7 @@ pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option
         return Err(BAD);
     }
     serial(db, format!("attendance:{session}:{user}")).await?;
-    let old = AttendanceSnapshot::read(sqlx::query(
-        "select session_id::text,user_id::text,state,minutes,version,updated_at::text,
-         register_status,arrival_at::text,departure_at::text,staff_note
-         from private.ws_edit_attendance where user_id=$1::text::uuid and session_id=$2::text::uuid",
-    )
-    .bind(&user)
-    .bind(&session)
-    .fetch_optional(&mut *db)
-    .await?)?;
+    let old = AttendanceSnapshot::read(wire_read_dao::snapshot(db, &user, &session).await?)?;
     if old.version.unwrap_or_default() != c.expected {
         return Err(STALE);
     }
@@ -86,11 +80,23 @@ pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option
         let prior_register = old.register_status.as_deref();
         let register =
             attendance_register_status(previous_state, prior_register, state, prior_register);
-        sqlx::query("update private.ws_edit_attendance set state=$1,minutes=$2,register_status=$3,version=$6,updated_at=$8::text::timestamptz where user_id=$4::text::uuid and session_id=$5::text::uuid and version=$7 returning version")
-            .bind(state).bind(minutes).bind(register).bind(&user).bind(&session)
-            .bind(next_version(c.expected)?).bind(c.expected).bind(jiff::Timestamp::now().to_string()).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+        if !wire_read_dao::update(
+            db,
+            state,
+            minutes,
+            register,
+            &user,
+            &session,
+            next_version(c.expected)?,
+            c.expected,
+            &jiff::Timestamp::now().to_string(),
+        )
+        .await?
+        {
+            return Err(STALE);
+        }
     } else {
-        sqlx::query("insert into private.ws_edit_attendance(session_id,user_id,state,minutes) values($1::text::uuid,$2::text::uuid,$3,$4)").bind(&session).bind(&user).bind(state).bind(minutes).execute(&mut *db).await?;
+        wire_read_dao::insert(db, &session, &user, state, minutes).await?;
     }
     milestone.finish(db, &session).await?;
     if let Some(notice) = notice {
@@ -139,11 +145,7 @@ pub(super) async fn certificate(db: &mut PgConnection, c: &Change<'_>) -> Result
     let name: String = crate::invoice_repository::projection_dao::ws_writer_by_display_name()
         .scalar_one(&mut *db)
         .await?;
-    let attendance: Vec<i64> = sqlx::query_scalar(
-        "select minutes::bigint from private.ws_session_facts where minutes is not null",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let attendance = wire_read_dao::minutes(db).await?;
     let minutes = attendance
         .into_iter()
         .reduce(|total, minutes| total + minutes);

@@ -122,11 +122,11 @@ another. Individual files are also checked against their original baseline. Newl
 legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
-The current inventory has 2,803 explicit SQLx query prefixes in 607
-source files. Of these, 1,028 occur in 192 files named `dao.rs` or ending in
+The current inventory has 2,802 explicit SQLx query prefixes in 617
+source files. Of these, 1,080 occur in 203 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 976 builder call
-sites in the reviewed DAOs. The remaining 1,827 SQLx markers form the
+markers alone cannot prove use of a builder. There are 1,028 builder call
+sites in the reviewed DAOs. The remaining 1,774 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |

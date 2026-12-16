@@ -1,6 +1,7 @@
 //! Reusable company defaults. Validate again at selection time because a
 //! previously saved venue or contact can have been archived in the meantime.
 use super::*;
+mod wire_read_dao;
 use crate::invoice_repository::{
     records::instant,
     training::{delivery_plan, venues},
@@ -83,25 +84,11 @@ async fn validate(db: &mut PgConnection, org: &str, config: &Value) -> Result<Op
 }
 async fn company(db: &mut PgConnection, org: &str, edit: bool) -> Result<()> {
     local_context!(&mut *db, "preset_org" => org).await?;
-    let sql = if edit {
-        "select id from private.operational_company for no key update"
-    } else {
-        "select id from private.operational_company for share"
-    };
-    sqlx::query(sql).fetch_optional(db).await?.ok_or(DENIED)?;
+    wire_read_dao::company(db, edit).await?.then_some(()).ok_or(DENIED)?;
     Ok(())
 }
 async fn current(db: &mut PgConnection, key: &str, expected: i32, edit: bool) -> Result<Value> {
-    let sql = if edit {
-        "select revision,config::text,archived_at is not null archived from private.operational_presets where id=$1::text::uuid for update"
-    } else {
-        "select revision,config::text,archived_at is not null archived from private.operational_presets where id=$1::text::uuid for share"
-    };
-    let (version, data, archived): (i32, String, bool) = sqlx::query_as(sql)
-        .bind(key)
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+    let (version, data, archived) = wire_read_dao::current(db, key, edit).await?.ok_or(DENIED)?;
     if version != expected || archived {
         return Err(STALE);
     }
@@ -129,23 +116,19 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     let target = if archive {
         let target = key.ok_or(BAD)?;
         let action_at = jiff::Timestamp::now().to_string();
-        sqlx::query("update private.operational_presets set archived_at=$3::text::timestamptz,revision=$2 where id=$1::text::uuid returning id").bind(&target).bind(next).bind(&action_at).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+        wire_read_dao::archive(db, &target, next, &action_at).await?.then_some(()).ok_or(STALE)?;
         target
     } else {
         let config = p.p_payload.config.ok_or(BAD)?;
         validate(db, &org, &config).await?;
         if let Some(target) = key {
-            sqlx::query("update private.operational_presets set name=$2,config=$3::text::jsonb,revision=$4 where id=$1::text::uuid returning id")
- .bind(&target).bind(name).bind(config.to_string()).bind(next).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+            wire_read_dao::update(db, &target, name, &config.to_string(), next).await?.then_some(()).ok_or(STALE)?;
             target
         } else {
-            if crate::invoice_repository::quota::reached(db, sqlx::query(
-                "select 1 from private.operational_presets where archived_at is null limit 1 offset $1",
-            ), 100).await?
-            {
+            if wire_read_dao::reached(db).await? {
                 return Err(ReadError::TooLarge);
             }
-            sqlx::query_scalar("insert into private.operational_presets(organisation_id,name,config) values($1::text::uuid,$2,$3::text::jsonb) returning id::text").bind(&org).bind(name).bind(config.to_string()).fetch_one(&mut *db).await?
+            wire_read_dao::insert(db, &org, name, &config.to_string()).await?
         }
     };
     let r = crate::invoice_repository::projection_dao::operational_presets_for_id(&target)

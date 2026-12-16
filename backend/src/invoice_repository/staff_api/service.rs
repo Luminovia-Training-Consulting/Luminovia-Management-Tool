@@ -7,6 +7,7 @@ use crate::{
     invoice_repository::{access, plan, targets},
 };
 use sqlx::Connection;
+mod wire_read_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Envelope {
@@ -122,8 +123,7 @@ async fn process(db: &mut PgConnection, p: Envelope) -> Result<Value> {
     }
     let claims = json!({"sub":user,"role":"authenticated","aal":"aal1"}).to_string();
     crate::invoice_repository::session_dao::request(&mut *db, &claims, PATH).await?;
-    let account:Option<Vec<String>>=sqlx::query_scalar("select g.scopes from private.staff_token_grants g join private.staff_token_account u on u.id=g.user_id join private.reader_identity a on a.id=u.id
- where a.operational and exists(select from private.staff_token_permissions)").fetch_optional(&mut *db).await?;
+    let account = wire_read_dao::account(db).await?;
     let Some(current) = account else {
         return Ok(unauthorized);
     };
@@ -134,7 +134,7 @@ async fn process(db: &mut PgConnection, p: Envelope) -> Result<Value> {
     let Some((start, next)) = super::super::token_meter::charge(&token, now)? else {
         return Ok(json!({"error":"PT429"}));
     };
-    let charged=sqlx::query("update private.staff_token_meter set window_started_at=$1::text::timestamptz,window_requests=$2").bind(start).bind(next).execute(&mut *db).await?;
+    let charged = wire_read_dao::charge(db, start, next).await?;
     if charged.rows_affected() != 1 {
         return Err(INVALID);
     }
@@ -148,12 +148,7 @@ async fn process(db: &mut PgConnection, p: Envelope) -> Result<Value> {
                 "service_digest" => &p.p_secret_hash,
             )
             .await?;
-            let touch = sqlx::query(
-                "update private.staff_token_meter set last_used_at=$1::text::timestamptz",
-            )
-            .bind(&action_at)
-            .execute(&mut *native)
-            .await?;
+            let touch = wire_read_dao::touch(&mut native, &action_at).await?;
             if touch.rows_affected() != 1 {
                 return Err(INVALID);
             }
@@ -219,7 +214,9 @@ async fn invoke(
             let ops = input["p_document"]["operations"]
                 .as_array()
                 .ok_or("22023")?;
-            let (courses,jobs):(bool,bool)=sqlx::query_as("select exists(select from private.reader_grants where permission='courses.manage'),exists(select from private.reader_grants where permission='jobs.manage')").fetch_one(&mut *db).await.map_err(|_|"PT500")?;
+            let (courses, jobs) = wire_read_dao::planning_permissions(db)
+                .await
+                .map_err(|_| "PT500")?;
             for op in ops {
                 if !kind(&op["kind"]) {
                     return Err("PT403");

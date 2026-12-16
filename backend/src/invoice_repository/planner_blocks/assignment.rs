@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Response {
@@ -144,7 +145,9 @@ pub(super) async fn confirm(db: &mut PgConnection, p: Confirm) -> Result<Value> 
         if job != key {
             return Ok(json!({"status":"idempotency_conflict"}));
         }
-        sqlx::query("select job_id from private.block_assign_approvals where job_id=$1::text::uuid and lecturer_id=$2::text::uuid and request_id=$3::text::uuid").bind(&key).bind(&person).bind(&token).fetch_optional(db).await?.ok_or(DENIED)?;
+        wire_read_dao::approval(db, &key, &person, &token)
+            .await?
+            .ok_or(DENIED)?;
         return Ok(json!({"status":status,"claim_id":claim}));
     }
     let (terms, lifecycle): (i32, i32) =
@@ -163,11 +166,13 @@ pub(super) async fn confirm(db: &mut PgConnection, p: Confirm) -> Result<Value> 
     match eligibility(db, &key).await? {
         "self_claim" => (),
         "reserve" => {
-            sqlx::query("select job_id from private.block_answers where job_id=$1::text::uuid and lecturer_id=$2::text::uuid and response='reserved'").bind(&key).bind(&person).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+            wire_read_dao::reserved(&mut *db, &key, &person)
+                .await?
+                .ok_or(DENIED)?;
         }
         _ => return Err(DENIED),
     }
-    sqlx::query("insert into private.block_assign_approvals(job_id,lecturer_id,request_id,approved_by,reason) values($1::text::uuid,$2::text::uuid,$3::text::uuid,auth.uid(),$4)").bind(&key).bind(&person).bind(&token).bind(reason).execute(&mut *db).await?;
+    wire_read_dao::approve(&mut *db, &key, &person, &token, reason).await?;
     let outcome=jobs::block_manual(db,json!({"p_job_id":key,"p_lecturer_id":person,"p_terms_version":terms,"p_expected_job_version":lifecycle,"p_request_id":token})).await?;
     if outcome["status"] == "confirmed" {
         audit(
@@ -178,7 +183,7 @@ pub(super) async fn confirm(db: &mut PgConnection, p: Confirm) -> Result<Value> 
         )
         .await?;
     } else {
-        sqlx::query("delete from private.block_assign_approvals where job_id=$1::text::uuid and lecturer_id=$2::text::uuid and request_id=$3::text::uuid and approved_by=auth.uid()").bind(key).bind(person).bind(token).execute(db).await?;
+        wire_read_dao::remove_approval(db, &key, &person, &token).await?;
     }
     Ok(outcome)
 }

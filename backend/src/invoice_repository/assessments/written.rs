@@ -1,3 +1,4 @@
+mod wire_read_dao;
 use super::exam::Paper;
 use super::*;
 use crate::invoice_repository::course_hooks::Milestone;
@@ -83,8 +84,9 @@ async fn author(
         }
         let milestone = Milestone::TextExam.arm(db, true).await?;
         let now = jiff::Timestamp::now().to_string();
-        sqlx::query("update private.assess_text_papers set published_at=$2::text::timestamptz where revision=$1 returning revision")
- .bind(expected).bind(now).fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
+        wire_read_dao::publish(db, expected, now)
+            .await?
+            .ok_or(CONFLICT)?;
         milestone.finish(db, run).await?;
         return Ok(expected);
     }
@@ -135,9 +137,18 @@ async fn author(
     if head.map_or(0, |e| e.revision) != expected {
         return Err(CONFLICT);
     }
-    sqlx::query("insert into private.assess_text_papers(run_id,revision,title,opens_at,closes_at,pass_percent,questions,second_reviewer_required)
- values($1::text::uuid,$2,$3,$4::text::timestamptz,$5::text::timestamptz,$6,$7::text::jsonb,$8)")
- .bind(run).bind(next).bind(title).bind(utc(opens)).bind(utc(closes)).bind(threshold).bind(clean.to_string()).bind(second).execute(db).await?;
+    wire_read_dao::paper(
+        db,
+        run,
+        next,
+        title,
+        utc(opens),
+        utc(closes),
+        threshold,
+        clean.to_string(),
+        second,
+    )
+    .await?;
     Ok(next)
 }
 
@@ -163,8 +174,7 @@ async fn answers(
                 && (!submit || !answer.trim().is_empty()),
         )?;
     }
-    let prior:Option<(i32,String,bool)>=sqlx::query_as("select revision,answers::text,submitted_at is not null from private.assess_text_attempt where exam_revision=$1 for update")
- .bind(e.revision).fetch_optional(&mut *db).await?;
+    let prior = wire_read_dao::attempt(db, e.revision).await?;
     let next = expected.checked_add(1).ok_or(INVALID)?;
     if let Some((revision, answers, done)) = &prior {
         if *revision == next && *done == submit && decode(answers)? == v["answers"] {
@@ -182,13 +192,19 @@ async fn answers(
     }
     let submitted = submit.then(|| utc(at));
     if prior.is_some() {
-        sqlx::query("update private.assess_text_attempt set revision=$2,answers=$3::text::jsonb,submitted_at=$4::text::timestamptz
- where exam_revision=$1 and submitted_at is null returning revision")
- .bind(e.revision).bind(next).bind(v["answers"].to_string()).bind(submitted).fetch_optional(db).await?.ok_or(CONFLICT)?;
+        wire_read_dao::update_attempt(db, e.revision, next, v["answers"].to_string(), submitted)
+            .await?
+            .ok_or(CONFLICT)?;
     } else {
-        sqlx::query("insert into private.assess_text_attempt(run_id,exam_revision,learner_id,revision,answers,submitted_at)
- values($1::text::uuid,$2,auth.uid(),$3,$4::text::jsonb,$5::text::timestamptz)")
- .bind(run).bind(e.revision).bind(next).bind(v["answers"].to_string()).bind(submitted).execute(db).await?;
+        wire_read_dao::insert_attempt(
+            db,
+            run,
+            e.revision,
+            next,
+            v["answers"].to_string(),
+            submitted,
+        )
+        .await?;
     }
     Ok(next)
 }
@@ -205,8 +221,7 @@ pub(super) async fn subject(db: &mut PgConnection, target: &str, enrolled: bool)
     let member = crate::invoice_repository::row_dao::assess_text_member(target)
         .optional(&mut *db)
         .await?;
-    let course=sqlx::query("select user_id from private.assess_text_course where user_id=$1::text::uuid and (not $2 or status='enrolled') for share")
- .bind(target).bind(enrolled).fetch_optional(db).await?;
+    let course = wire_read_dao::course(db, target, enrolled).await?;
     Ok(role.is_some() && member.is_some() && course.is_some())
 }
 async fn extra(
@@ -240,7 +255,6 @@ async fn extra(
     {
         return Err(CONFLICT);
     }
-    sqlx::query("insert into private.assess_text_time(run_id,exam_revision,learner_id,revision,extra_minutes)
- values($1::text::uuid,$2,$3::text::uuid,$4,$5)").bind(run).bind(e.revision).bind(target).bind(next).bind(minutes).execute(db).await?;
+    wire_read_dao::extra(db, run, e.revision, &target, next, minutes).await?;
     Ok(next)
 }

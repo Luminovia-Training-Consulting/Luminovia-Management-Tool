@@ -4,6 +4,8 @@ use super::{
 };
 use crate::invoice_repository::schedule_webhooks as webhooks;
 use std::collections::BTreeMap;
+
+mod wire_read_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Run {
@@ -96,15 +98,9 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
     if slots.is_empty() || slots.windows(2).any(|s| s[1].0 < s[0].1) {
         return Err(BAD);
     }
-    let t = sqlx::query(
-        "select owner_organisation_id::text,exam_required,archived_at is not null as archived,
-        building_block_id is not null or building_block_source_id is not null as from_catalogue
-        from private.editor_templates where id=$1::text::uuid",
-    )
-    .bind(&template)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let t = wire_read_dao::template(db, &template)
+        .await?
+        .ok_or(DENIED)?;
     let owner = t.try_get::<Option<&str>, _>("owner_organisation_id")?;
     if owner.is_some() && owner != org.as_deref()
         || !staff

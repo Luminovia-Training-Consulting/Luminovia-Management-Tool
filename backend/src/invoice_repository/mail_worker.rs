@@ -5,6 +5,7 @@ use super::{ReadError, parse_uuid_bytes};
 use serde_json::json;
 use sqlx::{PgConnection, Postgres, Row, Transaction};
 use zeroize::Zeroizing;
+mod wire_read_dao;
 mod prepare;
 pub(super) mod recipient;
 pub use prepare::{
@@ -84,13 +85,7 @@ async fn scope(
 /// The scoped views still enforce credential access independently. The
 /// worker decides whether an Academy delivery may enter the queue.
 async fn academy_mail_enabled(db: &mut PgConnection) -> Result<bool> {
-    let Some(row) = sqlx::query(
-        "select licence::text,release_commit::text,smtp_enabled,configured
-         from private.relay_scope cross join private.relay_config",
-    )
-    .fetch_optional(db)
-    .await?
-    else {
+    let Some(row) = wire_read_dao::academy_config(db).await? else {
         return Ok(false);
     };
     Ok(row.try_get::<Option<&str>, _>("licence")? == Some("active")
@@ -117,15 +112,7 @@ impl DeliveryState {
 }
 
 async fn lock_delivery(db: &mut PgConnection, push: bool) -> Result<Option<DeliveryState>> {
-    let select = if push {
-        "select state::text,lease_until::text,attempts::int,
-                last_outcome::text from private.relay_push for update"
-    } else {
-        "select state::text,lease_until::text,attempts::int,
-                last_outcome::text,academy_release_commit::text,academy_authorized_at::text
-         from private.relay_email for update"
-    };
-    let Some(row) = sqlx::query(select).fetch_optional(db).await? else {
+    let Some(row) = wire_read_dao::lock_delivery(db, push).await? else {
         return Ok(None);
     };
     Ok(Some(DeliveryState {
@@ -206,11 +193,7 @@ pub async fn get_mail_delivery_transport(
 }
 
 async fn failed(db: &mut PgConnection, error_code: &'static str) -> Result<TestClaim> {
-    sqlx::query("update private.relay_test set status='failed',error_code=$1,finished_at=$2::text::timestamptz")
-        .bind(error_code)
-        .bind(jiff::Timestamp::now().to_string())
-        .execute(db)
-        .await?;
+    wire_read_dao::fail_test(db, error_code, jiff::Timestamp::now().to_string()).await?;
     Ok(TestClaim::Failed { error_code })
 }
 pub async fn claim_mail_connection_test(
@@ -251,12 +234,7 @@ pub async fn claim_mail_connection_test(
         crate::invoice_repository::row_dao::relay_roles()
             .drain(&mut **tx)
             .await?;
-        let licence = sqlx::query_scalar::<_, Option<String>>(
-            "select s.licence::text from private.relay_admin cross join private.relay_scope s",
-        )
-        .fetch_optional(&mut **tx)
-        .await?
-        .flatten();
+        let licence = wire_read_dao::admin_licence(&mut **tx).await?.flatten();
         if protocol != "smtp" || licence.as_deref() != Some("active") {
             return failed(tx, "configuration_changed").await;
         }
@@ -275,9 +253,7 @@ pub async fn claim_mail_connection_test(
     } {
         return failed(tx, "configuration_unavailable").await;
     }
-    sqlx::query("update private.relay_test set status='running'")
-        .execute(&mut **tx)
-        .await?;
+    wire_read_dao::start_test(&mut **tx).await?;
     let Some(transport) = credentials(tx).await? else {
         return failed(tx, "configuration_unavailable").await;
     };
@@ -361,7 +337,8 @@ pub async fn record_auth_mail_activity(
     if !matches!(outcome, "accepted" | "failed" | "uncertain") {
         return Err(BAD);
     }
-    sqlx::query("insert into private.relay_activity(id,action,created_at) values($2::text::uuid,$1,$3::text::timestamptz)")
- .bind(format!("mail.auth.{outcome}")).bind(super::request_keys::fresh()?).bind(jiff::Timestamp::now().to_string()).execute(&mut **tx).await?;
+    wire_read_dao::auth_activity(
+        &mut **tx, format!("mail.auth.{outcome}"), super::request_keys::fresh()?, jiff::Timestamp::now().to_string(),
+    ).await?;
     Ok(())
 }
