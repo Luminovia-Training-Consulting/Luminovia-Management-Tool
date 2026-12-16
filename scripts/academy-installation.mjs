@@ -8,13 +8,10 @@ import { spawnSync } from "node:child_process";
 import { createHash, createPublicKey, KeyObject } from "node:crypto";
 import { lstatSync, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseEnv } from "node:util";
-import {
-  requireStoppedAcademyIngress,
-  verifyAcademyLicenceRenewal,
-} from "./academy-install-browser.mjs";
+import { verifyAcademyLicenceRenewal } from "./academy-install-browser.mjs";
 import {
   offlineAcademyOperator,
   requireAcademyOperator,
@@ -774,16 +771,8 @@ async function migrateAcademyInstallation(input) {
   )
     throw new Error("academy_migration_release_checkout");
   const root = process.env.PORTAL_ACADEMY_RUNTIME_ROOT;
-  const target = await composeTarget(root, input.expected);
-  const project = "academy-" + terms.installation_id.replaceAll("-", "");
-  if (target.required) throw new Error("academy_migration_requires_storage_schema");
-  if (process.env.PGSERVICE || (process.env.PGHOST && process.env.PGDATABASE))
-    throw new Error("academy_database_connection_required");
-  if (target.project !== project) throw new Error("academy_migration_target");
-  const { academyPlanner, upgradeAcademy } = await import("./academy-planner.mjs");
-  academyPlanner();
-  requireStoppedAcademyIngress(root, project);
-  return upgradeAcademy(root, terms);
+  const { upgradeAcademy } = await import("./academy-planner.mjs");
+  return upgradeAcademy(root, terms, input.licencePath, input.keyPath, offlineAcademyOperator());
 }
 
 if (
@@ -833,7 +822,9 @@ if (
     };
     let result;
     if (migrations) {
-      result = await migrateAcademyInstallation(input);
+      result = await migrateAcademyInstallation({
+        ...input, licencePath: resolve(licence), keyPath: resolve(key),
+      });
     } else if (status) {
       result = await readAcademyInstallationStatus(
         input,

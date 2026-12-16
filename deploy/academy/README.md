@@ -323,7 +323,15 @@ command. Use the preparation command below without `--migrate`.
 
 ### Preparing a database in compatibility mode
 
-Only use `--migrate` for installations that still use schema replay.
+Use `academy-upgrade` only for installations that still replay schema history.
+Run it at the root of the licensed Linux checkout with the three verified
+Rust executables from the matching release. The migration executable is
+`migration-history` from `scripts/revamp/migration-history`. Use absolute
+canonical paths for all executables, the signed licence and the public key.
+The two input files must be regular files without links or executable bits.
+Only the operator or root may own them, with no group or world write access.
+The direct upgrade command uses Git, the local Docker socket and the database
+container's psql. It does not invoke Node or compile code on the host.
 Keep ingress stopped. Wait for the Auth user table, Storage bucket and
 object tables, and Realtime publication. Use the clean Git checkout
 matching the licence and staged browser receipt. The migration command
@@ -336,9 +344,12 @@ export PORTAL_ACADEMY_OPERATOR_BIN="$verified_absolute_operator_path"
 export PGHOST="$runtime_root/data/operator-socket" PGDATABASE=postgres PGUSER=postgres PGPORT=5432
 (
   unset PGHOST PGDATABASE PGSERVICE
-  node scripts/academy-installation.mjs "$signed_licence" "$licence_public_key" \
-    "$installation_id" "$edition" "$release_commit" --migrate
-)
+  export LUMINOVIA_MAINTENANCE_BINARY="$verified_absolute_maintenance_path"
+  "$verified_migration_history_path" academy-release-inventory "$release_commit" &&
+  timeout 600 "$verified_migration_history_path" academy-upgrade "$PWD" \
+    "$installation_id" "$edition" "$runtime_root" "$release_commit" \
+    "$signed_licence" "$licence_public_key"
+) || exit 1
 node scripts/academy-installation.mjs "$signed_licence" "$licence_public_key" \
   "$installation_id" "$edition" "$release_commit"
 ```
@@ -496,7 +507,7 @@ node scripts/academy-install-browser.mjs "$runtime_root" "$new_target_json" \
 
 The replacement compares the currently installed revision, verifies the signed candidate and exchanges the browser directories without modifying database or Storage data. The old signed browser stays in a private `.browser-previous-*` directory inside the same runtime. A Docker or filesystem error stops the upgrade. If the previous browser directory is ambiguous after interrupted maintenance, inspect each `release.json` before resuming.
 
-From the new checkout, run `--migrate` and prepare the new licence using the same commands as above. Use the same existing database. Enable the new course profile, recreate the ingress containers to use the new private bind mounts, and verify the licensed rate limit, retained accounts and courses, real protected file bytes and the exact release before reopening customer traffic. After accepting new writes, recover forward or perform a separately authorised recovery. A previous browser copy alone cannot rewind the database or the verified licence.
+From the new checkout, run `academy-upgrade` and prepare the new licence using the same commands as above. Use the same existing database. Enable the new course profile, recreate the ingress containers to use the new private bind mounts, and verify the licensed rate limit, retained accounts and courses, real protected file bytes and the exact release before reopening customer traffic. After accepting new writes, recover forward or perform a separately authorised recovery. A previous browser copy alone cannot rewind the database or the verified licence.
 
 ## Signed course webhooks
 

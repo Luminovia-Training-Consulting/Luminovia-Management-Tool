@@ -1,6 +1,8 @@
-//! Offline, signed-checkout Academy update. The caller validates the licence,
-//! release checkout, stopped ingress and dedicated Compose target first.
-use crate::{academy_dao as dao, academy_session::Session, journal_dao, replay, runtime::journal};
+//! Offline Academy update, bound to the signed release and dedicated runtime.
+use crate::{
+    academy_compose, academy_dao as dao, academy_operator, academy_release,
+    academy_session::Session, academy_target, journal_dao, replay, runtime::journal,
+};
 use migration_history::History;
 use serde_json::{Value, json};
 use std::{
@@ -150,32 +152,47 @@ pub(crate) fn run(args: &[std::ffi::OsString]) -> io::Result<()> {
         return Err(invalid());
     }
     let root = Path::new(root);
-    let mut command = match (*mode, rest) {
-        ("academy-fixture", [container, db]) => fixture(container, db)?,
-        ("academy-upgrade", [runtime])
-            if root.is_absolute() && Path::new(runtime).is_absolute() =>
-        {
-            let mut command = Command::new("docker");
+    let (history, mut command) = match (*mode, rest) {
+        ("academy-fixture", [container, db]) => {
+            let mut command = fixture(container, db)?;
             command
-                .args(["compose", "--env-file"])
-                .arg(Path::new(runtime).join("runtime.env"))
-                .arg("--project-name")
-                .arg(format!("academy-{}", id.replace('-', "")))
-                .arg("-f")
-                .arg(root.join("deploy/hostinger/selfhost/compose.yml"))
-                .arg("-f")
-                .arg(root.join("deploy/academy/compose.override.yml"))
-                .args([
-                    "exec", "-T", "db", "psql", "-U", "postgres", "-d", "postgres",
-                ]);
-            command
+                .env_clear()
+                .env("PATH", std::env::var_os("PATH").ok_or_else(invalid)?);
+            (History::from_checkout(root)?, command)
+        }
+        ("academy-upgrade", [runtime, commit, licence, key]) => {
+            let runtime = Path::new(runtime);
+            if !root.is_absolute()
+                || root.canonicalize()? != root
+                || !runtime.is_absolute()
+                || std::env::var_os("PORTAL_RUST_STORAGE_ONLY").is_some_and(|v| v != "0")
+                || std::env::var_os("PGSERVICE").is_some()
+                || (std::env::var_os("PGHOST").is_some()
+                    && std::env::var_os("PGDATABASE").is_some())
+            {
+                return Err(invalid());
+            }
+            academy_release::check(root, commit)?;
+            let expected = json!({"installation_id":id,"edition":edition,"release_commit":commit});
+            academy_operator::verify(Path::new(licence), Path::new(key), &expected)?;
+            let facts = academy_target::facts(runtime, &expected)?;
+            let project = academy_operator::project(&facts)?;
+            if project != format!("academy-{}", id.replace('-', "")) {
+                return Err(invalid());
+            }
+            let history = migration_history::sources::release_history(commit)
+                .map_err(|_| Error::other("academy_migration_release_history"))?;
+            // No SQL bytes are loaded from the working directory. Recheck
+            // the remaining filesystem inputs before invoking Compose.
+            academy_release::check(root, commit)?;
+            if academy_target::facts(runtime, &expected)? != facts {
+                return Err(invalid());
+            }
+            let command = academy_compose::checked_command(root, runtime, &project)?;
+            (history, command)
         }
         _ => return Err(invalid()),
     };
-    command
-        .env_clear()
-        .env("PATH", std::env::var_os("PATH").ok_or_else(invalid)?);
-    let history = History::from_checkout(root)?;
     println!("{}", apply(&history, id, edition, &mut command)?);
     Ok(())
 }

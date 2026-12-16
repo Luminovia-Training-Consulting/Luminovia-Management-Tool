@@ -1,6 +1,10 @@
 mod academy;
+mod academy_compose;
 mod academy_dao;
+mod academy_operator;
+mod academy_release;
 mod academy_session;
+mod academy_target;
 mod artifacts;
 mod compose;
 mod journal_dao;
@@ -79,6 +83,14 @@ fn main() -> io::Result<()> {
     let (history, pin) = match args.as_slice() {
         [cmd, ..] if cmd == "academy-fixture" || cmd == "academy-upgrade" => {
             return academy::run(&args);
+        }
+        [cmd, commit] if cmd == "academy-release-inventory" => {
+            let commit = commit.to_str().unwrap_or_default();
+            academy_release::check(&env::current_dir()?, commit)?;
+            let history = migration_history::sources::release_history(commit)
+                .map_err(|_| io::Error::other("academy_migration_release_history"))?;
+            println!("{}", history.academy_inventory());
+            return Ok(());
         }
         [cmd, root] if cmd == "academy-inventory" => {
             println!(
@@ -179,7 +191,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             return Err(io::Error::other(
-                "usage: academy-inventory ROOT | academy-upgrade ROOT ID EDITION RUNTIME | academy-fixture ROOT ID EDITION CONTAINER DATABASE | maintenance-queries | maintenance-replay FILENAME TIMEOUT_MS | verify-journal prefix|complete | verify-pg-proof structure|installed|candidate | database-summary | release-summary | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
+                "usage: academy-inventory ROOT | academy-release-inventory COMMIT | academy-upgrade ROOT ID EDITION RUNTIME COMMIT LICENCE PUBLIC_KEY | academy-fixture ROOT ID EDITION CONTAINER DATABASE | maintenance-queries | maintenance-replay FILENAME TIMEOUT_MS | verify-journal prefix|complete | verify-pg-proof structure|installed|candidate | database-summary | release-summary | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
             ));
         }
     };

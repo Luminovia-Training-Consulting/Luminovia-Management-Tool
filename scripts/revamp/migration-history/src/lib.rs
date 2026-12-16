@@ -218,7 +218,14 @@ impl History {
     }
 
     fn checkout_prefix(archive: &Path) -> io::Result<Self> {
-        let raw = decompress(&regular(archive, CHECKOUT_MAX_GZIP)?, CHECKOUT_MAX_PAYLOAD)?;
+        Self::checkout_prefix_bytes(&regular(archive, CHECKOUT_MAX_GZIP)?)
+    }
+
+    fn checkout_prefix_bytes(archive: &[u8]) -> io::Result<Self> {
+        if archive.len() > CHECKOUT_MAX_GZIP {
+            return Err(invalid());
+        }
+        let raw = decompress(archive, CHECKOUT_MAX_PAYLOAD)?;
         if sha256(&raw) != CHECKOUT_PAYLOAD_SHA256 {
             return Err(io::Error::other("unrecognized checkout migration payload"));
         }

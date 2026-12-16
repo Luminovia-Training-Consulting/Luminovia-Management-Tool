@@ -13,6 +13,8 @@ pub(super) fn git(args: &[&str], input: &[u8]) -> Result<Vec<u8>> {
         return Err("git input limit exceeded".into());
     }
     let mut child = Command::new("git")
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").ok_or("missing PATH")?)
         .args(args)
         .env("GIT_NO_REPLACE_OBJECTS", "1")
         .env("GIT_NO_LAZY_FETCH", "1")
