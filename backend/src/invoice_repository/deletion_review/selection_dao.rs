@@ -282,14 +282,22 @@ impl Review {
         fk: &catalog::Foreign,
         covered: Option<String>,
     ) -> Result<Check> {
-        let mut exists = Query::select()
-            .expr(Expr::val(1))
-            .from_as(self.table(parent)?, "y")
-            .and_where(self.filter(&filter.replace("x.", "y."))?)
-            .take();
         if fk.columns.is_empty() {
             return Err(INVALID);
         }
+        // Keep the rebuilt filter in its own relation. Textual alias replacement
+        // also rewrites quoted record keys and references inside nested queries.
+        let mut selected_parent = Query::select()
+            .from_as(self.table(parent)?, "x")
+            .and_where(self.filter(filter)?)
+            .take();
+        for (_, remote) in &fk.columns {
+            selected_parent.column(("x", remote.clone()));
+        }
+        let mut exists = Query::select()
+            .expr(Expr::val(1))
+            .from_subquery(selected_parent, "y")
+            .take();
         for (local, remote) in &fk.columns {
             exists.and_where(Expr::col(("x", local.clone())).equals(("y", remote.clone())));
         }

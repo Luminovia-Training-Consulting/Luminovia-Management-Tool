@@ -11,6 +11,7 @@ mod course_test_dao;
 pub(super) mod document;
 #[cfg(test)]
 mod document_test_dao;
+mod frozen;
 use sea_query::{Expr, ExprTrait};
 use std::fmt::Write as _;
 
@@ -68,6 +69,9 @@ pub(super) fn predicate(input: &str) -> Result<Expr> {
     }
     if let Some(keys) = key_filter::lower(input)? {
         return Ok(keys);
+    }
+    if let Some(condition) = frozen::lower(input)? {
+        return Ok(condition);
     }
     if let Some(condition) = course::lower(input)? {
         return Ok(condition);

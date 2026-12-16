@@ -42,7 +42,7 @@ impl Foreign {
 }
 // Only ordinary unquoted names are supported. Unknown schemas and compound
 // identifier syntax must stop review, never remove a dependency from it.
-fn ident(s: &str) -> Result<()> {
+pub(super) fn ident(s: &str) -> Result<()> {
     if !s.is_empty()
         && s.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
@@ -146,7 +146,8 @@ impl Catalog {
                     .collect::<Vec<_>>()
                     .join(",");
                 let expr = format!("row({cols})::text");
-                let ids = selection_dao::record_keys(db, self, &table_name, &predicate, true).await?;
+                let ids =
+                    selection_dao::record_keys(db, self, &table_name, &predicate, true).await?;
                 let selection = (!ids.is_empty()).then(|| format!("{expr} in ({})", ids.join(",")));
                 frozen(&mut out, table_name, predicate, selection);
             }
@@ -222,3 +223,6 @@ mod key_tests {
         assert!(c.primary_key("public.notes;").is_err());
     }
 }
+
+#[cfg(test)]
+mod reference_test_dao;
