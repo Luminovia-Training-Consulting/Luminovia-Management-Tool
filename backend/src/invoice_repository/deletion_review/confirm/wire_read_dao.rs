@@ -104,3 +104,19 @@ pub(super) async fn lock_job_scope(db: &mut PgConnection, id: &str) -> Result<()
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
 }
+
+/// Recheck the actor's unexpired plan after acquiring the graph locks.
+pub(super) async fn require_live_plan(db: &mut PgConnection, plan: &str) -> Result<bool> {
+    use crate::invoice_repository::builder::uuid;
+    let mut q = Query::select().to_owned();
+    q.column("id")
+        .from(("private", "deletion_plans"))
+        .and_where(Expr::col("id").eq(uuid(plan)))
+        .and_where(Expr::col("actor_id").eq(actor()))
+        .and_where(Expr::col("expires_at").gt(Func::cust("pg_catalog.clock_timestamp")));
+    let (sql, args) = statement(&q);
+    Ok(sqlx::query_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .is_some())
+}

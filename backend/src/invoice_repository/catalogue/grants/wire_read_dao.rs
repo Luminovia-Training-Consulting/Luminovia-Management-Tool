@@ -1,5 +1,5 @@
 use crate::invoice_repository::builder;
-use sea_query::{Expr, ExprTrait, Query, SelectStatement};
+use sea_query::{Expr, ExprTrait, Func, Query, SelectStatement};
 use sqlx::{Error, PgConnection};
 
 fn permission_query() -> SelectStatement {
@@ -71,6 +71,41 @@ pub(super) async fn expiry(db: &mut PgConnection) -> Result<Option<String>, Erro
     sqlx::query_scalar_with(sql, args).fetch_optional(db).await
 }
 
+pub(super) async fn create_link(
+    db: &mut PgConnection,
+    org: &str,
+    code: &str,
+    user: &str,
+    expires: &str,
+    request: String,
+) -> Result<String, Error> {
+    let query = Query::insert()
+        .into_table(("private", "grant_place_links"))
+        .columns([
+            "organisation_id",
+            "requested_by",
+            "request_id",
+            "luminovia_user_id",
+            "target_user_id",
+            "status",
+            "expires_at",
+        ])
+        .values_panic([
+            builder::uuid(org),
+            Func::cust("auth.uid").into(),
+            builder::uuid(&request),
+            Expr::val(code.to_owned()),
+            builder::uuid(user),
+            Expr::Constant("pending".into()),
+            Expr::val(expires.to_owned())
+                .cast_as("text")
+                .cast_as("timestamptz"),
+        ])
+        .returning(sea_query::Query::returning().expr(builder::text("id")))
+        .to_owned();
+    let (sql, args) = builder::statement(&query);
+    sqlx::query_scalar_with(sql, args).fetch_one(db).await
+}
 #[cfg(test)]
 mod tests {
     use super::*;

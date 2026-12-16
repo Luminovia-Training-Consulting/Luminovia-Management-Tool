@@ -301,14 +301,7 @@ async fn company_scope(
     payload: &Value,
 ) -> Result<()> {
     let org = if let Some(row) = entry {
-        let receipt = sqlx::query(
-            "select course_organisation::text from private.creator_rows
-             where id=$1::text::uuid and state<>'discarded' and (state='editing' or course_run_id is not null)"
-        )
-            .bind(key)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+        let receipt = wire_read_dao::company_receipt(&mut *db, key).await?.ok_or(DENIED)?;
         if row.state == "created" {
             text(&receipt, "course_organisation")?.to_owned()
         } else {
@@ -380,8 +373,7 @@ async fn confirm(
     match payload["next_action"].as_str() {
         Some("course") => {}
         Some("offer") if internal && org.is_some() => {
-            sqlx::query("select jobs from private.editor_actor where jobs")
-                .fetch_optional(&mut *db)
+            wire_read_dao::jobs_actor(&mut *db)
                 .await?
                 .ok_or(DENIED)?;
         }
@@ -413,7 +405,7 @@ async fn confirm(
             },
         )
         .await?;
-        sqlx::query_scalar::<_,String>("select course_run_id::text from private.intake_write_rows where course_run_id is not null").fetch_optional(&mut *db).await?.ok_or(STALE)?
+        wire_read_dao::intake_run(&mut *db).await?.ok_or(STALE)?
     } else {
         let selected = if let Some(k) = selected {
             template(db, &k, None).await?;

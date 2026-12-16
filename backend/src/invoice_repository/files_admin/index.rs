@@ -1,5 +1,7 @@
 //! Keyset pages and exact matches for the browser. Preserve microseconds at
 //! page boundaries. Never expose the storage path or another user's retry key.
+mod wire_read_dao;
+
 use super::super::period::{stamp, utc};
 use super::*;
 #[path = "index_dao.rs"]
@@ -138,7 +140,7 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             return Ok(Value::Array(out));
         }
         Query::Pdfs { ids } => {
-            let pairs = index_dao::pdfs(db, &keys(ids)?).await?;
+            let pairs = wire_read_dao::pdfs(db, keys(ids)?).await?;
             return Ok(Value::Array(
                 pairs
                     .into_iter()
@@ -147,7 +149,7 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             ));
         }
         Query::JobPdf { job, sha256 } => {
-            let candidates = index_dao::job_pdf(db, &id(&job)?, &hash(sha256)?).await?;
+            let candidates = wire_read_dao::job_pdf(db, id(&job)?, hash(sha256)?).await?;
             let pair = candidates.into_iter().min_by(|a, b| a.0.cmp(&b.0));
             return Ok(json!(pair.map(
                 |(id, document_id)| json!({"id":id,"document_id":document_id})
@@ -161,7 +163,7 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             if bytes < 1 {
                 return Err(BAD);
             }
-            let versions = index_dao::own_pdf(db, &id(&owner)?, &hash(sha256)?, bytes).await?;
+            let versions = wire_read_dao::own_pdf(db, id(&owner)?, hash(sha256)?, bytes).await?;
             let version = versions
                 .into_iter()
                 .min_by(|a, b| a.0.cmp(&b.0))

@@ -1,6 +1,7 @@
 //! Company rosters, versioned restrictions and the 72-hour decision window.
 use super::*;
 use jiff::ToSpan;
+mod wire_read_dao;
 pub(super) const FEEDBACK: &str = "/rest/v1/rpc/company_lecturer_feedback";
 pub(super) const REVIEWS: &str = "/rest/v1/rpc/lecturer_reviews";
 pub(super) const LIST: &str = "/rest/v1/rpc/company_lecturer_roster";
@@ -305,9 +306,7 @@ async fn decisions(db: &mut PgConnection, id: &str, rejected: bool) -> Result<Va
         .await?
         .ok_or(DENIED)?;
     if rejected {
-        let rows=bounded(sqlx::query_as::<_,(String,String,String)>("select lecturer_id::text,display_name,id::text from private.roster_claims
-            where job_id=$1::text::uuid and decision='rejected' and rejection_released_at is null order by decided_at desc,id limit $2")
-            .bind(id).bind(LIMIT).fetch_all(db).await?)?;
+        let rows = bounded(wire_read_dao::rejected(db, id).await?)?;
         let mut seen = BTreeSet::new();
         let latest = rows
             .into_iter()
@@ -320,9 +319,7 @@ async fn decisions(db: &mut PgConnection, id: &str, rejected: bool) -> Result<Va
                 .collect(),
         ));
     }
-    let rows=bounded(sqlx::query("select c.id::text,c.lecturer_id::text,c.display_name,c.created_at::text,c.decision
-        from private.roster_claims c where c.job_id=$1::text::uuid and c.status='confirmed' order by c.created_at,c.id limit $2")
-        .bind(id).bind(LIMIT).fetch_all(&mut *db).await?)?;
+    let rows = bounded(wire_read_dao::confirmed(db, id).await?)?;
     let claim_ids = rows
         .iter()
         .map(|r| r.try_get::<&str, _>("id"))

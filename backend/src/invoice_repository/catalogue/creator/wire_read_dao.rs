@@ -69,3 +69,39 @@ mod tests {
         assert!(sql.0.contains("'editing'"));
     }
 }
+
+pub(super) async fn company_receipt(
+    db: &mut PgConnection,
+    key: &str,
+) -> Result<Option<PgRow>, sqlx::Error> {
+    let (sql, args) = builder::statement(
+        projection("creator_rows", &[])
+            .expr(builder::text("course_organisation"))
+            .cond_where(
+                Condition::all()
+                    .add(Expr::col("id").eq(builder::uuid(key)))
+                    .add(Expr::col("state").ne(Expr::Constant("discarded".into())))
+                    .add(
+                        Condition::any()
+                            .add(Expr::col("state").eq(Expr::Constant("editing".into())))
+                            .add(Expr::col("course_run_id").is_not_null()),
+                    ),
+            ),
+    );
+    sqlx::query_with(sql, args).fetch_optional(db).await
+}
+
+pub(super) async fn jobs_actor(db: &mut PgConnection) -> Result<Option<PgRow>, sqlx::Error> {
+    let (sql, args) =
+        builder::statement(projection("editor_actor", &["jobs"]).and_where(Expr::col("jobs")));
+    sqlx::query_with(sql, args).fetch_optional(db).await
+}
+
+pub(super) async fn intake_run(db: &mut PgConnection) -> Result<Option<String>, sqlx::Error> {
+    let (sql, args) = builder::statement(
+        projection("intake_write_rows", &[])
+            .expr(builder::text("course_run_id"))
+            .and_where(Expr::col("course_run_id").is_not_null()),
+    );
+    sqlx::query_scalar_with(sql, args).fetch_optional(db).await
+}

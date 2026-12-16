@@ -32,21 +32,6 @@ pub(super) async fn request(
     Ok(sqlx::query_with(sql, args).fetch_optional(db).await?)
 }
 
-pub(super) async fn valid_plan(
-    db: &mut PgConnection,
-    plan: &str,
-) -> Result<Option<sqlx::postgres::PgRow>> {
-    let (sql, args) = statement(
-        Query::select()
-            .column("id")
-            .from(("private", "deletion_plans"))
-            .and_where(Expr::col("id").eq(uuid(plan)))
-            .and_where(Expr::col("actor_id").eq(actor()))
-            .and_where(Expr::col("expires_at").gt(now())),
-    );
-    Ok(sqlx::query_with(sql, args).fetch_optional(db).await?)
-}
-
 pub(super) async fn plan(
     db: &mut PgConnection,
     plan: &str,

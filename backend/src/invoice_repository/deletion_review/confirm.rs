@@ -135,7 +135,10 @@ pub(super) async fn scoped(
     if s.0 != first.0 || review(db, &cat, &s, &kind, &id, &actor).await? != expected {
         return Err(CHANGED);
     }
-    confirm_dao::valid_plan(db, &plan).await?.ok_or(CHANGED)?;
+    wire_read_dao::require_live_plan(db, &plan)
+        .await?
+        .then_some(())
+        .ok_or(CHANGED)?;
     let objects = fence(db, &s).await?;
     let context = if matches!(
         kind.as_str(),

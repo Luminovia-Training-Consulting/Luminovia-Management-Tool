@@ -2,6 +2,7 @@
 use super::*;
 #[path = "vote_dao.rs"]
 mod vote_dao;
+mod wire_read_dao;
 const ROLES: [&str; 3] = ["learner", "company", "lecturer"];
 const KINDS: [&str; 5] = ["lecturer", "company", "class", "course", "participant"];
 #[derive(Deserialize)]
@@ -249,9 +250,10 @@ pub(super) async fn comments(db: &mut PgConnection, q: Comments) -> Result<Value
     ) {
         Ok(t) => t,
         Err(ReadError::Denied) if ctx.manager => {
-            sqlx::query("select id from private.evaluation_ratings where run_id=$1::text::uuid and rater_role=$2 and subject_kind=$3
-                and subject_id=$4::text::uuid limit 1").bind(&ctx.run).bind(&q.p_rater_role).bind(&q.p_subject_kind).bind(&subject)
-                .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+            wire_read_dao::rating_exists(db, &ctx.run, &q.p_rater_role, &q.p_subject_kind, &subject)
+                .await?
+                .then_some(())
+                .ok_or(DENIED)?;
             Target {
                 role: q.p_rater_role,
                 kind: q.p_subject_kind,
@@ -327,9 +329,7 @@ async fn persist(
     expected: i32,
 ) -> Result<Value> {
     let version = expected.checked_add(1).ok_or(BAD)?;
-    let prior=sqlx::query_as::<_,(i32,i32,String)>("select version,score::int,comment from private.evaluation_rating
-        where run_id=$1::text::uuid and rater_role=$2 and subject_kind=$3 and subject_id=$4::text::uuid for update")
-        .bind(run).bind(&t.role).bind(&t.kind).bind(&t.id).fetch_optional(&mut *db).await?;
+    let prior = wire_read_dao::lock_rating(db, run, &t.role, &t.kind, &t.id).await?;
     if let Some((v, s, c)) = &prior
         && *v == version
         && *s == score
