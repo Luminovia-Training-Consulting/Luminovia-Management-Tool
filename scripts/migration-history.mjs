@@ -4,7 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
 
 export const archivePath = "supabase/migration-history.gz";
@@ -124,64 +124,41 @@ export function migrationBlobId(bytes) {
     .digest("hex");
 }
 
-/** Expand all inputs only into a fresh directory owned by a disposable
- * rehearsal. The caller removes the entire workspace on any failure. */
-export async function stageMigrationDirectory(root, directory) {
+// Use the planner from this checkout even when the source is a disposable
+// fixture. The child never needs database credentials or application secrets.
+async function stage(command, root, destination) {
   requireReplayMode();
-  await writeMigrations(root, directory, migrationSources(root));
+  const { academyPlanner } = await import("./academy-planner.mjs");
+  const { execFile } = await import("node:child_process");
+  const binary = academyPlanner();
+  await new Promise((accept, reject) => {
+    execFile(binary, [command, resolve(root), resolve(destination)], {
+      env: {}, timeout: 120000, maxBuffer: 4096, encoding: "utf8",
+    }, (error, stdout, stderr) => {
+      if (!error && stdout === "staged\n") return accept();
+      if (error?.code === 2 && stderr === "destination-exists\n")
+        return reject(Object.assign(new Error("Staging destination exists"), { code: "EEXIST" }));
+      reject(new Error("Rust migration staging failed"));
+    });
+  });
 }
 
-async function writeMigrations(root, directory, { archived, loose }) {
-  const { mkdir, writeFile } = await import("node:fs/promises");
-  const names = [...archived.keys(), ...loose];
-  if (!names.length) throw new Error("Empty migration history");
-  await mkdir(directory, { mode: 0o700 });
-  let previous;
-  for (const name of names) {
-    const version = name.slice(0, 14);
-    if (!/^\d{14}_[a-z0-9_]+\.sql$/.test(name) || previous === version)
-      throw new Error("Invalid or duplicate migration");
-    previous = version;
-    const source = join(root, "supabase/migrations", name);
-    if (!archived.has(name) && !lstatSync(source).isFile())
-      throw new Error("Expected a regular migration file");
-    await writeFile(
-      join(directory, name),
-      archived.get(name) ?? readFileSync(source),
-      { flag: "wx", mode: 0o600 },
-    );
-  }
+export function stageMigrationDirectory(root, directory) {
+  return stage("stage-migrations", root, directory);
 }
 
-/** The local Supabase CLI expects ordinary filenames. Keep the source tree
- * untouched and use the same staged input for initial creation and db push.
- * The Edge runtime starts separately from the original project directory. */
+/** Leave loose local checkouts in place. A compact checkout is staged in a
+ * private workspace and cleaned up even if the CLI callback is cancelled. */
 export async function withMigrationWorkspace(root, parent, operation) {
   requireReplayMode();
-  const inputs = migrationSources(root);
-  if (!inputs.archived.size) return operation(root);
-  const { mkdir, mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  if (!lstatSync(join(root, archivePath), { throwIfNoEntry: false })) {
+    migrationTail(root, false);
+    return operation(root);
+  }
+  const { mkdtemp, rm } = await import("node:fs/promises");
   const cwd = await mkdtemp(join(parent, "migration-cli-"));
   try {
-    const source = join(root, "supabase");
-    const target = join(cwd, "supabase");
-    await mkdir(target);
-    await mkdir(join(target, "templates"));
-    const copy = async (relative) => {
-      const file = join(source, relative);
-      if (!lstatSync(file).isFile())
-        throw new Error("Expected a regular local Supabase input");
-      await writeFile(join(target, relative), readFileSync(file), {
-        flag: "wx",
-        mode: 0o600,
-      });
-    };
-    await copy("config.toml");
-    if (!lstatSync(join(source, "templates")).isDirectory())
-      throw new Error("Expected a local templates directory");
-    for (const name of readdirSync(join(source, "templates")))
-      await copy(join("templates", name));
-    await writeMigrations(root, join(target, "migrations"), inputs);
+    await stage("stage-workspace", root, join(cwd, "supabase"));
     return await operation(cwd);
   } finally {
     await rm(cwd, { recursive: true, force: true });

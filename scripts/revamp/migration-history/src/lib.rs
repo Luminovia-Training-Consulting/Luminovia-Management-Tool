@@ -200,13 +200,23 @@ impl History {
     /// Resolve an authenticated checkout without writing into its source tree.
     /// Reject a malformed archive even when loose SQL is also available.
     pub fn from_checkout(root: &Path) -> io::Result<Self> {
+        Self::load_checkout(root, false)
+    }
+
+    /// The caller already selected the compact layout. Never treat a missing
+    /// archive as a loose-only checkout if it disappeared during preparation.
+    pub fn from_compact_checkout(root: &Path) -> io::Result<Self> {
+        Self::load_checkout(root, true)
+    }
+
+    fn load_checkout(root: &Path, require_prefix: bool) -> io::Result<Self> {
         let base = root.join("supabase");
         if !root.symlink_metadata()?.is_dir() || !base.symlink_metadata()?.is_dir() {
             return Err(invalid());
         }
         let loose = base.join("migrations");
         let archive = base.join("migration-history.gz");
-        let mut history = if present(&archive)? {
+        let mut history = if require_prefix || present(&archive)? {
             let mut prefix = Self::checkout_prefix(&archive)?;
             if present(&loose)? {
                 prefix.extend(&loose)?;
@@ -440,7 +450,7 @@ impl History {
         #[cfg(not(unix))]
         fs::create_dir(dest)?;
         for (name, data) in &self.sources {
-            if let Err(e) = write_new(&dest.join(name), data) {
+            if let Err(e) = write_staged(&dest.join(name), data) {
                 let _ = fs::remove_dir_all(dest);
                 return Err(e);
             }
@@ -450,7 +460,22 @@ impl History {
 }
 
 pub fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut file = File::create_new(path)?;
+    write_created(File::create_new(path)?, path, bytes)
+}
+
+/// Create a new private file in the disposable workspace.
+pub fn write_staged(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut options = File::options();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    write_created(options.open(path)?, path, bytes)
+}
+
+fn write_created(mut file: File, path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Err(e) = file.write_all(bytes).and_then(|_| file.sync_all()) {
         drop(file);
         let _ = fs::remove_file(path);

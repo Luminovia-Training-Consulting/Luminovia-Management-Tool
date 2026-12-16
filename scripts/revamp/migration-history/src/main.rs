@@ -8,6 +8,7 @@ mod academy_target;
 mod artifacts;
 mod compose;
 mod journal_dao;
+mod local_workspace;
 mod optional_services;
 mod optional_services_dao;
 mod readiness_dao;
@@ -83,6 +84,24 @@ fn main() -> io::Result<()> {
         return Ok(());
     }
     let (history, pin) = match args.as_slice() {
+        [cmd, root, destination] if cmd == "stage-workspace" || cmd == "stage-migrations" => {
+            let root = Path::new(root);
+            let destination = Path::new(destination);
+            let result = if cmd == "stage-workspace" {
+                local_workspace::stage(root, destination)
+            } else {
+                History::from_checkout(root)?.materialize(destination)
+            };
+            if let Err(error) = result {
+                if error.kind() == io::ErrorKind::AlreadyExists {
+                    eprintln!("destination-exists");
+                    std::process::exit(2);
+                }
+                return Err(error);
+            }
+            println!("staged");
+            return Ok(());
+        }
         [cmd] if cmd == "optional-service-inventory" => return optional_services::run(),
         [cmd, ..] if cmd == "academy-fixture" || cmd == "academy-upgrade" => {
             return academy::run(&args);
@@ -230,7 +249,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             return Err(io::Error::other(
-                "usage: academy-inventory ROOT | academy-release-inventory COMMIT | academy-upgrade ROOT ID EDITION RUNTIME COMMIT LICENCE PUBLIC_KEY | academy-fixture ROOT ID EDITION CONTAINER DATABASE | optional-service-inventory | maintenance-queries | maintenance-replay FILENAME TIMEOUT_MS | verify-journal prefix|complete | installed-sources ROOT BUILD tracked|absent|fixture storage|incremental | verify-installed-proof ROOT BUILD | verify-pg-proof structure|installed|candidate | database-summary | release-summary | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
+                "usage: academy-inventory ROOT | academy-release-inventory COMMIT | academy-upgrade ROOT ID EDITION RUNTIME COMMIT LICENCE PUBLIC_KEY | academy-fixture ROOT ID EDITION CONTAINER DATABASE | stage-workspace ROOT DEST | stage-migrations ROOT DEST | optional-service-inventory | maintenance-queries | maintenance-replay FILENAME TIMEOUT_MS | verify-journal prefix|complete | installed-sources ROOT BUILD tracked|absent|fixture storage|incremental | verify-installed-proof ROOT BUILD | verify-pg-proof structure|installed|candidate | database-summary | release-summary | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
             ));
         }
     };
