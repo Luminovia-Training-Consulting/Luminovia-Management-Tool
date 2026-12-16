@@ -1,9 +1,11 @@
 //! Course venue directory and revision-protected edits. Venue snapshots are
 //! copied at selection time so editing the directory leaves agreements intact.
 use super::{
-    BTreeMap, Deserialize, LIMIT, PgConnection, ReadError, Row, TimeZone, Value, bounded, json,
+    BTreeMap, Deserialize, LIMIT, PgConnection, ReadError, TimeZone, Value, bounded, json,
     parse_uuid_bytes, stamp, utc,
 };
+#[path = "venues_dao.rs"]
+mod dao;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
 #[derive(Deserialize)]
@@ -74,11 +76,7 @@ impl Venue {
 }
 async fn company(db: &mut PgConnection, id: &str) -> Result<()> {
     parse_uuid_bytes(id).map_err(|_| BAD)?;
-    sqlx::query("select id from private.work_clients where id=$1::text::uuid")
-        .bind(id)
-        .fetch_optional(db)
-        .await?
-        .ok_or(ReadError::Denied)?;
+    dao::company_exists(db, id).await?;
     Ok(())
 }
 pub(in crate::invoice_repository) async fn locations(
@@ -86,19 +84,13 @@ pub(in crate::invoice_repository) async fn locations(
     id: &str,
 ) -> Result<Vec<Value>> {
     company(db, id).await?;
-    let rows=bounded(sqlx::query("select id::text,revision,details::text,is_default,archived_at::text from private.work_venues
-        where organisation_id=$1::text::uuid order by archived_at nulls first,details->>'name',details->>'room',id limit $2")
-        .bind(id).bind(LIMIT).fetch_all(db).await?)?;
+    let rows = bounded(dao::locations(db, id, LIMIT).await?)?;
     let mut list = Vec::with_capacity(rows.len());
-    for r in rows {
-        let archived = r
-            .try_get::<Option<&str>, _>("archived_at")?
-            .map(stamp)
-            .transpose()?
-            .map(utc);
-        let details = super::readiness::delivery::parse(r.try_get("details")?)?;
-        list.push(json!({"id":r.try_get::<&str,_>("id")?,"revision":r.try_get::<i32,_>("revision")?,
-            "details":details,"is_default":r.try_get::<bool,_>("is_default")?,"archived_at":archived}));
+    for (id, revision, details, is_default, archived) in rows {
+        let archived = archived.as_deref().map(stamp).transpose()?.map(utc);
+        let details = super::readiness::delivery::parse(&details)?;
+        list.push(json!({"id":id,"revision":revision,"details":details,
+            "is_default":is_default,"archived_at":archived}));
     }
     Ok(list)
 }
@@ -118,21 +110,16 @@ pub(super) async fn save(db: &mut PgConnection, req: Save) -> Result<Value> {
     let now = utc(super::Timestamp::now());
     let mut archive = None;
     let mut found = false;
-    let rows=bounded(sqlx::query("select id::text,revision,archived_at::text from private.write_delivery_location
-        where organisation_id=$1::text::uuid and (id=$2::text::uuid or ($3 and is_default)) order by id limit $4 for update")
-        .bind(&id).bind(selected).bind(venue.is_default).bind(LIMIT).fetch_all(&mut *db).await?)?;
-    for row in rows {
-        let key: &str = row.try_get("id")?;
-        let revision: i32 = row.try_get("revision")?;
-        if selected.is_some_and(|s| s.eq_ignore_ascii_case(key)) {
+    let rows = bounded(dao::lock_save_targets(db, &id, selected, venue.is_default, LIMIT).await?)?;
+    for (key, revision, archived) in rows {
+        if selected.is_some_and(|s| s.eq_ignore_ascii_case(&key)) {
             found = true;
             if revision != expected {
                 return Err(ReadError::Conflict);
             }
-            archive = row.try_get::<Option<String>, _>("archived_at")?;
+            archive = archived;
         } else {
-            sqlx::query("update private.write_delivery_location set is_default=false,revision=$1,updated_at=$2::text::timestamptz where id=$3::text::uuid")
-                .bind(revision.checked_add(1).ok_or(BAD)?).bind(&now).bind(key).execute(&mut *db).await?;
+            dao::unset_default(db, &key, revision.checked_add(1).ok_or(BAD)?, &now).await?;
         }
     }
     let details = serde_json::to_string(&venue.details).map_err(|_| BAD)?;
@@ -141,20 +128,22 @@ pub(super) async fn save(db: &mut PgConnection, req: Save) -> Result<Value> {
             return Err(ReadError::Denied);
         }
         let archived = venue.archived.then(|| archive.as_deref().unwrap_or(&now));
-        sqlx::query_scalar("update private.write_delivery_location set details=$1::text::jsonb,is_default=$2,archived_at=$3::text::timestamptz,
-            revision=$4,updated_at=$5::text::timestamptz where id=$6::text::uuid and revision=$7 returning id::text")
-            .bind(details).bind(venue.is_default).bind(archived).bind(expected.checked_add(1).ok_or(BAD)?)
-            .bind(&now).bind(key).bind(expected).fetch_optional(db).await?.ok_or(ReadError::Conflict)?
-    } else {
-        sqlx::query_scalar(
-            "insert into private.write_delivery_location(organisation_id,details,is_default)
-            values($1::text::uuid,$2::text::jsonb,$3) returning id::text",
+        dao::update(
+            db,
+            dao::VenueUpdate {
+                id: key,
+                details: &details,
+                is_default: venue.is_default,
+                archived_at: archived,
+                revision: expected.checked_add(1).ok_or(BAD)?,
+                updated_at: &now,
+                expected,
+            },
         )
-        .bind(&id)
-        .bind(details)
-        .bind(venue.is_default)
-        .fetch_one(db)
         .await?
+        .ok_or(ReadError::Conflict)?
+    } else {
+        dao::insert(db, &id, &details, venue.is_default).await?
     };
     Ok(json!(saved))
 }

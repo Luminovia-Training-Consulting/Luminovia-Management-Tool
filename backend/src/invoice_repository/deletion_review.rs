@@ -263,29 +263,8 @@ async fn preview(
     Ok(Some(result))
 }
 
-fn root(kind: &str) -> Result<&'static str> {
-    Ok(match kind {
-        "course_run" => "public.course_runs",
-        "job" => "public.jobs",
-        "personal_event" => "public.personal_events",
-        "availability" => "public.lecturer_availability",
-        "global_event" => "public.global_events",
-        "topic" => "public.topics",
-        "announcement" => "private.portal_announcements",
-        "organisation" => "public.organisations",
-        "organisation_contact" => "public.organisation_contacts",
-        "course_template" => "public.course_templates",
-        _ => return Err(DENIED),
-    })
-}
-// The worker separately allowlists the subset that has an execution adapter.
-fn review_root(kind: &str) -> Result<&'static str> {
-    match kind {
-        "account" => Ok("public.profiles"),
-        "document" => Ok("public.documents"),
-        _ => remaining::root(kind).map_or_else(|| root(kind), Ok),
-    }
-}
+mod roots_dao;
+use roots_dao::{standard as root, table as review_root};
 async fn review(
     db: &mut PgConnection,
     cat: &Catalog,
@@ -315,7 +294,7 @@ async fn review(
     }
     if kind == "account" {
         other::extend(db, id, &mut snapshot).await?;
-        removal::account::extend(db, id, scope, &mut snapshot).await?;
+        removal::account::extend(db, id, cat, scope, &mut snapshot).await?;
     }
     if snapshot["counts"][review_root(kind)?]
         .as_u64()

@@ -100,6 +100,20 @@ impl Catalog {
         }
         Ok(out)
     }
+    /// Reuse the ordered, validated key columns read for this transaction.
+    pub(super) fn primary_key(&self, name: &str) -> Result<String> {
+        table(name)?;
+        let columns = self
+            .keys
+            .get(name)
+            .filter(|cols| !cols.is_empty())
+            .ok_or(INVALID)?;
+        Ok(columns
+            .iter()
+            .map(|(key, _)| format!("x.{key}"))
+            .collect::<Vec<_>>()
+            .join(","))
+    }
     pub(super) fn references(&self, t: &str) -> impl Iterator<Item = &Foreign> {
         self.refs.get(t).into_iter().flatten()
     }
@@ -210,5 +224,25 @@ fn frozen(out: &mut Scope, t: String, p: String, selection: Option<String>) {
         Some(selected) => out.add(&t, selected),
         None if notices => out.add(&t, p),
         None => {}
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+    #[test]
+    fn primary_key_preserves_constraint_order_and_requires_known_table() {
+        let mut c = Catalog::default();
+        c.keys.insert(
+            "public.notes".into(),
+            vec![("tenant_id".into(), true), ("entry_id".into(), false)],
+        );
+        assert_eq!(
+            c.primary_key("public.notes").unwrap(),
+            "x.tenant_id,x.entry_id"
+        );
+        assert!(c.primary_key("public.unknown").is_err());
+        assert!(c.primary_key("auth.users").is_err());
+        assert!(c.primary_key("public.notes;").is_err());
     }
 }

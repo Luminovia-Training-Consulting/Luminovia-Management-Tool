@@ -1,5 +1,6 @@
 //! Structured defaults and per-session exceptions share one revision. Patch
 //! only the named sessions, including when overrides are temporarily disabled.
+mod dao;
 use super::{
     BTreeMap, Deserialize, PgConnection, ReadError, Value,
     delivery_view::delivery,
@@ -136,9 +137,7 @@ pub(in crate::invoice_repository) async fn apply(
             return Err(BAD);
         }
     }
-    let mut resets = Vec::new();
-    let mut updates = Vec::new();
-    let mut inserts = Vec::new();
+    let mut changes = dao::Changes::default();
     for s in before["sessions"].as_array().ok_or(ReadError::Invalid)? {
         let key = s["id"].as_str().ok_or(ReadError::Invalid)?;
         let prior = &s["override"];
@@ -151,15 +150,15 @@ pub(in crate::invoice_repository) async fn apply(
                 }
             }
             Some(v) if v.is_null() || v == json!({}) => {
-                resets.push(key);
+                changes.resets.push(key);
                 None
             }
             Some(v) => {
                 let text = resolve(v, prior, false, &locations)?.to_string();
                 if prior.is_null() {
-                    inserts.push((key, text.clone()));
+                    changes.inserts.push((key, text.clone()));
                 } else {
-                    updates.push((key, text.clone()));
+                    changes.updates.push((key, text.clone()));
                 }
                 Some(text)
             }
@@ -178,31 +177,14 @@ pub(in crate::invoice_repository) async fn apply(
     if !pending.is_empty() {
         return Err(ReadError::Denied);
     }
-    let changed = if expected == 0 {
-        sqlx::query("insert into private.write_delivery_plan(course_run_id,defaults,overrides_enabled) values($1::text::uuid,$2::text::jsonb,$3)")
-            .bind(id).bind(defaults.to_string()).bind(plan.overrides_enabled).execute(&mut *db).await?
-    } else {
-        sqlx::query("update private.write_delivery_plan set defaults=$2::text::jsonb,overrides_enabled=$3,revision=$4
-            where course_run_id=$1::text::uuid and revision=$5")
-            .bind(id).bind(defaults.to_string()).bind(plan.overrides_enabled)
-            .bind(expected.checked_add(1).ok_or(BAD)?).bind(expected).execute(&mut *db).await?
-    };
-    if changed.rows_affected() != 1 {
-        return Err(ReadError::Conflict);
-    }
-    if !resets.is_empty() {
-        sqlx::query("delete from private.write_delivery_override where course_session_id=any($1::text[]::uuid[])")
-            .bind(resets).execute(&mut *db).await?;
-    }
-    for (rows,sql) in [(inserts,"insert into private.write_delivery_override(course_session_id,config)
-        select id::uuid,body::jsonb from unnest($1::text[],$2::text[]) as x(id,body)"),
-        (updates,"update private.write_delivery_override set config=x.body::jsonb from unnest($1::text[],$2::text[]) as x(id,body)
-         where course_session_id=x.id::uuid")] {
-        if rows.is_empty(){continue;}
-        let n=rows.len();
-        let (keys,contents):(Vec<_>,Vec<_>)=rows.into_iter().unzip();
-        let saved=sqlx::query(sql).bind(keys).bind(contents).execute(&mut *db).await?;
-        if saved.rows_affected()!=n as u64{return Err(ReadError::Conflict);}
-    }
-    Ok(())
+    changes
+        .save(
+            db,
+            id,
+            expected,
+            expected.checked_add(1).ok_or(BAD)?,
+            defaults.to_string(),
+            plan.overrides_enabled,
+        )
+        .await
 }

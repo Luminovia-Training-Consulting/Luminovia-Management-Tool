@@ -37,6 +37,10 @@ name = "routine_access"
 required-features = ["revamp-tools"]
 
 [[example]]
+name = "data_access_inventory"
+test = true
+
+[[example]]
 name = "reconcile_inventory"
 required-features = ["revamp-tools"]
 

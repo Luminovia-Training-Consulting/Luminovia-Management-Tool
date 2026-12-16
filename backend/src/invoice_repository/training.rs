@@ -92,31 +92,6 @@ impl Context {
             now: Timestamp::now(),
         })
     }
-
-    async fn window(
-        &self,
-        db: &mut PgConnection,
-        q: &'static str,
-    ) -> Result<Vec<PgRow>, ReadError> {
-        bounded(
-            sqlx::query(q)
-                .bind(self.begin.to_string())
-                .bind(self.end.to_string())
-                .bind(LIMIT)
-                .fetch_all(db)
-                .await?,
-        )
-    }
-}
-async fn selected(
-    db: &mut PgConnection,
-    q: &'static str,
-    ids: &[String],
-) -> Result<Vec<PgRow>, ReadError> {
-    if ids.is_empty() {
-        return Ok(vec![]);
-    }
-    bounded(sqlx::query(q).bind(ids).bind(LIMIT).fetch_all(db).await?)
 }
 fn number(n: i128) -> Result<serde_json::Number, ReadError> {
     money(n.try_into().map_err(|_| ReadError::Invalid)?).map_err(|_| ReadError::Invalid)

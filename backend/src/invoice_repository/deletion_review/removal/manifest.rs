@@ -159,15 +159,8 @@ fn validate_context(row: &sqlx::postgres::PgRow, kind: &str) -> Result<()> {
 pub(super) async fn target_absent(db: &mut PgConnection, op: &Operation) -> Result<()> {
     // Read the underlying relation, never an owner-filtered projection that
     // could hide a replacement row. The name comes only from the fixed registry.
-    let table = root(&op.result.kind)?;
-    let sql = format!("select 1 from {table} where id=$1::text::uuid");
-    if sqlx::query(AssertSqlSafe(sql))
-        .persistent(false)
-        .bind(&op.result.id)
-        .fetch_optional(db)
-        .await?
-        .is_some()
-    {
+    root(&op.result.kind)?;
+    if roots_dao::exists(db, &op.result.kind, &op.result.id).await? {
         return Err(CHANGED);
     }
     Ok(())

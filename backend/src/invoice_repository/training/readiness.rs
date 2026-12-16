@@ -1,11 +1,13 @@
+mod dao;
 pub(super) mod delivery;
 use super::{
     BTreeMap, HashMap, HashSet, PgConnection, PgRow, ReadError, Row, TimeZone, Timestamp, Value,
     json,
     operations::Course,
     receipts::{epoch, fingerprint},
-    selected, stamp,
+    stamp,
 };
+use dao::Input;
 #[derive(Default)]
 struct Contact {
     own: Option<bool>,
@@ -225,7 +227,7 @@ pub(super) async fn load(
     ids: &[String],
 ) -> Result<HashMap<String, Checks>, ReadError> {
     let mut data = HashMap::new();
-    for settings in selected(db, READ_SETTINGS, ids).await? {
+    for settings in Input::Settings.load(db, ids).await? {
         data.insert(
             settings.try_get::<String, _>("run_id")?,
             Checks {
@@ -241,7 +243,7 @@ pub(super) async fn load(
         );
     }
     let mut papers = crate::invoice_repository::exam_papers::Papers::default();
-    for row in selected(db, crate::invoice_repository::exam_papers::TRAINING, ids).await? {
+    for row in Input::Exams.load(db, ids).await? {
         papers.observe(&row)?;
     }
     for run in papers.ready_runs() {
@@ -249,28 +251,28 @@ pub(super) async fn load(
             checks.paper = true;
         }
     }
-    for r in selected(db, READ_CONTACTS, ids).await? {
+    for r in Input::Contacts.load(db, ids).await? {
         target(&mut data, &r)?.contact.add(&r)?;
     }
-    for r in selected(db, READ_OVERRIDES, ids).await? {
+    for r in Input::Overrides.load(db, ids).await? {
         target(&mut data, &r)?
             .overrides
             .insert(r.try_get(1)?, r.try_get(2)?);
     }
-    for r in selected(db, READ_PREPARED, ids).await? {
+    for r in Input::Prepared.load(db, ids).await? {
         target(&mut data, &r)?
             .prepared
             .insert((r.try_get(1)?, r.try_get(2)?), r.try_get(3)?);
     }
-    for r in selected(db, READ_ACCESS_CHECKS, ids).await? {
+    for r in Input::AccessChecks.load(db, ids).await? {
         target(&mut data, &r)?
             .access
             .insert(r.try_get(1)?, r.try_get(2)?);
     }
-    for r in selected(db, READ_OUTLINES, ids).await? {
+    for r in Input::Outlines.load(db, ids).await? {
         target(&mut data, &r)?.outlines.insert(r.try_get(1)?);
     }
-    for r in selected(db, READ_STAFF_SLOTS, ids).await? {
+    for r in Input::StaffSlots.load(db, ids).await? {
         target(&mut data, &r)?
             .links
             .entry((
@@ -282,13 +284,3 @@ pub(super) async fn load(
     }
     Ok(data)
 }
-
-const READ_SETTINGS:&str="select run_id::text,time_zone,venue,delivery_type,preparation_deadline::text,meeting_url,confirmed_schedule,confirmed_staffing,
- company_platform,url,defaults::text,overrides_enabled,required,without_exam_version,version,written,timed
- from private.training_exam_settings where run_id=any($1::text[]::uuid[]) limit $2";
-const READ_CONTACTS: &str = "select run_id::text,id::text,name,email,phone,own_id::text,configured::text,default_id::text from private.training_contacts where run_id=any($1::text[]::uuid[]) limit $2";
-const READ_OVERRIDES: &str = "select run_id::text,id::text,config::text from private.training_overrides where run_id=any($1::text[]::uuid[]) limit $2";
-const READ_PREPARED: &str = "select run_id::text,lecturer_id::text,teaching_day::text,schedule_key from private.training_prepared where run_id=any($1::text[]::uuid[]) limit $2";
-const READ_ACCESS_CHECKS: &str = "select run_id::text,lecturer_id::text,access_key from private.training_access_checks where run_id=any($1::text[]::uuid[]) limit $2";
-const READ_OUTLINES: &str = "select run_id::text,lecturer_id::text from private.training_outlines where run_id=any($1::text[]::uuid[]) limit $2";
-const READ_STAFF_SLOTS: &str = "select run_id::text,job_id::text,starts_at::text,ends_at::text,course_session_id::text from private.training_staff_slots where run_id=any($1::text[]::uuid[]) limit $2";

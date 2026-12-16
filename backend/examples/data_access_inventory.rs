@@ -21,7 +21,11 @@ fn markers(source: &str) -> Counts {
     }
 }
 
-fn visit(path: &Path, root: &Path, out: &mut impl Write) -> io::Result<()> {
+fn visit(
+    path: &Path,
+    root: &Path,
+    inspect: &mut impl FnMut(&Path, &str) -> io::Result<()>,
+) -> io::Result<()> {
     let mut entries = fs::read_dir(path)?.collect::<io::Result<Vec<_>>>()?;
     entries.sort_unstable_by_key(|e| e.file_name());
     for entry in entries {
@@ -34,20 +38,10 @@ fn visit(path: &Path, root: &Path, out: &mut impl Write) -> io::Result<()> {
             )));
         }
         if kind.is_dir() {
-            visit(&path, root, out)?;
+            visit(&path, root, inspect)?;
         } else if kind.is_file() && path.extension().is_some_and(|ext| ext == "rs") {
-            let counts = markers(&fs::read_to_string(&path)?);
-            if counts != Counts::default() {
-                let name = path.strip_prefix(root).map_err(io::Error::other)?;
-                writeln!(
-                    out,
-                    "{}\t{}\t{}\t{}",
-                    counts.queries,
-                    counts.raw,
-                    counts.asserted,
-                    name.display()
-                )?;
-            }
+            let name = path.strip_prefix(root).map_err(io::Error::other)?;
+            inspect(name, &fs::read_to_string(&path)?)?;
         }
     }
     Ok(())
@@ -57,7 +51,20 @@ fn main() -> io::Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut out = io::BufWriter::new(io::stdout().lock());
     writeln!(out, "query_markers\traw_sql\tassert_sql_safe\tfile")?;
-    visit(&root, &root, &mut out)?;
+    visit(&root, &root, &mut |name, source| {
+        let counts = markers(source);
+        if counts != Counts::default() {
+            writeln!(
+                out,
+                "{}\t{}\t{}\t{}",
+                counts.queries,
+                counts.raw,
+                counts.asserted,
+                name.display()
+            )?;
+        }
+        Ok(())
+    })?;
     out.flush()
 }
 
@@ -75,5 +82,66 @@ mod tests {
                 asserted: 1
             }
         );
+    }
+
+    #[test]
+    fn training_only_executes_queries_in_daos() -> io::Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/invoice_repository");
+        let mut files = 0;
+        let mut inspect = |path: &Path, source: &str| {
+            let name = path.file_name().unwrap().to_str().unwrap();
+            if name == "dao.rs" || name.ends_with("_dao.rs") {
+                return Ok(());
+            }
+            files += 1;
+            for token in [
+                "sqlx::query",
+                "query(",
+                "query_scalar(",
+                "query_as(",
+                ".execute(",
+                ".fetch(",
+                ".fetch_optional(",
+                ".fetch_all(",
+                ".fetch_one(",
+                "raw_sql(",
+                "AssertSqlSafe(",
+            ] {
+                assert!(
+                    !source.contains(token),
+                    "move {token} in {} into its DAO",
+                    path.display()
+                );
+            }
+            Ok(())
+        };
+        inspect(
+            Path::new("training.rs"),
+            &fs::read_to_string(root.join("training.rs"))?,
+        )?;
+        visit(&root.join("training"), &root, &mut inspect)?;
+        assert!(files > 1);
+        Ok(())
+    }
+
+    #[test]
+    fn dynamic_sql_requires_explicit_review() -> io::Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        visit(&root, &root, &mut |path, source| {
+            let path = path.to_string_lossy().replace('\\', "/");
+            let limits = match path.strip_prefix("invoice_repository/").unwrap_or("") {
+                "deletion_review/catalog.rs"
+                | "deletion_review/removal/cleanup.rs"
+                | "deletion_review/snapshot.rs" => 2,
+                "deletion_review/confirm.rs" | "deletion_review/removal/manifest.rs" => 3,
+                "deletion_review/removal/account.rs" | "mail_worker/recipient.rs" => 1,
+                "deletion_review/removal/apply.rs" => 5,
+                _ => 0,
+            };
+            let counts = markers(source);
+            assert_eq!(counts.raw, 0, "raw SQL batch in {path}");
+            assert!(counts.asserted <= limits, "new dynamic statement in {path}");
+            Ok(())
+        })
     }
 }

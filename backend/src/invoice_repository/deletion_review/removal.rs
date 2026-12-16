@@ -11,6 +11,7 @@ pub(super) mod account;
 mod apply;
 mod auth;
 pub(super) mod cleanup;
+mod dao;
 mod dependents;
 pub use auth::configure;
 mod assignment;
@@ -257,7 +258,7 @@ impl Worker<'_> {
                 uploads = manifest::uploads(&mut tx, &current).await?;
                 if uploads == 0 {
                     manifest::snapshot(&mut tx, &operation, &catalog, &current, &a).await?;
-                    apply::check_access(&mut tx, &operation, &current).await?;
+                    dao::access(&mut tx, &operation, &catalog, &current).await?;
                     apply::check_before_release(&mut tx, &catalog, &current, &operation).await?;
                 }
                 scope = Some(current);

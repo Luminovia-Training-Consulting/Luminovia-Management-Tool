@@ -2,23 +2,7 @@
 use super::*;
 use authority::Actor;
 pub(super) fn root(kind: &str) -> Option<&'static str> {
-    Some(match kind {
-        "assignment" => "public.job_claims",
-        "course_session" => "public.course_sessions",
-        "wiki_page" => "public.wiki_pages",
-        "forum_thread" => "public.forum_threads",
-        "forum_post" => "public.forum_posts",
-        "chat_room" => "public.chat_rooms",
-        "message" => "public.messages",
-        "resource_comment" => "private.resource_comments",
-        "course_review" => "public.course_reviews",
-        "contract" => "public.contracts",
-        "invoice" => "public.invoices",
-        "payment" => "public.payment_records",
-        "building_block" => "public.building_blocks",
-        "saved_job_view" => "private.saved_job_views",
-        _ => return None,
-    })
+    roots_dao::additional(kind)
 }
 
 pub(super) fn scope(c: &Catalog, kind: &str, id: &str) -> Result<Scope> {
@@ -109,15 +93,7 @@ pub(super) async fn authorize(
             .await?;
         return Ok(a.label.is_some());
     }
-    let table = root(kind).ok_or(DENIED)?;
-    let source = projection(table).unwrap_or(table);
-    Ok(sqlx::query(AssertSqlSafe(format!(
-        "select id from {source} where id=$1::text::uuid"
-    )))
-    .bind(id)
-    .fetch_optional(db)
-    .await?
-    .is_some())
+    roots_dao::visible(db, kind, id).await
 }
 
 async fn scoped(db: &mut PgConnection, a: &Actor, kind: &str, id: &str) -> Result<Option<Value>> {

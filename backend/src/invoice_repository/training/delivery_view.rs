@@ -5,6 +5,7 @@ use super::{
     stamp, utc,
 };
 use crate::invoice_repository::arguments;
+mod dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Job {
@@ -96,29 +97,46 @@ pub(in crate::invoice_repository) async fn summaries(
     if ids.is_empty() {
         return Ok(HashMap::new());
     }
-    for row in bounded(sqlx::query("select o.id::text,a.sessions::text from private.delivery_offers o left join private.delivery_agreements a on a.id=o.id where o.id=any($1::text[]::uuid[]) limit $2").bind(ids).bind(LIMIT).fetch_all(&mut *db).await?)?{
- let mut summary=Summary::default();
- if let Some(raw)=row.try_get::<Option<&str>,_>(1)?{
- for session in bounded(serde_json::from_str::<Vec<Value>>(raw).map_err(|_|ReadError::Invalid)?)?{
- let config=&session["config"];
- summary.add(config["mode"].as_str(),config["venue"]["city"].as_str(),config["venue"]["country"].as_str());
- }
- }
- summaries.insert(row.try_get(0)?,summary);
- }
+    for (id, sessions) in bounded(dao::offer_sessions(db, ids, LIMIT).await?)? {
+        let mut summary = Summary::default();
+        if let Some(raw) = sessions.as_deref() {
+            for session in
+                bounded(serde_json::from_str::<Vec<Value>>(raw).map_err(|_| ReadError::Invalid)?)?
+            {
+                let config = &session["config"];
+                summary.add(
+                    config["mode"].as_str(),
+                    config["venue"]["city"].as_str(),
+                    config["venue"]["country"].as_str(),
+                );
+            }
+        }
+        summaries.insert(id, summary);
+    }
     let pending: Vec<_> = summaries
         .iter()
         .filter(|(_, s)| s.count == 0)
         .map(|(id, _)| id.clone())
         .collect();
     if !pending.is_empty() {
-        for row in bounded(sqlx::query("select mode,city,country,overrides_enabled,slot_mode,has_venue,slot_city,slot_country,id::text from private.delivery_places where id=any($1::text[]::uuid[]) and not exists(select from private.delivery_agreements a where a.id=delivery_places.id) limit $2").bind(pending).bind(LIMIT).fetch_all(db).await?)?{
- let enabled:bool=row.try_get(3)?;
- let fallback:Option<&str>=row.try_get(0)?;
- let mode=if enabled {row.try_get::<Option<&str>,_>(4)?.or(fallback)}else{fallback};
- let changed=enabled&&row.try_get::<Option<bool>,_>(5)?.unwrap_or(false);
- summaries.get_mut(row.try_get::<&str,_>(8)?).ok_or(ReadError::Invalid)?.add(mode,row.try_get(if changed {6}else{1})?,row.try_get(if changed{7}else{2})?);
- }
+        for row in bounded(dao::fallback_places(db, &pending, LIMIT).await?)? {
+            let enabled: bool = row.try_get(3)?;
+            let fallback: Option<&str> = row.try_get(0)?;
+            let mode = if enabled {
+                row.try_get::<Option<&str>, _>(4)?.or(fallback)
+            } else {
+                fallback
+            };
+            let changed = enabled && row.try_get::<Option<bool>, _>(5)?.unwrap_or(false);
+            summaries
+                .get_mut(row.try_get::<&str, _>(8)?)
+                .ok_or(ReadError::Invalid)?
+                .add(
+                    mode,
+                    row.try_get(if changed { 6 } else { 1 })?,
+                    row.try_get(if changed { 7 } else { 2 })?,
+                );
+        }
     }
     Ok(summaries
         .into_iter()
@@ -164,10 +182,6 @@ impl Audience {
  "meeting_id":show("meeting_id"),"meeting_access":show("meeting_access"),"teaching_instructions":visible.then_some(&config["teaching_instructions"])})
     }
 }
-const RUN:&str="select organisation_id::text,delivery_type,manager,learner,revision,defaults::text,overrides_enabled,company_platform,offered,enrolled,published
- from private.delivery_runs where id=$1::text::uuid";
-const SLOTS:&str="select id::text,starts_at::text,ends_at::text,instructor,config::text from private.delivery_slots s
- where run_id=$1::text::uuid order by s.starts_at,s.id limit $2";
 pub(super) async fn delivery(db: &mut PgConnection, id: &str) -> Result<Value, ReadError> {
     render(db, id, false).await.map(|(value, _, _)| value)
 }
@@ -182,11 +196,7 @@ async fn render(
     id: &str,
     require_manager: bool,
 ) -> Result<(Value, bool, bool), ReadError> {
-    let r = sqlx::query(RUN)
-        .bind(id)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(ReadError::Denied)?;
+    let r = dao::run(db, id).await?.ok_or(ReadError::Denied)?;
     let manager: bool = r.try_get("manager")?;
     if require_manager && !manager {
         return Err(ReadError::Denied);
@@ -209,19 +219,13 @@ async fn render(
     let mut locked = r.try_get::<bool, _>("offered")? || r.try_get::<bool, _>("enrolled")?;
     let now = Timestamp::now();
     let mut slots = vec![];
-    for row in bounded(
-        sqlx::query(SLOTS)
-            .bind(id)
-            .bind(LIMIT)
-            .fetch_all(db)
-            .await?,
-    )? {
+    for (id, start, end, instructor, overrides) in bounded(dao::slots(db, id, LIMIT).await?)? {
         slots.push(Slot {
-            id: row.try_get(0)?,
-            start: stamp(row.try_get(1)?)?,
-            end: stamp(row.try_get(2)?)?,
-            instructor: row.try_get(3)?,
-            overrides: row.try_get(4)?,
+            id,
+            start: stamp(&start)?,
+            end: stamp(&end)?,
+            instructor,
+            overrides,
         });
     }
     let audience = Audience {

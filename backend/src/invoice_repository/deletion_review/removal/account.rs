@@ -44,6 +44,7 @@ pub(super) async fn creation_digest(db: &mut PgConnection, id: &str) -> Result<O
 pub(in crate::invoice_repository::deletion_review) async fn extend(
     db: &mut PgConnection,
     id: &str,
+    cat: &Catalog,
     scope: &Scope,
     snapshot: &mut Value,
 ) -> Result<()> {
@@ -90,7 +91,7 @@ pub(in crate::invoice_repository::deletion_review) async fn extend(
     )?
     .into_iter()
     .collect::<BTreeSet<_>>();
-    let uncovered = uncovered_auth_references(db, id, Some(scope)).await?;
+    let uncovered = uncovered_auth_references(db, id, Some((cat, scope))).await?;
     if uncovered > 0 {
         snapshot["blockers"].as_array_mut().ok_or(INVALID)?.push(
             json!({"code":"referenced","kind":"protected_auth_references","count":uncovered}),
@@ -152,7 +153,7 @@ pub(super) async fn reconcile(
 async fn uncovered_auth_references(
     db: &mut PgConnection,
     id: &str,
-    scope: Option<&Scope>,
+    review: Option<(&Catalog, &Scope)>,
 ) -> Result<usize> {
     let mut constraints = checked(
         sqlx::query_as::<_, (i64, String)>(
@@ -190,12 +191,14 @@ async fn uncovered_auth_references(
         if hashes.is_empty() {
             continue;
         }
-        let Some(predicate) = scope.and_then(|s| s.selector(&table)) else {
+        let Some((cat, predicate)) =
+            review.and_then(|(cat, s)| s.selector(&table).map(|p| (cat, p)))
+        else {
             unresolved += hashes.len();
             continue;
         };
         catalog::table(&table)?;
-        let keys = apply::primary_key(db, &table).await?;
+        let keys = cat.primary_key(&table)?;
         let sql = format!(
             "select row({keys})::text
              from {table} x where {predicate} limit 50001"

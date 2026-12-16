@@ -1,8 +1,9 @@
 //! Reuse the same checklist for cards, overview and dashboard. Only the
 //! minimum DTO for the requested surface crosses the HTTP boundary.
+mod dao;
 use super::{
-    Deserialize, HashMap, HashSet, InvoiceRepository, InvoiceSession, PgConnection, PgRow,
-    ReadError, Row, Timestamp, Value, json,
+    Deserialize, HashMap, HashSet, InvoiceRepository, InvoiceSession, PgConnection, ReadError,
+    Timestamp, Value, json,
     operations::{Course, schedules},
     parse_uuid_bytes,
     readiness::{self, Check, Checks},
@@ -64,46 +65,37 @@ impl Request {
             Self::Overview(_) => "/rpc/course_readiness_overview",
         }
     }
-    async fn rows(&self, db: &mut PgConnection, now: Timestamp) -> Result<Vec<PgRow>, ReadError> {
+    async fn rows(
+        &self,
+        db: &mut PgConnection,
+        now: Timestamp,
+    ) -> Result<Vec<dao::Run>, ReadError> {
         let cutoff = Timestamp::from_microsecond(now.as_microsecond() - 30 * 86400 * 1000000)
             .map_err(|_| ReadError::Invalid)?;
-        let rows=match self{
- Self::Cards(ids)=>sqlx::query("select id::text,title,organisation_id::text from private.readiness_runs where id=any($1::text[]::uuid[])").bind(ids).fetch_all(db).await?,
- Self::Next(job)=>sqlx::query("select id::text,title,organisation_id::text from private.readiness_runs r
- where exists(select from private.readiness_next_jobs j where j.run_id=r.id and j.job_id=$1::text::uuid and j.ends_at>$2::text::timestamptz)
- and (not exists(select from private.training_slots s where s.run_id=r.id)
- or exists(select from private.training_slots s where s.run_id=r.id and s.ends_at>=$3::text::timestamptz)) limit 1")
- .bind(job).bind(now.to_string()).bind(cutoff.to_string()).fetch_all(db).await?,
- Self::Overview(past)=>overview_rows(db,if *past {cutoff} else {now}).await?
- };
-        Ok(rows)
+        match self {
+            Self::Cards(ids) => dao::cards(db, ids).await,
+            Self::Next(job) => dao::next(db, job, now, cutoff).await,
+            Self::Overview(past) => overview_rows(db, if *past { cutoff } else { now }).await,
+        }
     }
 }
 // Keep only the best 250 rows. Unscheduled courses come first and
 // the course UUID breaks equal-start ties. Fetch metadata after ranking.
-async fn overview_rows(db: &mut PgConnection, cutoff: Timestamp) -> Result<Vec<PgRow>, ReadError> {
+async fn overview_rows(
+    db: &mut PgConnection,
+    cutoff: Timestamp,
+) -> Result<Vec<dao::Run>, ReadError> {
     const PAGE: usize = 250;
     let mut selected = std::collections::BTreeSet::new();
-    let mut rows=sqlx::query("select r.id::text,s.starts_at::text
-        from private.readiness_runs r left join private.training_slots s on s.run_id=r.id
-        where not exists(select from private.training_slots x where x.run_id=r.id)
-        or exists(select from private.training_slots x where x.run_id=r.id and x.ends_at>=$1::text::timestamptz)
-        order by r.id").bind(utc(cutoff)).fetch(&mut *db);
     let mut current: Option<(Option<Timestamp>, String)> = None;
-    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        let row = row?;
-        let key: &str = row.try_get("id")?;
-        let start = row
-            .try_get::<Option<&str>, _>("starts_at")?
-            .map(crate::invoice_repository::period::stamp)
-            .transpose()?;
+    dao::starts(db, cutoff, |key, start| {
         if let Some((first, id)) = &mut current
             && id.as_str() == key
         {
             if let Some(at) = start {
                 *first = Some(first.map_or(at, |old| old.min(at)));
             }
-            continue;
+            return;
         }
         if let Some(entry) = current.replace((start, key.to_owned())) {
             selected.insert(entry);
@@ -111,8 +103,8 @@ async fn overview_rows(db: &mut PgConnection, cutoff: Timestamp) -> Result<Vec<P
                 selected.pop_last();
             }
         }
-    }
-    drop(rows);
+    })
+    .await?;
     if let Some(entry) = current {
         selected.insert(entry);
     }
@@ -124,14 +116,7 @@ async fn overview_rows(db: &mut PgConnection, cutoff: Timestamp) -> Result<Vec<P
         .take(PAGE)
         .map(|(_, id)| id)
         .collect::<Vec<_>>();
-    Ok(sqlx::query(
-        "select r.id::text,r.title,r.organisation_id::text,r.organisation_name,r.time_zone
-        from unnest($1::text[]::uuid[]) with ordinality picked(id,pos)
-        join private.readiness_runs r on r.id=picked.id order by picked.pos",
-    )
-    .bind(ids)
-    .fetch_all(db)
-    .await?)
+    dao::details(db, &ids).await
 }
 
 fn progress(c: &Course, checks: &[Check]) -> Value {
@@ -142,7 +127,7 @@ fn progress(c: &Course, checks: &[Check]) -> Value {
 fn overview(
     c: &Course,
     settings: &Checks,
-    row: &PgRow,
+    row: &dao::Run,
     now: Timestamp,
     actor: &str,
 ) -> Result<Value, ReadError> {
@@ -166,8 +151,8 @@ fn overview(
     };
     result["status"] = json!(status);
     result["checks"] = json!(checks);
-    result["organisation_name"] = json!(row.try_get::<Option<&str>, _>("organisation_name")?);
-    result["time_zone"] = json!(row.try_get::<&str, _>("time_zone")?);
+    result["organisation_name"] = json!(row.name);
+    result["time_zone"] = json!(row.zone.as_deref().ok_or(ReadError::Invalid)?);
     result["starts_at"] = json!(start.map(utc));
     result["ends_at"] = json!(end.map(utc));
     result["as_of"] = json!(utc(now));
@@ -183,15 +168,15 @@ impl InvoiceRepository {
     ) -> Result<Vec<u8>, ReadError> {
         let mut tx = self.scoped(&session, false, request.0.path()).await?;
         let now = Timestamp::now();
-        let rows = request.0.rows(&mut tx, now).await?;
+        let mut rows = request.0.rows(&mut tx, now).await?;
         let mut courses = HashMap::new();
         let mut ids = Vec::with_capacity(rows.len());
-        for r in &rows {
-            let id: String = r.try_get(0)?;
+        for r in &mut rows {
+            let id = std::mem::take(&mut r.id);
             ids.push(id.clone());
             courses.insert(
                 id.clone(),
-                Course::empty(id, r.try_get(1)?, r.try_get(2)?, now),
+                Course::empty(id, std::mem::take(&mut r.title), r.company.take(), now),
             );
         }
         schedules(&mut tx, &ids, &mut courses).await?;

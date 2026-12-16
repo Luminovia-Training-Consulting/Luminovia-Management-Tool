@@ -1,4 +1,5 @@
 use super::*;
+mod dao;
 use crate::invoice_repository::chat_effects::Hide as ArchiveHide;
 
 #[derive(Deserialize)]
@@ -224,32 +225,14 @@ pub(super) struct Reaction {
 
 pub(super) async fn react(db: &mut PgConnection, p: Reaction) -> Result<Value> {
     let message = id(&p.p_message_id)?;
-    sqlx::query("select room_id from private.messaging_message_keys where id=$1::text::uuid and deleted_at is null")
-        .bind(&message).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    if !dao::reaction_target_exists(db, &message).await? {
+        return Err(DENIED);
+    }
     if !matches!(p.p_emoji.as_str(), "👍" | "❤️" | "🎉" | "💡" | "👀" | "✅") {
         return Err(BAD);
     }
     let removed = p.p_remove.then(|| jiff::Timestamp::now().to_string());
-    let updated = sqlx::query(
-        "update private.messaging_write_reaction set removed_at=$3::text::timestamptz
-        where message_id=$1::text::uuid and emoji=$2",
-    )
-    .bind(&message)
-    .bind(&p.p_emoji)
-    .bind(&removed)
-    .execute(&mut *db)
-    .await?;
-    if updated.rows_affected() == 0 {
-        sqlx::query(
-            "insert into private.messaging_write_reaction(message_id,user_id,emoji,removed_at)
-            values($1::text::uuid,auth.uid(),$2,$3::text::timestamptz)",
-        )
-        .bind(message)
-        .bind(p.p_emoji)
-        .bind(removed)
-        .execute(db)
-        .await?;
-    }
+    dao::write_reaction(db, &message, &p.p_emoji, removed.as_deref()).await?;
     Ok(Value::Null)
 }
 
@@ -264,30 +247,13 @@ pub(super) struct Hide {
 struct Generation(i64);
 impl Generation {
     async fn lock(db: &mut PgConnection, room: &str) -> Result<Self> {
-        let version=sqlx::query_scalar("select hidden_generation from private.messaging_write_generation where room_id=$1::text::uuid for update")
-            .bind(room).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let version = dao::lock_hidden_generation(db, room).await?.ok_or(DENIED)?;
         kind(db, room).await?;
         Ok(Self(version))
     }
     async fn commit(self, db: &mut PgConnection, room: &str, clear: bool) -> Result<Value> {
         let next = self.0.checked_add(1).ok_or(INVALID)?;
-        let query = if clear {
-            "update private.messaging_write_clear set personal_history_cleared=true,
-             personal_archived=false,pinned=false,pinned_rank=null,manual_unread_at=null,
-             hidden_generation=$3 where room_id=$1::text::uuid and hidden_generation=$2"
-        } else {
-            "update private.messaging_write_generation set hidden_generation=$3
-             where room_id=$1::text::uuid and hidden_generation=$2"
-        };
-        if sqlx::query(query)
-            .bind(room)
-            .bind(self.0)
-            .bind(next)
-            .execute(db)
-            .await?
-            .rows_affected()
-            != 1
-        {
+        if !dao::advance_hidden_generation(db, room, self.0, next, clear).await? {
             return Err(DENIED);
         }
         Ok(Value::Null)
@@ -296,13 +262,7 @@ impl Generation {
 
 pub(super) async fn hide(db: &mut PgConnection, p: Hide) -> Result<Value> {
     let message = id(&p.p_message_id)?;
-    let room: String = sqlx::query_scalar(
-        "select room_id::text from private.messaging_message_keys where id=$1::text::uuid",
-    )
-    .bind(&message)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let room = dao::message_room(db, &message).await?.ok_or(DENIED)?;
     let generation = Generation::lock(db, &room).await?;
     if !ArchiveHide::Message(&message).apply(db).await? {
         return Ok(Value::Null);

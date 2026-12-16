@@ -1,8 +1,11 @@
 //! Stable identifiers for existing acknowledgements. These are legacy change
 //! detectors only. Authentication and task access are independent of the digest.
+#[path = "receipts/dao.rs"]
+mod dao;
+
 use super::{
-    HashMap, HashSet, PgConnection, ReadError, Row, Timestamp, Value, json, operations::Course,
-    selected, stamp, utc,
+    HashMap, HashSet, PgConnection, ReadError, Timestamp, Value, json, operations::Course, stamp,
+    utc,
 };
 
 pub(in crate::invoice_repository) fn fingerprint(source: &str) -> String {
@@ -76,27 +79,17 @@ pub(super) struct History {
 impl History {
     pub(super) async fn load(db: &mut PgConnection, ids: &[String]) -> Result<Self, ReadError> {
         let mut history = Self::default();
-        for r in selected(db, READ_RECEIPTS, ids).await? {
-            history
-                .acks
-                .insert((r.try_get(0)?, r.try_get(1)?, r.try_get(2)?));
-        }
-        for r in selected(db, READ_ESCALATIONS, ids).await? {
-            let state: &str = r.try_get(4)?;
-            let due = r
-                .try_get::<Option<&str>, _>(5)?
-                .map(stamp)
-                .transpose()?
-                .map(utc);
+        history.acks.extend(dao::receipts(db, ids).await?);
+        for r in dao::escalations(db, ids).await? {
+            let due = r.due_at.as_deref().map(stamp).transpose()?.map(utc);
             let task = Task {
-                active: matches!(state, "open" | "doing"),
-                receipt: r.try_get(2)?,
-                detail: json!({"id":r.try_get::<&str,_>(3)?,
- "state":state,"due_at":due,"assignee":r.try_get::<&str,_>(6)?}),
+                active: matches!(r.state.as_str(), "open" | "doing"),
+                receipt: r.fingerprint,
+                detail: json!({"id":r.id,"state":r.state,"due_at":due,"assignee":r.assignee}),
             };
             history
                 .tasks
-                .entry((r.try_get(0)?, r.try_get(1)?))
+                .entry((r.run, r.issue))
                 .or_default()
                 .push(task);
         }
@@ -120,7 +113,3 @@ impl History {
         json!({"run_id":c.id,"title":c.title,"starts_at":utc(c.start),"code":code,"fingerprint":key,"acknowledged":acknowledged,"escalation":escalation})
     }
 }
-
-const READ_RECEIPTS: &str = "select run_id::text,issue,fingerprint from private.training_receipts where run_id=any($1::text[]::uuid[]) limit $2";
-const READ_ESCALATIONS:&str="select run_id::text,issue,fingerprint,id::text,state::text,due_at::text,display_name
- from private.training_escalations e where run_id=any($1::text[]::uuid[]) order by e.created_at desc,e.id limit $2";

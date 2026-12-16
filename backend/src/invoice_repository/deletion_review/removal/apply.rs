@@ -85,6 +85,7 @@ pub(super) async fn run(mut state: Verified, p: &Permit<'_>) -> Result<()> {
     let dependents = dependents::capture(db, op).await?;
     // Freeze exact identities once. Parent links can disappear while processing
     // the reverse-order queue. Never rerun a stored or user-provided selector.
+    let mut views = dao::access(db, op, &state.catalog, s).await?;
     let mut pending = Vec::new();
     let mut total = 0;
     for (table, predicate) in &s.0 {
@@ -95,7 +96,7 @@ pub(super) async fn run(mut state: Verified, p: &Permit<'_>) -> Result<()> {
         if expected == 0 {
             continue;
         }
-        let keys = primary_key(db, table).await?;
+        let keys = state.catalog.primary_key(table)?;
         let select =
             format!("select row({keys})::text from {table} x where {predicate} limit 50001");
         let ids = checked(
@@ -112,7 +113,7 @@ pub(super) async fn run(mut state: Verified, p: &Permit<'_>) -> Result<()> {
             return Err(CHANGED);
         }
         if !ids.is_empty() {
-            pending.push((table, keys, ids, view(db, table).await?))
+            pending.push((table, keys, ids, views.remove(table).ok_or(DENIED)?))
         }
     }
     let target = root(&op.result.kind)?;
@@ -208,28 +209,6 @@ pub(super) async fn run(mut state: Verified, p: &Permit<'_>) -> Result<()> {
     state.tx.commit().await?;
     Ok(())
 }
-pub(super) async fn primary_key(db: &mut PgConnection, table: &str) -> Result<String> {
-    let keys=sqlx::query_scalar::<_,String>("select a.attname::text from pg_catalog.pg_constraint c
- cross join lateral unnest(c.conkey) with ordinality k(att,n) join pg_catalog.pg_attribute a on a.attrelid=c.conrelid and a.attnum=k.att
- where c.contype='p' and c.conrelid=$1::text::regclass order by k.n")
- .bind(table).fetch_all(db).await?;
-    if keys.is_empty()
-        || keys.iter().any(|k| {
-            k.is_empty()
-                || !k
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-        })
-    {
-        return Err(INVALID);
-    }
-    Ok(keys
-        .iter()
-        .map(|k| format!("x.{k}"))
-        .collect::<Vec<_>>()
-        .join(","))
-}
-
 async fn bind_keys(db: &mut PgConnection, ids: &[String]) -> Result<()> {
     let encoded = serde_json::to_string(ids).map_err(|_| INVALID)?;
     if encoded.len() > BYTES {
@@ -239,31 +218,5 @@ async fn bind_keys(db: &mut PgConnection, ids: &[String]) -> Result<()> {
         .bind(encoded)
         .execute(db)
         .await?;
-    Ok(())
-}
-async fn view(db: &mut PgConnection, table: &str) -> Result<String> {
-    catalog::table(table)?;
-    let oid=sqlx::query_scalar::<_,i64>("select t.oid::bigint from pg_class t join pg_class v on v.relname='removal_'||t.oid::text
-    and v.relnamespace='private'::regnamespace and v.relkind='v'
-    where t.oid=$1::text::regclass and has_table_privilege(current_user,v.oid,'DELETE')
-    and has_table_privilege(current_user,v.oid,'SELECT')
-    and exists(select from pg_trigger g where g.tgrelid=t.oid and g.tgenabled in ('O','A')
-        and g.tgfoid='private.guard_permanent_deletion()'::regprocedure)
-    and (t.oid<>'public.documents'::regclass or has_column_privilege(current_user,v.oid,'current_version_id','UPDATE'))")
-    .bind(table).fetch_optional(db).await?.ok_or(DENIED)?;
-    Ok(format!("private.removal_{oid}"))
-}
-pub(super) async fn check_access(
-    db: &mut PgConnection,
-    op: &Operation,
-    scope: &Scope,
-) -> Result<()> {
-    let counts = &op.expected.as_ref().ok_or(CHANGED)?["counts"];
-    for (t, _) in &scope.0 {
-        if counts[t].as_u64().ok_or(CHANGED)? > 0 {
-            view(db, t).await?;
-            primary_key(db, t).await?;
-        }
-    }
     Ok(())
 }
