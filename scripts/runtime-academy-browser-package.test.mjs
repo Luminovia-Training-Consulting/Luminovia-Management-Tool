@@ -56,8 +56,8 @@ import {
 import {
   academyDatabaseComposeArguments,
   readStagedAcademyDocumentBrand,
-  renewAcademyInstallationLicence,
-} from "./testing/academy-installation.mjs";
+} from "./academy-installation.mjs";
+import { renewAcademyInstallationLicence } from "./testing/academy-installation.mjs";
 import {
   describeAcademyRuntime,
   initializeAcademyRuntime,
@@ -2117,7 +2117,7 @@ writeFileSync(process.argv[2], "");
   acquireAcademyBrowserMaintenanceLock(root).release();
 });
 
-test("points database bootstrap only at the matching private staged Compose project", async (t) => {
+test("binds the native database socket witness to the matching private staged Compose project", async (t) => {
   const { root, inputs, expected } = await installFixture(t);
   await assert.rejects(academyDatabaseComposeArguments(root, expected), {
     code: "ENOENT",
@@ -2138,25 +2138,50 @@ test("points database bootstrap only at the matching private staged Compose proj
     /academy_database_staged_manifest_changed/,
   );
   writeFileSync(manifestPath, original);
-  const args = await academyDatabaseComposeArguments(root, expected);
-  assert.deepEqual(args.slice(0, 5), [
+  const compose = [
     "compose",
     "--env-file",
     join(root, "runtime.env"),
     "--project-name",
     inputs.config.compose_project,
+    "-f",
+    fileURLToPath(
+      new URL("../deploy/hostinger/selfhost/compose.yml", import.meta.url),
+    ),
+    "-f",
+    fileURLToPath(
+      new URL("../deploy/academy/compose.override.yml", import.meta.url),
+    ),
+  ];
+  const witness = ["exec", "-T", "db"];
+  assert.deepEqual(await academyDatabaseComposeArguments(root, expected), [
+    ...compose,
+    ...witness,
   ]);
-  assert.deepEqual(args.slice(-8), [
-    "exec",
-    "-T",
-    "db",
-    "psql",
-    "-U",
-    "postgres",
-    "-d",
-    "postgres",
+
+  const runtime = join(root, "runtime.env");
+  writeFileSync(
+    runtime,
+    [
+      readFileSync(runtime, "utf8"),
+      "ACADEMY_MAIL_SOCKET_DIR=/fixture/socket",
+      "ACADEMY_MAIL_CREDENTIAL_DIR=/fixture/credentials",
+      "ACADEMY_MAIL_BINARY_DIR=/fixture/bin",
+      "ACADEMY_MAIL_WORKER_UID=10001",
+      "ACADEMY_MAIL_WORKER_GID=10001",
+      "",
+    ].join("\n"),
+  );
+  assert.deepEqual(await academyDatabaseComposeArguments(root, expected), [
+    ...compose,
+    "-f",
+    fileURLToPath(
+      new URL("../deploy/academy/compose.native-mail.yml", import.meta.url),
+    ),
+    ...witness,
   ]);
   for (const mismatch of [
+    { installation_id: "a23c5015-398f-4d6a-9dd2-f7bb1d8b27ca" },
     { edition: "customer-self-hosted" },
     { release_commit: "b".repeat(40) },
   ])

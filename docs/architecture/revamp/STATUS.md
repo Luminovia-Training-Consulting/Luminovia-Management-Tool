@@ -783,11 +783,13 @@ The operator uses its own UTC clock for installation pinning, initial profile
 admission, status and licence windows. It compares the stored validity dates
 with the persisted terms and checks activation again before committing a
 prepare or enable command. Expired licences can still disable access.
-Every installation profile requires a pinned native operator for these
-writes. Only a historical schema fixture retains the psql mutation adapter.
-The read-only compatibility transport sends timestamp and capacity facts
-to `--read-inventory`. Direct and snapshot reads share the ledger digest
-and licence-window rules. Legacy schema replay remains a separate command.
+Every installation profile requires a pinned `luminovia-academy` operator
+for writes, installation status and health inventory. Configure its absolute
+path in `PORTAL_ACADEMY_OPERATOR_BIN` and provide the private PostgreSQL
+socket to the invoking account. Health verifies the socket against the
+inspected database container. Only disposable historical fixtures retain
+the psql status and mutation adapters. Schema replay remains a separate
+upgrade command using the database container's psql.
 Storage-only health checks compare the installed ledger with the release pin
 without unpacking a local SQL archive. The operator validates container
 ownership and ingress before database access and computes the Academy

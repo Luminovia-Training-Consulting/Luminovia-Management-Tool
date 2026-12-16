@@ -239,11 +239,12 @@ returning. Keep the matching scripts and binary together.
 
 ### Rust-only installation commands
 
-For an installation already provisioned with the required storage schema, set
-`PORTAL_RUST_STORAGE_ONLY=1` in the operator environment. Preparation, licence
-renewal, course access, status and health then require the verified Rust
-executable. The legacy migration runner is disabled. The same restriction
-applies if the private Compose runtime already specifies this mode.
+Preparation, licence renewal, course access, status and health require the
+verified Rust operator in every installation profile. For an installation
+already provisioned with the required storage schema, set
+`PORTAL_RUST_STORAGE_ONLY=1` in the operator environment. This disables
+schema replay. The same restriction applies if the private Compose runtime
+already specifies this mode.
 
 In storage-only mode the Rust inventory checks the installed ledger against
 this release's pinned 784 entries through `20261213161000`. It hashes each
@@ -260,27 +261,13 @@ finishes before connecting to PostgreSQL. The installation script still runs
 under Node, while the operator no longer starts a Node subprocess. The signing
 key stays with the vendor.
 
-All application writes require an explicit `PORTAL_ACADEMY_OPERATOR_BIN`
-and a verified Unix socket, including on installations that retain schema
-replay. Set these before preparation, first administrator setup, licence
-renewal or changing course access. A missing binary or socket stops the
-command before any application write. Only disposable historical fixtures
-under `scripts/testing` use the previous mutation interface.
-
-Without the storage-only flag and without a configured operator, status
-and monitoring can still read older installations through psql. The
-offline Rust command `--inventory-plan` validates the terms and prepares
-the read-only snapshot query for this compatibility path. SeaQuery builds
-the licence, ledger, storage and reservation reads. The historical transport
-retains a database-side SHA-256 digest so migration contents stay inside
-the offline database. The native operator hashes its ledger input in Rust.
-The operator
-does not connect to a database in this mode. Keep the generated plan
-private because an exact read includes the verified terms.
-The `--read-inventory` command accepts a single JSON header and a
-bounded snapshot (16 MiB). It checks the release identity and counts
-reservations once per anonymous token. The same Rust ledger implementation
-checks version order and fingerprints for direct and historical reads.
+Set `PORTAL_ACADEMY_OPERATOR_BIN` to the verified absolute path and configure
+the private Unix socket before running the installer, status command or
+monitor. This also applies to installations that retain schema replay.
+An unavailable operator or socket prevents a successful database check.
+The status and health commands never fall back to psql. Only disposable
+historical tests use the psql inventory adapter. The separate schema
+upgrade procedure below still requires psql inside the database container.
 
 Offline licence verification, customer registry decisions, runtime handoff
 verification, health reporting and public HTTP checks require Rust. Install
@@ -413,9 +400,16 @@ Use the [customer target acceptance procedure](TARGET-ACCEPTANCE.md) to collect 
 
 ## Read the installed release and licence state
 
-Use the signed licence and exact installed revision with the existing private operator connection.
+Use the signed licence and exact installed revision. For Compose, set the
+runtime root so the operator can verify the socket against the database
+container. Use the private socket mount described under
+[Rust-only installation commands](#rust-only-installation-commands).
 
 ```sh
+unset PGHOSTADDR PGOPTIONS PGSERVICE
+export PORTAL_ACADEMY_OPERATOR_BIN="$verified_absolute_operator_path"
+export PORTAL_ACADEMY_RUNTIME_ROOT="$runtime_root"
+export PGHOST="$runtime_root/data/operator-socket" PGDATABASE=postgres PGUSER=postgres PGPORT=5432
 node scripts/academy-installation.mjs "$signed_licence" "$licence_public_key" \
   "$installation_id" "$edition" "$release_commit" --status
 ```
@@ -467,22 +461,30 @@ For a portable handover, the [Academy data export](OFFBOARDING.md) provides cour
 
 ## Monitor a dedicated installation
 
-When `PORTAL_ACADEMY_OPERATOR_BIN` is set, install the matching
-`luminovia-academy` executable before updating the monitor. The operator
+Install the matching `luminovia-academy` executable and configure its
+private database socket before updating the monitor. The operator
 uses `--health-topology` to validate Docker ownership, networks, mounts
 and ingress before inventory access. It then uses `--health-report` to
 evaluate licence state, quota receipts, the migration ledger and service
 health. Both commands receive bounded JSON over stdin with an empty
 environment. The database transport keeps its separate socket checks.
-A rejected native command never triggers replay. Historical inventory
-transports can still supply release-specific ledger facts. The same Rust
-policy checks their quota usage and compares the ledger against the
-expected inventory. No JavaScript health policy is installed.
+A failed inventory check prevents a healthy report. For a signed schema 5 topology,
+append `--native-profile "$verified_profile_path"` to the monitor command.
+That option selects the expected service layout. Every layout requires
+the same Rust operator and socket verification.
 
 Save the JSON output from the successful `recovery.py backup` command to a root-owned file with permissions `0600`. Run the monitor from the source checkout of the deployed signed release, with the same expected installation and release as the deployment. The licence file and receipt must belong to the account running the monitor. A root operator can use a root-owned private copy of each. The key file contains the issuer's public verification key.
 
+Pass the verified absolute operator path and socket settings explicitly
+through `sudo`. If authentication requires a password file, add
+`PGPASSFILE="$private_password_file"` to the environment below. Use a
+private file readable by the monitoring account.
+
 ```sh
-sudo "$(command -v node)" scripts/academy-health.mjs \
+sudo env PORTAL_ACADEMY_OPERATOR_BIN="$verified_absolute_operator_path" \
+  PORTAL_RUST_STORAGE_ONLY="${PORTAL_RUST_STORAGE_ONLY:-0}" \
+  PGHOST="$runtime_root/data/operator-socket" PGDATABASE=postgres PGUSER=postgres PGPORT=5432 \
+  "$(command -v node)" scripts/academy-health.mjs \
   "$runtime_root" "$licence_file" "$licence_public_key" \
   "$installation_id" "$edition" "$release_commit" \
   --backup-receipt "$backup_receipt" --max-backup-age-hours 24 --expect-ingress

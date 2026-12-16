@@ -10,7 +10,6 @@ import { parseArgs, parseEnv } from "node:util";
 import { z } from "zod";
 import {
   academyHealthInventory,
-  inventoryBytes,
 } from "./academy-installation.mjs";
 import {
   requireAcademyOperator,
@@ -42,16 +41,14 @@ const inspectFormat = `{"id":{{json .Id}},
   "networks":{{json .NetworkSettings.Networks}},"ports":{{json .NetworkSettings.Ports}},
   "mounts":{{json .Mounts}}}`.replaceAll("\n", " ");
 
-function runDocker(args, input) {
+function runDocker(args) {
   const result = spawnSync(
     "docker",
     ["--host=unix:///var/run/docker.sock", ...args],
     {
-      input,
       encoding: "utf8",
       timeout: 15_000,
-      maxBuffer:
-        args[0] === "exec" && args[3] === "psql" ? inventoryBytes : 1024 * 1024,
+      maxBuffer: 1024 * 1024,
       env: { PATH: process.env.PATH },
     },
   );
@@ -209,6 +206,7 @@ export async function monitorAcademy(
   )
     throw new Error("academy_health_input");
   const configured = process.env.PORTAL_ACADEMY_OPERATOR_BIN;
+  requireAcademyOperator(configured);
   const binary = offlineAcademyOperator();
   const licence = verifyAcademyLicence(envelope, publicKey, expected, now);
   // Reuse the staged identity and private runtime verification. Execute only
@@ -303,27 +301,7 @@ export async function monitorAcademy(
   if (services.db === "healthy") {
     try {
       const db = records.find((record) => record.service === "db").id;
-      current = await readInventory({ envelope, publicKey, now }, db, (sql) =>
-        docker(
-          [
-            "exec",
-            "-i",
-            db,
-            "psql",
-            "-U",
-            "postgres",
-            "-d",
-            "postgres",
-            "-X",
-            "-qAt",
-            "-v",
-            "ON_ERROR_STOP=1",
-            "-f",
-            "-",
-          ],
-          sql,
-        ),
-      );
+      current = await readInventory({ envelope, publicKey, now }, db);
     } catch (error) {
       target_mismatch = error.message === "academy_status_target_mismatch";
     }
@@ -345,7 +323,6 @@ export async function monitorAcademy(
     now,
   );
   const facts = {
-    legacy_facts: configured === undefined,
     services,
     topology,
     current,

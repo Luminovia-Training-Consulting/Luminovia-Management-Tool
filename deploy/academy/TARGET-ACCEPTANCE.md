@@ -49,10 +49,18 @@ The browser report covers the static ZIP. Obtain component and licence evidence 
 
 ## Operational health and signed-in browser
 
-On the installation host, use the private licence and the latest encrypted backup receipt. Store the result under permissions appropriate for the deployment operator.
+On the installation host, configure the [private operator socket](README.md#rust-only-installation-commands) for every profile. Use the private licence and the latest encrypted backup receipt. For a signed schema 5 topology, append `--native-profile "$verified_profile_path"` to the command below. Store the result under permissions appropriate for the deployment operator.
+
+Pass the verified absolute operator path and socket settings explicitly
+through `sudo`. If authentication requires a password file, add
+`PGPASSFILE="$private_password_file"` to the environment below. Use a
+private file readable by the monitoring account.
 
 ```sh
-sudo "$(command -v node)" scripts/academy-health.mjs \
+sudo env PORTAL_ACADEMY_OPERATOR_BIN="$verified_absolute_operator_path" \
+  PORTAL_RUST_STORAGE_ONLY="${PORTAL_RUST_STORAGE_ONLY:-0}" \
+  PGHOST="$runtime_root/data/operator-socket" PGDATABASE=postgres PGUSER=postgres PGPORT=5432 \
+  "$(command -v node)" scripts/academy-health.mjs \
   "$runtime_root" "$signed_licence" "$licence_public_key" \
   "$installation_id" "$edition" "$release_commit" \
   --backup-receipt "$backup_receipt" --max-backup-age-hours 24 \

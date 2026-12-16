@@ -14,7 +14,6 @@ pub(super) fn evaluate(input: &Value) -> Option<Value> {
     if native
         && (services.contains_key("functions")
             || services.contains_key("notification-mail")
-            || input["legacy_facts"] != false
             || staged_licence != "matched")
     {
         return None;

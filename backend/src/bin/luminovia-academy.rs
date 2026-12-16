@@ -139,6 +139,10 @@ async fn main() {
     }
     match academy_operator::run().await {
         Ok(receipt) => println!("{receipt}"),
+        Err(error) if error.is::<academy_operator::StatusTargetMismatch>() => {
+            eprintln!("academy_status_target_mismatch");
+            std::process::exit(42)
+        }
         Err(_) => {
             eprintln!("academy_installation_database_rejected");
             std::process::exit(1)

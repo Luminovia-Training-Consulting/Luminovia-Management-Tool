@@ -1,23 +1,105 @@
 /** Disposable historical schema fixtures only. Production installation
  * commands use the signed operator over a private Unix socket. */
-import { verifyAcademyLicence } from "../academy-licence.mjs";
-import { verifyAcademyLicenceRenewal } from "../academy-install-browser.mjs";
+import { spawnSync } from "node:child_process";
 import {
-  inventoryPlan,
-  installationInventory,
-} from "../academy-installation.mjs";
+  offlineAcademyOperator,
+  verifyAcademyLicence,
+} from "../academy-licence.mjs";
+import { verifyAcademyLicenceRenewal } from "../academy-install-browser.mjs";
+import { cleanReceipt } from "../academy-installation.mjs";
 import {
   academyBrandColor,
   academyBrandName,
   academyBrandShortName,
 } from "../../src/features/branding/academy-branding-schema.ts";
 export {
-  readAcademyInstallationStatus,
   readStagedAcademyDocumentBrand,
   academyDatabaseComposeArguments,
 } from "../academy-installation.mjs";
 const sqlText = (value) => "'" + String(value).replaceAll("'", "''") + "'";
 const authIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+function requireFixtureTransport(executeSql) {
+  if (
+    process.env.PORTAL_RUST_STORAGE_ONLY === "1" ||
+    typeof executeSql !== "function"
+  )
+    throw new Error("academy_native_operator_required");
+}
+
+const inventoryBytes = 16 * 1024 * 1024;
+const invalid = () => {
+  throw new Error("academy_status_target_mismatch");
+};
+
+function inventoryCommand(mode, input) {
+  const result = spawnSync(offlineAcademyOperator(), [mode], {
+    env: {},
+    encoding: "utf8",
+    timeout: 15000,
+    maxBuffer: 16384,
+    input,
+  });
+  if (result.error || result.status !== 0) invalid();
+  return JSON.parse(result.stdout);
+}
+
+// Only the historical read-only transport uses a generated statement.
+// Live installations send signed commands directly over the private socket.
+function inventoryPlan(terms, exact = false, operational = false) {
+  const plan = inventoryCommand(
+    "--inventory-plan",
+    JSON.stringify({ terms, exact, operational }),
+  );
+  if (typeof plan?.sql !== "string" || !plan.sql.trim()) invalid();
+  return plan;
+}
+
+function installationInventory(output, terms, operational) {
+  if (Buffer.byteLength(output) > inventoryBytes || !output.trim()) invalid();
+  const text = output.trim();
+  const end = text.indexOf("\n");
+  const row = JSON.parse(end < 0 ? text : text.slice(0, end));
+  const target = {
+    installation_id: terms.installation_id,
+    edition: terms.edition,
+    release_commit: terms.release_commit,
+  };
+  if (!Object.hasOwn(row, "database_time")) {
+    if (end >= 0) invalid();
+    return cleanReceipt(row, target, operational);
+  }
+  // Raw snapshots have a separate, bounded line protocol. Only the Rust
+  // operator reduces timestamps, reservation facts and ledger fingerprints.
+  const receipt = inventoryCommand(
+    "--read-inventory",
+    JSON.stringify({ ...target, operational }) + "\n" + text,
+  );
+  const clean = cleanReceipt(receipt, target, operational);
+  return {
+    ...clean,
+    licence_expires_at: receipt.licence_expires_at,
+    licence_grace_until: receipt.licence_grace_until,
+  };
+}
+
+export async function readAcademyInstallationStatus(
+  {
+    envelope,
+    publicKey,
+    expected,
+    now,
+    requireExactLicence = false,
+    operationalInventory = false,
+  },
+  executeSql,
+) {
+  const { terms } = verifyAcademyLicence(envelope, publicKey, expected, now);
+  requireFixtureTransport(executeSql);
+  const plan = inventoryPlan(terms, requireExactLicence, operationalInventory);
+  const output = await executeSql(plan.sql);
+  return installationInventory(output, terms, operationalInventory);
+}
 
 function validatedBrand(brand) {
   if (!brand) return undefined;
@@ -65,11 +147,7 @@ export async function prepareAcademyInstallation(
       !authIdPattern.test(firstAdministrator))
   )
     throw new Error("academy_first_administrator_id_invalid");
-  if (
-    process.env.PORTAL_RUST_STORAGE_ONLY === "1" ||
-    typeof executeSql !== "function"
-  )
-    throw new Error("academy_native_operator_required");
+  requireFixtureTransport(executeSql);
   const adminId = firstAdministrator?.toLowerCase();
   if (firstProfile !== undefined)
     throw new Error("academy_profile_requires_native_handover");
@@ -143,11 +221,7 @@ export async function prepareAcademyInstallation(
 /** Update only the pinned licence. A precise successor is safe to resume on retry. */
 export async function renewAcademyInstallationLicence(input, executeSql) {
   const { previous, state, terms } = verifyAcademyLicenceRenewal(input);
-  if (
-    process.env.PORTAL_RUST_STORAGE_ONLY === "1" ||
-    typeof executeSql !== "function"
-  )
-    throw new Error("academy_native_operator_required");
+  requireFixtureTransport(executeSql);
   const installation = sqlText(terms.installation_id);
   const edition = sqlText(terms.edition);
   const newTerms = sqlText(JSON.stringify(terms));
@@ -217,11 +291,7 @@ export async function configureAcademyCourseAccess(
     expected,
     now,
   );
-  if (
-    process.env.PORTAL_RUST_STORAGE_ONLY === "1" ||
-    typeof executeSql !== "function"
-  )
-    throw new Error("academy_native_operator_required");
+  requireFixtureTransport(executeSql);
   if (typeof enabled !== "boolean")
     throw new Error("academy_course_access_option_invalid");
   if (enabled && state !== "active")

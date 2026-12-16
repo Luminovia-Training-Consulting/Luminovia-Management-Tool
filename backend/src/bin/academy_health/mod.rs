@@ -84,7 +84,7 @@ mod tests {
         );
         json!({"expected":expected,"licence_digest":profile["licence_sha256"],"native_profile":{"public_key":public,"envelope":{"signature":signature,"wire":wire}},
             "expectIngress":false,"context":{"project":"academy-9b22549053194b8cb551e5ce93a2fafe"},"records":[],
-            "topology":"recognised","legacy_facts":false,"staged_licence":"matched","licence_status":"active","database":{"state":"verified","course_access":"active"},
+            "topology":"recognised","staged_licence":"matched","licence_status":"active","database":{"state":"verified","course_access":"active"},
             "quotas":{"seats":{"state":"available"},"storage":{"state":"available"}},"backup":{"state":"fresh"},
             "services":{"db":"healthy","auth":"healthy","rest":"healthy","realtime":"healthy","storage":"healthy","api-gw":"healthy","mail-relay":"healthy"}})
     }

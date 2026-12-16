@@ -9,6 +9,15 @@ fn timestamp(value: &str) -> Result<String> {
     Ok(format!("{}+00:00", raw.replace(' ', "T")))
 }
 
+fn check_target(stored: &Value, release: &str, exact: Option<&str>) -> Result<()> {
+    let expected = exact.map(serde_json::from_str::<Value>).transpose()?;
+    if stored["release_commit"] != release || expected.as_ref().is_some_and(|terms| stored != terms)
+    {
+        return Err(StatusTargetMismatch.into());
+    }
+    Ok(())
+}
+
 pub(super) async fn read(
     db: &mut PgConnection,
     t: &Terms,
@@ -16,12 +25,11 @@ pub(super) async fn read(
     inventory: bool,
 ) -> Result<Value> {
     require(!inventory || exact.is_some())?;
-    let r = status_dao::licence(db, t).await?;
+    let r = status_dao::licence(db, t)
+        .await?
+        .ok_or(StatusTargetMismatch)?;
     let stored: Value = serde_json::from_str(r.try_get("terms")?)?;
-    require(stored["release_commit"] == t.release_commit)?;
-    if let Some(raw) = exact {
-        require(stored == serde_json::from_str::<Value>(raw)?)?;
-    }
+    check_target(&stored, &t.release_commit, exact)?;
 
     let state = licence::stored_state(&r, &stored)?;
     let access = (r.try_get::<Option<&str>, _>("access_release")?
@@ -110,4 +118,25 @@ async fn storage(db: &mut PgConnection) -> Result<i64> {
     }
     require(bytes <= 9_007_199_254_740_991)?;
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mismatch_is_typed_and_does_not_expose_stored_terms() {
+        let stored = json!({"release_commit":"release","installation_id":"private"});
+        assert!(check_target(&stored, "release", None).is_ok());
+        assert!(check_target(&stored, "release", Some(&stored.to_string())).is_ok());
+        for err in [
+            check_target(&stored, "different", None).unwrap_err(),
+            check_target(&stored, "release", Some(r#"{"release_commit":"release"}"#)).unwrap_err(),
+        ] {
+            assert!(err.is::<StatusTargetMismatch>());
+            assert_eq!(err.to_string(), "academy_status_target_mismatch");
+        }
+        let malformed = check_target(&stored, "release", Some("{")).unwrap_err();
+        assert!(!malformed.is::<StatusTargetMismatch>());
+    }
 }

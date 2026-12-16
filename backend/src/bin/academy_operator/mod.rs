@@ -17,6 +17,17 @@ mod status_dao;
 mod verify;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+// Only a successful read of a different (or absent) target may produce this
+// error. It intentionally carries no installation identifiers or terms.
+#[derive(Debug)]
+pub(super) struct StatusTargetMismatch;
+impl std::fmt::Display for StatusTargetMismatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("academy_status_target_mismatch")
+    }
+}
+impl std::error::Error for StatusTargetMismatch {}
+
 fn require(ok: bool) -> Result<()> {
     if !ok {
         return Err("academy_operator_rejected".into());

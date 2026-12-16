@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync } from "node:crypto";
 import {
   mkdtempSync,
+  existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   rmSync,
@@ -11,9 +13,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { once } from "node:events";
+import { createServer } from "node:net";
+import { before, after, test } from "node:test";
 import { monitorAcademy } from "./academy-health.mjs";
-import { signAcademyLicence } from "./academy-licence.mjs";
+import {
+  offlineAcademyOperator,
+  signAcademyLicence,
+} from "./academy-licence.mjs";
 import {
   academyMigrationInventory,
   loadAcademyMigrations,
@@ -39,6 +46,66 @@ const services = [
   "api-gw",
   "mail-relay",
 ];
+
+// Exercise the real status transport, including the container socket witness.
+// The stand-in handles only the database command. All signatures and health
+// decisions go through the Rust operator.
+const operator = offlineAcademyOperator();
+const socketDir = mkdtempSync(join(tmpdir(), "health-pg-"));
+const socket = join(socketDir, ".s.PGSQL.5432");
+const requestPath = join(socketDir, "request");
+const server = createServer();
+const saved = { ...process.env };
+before(async () => {
+  server.listen(socket);
+  await once(server, "listening");
+  const { dev, ino } = lstatSync(socket, { bigint: true });
+  writeFileSync(
+    join(socketDir, "docker"),
+    `#!/bin/sh
+[ "$1" = "--host=unix:///var/run/docker.sock" ] && [ "$2" = exec ] &&
+[ "$3" = "$(cat "${socketDir}/db-id")" ] &&
+[ "$4 $5 $6 $7" = "stat -Lc %d:%i /var/run/postgresql/.s.PGSQL.5432" ] &&
+[ "$#" = 7 ] || exit 1
+printf '%s\\n' '${dev}:${ino}'
+`,
+    { mode: 0o700 },
+  );
+  const binary = join(socketDir, "operator.cjs");
+  writeFileSync(
+    binary,
+    `#!${process.execPath}
+const fs = require("node:fs");
+if (process.argv.length > 2) {
+  const cmd = require("node:child_process").spawnSync(${JSON.stringify(operator)}, process.argv.slice(2), {stdio:"inherit"});
+  process.exit(cmd.status ?? 1);
+}
+const req = JSON.parse(fs.readFileSync(0, "utf8"));
+fs.writeFileSync(__dirname + "/request", req.action);
+const fixture = JSON.parse(fs.readFileSync(__dirname + "/response","utf8"));
+if (req.action !== "inventory" || req.envelope !== fixture.envelope ||
+    !process.env.PORTAL_ACADEMY_VERIFY_KEY || process.env.PGHOST !== __dirname) process.exit(1);
+if (fixture.code) process.exit(fixture.code);
+process.stdout.write(JSON.stringify(fixture.db));
+`,
+    { mode: 0o700 },
+  );
+  for (const key of Object.keys(process.env))
+    if (key.startsWith("PG")) delete process.env[key];
+  Object.assign(process.env, {
+    PATH: socketDir + ":" + saved.PATH,
+    PGHOST: socketDir,
+    PGPORT: "5432",
+    PGUSER: "postgres",
+    PGDATABASE: "postgres",
+    PORTAL_ACADEMY_OPERATOR_BIN: binary,
+  });
+});
+after(() => {
+  server.close();
+  process.env = saved;
+  rmSync(socketDir, { recursive: true, force: true });
+});
 
 function setup(t, changes = {}) {
   const target = { ...expected, ...changes };
@@ -143,10 +210,8 @@ function setup(t, changes = {}) {
     quota_usage: { occupied_seats: 4, used_storage_bytes: 27182 },
     forbidden_payload: "fictional proprietary database content",
   };
-  let failDatabase = false;
-  const calls = [];
-  const oracle = (args, input) => {
-    calls.push(args);
+  let code = 0;
+  const oracle = (args) => {
     switch (args[0]) {
       case "ps":
         assert(args.includes(`label=com.docker.compose.project=${project}`));
@@ -157,26 +222,16 @@ function setup(t, changes = {}) {
           args[4],
           /with index \.State "Health".*json \.Status.*else}}null/,
         );
-        assert.match(args[4], /"networkMode":\s*{{json \.HostConfig\.NetworkMode}}/);
+        assert.match(
+          args[4],
+          /"networkMode":\s*{{json \.HostConfig\.NetworkMode}}/,
+        );
         assert.doesNotMatch(args[4], /json \.Config\.Env|\.State\.Health\.Log/);
         assert.deepEqual(
           args.slice(5),
           observed.map(({ id }) => id),
         );
         return observed.map((entry) => JSON.stringify(entry)).join("\n");
-      case "exec":
-        if (args[1] === "-i") {
-          assert.equal(
-            args[2],
-            observed.find((entry) => entry.service === "db").id,
-          );
-          assert.equal(args[3], "psql");
-          assert.match(input, /begin isolation level repeatable read, read only;/i);
-          assert.match(input, /AND "licence"\."terms" = CAST\('.*' AS jsonb\)/i);
-          assert.doesNotMatch(input, /\b(update|delete|insert|drop)\b/i);
-          return failDatabase ? "" : JSON.stringify(db);
-        }
-        throw new Error("Unexpected non-database probe");
       default:
         throw new Error("Unexpected Docker command");
     }
@@ -192,13 +247,33 @@ function setup(t, changes = {}) {
     observed,
     record,
     db,
-    calls,
     includeIngress,
-    failDatabase: () => {
-      failDatabase = true;
+    failDatabase: (exitCode) => {
+      code = exitCode;
     },
-    monitor: (override = {}) =>
-      monitorAcademy(
+    monitor: (override = {}) => {
+      rmSync(requestPath, { force: true });
+      writeFileSync(
+        join(socketDir, "db-id"),
+        observed.find((entry) => entry.service === "db").id,
+      );
+      writeFileSync(
+        join(socketDir, "response"),
+        JSON.stringify({
+          code,
+          envelope,
+          db: {
+            licence_expires_at: terms.expires_at,
+            licence_grace_until: terms.grace_until,
+            quota_states: { seats: "available", storage: "available" },
+            storage_baseline: db.migration_ledger
+              ? "verified"
+              : "missing_ledger",
+            ...db,
+          },
+        }),
+      );
+      return monitorAcademy(
         {
           root,
           expected: target,
@@ -209,7 +284,8 @@ function setup(t, changes = {}) {
           ...override,
         },
         oracle,
-      ),
+      );
+    },
   };
 }
 
@@ -248,6 +324,7 @@ test("licensed dedicated self-hosted and managed reports are exact, read-only an
 test("capacity thresholds and altered migration bytes produce observable degradation", async (t) => {
   const fixture = setup(t);
   fixture.db.quota_usage = { occupied_seats: 9, used_storage_bytes: 100_001 };
+  fixture.db.quota_states = { seats: "at_capacity", storage: "over_capacity" };
   let report = await fixture.monitor();
   assert.deepEqual(report.quotas, {
     seats: { state: "at_capacity", used: 9, limit: 9 },
@@ -257,6 +334,8 @@ test("capacity thresholds and altered migration bytes produce observable degrada
   assert.equal(report.status, "degraded");
 
   fixture.db.quota_usage = { occupied_seats: 4, used_storage_bytes: 27182 };
+  delete fixture.db.quota_states;
+  fixture.db.storage_baseline = "ledger_mismatch";
   fixture.db.migration_ledger.sha256 = "0".repeat(64);
   report = await fixture.monitor();
   assert.equal(report.database.state, "ledger_mismatch");
@@ -278,13 +357,15 @@ test("mismatched mounts or published backend ports degrade health without probin
   assert.equal(report.services.db, "ownership_mismatch");
   assert.equal(report.services.storage, "ownership_mismatch");
   assert.equal(report.database.state, "unavailable");
-  assert(!fixture.calls.some((args) => args[0] === "exec" && args[1] === "-i"));
+  assert.equal(existsSync(requestPath), false);
 });
 
 test("the relay can share only its own private Auth network namespace", async (t) => {
   const fixture = setup(t);
   const auth = fixture.observed.find(({ service }) => service === "auth");
-  const relay = fixture.observed.find(({ service }) => service === "mail-relay");
+  const relay = fixture.observed.find(
+    ({ service }) => service === "mail-relay",
+  );
   const privateNetworks = auth.networks;
   relay.networkMode = `container:${auth.id}`;
   relay.networks = {};
@@ -292,7 +373,11 @@ test("the relay can share only its own private Auth network namespace", async (t
   assert.equal(shared.status, "healthy");
   assert.equal(shared.services["mail-relay"], "healthy");
 
-  for (const id of ["f".repeat(64), auth.id.slice(0, 12), fixture.observed[0].id]) {
+  for (const id of [
+    "f".repeat(64),
+    auth.id.slice(0, 12),
+    fixture.observed[0].id,
+  ]) {
     relay.networkMode = `container:${id}`;
     const foreign = await fixture.monitor();
     assert.equal(foreign.status, "degraded");
@@ -321,11 +406,12 @@ test("notification delivery must match the private Academy runtime setting", asy
   const flag = /^ACADEMY_NOTIFICATION_MAIL_ENABLED=.*$/m;
   // Never include private fixture settings in assertion diagnostics.
   assert(flag.test(environment), "Missing notification setting");
-  const enable = (value) => writeFileSync(
-    path,
-    environment.replace(flag, `ACADEMY_NOTIFICATION_MAIL_ENABLED=${value}`),
-    { mode: 0o600 },
-  );
+  const enable = (value) =>
+    writeFileSync(
+      path,
+      environment.replace(flag, `ACADEMY_NOTIFICATION_MAIL_ENABLED=${value}`),
+      { mode: 0o600 },
+    );
   enable(true);
   assert.equal((await fixture.monitor()).status, "degraded");
   const worker = fixture.record("notification-mail", 22);
@@ -362,7 +448,9 @@ test("exact staged licence drift, read-only grace and a missing ledger are disti
   assert.equal(grace.licence_status, "grace");
   assert.equal(grace.database.state, "missing_ledger");
   assert.equal(grace.database.course_access, "grace");
-  fixture.failDatabase();
+  fixture.failDatabase(1);
+  assert.equal((await fixture.monitor()).database.state, "unavailable");
+  fixture.failDatabase(42);
   assert.equal((await fixture.monitor()).database.state, "target_mismatch");
 });
 
@@ -414,11 +502,17 @@ test("archive check declines missing receipts, old and mismatched data, symlinks
   // Copying bytes with a new mtime cannot change the recorded source age.
   utimesSync(fixture.bundle, now / 1000, now / 1000);
   writeFileSync(fixture.backupReceipt, JSON.stringify(fixture.backup));
-  assert.equal((await fixture.monitor({ verifyBackup: true })).backup.state, "stale");
+  assert.equal(
+    (await fixture.monitor({ verifyBackup: true })).backup.state,
+    "stale",
+  );
   const legacyReceipt = { ...fixture.backup };
   delete legacyReceipt.captured_at;
   writeFileSync(fixture.backupReceipt, JSON.stringify(legacyReceipt));
-  assert.equal((await fixture.monitor()).backup.state, "capture_time_unverified");
+  assert.equal(
+    (await fixture.monitor()).backup.state,
+    "capture_time_unverified",
+  );
   fixture.backup.captured_at = new Date(now - hour).toISOString();
   fixture.backup.release = "8".repeat(40);
   writeFileSync(fixture.backupReceipt, JSON.stringify(fixture.backup));

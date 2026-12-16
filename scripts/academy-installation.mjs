@@ -84,12 +84,6 @@ function validatedBrand(brand) {
   return { name, short_name: shortName, theme_color: color };
 }
 
-function writeOperator(transport) {
-  const operator = operatorFor(transport);
-  if (!operator) throw new Error("academy_native_operator_required");
-  return operator;
-}
-
 /** Forward only verified terms and confirm that the database accepted the same installation. */
 export async function prepareAcademyInstallation(
   {
@@ -116,7 +110,7 @@ export async function prepareAcademyInstallation(
       !authIdPattern.test(firstAdministrator))
   )
     throw new Error("academy_first_administrator_id_invalid");
-  const native = writeOperator(transport);
+  const native = operatorFor(transport);
   const adminId = firstAdministrator?.toLowerCase();
   if (
     firstProfile !== undefined &&
@@ -144,7 +138,7 @@ export async function prepareAcademyInstallation(
 /** Update only the pinned licence. A precise successor is safe to resume on retry. */
 export async function renewAcademyInstallationLicence(input, transport) {
   const { state, terms } = verifyAcademyLicenceRenewal(input);
-  const native = writeOperator(transport);
+  const native = operatorFor(transport);
   const current = native(terms, input.envelope, input.publicKey, {
     action: state === "active" ? "renew" : "renew_check",
     previous_envelope: input.previousEnvelope,
@@ -153,63 +147,11 @@ export async function renewAcademyInstallationLicence(input, transport) {
     throw new Error("academy_install_renewal_database_receipt");
 }
 
-export const inventoryBytes = 16 * 1024 * 1024;
 const invalid = () => {
   throw new Error("academy_status_target_mismatch");
 };
 
-function inventoryCommand(mode, input) {
-  const result = spawnSync(offlineAcademyOperator(), [mode], {
-    env: {},
-    encoding: "utf8",
-    timeout: 15000,
-    maxBuffer: 16384,
-    input,
-  });
-  if (result.error || result.status !== 0) invalid();
-  return JSON.parse(result.stdout);
-}
-
-// Only the historical read-only transport uses a generated statement.
-// Live installations send signed commands directly over the private socket.
-export function inventoryPlan(terms, exact = false, operational = false) {
-  const plan = inventoryCommand(
-    "--inventory-plan",
-    JSON.stringify({ terms, exact, operational }),
-  );
-  if (typeof plan?.sql !== "string" || !plan.sql.trim()) invalid();
-  return plan;
-}
-
-export function installationInventory(output, terms, operational) {
-  if (Buffer.byteLength(output) > inventoryBytes || !output.trim()) invalid();
-  const text = output.trim();
-  const end = text.indexOf("\n");
-  const row = JSON.parse(end < 0 ? text : text.slice(0, end));
-  const target = {
-    installation_id: terms.installation_id,
-    edition: terms.edition,
-    release_commit: terms.release_commit,
-  };
-  if (!Object.hasOwn(row, "database_time")) {
-    if (end >= 0) invalid();
-    return cleanReceipt(row, target, operational);
-  }
-  // Raw snapshots have a separate, bounded line protocol. Only the Rust
-  // operator reduces timestamps, reservation facts and ledger fingerprints.
-  const receipt = inventoryCommand(
-    "--read-inventory",
-    JSON.stringify({ ...target, operational }) + "\n" + text,
-  );
-  const clean = cleanReceipt(receipt, target, operational);
-  return {
-    ...clean,
-    licence_expires_at: receipt.licence_expires_at,
-    licence_grace_until: receipt.licence_grace_until,
-  };
-}
-
-function cleanReceipt(row, target, operational) {
+export function cleanReceipt(row, target, operational) {
   if (
     row.installation_id !== target.installation_id ||
     row.edition !== target.edition ||
@@ -274,22 +216,13 @@ export async function readAcademyInstallationStatus(
     requireExactLicence = false,
     operationalInventory = false,
   },
-  executeSql,
+  transport,
 ) {
   const { terms } = verifyAcademyLicence(envelope, publicKey, expected, now);
-  const native = operatorFor(executeSql);
-  if (native) {
-    return native(terms, envelope, publicKey, {
-      action: operationalInventory
-        ? "inventory"
-        : requireExactLicence
-          ? "exact_status"
-          : "status",
-    });
-  }
-  const plan = inventoryPlan(terms, requireExactLicence, operationalInventory);
-  const output = await executeSql(plan.sql);
-  return installationInventory(output, terms, operationalInventory);
+  const native = operatorFor(transport);
+  return native(terms, envelope, publicKey, {
+    action: operationalInventory ? "inventory" : requireExactLicence ? "exact_status" : "status",
+  });
 }
 
 /** Open or close only the course profile for a prepared, exact licensed release.
@@ -305,7 +238,7 @@ export async function configureAcademyCourseAccess(
     expected,
     now,
   );
-  const native = writeOperator(transport);
+  const native = operatorFor(transport);
   if (typeof enabled !== "boolean")
     throw new Error("academy_course_access_option_invalid");
   if (enabled && state !== "active")
@@ -375,29 +308,22 @@ async function composeTarget(root, expected, { allowRoot = false } = {}) {
   return { command, project, required: nativeRequired(environment) };
 }
 
-function psqlArguments(target) {
-  if (target.required) throw new Error("academy_native_operator_required");
-  return [...target.command, "psql", "-U", "postgres", "-d", "postgres"];
-}
-
 export async function academyDatabaseComposeArguments(root, expected, options) {
-  return psqlArguments(await composeTarget(root, expected, options));
+  return (await composeTarget(root, expected, options)).command;
 }
 
 // Keep the exact container witness used by academy-health. Only a private
 // socket shared with that particular database can replace docker exec.
 export async function academyHealthInventory(root, expected) {
   const target = await composeTarget(root, expected, { allowRoot: true });
-  const native = useNativeOperator(target);
   const binary = process.env.PORTAL_ACADEMY_OPERATOR_BIN;
-  return (input, databaseId, legacySql) => {
+  requireAcademyOperator(binary);
+  return (input, databaseId) => {
     if (process.env.PORTAL_ACADEMY_OPERATOR_BIN !== binary)
       throw new Error("academy_native_operator_required");
     if (!/^[0-9a-f]{64}$/.test(databaseId))
       throw new Error("academy_status_target_mismatch");
-    const transport = native
-      ? nativeTransport(15000, ["exec", databaseId], target.required)
-      : legacySql;
+    const transport = nativeTransport(15000, ["exec", databaseId], target.required);
     return readAcademyInstallationStatus(
       {
         ...input,
@@ -447,21 +373,9 @@ function nativeRequired(runtime = {}) {
   return true;
 }
 
-// Operators can move status, renewals and access commands to Rust before
-// retiring replay. Resolve the transport once and never retry with SQL.
-function useNativeOperator(target) {
-  const required = target?.required || nativeRequired();
-  const binary = process.env.PORTAL_ACADEMY_OPERATOR_BIN;
-  if (!required && binary === undefined) return false;
-  if (!isAbsolute(binary ?? ""))
-    throw new Error("academy_native_operator_required");
-  return true;
-}
-
 function operatorFor(transport) {
   const native = nativeOperators.get(transport);
-  if (nativeRequired() && !native)
-    throw new Error("academy_native_operator_required");
+  if (!native) throw new Error("academy_native_operator_required");
   return native;
 }
 
@@ -570,6 +484,8 @@ function localOperator(binary, timeout, compose, strictInventory) {
           .toString(),
       },
     });
+    if (result.status === 42 && ["status", "exact_status", "inventory"].includes(command.action))
+      invalid();
     if (result.status !== 0) reject();
     const row = JSON.parse(result.stdout);
     if (
@@ -582,8 +498,8 @@ function localOperator(binary, timeout, compose, strictInventory) {
       case "status":
       case "exact_status":
       case "inventory": {
-        const clean = installationInventory(
-          result.stdout,
+        const clean = cleanReceipt(
+          row,
           terms,
           command.action === "inventory",
         );
@@ -674,41 +590,11 @@ async function databaseTransport(
   expected,
   timeout = 30000,
   root = process.env.PORTAL_ACADEMY_RUNTIME_ROOT,
-  operation = "write",
 ) {
   const compose = root ? await composeTarget(root, expected) : undefined;
-  if (useNativeOperator(compose)) {
-    return nativeTransport(
-      timeout,
-      compose?.command,
-      compose?.required || nativeRequired(),
-    );
-  } else if (operation !== "status") {
-    throw new Error("academy_native_operator_required");
-  }
-  const privateLibpq =
-    process.env.PGSERVICE || (process.env.PGHOST && process.env.PGDATABASE);
-  if (Boolean(root) === Boolean(privateLibpq))
-    throw new Error("academy_database_connection_required");
-  const command = root ? "docker" : "psql";
-  const target = compose ? psqlArguments(compose) : [];
-  const executeSql = (sql) => {
-    const result = spawnSync(
-      command,
-      [...target, "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-f", "-"],
-      {
-        input: sql,
-        encoding: "utf8",
-        timeout,
-        maxBuffer: 4 * 1024 * 1024,
-        env: root ? { PATH: process.env.PATH } : process.env,
-      },
-    );
-    if (result.status !== 0)
-      throw new Error("academy_installation_database_rejected");
-    return result.stdout;
-  };
-  return executeSql;
+  const strict = compose?.required || nativeRequired();
+  requireAcademyOperator(process.env.PORTAL_ACADEMY_OPERATOR_BIN);
+  return nativeTransport(timeout, compose?.command, strict);
 }
 
 export async function renewAcademyLicenceInRuntime(root, input) {
@@ -831,7 +717,7 @@ if (
     } else if (status) {
       result = await readAcademyInstallationStatus(
         input,
-        await databaseTransport(input.expected, 30000, undefined, "status"),
+        await databaseTransport(input.expected),
       );
     } else {
       const transport = await databaseTransport(input.expected);

@@ -5,7 +5,7 @@ use sea_query::{Expr, ExprTrait, Func, JoinType, Order, Query};
 use sqlx::postgres::PgRow;
 type Rows<'a, T> = BoxStream<'a, std::result::Result<T, sqlx::Error>>;
 
-pub(super) async fn licence(db: &mut PgConnection, t: &Terms) -> Result<PgRow> {
+pub(super) async fn licence(db: &mut PgConnection, t: &Terms) -> Result<Option<PgRow>> {
     let mut q = Query::select();
     for field in ["starts_at", "expires_at", "grace_until", "terms"] {
         q.expr_as(Expr::col(("l", field)).cast_as("text"), field);
@@ -29,7 +29,7 @@ pub(super) async fn licence(db: &mut PgConnection, t: &Terms) -> Result<PgRow> {
             .and_where(Expr::col(("i", "installation_id")).eq(uuid(&t.installation_id)))
             .and_where(Expr::col(("i", "edition")).eq(t.edition.clone())),
     );
-    Ok(sqlx::query_with(sql, args).fetch_one(db).await?)
+    Ok(sqlx::query_with(sql, args).fetch_optional(db).await?)
 }
 pub(super) async fn ledger_present(db: &mut PgConnection) -> Result<bool> {
     let (sql, args) = statement(
