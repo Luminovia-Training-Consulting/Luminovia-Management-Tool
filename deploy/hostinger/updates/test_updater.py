@@ -272,6 +272,19 @@ class ArchiveTests(unittest.TestCase):
 
 # Check exact historical source, SQL quoting and conservative automatic migration limits.
 class MigrationTests(unittest.TestCase):
+    def test_schedules_reject_unverified_queries_and_invalid_identity_before_database_access(self):
+        installation = "76e94c94-b3fb-45b7-84c1-faf3ee7f52a1"
+        candidate = SimpleNamespace(
+            strict=SimpleNamespace(storage_only=True, installation=installation),
+            identity_login="identity_fixture", verification_stage=Path("/fixture"),
+            host=SimpleNamespace(command=lambda *_a, **_kw: self.fail("unexpected database access")),
+            verify_storage_facts=lambda *_args: b"unreviewed")
+        with self.assertRaisesRegex(u.UpdateError, "unverified_schedule_query"):
+            u.NativeRelease.verify_schedules(candidate)
+        candidate.identity_login = "not a login"
+        with self.assertRaisesRegex(u.UpdateError, "invalid_native_identity_scope"):
+            u.NativeRelease.verify_schedules(candidate)
+
     def test_storage_verifier_cannot_choose_the_database_command(self):
         with tempfile.TemporaryDirectory() as root:
             stage = Path(root)

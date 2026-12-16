@@ -265,6 +265,7 @@ def allowed_path(name):
 
 
 # Pin the Rust storage journal DAO output before crossing the sandbox boundary.
+SCHEDULE_QUERY_SHA256 = "c3022275025ec656c57c6943bd4cdebfe8e2462781a12e32cb10876253e55319"
 STORAGE_HISTORY_QUERY_SHA256 = "f9a603ae3c4789f6b0a55fc871d821553ba909c0949c865e4207b2a9263266cd"
 
 KVM_PREFIX = {
@@ -2672,59 +2673,32 @@ class NativeRelease:
     def verify_schedules(self):
         if not self.strict or not self.strict.storage_only:
             return
-        # Collect identifiers and state only. No application data, secrets
+        # Collect catalog facts including the Auth hook definition. No user data
         # or pg_cron commands are returned to the updater.
         # Probe the same read-only identity scope the reservation handler
         # actually sees. Use validated deployment fields only, never HTTP data.
         if (not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", self.identity_login)
                 or not re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", self.strict.installation)):
             raise UpdateError("invalid_native_identity_scope")
-        facts = self.host.sql(f"""
-begin isolation level serializable read only;
-set local search_path = pg_catalog;
-set local statement_timeout = '5s';
-select 'identity',installation_id,edition from private.installation_identity where singleton;
-select 'maintenance',job,enabled from maintenance.schedule;
-select 'publication',family,enabled from portal_publication.schedule;
-select 'alerts',singleton,enabled from portal_alerts.schedule;
-select 'auth-events',installation_id,enabled from portal_auth_events.schedule where singleton;
-select 'trigger',tgname,tgenabled from pg_trigger where tgrelid='auth.audit_log_entries'::regclass
- and tgname='capture_auth_account_activity' and not tgisinternal;
-select 'contract-facts',attname,atttypid::regtype from pg_attribute where attrelid='portal_publication.contract_facts'::regclass
- and attname='user_id' and not attisdropped;
-select 'offer',attname,'present' from pg_attribute where attrelid='portal_publication.offer'::regclass
- and attname='creation_origin' and not attisdropped;
-select 'legacy-retention' from maintenance.legacy;
-select 'legacy-publication' from portal_publication.legacy;
-select 'legacy-alerts' from portal_alerts.legacy;
-select 'legacy-signup' from pg_trigger where tgrelid='auth.users'::regclass
- and tgname='portal_profile_after_signup' and not tgisinternal;
-select 'legacy-signup-function' from pg_proc where pronamespace='private'::regnamespace
- and proname='on_auth_user_created';
-select 'password-fence',t.tgenabled,n.nspname,p.proname,
- encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex'),pg_get_triggerdef(t.oid)
- from pg_trigger t join pg_proc p on p.oid=t.tgfoid join pg_namespace n on n.oid=p.pronamespace
- where t.tgrelid='auth.users'::regclass and not t.tgisinternal and tgname='portal_z_password_setup_after_auth_change';
-set local session authorization "{self.identity_login}";
-set local luminovia.identity_op='creation';
-set local luminovia.identity_installation='{self.strict.installation}';
-select 'identity-scope',installation_id,edition,provision_profiles from private.identity_scope;
-select 'profile-writer',
- has_column_privilege('private.identity_initial_profile','id','INSERT'),
- has_column_privilege('private.identity_initial_profile','luminovia_user_id','INSERT'),
- has_column_privilege('private.identity_initial_delivery','user_id','INSERT'),
- has_column_privilege('private.identity_initial_delivery','time_zone','INSERT'),
- has_column_privilege('private.identity_initial_inbox','user_id','INSERT'),
- has_column_privilege('private.identity_password_gate','user_id','INSERT');
-commit;
-""", user="supabase_admin")
+        query = self.verify_storage_facts(self.verification_stage, "", "--emit-schedule-facts")
+        if not isinstance(query, bytes) or hashlib.sha256(query).hexdigest() != SCHEDULE_QUERY_SHA256:
+            raise UpdateError("unverified_schedule_query")
+        # psql quotes the login as an identifier and the installation as a value.
+        # All checks, including the restricted identity, share one snapshot.
+        facts = self.host.command([
+            "docker", "exec", "-i", "-e",
+            "PGOPTIONS=-c default_transaction_read_only=on -c default_transaction_isolation=serializable "
+            "-c search_path=pg_catalog -c statement_timeout=5000",
+            DB, "psql", "-U", "supabase_admin", "-d", "postgres", "-X", "-qAt",
+            "-v", "ON_ERROR_STOP=1", "-v", "identity_login=" + self.identity_login,
+            "-v", "installation=" + self.strict.installation, "--single-transaction", "-f", "-",
+        ], data=query)
         if not facts or len(facts) > 8192:
             raise UpdateError("native_schedule_state_missing")
-        # The staged candidate verifier remains available while the updater
-        # fences traffic, even when resuming a previous runtime on failure.
-        result = self.verify_storage_facts(self.verification_stage, facts,
-                                           "--verify-schedule-owners", self.strict.installation)
-        if result.strip() != b"native-schedules-v2":
+        # This version requires the actual definition, not an asserted digest.
+        result = self.verify_storage_facts(self.verification_stage, facts.decode("utf-8"),
+                                           "--verify-schedule-sources", self.strict.installation)
+        if result.strip() != b"native-schedules-v3":
             raise UpdateError("native_schedule_conflict")
 
     def resume(self):

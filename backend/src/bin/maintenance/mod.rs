@@ -18,6 +18,7 @@ pub(crate) mod push;
 #[cfg(unix)]
 pub(crate) mod relay_env;
 pub(crate) mod runtime_images;
+mod schedule_dao;
 #[cfg(target_os = "linux")]
 pub(crate) mod setup;
 pub(crate) use provision::emit;
