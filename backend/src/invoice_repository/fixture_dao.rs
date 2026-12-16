@@ -66,11 +66,10 @@ pub(super) async fn begin() -> Fixture {
     }
 }
 
-// Only the public session relation is needed by the course ownership
-// subquery. The same mapping must govern creation and insertion.
+// Use identical schema mappings for creation and insertion.
 fn relation(name: Name) -> (Name, Name) {
     match name {
-        "course_sessions" => ("public", name),
+        "course_sessions" | "messages" | "document_versions" => ("public", name),
         _ => ("private", name),
     }
 }

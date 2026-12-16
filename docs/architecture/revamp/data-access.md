@@ -486,6 +486,17 @@ category literal preserves PostgreSQL's resolution of the column type.
 The run UUID is bound separately. Removed materials remain in scope,
 while reports and resources from another course stay out.
 
+The chat selector resolves message, reply request and reply links through
+the reviewed room's messages. For a reply, either endpoint may match. Both
+branches must refer to the same room and outer alias. Keeping membership
+as a subquery preserves unknown results for missing keys under negation.
+Room and active-state guards remain outside that disjunction.
+
+The document selector checks version ownership for avatars, submitted
+files and file links. All versions of the selected document qualify.
+The typed path recognizes a single document owner. Merged or constrained
+selectors still require the compatibility adapter.
+
 One transitional selector adapter remains in `deletion_review/selector_dao.rs`
 for mixed columns, nested queries, JSON and other complex rules.
 It consumes only scope predicates reconstructed by Rust. Previously saved
@@ -638,8 +649,8 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 725 files for review. The two additional
-files contain the course ownership fingerprints and their comparison tests. The previous amendment
+The current scan flagged 729 files for review. Six of these files contain
+course, chat and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
 flagged because its variable name and SeaQuery table builder form a pair
 of tokens recognized by the scanner. No DDL text is embedded there. Comments, documentation
@@ -691,8 +702,9 @@ Run these five checks with the Rust backend feature set above and
 ### Isolated DAO contracts
 
 Use a separate local database named `lum_dao_contracts` with an empty
-`private` schema owned by the test login. The course test also requires permission
-to create its own `public.course_sessions` in that disposable database.
+`private` schema owned by the test login. The ownership tests also require permission
+to create `public.course_sessions`, `public.messages` and
+`public.document_versions` in that disposable database.
 An existing table aborts the test before any rows are inserted. Set `LUMINOVIA_DAO_FIXTURE_SOCKET`
 to its absolute Unix socket directory. In `backend/` run
 `cargo test --locked --features finance-db --lib -- --ignored --test-threads=1`
@@ -700,7 +712,8 @@ when both disposable databases described above are present. For the new
 contracts alone, add the test name filters `payload_dao_reads`,
 `pending_path_attempt`, `grading_keeps`, `selected_financial`,
 `removal_details_preserve`, `slot_dao_locks`, `deletion_key_filters`,
-`endpoint_arrays_keep` and `course_owned_selectors` after the test options.
+`endpoint_arrays_keep`, `course_owned_selectors`, `chat_message_selectors`
+and `document_links_resolve` after the test options.
 
 The test-only fixture builds tables with SeaQuery and binds row values
 through the regular SQLx adapter. A collision with an existing table fails

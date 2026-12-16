@@ -2,9 +2,15 @@
 //! review fingerprints. Only rebuilt Scope expressions reach this module.
 //! Never pass plan JSON, SQL supplied by a caller or database row data here.
 use super::*;
+pub(super) mod chat;
+#[cfg(test)]
+mod chat_test_dao;
 pub(super) mod course;
 #[cfg(test)]
 mod course_test_dao;
+pub(super) mod document;
+#[cfg(test)]
+mod document_test_dao;
 use sea_query::{Expr, ExprTrait};
 use std::fmt::Write as _;
 
@@ -66,7 +72,30 @@ pub(super) fn predicate(input: &str) -> Result<Expr> {
     if let Some(condition) = course::lower(input)? {
         return Ok(condition);
     }
+    if let Some(condition) = chat::lower(input)? {
+        return Ok(condition);
+    }
+    if let Some(condition) = document::lower(input)? {
+        return Ok(condition);
+    }
     compatibility(input)
+}
+
+// Peel complete scope wrappers only. Each link still needs to match its
+// entire body before it can enter a typed builder.
+fn outer_column(input: &str) -> Option<(&'static str, &str)> {
+    let mut body = input;
+    while let Some(inner) = body.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
+        body = inner;
+    }
+    let (alias, body) = if let Some(rest) = body.strip_prefix("x.") {
+        ("x", rest)
+    } else if let Some(rest) = body.strip_prefix("y.") {
+        ("y", rest)
+    } else {
+        return None;
+    };
+    Some((alias, body))
 }
 
 // Nested joins and policy expressions still use the legacy notation.

@@ -2,6 +2,7 @@ use super::*;
 mod links_dao;
 use authority::Actor;
 use key_filter::Key;
+use selector_dao::chat::Link as ChatLink;
 mod course;
 mod job;
 #[derive(Default)]
@@ -136,7 +137,10 @@ impl Scope {
         match kind {
             "document" => {
                 s.add("public.document_versions", Key::Document.one(&id));
-                s.add("public.profile_avatars",format!("x.document_version_id in(select id from public.document_versions where document_id='{id}'::uuid)"));
+                s.add(
+                    "public.profile_avatars",
+                    selector_dao::document::avatar(&id),
+                );
             }
             "assignment" => {
                 s.add("public.assignment_sessions", Key::Claim.one(&id));
@@ -161,7 +165,7 @@ impl Scope {
                 s.add("public.chat_members", Key::Room.one(&id));
                 s.add("public.messages", Key::Room.one(&id));
                 for t in ["public.message_reactions", "public.chat_message_revisions"] {
-                    s.add(t,format!("x.message_id in(select id from public.messages where room_id='{id}'::uuid)"));
+                    s.add(t, ChatLink::Message.fingerprint(&id));
                 }
             }
             "resource_comment" => {
@@ -193,19 +197,19 @@ impl Scope {
         }
         if kind == "chat_room" {
             let by_room = Key::Room.one(&id);
-            let m = format!("in(select id from public.messages where room_id='{id}'::uuid)");
-            s.add("private.chat_hidden_messages", format!("x.message_id {m}"));
+            let message = ChatLink::Message.fingerprint(&id);
+            s.add("private.chat_hidden_messages", &message);
             s.add("private.participant_chat_origins", &by_room);
             s.add(
                 "private.chat_message_replies",
-                format!("x.message_id {m} or x.reply_to_id {m}"),
+                ChatLink::Reply.fingerprint(&id),
             );
-            s.add("private.chat_reply_requests", format!("x.reply_id {m}"));
-            s.add("private.chat_topic_invitations", &by_room);
             s.add(
-                "private.chat_topic_message_pins",
-                format!("x.message_id {m}"),
+                "private.chat_reply_requests",
+                ChatLink::ReplyRequest.fingerprint(&id),
             );
+            s.add("private.chat_topic_invitations", &by_room);
+            s.add("private.chat_topic_message_pins", message);
             s.add("public.course_chat_activity", by_room);
         }
         if let Some(p) = s.selector("public.course_runs") {

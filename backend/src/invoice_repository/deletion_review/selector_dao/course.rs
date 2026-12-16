@@ -65,15 +65,7 @@ impl Link {
 }
 
 pub(super) fn lower(input: &str) -> Result<Option<Expr>> {
-    let mut body = input;
-    while let Some(inner) = body.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
-        body = inner;
-    }
-    let (alias, body) = if let Some(rest) = body.strip_prefix("x.") {
-        ("x", rest)
-    } else if let Some(rest) = body.strip_prefix("y.") {
-        ("y", rest)
-    } else {
+    let Some((alias, body)) = super::outer_column(input) else {
         return Ok(None);
     };
     for link in [
