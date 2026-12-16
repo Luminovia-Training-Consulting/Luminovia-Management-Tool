@@ -165,16 +165,15 @@ pub(super) async fn create(db: &mut PgConnection, p: Create) -> Result<Value> {
         return Err(ReadError::TooLarge);
     }
     let [course, claim, organisation] = links(db, v, [None, None, None]).await?;
-    let key: String = sqlx::query_scalar(
-        crate::invoice_repository::business_activity::CREATED_ASSIST_WRITE_TICKETS,
+    let key = wire_read_dao::create(
+        db,
+        title,
+        description,
+        category,
+        course,
+        claim,
+        organisation,
     )
-    .bind(title)
-    .bind(description)
-    .bind(category)
-    .bind(course)
-    .bind(claim)
-    .bind(organisation)
-    .fetch_one(&mut *db)
     .await?;
     dao::event_created(db, &key).await?;
     receipt(db, &token, &signature, &key, "created").await?;

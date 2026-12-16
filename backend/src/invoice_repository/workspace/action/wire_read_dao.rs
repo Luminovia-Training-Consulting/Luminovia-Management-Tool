@@ -139,3 +139,22 @@ pub(super) async fn insert_note(db: &mut PgConnection, run: &str, note: &str) ->
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
 }
+
+pub(super) async fn insert_question(
+    db: &mut PgConnection,
+    run: &str,
+    body: &str,
+) -> Result<String> {
+    let (sql, args) = statement(
+        Query::insert()
+            .into_table(("private", "ws_edit_questions"))
+            .columns(["run_id", "author_id", "body"])
+            .values_panic([
+                uuid(run),
+                Func::cust("auth.uid").into(),
+                Expr::val(body.to_owned()),
+            ])
+            .returning(Query::returning().expr(Expr::col("id").cast_as("text"))),
+    );
+    Ok(sqlx::query_scalar_with(sql, args).fetch_one(db).await?)
+}

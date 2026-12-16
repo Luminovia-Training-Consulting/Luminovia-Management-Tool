@@ -58,13 +58,7 @@ pub(super) async fn revision(
 pub(super) async fn confirmed(db: &mut PgConnection, key: &str) -> Result<()> {
     event(db, key).await?;
     let rows = bounded(
-        sqlx::query_as::<_, (Option<String>, Option<String>)>(
-            "select organisation_id::text,requested_by::text from private.order_request
- union all select organisation_id::text,null from private.order_commission
- union all select organisation_id::text,null from private.order_course limit 50001",
-        )
-        .fetch_all(&mut *db)
-        .await?,
+        wire_read_dao::confirmed_rows(db).await?,
     )?;
     let companies = rows
         .iter()

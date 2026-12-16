@@ -1,9 +1,9 @@
 //! Signed support message insertion and its business activity.
 use crate::invoice_repository::{
     activity_dao::{business, business_write, wire},
-    builder::{statement, uuid},
+    builder::{statement, text, uuid},
 };
-use sea_query::{Expr, Func, Query, WithQuery};
+use sea_query::{Expr, ExprTrait, Func, Query, WithQuery};
 use sqlx::PgConnection;
 use std::sync::LazyLock;
 
@@ -21,11 +21,7 @@ fn message_query(key: &str, body: &str, internal: bool) -> WithQuery {
         .returning(Query::returning().expr(Expr::Constant(1.into())));
     business_write(
         write,
-        business(
-            "support_messages",
-            "created",
-            uuid(key),
-        ),
+        business("support_messages", "created", uuid(key)),
         None,
     )
 }
@@ -46,6 +42,64 @@ fn message_statement() -> &'static str {
     &SQL
 }
 
+fn ticket_query(
+    title: &str,
+    description: &str,
+    category: &str,
+    course: Option<String>,
+    claim: Option<String>,
+    organisation: Option<String>,
+) -> WithQuery {
+    let optional_uuid = |value: Option<String>| Expr::val(value).cast_as("text").cast_as("uuid");
+    let mut write = Query::insert();
+    write
+        .into_table(("private", "assist_write_tickets"))
+        .columns([
+            "requester_id",
+            "title",
+            "description",
+            "category",
+            "course_run_id",
+            "claim_id",
+            "organisation_id",
+        ])
+        .values_panic([
+            Func::cust("auth.uid").into(),
+            Expr::val(title.to_owned()),
+            Expr::val(description.to_owned()),
+            Expr::val(category.to_owned()),
+            optional_uuid(course),
+            optional_uuid(claim),
+            optional_uuid(organisation),
+        ])
+        .returning(Query::returning().exprs([Expr::col("id")]));
+    business_write(
+        write,
+        business("support_tickets", "created", Expr::col(("c", "id"))),
+        Some(Query::select().expr(text("id")).take()),
+    )
+}
+
+pub(super) async fn create(
+    db: &mut PgConnection,
+    title: &str,
+    description: &str,
+    category: &str,
+    course: Option<String>,
+    claim: Option<String>,
+    organisation: Option<String>,
+) -> Result<String, sqlx::Error> {
+    let (sql, args) = statement(&ticket_query(
+        title,
+        description,
+        category,
+        course,
+        claim,
+        organisation,
+    ));
+    sqlx::query_scalar_with(sql, args).fetch_one(db).await
+}
+
 type ActivityHook = (
     &'static str,
     &'static str,
@@ -55,8 +109,15 @@ type ActivityHook = (
 
 pub fn support_activity_hooks() -> &'static [ActivityHook] {
     static COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [message_statement()]);
-    static HOOKS: LazyLock<[ActivityHook; 1]> =
-        LazyLock::new(|| [("private.support_messages", "ticket_id", "all", &*COMMANDS)]);
+    static TICKET_SQL: LazyLock<String> =
+        LazyLock::new(|| wire(ticket_query("", "", "", None, None, None)));
+    static TICKET_COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [TICKET_SQL.as_str()]);
+    static HOOKS: LazyLock<[ActivityHook; 2]> = LazyLock::new(|| {
+        [
+            ("private.support_messages", "ticket_id", "all", &*COMMANDS),
+            ("private.support_tickets", "id", "all", &*TICKET_COMMANDS),
+        ]
+    });
     &*HOOKS
 }
 
@@ -65,5 +126,20 @@ fn signed_message_is_independent_of_input() {
     assert_eq!(
         wire(message_query("example", "O'Brien", true)),
         support_activity_hooks()[0].3[0]
+    );
+}
+
+#[test]
+fn signed_ticket_is_independent_of_input() {
+    assert_eq!(
+        wire(ticket_query(
+            "O'Brien",
+            "description",
+            "technical",
+            Some("example".into()),
+            None,
+            None
+        )),
+        support_activity_hooks()[1].3[0]
     );
 }
