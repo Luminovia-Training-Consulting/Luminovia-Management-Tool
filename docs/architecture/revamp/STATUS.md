@@ -670,9 +670,12 @@ customer visibility can receive the fallback name, and only when the
 organisation name is absent. Update the API before the reader. The API also
 accepts the older combined name column.
 
-For native release profiles 4 and 5, the Rust package verifier pins the
-seven Supabase initialization scripts mounted by Compose and the read-only
-database inventory used by host maintenance. It rejects additional backend
+The Rust package verifier pins each mounted Supabase initialization script
+and the read-only database inventory used by host maintenance. Profile 4
+retains seven initializers. Profile 5 ships six. It removes the upstream
+webhooks.sql mount that installs pg_net and the HTTP trigger function.
+Company webhook delivery uses the native worker. Older inventories remain
+readable during upgrades. It rejects additional backend
 SQL scripts. The builder omits the empty upstream development seed and
 checks the packaged bytes against the bytes submitted for verification.
 These build checks do not change installed database routines.

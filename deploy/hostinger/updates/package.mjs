@@ -1107,6 +1107,9 @@ export function createRelease(options) {
                 const dbRoot = "deploy/hostinger/supabase/upstream/volumes/db/";
                 // The upstream empty development seed is not mounted on KVM.
                 collected.delete(dbRoot + "init/data.sql");
+                // Profile 5 uses the Rust delivery worker. Its rendered database
+                // service has no pg_net webhook initializer.
+                if (nativeCompose) collected.delete(dbRoot + "webhooks.sql");
                 const catalogue = "deploy/hostinger/backups/database-summary.sql";
                 reviewed(catalogue);
                 runtimeInputs.catalogueSha256 = hash(checkedInputs.get(catalogue));

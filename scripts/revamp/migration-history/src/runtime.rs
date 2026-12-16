@@ -60,7 +60,7 @@ pub(super) fn run(profile: &OsStr) -> io::Result<()> {
     if !input.get("installed").is_some_and(inventory::baseline) {
         return Err(io::Error::other("unverified installed migration baseline"));
     }
-    owners::database(&input)?;
+    owners::database(&input, profile == "5")?;
     gateway::verify(
         input
             .get("gateway")

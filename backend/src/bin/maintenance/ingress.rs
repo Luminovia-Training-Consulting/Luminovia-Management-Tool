@@ -115,6 +115,7 @@ pub(crate) fn verify_native_compose() -> Result<(), &'static str> {
         || db.contains("psql")
         || db.contains("private.ensure_")
         || db.contains("maintenance.schedule")
+        || raw.contains("webhooks.sql")
     {
         return Err(BAD);
     }

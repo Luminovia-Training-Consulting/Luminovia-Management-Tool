@@ -4,10 +4,12 @@
 mod delivery_inputs;
 use std::collections::BTreeSet;
 
-// These are the seven upstream Supabase initialization mounts in Compose.
+// The mixed Compose source has seven mounts. Native Compose omits the
+// upstream pg_net initializer. Historical inventories may still include it.
 // A change to a mount requires review with its upstream source.
 const CATALOGUE: &str = "deploy/hostinger/backups/database-summary.sql";
 const DB: &str = "deploy/hostinger/supabase/upstream/volumes/db/";
+pub(super) const WEBHOOK: &str = "webhooks.sql";
 pub(super) const BOOTSTRAP: &[(&str, &str)] = &[
     (
         "_supabase.sql",
@@ -34,7 +36,7 @@ pub(super) const BOOTSTRAP: &[(&str, &str)] = &[
         "3ad717b225daa38aa982da26750f35641eb404e1eb5e69a763c22236ab96c1b2",
     ),
     (
-        "webhooks.sql",
+        WEBHOOK,
         "05a61316b899374253891cbba66ce073d9273f33983c3f47961eda3aa26c2823",
     ),
 ];
@@ -61,7 +63,7 @@ pub(super) fn validate<'a>(
     paths: impl Iterator<Item = &'a str>,
     standalone: Option<bool>,
 ) -> Result<(), &'static str> {
-    let files = storage_paths(paths)?;
+    let files = inventory(paths, standalone)?;
     for required in [
         &format!("{NOTICES}LICENSE-DejaVu.txt"),
         &format!("{NOTICES}README.md"),
@@ -81,8 +83,9 @@ pub(super) fn validate<'a>(
 
 // Transitional builds validate their explicit Edge and delivery exceptions
 // separately. The rest of the package must meet the native storage policy.
-pub(super) fn storage_paths<'a>(
+pub(super) fn inventory<'a>(
     paths: impl Iterator<Item = &'a str>,
+    standalone: Option<bool>,
 ) -> Result<BTreeSet<&'a str>, &'static str> {
     let mut files = BTreeSet::new();
     for path in paths {
@@ -129,10 +132,18 @@ pub(super) fn storage_paths<'a>(
             return Err("unexpected backend input in native package");
         }
     }
-    if BOOTSTRAP
-        .iter()
-        .any(|(file, _)| !files.contains(format!("{DB}{file}").as_str()))
-    {
+    if BOOTSTRAP.iter().any(|(file, _)| {
+        let present = files.contains(format!("{DB}{file}").as_str());
+        if *file == WEBHOOK {
+            // Older standalone manifests are still valid upgrade sources.
+            // New build inputs are checked against the exact hash set.
+            !present
+                && (standalone == Some(false)
+                    || files.contains("deploy/hostinger/finance/native-compose.yml"))
+        } else {
+            !present
+        }
+    }) {
         return Err("missing Supabase initialization script");
     }
     for required in [

@@ -68,6 +68,13 @@ pub(super) fn render(
         .get("paths")
         .and_then(Value::as_array)
         .ok_or_else(invalid)?;
+    if standalone
+        && paths
+            .iter()
+            .any(|path| path.as_str().is_some_and(|p| p.ends_with("/webhooks.sql")))
+    {
+        return Err(invalid());
+    }
     native_inputs::validate(
         paths
             .iter()
@@ -98,16 +105,17 @@ pub(crate) fn declarations(schema: u64) -> io::Result<Value> {
     Ok(expected)
 }
 
-pub(super) fn database(input: &serde_json::Map<String, Value>) -> io::Result<()> {
+pub(super) fn database(input: &serde_json::Map<String, Value>, standalone: bool) -> io::Result<()> {
     let invalid = || io::Error::other("missing database file inventory");
     let bootstrap = input
         .get("bootstrap")
         .and_then(Value::as_object)
         .ok_or_else(invalid)?;
     if input.get("catalogueSha256").and_then(Value::as_str) != Some(CATALOGUE_HASH)
-        || bootstrap.len() != BOOTSTRAP.len()
+        || bootstrap.len() != BOOTSTRAP.len() - usize::from(standalone)
         || BOOTSTRAP
             .iter()
+            .filter(|(file, _)| !standalone || *file != native_inputs::WEBHOOK)
             .any(|(file, pin)| bootstrap.get(*file).and_then(Value::as_str) != Some(*pin))
     {
         return Err(io::Error::other(
@@ -117,7 +125,7 @@ pub(super) fn database(input: &serde_json::Map<String, Value>) -> io::Result<()>
     Ok(())
 }
 pub(super) fn storage_paths<'a>(paths: impl Iterator<Item = &'a str>) -> io::Result<()> {
-    native_inputs::storage_paths(paths)
+    native_inputs::inventory(paths, Some(false))
         .map(|_| ())
         .map_err(io::Error::other)
 }
@@ -125,6 +133,27 @@ pub(super) fn storage_paths<'a>(paths: impl Iterator<Item = &'a str>) -> io::Res
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn native_database_inventory_excludes_only_legacy_webhooks() {
+        let pins: serde_json::Map<_, _> = BOOTSTRAP
+            .iter()
+            .map(|(name, hash)| (name.to_string(), json!(hash)))
+            .collect();
+        let mut input = json!({"bootstrap":pins,"catalogueSha256":CATALOGUE_HASH});
+        let valid =
+            |input: &Value, standalone| database(input.as_object().unwrap(), standalone).is_ok();
+        assert!(valid(&input, false));
+        assert!(!valid(&input, true));
+        input["bootstrap"]
+            .as_object_mut()
+            .unwrap()
+            .remove("webhooks.sql");
+        assert!(valid(&input, true));
+        assert!(!valid(&input, false));
+        input["bootstrap"]["roles.sql"] = json!("changed");
+        assert!(!valid(&input, true));
+    }
+
     #[test]
     fn native_bundle_accepts_host_tools_but_not_legacy_application_workers() {
         let mut files: Vec<_> = BOOTSTRAP
@@ -143,6 +172,24 @@ mod tests {
         );
         let paths = files.iter().map(String::as_str);
         assert!(storage_paths(paths.clone()).is_ok());
+        let six = paths
+            .clone()
+            .filter(|name| !name.ends_with("/webhooks.sql"));
+        assert!(storage_paths(six.clone()).is_err());
+        assert!(native_inputs::inventory(six.clone(), Some(true)).is_ok());
+        assert!(native_inputs::inventory(six.clone(), None).is_ok());
+        assert!(
+            native_inputs::inventory(
+                six.clone()
+                    .chain(["deploy/hostinger/finance/native-compose.yml"]),
+                None
+            )
+            .is_err()
+        );
+        assert!(
+            native_inputs::inventory(six.filter(|name| !name.ends_with("/jwt.sql")), Some(true))
+                .is_err()
+        );
         for retired in [
             "supabase/functions/files/index.ts",
             "deploy/hostinger/selfhost/runtime/index.ts",

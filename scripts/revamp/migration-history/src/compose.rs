@@ -96,6 +96,7 @@ mod tests {
         assert!(native.contains("/app/luminovia-worker"));
         assert!(native.contains("pg_isready"));
         for legacy in [
+            "webhooks.sql",
             "  functions:",
             "supabase/edge-runtime",
             "psql",
@@ -104,6 +105,14 @@ mod tests {
             "mail-relay.py",
         ] {
             assert!(!native.contains(legacy), "{legacy}");
+        }
+        assert!(native.contains("/db/roles.sql:"));
+        assert!(native.contains("/db/realtime.sql:"));
+        for changed in [
+            BASE.replace("98-webhooks.sql", "other.sql"),
+            BASE.replace("  api-gw:\n", "  api-gw:\n    command: webhooks.sql\n"),
+        ] {
+            assert!(render(OsStr::new("5"), &[changed, RELAY.into(), HEALTH.into()]).is_err());
         }
         for command in [
             "node /app/worker.mjs",
