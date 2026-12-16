@@ -1,3 +1,4 @@
+mod wire_read_dao;
 use super::super::{
     editor, jobs,
     period::{bounded, stamp},
@@ -8,15 +9,8 @@ use records::Record;
 use std::collections::BTreeSet;
 
 pub(super) async fn template(db: &mut PgConnection) -> Result<Record> {
-    let r=sqlx::query("select title,description,syllabus,prerequisites,exam_required,archived_at is not null archived,owner_organisation_id::text,
- amount::text,currency,rate_unit,building_block_id is not null or building_block_source_id is not null as sourced,live from private.catalogue_template").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let topics = bounded(
-        sqlx::query_scalar::<_, String>(
-            "select topic_id::text from private.catalogue_subjects order by topic_id limit 50001",
-        )
-        .fetch_all(&mut *db)
-        .await?,
-    )?;
+    let r = wire_read_dao::template(db).await?.ok_or(DENIED)?;
+    let topics = bounded(wire_read_dao::topics(db).await?)?;
     let owner = r.try_get::<Option<&str>, _>("owner_organisation_id")?;
     let mut editable = vec![];
     if !flag(&r, "live")? {
@@ -42,18 +36,18 @@ pub(super) async fn template(db: &mut PgConnection) -> Result<Record> {
     Ok(Record::new(editable, values))
 }
 async fn offers(db: &mut PgConnection) -> Result<Vec<(String, String, i32)>> {
-    Ok(bounded(sqlx::query_as("select id::text,status::text,lifecycle_version from private.catalogue_offers order by id limit 50001").fetch_all(db).await?)?)
+    Ok(bounded(wire_read_dao::offers(db).await?)?)
 }
 pub(super) async fn run(db: &mut PgConnection, a: &PgRow, key: &str) -> Result<Record> {
-    let r=sqlx::query("select template_id::text,organisation_id::text,time_zone,delivery_type,venue,teaching_language,published,archived_at is not null as archived,required,version,exam_editor,available from private.catalogue_runs").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let r = wire_read_dao::run(db).await?.ok_or(DENIED)?;
     let archived = flag(&r, "archived")?;
     let mut times = vec![];
     let mut future = true;
     let now = Timestamp::now();
-    for (start,end) in bounded(sqlx::query_as::<_,(String,String)>("select starts_at::text,ends_at::text from private.catalogue_times s order by s.starts_at,s.id limit 50001").fetch_all(&mut *db).await?)?{
- future&=stamp(&start)?>now;
- times.push(json!({"starts_at":instant(&start)?,"ends_at":instant(&end)?}));
- }
+    for (start, end) in bounded(wire_read_dao::times(db).await?)? {
+        future &= stamp(&start)? > now;
+        times.push(json!({"starts_at":instant(&start)?,"ends_at":instant(&end)?}));
+    }
     let mut values = json!({"archived":archived,"published":flag(&r,"published")?,"exam_required":r.try_get::<Option<bool>,_>("required")?.unwrap_or_default(),"sessions":times});
     for k in [
         "template_id",
@@ -177,11 +171,7 @@ pub(super) async fn save(
         editor::save_record(db, key, false, v).await?;
     }
     if fields.contains("exam_required") {
-        let version =
-            sqlx::query_scalar::<_, Option<i32>>("select version from private.catalogue_runs")
-                .fetch_one(&mut *db)
-                .await?
-                .unwrap_or_default();
+        let version = wire_read_dao::version(db).await?.unwrap_or_default();
         exam(
             db,
             Exam {
@@ -316,13 +306,7 @@ pub(super) async fn exam(db: &mut PgConnection, p: Exam) -> Result<Value> {
             .drain(&mut *db)
             .await?;
     }
-    let expires = sqlx::query_scalar::<_, Option<String>>(
-        "select expires_at::text from private.exam_editors where id=$1::text::uuid",
-    )
-    .bind(&key)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let expires = wire_read_dao::editor_expiry(db, &key).await?.ok_or(DENIED)?;
     if edition != "internal" && stamp(&expires.ok_or(DENIED)?)? <= Timestamp::now() {
         return Err(DENIED);
     }

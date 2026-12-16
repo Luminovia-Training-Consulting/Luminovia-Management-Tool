@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 use crate::invoice_repository::schedule_webhooks as webhooks;
 async fn topics(db: &mut PgConnection, key: &str, raw: &Value) -> Result<()> {
     let topics = raw.as_array().filter(|v| v.len() <= 500).ok_or(BAD)?;
@@ -6,7 +7,7 @@ async fn topics(db: &mut PgConnection, key: &str, raw: &Value) -> Result<()> {
     for value in topics {
         desired.insert(id(value.as_str().ok_or(BAD)?)?);
     }
-    let existing:BTreeSet<_>=bounded(sqlx::query_scalar::<_,String>("select topic_id::text from private.lifecycle_subjects where job_id=$1::text::uuid limit 50001").bind(key).fetch_all(&mut *db).await?)?.into_iter().collect();
+    let existing:BTreeSet<_>=bounded(wire_read_dao::topics(key).all(db).await?.into_iter().map(|r| r.try_get::<String, _>(0)).collect::<std::result::Result<Vec<_>, _>>()?)?.into_iter().collect();
     let additions: Vec<_> = desired.difference(&existing).collect();
     let removals: Vec<_> = existing.difference(&desired).collect();
     if !removals.is_empty() {
@@ -42,7 +43,7 @@ async fn slots(db: &mut PgConnection, key: &str, run: Option<&str>, times: &Valu
     }
     let mut removed = vec![];
     let mut unlinked = vec![];
-    for row in bounded(sqlx::query("select id::text,course_session_id::text,starts_at::text,ends_at::text from private.lifecycle_slots where job_id=$1::text::uuid limit 50001").bind(key).fetch_all(&mut *db).await?)?{
+    for row in bounded(wire_read_dao::slots(key).all(db).await?)?{
  let a=stamp(row.try_get(2)?)?.as_microsecond();
  let b=stamp(row.try_get(3)?)?.as_microsecond();
  if !desired.remove(&(a,b)){
@@ -167,13 +168,7 @@ pub(super) async fn apply(
                 return Err(DENIED);
             }
         }
-        let previous = sqlx::query(
-            "select published,archived_at is not null archived,template_id::text,time_zone
-          from private.lifecycle_runs where id=$1::text::uuid",
-        )
-        .bind(course)
-        .fetch_one(&mut *db)
-        .await?;
+        let previous = wire_read_dao::previous(course).required(db).await?;
         let previous_template: &str = previous.try_get("template_id")?;
         let previous_zone: &str = previous.try_get("time_zone")?;
         let notice = if !previous.try_get::<bool, _>("published")?

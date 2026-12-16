@@ -75,15 +75,16 @@ comments and tests, miss aliases and generated code, and do not count
 queries executed in production. Review the reader's view definitions
 separately. A count of zero raw batch calls does not mean zero embedded SQL.
 
-The current inventory has 3,534 explicit SQLx query prefixes in 560
-source files. Of these, 692 occur in 108 files named `dao.rs` or ending in
+The current inventory has 3,527 explicit SQLx query prefixes in 571
+source files. Of these, 734 occur in 119 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 637 builder call
-sites in the reviewed DAOs. The remaining 2,897 SQLx markers form the
+markers alone cannot prove use of a builder. There are 679 builder call
+sites in the reviewed DAOs. The remaining 2,848 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
 | --- | ---: | ---: |
+| Catalogue, job workflow, and preference reads | 42 | 0 |
 | Ten jobs DAOs including change listing and detail | 86 | 4 |
 | Replacement marketplace and signed offer transitions | 18 | 0 |
 | Coursework moderation | 13 | 0 |

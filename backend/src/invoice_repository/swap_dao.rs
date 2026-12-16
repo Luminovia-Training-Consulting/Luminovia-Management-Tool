@@ -101,8 +101,8 @@ pub(super) async fn page(
         );
     }
     let (s, a) = statement(
-        q.order_by("created_at", Order::Desc)
-            .order_by("id", Order::Asc)
+        q.order_by(("swap_board", "created_at"), Order::Desc)
+            .order_by(("swap_board", "id"), Order::Asc)
             .limit(200),
     );
     Ok(sqlx::query_with(s, a).fetch_all(db).await?)

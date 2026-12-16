@@ -1,5 +1,6 @@
 //! Published events, management pagination, version checks and request replay.
 use super::*;
+mod wire_read_dao;
 fn fifty() -> u16 {
     50
 }
@@ -88,10 +89,24 @@ fn item(r: &PgRow) -> Result<Value> {
     data["updated_at"] = json!(date(r, "updated_at")?);
     Ok(data)
 }
+fn page_item(r: &wire_read_dao::PageRow) -> Result<Value> {
+    let timestamp = |value: &Option<String>| value.as_deref().map(instant).transpose();
+    Ok(json!({
+        "id": r.id,
+        "title": r.title,
+        "description": r.description,
+        "link_url": r.link_url,
+        "time_zone": r.time_zone,
+        "starts_at": timestamp(&r.starts_at)?,
+        "ends_at": timestamp(&r.ends_at)?,
+        "version": r.version,
+        "published": r.published,
+        "archived_at": timestamp(&r.archived_at)?,
+        "updated_at": timestamp(&r.updated_at)?,
+    }))
+}
 pub(super) async fn manager(db: &mut PgConnection) -> Result<()> {
-    if !sqlx::query_scalar::<_, bool>("select manager from private.planner_access")
-        .fetch_optional(db)
-        .await?
+    if !wire_read_dao::manager(db).await?
         .unwrap_or_default()
     {
         return Err(DENIED);
@@ -112,16 +127,9 @@ pub(in super::super) async fn list(db: &mut PgConnection, p: Page) -> Result<Val
     let before = p.p_before_at.as_deref().map(moment).transpose()?.map(utc);
     let search = crate::invoice_repository::text_case::Case::term(db, &p.p_search).await?;
     let id = p.p_before_id.as_deref().map(key).transpose()?;
-    let mut rows=sqlx::query("select id::text,title,description,link_url,time_zone,starts_at::text,ends_at::text,version,published,archived_at::text,updated_at::text
- from private.planner_global e where e.starts_at<$2::text::timestamptz and e.ends_at>$1::text::timestamptz
- and ($3 or (e.published and e.archived_at is null)) and ($4='' or strpos(lower(e.title||' '||e.description),$4)>0)
- and ($5::text is null or (e.updated_at,e.id)<($5::text::timestamptz,$6::text::uuid))
- order by e.updated_at desc,e.id desc limit $7")
- .bind(from).bind(to).bind(p.p_manage).bind(search).bind(before).bind(id)
- .bind(i64::from(p.p_limit)+1).fetch_all(db).await?;
-    let more = rows.len() > usize::from(p.p_limit);
-    rows.truncate(usize::from(p.p_limit));
-    let items = rows.iter().map(item).collect::<Result<Vec<_>>>()?;
+    let (rows, more) =
+        wire_read_dao::list(db, from, to, p.p_manage, search, before, id, p.p_limit).await?;
+    let items = rows.iter().map(page_item).collect::<Result<Vec<_>>>()?;
     let cursor = if more {
         let last = items.last().ok_or(INVALID)?;
         json!({"at":last["updated_at"],"id":last["id"]})
@@ -150,11 +158,12 @@ pub(in super::super) async fn manage(db: &mut PgConnection, p: Command) -> Resul
         return Err(BAD);
     }
     let parameters = json!({"id":id,"action":action,"version":version,"payload":p.p_payload});
-    if let Some((payload,result))=sqlx::query_as::<_,(String,String)>("select payload::text,result::text from private.planner_write_requests where request_id=$1::text::uuid")
- .bind(&request).fetch_optional(&mut *db).await?{
- if serde_json::from_str::<Value>(&payload).map_err(|_|INVALID)?!=parameters{return Err(BAD)}
- return serde_json::from_str(&result).map_err(|_|INVALID)
- }
+    if let Some((payload, result)) = wire_read_dao::receipt(db, &request).await? {
+        if serde_json::from_str::<Value>(&payload).map_err(|_| INVALID)? != parameters {
+            return Err(BAD);
+        }
+        return serde_json::from_str(&result).map_err(|_| INVALID);
+    }
     let previous = if let Some(k) = &id {
         let r = lock(db, k).await?;
         if r.try_get::<i32, _>("version")? != version {

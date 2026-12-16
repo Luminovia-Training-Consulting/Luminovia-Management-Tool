@@ -2,6 +2,7 @@
 //! upload operation or new revision can silently change the displayed image.
 use super::*;
 use crate::invoice_repository::records::instant;
+mod wire_read_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Empty {}
@@ -34,9 +35,7 @@ async fn lock(db: &mut PgConnection) -> Result<String> {
 }
 pub(super) async fn authenticator(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let (mode, privileged): (String, bool) =
-        sqlx::query_as("select mode,privileged from private.account_options")
-            .fetch_optional(db)
-            .await?
+        wire_read_dao::authenticator(db).await?
             .ok_or(DENIED)?;
     Ok(json!(
         privileged && matches!(mode.as_str(), "enrolment" | "required")
@@ -58,9 +57,7 @@ pub(super) async fn name(db: &mut PgConnection, p: Name) -> Result<Value> {
 }
 pub(super) async fn topics(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let (staff, visible, version): (bool, Option<bool>, Option<i32>) =
-        sqlx::query_as("select staff,topics_visible,topics_version from private.account_options")
-            .fetch_optional(db)
-            .await?
+        wire_read_dao::topics(db).await?
             .ok_or(DENIED)?;
     Ok(json!({"can_share":staff,"visible":visible.unwrap_or(true),"version":version.unwrap_or(0)}))
 }
@@ -84,7 +81,9 @@ fn png(row: &PgRow) -> Result<bool> {
         && (1..=2_097_152).contains(&row.try_get::<i64, _>("size_bytes")?))
 }
 pub(super) async fn avatar(db: &mut PgConnection, p: Person) -> Result<Value> {
-    let r=sqlx::query("select version_id::text,updated_at::text,mime_type,size_bytes from private.account_pictures where id=$1::text::uuid").bind(id(&p.p_user_id)?).fetch_optional(db).await?.ok_or(DENIED)?;
+    let r = wire_read_dao::avatar(db, &id(&p.p_user_id)?)
+        .await?
+        .ok_or(DENIED)?;
     if let Some(key) = r.try_get::<Option<&str>, _>("version_id")?
         && png(&r)?
     {

@@ -8,6 +8,7 @@ use super::{
     },
     *,
 };
+mod wire_read_dao;
 const DENIED: ReadError = ReadError::Denied;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -50,18 +51,9 @@ fn repeat(previous: i32, expected: i32) -> bool {
 async fn require_event(db: &mut PgConnection, id: &str, version: i32, manage: bool) -> Result<()> {
     valid(id)?;
     if manage {
-        sqlx::query("select id from private.invite_actor where manager")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+        wire_read_dao::manager(db).await?.ok_or(DENIED)?;
     }
-    let end = sqlx::query_scalar::<_, String>(
-        "select ends_at::text from private.invite_events where id=$1::text::uuid and version=$2",
-    )
-    .bind(id)
-    .bind(version)
-    .fetch_optional(db)
-    .await?;
+    let end = wire_read_dao::event_end(db, id, version).await?;
     if end
         .as_deref()
         .map(stamp)
@@ -82,10 +74,7 @@ pub(super) async fn list(db: &mut PgConnection, page: Page) -> Result<Value> {
     if let Some(version) = page.p_event_version {
         let id = page.p_event_id.ok_or(BAD)?;
         require_event(db, &id, version, true).await?;
-        let rows=bounded(sqlx::query_as::<_,(String,String,i32,String,bool)>("select p.code,p.display_name,r.revision,r.response,r.withdrawn
-            from private.invite_roster r join private.invite_people p on p.id=r.recipient_id
-            where r.event_id=$1::text::uuid and r.event_version=$2 order by p.display_name,p.code limit 50001")
-            .bind(id).bind(version).fetch_all(db).await?)?;
+        let rows = bounded(wire_read_dao::roster(db, &id, version).await?)?;
         return Ok(Value::Array(rows.into_iter().map(|(code,name,revision,response,withdrawn)|json!({
             "user_code":code,"name":name,"revision":revision,"response":response,"withdrawn":withdrawn})).collect()));
     }
@@ -191,13 +180,7 @@ pub(super) async fn invite(db: &mut PgConnection, q: Invite) -> Result<Value> {
         return Err(BAD);
     }
     require_event(db, &id, version, true).await?;
-    let (recipient, active, eligible) = sqlx::query_as::<_, (String, bool, bool)>(
-        "select id::text,active,eligible from private.invite_people where code=$1",
-    )
-    .bind(code)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(BAD)?;
+    let (recipient, active, eligible) = wire_read_dao::person(db, &code).await?.ok_or(BAD)?;
     if invite && (!active || !eligible) {
         return Err(BAD);
     }

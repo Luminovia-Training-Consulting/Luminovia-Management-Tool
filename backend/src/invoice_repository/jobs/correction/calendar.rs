@@ -1,3 +1,5 @@
+mod wire_read_dao;
+
 use super::*;
 use crate::invoice_repository::schedule_webhooks as webhooks;
 type Span = (i64, i64);
@@ -78,15 +80,7 @@ impl Calendar {
         }
         // A missing teacher role takes precedence over calendar blockers.
         // Return a single fact row even when the course has many submissions.
-        let (teacher, released, submitted, replaced): (bool, bool, bool, bool) = sqlx::query_as(
-            "select exists(select from private.correct_teacher),
-                exists(select from private.correct_slots s where released_at is not null
-                    and not exists(select from private.correct_outdated o where o.session_id=s.id)),
-                exists(select from private.correct_delivery where latest_submission_id is not null),
-                exists(select from private.correct_replacement)",
-        )
-        .fetch_one(&mut *db)
-        .await?;
+        let (teacher, released, submitted, replaced) = wire_read_dao::calendar_facts(db).await?;
         if !teacher {
             return Err(DENIED);
         }
@@ -94,30 +88,12 @@ impl Calendar {
             return Err(BAD);
         }
         if flag(&s.job, "requires_contract")? {
-            let agreements=bounded(sqlx::query("select id::text,parent_contract_id::text,version as contract_version,effective_from::text,expires_at::text,status,revoked_at is not null revoked from private.correct_agreements limit 50001").fetch_all(&mut *db).await?)?;
+            let agreements = bounded(wire_read_dao::agreements(db).await?)?;
             if coverage(&agreements, first, last)?.is_none() {
                 return Err(BAD);
             }
         }
-        {
-            let mut rows=sqlx::query("select starts_at::text,ends_at::text from (
-                select starts_at,ends_at from private.correct_other
-                union all select starts_at,ends_at from private.correct_calendar
-                union all select starts_at,ends_at from private.correct_blocked) busy
-                where starts_at<$1::text::timestamptz and ends_at>$2::text::timestamptz limit 50001")
-                .bind(time(last)?).bind(time(first)?).fetch(&mut *db);
-            let mut count = 0usize;
-            while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-                let row = row?;
-                count += 1;
-                if count > 50000 {
-                    return Err(ReadError::TooLarge);
-                }
-                if overlaps(&desired, span(&row)?) {
-                    return Err(STALE);
-                }
-            }
-        }
+        wire_read_dao::check_busy(db, &desired, &time(last)?, &time(first)?).await?;
         let mut result = Self {
             original,
             offers,
@@ -146,19 +122,7 @@ impl Calendar {
                 evidence,
                 timesheets,
                 delivery,
-            ): (bool, bool, bool, bool, bool, bool, bool, bool, bool) = sqlx::query_as(
-                "select exists(select from private.correct_runs where archived_at is not null),
-                    exists(select from private.correct_enrolled),
-                    exists(select from private.correct_completed),
-                    exists(select from private.correct_readiness where confirmed_at is not null),
-                    exists(select from private.correct_roll),
-                    exists(select from private.correct_attendance),
-                    exists(select from private.correct_evidence),
-                    exists(select from private.correct_timesheets),
-                    exists(select from private.correct_delivery)",
-            )
-            .fetch_one(&mut *db)
-            .await?;
+            ) = wire_read_dao::course_facts(db).await?;
             if archived
                 || enrolled
                 || completed
@@ -203,7 +167,9 @@ impl Calendar {
         {
             return Err(BAD);
         }
-        let protected=bounded(sqlx::query_scalar::<_,String>("select session_id::text from private.correct_logs union all select course_session_id::text from private.correct_overrides limit 50001").fetch_all(&mut *db).await?)?.into_iter().collect::<BTreeSet<_>>();
+        let protected = bounded(wire_read_dao::protected(db).await?)?
+            .into_iter()
+            .collect::<BTreeSet<_>>();
         for (t, slot) in &assigned {
             if desired.binary_search(t).is_ok() {
                 continue;

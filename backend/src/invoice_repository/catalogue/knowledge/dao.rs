@@ -54,7 +54,7 @@ pub(super) async fn topics(
     }
     let (s, a) = statement(
         q.order_by("label_de", Order::Asc)
-            .order_by("id", Order::Asc)
+            .order_by(("knowledge_topics", "id"), Order::Asc)
             .limit(500),
     );
     Ok(sqlx::query_with(s, a).fetch_all(db).await?)

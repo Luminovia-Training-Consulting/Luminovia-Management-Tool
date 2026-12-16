@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::invoice_repository::jobs) struct Cases {
@@ -46,11 +47,7 @@ pub(in crate::invoice_repository::jobs) async fn settings(
     db: &mut PgConnection,
     _: Empty,
 ) -> Result<Value> {
-    let (mode, hours, version): (String, i32, i32) =
-        sqlx::query_as("select mode,lead_hours,revision from private.appeal_policy")
-            .fetch_optional(db)
-            .await?
-            .ok_or(DENIED)?;
+    let (mode, hours, version) = wire_read_dao::settings(db).await?.ok_or(DENIED)?;
     Ok(json!({"mode":mode,"lead_hours":hours,"revision":version}))
 }
 pub(in crate::invoice_repository::jobs) async fn save(
@@ -75,40 +72,8 @@ pub(in crate::invoice_repository::jobs) async fn cases(
     p: Cases,
 ) -> Result<Value> {
     let (at, key) = cursor(p.p_after_at, p.p_after_id)?;
-    let manager: bool = sqlx::query_scalar("select manager from private.market_actor")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
-    // assignment_withdrawals enforces a resolution time exactly for
-    // non-pending rows. Select the matching cursor and range once per page.
-    macro_rules! range {
-        ($column:literal, $predicate:literal) => {
-            concat!(
-                "select id::text,claim_id::text,job_id::text,title,display_name,status,
-                created_at::text,resolved_at::text,claim_status,own,invoiced,emergency
-                from private.release_items_v2 w where ",
-                $predicate,
-                " and ($1::text is null or ",
-                $column,
-                "<$1::text::timestamptz or (",
-                $column,
-                "=$1::text::timestamptz and w.id>$2::text::uuid))
-                order by ",
-                $column,
-                " desc,w.id limit 201"
-            )
-        };
-    }
-    let sql = if p.p_history {
-        range!("w.resolved_at", "w.status<>'pending'")
-    } else {
-        range!("w.created_at", "w.status='pending'")
-    };
-    let rows = sqlx::query(sql)
-        .bind(at)
-        .bind(key)
-        .fetch_all(&mut *db)
-        .await?;
+    let manager = wire_read_dao::manager(&mut *db).await?.ok_or(DENIED)?;
+    let rows = wire_read_dao::cases(&mut *db, p.p_history, at, key).await?;
     let starts = if manager && !p.p_history {
         super::starts::load(db, &rows, "claim_id").await?
     } else {
@@ -138,9 +103,7 @@ pub(in crate::invoice_repository::jobs) async fn page(
 ) -> Result<Value> {
     authorize(db, Scope::Manager, false).await?;
     let (at, key) = cursor(p.p_before_at, p.p_before_id)?;
-    let rows=sqlx::query("select claim_id::text,job_id::text,title,display_name,removal_reason,reason,created_at::text,decision,decision_reason from private.appeal_history h
- where (decision is null)=$1 and ($2::text is null or (h.created_at,h.claim_id)<($2::text::timestamptz,$3::text::uuid)) order by h.created_at desc,h.claim_id desc limit 30")
- .bind(p.p_pending).bind(at).bind(key).fetch_all(db).await?;
+    let rows = wire_read_dao::page(&mut *db, p.p_pending, at, key).await?;
     let mut items = vec![];
     for r in rows {
         items.push(json!({"claim_id":text(&r,"claim_id")?,"job_id":text(&r,"job_id")?,"title":text(&r,"title")?,"display_name":text(&r,"display_name")?,
@@ -164,7 +127,7 @@ pub(in crate::invoice_repository::jobs) async fn submit(
     let key = id(&p.p_claim_id)?;
     let why = reason(&p.p_reason, 5)?;
     let owner = lock(db, &key, Scope::Teacher).await?;
-    let events=bounded(sqlx::query("select id::text,actor_id::text,reason from private.appeal_events e order by e.created_at desc,e.id desc limit 50001").fetch_all(&mut *db).await?)?;
+    let events = bounded(wire_read_dao::events(&mut *db).await?)?;
     let mut event = None;
     for r in events {
         if r.try_get::<Option<&str>, _>(2)?
@@ -178,11 +141,7 @@ pub(in crate::invoice_repository::jobs) async fn submit(
         }
     }
     let removal = event.ok_or(DENIED)?;
-    if let Some((old, note)) = sqlx::query_as::<_, (String, String)>(
-        "select removal_event_id::text,reason from private.appeal_write_own",
-    )
-    .fetch_optional(&mut *db)
-    .await?
+    if let Some((old, note)) = wire_read_dao::own(&mut *db).await?
     {
         return if old == removal && note == why {
             Ok(Value::Null)
