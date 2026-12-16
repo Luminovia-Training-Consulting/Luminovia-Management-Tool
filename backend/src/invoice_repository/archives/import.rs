@@ -1,3 +1,4 @@
+mod wire_read_dao;
 use super::*;
 use jiff::{SignedDuration, Timestamp};
 #[derive(Deserialize)]
@@ -56,8 +57,7 @@ async fn legacy(db: &mut PgConnection, scope: &Scope, items: &mut [Value]) -> Re
         }
         dates.push(utc(legacy_key(item)?.0));
     }
-    let rows=sqlx::query("select id::text,body,display_name,created_at::text,edited_at::text from private.archives_live
- where created_at=any($1::text[]::timestamptz[])").bind(&dates).fetch_all(&mut *db).await?;
+    let rows = wire_read_dao::legacy(db, dates).await?;
     let mut matches = HashMap::<LegacyKey, Option<String>>::new();
     for row in export::messages(db, scope, rows).await? {
         matches
@@ -164,11 +164,9 @@ pub(super) async fn upload(db: &mut PgConnection, q: Upload) -> Result<Value> {
                 .ok_or(CONFLICT)?;
             let proof = proof.as_str().ok_or(CONFLICT)?;
             let key = version(proof)?;
-            sqlx::query("select version from private.archives_versions where version=$1")
-                .bind(key)
-                .fetch_optional(&mut *db)
-                .await?
-                .ok_or(CONFLICT)?;
+            if !wire_read_dao::version(db, key).await? {
+                return Err(CONFLICT);
+            }
             let expected = scope
                 .proof(db, "file", &digest(&canonical(&archive)), Some(key))
                 .await?;
@@ -218,12 +216,7 @@ pub(super) async fn upload(db: &mut PgConnection, q: Upload) -> Result<Value> {
         .iter()
         .map(|m| uuid(field(m, "id")?))
         .collect::<Result<Vec<_>>>()?;
-    let sql = if q.p_apply {
-        "select id from private.archives_lock_message where id=any($1::text[]::uuid[]) order by id for share"
-    } else {
-        "select id from private.archives_live where id=any($1::text[]::uuid[])"
-    };
-    if sqlx::query(sql).bind(&ids).fetch_all(&mut *db).await?.len() != count {
+    if wire_read_dao::messages(db, &ids, q.p_apply).await?.len() != count {
         return Err(CONFLICT);
     }
     let captured = utc(captured);

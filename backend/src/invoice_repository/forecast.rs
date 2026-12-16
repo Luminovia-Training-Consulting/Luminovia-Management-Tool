@@ -2,6 +2,7 @@
 //! The first active slot anchors each claim. Only the earliest claim for an
 //! internal job receives its revenue, even across a reporting boundary.
 mod pipeline;
+mod wire_read_dao;
 use super::{
     InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError,
     period::{midnight, stamp},
@@ -16,8 +17,6 @@ use serde_json::{Value, json};
 use sqlx::{Row, postgres::PgRow};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-const ACCESS: &str = "select authorized, a.gross, a.time_zone
- from private.dashboard_reader cross join private.analytics_actor a";
 // The date index narrows candidates only. Compare the first active slot
 // across the full assignment before loading any amendment or amount.
 pub(super) const SCHEDULE: &str =
@@ -33,9 +32,6 @@ pub(super) const CLAIMS: &str =
  join unnest($1::text[]::uuid[],$2::integer[]) picked(id,rev) on picked.id=f.claim_id
  left join private.forecast_terms m on m.claim_id=f.claim_id and m.version=picked.rev
  where picked.rev is null or m.version is not null limit $3";
-const PAYMENTS: &str =
-    "select paid_at::text,currency,amount::text from private.forecast_payment_inputs
- where paid_at >= $1::text::timestamptz and paid_at < $2::text::timestamptz limit $3";
 
 #[derive(Default)]
 struct Month {
@@ -69,8 +65,7 @@ impl InvoiceRepository {
         args: Forecast,
     ) -> Result<Vec<u8>, ReadError> {
         let mut tx = self.scoped(&session, true, "/rpc/finance_forecast").await?;
-        let (allowed, gross, name): (bool, bool, String) =
-            sqlx::query_as(ACCESS).fetch_one(&mut *tx).await?;
+        let (allowed, gross, name): (bool, bool, String) = wire_read_dao::access(&mut tx).await?;
         if !allowed {
             return Err(ReadError::Denied);
         }
@@ -80,12 +75,6 @@ impl InvoiceRepository {
         let end = boundary(until, &zone)?;
         let lower = start.parse::<Timestamp>().map_err(|_| ReadError::Invalid)?;
         let upper = end.parse::<Timestamp>().map_err(|_| ReadError::Invalid)?;
-        let query = |sql| {
-            sqlx::query(sql)
-                .bind(&start)
-                .bind(&end)
-                .bind(MAX_PAYMENTS as i64 + 1)
-        };
         let mut starts =
             super::period::claim_starts(&mut tx, sqlx::query(SCHEDULE).bind(&start).bind(&end))
                 .await?;
@@ -126,7 +115,7 @@ impl InvoiceRepository {
             Default::default()
         };
         let payments = if projection.payments() {
-            query(PAYMENTS).fetch_all(&mut *tx).await?
+            wire_read_dao::payments(&mut tx, &start, &end).await?
         } else {
             vec![]
         };

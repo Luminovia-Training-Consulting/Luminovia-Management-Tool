@@ -99,10 +99,11 @@ pub(super) async fn avatar(db: &mut PgConnection, p: Person) -> Result<Value> {
 pub(super) async fn set_avatar(db: &mut PgConnection, p: Version) -> Result<Value> {
     let target = p.p_version_id.as_deref().map(id).transpose()?;
     let owner = lock(db).await?;
-    let previous:Option<String>=sqlx::query_scalar("select document_version_id::text from private.account_write_avatar where user_id=auth.uid() for update").fetch_optional(&mut *db).await?;
+    let previous = wire_read_dao::previous_avatar(&mut *db).await?;
     if let Some(key) = &target {
-        let row=sqlx::query("select v.mime_type,v.size_bytes from private.account_write_doc d join private.account_write_png v on v.document_id=d.id where v.id=$1::text::uuid for share of d,v")
- .bind(key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let row = wire_read_dao::locked_png(&mut *db, key)
+            .await?
+            .ok_or(DENIED)?;
         if !png(&row)? {
             return Err(DENIED);
         }

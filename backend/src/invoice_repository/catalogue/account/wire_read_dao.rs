@@ -1,5 +1,5 @@
 use crate::invoice_repository::builder;
-use sea_query::{Expr, ExprTrait, Query, SelectStatement};
+use sea_query::{Expr, ExprTrait, Func, JoinType, LockType, Query, SelectStatement};
 use sqlx::{PgConnection, postgres::PgRow};
 
 fn authenticator_query() -> SelectStatement {
@@ -48,6 +48,36 @@ pub(super) async fn avatar(
     sqlx::query_with(sql, args).fetch_optional(db).await
 }
 
+pub(super) async fn previous_avatar(db: &mut PgConnection) -> Result<Option<String>, sqlx::Error> {
+    let (sql, args) = builder::statement(
+        Query::select()
+            .expr(builder::text("document_version_id"))
+            .from(("private", "account_write_avatar"))
+            .and_where(Expr::col("user_id").eq(Func::cust("auth.uid")))
+            .lock(LockType::Update),
+    );
+    sqlx::query_scalar_with(sql, args).fetch_optional(db).await
+}
+
+pub(super) async fn locked_png(
+    db: &mut PgConnection,
+    key: &str,
+) -> Result<Option<PgRow>, sqlx::Error> {
+    let (sql, args) = builder::statement(
+        Query::select()
+            .columns([("v", "mime_type"), ("v", "size_bytes")])
+            .from_as(("private", "account_write_doc"), "d")
+            .join_as(
+                JoinType::InnerJoin,
+                ("private", "account_write_png"),
+                "v",
+                Expr::col(("v", "document_id")).equals(("d", "id")),
+            )
+            .and_where(Expr::col(("v", "id")).eq(builder::uuid(key)))
+            .lock_with_tables(LockType::Share, ["d", "v"]),
+    );
+    sqlx::query_with(sql, args).fetch_optional(db).await
+}
 #[cfg(test)]
 mod tests {
     use super::*;
