@@ -1,3 +1,4 @@
+mod wire_read_dao;
 use super::*;
 use crate::invoice_repository::learning_notices::Notice;
 #[derive(Deserialize)]
@@ -186,9 +187,8 @@ impl Change<'_> {
             return Err(STALE);
         }
         let next = expected.checked_add(1).ok_or(STALE)?;
-        sqlx::query("insert into private.grading_write_exemption(run_id,user_id,policy_version,item_key,revision,excused,reason,created_by)
- values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,$7,auth.uid())")
- .bind(self.run).bind(self.user).bind(self.version).bind(key).bind(next).bind(excused).bind(note).execute(db).await?;
+        wire_read_dao::exemption(db, self.run, self.user, self.version, key, next, excused, note)
+            .await?;
         Ok(next)
     }
     async fn result(&self, db: &mut PgConnection, review: bool) -> Result<i32> {

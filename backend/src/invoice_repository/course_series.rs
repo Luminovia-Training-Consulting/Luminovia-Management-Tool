@@ -23,6 +23,7 @@ pub use copy::copy_template_hooks;
 mod facts;
 mod offer;
 mod plan;
+pub use plan::plan_exam_hooks;
 mod revise;
 mod slots_dao;
 pub use slots_dao::course_slot_hooks;

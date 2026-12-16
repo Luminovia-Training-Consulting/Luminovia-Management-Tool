@@ -343,7 +343,7 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
                     .await?
                     .ok_or(BAD)?;
             }
-            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_UPDATE_MANAGER).bind(&assignee).bind(&key).execute(&mut *db).await?;
+            wire_read_dao::assign(db, assignee.as_deref(), &key).await?;
         }
         "priority" => {
             keys(v, &["priority"])?;
@@ -351,13 +351,7 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
             if !matches!(priority, "low" | "normal" | "high" | "urgent") {
                 return Err(BAD);
             }
-            sqlx::query(
-                crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_UPDATE_MANAGER_2,
-            )
-            .bind(priority)
-            .bind(&key)
-            .execute(&mut *db)
-            .await?;
+            wire_read_dao::priority(db, priority, &key).await?;
         }
         "links" => {
             keys(

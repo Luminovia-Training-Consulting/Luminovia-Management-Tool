@@ -17,6 +17,7 @@ mod peer;
 mod review_dao;
 mod reviews;
 mod submissions;
+pub use submissions::submission_intake_hooks;
 mod teams;
 
 type Result<T> = std::result::Result<T, ReadError>;

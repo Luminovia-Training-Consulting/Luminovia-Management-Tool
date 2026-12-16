@@ -9,6 +9,7 @@ use super::{
     *,
 };
 mod wire_read_dao;
+pub use wire_read_dao::invitation_edit_activity_hooks;
 const DENIED: ReadError = ReadError::Denied;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -208,12 +209,7 @@ pub(super) async fn invite(db: &mut PgConnection, q: Invite) -> Result<Value> {
         if roster >= 100 {
             return Err(BAD);
         }
-        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_CREATED_INVITE_EDIT)
-            .bind(&id)
-            .bind(version)
-            .bind(&recipient)
-            .execute(&mut *db)
-            .await?;
+        wire_read_dao::create_edit(db, &id, version, &recipient).await?;
     }
     if invite {
         notify(db, &id, &recipient).await?

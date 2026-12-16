@@ -55,6 +55,25 @@ pub(super) async fn origin(
     Ok(())
 }
 
+pub(super) async fn assign_origin(
+    db: &mut PgConnection,
+    room: &str,
+    active: bool,
+) -> Result<u64, sqlx::Error> {
+    let (sql, args) = statement(
+        Query::update()
+            .table(("private", "allocate_origins"))
+            .value("assignment", Expr::Constant(true.into()))
+            .value("manual", Expr::col("manual").and(Expr::val(active)))
+            .value("unknown", Expr::col("unknown").and(Expr::val(active)))
+            .and_where(Expr::col("room_id").eq(uuid(room))),
+    );
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected())
+}
+
 pub(super) async fn rejoin(
     db: &mut PgConnection,
     room: &str,

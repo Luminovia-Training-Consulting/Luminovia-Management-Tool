@@ -3,7 +3,7 @@ use crate::invoice_repository::{
     activity_dao::{business, business_write, wire},
     builder::{statement, text, uuid},
 };
-use sea_query::{Expr, ExprTrait, Func, Query, WithQuery};
+use sea_query::{Expr, ExprTrait, Func, JoinType, Query, UpdateStatement, WithQuery};
 use sqlx::PgConnection;
 use std::sync::LazyLock;
 
@@ -40,6 +40,95 @@ pub(super) async fn message(
 fn message_statement() -> &'static str {
     static SQL: LazyLock<String> = LazyLock::new(|| wire(message_query("", "", false)));
     &SQL
+}
+
+// Compare the returned row with the same restricted view's statement snapshot.
+// The journal excludes operational timestamps and records only actual changes.
+fn manager_write(mut write: UpdateStatement) -> WithQuery {
+    write.returning_all();
+    let fields = |alias: &'static str| {
+        Expr::from(Func::cust("pg_catalog.to_jsonb").arg(Expr::col(alias)))
+            .sub(Expr::Constant("updated_at".into()).cast_as("text"))
+            .sub(Expr::Constant("last_seen_at".into()).cast_as("text"))
+    };
+    let mut events = business("support_tickets", "updated", Expr::col(("c", "id")));
+    events
+        .join_as(
+            JoinType::LeftJoin,
+            ("private", "assist_update_manager"),
+            "previous",
+            Expr::col(("c", "id")).equals(("previous", "id")),
+        )
+        .and_where(
+            Expr::col(("previous", "id"))
+                .is_null()
+                .or(fields("c").ne(fields("previous"))),
+        );
+    business_write(
+        write,
+        events,
+        Some(Query::select().expr(Expr::Constant(1.into())).take()),
+    )
+}
+
+fn assign_query(assignee: Option<&str>, key: &str) -> WithQuery {
+    let mut write = Query::update();
+    write
+        .table(("private", "assist_update_manager"))
+        .value(
+            "assigned_to",
+            Expr::val(assignee.map(str::to_owned))
+                .cast_as("text")
+                .cast_as("uuid"),
+        )
+        .and_where(Expr::col("id").eq(uuid(key)));
+    manager_write(write.take())
+}
+
+fn priority_query(priority: &str, key: &str) -> WithQuery {
+    let mut write = Query::update();
+    write
+        .table(("private", "assist_update_manager"))
+        .value("priority", Expr::val(priority.to_owned()))
+        .and_where(Expr::col("id").eq(uuid(key)));
+    manager_write(write.take())
+}
+
+pub(super) async fn assign(
+    db: &mut PgConnection,
+    assignee: Option<&str>,
+    key: &str,
+) -> Result<(), sqlx::Error> {
+    let (sql, args) = statement(&assign_query(assignee, key));
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}
+
+pub(super) async fn priority(
+    db: &mut PgConnection,
+    priority: &str,
+    key: &str,
+) -> Result<(), sqlx::Error> {
+    let (sql, args) = statement(&priority_query(priority, key));
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}
+
+/// Installer signatures for the two manager mutations, in their original order.
+pub fn support_manager_activity_hooks() -> &'static [ActivityHook] {
+    static ASSIGN: LazyLock<String> = LazyLock::new(|| wire(assign_query(None, "")));
+    static PRIORITY: LazyLock<String> = LazyLock::new(|| wire(priority_query("", "")));
+    static COMMANDS: LazyLock<[&str; 2]> = LazyLock::new(|| [ASSIGN.as_str(), PRIORITY.as_str()]);
+    static HOOKS: LazyLock<[ActivityHook; 1]> =
+        LazyLock::new(|| [("private.support_tickets", "id", "all", &*COMMANDS)]);
+    &*HOOKS
+}
+
+#[test]
+fn manager_signatures_are_independent_of_values() {
+    let hooks = support_manager_activity_hooks();
+    assert_eq!(wire(assign_query(Some("example"), "key")), hooks[0].3[0]);
+    assert_eq!(wire(priority_query("urgent", "key")), hooks[0].3[1]);
 }
 
 fn ticket_query(

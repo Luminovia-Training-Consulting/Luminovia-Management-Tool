@@ -278,3 +278,60 @@ pub(super) async fn eligible(
     let (s, a) = statement(&q);
     sqlx::query_as_with(s, a).fetch_all(db).await
 }
+
+fn create_edit_statement(id: &str, version: i32, recipient: &str) -> sea_query::WithQuery {
+    use crate::invoice_repository::activity_dao::{business, business_write};
+    let write = Query::insert()
+        .into_table(("private", "invite_edit"))
+        .columns(["event_id", "event_version", "recipient_id", "invited_by"])
+        .values_panic([
+            uuid(id).into(),
+            Expr::val(version).into(),
+            uuid(recipient).into(),
+            Expr::from(sea_query::Func::cust("auth.uid")).into(),
+        ])
+        .returning(Query::returning().column("event_id"))
+        .take();
+    business_write(
+        write,
+        business(
+            "global_event_invitations",
+            "created",
+            Expr::col(("c", "event_id")),
+        ),
+        None,
+    )
+}
+
+pub(super) async fn create_edit(
+    db: &mut PgConnection,
+    id: &str,
+    version: i32,
+    recipient: &str,
+) -> Result<(), sqlx::Error> {
+    let (sql, args) = statement(&create_edit_statement(id, version, recipient));
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}
+
+pub fn invitation_edit_activity_hooks() -> &'static [(
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+)] {
+    use std::sync::LazyLock;
+    static SQL: LazyLock<String> = LazyLock::new(|| {
+        crate::invoice_repository::activity_dao::wire(create_edit_statement("", 0, ""))
+    });
+    static COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
+    static HOOKS: LazyLock<[(&str, &str, &str, &[&str]); 1]> = LazyLock::new(|| {
+        [(
+            "private.global_event_invitations",
+            "event_id",
+            "all",
+            &COMMANDS[..],
+        )]
+    });
+    &HOOKS[..]
+}

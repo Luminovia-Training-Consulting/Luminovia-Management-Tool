@@ -1,5 +1,6 @@
 use super::*;
 mod wire_read_dao;
+pub use wire_read_dao::plan_exam_hooks;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Input {
@@ -212,10 +213,7 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
         target(db, &key).await?;
         insert_slots(db, &key, &run.slots).await?;
         if exam {
-            sqlx::query(crate::invoice_repository::business_activity::CREATED_CALENDAR_EXAM)
-                .bind(&key)
-                .execute(&mut *db)
-                .await?;
+            wire_read_dao::create_exam(db, &key).await?;
         }
         audit(
             db,

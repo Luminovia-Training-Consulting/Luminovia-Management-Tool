@@ -173,9 +173,7 @@ impl Command {
                 .await?;
         if course {
             let active = prior == Some(true);
-            let n=sqlx::query("update private.allocate_origins set assignment=true,manual=manual and $2,unknown=unknown and $2 where room_id=$1::text::uuid")
- .bind(room).bind(active).execute(&mut *db).await?;
-            if n.rows_affected() == 0 {
+            if wire_read_dao::assign_origin(db, room, active).await? == 0 {
                 wire_read_dao::origin(db, room, &self.person, active).await?;
             }
             if active {

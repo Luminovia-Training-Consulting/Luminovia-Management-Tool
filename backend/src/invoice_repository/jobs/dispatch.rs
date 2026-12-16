@@ -13,6 +13,7 @@ use jiff::Timestamp;
 use sqlx::postgres::PgRow;
 use std::collections::{BTreeMap, BTreeSet};
 mod history;
+mod wire_read_dao;
 pub(super) mod rights;
 pub(super) use history::lifecycle;
 
@@ -61,10 +62,7 @@ pub(super) async fn contact(
     if !snapshot && (flag(s, "archived")? || optional(s, "course_run_id")?.is_none()) {
         return Ok(Value::Null);
     }
-    let rows=bounded(sqlx::query("select c.id::text,c.name,c.email,c.phone,c.configured,c.default_id::text,w.contact_id::text
- from private.dispatch_contacts c left join private.dispatch_course_contact w on w.id=$1::text::uuid
- where c.organisation_id=$2::text::uuid order by c.created_at desc,c.id desc limit 50001")
- .bind(key).bind(org).fetch_all(db).await?)?;
+    let rows = bounded(wire_read_dao::contacts(db, key, org).await?)?;
     let mut contacts = Vec::new();
     for r in rows {
         let id = text(&r, "id")?;
@@ -176,8 +174,7 @@ pub(super) async fn attach(db: &mut PgConnection, key: &str, class_id: Option<&s
         return Err(DENIED);
     }
     let selected = if let Some(id) = class_id {
-        let r=sqlx::query("select id::text,name,meeting_url from private.dispatch_write_classes where id=$1::text::uuid and organisation_id=$2::text::uuid for share")
- .bind(id).bind(org).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let r = wire_read_dao::class(db, id, org).await?.ok_or(DENIED)?;
         class(&r)?
     } else {
         Value::Null

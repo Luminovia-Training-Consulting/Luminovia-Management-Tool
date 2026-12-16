@@ -10,6 +10,7 @@ use sqlx::{PgConnection, Row};
 mod bulletins;
 mod changes;
 pub use changes::wire_read_dao::support_activity_hooks;
+pub use changes::wire_read_dao::support_manager_activity_hooks;
 mod publish;
 pub use publish::{announcement_activity_hooks, announcement_archive_activity_hooks};
 mod rows;

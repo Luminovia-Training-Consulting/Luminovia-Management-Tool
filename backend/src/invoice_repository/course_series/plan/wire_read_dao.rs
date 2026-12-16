@@ -3,6 +3,46 @@ use crate::invoice_repository::builder::{statement, uuid};
 use sea_query::{Expr, ExprTrait, Func, Query, SelectStatement};
 use sqlx::PgConnection;
 
+fn exam_statement(run: &str) -> sea_query::WithQuery {
+    use crate::invoice_repository::activity_dao::{business, business_write};
+    let write = Query::insert()
+        .into_table(("private", "calendar_exam"))
+        .columns(["run_id", "required", "updated_by"])
+        .values_panic([
+            uuid(run).into(),
+            Expr::Constant(true.into()).into(),
+            Func::cust("auth.uid").into(),
+        ])
+        .returning(Query::returning().expr(Expr::Constant(1.into())))
+        .take();
+    business_write(
+        write,
+        business("course_exam_settings", "created", uuid(run)),
+        None,
+    )
+}
+
+pub(super) async fn create_exam(db: &mut PgConnection, run: &str) -> Result<(), sqlx::Error> {
+    let (sql, args) = statement(&exam_statement(run));
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}
+
+pub fn plan_exam_hooks() -> &'static [(
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+)] {
+    use crate::invoice_repository::activity_dao::wire;
+    use std::sync::LazyLock;
+    static SQL: LazyLock<String> = LazyLock::new(|| wire(exam_statement("")));
+    static COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
+    static HOOKS: LazyLock<[(&str, &str, &str, &[&str]); 1]> =
+        LazyLock::new(|| [("private.course_exam_settings", "run_id", "all", &*COMMANDS)]);
+    &*HOOKS
+}
+
 fn template_query(template: &str, org: &str, manager: bool) -> SelectStatement {
     Query::select()
         .column("exam_required")
