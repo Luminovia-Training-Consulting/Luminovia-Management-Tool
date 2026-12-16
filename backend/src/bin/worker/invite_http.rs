@@ -104,8 +104,14 @@ async fn handle(
     }
     let bearer = match single_header(headers, "authorization")
         .and_then(|value| value.strip_prefix("Bearer "))
-        .filter(|value| !value.is_empty() && !value.bytes().any(|b| b.is_ascii_whitespace()))
-    {
+        .filter(|value| {
+            !value.is_empty()
+                && value.len() <= 16384
+                && !value.starts_with("sb_secret_")
+                && !value
+                    .bytes()
+                    .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
+        }) {
         Some(value) => value.to_owned(),
         None => {
             return json_response(
@@ -124,9 +130,6 @@ async fn handle(
         };
         if !media {
             return fail(StatusCode::UNSUPPORTED_MEDIA_TYPE, "json_required");
-        }
-        if bearer.len() > 16384 || bearer.starts_with("sb_secret_") {
-            return fail(StatusCode::UNAUTHORIZED, "authentication_required");
         }
         let bytes = match Limited::new(request.into_body(), 16384).collect().await {
             Ok(data) => data.to_bytes(),
@@ -151,9 +154,9 @@ async fn handle(
             response_headers,
         );
     }
-    let permissions = match store.permissions(&bearer).await {
-        Ok(permissions) => permissions,
-        Err(401 | 403) => {
+    match store.can_invite(&bearer).await {
+        Ok(true) => {}
+        Ok(false) | Err(401 | 403) => {
             return json_response(
                 StatusCode::FORBIDDEN,
                 json!({"error":"permission_required"}),
@@ -168,16 +171,6 @@ async fn handle(
             );
         }
     };
-    if !permissions
-        .iter()
-        .any(|permission| permission == "users.manage")
-    {
-        return json_response(
-            StatusCode::FORBIDDEN,
-            json!({"error":"permission_required"}),
-            response_headers,
-        );
-    }
     let bytes = match Limited::new(request.into_body(), MAX_BODY).collect().await {
         Ok(body) => body.to_bytes(),
         Err(_) => {
@@ -195,17 +188,13 @@ async fn handle(
             response_headers,
         );
     };
-    if !input.as_object().is_some_and(|fields| {
-        fields.iter().all(|(name, v)| {
-            matches!(name.as_str(), "email" | "display_name" | "idempotency_key") && v.is_string()
-        })
-    }) {
+    let Some(input) = super::account_invite::normalized("lecturer", &input) else {
         return json_response(
             StatusCode::BAD_REQUEST,
             json!({"error":"invalid_request"}),
             response_headers,
         );
-    }
+    };
     let Ok(permit) = delivery.try_acquire_owned() else {
         return json_response(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -237,6 +226,7 @@ struct Reservation {
 
 #[derive(serde::Deserialize)]
 struct Delivery {
+    idempotency_key: String,
     email: String,
     display_name: String,
 }
@@ -247,7 +237,24 @@ async fn reserve_and_send(
     bearer: &str,
     input: &Value,
 ) -> Result<(StatusCode, Value), ()> {
-    let plan = match store.reserve(bearer, input).await {
+    deliver(
+        store.reserve(bearer, input).await,
+        input,
+        async |email| auth.invite(email).await,
+        async |sent, args| store.complete(sent, args).await,
+    )
+    .await
+}
+
+// A fresh reservation is the only result that can authorize a send. Never
+// forward arbitrary internal reservation fields to the browser.
+async fn deliver(
+    plan: Result<Value, u16>,
+    input: &Value,
+    send: impl AsyncFnOnce(&str) -> Result<String, InviteError>,
+    complete: impl AsyncFnOnce(bool, &Value) -> Result<(), u16>,
+) -> Result<(StatusCode, Value), ()> {
+    let plan = match plan {
         Ok(plan) => plan,
         Err(401 | 403) => {
             return Ok((
@@ -262,21 +269,37 @@ async fn reserve_and_send(
         body,
         delivery,
     } = serde_json::from_value(plan).map_err(|_| ())?;
-    if !matches!(http, 200 | 400 | 409 | 429) || !body.is_object() {
-        return Err(());
+    if http == 400 && body["error"] == "invalid_request" && delivery.is_none() {
+        return Ok((StatusCode::BAD_REQUEST, json!({"error":"invalid_request"})));
     }
-    if body["status"] != "reserved" {
-        return Ok((StatusCode::from_u16(http).map_err(|_| ())?, body));
-    }
-    if http != 200 {
-        return Err(());
+    let status = body["status"].as_str().ok_or(())?;
+    match (http, status) {
+        (200, "reserved") => {}
+        (200, "already_sent" | "in_progress" | "failed")
+        | (409, "idempotency_conflict")
+        | (429, "throttled")
+            if delivery.is_none() =>
+        {
+            let mut result = json!({"status":status});
+            if let Some(id) = body.get("invitation_id") {
+                result["invitation_id"] = json!(id.as_str().filter(|v| super::uuid(v)).ok_or(())?);
+            }
+            return Ok((StatusCode::from_u16(http).map_err(|_| ())?, result));
+        }
+        _ => return Err(()),
     }
     let id = body["invitation_id"]
         .as_str()
         .filter(|v| super::uuid(v))
         .ok_or(())?;
     let delivery = delivery.ok_or(())?;
-    let (sent, args) = match auth.invite(&delivery.email).await {
+    if input["email"] != delivery.email
+        || input["display_name"] != delivery.display_name
+        || input["idempotency_key"] != delivery.idempotency_key
+    {
+        return Err(());
+    }
+    let (sent, args) = match send(&delivery.email).await {
         Ok(user_id) => (
             true,
             json!({"p_invitation_id":id,"p_user_id":user_id,"p_display_name":delivery.display_name,"p_success":true}),
@@ -286,7 +309,7 @@ async fn reserve_and_send(
             json!({"p_invitation_id":id,"p_definite_rejection":matches!(error,InviteError::Rejected)}),
         ),
     };
-    store.complete(sent, &args).await.map_err(|_| ())?;
+    complete(sent, &args).await.map_err(|_| ())?;
     let (status, state) = if sent {
         (StatusCode::OK, "sent")
     } else {
@@ -391,3 +414,7 @@ async fn dispatch_account(
         super::account_invite::handle(store, auth, token, input, parts.get(1).copied()).await
     }
 }
+
+#[cfg(test)]
+#[path = "invite_tests.rs"]
+mod tests;

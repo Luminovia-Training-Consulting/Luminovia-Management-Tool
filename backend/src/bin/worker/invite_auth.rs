@@ -43,16 +43,22 @@ struct AuthError {
     code: Option<serde_json::Value>,
 }
 
+fn invitation_endpoint(mut root: Url) -> Url {
+    let origin = root.origin().ascii_serialization();
+    root.set_path("/backend/auth/v1/invite");
+    root.query_pairs_mut()
+        .clear()
+        .append_pair("redirect_to", &format!("{origin}/auth/callback"));
+    root
+}
+
 impl InviteAuth {
     pub(super) fn load(accounts: bool) -> Result<Self, &'static str> {
         let origin = env::var("LUMINOVIA_INVITE_ORIGIN").map_err(|_| CONFIG)?;
-        let (mut endpoint, client) = super::site::connect(&origin)?;
+        let (endpoint, client) = super::site::connect(&origin)?;
         let path = env::var_os("LUMINOVIA_INVITE_SERVICE_ROLE_KEY_FILE").ok_or(CONFIG)?;
         let key = private_key(Path::new(&path))?;
-        endpoint.set_path("/backend/auth/v1/invite");
-        endpoint
-            .query_pairs_mut()
-            .append_pair("redirect_to", &format!("{origin}/auth/callback"));
+        let endpoint = invitation_endpoint(endpoint);
         let mut key = HeaderValue::from_str(key.as_str()).map_err(|_| CONFIG)?;
         key.set_sensitive(true);
         let public = if accounts {
@@ -387,5 +393,17 @@ impl InviteAuth {
             .send()
             .await
             .is_ok_and(|r| r.status().is_success())
+    }
+}
+
+#[cfg(test)]
+impl InviteAuth {
+    pub(super) fn fixture(endpoint: Url) -> Self {
+        Self {
+            endpoint: invitation_endpoint(endpoint),
+            public: None,
+            key: HeaderValue::from_static("test-only"),
+            client: Client::builder().no_proxy().build().unwrap(),
+        }
     }
 }

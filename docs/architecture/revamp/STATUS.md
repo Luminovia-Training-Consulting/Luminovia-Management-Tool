@@ -2007,3 +2007,22 @@ DejaVu font. They ship its license and provenance at
 with the native PDF implementation. On older installations, unrecorded
 JavaScript files may remain on disk without being loaded. This packaging
 description does not imply a live rollout.
+
+### Recovery, private objects and lecturer invitations
+
+The old recovery URL returns HTTP 410 at the Rust API and the self-hosted
+compatibility router. There is no separate recovery worker to deploy with
+the Supabase CLI. Password recovery uses Supabase email Auth.
+
+The native worker limits both declared and streamed response sizes. Auth
+and invitation responses use temporary buffers cleared on drop. Object
+verification can stream directly into SHA-256 without a second file buffer.
+The storage tests exercise local HTTP transfers including truncated and
+unterminated bodies, wrong checksums, and different kinds of HTTP 404.
+
+For lecturer invitations the native reservation binds the normalized email,
+display name and idempotency key before sending. A retry of an existing
+reservation does not send again. A successful Auth response still requires
+a recorded completion. Worker tests cover the HTTP boundary, callback URL,
+reservation replay, ambiguous delivery, and failed completion. Mixed releases
+still use their own invitation handler and tests until the gateway switches.

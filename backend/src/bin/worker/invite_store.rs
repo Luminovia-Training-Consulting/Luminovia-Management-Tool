@@ -81,7 +81,7 @@ impl InviteStore {
         &self.origin
     }
 
-    pub(super) async fn permissions(&self, bearer: &str) -> Result<Vec<String>, u16> {
+    pub(super) async fn can_invite(&self, bearer: &str) -> Result<bool, u16> {
         let value = super::site::post_user(
             &self.client,
             &self.root,
@@ -94,9 +94,11 @@ impl InviteStore {
         if rows.len() > 256 {
             return Err(503);
         }
-        rows.iter()
-            .map(|value| value.as_str().map(str::to_owned).ok_or(503u16))
-            .collect()
+        let mut allowed = false;
+        for row in rows {
+            allowed |= row.as_str().ok_or(503u16)? == "users.manage";
+        }
+        Ok(allowed)
     }
 
     pub(super) async fn reserve(&self, bearer: &str, input: &Value) -> Result<Value, u16> {
@@ -151,5 +153,18 @@ impl InviteStore {
         .map_err(|_| 503u16);
         #[cfg(not(target_os = "linux"))]
         Err(503)
+    }
+}
+
+#[cfg(test)]
+impl InviteStore {
+    pub(super) fn fixture(root: Url) -> Self {
+        Self {
+            origin: "https://portal.example.test".to_owned(),
+            client: Client::builder().no_proxy().build().unwrap(),
+            root,
+            identity_key: Zeroizing::new(String::new()),
+            entry_key: None,
+        }
     }
 }
