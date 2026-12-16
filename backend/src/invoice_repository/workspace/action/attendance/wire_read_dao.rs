@@ -35,6 +35,34 @@ pub(super) async fn minutes(db: &mut PgConnection) -> Result<Vec<i64>> {
     Ok(sqlx::query_scalar_with(sql, args).fetch_all(db).await?)
 }
 
+fn update_statement(
+    state: &str,
+    minutes: i32,
+    register: Option<&str>,
+    user: &str,
+    session: &str,
+    next: i32,
+    expected: i32,
+    now: &str,
+) -> sea_query::UpdateStatement {
+    Query::update()
+        .table(("private", "ws_edit_attendance"))
+        .value("state", state.to_owned())
+        .value("minutes", minutes)
+        .value("register_status", register.map(str::to_owned))
+        .value("version", next)
+        .value(
+            "updated_at",
+            Expr::val(now.to_owned())
+                .cast_as("text")
+                .cast_as("timestamptz"),
+        )
+        .and_where(Expr::col("user_id").eq(uuid(user)))
+        .and_where(Expr::col("session_id").eq(uuid(session)))
+        .and_where(Expr::col("version").eq(expected))
+        .returning_col("version")
+        .take()
+}
 pub(super) async fn update(
     db: &mut PgConnection,
     state: &str,
@@ -46,24 +74,9 @@ pub(super) async fn update(
     expected: i32,
     now: &str,
 ) -> Result<bool> {
-    let (sql, args) = statement(
-        Query::update()
-            .table(("private", "ws_edit_attendance"))
-            .value("state", state.to_owned())
-            .value("minutes", minutes)
-            .value("register_status", register.map(str::to_owned))
-            .value("version", next)
-            .value(
-                "updated_at",
-                Expr::val(now.to_owned())
-                    .cast_as("text")
-                    .cast_as("timestamptz"),
-            )
-            .and_where(Expr::col("user_id").eq(uuid(user)))
-            .and_where(Expr::col("session_id").eq(uuid(session)))
-            .and_where(Expr::col("version").eq(expected))
-            .returning_col("version"),
-    );
+    let (sql, args) = statement(&update_statement(
+        state, minutes, register, user, session, next, expected, now,
+    ));
     Ok(sqlx::query_with(sql, args)
         .fetch_optional(db)
         .await?
@@ -122,7 +135,10 @@ pub fn certificate_activity_hooks() -> &'static [(
     static SQL: LazyLock<String> = LazyLock::new(|| {
         crate::invoice_repository::activity_dao::wire(certificate_statement("", "", None))
     });
-    static COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
+    static REVOKE: LazyLock<String> = LazyLock::new(|| {
+        crate::invoice_repository::activity_dao::wire(revoke_statement("", "", String::new()))
+    });
+    static COMMANDS: LazyLock<[&str; 2]> = LazyLock::new(|| [SQL.as_str(), REVOKE.as_str()]);
     static HOOKS: LazyLock<[(&str, &str, &str, &[&str]); 1]> = LazyLock::new(|| {
         [(
             "private.course_completion_records",
@@ -134,7 +150,7 @@ pub fn certificate_activity_hooks() -> &'static [(
     &*HOOKS
 }
 
-pub(super) async fn report(db: &mut PgConnection, session: &str) -> Result<()> {
+fn report_statement(session: &str) -> sea_query::InsertStatement {
     use sea_query::Func;
     let previous = Query::select()
         .column("user_id")
@@ -148,13 +164,61 @@ pub(super) async fn report(db: &mut PgConnection, session: &str) -> Result<()> {
         .expr(Expr::Constant("reported".into()))
         .and_where(Expr::exists(previous).not())
         .take();
-    let (sql, args) = statement(
-        Query::insert()
-            .into_table(("private", "ws_edit_attendance"))
-            .columns(["session_id", "user_id", "state"])
-            .select_from(row)
-            .expect("fixed attendance fields"),
-    );
+    Query::insert()
+        .into_table(("private", "ws_edit_attendance"))
+        .columns(["session_id", "user_id", "state"])
+        .select_from(row)
+        .expect("fixed attendance fields")
+        .take()
+}
+pub fn attendance_signatures() -> (&'static str, &'static str) {
+    use std::sync::LazyLock;
+    static REPORT: LazyLock<String> = LazyLock::new(|| statement(&report_statement("")).0.0);
+    static UPDATE: LazyLock<String> = LazyLock::new(|| {
+        statement(&update_statement("", 0, None, "", "", 0, 0, ""))
+            .0
+            .0
+    });
+    (REPORT.as_str(), UPDATE.as_str())
+}
+pub(super) async fn report(db: &mut PgConnection, session: &str) -> Result<()> {
+    let (sql, args) = statement(&report_statement(session));
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
+}
+
+fn revoke_statement(target: &str, reason: &str, at: String) -> sea_query::WithQuery {
+    use crate::invoice_repository::activity_dao::{business, business_write};
+    let write = Query::update()
+        .table(("private", "ws_edit_cert"))
+        .value(
+            "revoked_at",
+            Expr::val(at).cast_as("text").cast_as("timestamptz"),
+        )
+        .value("revoked_by", sea_query::Func::cust("auth.uid"))
+        .value("revocation_reason", reason.to_owned())
+        .and_where(Expr::col("id").eq(uuid(target)))
+        .and_where(Expr::col("revoked_at").is_null())
+        .returning(Query::returning().columns(["id", "run_id"]))
+        .take();
+    business_write(
+        write,
+        business(
+            "course_completion_records",
+            "updated",
+            Expr::col(("c", "run_id")),
+        ),
+        Some(Query::select().column("id").take()),
+    )
+}
+pub(super) async fn revoke(db: &mut PgConnection, target: &str, reason: &str) -> Result<bool> {
+    let (sql, args) = statement(&revoke_statement(
+        target,
+        reason,
+        jiff::Timestamp::now().to_string(),
+    ));
+    Ok(sqlx::query_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .is_some())
 }

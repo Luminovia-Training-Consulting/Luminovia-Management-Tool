@@ -181,42 +181,33 @@ pub(in super::super) async fn manage(db: &mut PgConnection, p: Command) -> Resul
     if action == "save" {
         let event: Event = serde_json::from_value(p.p_payload).map_err(|_| BAD)?;
         let (a, b) = event.validate()?;
+        let fields = calendar_dao::Event {
+            title: event.title.trim_matches(' '),
+            description: &event.description,
+            link: &event.link_url,
+            start: utc(a),
+            end: utc(b),
+            zone: &event.time_zone,
+        };
         if let Some(old) = previous {
             if date(&old, "archived_at")?.is_some() {
                 return Err(BAD);
             }
-            let done = sqlx::query(
-                crate::invoice_repository::business_activity::REVIEWED_UPDATED_PLANNER_WRITE_GLOBAL,
+            if calendar_dao::update_global(
+                db,
+                target.as_deref().ok_or(INVALID)?,
+                version,
+                next,
+                &at,
+                calendar_dao::Edit::Details(&fields),
             )
-            .bind(event.title.trim_matches(' '))
-            .bind(event.description)
-            .bind(event.link_url)
-            .bind(utc(a))
-            .bind(utc(b))
-            .bind(event.time_zone)
-            .bind(next)
-            .bind(&at)
-            .bind(&target)
-            .bind(version)
-            .execute(&mut *db)
-            .await?;
-            if done.rows_affected() != 1 {
+            .await?
+                != 1
+            {
                 return Err(STALE);
             }
         } else {
-            target = Some(
-                sqlx::query_scalar(
-                    crate::invoice_repository::business_activity::CREATED_PLANNER_WRITE_GLOBAL,
-                )
-                .bind(event.title.trim_matches(' '))
-                .bind(event.description)
-                .bind(event.link_url)
-                .bind(utc(a))
-                .bind(utc(b))
-                .bind(event.time_zone)
-                .fetch_one(&mut *db)
-                .await?,
-            );
+            target = Some(calendar_dao::create_global(db, &fields).await?);
         }
     } else {
         if p.p_payload != empty() {
@@ -239,18 +230,20 @@ pub(in super::super) async fn manage(db: &mut PgConnection, p: Command) -> Resul
             "recover" if archived => (),
             _ => return Err(STALE),
         }
-        let done = sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_PLANNER_WRITE_GLOBAL_2,
+        if calendar_dao::update_global(
+            db,
+            target.as_deref().ok_or(INVALID)?,
+            version,
+            next,
+            &at,
+            calendar_dao::Edit::State {
+                published: action == "publish",
+                archived: action == "archive",
+            },
         )
-        .bind(action == "publish")
-        .bind((action == "archive").then_some(&at))
-        .bind(next)
-        .bind(&at)
-        .bind(&target)
-        .bind(version)
-        .execute(&mut *db)
-        .await?;
-        if done.rows_affected() != 1 {
+        .await?
+            != 1
+        {
             return Err(STALE);
         }
     }

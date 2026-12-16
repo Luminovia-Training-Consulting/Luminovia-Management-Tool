@@ -63,22 +63,45 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         luminovia_backend::invoice_repository::profile_activity_hooks(),
         "public.profiles",
     )?;
+    let accounts = super::business_activity::statements_for(
+        luminovia_backend::invoice_repository::account_hooks(),
+        "public.profiles",
+    )?;
     for &(table, commands) in WRITES {
         let typed = match table {
             "organisations" => company,
             "profiles" => profiles,
+            "jobs" => super::business_activity::statements_for(
+                luminovia_backend::invoice_repository::import_template_activity_hooks(),
+                "public.jobs",
+            )?,
             _ => &[],
         };
         let hashes = commands
             .iter()
-            .chain(match table {
-                "organisations" => Some(luminovia_backend::invoice_repository::AcademyWrite::Organisation.signature()),
-                "jobs" => Some(luminovia_backend::invoice_repository::AcademyWrite::Position.signature()),
-                "course_runs" => Some(luminovia_backend::invoice_repository::AcademyWrite::Schedule.signature()),
-                _ => None,
-            }.iter())
+            .chain(
+                match table {
+                    "organisations" => Some(
+                        luminovia_backend::invoice_repository::AcademyWrite::Organisation
+                            .signature(),
+                    ),
+                    "jobs" => Some(
+                        luminovia_backend::invoice_repository::AcademyWrite::Position.signature(),
+                    ),
+                    "course_runs" => Some(
+                        luminovia_backend::invoice_repository::AcademyWrite::Schedule.signature(),
+                    ),
+                    _ => None,
+                }
+                .iter(),
+            )
             .chain(typed)
+            .chain(accounts.iter().filter(|_| table == "profiles"))
             .copied()
+            .chain(
+                (table == "jobs")
+                    .then(|| luminovia_backend::invoice_repository::JobRevision::Edit.signature()),
+            )
             .chain(
                 (table == "organisations")
                     .then(|| luminovia_backend::invoice_repository::JobWrite::Company.signature()),

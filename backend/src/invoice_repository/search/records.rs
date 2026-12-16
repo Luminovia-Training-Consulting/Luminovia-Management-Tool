@@ -3,17 +3,6 @@ use std::fmt::Write;
 
 // Limit each database lookup by the number of results still needed.
 // strpos treats %, _ and ! as literal characters, including in file names.
-macro_rules! ordered {
-    ($source:literal) => {
-        concat!(
-            "select f.*,f.id::text as key_id,lower(f.title) as sort_key from (",
-            $source,
-            ") f where ($2::text is null or (lower(f.title),f.id)>($2::text,$3::text::uuid))
-             order by lower(f.title),f.id limit $4"
-        )
-    };
-}
-
 pub(super) async fn find(
     db: &mut PgConnection,
     kind: &str,
@@ -21,52 +10,7 @@ pub(super) async fn find(
     after: Option<&Cursor>,
     remaining: i64,
 ) -> Result<Vec<Hit>> {
-    let statement = match kind {
-        "clients" => ordered!(
-            "select id,name as title,manager,member from private.search_clients
- where strpos(lower(name),$1)>0"
-        ),
-        "contracts" => ordered!(
-            "select id,title from private.search_contracts where strpos(lower(title),$1)>0"
-        ),
-        "courses" => ordered!(
-            "select id,title,customer as detail,premium from private.search_courses
- where strpos(lower(concat_ws(' ',title,description,customer)),$1)>0"
-        ),
-        "files" => ordered!(
-            "select id,original_name as title from private.filing_visible
- where status='clean' and strpos(lower(original_name),$1)>0"
-        ),
-        "finance" => ordered!(
-            "select id,number as title,currency::text as detail from private.search_finance
- where strpos(lower(number),$1)>0"
-        ),
-        "forum" => ordered!(
-            "select t.id,t.title from private.search_threads t
- where strpos(lower(t.title),$1)>0 or exists(select from private.search_posts p
- where p.thread_id=t.id and strpos(lower(p.content_text),$1)>0)"
-        ),
-        "jobs" => ordered!(
-            "select id,title,customer as detail from private.search_jobs
- where strpos(lower(title||' '||description||' '||customer),$1)>0"
-        ),
-        "people" => ordered!(
-            "select id,display_name as title from private.search_people
- where strpos(lower(display_name||' '||bio_de||' '||bio_en),$1)>0"
-        ),
-        "wiki" => ordered!(
-            "select id,title,locale::text as detail from private.search_wiki
- where strpos(lower(title||' '||content_text),$1)>0"
-        ),
-        _ => return Err(INVALID),
-    };
-    let rows = sqlx::query(statement)
-        .bind(query)
-        .bind(after.map(|c| c.title.as_str()))
-        .bind(after.map(|c| c.id.as_str()))
-        .bind(remaining)
-        .fetch_all(db)
-        .await?;
+    let rows = records_dao::rows(db, kind, query, after, remaining).await?;
     let mut hits = Vec::with_capacity(rows.len());
     for row in rows {
         let id: &str = row.try_get("key_id")?;

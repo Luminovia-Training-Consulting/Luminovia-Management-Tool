@@ -179,9 +179,7 @@ async fn lock(db: &mut PgConnection) -> Result<()> {
         .acquire(&mut *db)
         .await?;
     // Interoperate with direct writers that take the same relation lock.
-    sqlx::query("lock table private.taxonomy_change_lock in share row exclusive mode")
-        .execute(db)
-        .await?;
+    dao::lock_taxonomy(db).await?;
     Ok(())
 }
 fn aliases(v: Option<&Value>) -> Result<Vec<String>> {
@@ -260,48 +258,36 @@ pub(super) async fn edit(db: &mut PgConnection, p: Topic) -> Result<Value> {
         parent.as_deref(),
         false,
     )?;
-    let (saved, event) = if let Some(key) = key {
+    let labels = taxonomy_dao::Labels {
+        de,
+        en,
+        kind,
+        parent: parent.as_deref(),
+        aliases: list,
+        german,
+        english,
+    };
+    let (key, versions, command, event) = if let Some(key) = key {
         let revision = p.p_version.checked_add(1).ok_or(STALE)?;
-        sqlx::query(
-            crate::invoice_repository::taxonomy::arm(db, crate::invoice_repository::business_activity::REVIEWED_UPDATED_KNOWLEDGE_WRITE_TOPICS).await?,
+        (
+            key,
+            Some((p.p_version, revision)),
+            TaxonomyWrite::Edit,
+            "taxonomy.updated",
         )
-        .bind(de)
-        .bind(en)
-        .bind(kind)
-        .bind(parent)
-        .bind(list)
-        .bind(german)
-        .bind(english)
-        .bind(revision)
-        .bind(&key)
-        .bind(p.p_version)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(STALE)?;
-        (key, "taxonomy.updated")
     } else {
         if p.p_version != 0 {
             return Err(STALE);
         }
-        let k = sqlx::query_scalar::<_, String>(
-            crate::invoice_repository::taxonomy::arm(
-                db,
-                crate::invoice_repository::business_activity::CREATED_KNOWLEDGE_WRITE_TOPICS,
-            )
-            .await?,
+        (
+            crate::invoice_repository::request_keys::fresh()?,
+            None,
+            TaxonomyWrite::Create,
+            "taxonomy.created",
         )
-        .bind(de)
-        .bind(en)
-        .bind(kind)
-        .bind(parent)
-        .bind(list)
-        .bind(german)
-        .bind(english)
-        .bind(crate::invoice_repository::request_keys::fresh()?)
-        .fetch_one(&mut *db)
-        .await?;
-        (k, "taxonomy.created")
     };
+    crate::invoice_repository::taxonomy::arm(db, command.signature()).await?;
+    let saved = labels.save(db, &key, versions).await?.ok_or(STALE)?;
     audit(db, &saved, event, json!({"previous_version":p.p_version})).await?;
     Ok(json!(saved))
 }
@@ -323,14 +309,18 @@ pub(super) async fn archive(db: &mut PgConnection, p: Archive) -> Result<Value> 
         }
         let (parent, _) = *tree.get(key.as_str()).ok_or(STALE)?;
         crate::invoice_repository::taxonomy::hierarchy(&tree, Some(&key), parent, p.p_archived)?;
-        sqlx::query(
-            crate::invoice_repository::taxonomy::arm(db, crate::invoice_repository::business_activity::REVIEWED_UPDATED_KNOWLEDGE_WRITE_TOPICS_2).await?,
+        crate::invoice_repository::taxonomy::arm(db, TaxonomyWrite::Archive.signature()).await?;
+        if !taxonomy_dao::archive_topic(
+            db,
+            &key,
+            p.p_archived.then(|| utc(Timestamp::now())),
+            p.p_version,
+            p.p_version.checked_add(1).ok_or(STALE)?,
         )
-        .bind(&key)
-        .bind(p.p_archived.then(|| utc(Timestamp::now())))
-        .bind(p.p_version.checked_add(1).ok_or(STALE)?)
-        .fetch_one(&mut *db)
-        .await?;
+        .await?
+        {
+            return Err(STALE);
+        }
         audit(
             db,
             &key,

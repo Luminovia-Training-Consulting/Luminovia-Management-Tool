@@ -92,7 +92,9 @@ async fn lock(db: &mut PgConnection, scope: Scope) -> Result<()> {
 }
 async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: Scope) -> Result<String> {
     let db = &mut **tx;
-    sqlx::query("select 1 where current_user='service_role' and current_setting('role',true)='service_role'").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    if !super::dao::service(db).await? {
+        return Err(DENIED);
+    }
     let (state, lease, hash, scanner) = match s.action {
         Action::Begin { sha256 } => ("scanning", None, Some(sha256), None),
         Action::End { lease } => ("end", Some(lease), None, None),

@@ -249,24 +249,23 @@ pub(super) async fn apply(
         .try_get::<i32, _>("lifecycle_version")?
         .checked_add(1)
         .ok_or(STALE)?;
-    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_LIFECYCLE_OFFER)
-        .bind(key)
-        .bind(value("title")?.trim())
-        .bind(value("description")?)
-        .bind(customer)
-        .bind(delivery)
-        .bind(value("location")?)
-        .bind(zone)
-        .bind(value("terms")?)
-        .bind(deadline.map(utc))
-        .bind(terms)
-        .bind(version)
-        .bind(
-            crate::invoice_repository::single_capacity::Source::Edit
-                .capacity(db, key)
-                .await?,
-        )
-        .execute(db)
-        .await?;
+    crate::invoice_repository::jobs::job_revision_dao::Edit {
+        title: value("title")?.trim(),
+        description: value("description")?,
+        customer,
+        delivery,
+        location: value("location")?,
+        zone,
+        terms: value("terms")?,
+        deadline: deadline.map(utc),
+        terms_version: terms,
+        version,
+        capacity: crate::invoice_repository::single_capacity::Source::Edit
+            .capacity(db, key)
+            .await?,
+    }
+    .save(key)
+    .apply(db)
+    .await?;
     Ok(())
 }

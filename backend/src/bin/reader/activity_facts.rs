@@ -153,6 +153,9 @@ fn gate(statements: impl Iterator<Item = &'static str>) -> String {
 
 fn replacements(table: &str) -> &'static [&'static str] {
     match table {
+        "course_preparation_items" | "course_attendance_audit" | "course_resources" => {
+            luminovia_backend::invoice_repository::workspace_state_statements(table)
+        }
         "account_creation_requests"
         | "academy_account_requests"
         | "company_participant_invitation_dispatches" => {
@@ -185,6 +188,11 @@ fn active(hook: &Hook) -> impl Iterator<Item = &'static str> + '_ {
                     | SAVE_MAIL
             )
         })
+        .chain(
+            luminovia_backend::invoice_repository::course_state_statements(hook.table)
+                .iter()
+                .copied(),
+        )
         .chain(replacements(hook.table).iter().copied())
 }
 
@@ -208,6 +216,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     // An unknown body, WHEN clause, disabled trigger or different login aborts
     // installation. Matching a version comment alone is not sufficient.
     const PROBE: &str = "luminovia_activity_state_check";
+    const READINESS_PROBE: &str = "luminovia_activity_state_readiness_check";
     const PRIOR_PROBE: &str = "luminovia_activity_state_prior_check";
     for h in HOOKS {
         if worker_transitions::paired(out, login, h)? {
@@ -222,7 +231,24 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
             statements,
         } = h;
         let handled = gate(active(h));
-        let migrating = !replacements(table).is_empty();
+        // The previous release already used typed settings writes but still
+        // performed attendance confirmations through the original commands.
+        let readiness = *table == "course_readiness_settings";
+        if readiness {
+            let before = gate(
+                statements
+                    .iter()
+                    .copied()
+                    .filter(|s| !matches!(*s, SETTINGS_INSERT | SETTINGS_UPDATE))
+                    .chain(replacements(table).iter().copied()),
+            );
+            writeln!(
+                out,
+                "create trigger {READINESS_PROBE} after {event} on private.{table} for each row when ((session_user='{login}'::name and {before}) is not true) execute function private.{routine}();"
+            )?;
+        }
+        let migrating = !replacements(table).is_empty()
+            || !luminovia_backend::invoice_repository::course_state_statements(table).is_empty();
         if migrating {
             let prior = gate(statements.iter().copied());
             writeln!(
@@ -243,6 +269,8 @@ select (case when exists(
  and encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex')='{digest}'
  and (pg_get_triggerdef(t.oid)=$expected$CREATE TRIGGER {name} AFTER {event} ON private.{table} FOR EACH ROW EXECUTE FUNCTION private.{routine}()$expected$
  or pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(probe.oid),'CREATE TRIGGER {PROBE} ','CREATE TRIGGER {name} ')
+ or {readiness} and exists(select from pg_trigger old_ready where old_ready.tgrelid=t.tgrelid and old_ready.tgname='{READINESS_PROBE}'
+ and pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(old_ready.oid),'CREATE TRIGGER {READINESS_PROBE} ','CREATE TRIGGER {name} '))
  or {migrating} and exists(select from pg_trigger prior where prior.tgrelid=t.tgrelid and prior.tgname='{PRIOR_PROBE}'
  and pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(prior.oid),'CREATE TRIGGER {PRIOR_PROBE} ','CREATE TRIGGER {name} '))))
  then '{login}' else '' end)::regrole;
@@ -250,6 +278,9 @@ drop trigger {PROBE} on private.{table};
 create or replace trigger {name} {body};
 comment on trigger {name} on private.{table} is 'Luminovia Rust scoped administration activity v1';"#
         )?;
+        if readiness {
+            writeln!(out, "drop trigger {READINESS_PROBE} on private.{table};")?;
+        }
         if migrating {
             writeln!(out, "drop trigger {PRIOR_PROBE} on private.{table};")?;
         }

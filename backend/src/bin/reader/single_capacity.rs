@@ -1,6 +1,7 @@
 //! One position per new order, including copies of historical multi-position
 //! orders. Preserve the existing hook for older clients and nested writes.
 use super::business_activity::sql;
+use luminovia_backend::invoice_repository::JobRevision;
 use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 #[path = "../../single_capacity_sql.rs"]
@@ -63,7 +64,12 @@ grant select on private.retained_{name} to authenticated;"#
         sql::CREATED_PLAN_CAT_RECORDS,
         sql::CREATED_BLOCK_LOAD_JOBS,
         sql::CREATED_IMPORT_JOBS,
+        super::business_activity::statement_for(
+            luminovia_backend::invoice_repository::import_template_activity_hooks(),
+            "public.jobs",
+        )?,
         sql::REVIEWED_UPDATED_CREATE_JOB_JOBS,
+        JobRevision::Created.signature(),
         sql::REVIEWED_UPDATED_IMPORT_JOBS,
         luminovia_backend::invoice_repository::filled_job_statement(),
         COMMISSION,
@@ -77,23 +83,41 @@ grant select on private.retained_{name} to authenticated;"#
         luminovia_backend::invoice_repository::AcademyWrite::Archive.signature(),
         sql::REVIEWED_UPDATED_ACADEMY_STAFF_POSITION,
         sql::REVIEWED_UPDATED_ALLOCATE_JOBS,
+        JobRevision::Allocate.signature(),
         sql::REVIEWED_UPDATED_REPLAN_JOBS,
+        JobRevision::Replan.signature(),
         sql::REVIEWED_UPDATED_REPLAN_JOBS_2,
+        JobRevision::Details.signature(),
         sql::REVIEWED_UPDATED_REPLAN_JOBS_3,
+        JobRevision::Reprice.signature(),
         sql::REVIEWED_UPDATED_CORRECT_JOBS,
+        JobRevision::Correct.signature(),
         sql::REVIEWED_UPDATED_CORRECT_JOBS_2,
+        JobRevision::Pending.signature(),
         sql::REVIEWED_UPDATED_DISPATCH_WRITE_JOBS,
+        JobRevision::Dispatch.signature(),
         sql::REVIEWED_UPDATED_LIFECYCLE_OFFER,
+        JobRevision::Edit.signature(),
         sql::REVIEWED_UPDATED_LIFECYCLE_OFFER_2,
+        JobRevision::Transition.signature(),
         sql::REVIEWED_UPDATED_LIFECYCLE_OFFER_3,
+        JobRevision::Rename.signature(),
         sql::REVIEWED_UPDATED_LIFECYCLE_OFFER_4,
+        JobRevision::Status.signature(),
         sql::REVIEWED_UPDATED_MARKET_WRITE_JOBS,
+        JobRevision::Matching.signature(),
         sql::REVIEWED_UPDATED_MARKET_WRITE_OFFERS,
+        JobRevision::Publication.signature(),
         sql::REVIEWED_UPDATED_MARKET_WRITE_OFFERS_2,
+        JobRevision::Publish.signature(),
         sql::REVIEWED_UPDATED_RELEASE_WRITE_JOBS,
+        JobRevision::Release.signature(),
         sql::REVIEWED_UPDATED_RELEASE_WRITE_JOBS_2,
+        JobRevision::ClearDeadline.signature(),
         sql::REVIEWED_UPDATED_RELEASE_WRITE_JOBS_3,
+        JobRevision::Reopen.signature(),
         sql::REVIEWED_UPDATED_SICK_SOURCE,
+        JobRevision::Sick.signature(),
         sql::REVIEWED_UPDATED_BLOCK_EDIT_JOBS,
     ]);
     // Only exact removal-view writes qualify. Their respective gates pin

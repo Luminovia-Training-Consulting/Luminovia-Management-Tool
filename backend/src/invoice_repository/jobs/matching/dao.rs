@@ -201,14 +201,14 @@ pub(super) async fn save_version(
     version: i32,
     capacity: i32,
 ) -> Result<Option<i32>> {
-    Ok(sqlx::query_scalar(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_MARKET_WRITE_JOBS,
+    Ok(crate::invoice_repository::jobs::job_revision_dao::advance(
+        crate::invoice_repository::jobs::job_revision_dao::Scope::Matching,
+        key,
+        next,
+        version,
+        capacity,
     )
-    .bind(key)
-    .bind(next)
-    .bind(version)
-    .bind(capacity)
-    .fetch_optional(db)
+    .save(db)
     .await?)
 }
 

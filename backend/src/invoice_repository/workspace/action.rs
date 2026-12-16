@@ -4,7 +4,7 @@ mod question_dao;
 use crate::invoice_repository::learning_notices::Notice;
 use detail::time;
 mod attendance;
-pub use attendance::certificate_activity_hooks;
+pub use attendance::{attendance_signatures, certificate_activity_hooks};
 mod grades;
 mod learning_dao;
 mod quiz;
@@ -160,14 +160,7 @@ pub(in crate::invoice_repository) async fn apply(
             require(change.has("manager"))?;
             let label = line(&data["label"], 1, 300)?;
             let visible = data["client_visible"].as_bool().ok_or(BAD)?;
-            Some(
-                sqlx::query_scalar::<_, String>(crate::activity_facts_sql::ADD_TASK)
-                    .bind(run)
-                    .bind(label)
-                    .bind(visible)
-                    .fetch_one(db)
-                    .await?,
-            )
+            Some(state_dao::add_task(db, run, label, visible).await?)
         }
         "preparation_toggle" => {
             require(change.has("staff"))?;
@@ -180,15 +173,10 @@ pub(in crate::invoice_repository) async fn apply(
             if let Some(notice) = notice {
                 notice.arm(db, run).await?;
             }
-            sqlx::query(crate::activity_facts_sql::CHANGE_TASK)
-                .bind(done)
-                .bind(&target)
-                .bind(expected)
-                .bind(next_version(expected)?)
-                .bind(crate::invoice_repository::period::write_time())
-                .fetch_optional(&mut *db)
-                .await?
-                .ok_or(STALE)?;
+            if !state_dao::change_task(db, &target, done, expected, next_version(expected)?).await?
+            {
+                return Err(STALE);
+            }
             if let Some(notice) = notice {
                 notice.emit(db, &target).await?;
             }

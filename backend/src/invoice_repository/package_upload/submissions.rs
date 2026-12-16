@@ -1,3 +1,4 @@
+mod dao;
 use super::*;
 
 #[derive(Deserialize)]
@@ -61,12 +62,7 @@ async fn eligible(
             .await?
             .is_some_and(|window| window.contains(&jiff::Timestamp::now())));
     }
-    Ok(
-        sqlx::query("select id from private.coursework_actor where intake")
-            .fetch_optional(db)
-            .await?
-            .is_some(),
-    )
+    Ok(dao::intake(db).await?)
 }
 
 async fn reserve(
@@ -97,7 +93,7 @@ async fn reserve(
         None
     };
     let revision = if let Some(key) = &assignment {
-        Some(sqlx::query_scalar::<_,i32>("select published_version from private.coursework_definitions where id=$1::text::uuid and version=published_version").bind(key).fetch_optional(&mut *db).await?.ok_or(DENIED)?)
+        Some(dao::published(db, key).await?.ok_or(DENIED)?)
     } else {
         None
     };

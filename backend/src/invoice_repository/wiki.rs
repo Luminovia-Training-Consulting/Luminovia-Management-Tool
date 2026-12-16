@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use sqlx::PgConnection;
 mod read;
 mod write;
+pub use write::wiki_activity_hooks;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;

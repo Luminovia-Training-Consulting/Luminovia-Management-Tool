@@ -1,4 +1,5 @@
 //! Authenticated status reads only. Scanner writes are worker-only.
+mod dao;
 use super::{
     InvoiceRepository, InvoiceSession, ReadError, arguments, parse_uuid_bytes, records::instant,
 };

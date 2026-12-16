@@ -286,18 +286,19 @@ impl Mark {
             ),
             None => Some(self.status.as_str()),
         };
-        sqlx::query(crate::activity_facts_sql::MARK)
-            .bind(&session.key)
-            .bind(&self.user_id)
-            .bind(old.audit()?)
-            .bind(new.to_string())
-            .bind(if previous == 0 {
+        crate::invoice_repository::course_state_dao::audit(
+            db,
+            &session.key,
+            &self.user_id,
+            old.audit()?,
+            new.to_string(),
+            if previous == 0 {
                 "Initial marking"
             } else {
                 reason
-            })
-            .execute(&mut *db)
-            .await?;
+            },
+        )
+        .await?;
         if let Some(notice) = notice {
             notice.arm(db, &session.run).await?;
         }

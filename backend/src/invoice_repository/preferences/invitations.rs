@@ -184,20 +184,20 @@ pub(super) async fn invite(db: &mut PgConnection, q: Invite) -> Result<Value> {
         if revision != expected {
             return Err(STALE);
         }
-        let sql = if invite {
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_INVITE_EDIT
-        } else {
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_INVITE_EDIT_2
-        };
-        let result = sqlx::query(sql)
-            .bind(&id)
-            .bind(version)
-            .bind(&recipient)
-            .bind(expected.checked_add(1).ok_or(BAD)?)
-            .bind(expected)
-            .execute(&mut *db)
-            .await?;
-        if result.rows_affected() != 1 {
+        if calendar_dao::invite(
+            db,
+            &id,
+            version,
+            expected,
+            expected.checked_add(1).ok_or(BAD)?,
+            calendar_dao::Invitation::Edit {
+                recipient: &recipient,
+                invite,
+            },
+        )
+        .await?
+            != 1
+        {
             return Err(STALE);
         }
     } else {
@@ -233,16 +233,17 @@ pub(super) async fn reply(db: &mut PgConnection, q: Reply) -> Result<Value> {
     if revision != expected {
         return Err(STALE);
     }
-    let changed =
-        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_INVITE_REPLY)
-            .bind(&id)
-            .bind(version)
-            .bind(q.p_response)
-            .bind(expected.checked_add(1).ok_or(BAD)?)
-            .bind(expected)
-            .execute(&mut *db)
-            .await?;
-    if changed.rows_affected() != 1 {
+    if calendar_dao::invite(
+        db,
+        &id,
+        version,
+        expected,
+        expected.checked_add(1).ok_or(BAD)?,
+        calendar_dao::Invitation::Reply(&q.p_response),
+    )
+    .await?
+        != 1
+    {
         return Err(STALE);
     }
     wire_read_dao::mark_seen(db, &id, &utc(Timestamp::now())).await?;

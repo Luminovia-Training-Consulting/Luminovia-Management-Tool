@@ -100,6 +100,7 @@ const HOOKS: &[Hook] = &[
 ];
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
+    const PREVIOUS: &str = "luminovia_learning_transition_previous";
     const PROBE: &str = "luminovia_learning_transition_check";
     for Hook {
         table,
@@ -112,23 +113,27 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         guard,
     } in HOOKS
     {
-        let condition = format!(
+        let original = format!(
             "(session_user='{login}'::name and current_user='authenticated'::name and pg_trigger_depth()=0 and ({guard})) is not true"
         );
+        let condition = super::writers::activity_guard(&original);
         writeln!(
             out,
-            r#"create trigger {PROBE} {event} on {table} for each row
+            r#"create trigger {PREVIOUS} {event} on {table} for each row
+when ({original}) execute function private.{routine}();
+create trigger {PROBE} {event} on {table} for each row
 when ({condition}) execute function private.{routine}();
 select (case when exists(select from pg_trigger t join pg_proc p on p.oid=t.tgfoid
- join pg_language l on l.oid=p.prolang join pg_trigger probe on probe.tgrelid=t.tgrelid and probe.tgname='{PROBE}'
+ join pg_language l on l.oid=p.prolang join pg_trigger probe on probe.tgrelid=t.tgrelid and probe.tgname in ('{PROBE}','{PREVIOUS}')
  where t.tgrelid='{table}'::regclass and t.tgname='{name}' and not t.tgisinternal and t.tgenabled='O'
  and t.tgfoid=to_regprocedure('private.{routine}()') and l.lanname='plpgsql'
  and p.prokind='f' and p.provolatile='v' and p.proparallel='u' and not p.proretset and not p.proisstrict
  and p.prorettype='trigger'::regtype and p.prosecdef={privilege} and p.proconfig=array['search_path=""']::text[]
  and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='{definition}'
  and (pg_get_triggerdef(t.oid)=$expected${expected}$expected$
- or pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(probe.oid),'CREATE TRIGGER {PROBE} ','CREATE TRIGGER {name} ')))
+ or pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(probe.oid),'CREATE TRIGGER '||probe.tgname||' ','CREATE TRIGGER {name} ')))
  then '{login}' else '' end)::regrole;
+drop trigger {PREVIOUS} on {table};
 drop trigger {PROBE} on {table};
 create or replace trigger {name} {event} on {table} for each row
 when ({condition}) execute function private.{routine}();
@@ -147,4 +152,29 @@ pub(crate) fn trigger_pins() -> impl Iterator<Item = (String, String, String, St
             h.definition.to_owned(),
         )
     })
+}
+
+#[test]
+fn transition_upgrade_preserves_prior_guards_and_scopes_typed_writers() {
+    use luminovia_backend::invoice_repository::{attendance_signatures, certificate_activity_hooks};
+    use sha2::{Digest, Sha256};
+    let mut buffer = Vec::new();
+    install(&mut buffer, "learning_writer").unwrap();
+    let script = String::from_utf8(buffer).unwrap();
+    let (_, verify) = attendance_signatures();
+    let certificate = certificate_activity_hooks()[0].3[0];
+    for (routine, query) in [
+        ("sync_legacy_attendance_register", verify),
+        ("snapshot_academy_completion_pdf_brand", certificate),
+    ] {
+        let hook = HOOKS.iter().find(|h| h.routine == routine).unwrap();
+        let upgraded = super::writers::activity_guard(hook.guard);
+        let fingerprint = format!("'{:x}'", Sha256::digest(query.as_bytes()));
+        assert!(upgraded.contains(&fingerprint));
+        assert!(script.contains(hook.guard));
+        assert!(script.contains(&upgraded));
+        for other in HOOKS.iter().filter(|h| h.routine != routine) {
+            assert!(!super::writers::activity_guard(other.guard).contains(&fingerprint));
+        }
+    }
 }

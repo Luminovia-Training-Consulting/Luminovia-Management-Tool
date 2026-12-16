@@ -194,14 +194,13 @@ pub(super) async fn delete(db: &mut PgConnection, input: Delete) -> Result<Value
         return Err(STALE);
     }
     let accepted = state.accepted.filter(|key| key != &post);
-    let changes = sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_FORUM_EDIT_CLEANUP,
+    let changes = threads::cleanup(
+        db,
+        accepted.as_deref(),
+        crate::invoice_repository::period::write_time(),
     )
-    .bind(accepted)
-    .bind(crate::invoice_repository::period::write_time())
-    .execute(&mut *db)
     .await?;
-    if changes.rows_affected() != 1 {
+    if changes != 1 {
         return Err(STALE);
     }
     audit(db, &post, "forum.post_deleted", json!({"thread_id":thread})).await?;

@@ -22,10 +22,9 @@ pub(super) fn check_zone(name: &str) -> Result<()> {
 }
 
 pub(super) async fn profile(db: &mut PgConnection) -> Result<()> {
-    sqlx::query(crate::calendar_effects_sql::PROFILE)
-        .fetch_optional(db)
-        .await?
-        .ok_or(ReadError::Denied)?;
+    if !calendar_dao::lock(db).await? {
+        return Err(ReadError::Denied);
+    }
     Ok(())
 }
 

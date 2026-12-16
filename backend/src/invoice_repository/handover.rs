@@ -1,5 +1,6 @@
 //! Contact reassignment uses the isolated plan login. Both information
 //! queries use the normal reader and never see a deletion capability.
+mod dao;
 use super::{
     InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, arguments,
     deletion_review::handoff,
@@ -134,16 +135,8 @@ async fn monthly(db: &mut PgConnection, p: Company) -> Result<Value> {
     if let Some(key) = p.p_organisation_id.as_deref() {
         parse_uuid_bytes(key).map_err(|_| BAD)?;
     }
-    let limit = MAX_PAYMENTS as i64 + 1;
     let members = bounded(
-        sqlx::query_as::<_, (String, String, String)>(
-            "select id::text,name,time_zone from private.spend_members
- where $1::text is null or id=$1::text::uuid order by name,id limit $2",
-        )
-        .bind(p.p_organisation_id)
-        .bind(limit)
-        .fetch_all(&mut *db)
-        .await?,
+        dao::members(db, p.p_organisation_id.as_deref(), MAX_PAYMENTS as u64 + 1).await?,
     )?;
     if members.is_empty() {
         return Err(DENIED);

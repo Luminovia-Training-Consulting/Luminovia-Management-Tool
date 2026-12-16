@@ -32,25 +32,22 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
     }
     let (schedule, staff) =
         crate::invoice_repository::readiness::confirmation_receipt(db, &run).await?;
-    sqlx::query(crate::activity_facts_sql::CONFIRM_INSERT)
-        .bind(&run)
-        .execute(&mut *db)
-        .await?;
+    crate::invoice_repository::course_state_dao::ensure(db, &run).await?;
     let version: i32 = crate::invoice_repository::projection_dao::att_ready_settings()
         .scalar_one(&mut *db)
         .await?;
     if version != input.p_expected_version {
         return Err(STALE);
     }
-    let updated = sqlx::query(crate::activity_facts_sql::CONFIRM_UPDATE)
-        .bind(version.checked_add(1).ok_or(STALE)?)
-        .bind(&schedule)
-        .bind(staff)
-        .bind(version)
-        .bind(crate::invoice_repository::period::write_time())
-        .execute(&mut *db)
-        .await?;
-    if updated.rows_affected() != 1 {
+    if !crate::invoice_repository::course_state_dao::confirm(
+        db,
+        version,
+        version.checked_add(1).ok_or(STALE)?,
+        &schedule,
+        staff,
+    )
+    .await?
+    {
         return Err(STALE);
     }
     crate::invoice_repository::insert_dao::att_ready_requests(

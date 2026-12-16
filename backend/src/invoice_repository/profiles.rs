@@ -7,6 +7,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 mod account;
+mod dao;
+pub use dao::account_hooks;
 mod courses;
 mod details;
 mod directory;

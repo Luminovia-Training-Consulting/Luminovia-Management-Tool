@@ -132,19 +132,18 @@ impl Decision {
         let version = if clear {
             local_context!(&mut *db, "offer_revision" => "rust-v1").await?;
             let next = self.version.checked_add(1).ok_or(STALE)?;
-            let changed = sqlx::query(
-                crate::invoice_repository::business_activity::REVIEWED_UPDATED_RELEASE_WRITE_JOBS_2,
-            )
-            .bind(next)
-            .bind(self.version)
-            .bind(
+            if crate::invoice_repository::jobs::job_revision_dao::release(
+                None,
+                next,
+                self.version,
                 crate::invoice_repository::single_capacity::Source::Release
                     .capacity(db, &self.job)
                     .await?,
             )
-            .execute(&mut *db)
-            .await?;
-            if changed.rows_affected() != 1 {
+            .apply(db)
+            .await?
+                != 1
+            {
                 return Err(STALE);
             }
             next

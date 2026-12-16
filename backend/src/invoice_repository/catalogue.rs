@@ -8,6 +8,8 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 mod account;
 mod archive;
 mod classes;
+mod taxonomy_dao;
+pub use taxonomy_dao::{TaxonomyWrite,catalogue_topic_hooks,taxonomy_writes};
 mod catalogue_activity_dao;
 pub use catalogue_activity_dao::request_publication_signature;
 pub use catalogue_activity_dao::catalogue_hooks;

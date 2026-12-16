@@ -401,12 +401,13 @@ pub(super) async fn copy(db: &mut PgConnection, p: Input) -> Result<Value> {
         }
     }
     for task in tasks {
-        sqlx::query(crate::activity_facts_sql::COPY_TASK)
-            .bind(&destination)
-            .bind(text(&task["label"])?)
-            .bind(task["client_visible"].as_bool().ok_or(INVALID)?)
-            .execute(&mut *db)
-            .await?;
+        crate::invoice_repository::workspace::copy_task(
+            db,
+            &destination,
+            text(&task["label"])?,
+            task["client_visible"].as_bool().ok_or(INVALID)?,
+        )
+        .await?;
     }
     offer::reuse(db, &destination, materials).await?;
     if price.is_object() {

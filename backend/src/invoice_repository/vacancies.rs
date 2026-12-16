@@ -1,10 +1,8 @@
 //! Confirmed occupancy for operational queues and financial reports.
 //! Keep the reader-specific views: finance and job management are distinct grants.
-use super::{
-    MAX_PAYMENTS, ReadError,
-    period::{bounded_rows, stamp},
-};
+use super::{MAX_PAYMENTS, ReadError, period::stamp};
 use jiff::Timestamp;
+mod dao;
 use sqlx::{
     PgConnection, Postgres, Row,
     postgres::{PgArguments, PgRow},
@@ -99,20 +97,9 @@ pub(super) async fn available(
         return Ok(offers);
     }
     let ids = index.keys().map(String::as_str).collect::<Vec<_>>();
-    let sql = match scope {
-        Scope::Control => {
-            "select job_id::text from private.control_taken where job_id=any($1::text[]::uuid[]) limit $2"
-        }
-        Scope::Forecast(_) => {
-            "select job_id::text from private.forecast_positions where job_id=any($1::text[]::uuid[]) limit $2"
-        }
-        Scope::Analytics(_) => {
-            "select job_id::text from private.analytics_taken where job_id=any($1::text[]::uuid[]) limit $2"
-        }
-    };
     // A confirmed position consumes capacity independently of whether
     // the assignment has a billable slot inside the selected window.
-    bounded_rows(db, sqlx::query(sql).bind(ids), |row| {
+    dao::occupied(db, scope, &ids, |row| {
         let id: &str = row.try_get(0)?;
         let position = *index.get(id).ok_or(ReadError::Invalid)?;
         let offer = &mut offers[position];

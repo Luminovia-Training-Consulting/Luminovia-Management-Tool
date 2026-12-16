@@ -85,16 +85,16 @@ impl Locked {
         let state = retained.state(&self.state, state);
         let version = self.version.checked_add(1).ok_or(STALE)?;
         local_context!(&mut *db, "offer_revision" => "rust-v1").await?;
-        let n = sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_RELEASE_WRITE_JOBS,
+        if crate::invoice_repository::jobs::job_revision_dao::release(
+            Some(state),
+            version,
+            self.version,
+            retained.capacity(),
         )
-        .bind(state)
-        .bind(version)
-        .bind(self.version)
-        .bind(retained.capacity())
-        .execute(&mut *db)
-        .await?;
-        if n.rows_affected() != 1 {
+        .apply(db)
+        .await?
+            != 1
+        {
             return Err(STALE);
         }
         self.leave(db).await?;

@@ -43,8 +43,7 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
         return Err(BAD);
     }
     let result = if q.p_expected_version == 0 {
-        sqlx::query("insert into private.profiles_write_welcome(user_id,step,status,version) values(auth.uid(),$1,$2,1) on conflict(user_id) do nothing")
- .bind(q.p_step).bind(q.p_status).execute(&mut *db).await?
+        dao::welcome(db, q.p_step, q.p_status).await?
     } else {
         crate::invoice_repository::mutation_dao::update_profiles_write_welcome(
             &mut *db,

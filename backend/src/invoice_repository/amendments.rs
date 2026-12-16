@@ -142,8 +142,6 @@ pub(super) use super::period::Starts::{
 pub(super) mod dao;
 
 pub(super) const INTAKE_DETACHMENT: &str = "select published,kind,starts_at::text,status from private.intake_detachment where id=$1::text::uuid and organisation_id=$2::text::uuid limit $3";
-pub(super) const QUIZ_SLOTS: &str =
-    "select starts_at::text from private.assessment_quiz_slots limit $1";
 
 pub(super) const ORG_CLAIMS: &str = "select job_id::text,claim_id::text,company_match,actor_claim from private.organisation_course_claims limit $1";
 pub(super) const ORG_STARTS: &str = "select claim_id::text,starts_at::text from private.organisation_course_claim_times where claim_id=any($1::text[]::uuid[])";
@@ -232,13 +230,12 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
         "reconcile_versions" => reconciliation::signatures(view),
         "reconcile_prices" => reconciliation::signatures(view),
         "reconcile_terms" | "reconcile_gross" => reconciliation::signatures(view),
-        "analytics_revisions" => &[super::analytics::VERSIONS],
-        "analytics_terms" => &[super::analytics::CLAIMS],
+        "analytics_revisions" | "analytics_terms" => super::analytics::signatures(view),
         "series_versions" => terms_dao::allowed(view),
         "series_terms" => terms_dao::allowed(view),
         "correction_versions" => terms_dao::allowed(view),
         "intake_detachment" => &[INTAKE_DETACHMENT],
-        "assessment_quiz_slots" => &[QUIZ_SLOTS],
+        "assessment_quiz_slots" => super::assessments::quiz_slot_signatures(),
         "library_offer_slots" => super::period::starts_dao::signatures(view),
         "paths_run_sessions" => super::pathways::start_signatures(),
         "academy_archive_sessions" => super::period::starts_dao::signatures(view),

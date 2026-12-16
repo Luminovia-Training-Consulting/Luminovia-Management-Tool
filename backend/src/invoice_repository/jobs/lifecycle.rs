@@ -213,18 +213,17 @@ async fn transition(
         events::arm(db).await?;
     }
     crate::invoice_repository::authoring::offer(db, key, next).await?;
-    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_LIFECYCLE_OFFER_2)
-        .bind(key)
-        .bind(next)
-        .bind(deadline.map(utc))
-        .bind(p.p_expected_version.checked_add(1).ok_or(STALE)?)
-        .bind(
-            crate::invoice_repository::single_capacity::Source::Edit
-                .capacity(db, key)
-                .await?,
-        )
-        .execute(&mut *db)
-        .await?;
+    crate::invoice_repository::jobs::job_revision_dao::transition(
+        key,
+        next,
+        deadline.map(utc),
+        p.p_expected_version.checked_add(1).ok_or(STALE)?,
+        crate::invoice_repository::single_capacity::Source::Edit
+            .capacity(db, key)
+            .await?,
+    )
+    .apply(db)
+    .await?;
     crate::invoice_repository::authoring::clear(db).await?;
     if action == "reopen" {
         renew(db, key, cancelled).await?
@@ -268,28 +267,21 @@ pub(super) async fn manage(db: &mut PgConnection, p: Request) -> Result<Value> {
             if row.try_get::<&str, _>("status")? == "archived" {
                 return Err(BAD);
             }
-            sqlx::query(
-                crate::invoice_repository::business_activity::REVIEWED_UPDATED_LIFECYCLE_OFFER_3,
-            )
-            .bind(&key)
-            .bind(
+            crate::invoice_repository::jobs::job_revision_dao::rename(
+                &key,
                 values["title"]
                     .as_str()
                     .unwrap_or(row.try_get("title")?)
                     .trim(),
-            )
-            .bind(
                 values["description"]
                     .as_str()
                     .unwrap_or(row.try_get("description")?),
-            )
-            .bind(next)
-            .bind(
+                next,
                 crate::invoice_repository::single_capacity::Source::Edit
                     .capacity(db, &key)
                     .await?,
             )
-            .execute(&mut *db)
+            .apply(db)
             .await?;
             key.clone()
         }
@@ -370,21 +362,18 @@ pub(super) async fn set_status(db: &mut PgConnection, p: Status) -> Result<Value
         events::arm(db).await?;
     }
     crate::invoice_repository::authoring::offer(db, &key, desired).await?;
-    let n = sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_LIFECYCLE_OFFER_4,
-    )
-    .bind(&key)
-    .bind(desired)
-    .bind(version.checked_add(1).ok_or(STALE)?)
-    .bind(
+    let n = crate::invoice_repository::jobs::job_revision_dao::status(
+        &key,
+        desired,
+        version.checked_add(1).ok_or(STALE)?,
         crate::invoice_repository::single_capacity::Source::Edit
             .capacity(db, &key)
             .await?,
     )
-    .execute(&mut *db)
+    .apply(db)
     .await?;
     crate::invoice_repository::authoring::clear(db).await?;
-    if n.rows_affected() != 1 {
+    if n != 1 {
         return Err(STALE);
     }
     if publish {

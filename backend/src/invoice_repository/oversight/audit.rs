@@ -1,3 +1,4 @@
+pub use wire_read_dao::auth_clear_signature;
 mod wire_read_dao;
 use super::*;
 use jiff::{SignedDuration, Timestamp};
@@ -32,38 +33,20 @@ pub(super) struct Clear {
     p_confirm: bool,
 }
 pub(super) async fn clear(db: &mut PgConnection, q: Clear) -> Result<Value> {
-    wire_read_dao::clear_actor(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    wire_read_dao::clear_actor(&mut *db).await?.ok_or(DENIED)?;
     if !q.p_confirm {
         return Err(BAD);
     }
     // The owner-backed view confines the delete
     // to the administration journal. The underlying audit log stays intact.
-    sqlx::query("lock table private.oversight_write_activity in share row exclusive mode")
-        .execute(&mut *db)
-        .await?;
-    wire_read_dao::clear_actor(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    wire_read_dao::lock_journal(db).await?;
+    wire_read_dao::clear_actor(&mut *db).await?.ok_or(DENIED)?;
     // Read committed ensures the snapshot follows the journal lock even
     // if a relay committed its batch while this clear was waiting.
-    if sqlx::query_scalar::<_, bool>(
-        "select to_regclass('private.auth_clear_receipts') is not null",
-    )
-    .fetch_one(&mut *db)
-    .await?
-    {
-        if !sqlx::query_scalar::<_, bool>(crate::auth_event_clear::CONSUME)
-            .fetch_one(&mut *db)
-            .await?
-        {
-            return Err(DENIED);
-        }
+    if !wire_read_dao::consume(db).await? {
+        return Err(DENIED);
     }
-    let removed = wire_read_dao::clear_activity(db)
-        .await?
-        .rows_affected();
+    let removed = wire_read_dao::clear_activity(db).await?.rows_affected();
     Ok(json!({"removed":removed}))
 }
 pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
@@ -89,9 +72,7 @@ fn timestamp(s: String) -> Result<Timestamp> {
     s.parse().map_err(|_| BAD)
 }
 async fn query(db: &mut PgConnection, q: Page, exporting: bool) -> Result<Value> {
-    let (legacy, can_clear): (bool, bool) = wire_read_dao::actor(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let (legacy, can_clear): (bool, bool) = wire_read_dao::actor(&mut *db).await?.ok_or(DENIED)?;
     let now = Timestamp::now();
     let actions = actions::allowed(legacy);
     let to = q.p_to.map(timestamp).transpose()?.unwrap_or(now);
@@ -118,13 +99,17 @@ async fn query(db: &mut PgConnection, q: Page, exporting: bool) -> Result<Value>
     let floor = crate::invoice_repository::period::deadline(now, -720 * 3600)?;
     local_context!(&mut *db, "audit_floor" => floor).await?;
     let search = crate::invoice_repository::text_case::Case::term(db, &q.p_search).await?;
-    let mut rows=sqlx::query("select e.id::text,e.display_name,e.action,e.resource_id::text,e.created_at::text,e.resource_kind::text,e.changed_fields
- from private.oversight_activity e where e.action=any($1::text[]) and e.created_at>=$2::text::timestamptz and e.created_at<$3::text::timestamptz
- and ($4='' or e.action=$4) and ($5='' or strpos(lower(e.action),$5)>0 or strpos(lower(e.display_name),$5)>0 or strpos(e.resource_id::text,$5)>0)
- and ($6::text is null or (e.created_at,e.id)<($6::text::timestamptz,$7::text::uuid))
- order by e.created_at desc,e.id desc limit $8")
- .bind(&actions).bind(utc(from)).bind(utc(to)).bind(q.p_action).bind(search).bind(before.map(utc)).bind(key).bind(q.p_limit+1)
- .fetch_all(&mut *db).await?;
+    let mut rows = wire_read_dao::Journal {
+        actions: &actions,
+        from: utc(from),
+        to: utc(to),
+        action: q.p_action,
+        search,
+        cursor: before.map(utc).zip(key),
+        limit: (q.p_limit + 1) as u64,
+    }
+    .fetch(db)
+    .await?;
     let more = rows.len() > q.p_limit as usize;
     if exporting && more {
         return Err(ReadError::TooLarge);
@@ -136,7 +121,7 @@ async fn query(db: &mut PgConnection, q: Page, exporting: bool) -> Result<Value>
         .collect::<Result<Vec<_>>>()?;
     let mut payments = std::collections::HashMap::new();
     if !ids.is_empty() {
-        let facts:Vec<(String,String,String)>=wire_read_dao::payments(db, &ids).await?;
+        let facts: Vec<(String, String, String)> = wire_read_dao::payments(db, &ids).await?;
         for (key, amount, currency) in facts {
             payments.insert(key, json!({"amount":amount,"currency":currency}));
         }

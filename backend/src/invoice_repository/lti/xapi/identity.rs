@@ -15,22 +15,12 @@ tokio::task_local! {static POOL: PgPool;}
 
 impl InvoiceRepository {
     pub async fn with_xapi_key(mut self, options: PgConnectOptions) -> Result<Self> {
-        let pool=PgPoolOptions::new().max_connections(2).acquire_timeout(Duration::from_secs(2)).after_connect(|db,_|Box::pin(async move{
-        let valid=sqlx::query("select 1 from pg_catalog.pg_roles r where r.rolname=session_user and current_user=session_user and r.rolcanlogin
-          and not(r.rolsuper or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls or r.rolinherit)
-          and not exists(select from pg_catalog.pg_auth_members m where r.oid in(m.member,m.roleid))
-          and has_table_privilege('private.xapi_backend_identity','SELECT')
-          and not has_any_column_privilege('private.xapi_export_identity','SELECT')
-          and not exists(select from pg_class c join pg_namespace n on c.relnamespace=n.oid
-             where ((n.nspname='vault' and c.relname='decrypted_secrets')
-              or (n.nspname='private' and c.relname='chat_backend_keys'))
-             and has_any_column_privilege(c.oid,'SELECT'))").fetch_optional(&mut *db).await?;
-        if valid.is_none() {return Err(sqlx::Error::Protocol("invalid xAPI key login".into()));}
-        sqlx::query("set default_transaction_read_only=on").execute(&mut *db).await?;
-        sqlx::query("set statement_timeout='2s'").execute(&mut *db).await?;
-        if !super::super::dao::xapi_available(db).await? {return Err(sqlx::Error::Protocol("xAPI key unavailable".into()));}
-        Ok(())
-    })).connect_with(options).await?;
+        let pool = PgPoolOptions::new()
+            .max_connections(2)
+            .acquire_timeout(Duration::from_secs(2))
+            .after_connect(|db, _| Box::pin(super::connection_dao::configure(db)))
+            .connect_with(options)
+            .await?;
         self.xapi_key = Some(pool);
         Ok(self)
     }

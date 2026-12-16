@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 mod actor_dao;
 mod records;
+mod records_dao;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
 const INVALID: ReadError = ReadError::Invalid;

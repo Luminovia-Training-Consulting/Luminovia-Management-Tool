@@ -72,7 +72,11 @@ pub(crate) fn emit(w: &mut impl Write) -> io::Result<()> {
     let read = signed(READ);
     let ack = signed(ACK);
     let write = signed(WRITE);
-    let clear = signed(luminovia_backend::auth_event_clear::CONSUME);
+    let clear = format!(
+        "({} or {})",
+        signed(luminovia_backend::auth_event_clear::CONSUME),
+        signed(&luminovia_backend::invoice_repository::auth_clear_signature())
+    );
     writeln!(
         w,
         r#"create schema portal_auth_events;

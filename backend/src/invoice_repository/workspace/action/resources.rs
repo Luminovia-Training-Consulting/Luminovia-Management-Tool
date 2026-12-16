@@ -78,14 +78,8 @@ async fn share(db: &mut PgConnection, c: &Change<'_>) -> Result<(String, String,
         .ok_or(DENIED)?;
         (target, kind)
     } else {
-        let target = sqlx::query_scalar(crate::activity_facts_sql::SHARE)
-            .bind(c.run)
-            .bind(&version)
-            .bind(audience)
-            .bind(category)
-            .bind(owner)
-            .fetch_one(&mut *db)
-            .await?;
+        let target =
+            state_dao::share_resource(db, c.run, &version, audience, category, owner).await?;
         (target, owner.to_string())
     };
     crate::invoice_repository::course_ownership::shared(db).await?;
@@ -103,11 +97,8 @@ async fn remove(db: &mut PgConnection, c: &Change<'_>) -> Result<(String, String
         .drain(&mut *db)
         .await?;
     wire_read_dao::removable(db, &target).await?.ok_or(DENIED)?;
-    sqlx::query(crate::activity_facts_sql::REMOVE)
-        .bind(&target)
-        .bind(crate::invoice_repository::period::write_time())
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+    if !state_dao::remove_resource(db, &target).await? {
+        return Err(DENIED);
+    }
     Ok((target, owner, version))
 }

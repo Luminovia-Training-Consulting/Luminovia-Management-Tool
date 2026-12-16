@@ -102,20 +102,10 @@ impl Import {
             course.exam_required,
         )
         .await?;
-        if !course_topics.is_empty() {
-            sqlx::query(
-                crate::invoice_repository::taxonomy::topics(
-                    db,
-                    &course_topics,
-                    crate::invoice_repository::taxonomy::sql::IMPORT_TEMPLATE,
-                )
-                .await?,
-            )
-            .bind(&template)
-            .bind(course_topics)
-            .execute(&mut *db)
+        use crate::invoice_repository::ImportTopics;
+        ImportTopics::Template
+            .assign(db, &template, course_topics)
             .await?;
-        }
         if let Some(b) = &course.planning_budget {
             wire_read_dao::budget(
                 db,
@@ -177,42 +167,29 @@ impl Import {
         )
         .await?;
         // Never expose an already assigned internal job as a marketplace vacancy.
-        let job: String =
-            sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_IMPORT_JOBS)
-                .bind(&run_id)
-                .bind(self.data.job_title())
-                .bind(offer.description.as_ref().unwrap_or(&course.description))
-                .bind(company)
-                .bind(&run.delivery_type)
-                .bind(offer.location.as_ref().unwrap_or(&run.venue))
-                .bind(&run.time_zone)
-                .bind(
-                    offer
-                        .terms
-                        .as_deref()
-                        .unwrap_or("Accepted lecturer assignment terms.")
-                        .trim(),
-                )
-                .bind(offer.claim_deadline.as_deref())
-                .fetch_one(&mut *db)
-                .await?;
+        let job = wire_read_dao::create_job(
+            db,
+            wire_read_dao::Assignment {
+                run: &run_id,
+                title: self.data.job_title(),
+                description: offer.description.as_ref().unwrap_or(&course.description),
+                company,
+                delivery: &run.delivery_type,
+                location: offer.location.as_ref().unwrap_or(&run.venue),
+                zone: &run.time_zone,
+                terms: offer
+                    .terms
+                    .as_deref()
+                    .unwrap_or("Accepted lecturer assignment terms.")
+                    .trim(),
+                deadline: offer.claim_deadline.as_deref(),
+            },
+        )
+        .await?;
         crate::invoice_repository::slot_write::JobSlots::Import
             .create(db, &job, &run_id)
             .await?;
-        if !job_topics.is_empty() {
-            sqlx::query(
-                crate::invoice_repository::taxonomy::topics(
-                    db,
-                    &job_topics,
-                    crate::invoice_repository::taxonomy::sql::IMPORT_JOB,
-                )
-                .await?,
-            )
-            .bind(&job)
-            .bind(job_topics)
-            .execute(&mut *db)
-            .await?;
-        }
+        ImportTopics::Job.assign(db, &job, job_topics).await?;
         let target = Target {
             run: run_id,
             template,

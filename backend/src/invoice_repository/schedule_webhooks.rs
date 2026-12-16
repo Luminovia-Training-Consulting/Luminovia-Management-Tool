@@ -1,4 +1,5 @@
 //! Course visibility and timetable effects are committed with their source write.
+mod dao;
 use super::ReadError;
 use sqlx::PgConnection;
 use std::collections::BTreeSet;
@@ -64,9 +65,7 @@ async fn enqueue(db: &mut PgConnection, changes: &[(&str, Notice)]) -> Result<()
     }
     if templates {
         let event = Notice::TemplateTitle.delivery();
-        let runs=super::period::bounded(sqlx::query_scalar::<_, String>(
-            "select distinct course_id::text from private.schedule_hook_recipients where event_type=$1 limit 50001")
-            .bind(event).fetch_all(&mut *db).await?)?;
+        let runs = super::period::bounded(dao::recipients(db, event).await?)?;
         events.extend(runs.into_iter().map(|id| (id, event)));
     }
     let mut ids = Vec::with_capacity(events.len());
@@ -80,15 +79,7 @@ async fn enqueue(db: &mut PgConnection, changes: &[(&str, Notice)]) -> Result<()
     // Re-evaluate issuer, release and subscriber permissions in the final
     // statement. A new, unrecognised template target must abort via the
     // event_id NOT NULL constraint rather than be silently omitted.
-    sqlx::query(
-        "insert into private.schedule_hook_queue(event_id,subscription_id,course_id,event_type,academy_release_commit)
-         select e.id,s.subscription_id,s.course_id,s.event_type,s.academy_release
-         from private.schedule_hook_recipients s
-         left join unnest($1::text[]::uuid[], $2::text[]::uuid[], $3::text[]) e(id,course_id,event_type)
-           on e.course_id=s.course_id and e.event_type=s.event_type
-         order by s.course_id,s.event_type,s.subscription_id
-         on conflict do nothing")
-         .bind(ids).bind(runs).bind(kinds).execute(db).await?;
+    dao::enqueue(db, ids, runs, kinds).await?;
     Ok(())
 }
 
@@ -140,12 +131,7 @@ pub(super) async fn finish(
         .iter()
         .any(|(_, event)| matches!(event, Notice::Cancel))
     {
-        sqlx::query(
-            "update private.schedule_hook_cancellations
-             set state='cancelled',lease_token=null where state='pending'",
-        )
-        .execute(&mut *db)
-        .await?;
+        dao::cancel(db).await?;
     }
     if changes
         .iter()

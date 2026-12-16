@@ -183,11 +183,13 @@ another. Individual files are also checked against their original baseline. Newl
 legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
-The current inventory has 2,424 explicit SQLx query prefixes in 555
-source files. Of these, 2,163 occur in 423 files named `dao.rs` or ending in
+The inventory excludes Rust type references to `sqlx::query::Query`.
+This removes three false positives from the previous 276 outstanding markers.
+The current inventory has 2,393 explicit SQLx query prefixes in 529
+source files. Of these, 2,239 occur in 446 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 2,148 bound statement calls,
-including 2,125 in DAOs. The remaining 276 SQLx markers form the
+markers alone cannot prove use of a builder. There are 2,226 bound statement calls,
+including 2,203 in DAOs. The remaining 167 SQLx markers form the
 upper bound checked by the regression test.
 
 Install the reader rules before enabling the new DAO statements. The installer
@@ -211,7 +213,7 @@ journal rules for class dispatch defaults and the organisation time-zone rule.
 | Room, class note, deletion, planner slots, certificate and material review lookups | 7 | 0 |
 | Closed scoped projections | 9 | 0 |
 | Role, transport, address and learning pin lookups | 6 | 0 |
-| Eleven jobs DAOs including change listing, detail and appeal writes | 90 | 4 |
+| All jobs DAOs including change listing, detail, revision and appeal writes | 215 | 3 |
 | Replacement marketplace and signed offer transitions | 18 | 0 |
 | Coursework moderation | 13 | 0 |
 | Portfolio writes and evidence | 20 | 0 |
@@ -343,10 +345,23 @@ version update and journal reject stale versions together. Class creation
 and catalogue template copies also record their journal entries in the same
 statement, with both signatures in the reader plan for rollout.
 
-The remaining four jobs calls write matching, briefing and publication
-changes and audit events. The installer fingerprints the activity statements.
-Keep linked activity writes atomic and preserve the reader's exact
-statement checks. Consent and company changes outside the listing DAO still need work.
+The three remaining direct calls inside jobs DAOs belong to briefing and
+consent. Additional direct calls remain outside these DAOs. The installer
+pins the linked activity statements. Matching, publication, lifecycle and
+replanning revisions use the same bound builder for execution and registration.
+Install updated reader rules before activating the API and workers. Refresh
+the maintenance audit guards for the new activity clearance signature.
+
+Two fixed PostgreSQL table locks moved with their original baseline entries
+into the catalogue knowledge and audit DAOs. SeaQuery row locks cannot
+serialize concurrent insertions into an empty table. The guard checks each
+exact table name and lock mode. No request parameter enters either command.
+
+Schedule webhook delivery uses one batch of parallel arrays. The final
+recipient view rechecks permissions. Repeated deliveries under the same
+event key are ignored by the unique constraint. File search compares the
+same UTF-8 bytes and UUID in the cursor and sort order. Target search uses
+the PostgreSQL default escape character for bound literal patterns.
 
 Invoice history decodes each record once. Its page cursor orders by descending
 creation time and ascending ID. The payment timeline requires a visible parent
@@ -528,7 +543,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 792 files for review. Comments, documentation
+The current scan flagged 772 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

@@ -38,7 +38,7 @@ async fn pin_versions(db: &mut PgConnection) -> Result<()> {
     let mut allowance: Option<i32> = None;
     let mut attempt: Option<(i32, String, Option<i32>)> = None;
     {
-        let mut rows=sqlx::query("select kind,revision,attempt_id::text,review from private.learning_worker_window_versions").fetch(&mut *db);
+        let mut rows = super::dao::versions(db);
         while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
             let row = row?;
             let version: i32 = row.try_get(1)?;
@@ -65,11 +65,7 @@ async fn pin_versions(db: &mut PgConnection) -> Result<()> {
 }
 pub(super) async fn admit(db: &mut PgConnection) -> Result<()> {
     pin_versions(db).await?;
-    let row=sqlx::query("select w::text as snapshot,w.assignment_id is not null as graded,w.is_exam,
- w.base_due::text,w.team_due::text,w.extension::text,w.base_limit,w.team_limit,w.attempt_no,w.review_state,
- w.starts_at::text,w.ends_at::text,w.extra_minutes,w.required,w.published_at is not null as published,
- w.submitted,w.enabled from private.learning_worker_window w")
-        .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let row = super::dao::admission(db).await?.ok_or(DENIED)?;
     let mut paper = String::new();
     let (start, end) = if row.try_get::<bool, _>("graded")? {
         (None, Some(assignment(&row)?))

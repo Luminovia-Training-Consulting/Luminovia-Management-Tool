@@ -5,6 +5,7 @@ use super::{
     period::{bounded, utc},
 };
 use jiff::Timestamp;
+mod dao;
 use sqlx::PgConnection;
 type Result<T> = std::result::Result<T, ReadError>;
 pub(super) async fn review(db: &mut PgConnection, id: &str, reopened: bool) -> Result<()> {
@@ -17,15 +18,7 @@ async fn managers(
     self_allowed: bool,
     reopen: bool,
 ) -> Result<()> {
-    let users = bounded(
-        sqlx::query_scalar::<_, String>(
-            "select id::text from private.receipt_managers
-        where $1 or id<>auth.uid() order by id limit 50001",
-        )
-        .bind(self_allowed)
-        .fetch_all(&mut *db)
-        .await?,
-    )?;
+    let users = bounded(dao::managers(db, self_allowed).await?)?;
     if users.is_empty() {
         return Ok(());
     }
@@ -73,15 +66,12 @@ pub(super) async fn decision(
     let claim = if let Some(claim) = details["claim_id"].as_str() {
         claim.to_owned()
     } else {
-        sqlx::query_scalar::<_, String>(
-            "select claim_id::text from private.series_write_correction where id=$1::text::uuid",
-        )
-        .bind(
+        dao::claim(
+            db,
             details["correction_id"]
                 .as_str()
                 .ok_or(ReadError::Invalid)?,
         )
-        .fetch_one(&mut *db)
         .await?
     };
     crate::invoice_repository::notification_create::Notice::Teacher {

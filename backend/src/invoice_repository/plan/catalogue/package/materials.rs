@@ -135,13 +135,17 @@ pub(super) async fn attach(
             } else {
                 crate::invoice_repository::course_ownership::sharing(db, run.ok_or(BAD)?, version)
                     .await?;
-                let resource: String = sqlx::query_scalar(crate::activity_facts_sql::PLAN)
-                    .bind(run.ok_or(BAD)?)
-                    .bind(version)
-                    .bind(&file.audience)
-                    .bind(&file.category)
-                    .fetch_one(&mut *db)
-                    .await?;
+                use crate::invoice_repository::course_state_dao::{Resource, resource};
+                let resource = resource(
+                    db,
+                    run.ok_or(BAD)?,
+                    version,
+                    Resource::Plan {
+                        audience: &file.audience,
+                        category: &file.category,
+                    },
+                )
+                .await?;
                 crate::invoice_repository::course_ownership::shared(db).await?;
                 crate::invoice_repository::journal_dao::plan_cat_files_audit(
                     &mut *db,

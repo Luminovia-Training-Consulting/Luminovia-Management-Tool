@@ -137,11 +137,8 @@ pub(super) async fn save_own(db: &mut PgConnection, p: OwnExpertise) -> Result<V
 
     let change = if p.p_selected {
         // Active topics only for new links. A repeat must not reset a verification.
-        let statement = taxonomy::topics(db, &[&topic], taxonomy::sql::OWN_EXPERTISE).await?;
-        sqlx::query(statement)
-            .bind(&topic)
-            .execute(&mut *db)
-            .await?
+        taxonomy::topics(db, &[&topic], TaxonomyWrite::Own.signature()).await?;
+        taxonomy_dao::select(db, None, &topic).await?
     } else {
         // An archived topic may still be removed from the user's own selections.
         deselect(db, &key, &topic, Selection::Own).await?
@@ -171,18 +168,13 @@ pub(super) async fn select(
             .optional(&mut *db)
             .await?
             .ok_or(BAD)?;
-        sqlx::query(
-            crate::invoice_repository::taxonomy::topics(
-                db,
-                &[topic],
-                crate::invoice_repository::taxonomy::sql::LECTURER,
-            )
-            .await?,
+        crate::invoice_repository::taxonomy::topics(
+            db,
+            &[topic],
+            TaxonomyWrite::Managed.signature(),
         )
-        .bind(key)
-        .bind(topic)
-        .execute(&mut *db)
-        .await?
+        .await?;
+        taxonomy_dao::select(db, Some(key), topic).await?
     } else {
         deselect(db, key, topic, Selection::Managed).await?
     };

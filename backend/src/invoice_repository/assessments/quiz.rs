@@ -1,6 +1,7 @@
 use super::*;
 #[path = "quiz/wire_read_dao.rs"]
 mod dao;
+pub(in crate::invoice_repository) use dao::quiz_slot_signatures;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -61,16 +62,12 @@ async fn attempt(db: &mut PgConnection, run: &str, version: i32) -> Result<Attem
     let draw: Option<i32> = first.try_get("draw_count")?;
     // Session times are independent of the number of question options.
     let mut started = false;
-    crate::invoice_repository::period::bounded_rows(
-        db,
-        sqlx::query(crate::invoice_repository::amendments::QUIZ_SLOTS),
-        |row| {
-            if let Some(raw) = row.try_get::<Option<&str>, _>("starts_at")? {
-                started |= stamp(raw)? <= observed;
-            }
-            Ok(())
-        },
-    )
+    dao::slots(db, |row| {
+        if let Some(raw) = row.try_get::<Option<&str>, _>("starts_at")? {
+            started |= stamp(raw)? <= observed;
+        }
+        Ok(())
+    })
     .await?;
     check(started)?;
     let pairs = shape

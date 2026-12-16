@@ -134,17 +134,19 @@ type Hook = (
 pub fn import_template_activity_hooks() -> &'static [Hook] {
     use crate::invoice_repository::activity_dao::wire;
     use std::sync::LazyLock;
-    static SQL: LazyLock<[String; 3]> = LazyLock::new(|| {
+    static SQL: LazyLock<[String; 4]> = LazyLock::new(|| {
         [
             wire(template_statement("", "", "", "", "", false)),
             wire(sessions_statement("", vec![], vec![])),
             wire(exam_statement("")),
+            wire(assignment(Assignment::default())),
         ]
     });
-    static COMMANDS: LazyLock<[[&str; 1]; 3]> =
+    static COMMANDS: LazyLock<[[&str; 1]; 4]> =
         LazyLock::new(|| SQL.each_ref().map(|sql| [sql.as_str()]));
-    static HOOKS: LazyLock<[Hook; 3]> = LazyLock::new(|| {
+    static HOOKS: LazyLock<[Hook; 4]> = LazyLock::new(|| {
         [
+            ("public.jobs", "id", "all", &COMMANDS[3]),
             ("public.course_templates", "id", "all", &COMMANDS[0]),
             ("public.course_sessions", "id", "all", &COMMANDS[1]),
             (
@@ -191,5 +193,74 @@ pub(super) async fn create_template(
         company,
         exam_required,
     ));
+    sqlx::query_scalar_with(sql, args).fetch_one(db).await
+}
+
+#[derive(Default)]
+pub(super) struct Assignment<'a> {
+    pub run: &'a str,
+    pub title: &'a str,
+    pub description: &'a str,
+    pub company: &'a str,
+    pub delivery: &'a str,
+    pub location: &'a str,
+    pub zone: &'a str,
+    pub terms: &'a str,
+    pub deadline: Option<&'a str>,
+}
+fn assignment(a: Assignment<'_>) -> sea_query::WithQuery {
+    use crate::invoice_repository::activity_dao::{business, business_write};
+    let write = Query::insert()
+        .into_table(("private", "import_jobs"))
+        .columns([
+            "course_run_id",
+            "title",
+            "description",
+            "customer_name",
+            "delivery_type",
+            "location",
+            "time_zone",
+            "status",
+            "amount",
+            "currency",
+            "rate_unit",
+            "total_amount",
+            "terms",
+            "requires_contract",
+            "created_by",
+            "company_internal",
+            "claim_deadline",
+        ])
+        .values_panic([
+            uuid(a.run),
+            Expr::val(a.title),
+            Expr::val(a.description),
+            Expr::val(a.company),
+            Expr::val(a.delivery),
+            Expr::val(a.location),
+            Expr::val(a.zone),
+            Expr::Constant("filled".into()),
+            Expr::Constant(0.into()),
+            Expr::Constant("EUR".into()),
+            Expr::Constant("fixed_total".into()),
+            Expr::Constant(0.into()),
+            Expr::val(a.terms),
+            Expr::Constant(false.into()),
+            sea_query::Func::cust("auth.uid").into(),
+            Expr::Constant(true.into()),
+            Expr::val(a.deadline.map(str::to_owned))
+                .cast_as("text")
+                .cast_as("timestamptz"),
+        ])
+        .returning_col("id")
+        .take();
+    business_write(
+        write,
+        business("jobs", "created", Expr::col(("c", "id"))),
+        Some(Query::select().expr(text("id")).take()),
+    )
+}
+pub(super) async fn create_job(db: &mut PgConnection, a: Assignment<'_>) -> Result<String, Error> {
+    let (sql, args) = statement(&assignment(a));
     sqlx::query_scalar_with(sql, args).fetch_one(db).await
 }

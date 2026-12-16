@@ -128,17 +128,20 @@ pub(in super::super) async fn create(db: &mut PgConnection, c: Create) -> Result
     reserve(db, &slots).await?;
     let id = super::personal_dao::create(db, &request, hash, slots.len() as i32).await?;
     let (starts, ends): (Vec<_>, Vec<_>) = slots.iter().map(|(a, b)| (utc(*a), utc(*b))).unzip();
-    let saved = sqlx::query(crate::calendar_effects_sql::SERIES)
-        .bind(title)
-        .bind(c.p_description)
-        .bind(c.p_meeting_url)
-        .bind(c.p_time_zone)
-        .bind(&id)
-        .bind(starts)
-        .bind(ends)
-        .execute(db)
-        .await?;
-    if saved.rows_affected() != slots.len() as u64 {
+    let saved = calendar_dao::create_series(
+        db,
+        calendar_dao::Series {
+            title,
+            description: &c.p_description,
+            meeting: &c.p_meeting_url,
+            zone: &c.p_time_zone,
+            id: &id,
+            starts,
+            ends,
+        },
+    )
+    .await?;
+    if saved != slots.len() as u64 {
         return Err(STALE);
     }
     Ok(json!({"series_id":id,"created":slots.len()}))
@@ -193,15 +196,17 @@ pub(in super::super) async fn import(db: &mut PgConnection, batch: Import) -> Re
         ends.push(utc(b));
         zones.push(zone);
     }
-    let created = sqlx::query(crate::calendar_effects_sql::IMPORT)
-        .bind(titles)
-        .bind(descriptions)
-        .bind(starts)
-        .bind(ends)
-        .bind(zones)
-        .bind(hashes)
-        .execute(db)
-        .await?
-        .rows_affected() as usize;
+    let created = calendar_dao::import_events(
+        db,
+        calendar_dao::Import {
+            titles,
+            descriptions,
+            starts,
+            ends,
+            zones,
+            hashes,
+        },
+    )
+    .await? as usize;
     Ok(json!({"created":created,"skipped":count-created}))
 }

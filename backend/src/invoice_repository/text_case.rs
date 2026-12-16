@@ -1,6 +1,7 @@
 //! Case policy for existing search cursors and shared import lock identities.
 //! PostgreSQL's C locale folds ASCII only. UTF-8 libc locales use one scalar
 //! per character, unlike Unicode full lowercasing (e.g. dotted I, final sigma).
+mod dao;
 use super::ReadError;
 use sqlx::PgConnection;
 
@@ -31,15 +32,7 @@ impl Case {
     }
 
     pub(super) async fn load(db: &mut PgConnection) -> Result<Self, ReadError> {
-        // PG 17 renamed daticulocale to datlocale. Read either catalog shape.
-        let (provider, ctype, locale, icu): (String, String, Option<String>, Option<String>) =
-            sqlx::query_as(
-                "select d.datlocprovider::text,d.datctype,
-                to_jsonb(d)->>'datlocale',to_jsonb(d)->>'daticulocale'
-                from pg_catalog.pg_database d where d.datname=current_database()",
-            )
-            .fetch_one(db)
-            .await?;
+        let (provider, ctype, locale, icu) = dao::locale(db).await?;
         let locale = locale.or(icu).unwrap_or(ctype);
         if provider != "i" && matches!(locale.as_str(), "C" | "POSIX") {
             return Ok(Self::Ascii);

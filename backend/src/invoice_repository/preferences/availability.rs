@@ -126,7 +126,7 @@ pub(super) async fn save_locked(
     let before = crate::invoice_repository::projection_dao::personal_write_availability_for_id(&id)
         .row_optional(&mut *db)
         .await?;
-    let (query, event) = if let Some(row) = before {
+    let event = if let Some(row) = before {
         let actual: i32 = row.try_get("version")?;
         if expected == 0
             && actual == 1
@@ -142,37 +142,38 @@ pub(super) async fn save_locked(
         if expected != actual {
             return Err(STALE);
         }
-        (
-            crate::calendar_effects_sql::AVAILABLE_EDIT,
-            "availability.updated",
-        )
+        "availability.updated"
     } else {
         if expected != 0 {
             return Err(ReadError::Denied);
         }
-        (
-            crate::calendar_effects_sql::AVAILABLE_CREATE,
-            "availability.created",
-        )
+        "availability.created"
     };
     if entry.kind == "unavailable" {
         calendar.available(db, true, start, end).await?;
     }
-    let mut cmd = sqlx::query(query)
-        .bind(&id)
-        .bind(&entry.kind)
-        .bind(utc(start))
-        .bind(utc(end))
-        .bind(entry.time_zone)
-        .bind(entry.notes)
-        .bind(entry.share_with_management);
-    if expected != 0 {
-        cmd = cmd
-            .bind(expected.checked_add(1).ok_or(BAD)?)
-            .bind(utc(Timestamp::now()))
-            .bind(expected)
-    }
-    if cmd.execute(&mut *db).await?.rows_affected() != 1 {
+    let now = utc(Timestamp::now());
+    let edit = if expected == 0 {
+        None
+    } else {
+        Some((expected, expected.checked_add(1).ok_or(BAD)?, now.as_str()))
+    };
+    if calendar_dao::save_availability(
+        db,
+        calendar_dao::Availability {
+            id: &id,
+            kind: &entry.kind,
+            start: utc(start),
+            end: utc(end),
+            zone: &entry.time_zone,
+            notes: &entry.notes,
+            share: entry.share_with_management,
+        },
+        edit,
+    )
+    .await?
+        != 1
+    {
         return Err(STALE);
     }
     audit(db,event,&id,json!({"kind":entry.kind,"shared_with_management":entry.share_with_management,"previous_version":expected})).await?;

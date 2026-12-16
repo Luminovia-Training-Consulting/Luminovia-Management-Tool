@@ -54,7 +54,7 @@ pub(in crate::invoice_repository) fn signatures(view: &str) -> &'static [&'stati
         ]
         .map(|s| statement(&starts(s, &[])).0.0)
     });
-    static LIST: LazyLock<[&str; 18]> = LazyLock::new(|| {
+    static LIST: LazyLock<[&str; 19]> = LazyLock::new(|| {
         [
             ARCHIVE_STARTS,
             &SQL[0],
@@ -69,6 +69,7 @@ pub(in crate::invoice_repository) fn signatures(view: &str) -> &'static [&'stati
             LIBRARY_OFFER_SLOTS,
             &SQL[5],
             analytics::JOBS,
+            analytics::signatures("analytics_job_times")[0],
             vacancies::ANALYTICS_TIMES,
             &SQL[6],
             control::JOBS,
@@ -83,8 +84,8 @@ pub(in crate::invoice_repository) fn signatures(view: &str) -> &'static [&'stati
         "release_session_times" => &LIST[6..8],
         "swap_job_times" => &LIST[8..10],
         "library_offer_slots" => &LIST[10..12],
-        "analytics_job_times" => &LIST[12..15],
-        "control_job_times" => &LIST[15..18],
+        "analytics_job_times" => &LIST[12..16],
+        "control_job_times" => &LIST[16..19],
         _ => &[],
     }
 }

@@ -110,16 +110,15 @@ impl Plan {
                 .await?;
         local_context!(&mut *db, "offer_revision" => "rust-v1").await?;
         crate::invoice_repository::authoring::offer(db, &key, &self.status).await?;
-        let saved = sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_CREATE_JOB_JOBS,
+        let saved = crate::invoice_repository::jobs::job_revision_dao::created(
+            &key,
+            &self.status,
+            revision.checked_add(1).ok_or(STALE)?,
         )
-        .bind(&self.status)
-        .bind(revision.checked_add(1).ok_or(STALE)?)
-        .bind(&key)
-        .execute(&mut *db)
+        .apply(db)
         .await?;
         crate::invoice_repository::authoring::clear(db).await?;
-        if saved.rows_affected() != 1 {
+        if saved != 1 {
             return Err(STALE);
         }
         publication::finish(db, &key, self.status == "published", true).await?;

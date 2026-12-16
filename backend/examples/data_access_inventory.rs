@@ -16,7 +16,8 @@ struct Counts {
 
 fn markers(source: &str) -> Counts {
     Counts {
-        queries: source.matches("sqlx::query").count(),
+        // SQLx also exposes query::Query as a Rust type. It performs no access.
+        queries: source.matches("sqlx::query").count() - source.matches("sqlx::query::Query").count(),
         raw: source.matches("sqlx::raw_sql").count(),
         bound_statements: ["query_with", "query_scalar_with", "query_as_with"]
             .iter()
@@ -257,7 +258,7 @@ mod tests {
         let mut out = Vec::new();
         worklists(&mut out)?;
         // Independent ceilings prevent progress in one area masking regressions elsewhere.
-        let ceilings = [78, 44, 39, 36, 42, 37];
+        let ceilings = [35, 28, 30, 23, 25, 26];
         let mut totals = [0usize; 6];
         let mut remaining = [0usize; 6];
         for line in std::str::from_utf8(&out).unwrap().lines().skip(1) {
@@ -298,7 +299,7 @@ mod tests {
 
     #[test]
     fn distinguishes_parameterized_calls_from_dynamic_and_batch_markers() {
-        let input = "sqlx::query_as(A); sqlx::query_scalar(B); sqlx::query(AssertSqlSafe(c)); sqlx::raw_sql(D); sqlx::query_as_with::<_, Row, _>(sql,args)";
+        let input = "let q: sqlx::query::Query; sqlx::query_as(A); sqlx::query_scalar(B); sqlx::query(AssertSqlSafe(c)); sqlx::raw_sql(D); sqlx::query_as_with::<_, Row, _>(sql,args)";
         assert_eq!(
             markers(input),
             Counts {
@@ -414,6 +415,11 @@ mod tests {
             "forecast",
             "summary",
             "chat_effects",
+            "handover",
+            "schedule_webhooks",
+            "targets",
+            "learning_scan/submission",
+            "learning_files/library",
             "deletion_review/removal/apply",
             "deletion_review/authority",
             "deletion_review/entities",
@@ -524,13 +530,13 @@ mod tests {
             ("jobs/changes/dao.rs", 0),
             ("jobs/discovery/dao.rs", 0),
             ("jobs/own/dao.rs", 0),
-            ("jobs/matching/dao.rs", 1),
+            ("jobs/matching/dao.rs", 0),
             ("jobs/briefing/dao.rs", 1),
             ("jobs/dispatch/history/dao.rs", 0),
             ("jobs/picker/dao.rs", 0),
             ("jobs/handoffs/dao.rs", 0),
             ("jobs/views/dao.rs", 0),
-            ("jobs/publish/dao.rs", 2),
+            ("jobs/publish/dao.rs", 0),
             ("academy_capacity/dao.rs", 0),
             ("academy_profile/branding/dao.rs", 0),
             ("academy_profile/customer/dao.rs", 0),
@@ -572,7 +578,7 @@ mod tests {
             ("files_admin/catalogue_dao.rs", 0),
             ("identity_worker/transition_dao.rs", 0),
             ("jobs/change_activity_dao.rs", 0),
-            ("jobs/changes/consent/apply/write_dao.rs", 3),
+            ("jobs/changes/consent/apply/write_dao.rs", 2),
             ("jobs/changes/consent/calendar/write_dao.rs", 0),
             ("jobs/changes/consent/group/write_dao.rs", 0),
             ("learning/assessment/dao.rs", 0),
@@ -701,7 +707,7 @@ mod tests {
             ("grading/weighted/wire_read_dao.rs", 0),
             ("integrations/hooks/wire_read_dao.rs", 0),
             ("jobs/transfer/response/wire_read_dao.rs", 0),
-            ("oversight/audit/wire_read_dao.rs", 0),
+            ("oversight/audit/wire_read_dao.rs", 1),
             ("pathways/edit/wire_read_dao.rs", 0),
             ("portal/wire_read_dao.rs", 0),
             ("assessments/written/wire_read_dao.rs", 0),
@@ -841,7 +847,7 @@ mod tests {
             ("coursework/moderation/dao.rs", 0),
             ("pathways/portfolio_write/dao.rs", 0),
             ("assistance/changes/dao.rs", 0),
-            ("catalogue/knowledge/dao.rs", 0),
+            ("catalogue/knowledge/dao.rs", 1),
             ("preferences/series/write/dao.rs", 0),
             ("preferences/series/write/corrections_dao.rs", 0),
             ("progress/dao.rs", 0),
@@ -903,6 +909,31 @@ mod tests {
             ("training/receipts/dao.rs", 0),
             ("exam_papers/dao.rs", 0),
             ("amendments/dao.rs", 0),
+            ("catalogue/taxonomy_dao.rs", 0),
+            ("course_hooks/dao.rs", 0),
+            ("course_state_dao.rs", 0),
+            ("coursework/submissions/wire_read_dao.rs", 0),
+            ("handover/dao.rs", 0),
+            ("job_effects/dao.rs", 0),
+            ("jobs/job_revision_dao.rs", 0),
+            ("learning/runs_dao.rs", 0),
+            ("learning_scan/dao.rs", 0),
+            ("lti/xapi/connection_dao.rs", 0),
+            ("package_upload/submissions/dao.rs", 0),
+            ("period/starts_dao.rs", 0),
+            ("preferences/calendar_dao.rs", 0),
+            ("profiles/dao.rs", 0),
+            ("receipts/dao.rs", 0),
+            ("reminder_sources/dao.rs", 0),
+            ("schedule_webhooks/dao.rs", 0),
+            ("search/records_dao.rs", 0),
+            ("staff_accounts/dao.rs", 0),
+            ("staff_api/clock_dao.rs", 0),
+            ("targets/dao.rs", 0),
+            ("text_case/dao.rs", 0),
+            ("vacancies/dao.rs", 0),
+            ("wiki/write/dao.rs", 0),
+            ("workspace/state_dao.rs", 0),
         ] {
             let path = root.join(file);
             let source = fs::read_to_string(&path)?;
@@ -922,7 +953,27 @@ mod tests {
             }
             // Imported constants are tracked by the execution cap. Detect
             // SQL literals even when a helper or alias hides the SQLx call.
-            let inline_budget = 0;
+            // These six old select constants are installer signatures only.
+            // Check every other line under the standard zero-inline-SQL rule.
+            let inline_budget = if file == "period/starts_dao.rs" {
+                assert!(!source.contains("sqlx::query("));
+                let signatures: Vec<_> = source.lines()
+                    .filter(|s| s.starts_with("const ") && s.contains(": &str = \"select "))
+                    .collect();
+                assert!(signatures.len() <= 6);
+                signatures.len()
+            } else {
+                0
+            };
+            let table_lock = match file {
+                "catalogue/knowledge/dao.rs" => Some("taxonomy_change_lock"),
+                "oversight/audit/wire_read_dao.rs" => Some("oversight_write_activity"),
+                _ => None,
+            };
+            if let Some(table) = table_lock {
+                let lock = format!(r#"sqlx::query("lock table private.{table} in share row exclusive mode")"#);
+                assert_eq!(source.matches(&lock).count(), 1);
+            }
             assert!(
                 statement_candidates(&source) <= inline_budget,
                 "embedded statement in {file}"
@@ -986,6 +1037,10 @@ mod tests {
                                 | r#""pg_catalog.json_build_array""#
                                 | r#""pg_catalog.cardinality""#
                         ))
+                        || (file == "search/records_dao.rs" && matches!(function, r#""concat_ws""# | r#""strpos""#))
+                        || (file == "staff_accounts/dao.rs" && function == r#""strpos""#)
+                        || (file == "learning_files/dao.rs"
+                            && matches!(function, r#""pg_catalog.textsend""# | r#""strpos""#))
                         || (file == "deletion_review/catalog_dao.rs"
                             && function == r#""pg_catalog.generate_subscripts""#)
                         || (file == "deletion_review/removal/apply_dao.rs"

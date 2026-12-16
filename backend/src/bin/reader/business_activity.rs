@@ -24,6 +24,7 @@ fn hooks() -> impl Iterator<Item = &'static Hook> {
         .chain(luminovia_backend::invoice_repository::academy_write_hooks())
         .chain(luminovia_backend::invoice_repository::academy_role_hooks())
         .chain(luminovia_backend::invoice_repository::participant_membership_hooks())
+        .chain(luminovia_backend::invoice_repository::catalogue_topic_hooks())
         .chain(luminovia_backend::invoice_repository::catalogue_hooks())
         .chain(luminovia_backend::invoice_repository::accounting_hooks())
         .chain(luminovia_backend::invoice_repository::readiness_business_hooks())
@@ -52,9 +53,13 @@ fn hooks() -> impl Iterator<Item = &'static Hook> {
         .chain(luminovia_backend::invoice_repository::edit_template_activity_hooks())
         .chain(luminovia_backend::invoice_repository::premium_create_hooks())
         .chain(luminovia_backend::invoice_repository::profile_activity_hooks())
+        .chain(luminovia_backend::invoice_repository::account_hooks())
+        .chain(luminovia_backend::invoice_repository::clock_hooks())
+        .chain(luminovia_backend::invoice_repository::account_membership_hooks())
         .chain(luminovia_backend::invoice_repository::submission_hooks())
         .chain(luminovia_backend::invoice_repository::block_load_times_hooks())
         .chain(luminovia_backend::invoice_repository::certificate_activity_hooks())
+        .chain(luminovia_backend::invoice_repository::wiki_activity_hooks())
         .chain(luminovia_backend::invoice_repository::created_ws_edit_settings_hooks())
         .chain(luminovia_backend::invoice_repository::path_program_create_hooks())
         .chain(luminovia_backend::invoice_repository::forum_edit_hooks())
@@ -65,10 +70,12 @@ fn hooks() -> impl Iterator<Item = &'static Hook> {
         .chain(luminovia_backend::invoice_repository::announcement_archive_activity_hooks())
         .chain(luminovia_backend::invoice_repository::submission_intake_hooks())
         .chain(luminovia_backend::invoice_repository::invitation_edit_activity_hooks())
+        .chain(luminovia_backend::invoice_repository::calendar_hooks())
         .chain(luminovia_backend::invoice_repository::swap_hooks())
         .chain(luminovia_backend::invoice_repository::job_write_hooks())
         .chain(luminovia_backend::invoice_repository::job_change_hooks())
         .chain(luminovia_backend::invoice_repository::job_decision_hooks())
+        .chain(luminovia_backend::invoice_repository::job_revision_hooks())
 }
 
 pub(super) fn statements_for(hooks: &[Hook], table: &str) -> io::Result<&'static [&'static str]> {
@@ -265,6 +272,7 @@ fn installer_accepts_previous_and_typed_import_creates() {
             sql::CREATED_IMPORT_TEMPLATES,
         ),
         ("public.course_sessions", "id", sql::CREATED_IMPORT_SESSIONS),
+        ("public.jobs", "id", sql::CREATED_IMPORT_JOBS),
         (
             "private.course_exam_settings",
             "run_id",

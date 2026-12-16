@@ -85,31 +85,7 @@ pub(super) async fn membership(db: &mut PgConnection, p: Membership) -> Result<V
             .with(db, [Marker::text("luminovia.staff_company", &org)])
             .await?;
     }
-    sqlx::query(
-        "select id from private.staff_accounts_company where $1 or archived_at is null for share",
-    )
-    .bind(p.p_remove)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(BAD)?;
-    let changed = sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_STAFF_ACCOUNTS_MEMBERSHIPS,
-    )
-    .bind(p.p_remove.then(|| jiff::Timestamp::now().to_string()))
-    .bind(&user)
-    .bind(&org)
-    .execute(&mut *db)
-    .await?;
-    if changed.rows_affected() == 0 {
-        sqlx::query(
-            crate::invoice_repository::business_activity::CREATED_STAFF_ACCOUNTS_MEMBERSHIPS,
-        )
-        .bind(&user)
-        .bind(&org)
-        .bind(p.p_remove.then(|| jiff::Timestamp::now().to_string()))
-        .execute(&mut *db)
-        .await?;
-    }
+    dao::membership(db, &user, &org, p.p_remove).await?;
     let event = if p.p_remove {
         "client.membership_removed"
     } else {

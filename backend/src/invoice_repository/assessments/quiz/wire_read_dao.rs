@@ -112,3 +112,25 @@ pub(super) async fn update(
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
 }
+
+fn slot_query() -> sea_query::SelectStatement {
+    Query::select()
+        .expr_as(text("starts_at"), "starts_at")
+        .from(("private", "assessment_quiz_slots"))
+        .limit(crate::invoice_repository::MAX_PAYMENTS as u64 + 1)
+        .take()
+}
+pub(super) async fn slots(
+    db: &mut PgConnection,
+    visit: impl FnMut(PgRow) -> Result<()>,
+) -> Result<()> {
+    let (sql, args) = statement(&slot_query());
+    crate::invoice_repository::period::visit_limited(db, sqlx::query_with(sql, args), visit).await
+}
+pub(in crate::invoice_repository) fn quiz_slot_signatures() -> &'static [&'static str] {
+    use std::sync::LazyLock;
+    static SQL: LazyLock<String> =
+        LazyLock::new(|| slot_query().build(sea_query::PostgresQueryBuilder).0);
+    static SIGNATURES: LazyLock<[&str; 1]> = LazyLock::new(|| [&SQL]);
+    &*SIGNATURES
+}

@@ -8,7 +8,7 @@ use crate::invoice_repository::period::stamp;
 mod cert_dao;
 #[path = "attendance/wire_read_dao.rs"]
 mod wire_read_dao;
-pub use wire_read_dao::certificate_activity_hooks;
+pub use wire_read_dao::{attendance_signatures, certificate_activity_hooks};
 pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option<String>> {
     let report = c.kind == "attendance_report";
     require(c.has(if report { "learner" } else { "staff" }))?;
@@ -59,14 +59,15 @@ pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option
     if cert_dao::active(db, &user).await? {
         return Err(BAD);
     }
-    sqlx::query(crate::activity_facts_sql::WORKSPACE_ATTENDANCE)
-        .bind(&session)
-        .bind(&user)
-        .bind(old.audit()?)
-        .bind(json!({"state":state,"minutes":minutes}).to_string())
-        .bind(reason)
-        .execute(&mut *db)
-        .await?;
+    state_dao::attendance(
+        db,
+        &session,
+        &user,
+        old.audit()?,
+        json!({"state":state,"minutes":minutes}).to_string(),
+        reason,
+    )
+    .await?;
     let notice = old.changed(state, minutes).then_some(Notice::Attendance {
         session: &session,
         learner: &user,
@@ -123,13 +124,9 @@ pub(super) async fn certificate(db: &mut PgConnection, c: &Change<'_>) -> Result
         let milestone = crate::invoice_repository::course_hooks::Milestone::Completion
             .arm(db, true)
             .await?;
-        sqlx::query(crate::invoice_repository::business_activity::UPDATED_WS_EDIT_CERT)
-            .bind(reason)
-            .bind(&target)
-            .bind(jiff::Timestamp::now().to_string())
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(BAD)?;
+        if !wire_read_dao::revoke(db, &target, reason).await? {
+            return Err(BAD);
+        }
         milestone.finish(db, &target).await?;
         notice.emit(db, &target).await?;
         audit(

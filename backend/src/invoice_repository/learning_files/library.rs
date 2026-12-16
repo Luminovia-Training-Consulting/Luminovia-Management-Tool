@@ -81,11 +81,9 @@ pub(super) async fn targets(db: &mut PgConnection, p: Targets) -> Result<Value> 
     if !reusable(&s)? {
         return Err(DENIED);
     }
-    let rows=sqlx::query("select c.id::text,c.title,r.id is not null shared from private.learning_file_publishers c
-        left join private.learning_file_visible r on r.run_id=c.id and r.version_id=$1::text::uuid and r.audience=$2 and r.category='material'
-        where c.organisation_id=$3::text::uuid and c.id<>$4::text::uuid and (c.manager or c.teacher)
-        and strpos(lower(c.title),$5)>0 order by c.title collate \"C\",c.id limit 51")
-        .bind(text(&s,"file")?).bind(text(&s,"audience")?).bind(text(&s,"org")?).bind(text(&s,"run")?).bind(search).fetch_all(db).await?;
+    let rows = dao::targets(
+        db, text(&s, "file")?, text(&s, "audience")?, text(&s, "org")?, text(&s, "run")?, search,
+    ).await?;
     let mut items = Vec::new();
     for r in rows {
         items.push(
@@ -150,13 +148,7 @@ pub(super) async fn search(db: &mut PgConnection, p: Search) -> Result<Value> {
     // Search metadata only after the viewer's live resource ACL. Advance by
     // the last examined row, including excluded library and tag matches.
     for _ in 0..MAX_PAYMENTS.div_ceil(128) {
-        let rows=sqlx::query(r#"select r.*,r.id::text key,r.run_id::text course,r.deleted_at::text deleted
-            from private.learning_file_visible r
-            where r.deleted_at is null and r.status='clean' and (r.edition='internal' or r.valid_hash)
-            and ($1::text is null or r.run_id=$1::text::uuid)
-            and ($2::text is null or (r.original_name collate "C",r.id)>($2,$3::text::uuid))
-            order by r.original_name collate "C",r.id limit 128"#)
-            .bind(&course).bind(cursor.as_ref().map(|c|&c.0)).bind(cursor.as_ref().map(|c|&c.1)).fetch_all(&mut *db).await?;
+        let rows = dao::page(db, course.as_deref(), cursor.as_ref()).await?;
         let keys = rows
             .iter()
             .map(|r| text(r, "key"))

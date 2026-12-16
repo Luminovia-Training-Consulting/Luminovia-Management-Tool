@@ -171,3 +171,12 @@ pub(super) async fn qualify(
     sqlx::query_with(s, a).execute(db).await?;
     Ok(())
 }
+
+/// Direct and native writers share one relation lock. SeaQuery does not
+/// model PostgreSQL's SHARE ROW EXCLUSIVE mode.
+pub(super) async fn lock_taxonomy(db: &mut PgConnection) -> Result<()> {
+    sqlx::query("lock table private.taxonomy_change_lock in share row exclusive mode")
+        .execute(db)
+        .await?;
+    Ok(())
+}

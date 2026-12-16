@@ -7,9 +7,15 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use std::collections::HashMap;
 pub(super) mod action;
-pub use action::{certificate_activity_hooks, created_ws_edit_settings_hooks, updated_ws_edit_settings_hooks};
+pub use action::{
+    attendance_signatures, certificate_activity_hooks, created_ws_edit_settings_hooks,
+    updated_ws_edit_settings_hooks,
+};
 mod dao;
 mod detail;
+mod state_dao;
+pub(super) use state_dao::copy_task;
+pub use state_dao::{workspace_share_signature, workspace_state_statements};
 pub(super) mod facts;
 #[path = "workspace/projection_dao.rs"]
 mod projection;

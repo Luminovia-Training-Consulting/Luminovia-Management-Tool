@@ -3,7 +3,6 @@
 pub(super) mod assessment;
 mod report;
 mod wire_read_dao;
-use wire_read_dao::WireReadDao;
 use super::{
     InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError,
     analytics::Scope,
@@ -16,6 +15,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use wire_read_dao::WireReadDao;
 const PAGE: usize = 25;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -74,13 +74,7 @@ impl LearningRequest {
 }
 // The indexed date range is only a candidate filter. A course can span
 // multiple periods. Course::cohort uses all its sessions in the actor's zone.
-const RUNS:&str="select id::text,title,organisation,class_name,customer_visible,published,archived_at is not null as archived,created_at::text
- from private.learning_runs_v2 r where ($1::text::uuid is null or organisation_id=$1::text::uuid)
- and (r.id in (select course_run_id from private.learning_slots
-                where starts_at >= $6::text::timestamptz and starts_at < $7::text::timestamptz)
-      or (created_at >= $6::text::timestamptz and created_at < $7::text::timestamptz
-          and not exists(select from private.learning_slots s where s.course_run_id=r.id)))
- and (($2 and staff) or (archived_at is null and (($3 and teacher) or ($4 and company)))) limit $5";
+mod runs_dao;
 impl InvoiceRepository {
     pub async fn learning(
         &self,
@@ -141,18 +135,15 @@ impl Period {
     async fn load(&self, db: &mut PgConnection, name: &str) -> Result<Value, ReadError> {
         let zone = TimeZone::get(name).map_err(|_| ReadError::Invalid)?;
         let now = Timestamp::now();
-        let limit = MAX_PAYMENTS as i64 + 1;
         let rows = bounded(
-            sqlx::query(RUNS)
-                .bind(&self.org)
-                .bind(self.scope == Scope::Staff)
-                .bind(self.scope == Scope::Personal)
-                .bind(self.scope == Scope::Company)
-                .bind(limit)
-                .bind(super::period::midnight(self.from, &zone)?.to_string())
-                .bind(super::period::midnight(self.until, &zone)?.to_string())
-                .fetch_all(&mut *db)
-                .await?,
+            runs_dao::runs(
+                db,
+                self.scope,
+                self.org.as_deref(),
+                super::period::midnight(self.from, &zone)?.to_string(),
+                super::period::midnight(self.until, &zone)?.to_string(),
+            )
+            .await?,
         )?;
         let mut courses = HashMap::new();
         for row in rows {
@@ -195,14 +186,15 @@ impl Period {
         }
         let mut ids: Vec<_> = courses.keys().cloned().collect();
         if !ids.is_empty() {
-            WireReadDao(db).slots(&ids, |row| {
-                let id: &str = row.try_get("course_run_id")?;
-                courses.get_mut(id).ok_or(ReadError::Invalid)?.add_slot(
-                    stamp(row.try_get("starts_at")?)?,
-                    stamp(row.try_get("ends_at")?)?,
-                )
-            })
-            .await?;
+            WireReadDao(db)
+                .slots(&ids, |row| {
+                    let id: &str = row.try_get("course_run_id")?;
+                    courses.get_mut(id).ok_or(ReadError::Invalid)?.add_slot(
+                        stamp(row.try_get("starts_at")?)?,
+                        stamp(row.try_get("ends_at")?)?,
+                    )
+                })
+                .await?;
         }
         let cohorts: HashMap<_, _> = courses
             .iter()

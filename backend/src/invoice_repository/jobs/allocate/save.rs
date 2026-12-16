@@ -127,19 +127,16 @@ impl Command {
         version: i32,
     ) -> Result<()> {
         let next = version.checked_add(1).ok_or(STALE)?;
-        let saved: Option<i32> = sqlx::query_scalar(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_ALLOCATE_JOBS,
-        )
-        .bind(state)
-        .bind(next)
-        .bind(&self.key)
-        .bind(version)
-        .bind(
+        let saved = crate::invoice_repository::jobs::job_revision_dao::advance(
+            crate::invoice_repository::jobs::job_revision_dao::Scope::Allocate(state),
+            &self.key,
+            next,
+            version,
             crate::invoice_repository::single_capacity::Source::Allocate
                 .capacity(db, &self.key)
                 .await?,
         )
-        .fetch_optional(&mut *db)
+        .save(db)
         .await?;
         if saved != Some(next) {
             return Err(STALE);

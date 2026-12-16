@@ -246,7 +246,7 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     }
     lock(db, &actor, &actor, &session, None).await?;
     let previous = locked(db, &actor, Some((start, end))).await?;
-    if let Some(row) = &previous {
+    let revision = if let Some(row) = &previous {
         let version: i32 = row.try_get("version")?;
         let state: &str = row.try_get("state")?;
         if p.p_expected_version == 0
@@ -265,37 +265,25 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         if !matches!(state, "draft" | "rejected") {
             return Err(BAD);
         }
-        one(
-            sqlx::query(super::super::business_activity::UPDATED_TEACHING_TIME)
-                .bind(utc(start))
-                .bind(utc(end))
-                .bind(v.break_minutes)
-                .bind(v.note)
-                .bind(version.checked_add(1).ok_or(BAD)?)
-                .bind(now.to_string())
-                .bind(&key)
-                .bind(version)
-                .execute(&mut *db)
-                .await?
-                .rows_affected(),
-        )?;
+        Some((version, version.checked_add(1).ok_or(BAD)?, now.to_string()))
+    } else if p.p_expected_version != 0 {
+        return Err(DENIED);
     } else {
-        if p.p_expected_version != 0 {
-            return Err(DENIED);
-        }
-        one(
-            sqlx::query(super::super::business_activity::CREATED_TEACHING_TIME)
-                .bind(&key)
-                .bind(session)
-                .bind(utc(start))
-                .bind(utc(end))
-                .bind(v.break_minutes)
-                .bind(v.note)
-                .execute(&mut *db)
-                .await?
-                .rows_affected(),
-        )?;
-    }
+        None
+    };
+    one(clock_dao::save(
+        db,
+        clock_dao::Entry {
+            key: &key,
+            session: &session,
+            start: utc(start),
+            end: utc(end),
+            pause: v.break_minutes,
+            note: v.note,
+        },
+        revision,
+    )
+    .await?)?;
     record(db, &key, "saved", previous.as_ref()).await
 }
 
@@ -346,20 +334,19 @@ pub(super) async fn manage(db: &mut PgConnection, p: Manage) -> Result<Value> {
         return Err(BAD);
     }
     let now = Timestamp::now().to_string();
-    one(
-        sqlx::query(super::super::business_activity::REVIEWED_TEACHING_TIME)
-            .bind(next)
-            .bind(version.checked_add(1).ok_or(BAD)?)
-            .bind((!submit).then_some(&actor))
-            .bind((!submit).then_some(&now))
-            .bind(&p.p_reason)
-            .bind(&now)
-            .bind(&key)
-            .bind(version)
-            .execute(&mut *db)
-            .await?
-            .rows_affected(),
-    )?;
+    one(clock_dao::review(
+        db,
+        clock_dao::Change {
+            key: &key,
+            state: next,
+            prior: version,
+            next: version.checked_add(1).ok_or(BAD)?,
+            reviewer: (!submit).then_some(actor.as_str()),
+            reason: &p.p_reason,
+            now: now.clone(),
+        },
+    )
+    .await?)?;
     let result = record(db, &key, &p.p_action, Some(&prior)).await?;
     one(crate::invoice_repository::insert_dao::staff_clock_requests(
         &mut *db,

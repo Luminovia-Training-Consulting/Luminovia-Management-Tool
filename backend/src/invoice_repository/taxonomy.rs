@@ -2,7 +2,7 @@
 //! existing permission view. A failed check aborts the caller's transaction.
 mod dao;
 use super::ReadError;
-pub use dao::taxonomy_lock_signatures;
+pub use dao::{ImportTopics, taxonomy_lock_signatures};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use std::collections::{BTreeMap, BTreeSet};

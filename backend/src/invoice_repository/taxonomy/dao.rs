@@ -54,3 +54,58 @@ fn locks_only_templates_on_owner_check() {
     assert_eq!(owner, statement(&owners(&["first", "second"])).0.0);
     assert!(owner.contains(r#"FOR SHARE OF "t""#));
 }
+
+#[derive(Clone, Copy)]
+pub enum ImportTopics {
+    Template,
+    Job,
+}
+impl ImportTopics {
+    fn insert(self, owner: &str, ids: Vec<String>) -> sea_query::InsertStatement {
+        let (table, key) = match self {
+            Self::Template => ("import_taxonomy", "template_id"),
+            Self::Job => ("import_requirements", "job_id"),
+        };
+        let rows = Query::select()
+            .expr(crate::invoice_repository::builder::uuid(owner))
+            .expr(
+                sea_query::Func::cust("unnest")
+                    .arg(Expr::val(ids).cast_as("text[]").cast_as("uuid[]")),
+            )
+            .take();
+        Query::insert()
+            .into_table(("private", table))
+            .columns([key, "topic_id"])
+            .select_from(rows)
+            .expect("fixed topic fields")
+            .take()
+    }
+    pub fn replacement(previous: &str) -> Option<&'static str> {
+        match previous {
+            super::sql::IMPORT_TEMPLATE => Some(Self::Template.signature()),
+            super::sql::IMPORT_JOB => Some(Self::Job.signature()),
+            _ => None,
+        }
+    }
+    fn signature(self) -> &'static str {
+        static SQL: std::sync::LazyLock<[String; 2]> = std::sync::LazyLock::new(|| {
+            [ImportTopics::Template, ImportTopics::Job]
+                .map(|s| statement(&s.insert("", vec![])).0.0)
+        });
+        &SQL[self as usize]
+    }
+    pub(in crate::invoice_repository) async fn assign(
+        self,
+        db: &mut PgConnection,
+        owner: &str,
+        ids: Vec<String>,
+    ) -> super::Result<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        super::topics(db, &ids, self.signature()).await?;
+        let (sql, args) = statement(&self.insert(owner, ids));
+        sqlx::query_with(sql, args).execute(db).await?;
+        Ok(())
+    }
+}

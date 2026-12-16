@@ -78,11 +78,7 @@ impl Command {
         let old = wire_read_dao::topic(&mut *db, &self.user, &self.topic)
             .await?
             .ok_or(BAD)?;
-        sqlx::query(crate::invoice_repository::business_activity::CREATED_SKILL_WRITE_STATE)
-            .bind(&self.user)
-            .bind(&self.topic)
-            .execute(&mut *db)
-            .await?;
+        taxonomy_dao::qualification(db, &self.user, &self.topic, None).await?;
         let (version, evidence) = wire_read_dao::state(db, &self.user, &self.topic)
             .await?
             .ok_or(STALE)?;
@@ -102,16 +98,11 @@ impl Command {
         version: i32,
         evidence: Option<&str>,
     ) -> Result<()> {
-        sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_SKILL_WRITE_STATE,
-        )
-        .bind(&self.user)
-        .bind(&self.topic)
-        .bind(version)
-        .bind(evidence)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(STALE)?;
+        if !taxonomy_dao::qualification(db, &self.user, &self.topic, Some((version, evidence)))
+            .await?
+        {
+            return Err(STALE);
+        }
         if let Some(token) = &self.request {
             wire_read_dao::request(db, token, &self.hash).await?;
         }

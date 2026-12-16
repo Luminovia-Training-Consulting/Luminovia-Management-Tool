@@ -281,12 +281,8 @@ async fn save_course(
     crate::invoice_repository::taxonomy::owners(db, &[&run]).await?;
     crate::invoice_repository::job_effects::inserted(db).await?;
 
-    let (starts, ends): (Vec<_>, Vec<_>) = plan.sessions.iter().cloned().unzip();
-    sqlx::query(crate::invoice_repository::business_activity::CREATED_CREATE_JOB_COURSES)
-        .bind(&run)
-        .bind(starts)
-        .bind(ends)
-        .execute(&mut *db)
+    crate::invoice_repository::jobs::job_revision_dao::schedule(&run, &plan.sessions)
+        .apply(db)
         .await?;
     if company && !plan.topics.is_empty() {
         sqlx::query(

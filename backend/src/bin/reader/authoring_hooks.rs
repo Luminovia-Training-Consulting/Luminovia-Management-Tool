@@ -1,4 +1,5 @@
 //! Only the exact checked status and template changes bypass these hooks.
+use luminovia_backend::invoice_repository::JobRevision;
 use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 #[path = "../../business_activity_sql.rs"]
@@ -96,7 +97,18 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
  '/rpc/job_publication_action','/rpc/create_job','/rpc/create_capacity_job','/rpc/create_commission_job',
  '/rpc/create_course_run_job','/rpc/create_training_offer_from_preset','/rpc/publish_client_request','/rpc/training_offer_creator_draft_action')
  and {}"#,
-        commands(OFFER)
+        commands(
+            &[
+                OFFER,
+                &[
+                    JobRevision::Created.signature(),
+                    JobRevision::Transition.signature(),
+                    JobRevision::Status.signature(),
+                    JobRevision::Publish.signature()
+                ]
+            ]
+            .concat()
+        )
     );
     let block = format!("{offer} and current_setting('luminovia.author_block',true)='checked'");
     let run = format!(

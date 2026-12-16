@@ -1,9 +1,10 @@
 //! All analytics windows are half-open in the selected scope's time zone.
 mod project;
+pub(super) use wire_read_dao::signatures;
 mod wire_read_dao;
 use super::{
     InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, parse_uuid_bytes,
-    period::{bounded, bounded_rows, date, midnight, stamp},
+    period::{bounded, date, midnight, stamp},
     vacancies,
 };
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
@@ -84,8 +85,7 @@ struct Facts {
     anchors: super::revenue::Anchors,
     jobs: Vec<vacancies::Offer>,
 }
-// The session scan already sees every start inside the report window.
-// Ask only whether a prior authorized slot exists, never load old schedules.
+// Previous reader fingerprints. These strings are never submitted to SQLx.
 pub(super) const VERSIONS: &str = "select id::text,version from private.analytics_revisions
  where id=any($1::text[]::uuid[]) and ($2::text::uuid is null or lecturer_id=$2::text::uuid)
  and ($3::text::uuid is null or organisation_id=$3::text::uuid) limit 50001";
@@ -119,14 +119,7 @@ impl InvoiceRepository {
             .await?;
         let limit = MAX_PAYMENTS as i64 + 1;
         let requested_org = request.0.as_ref().and_then(|period| period.org.as_deref());
-        let actor: Option<(String, bool, bool, bool, bool, Option<String>)> = sqlx::query_as(
-            "select time_zone,personal,jobs,finance,gross,
-             (select time_zone from private.analytics_organisations where membership=$1::text::uuid)
-             from private.analytics_actor",
-        )
-        .bind(requested_org)
-        .fetch_optional(&mut *tx)
-        .await?;
+        let actor = wire_read_dao::actor(&mut tx, requested_org).await?;
         let Some((mut name, personal, jobs, finance, gross, organisation_zone)) = actor else {
             if request.0.is_some() {
                 return Err(ReadError::Denied);
@@ -202,20 +195,11 @@ impl InvoiceRepository {
         starts.retain(|_, first| *first >= begin && *first < end);
         if !starts.is_empty() {
             let ids = starts.keys().map(String::as_str).collect::<Vec<_>>();
-            let revisions = super::amendments::reduce(
-                &mut tx,
-                sqlx::query(VERSIONS).bind(&ids).bind(&owner).bind(&org),
-                ids.len(),
-            )
-            .await?;
-            let (keys, numbers): (Vec<_>, Vec<_>) = revisions.into_iter().unzip();
-            let query = sqlx::query(CLAIMS)
-                .bind(keys)
-                .bind(&owner)
-                .bind(&org)
-                .bind(&start)
-                .bind(numbers);
-            bounded_rows(&mut tx, query, |row| {
+            let revisions =
+                wire_read_dao::revisions(&mut tx, &ids, owner.as_deref(), org.as_deref()).await?;
+            let query =
+                wire_read_dao::claims(revisions, owner.as_deref(), org.as_deref(), &start, limit);
+            wire_read_dao::rows(&mut tx, query, |row| {
                 let key: &str = row.try_get("id")?;
                 let first = starts.remove(key).ok_or(ReadError::Invalid)?;
                 if !row.try_get::<bool, _>("earlier")? {
@@ -236,10 +220,7 @@ impl InvoiceRepository {
         if ctx.jobs && now < end {
             facts.jobs = vacancies::available(
                 &mut tx,
-                sqlx::query(JOBS)
-                    .bind(begin.max(now).to_string())
-                    .bind(&stop)
-                    .bind(&org),
+                wire_read_dao::jobs(&begin.max(now).to_string(), &stop, org.as_deref()),
                 vacancies::Scope::Analytics(now),
                 begin,
                 end,

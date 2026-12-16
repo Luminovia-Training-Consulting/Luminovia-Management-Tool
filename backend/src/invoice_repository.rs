@@ -55,11 +55,13 @@ pub use claim_rules::{CLAIM_WINDOWS, job_lock_statement, windows_statement};
 mod claims;
 mod comments;
 mod course_hooks;
+mod course_state_dao;
+pub use course_state_dao::course_state_statements;
 mod course_ownership;
 mod course_series;
 pub use course_series::{copy_template_hooks, course_slot_hooks};
 mod coursework;
-pub use coursework::submission_intake_hooks;
+pub use coursework::{submission_intake_hooks,withdraw_submission_signature};
 mod deletion_index;
 mod deletion_review;
 #[path = "delivery_activity.rs"]
@@ -77,6 +79,7 @@ pub use exams::settings_activity_hooks;
 mod files_admin;
 mod forum;
 pub use forum::{
+    forum_cleanup_signature,
     answer_signature, forum_creation_hooks, forum_edit_hooks, metadata_activity_hooks,
     moderation_signature,
 };
@@ -102,6 +105,7 @@ pub mod notice_policy;
 mod notification_create;
 mod offer_mail;
 mod organisations;
+pub use oversight::auth_clear_signature;
 mod oversight;
 mod package_upload;
 mod packages;
@@ -119,6 +123,7 @@ pub use planner_blocks::{
 mod png;
 mod portal;
 mod profiles;
+pub use profiles::account_hooks;
 mod progress;
 mod publication;
 mod pwa;
@@ -154,16 +159,19 @@ mod role_admission;
 mod role_authority;
 mod search;
 mod staff_accounts;
+pub use staff_accounts::account_membership_hooks;
 mod staff_api;
+pub use staff_api::clock_hooks;
 mod submission;
 mod swap_dao;
 mod targets;
-pub use taxonomy::taxonomy_lock_signatures;
+pub use taxonomy::{ImportTopics, taxonomy_lock_signatures};
 mod taxonomy;
 mod text_case;
 mod token_meter;
 mod topics;
 mod wiki;
+pub use wiki::wiki_activity_hooks;
 mod workflow;
 pub use swap_dao::swap_hooks;
 mod workflow_activity_dao;
@@ -172,8 +180,11 @@ mod workspace;
 pub use accounting::{ACCOUNTING_ROUTES, AccountingRequest};
 pub use registry::PortalRequest;
 pub use workspace::{
-    certificate_activity_hooks, created_ws_edit_settings_hooks, updated_ws_edit_settings_hooks,
+    workspace_share_signature, workspace_state_statements,
+    attendance_signatures, certificate_activity_hooks, created_ws_edit_settings_hooks,
+    updated_ws_edit_settings_hooks,
 };
+pub use catalogue::{TaxonomyWrite, catalogue_topic_hooks, taxonomy_writes};
 mod catalogue;
 pub use catalogue::request_publication_signature;
 pub use catalogue::catalogue_hooks;
@@ -193,6 +204,7 @@ pub mod scheduled;
 mod subject;
 pub use amendments::revision_statements;
 pub use jobs::{job_decision_hooks, job_decision_signatures};
+pub use jobs::{JobRevision, job_revision_hooks};
 pub use jobs::{JOB_ROUTES, JobRequest, JobWrite, job_write_hooks};
 pub use jobs::{job_change_hooks, replanned_course_signatures};
 mod canonical;
@@ -206,7 +218,7 @@ pub use exchange::{
 };
 mod framework;
 mod preferences;
-pub use preferences::invitation_edit_activity_hooks;
+pub use preferences::{calendar_hooks, calendar_signature, invitation_edit_activity_hooks};
 mod receipts;
 mod reminder_sources;
 pub use editor::{EDITOR_ROUTES, EditError};

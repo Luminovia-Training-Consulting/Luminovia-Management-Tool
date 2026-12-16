@@ -136,24 +136,24 @@ impl Snapshot {
             || has("total_amount");
         let version = terms.checked_add(i32::from(bump)).ok_or(STALE)?;
         local_context!(&mut *db, "offer_revision" => "rust-v1").await?;
-        let n = sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_CORRECT_JOBS_2,
-        )
-        .bind(rate.to_string())
-        .bind(total.to_string())
-        .bind(currency)
-        .bind(unit)
-        .bind(contract)
-        .bind(version)
-        .bind(life.checked_add(1).ok_or(STALE)?)
-        .bind(
+        if crate::invoice_repository::jobs::job_revision_dao::reprice(
+            crate::invoice_repository::jobs::job_revision_dao::Price {
+                unit,
+                amount: rate.to_string(),
+                total: total.to_string(),
+            },
+            currency,
+            contract,
+            version,
+            life.checked_add(1).ok_or(STALE)?,
             crate::invoice_repository::single_capacity::Source::Correct
                 .capacity(db, key)
                 .await?,
         )
-        .execute(&mut *db)
-        .await?;
-        if n.rows_affected() != 1 {
+        .apply(db)
+        .await?
+            != 1
+        {
             return Err(STALE);
         }
         local_context!(&mut *db, "offer_revision" => "").await?;

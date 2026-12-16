@@ -1,5 +1,6 @@
 //! Course milestones belong to the same transaction as the command. No URL,
 //! signing key or message content crosses this boundary.
+mod dao;
 use super::ReadError;
 use sqlx::{PgConnection, Row};
 
@@ -136,10 +137,14 @@ async fn enqueue(db: &mut PgConnection, kind: Milestone) -> Result<(), ReadError
     }
     // One UUID per event, shared across subscriptions. The table's unique
     // source_transaction key collapses repeated changes and legacy side effects.
-    sqlx::query("insert into private.course_hook_queue(event_id,subscription_id,course_id,event_type,premium_version,academy_release_commit)
-        select current_setting('luminovia.milestone_event')::uuid,id,$1::text::uuid,$2,$3,$4
-        from private.course_hook_recipients where not $5 or premium_events on conflict do nothing")
-        .bind(row.try_get::<&str,_>("course_id")?).bind(kind.event()).bind(epoch).bind(release).bind(premium)
-        .execute(db).await?;
+    dao::enqueue(
+        db,
+        row.try_get("course_id")?,
+        kind.event(),
+        epoch,
+        release,
+        premium,
+    )
+    .await?;
     Ok(())
 }

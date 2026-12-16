@@ -207,3 +207,100 @@ pub(super) async fn retained(
     );
     Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
 }
+
+fn bytes(value: Expr) -> Expr {
+    Func::cust("pg_catalog.textsend")
+        .arg(value.cast_as("text"))
+        .into()
+}
+pub(super) async fn targets(
+    db: &mut PgConnection,
+    file: &str,
+    audience: &str,
+    org: &str,
+    run: &str,
+    needle: String,
+) -> Result<Vec<PgRow>> {
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(Expr::col(("c", "id")).cast_as("text"), "id")
+            .column(("c", "title"))
+            .expr_as(Expr::col(("r", "id")).is_not_null(), "shared")
+            .from_as(("private", "learning_file_publishers"), "c")
+            .join_as(
+                JoinType::LeftJoin,
+                ("private", "learning_file_visible"),
+                "r",
+                Expr::col(("r", "run_id"))
+                    .equals(("c", "id"))
+                    .and(Expr::col(("r", "version_id")).eq(uuid(file)))
+                    .and(Expr::col(("r", "audience")).eq(audience.to_owned()))
+                    .and(Expr::col(("r", "category")).eq("material")),
+            )
+            .and_where(Expr::col(("c", "organisation_id")).eq(uuid(org)))
+            .and_where(Expr::col(("c", "id")).ne(uuid(run)))
+            .and_where(Expr::col(("c", "manager")).or(Expr::col(("c", "teacher"))))
+            .and_where(
+                Expr::from(
+                    Func::cust("strpos")
+                        .arg(Func::lower(Expr::col(("c", "title"))))
+                        .arg(needle),
+                )
+                .gt(0),
+            )
+            .order_by_expr(bytes(Expr::col(("c", "title"))), Order::Asc)
+            .order_by(("c", "id"), Order::Asc)
+            .limit(51),
+    );
+    Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
+}
+
+fn visible_page(course: Option<&str>, cursor: Option<&(String, String)>) -> SelectStatement {
+    let name = bytes(Expr::col("original_name"));
+    let mut q = Query::select()
+        .column(("r",sea_query::Asterisk))
+        .expr_as(text("id"), "key")
+        .expr_as(text("run_id"), "course")
+        .expr_as(text("deleted_at"), "deleted")
+        .from_as(("private", "learning_file_visible"), "r")
+        .and_where(Expr::col("deleted_at").is_null())
+        .and_where(Expr::col("status").eq("clean"))
+        .and_where(
+            Expr::col("edition")
+                .eq("internal")
+                .or(Expr::col("valid_hash")),
+        )
+        .order_by_expr(name.clone(), Order::Asc)
+        .order_by("id", Order::Asc)
+        .limit(128)
+        .take();
+    if let Some(run) = course {
+        q.and_where(Expr::col("run_id").eq(uuid(run)));
+    }
+    if let Some((last, id)) = cursor {
+        q.and_where(
+            Expr::tuple([name, Expr::col("id")])
+                .gt(Expr::tuple([bytes(Expr::val(last.clone())), uuid(id)])),
+        );
+    }
+    q
+}
+pub(super) async fn page(
+    db: &mut PgConnection,
+    course: Option<&str>,
+    cursor: Option<&(String, String)>,
+) -> Result<Vec<PgRow>> {
+    let (sql, args) = statement(&visible_page(course, cursor));
+    Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
+}
+
+#[test]
+fn cursor_and_order_use_the_same_bytes_and_id() {
+    let (s, _) = statement(&visible_page(
+        Some("run-id"),
+        Some(&("Unterricht_Ö".into(), "key-id".into())),
+    ));
+    assert_eq!(s.0.matches("textsend").count(), 3);
+    assert!(!s.0.contains("Unterricht_Ö"));
+    assert!(s.0.contains("ORDER BY") && s.0.contains("LIMIT"));
+}

@@ -16,6 +16,7 @@ pub(super) mod exam;
 mod grade;
 pub(super) mod layout;
 mod quiz;
+pub(super) use quiz::quiz_slot_signatures;
 mod wire_read_dao;
 mod written;
 type Result<T> = std::result::Result<T, ReadError>;

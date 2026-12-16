@@ -88,7 +88,8 @@ lane	baseline	file
 2	10	invoice_repository/catalogue/enquiries.rs
 2	10	invoice_repository/catalogue/company.rs
 2	10	invoice_repository/analytics.rs
-2	9	invoice_repository/oversight/audit.rs
+2	8	invoice_repository/oversight/audit.rs
+2	1	invoice_repository/oversight/audit/wire_read_dao.rs
 2	9	invoice_repository/catalogue/tokens.rs
 2	9	invoice_repository/catalogue/premium.rs
 2	8	invoice_repository/claims/register.rs
@@ -106,7 +107,8 @@ lane	baseline	file
 2	6	invoice_repository/exams/state.rs
 2	6	invoice_repository/exams/grades.rs
 2	6	invoice_repository/chat_effects.rs
-2	6	invoice_repository/catalogue/knowledge.rs
+2	5	invoice_repository/catalogue/knowledge.rs
+2	1	invoice_repository/catalogue/knowledge/dao.rs
 2	6	invoice_repository/catalogue/directory.rs
 2	5	invoice_repository/catalogue/qualifications.rs
 2	5	invoice_repository/assistance/tickets.rs

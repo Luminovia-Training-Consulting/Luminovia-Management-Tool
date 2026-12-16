@@ -228,22 +228,21 @@ async fn personal_event(
     let (a, b) = span(get("starts_at")?, get("ends_at")?)?;
     calendar.available(db, false, a, b).await?;
     let next = op.expected.checked_add(1).ok_or(STALE)?;
-    let sql = if op.id.is_some() {
-        crate::calendar_effects_sql::EDIT
-    } else {
-        crate::calendar_effects_sql::ADD
-    };
-    let mut q = sqlx::query_as(sql)
-        .bind(title)
-        .bind(description)
-        .bind(meeting)
-        .bind(utc(a))
-        .bind(utc(b))
-        .bind(tz);
-    if let Some(id) = &op.id {
-        q = q.bind(next).bind(id).bind(op.expected)
-    }
-    let (id, stored): (String, i32) = q.fetch_optional(db).await?.ok_or(STALE)?;
+    let edit = op.id.as_deref().map(|id| (id, op.expected, next));
+    let (id, stored) = calendar_dao::save_personal(
+        db,
+        calendar_dao::Event {
+            title,
+            description,
+            link: meeting,
+            zone: tz,
+            start: utc(a),
+            end: utc(b),
+        },
+        edit,
+    )
+    .await?
+    .ok_or(STALE)?;
     if stored != next {
         return Err(STALE);
     }

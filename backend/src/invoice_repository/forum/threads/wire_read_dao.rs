@@ -73,8 +73,11 @@ fn moderate_statement(locked: bool, pinned: bool, archived: bool, at: String) ->
 }
 
 fn answer_statement(post: Option<&str>, at: String) -> WithQuery {
+    post_statement("act_forum_select_answer", post, at)
+}
+fn post_statement(view: &'static str, post: Option<&str>, at: String) -> WithQuery {
     let write = Query::update()
-        .table(("private", "act_forum_select_answer"))
+        .table(("private", view))
         .value(
             "accepted_post_id",
             Expr::val(post.map(str::to_owned))
@@ -86,7 +89,7 @@ fn answer_statement(post: Option<&str>, at: String) -> WithQuery {
             Expr::val(at).cast_as("text").cast_as("timestamptz"),
         )
         .take();
-    revised(write, "act_forum_select_answer")
+    revised(write, view)
 }
 
 pub(super) async fn moderate(
@@ -146,13 +149,35 @@ pub fn answer_signature() -> &'static str {
     SQL.as_str()
 }
 
+fn cleanup_statement(post: Option<&str>, at: String) -> WithQuery {
+    post_statement("act_forum_edit_cleanup", post, at)
+}
+pub fn forum_cleanup_signature() -> &'static str {
+    static SQL: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| wire(cleanup_statement(None, String::new())));
+    SQL.as_str()
+}
+pub(in crate::invoice_repository::forum) async fn cleanup(
+    db: &mut PgConnection,
+    post: Option<&str>,
+    at: String,
+) -> sqlx::Result<u64> {
+    let (s, a) = statement(&cleanup_statement(post, at));
+    Ok(sqlx::query_with(s, a).execute(db).await?.rows_affected())
+}
 pub fn metadata_activity_hooks() -> &'static [ActivityHook] {
     use std::sync::LazyLock;
 
     static SQL: LazyLock<String> =
         LazyLock::new(|| wire(metadata_statement("", "", 0, 0, String::new())));
-    static COMMANDS: LazyLock<[&str; 3]> =
-        LazyLock::new(|| [SQL.as_str(), moderation_signature(), answer_signature()]);
+    static COMMANDS: LazyLock<[&str; 4]> = LazyLock::new(|| {
+        [
+            SQL.as_str(),
+            moderation_signature(),
+            answer_signature(),
+            forum_cleanup_signature(),
+        ]
+    });
     static HOOKS: LazyLock<[ActivityHook; 1]> =
         LazyLock::new(|| [("public.forum_threads", "id", "all", &*COMMANDS)]);
     &*HOOKS
@@ -187,4 +212,17 @@ pub(super) async fn subscribe(db: &mut PgConnection, thread: &str) -> Result<(),
     );
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn deleting_a_post_never_uses_the_answer_selection_gate() {
+        let cleanup = forum_cleanup_signature();
+        assert_ne!(cleanup, answer_signature());
+        assert_eq!(wire(cleanup_statement(Some("kept"), "at".into())), cleanup);
+        assert!(metadata_activity_hooks()[0].3.contains(&cleanup));
+        assert!(cleanup.contains("act_forum_edit_cleanup"));
+    }
 }

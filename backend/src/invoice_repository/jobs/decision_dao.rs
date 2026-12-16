@@ -7,7 +7,15 @@ use crate::invoice_repository::{
 };
 use sea_query::{Expr, ExprTrait, Func, JoinType, Query, UpdateStatement};
 use std::sync::LazyLock;
-fn revise(mut write: UpdateStatement, table: &'static str, view: &'static str) -> Mutation {
+fn revise(write: UpdateStatement, table: &'static str, view: &'static str) -> Mutation {
+    revise_as(write, table, view, Expr::Constant(1.into()))
+}
+pub(super) fn revise_as(
+    mut write: UpdateStatement,
+    table: &'static str,
+    view: &'static str,
+    result: Expr,
+) -> Mutation {
     write.returning_all();
     let fields = |alias: &'static str| {
         Expr::from(Func::cust("pg_catalog.to_jsonb").arg(Expr::col(alias)))
@@ -30,7 +38,7 @@ fn revise(mut write: UpdateStatement, table: &'static str, view: &'static str) -
     Mutation(business_write(
         write,
         event,
-        Some(Query::select().expr(Expr::Constant(1.into())).take()),
+        Some(Query::select().expr(result).take()),
     ))
 }
 pub(super) fn shift(course: bool, key: &str, start: &str, end: &str) -> Mutation {

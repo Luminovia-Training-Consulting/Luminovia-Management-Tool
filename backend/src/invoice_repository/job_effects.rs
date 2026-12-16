@@ -1,5 +1,6 @@
 //! Mark only the single, authorized insert. The caller has already checked
 //! authoring rights, ownership and installation state on the command view.
+mod dao;
 use super::ReadError;
 use sqlx::PgConnection;
 
@@ -7,10 +8,7 @@ pub(super) async fn origin(
     db: &mut PgConnection,
     company: Option<&str>,
 ) -> Result<&'static str, ReadError> {
-    let (staff,member):(bool,bool)=sqlx::query_as(
-        "select exists(select from private.reader_grants where permission in ('courses.manage','jobs.manage')),
-         exists(select from private.dashboard_memberships where organisation_id=$1::text::uuid)"
-    ).bind(company).fetch_one(&mut *db).await?;
+    let (staff, member) = dao::origin_rights(db, company).await?;
     let value = if staff {
         "staff"
     } else if member {

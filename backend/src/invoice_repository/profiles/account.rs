@@ -16,11 +16,7 @@ pub(super) async fn get(db: &mut PgConnection, _: Empty) -> Result<Value> {
         let roles: Vec<String> = crate::invoice_repository::projection_dao::reader_roles()
             .scalar_all(&mut *db)
             .await?;
-        let permissions: Vec<String> = sqlx::query_scalar(
-            "select distinct permission::text from private.reader_grants order by 1",
-        )
-        .fetch_all(db)
-        .await?;
+        let permissions = dao::permissions(db).await?;
         (roles, permissions)
     } else {
         (vec![String::from("guest")], vec![])
@@ -38,8 +34,7 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
             return Err(BAD);
         }
     }
-    let row=sqlx::query("select display_name,bio_de,bio_en,phone,time_zone,locale::text from private.profiles_write_account where id=auth.uid() for update")
- .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let row = dao::account(db).await?;
     let field = |key: &str| -> Result<Option<String>> {
         match fields.get(key) {
             Some(v) => Ok(v.as_str().map(str::to_owned)),
@@ -64,16 +59,17 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
         return Err(BAD);
     }
     crate::invoice_repository::period::arm_stored_zone(db, &zone).await?;
-    let result = sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_PROFILES_WRITE_ACCOUNT,
+    let result = dao::save(
+        db,
+        dao::Account {
+            name,
+            de,
+            en,
+            phone,
+            zone,
+            locale,
+        },
     )
-    .bind(name)
-    .bind(de)
-    .bind(en)
-    .bind(phone)
-    .bind(zone)
-    .bind(locale)
-    .execute(&mut *db)
     .await?;
     if result.rows_affected() != 1 {
         return Err(DENIED);

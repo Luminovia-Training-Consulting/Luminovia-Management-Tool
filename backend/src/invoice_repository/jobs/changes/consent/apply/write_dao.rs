@@ -1,10 +1,7 @@
 //! Audited course assignments share their signatures with the installer.
 use crate::activity_facts_sql as facts;
+use crate::invoice_repository::builder::{statement, uuid};
 use crate::invoice_repository::jobs::change_activity_dao as changes_dao;
-use crate::invoice_repository::{
-    builder::{statement, uuid},
-    business_activity as activity,
-};
 use sea_query::{Expr, ExprTrait, Func, Query};
 use sqlx::{PgConnection, Result};
 
@@ -12,17 +9,7 @@ pub(super) use changes_dao::Amendment;
 pub(super) async fn amend(db: &mut PgConnection, a: Amendment<'_>) -> Result<String> {
     a.insert().save(db).await
 }
-pub(super) struct Price<'a> {
-    pub unit: &'a str,
-    pub amount: String,
-    pub total: String,
-}
-pub(super) struct Details<'a> {
-    pub location: &'a str,
-    pub scope: &'a str,
-    pub terms: &'a str,
-    pub price: Option<Price<'a>>,
-}
+pub(super) use crate::invoice_repository::jobs::job_revision_dao::{Details, Price};
 pub(super) async fn revise(
     db: &mut PgConnection,
     job: &str,
@@ -31,19 +18,12 @@ pub(super) async fn revise(
     capacity: i32,
     details: Option<&Details<'_>>,
 ) -> Result<bool> {
-    let sql = match details {
-        None => activity::REVIEWED_UPDATED_REPLAN_JOBS,
-        Some(d) if d.price.is_none() => activity::REVIEWED_UPDATED_REPLAN_JOBS_2,
-        Some(_) => activity::REVIEWED_UPDATED_REPLAN_JOBS_3,
-    };
-    let mut q = sqlx::query(sql).bind(job).bind(life).bind(terms);
-    if let Some(d) = details {
-        q = q.bind(d.location).bind(d.scope).bind(d.terms);
-        if let Some(price) = &d.price {
-            q = q.bind(price.unit).bind(&price.amount).bind(&price.total);
-        }
-    }
-    Ok(q.bind(capacity).execute(db).await?.rows_affected() == 1)
+    Ok(crate::invoice_repository::jobs::job_revision_dao::replan(
+        job, life, terms, capacity, details,
+    )
+    .apply(db)
+    .await?
+        == 1)
 }
 pub(super) async fn relocate(db: &mut PgConnection, run: &str, location: &str) -> Result<()> {
     crate::invoice_repository::jobs::decision_dao::relocate(run, location)

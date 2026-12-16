@@ -5,6 +5,9 @@ use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 #[path = "../../taxonomy_sql.rs"]
 mod queries;
+const ARCHIVE: &str = "update private.archive_write_runs r set published=v.published,archived_at=v.at_time::timestamptz from unnest($1::text[],$2::boolean[],$3::text[]) v(key,published,at_time) where r.id=v.key::uuid";
+const OWN_EXPERTISE: &str = "insert into private.own_expertise_links(user_id,topic_id) values(auth.uid(),$1::text::uuid) on conflict do nothing";
+const LECTURER: &str = "insert into private.catalogue_edit_expertise(user_id,topic_id) values($1::text::uuid,$2::text::uuid) on conflict do nothing";
 
 const OWNER_LOCK: &str = "select r.organisation_id::text,t.owner_organisation_id::text
  from private.taxonomy_changed_runs r join private.taxonomy_run_templates t on t.id=r.template_id
@@ -91,6 +94,8 @@ impl Hook {
             .iter()
             .copied()
             .chain((*table == "private.learning_program_courses").then(luminovia_backend::invoice_repository::path_step_signature))
+            .chain(statements.iter().filter_map(|s|luminovia_backend::invoice_repository::ImportTopics::replacement(s)))
+            .chain(luminovia_backend::invoice_repository::taxonomy_writes(table).iter().copied())
             .chain((*table == "public.course_runs").then(|| luminovia_backend::invoice_repository::AcademyWrite::Publish.signature()))
             .map(|s| format!("'{:x}'", Sha256::digest(s.as_bytes())))
             .chain((*table == "private.learning_program_courses").then(|| format!("'{}'", super::business_activity::PREVIOUS_STEP_INSERT)))
@@ -143,7 +148,7 @@ const HOOKS: &[Hook] = &[
         digest: "ec73507825915a9207dffe41618a7976f44b7583c7830a35a1491840bd40ce84",
         original: "",
         guard: SELECTED,
-        statements: &[queries::LECTURER, queries::OWN_EXPERTISE],
+        statements: &[LECTURER, OWN_EXPERTISE],
     },
     Hook {
         table: "public.course_template_topics",
@@ -209,7 +214,7 @@ const HOOKS: &[Hook] = &[
         original: "((new.published AND (new.archived_at IS NULL) AND ((NOT old.published) OR (old.archived_at IS NOT NULL))))",
         guard: "new.template_id is not null",
         statements: &[
-            queries::ARCHIVE,
+            ARCHIVE,
             sql::REVIEWED_UPDATED_IMPORT_RUNS,
             sql::REVIEWED_UPDATED_EDIT_RUN_2,
             sql::REVIEWED_UPDATED_PLAN_CAT_RUNS,

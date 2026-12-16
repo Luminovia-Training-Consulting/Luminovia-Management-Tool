@@ -8,6 +8,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 mod change;
+mod dao;
+pub use dao::account_membership_hooks;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
 const INVALID: ReadError = ReadError::Invalid;
@@ -108,9 +110,9 @@ fn reference(s: &str) -> bool {
         })
         && parts.next().is_none()
 }
-fn person(row: PgRow, a: &Actor) -> Result<Value> {
+fn person(row: PgRow, roles: Vec<String>, a: &Actor) -> Result<Value> {
     let id: &str = row.try_get("id")?;
-    let roles: Vec<String> = row.try_get("roles")?;
+
     let manages = a.manages(id, &roles);
     Ok(
         json!({"id":id,"luminovia_user_id":row.try_get::<Option<&str>,_>("luminovia_user_id")?,
@@ -136,33 +138,10 @@ async fn directory(db: &mut PgConnection, p: Search) -> Result<Value> {
     let folded = crate::invoice_repository::text_case::Case::term(db, search).await?;
     let user = parse_uuid_bytes(search).is_ok().then_some(search);
     let code = reference(search).then(|| search.to_ascii_uppercase());
-    // Stream only a marker for each match. Profile fields stay limited to the requested page.
-    macro_rules! matching {
-        ($columns:literal, $page:literal) => {
-            concat!("select ", $columns, " from private.staff_accounts_people p
-               where p.id=$1::text::uuid or p.luminovia_user_id=$2
-               or ($1::text is null and $2::text is null and
-               (position($3 in lower(p.display_name))>0 or position($3 in lower(coalesce(p.email,'')))>0)) ", $page)
-        };
-    }
-    let mut total = 0_i64;
-    let mut matches = sqlx::query(matching!("1", ""))
-        .bind(user)
-        .bind(&code)
-        .bind(&folded)
-        .fetch(&mut *db);
-    while let Some(row) = std::future::poll_fn(|cx| matches.as_mut().poll_next(cx)).await {
-        row?;
-        total += 1;
-    }
-    drop(matches);
-    let rows=sqlx::query(matching!("p.id::text,p.luminovia_user_id,p.active,p.display_name,p.locale,p.time_zone,p.created_at::text,p.email,
-       array(select r.role::text from private.staff_accounts_roles r where r.user_id=p.id order by r.role) roles",
-       "order by p.display_name,p.id limit $4 offset $5"))
-      .bind(user).bind(code).bind(&folded).bind(p.p_limit).bind(p.p_offset).fetch_all(db).await?;
+    let (total, rows) = dao::directory(db, user, code, folded, p.p_limit, p.p_offset).await?;
     let items = rows
         .into_iter()
-        .map(|row| person(row, &a))
+        .map(|(row, roles)| person(row, roles, &a))
         .collect::<Result<Vec<_>>>()?;
     Ok(json!({"items":items,"total":total,"limit":p.p_limit,"offset":p.p_offset}))
 }

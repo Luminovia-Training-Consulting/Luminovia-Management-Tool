@@ -62,9 +62,12 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             return Ok(profile);
         }
         Query::Expertise { user, after } => {
-            let rows=sqlx::query("select user_id::text,topic_id::text,verified,valid_until::text from private.directory_skills s
-                where user_id=$1::text::uuid and ($2::text is null or s.topic_id>$2::text::uuid) order by s.topic_id limit 500")
-                .bind(key(&user)?).bind(after.as_deref().map(key).transpose()?).fetch_all(db).await?;
+            let rows = dao::directory(
+                db,
+                Some(key(&user)?),
+                after.as_deref().map(key).transpose()?,
+            )
+            .await?;
             for r in rows {
                 list.push(json!({"user_id":r.try_get::<&str,_>("user_id")?,"topic_id":r.try_get::<&str,_>("topic_id")?,
                     "verified":r.try_get::<bool,_>("verified")?,
@@ -72,9 +75,7 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             }
         }
         Query::Topics { after, parents } => {
-            let rows=sqlx::query("select id::text,label_de,label_en,kind,parent_id::text,aliases,archived_at::text,version,description_de,description_en
-                from private.directory_topics t where $1::text is null or t.id>$1::text::uuid order by t.id limit 500")
-                .bind(after.as_deref().map(key).transpose()?).fetch_all(db).await?;
+            let rows = dao::directory(db, None, after.as_deref().map(key).transpose()?).await?;
             for r in rows {
                 let mut topic = json!({"id":r.try_get::<&str,_>("id")?,"label_de":r.try_get::<&str,_>("label_de")?,
                     "label_en":r.try_get::<&str,_>("label_en")?,

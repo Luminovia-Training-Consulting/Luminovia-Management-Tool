@@ -145,18 +145,16 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     }
     let next_version = version.checked_add(1).ok_or(STALE)?;
     attach(db, &key, class_id.as_deref()).await?;
-    let saved: i32 = sqlx::query_scalar(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_DISPATCH_WRITE_JOBS,
-    )
-    .bind(&key)
-    .bind(next_version)
-    .bind(version)
-    .bind(
+    let saved = crate::invoice_repository::jobs::job_revision_dao::advance(
+        crate::invoice_repository::jobs::job_revision_dao::Scope::Dispatch,
+        &key,
+        next_version,
+        version,
         crate::invoice_repository::single_capacity::Source::Dispatch
             .capacity(db, &key)
             .await?,
     )
-    .fetch_optional(&mut *db)
+    .save(db)
     .await?
     .ok_or(STALE)?;
     if saved != next_version {

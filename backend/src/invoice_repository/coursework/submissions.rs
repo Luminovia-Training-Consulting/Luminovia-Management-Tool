@@ -1,6 +1,6 @@
 use super::*;
 mod wire_read_dao;
-pub use wire_read_dao::submission_intake_hooks;
+pub use wire_read_dao::{submission_intake_hooks, withdraw_submission_signature};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Read {
@@ -49,12 +49,7 @@ pub(super) async fn set(db: &mut PgConnection, p: Settings) -> Result<Value> {
     if !(s.manager || s.client) {
         return Err(DENIED);
     }
-    let change = sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_CW_SETTINGS_INTAKE,
-    )
-    .bind(p.p_enabled)
-    .execute(&mut *db)
-    .await?;
+    let change = wire_read_dao::update_settings(db, p.p_enabled).await?;
     if change.rows_affected() == 0 {
         wire_read_dao::create_settings(db, &s.run, p.p_enabled).await?;
     }
@@ -98,10 +93,7 @@ pub(super) async fn withdraw(db: &mut PgConnection, p: Withdraw) -> Result<Value
         }
     }
     let change =
-        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_CW_REMOVE_FILE)
-            .bind(crate::invoice_repository::period::write_time())
-            .execute(&mut *db)
-            .await?;
+        wire_read_dao::withdraw(db, crate::invoice_repository::period::write_time()).await?;
     if change.rows_affected() != 1 {
         return Err(DENIED);
     }

@@ -174,19 +174,9 @@ async fn apply(
         );
     }
     webhooks::arm(db, webhooks::Write::Run).await?;
-    let changed = sqlx::query(
-        crate::invoice_repository::taxonomy::arm(
-            db,
-            crate::invoice_repository::taxonomy::sql::ARCHIVE,
-        )
-        .await?,
-    )
-    .bind(&keys)
-    .bind(visible)
-    .bind(dates)
-    .execute(&mut *db)
-    .await?;
-    if changed.rows_affected() != keys.len() as u64 {
+    crate::invoice_repository::taxonomy::arm(db, TaxonomyWrite::Batch.signature()).await?;
+    let changed = taxonomy_dao::archive_runs(db, &keys, visible, dates).await?;
+    if changed != keys.len() as u64 {
         return Err(STALE);
     }
     let opening: Vec<_> = deliveries

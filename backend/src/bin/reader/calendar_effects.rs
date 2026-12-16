@@ -3,11 +3,16 @@
 use super::commands::Commands;
 use luminovia_backend::calendar_effects_sql::*;
 use std::io::{self, Write};
+fn typed(old: &str) -> io::Result<String> {
+    luminovia_backend::invoice_repository::calendar_signature(old)
+        .ok_or_else(|| io::Error::other("missing calendar signature"))
+}
 
 pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    let profile = typed(PROFILE)?;
     let gate=format!("current_user='authenticated' and current_setting('request.method',true)='POST'
         and current_setting('request.path',true) in('/rpc/save_lecturer_availability','/rpc/remove_lecturer_availability','/rpc/apply_json_calendar_commands')
-        and exists(select from private.personal_capabilities) and current_query() collate \"C\"=$lock${PROFILE}$lock$");
+        and exists(select from private.personal_capabilities) and current_query() collate \"C\" in ($lock${PROFILE}$lock$,$lock${profile}$lock$)");
     // UPDATE(id) is required for FOR SHARE. The exact SELECT gate and local
     // check option keep the view from being usable as a profile write API.
     c.install(
@@ -140,6 +145,7 @@ pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
 }
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
+    const PREVIOUS: &str = "luminovia_calendar_effects_previous";
     const PROBE: &str = "luminovia_calendar_effects_check";
     for Hook {
         table,
@@ -152,26 +158,49 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         statements,
     } in HOOKS
     {
-        let commands=statements.iter().map(|(path,sql)|format!("(current_setting('request.path',true)='{path}' and current_query() collate \"C\"=$cal${sql}$cal$)")).collect::<Vec<_>>().join(" or ");
+        let previous=statements.iter().map(|(path,sql)|format!("(current_setting('request.path',true)='{path}' and current_query() collate \"C\"=$cal${sql}$cal$)")).collect::<Vec<_>>().join(" or ");
+        let commands=statements.iter().map(|(path,sql)|{
+            let current=typed(sql)?;
+            Ok(format!("(current_setting('request.path',true)='{path}' and current_query() collate \"C\" in ($cal${sql}$cal$,$cal${current}$cal$))"))
+        }).collect::<io::Result<Vec<_>>>()?.join(" or ");
         let shape = format!("{event} ON public.{table} {level}");
         let call = format!("EXECUTE FUNCTION private.{routine}()");
-        let body=format!("{shape} WHEN ((session_user='{login}'::name and current_user='authenticated'::name
- and pg_trigger_depth()=0 and current_setting('request.method',true)='POST' and ({guard}) and ({commands})) is not true) {call}");
+        let definition = |commands: &str| {
+            format!("{shape} WHEN ((session_user='{login}'::name and current_user='authenticated'::name
+ and pg_trigger_depth()=0 and current_setting('request.method',true)='POST' and ({guard}) and ({commands})) is not true) {call}")
+        };
+        let old_body = definition(&previous);
+        let body = definition(&commands);
         writeln!(
             out,
-            r#"create trigger {PROBE} {body};
+            r#"create trigger {PREVIOUS} {old_body};
+create trigger {PROBE} {body};
 select (case when exists(
- select from pg_trigger t join pg_trigger probe on probe.tgrelid=t.tgrelid and probe.tgname='{PROBE}'
+ select from pg_trigger t join pg_trigger probe on probe.tgrelid=t.tgrelid and probe.tgname in ('{PROBE}','{PREVIOUS}')
  where t.tgrelid='public.{table}'::regclass and t.tgname='{name}' and not t.tgisinternal and t.tgenabled='O'
  and t.tgfoid=to_regprocedure('private.{routine}()')
  and encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex')='{digest}'
  and (pg_get_triggerdef(t.oid)=$expected$CREATE TRIGGER {name} {shape} {call}$expected$
- or pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(probe.oid),'CREATE TRIGGER {PROBE} ','CREATE TRIGGER {name} ')))
+ or pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(probe.oid),'CREATE TRIGGER '||probe.tgname||' ','CREATE TRIGGER {name} ')))
  then '{login}' else '' end)::regrole;
+drop trigger {PREVIOUS} on public.{table};
 drop trigger {PROBE} on public.{table};
 create or replace trigger {name} {body};
 comment on trigger {name} on public.{table} is 'Luminovia Rust calendar commands v1';"#
         )?;
     }
     Ok(())
+}
+
+#[test]
+fn old_and_current_calendar_commands_remain_scoped() {
+    let mut out = Vec::new();
+    install(&mut out, "calendar_writer").unwrap();
+    let text = String::from_utf8(out).unwrap();
+    for hook in HOOKS {
+        for &(path, old) in hook.statements {
+            let current = typed(old).unwrap();
+            assert!(text.contains(&format!("current_setting('request.path',true)='{path}' and current_query() collate \"C\" in ($cal${old}$cal$,$cal${current}$cal$)")));
+        }
+    }
 }

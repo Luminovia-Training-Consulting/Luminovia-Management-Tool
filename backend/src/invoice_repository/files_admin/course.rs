@@ -46,8 +46,13 @@ pub(super) async fn outline(db: &mut PgConnection, p: Outline) -> Result<Value> 
         wire_read_dao::insert_outline(db, &run, &version, next).await?
     } else {
         wire_read_dao::update_outline(
-            db, &version, next, current, &jiff::Timestamp::now().to_string(),
-        ).await?
+            db,
+            &version,
+            next,
+            current,
+            &jiff::Timestamp::now().to_string(),
+        )
+        .await?
     };
     if change.rows_affected() != 1 {
         return Err(STALE);
@@ -120,11 +125,8 @@ async fn share(db: &mut PgConnection, run: &str, version: &str) -> Result<String
         }
         key
     } else {
-        sqlx::query_scalar(crate::activity_facts_sql::FILE)
-            .bind(run)
-            .bind(version)
-            .fetch_one(&mut *db)
-            .await?
+        use crate::invoice_repository::course_state_dao::{Resource, resource};
+        resource(db, run, version, Resource::Evidence).await?
     };
     crate::invoice_repository::course_ownership::shared(db).await?;
     Ok(key)

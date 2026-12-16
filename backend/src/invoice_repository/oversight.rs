@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 mod actions;
+pub use audit::auth_clear_signature;
 mod audit;
 mod mail;
 mod transport_dao;

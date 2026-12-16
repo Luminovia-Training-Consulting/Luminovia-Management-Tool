@@ -68,14 +68,14 @@ pub(super) async fn bump(
     prior: i32,
     capacity: i32,
 ) -> Result<Option<i32>> {
-    Ok(sqlx::query_scalar(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_MARKET_WRITE_OFFERS,
+    Ok(crate::invoice_repository::jobs::job_revision_dao::advance(
+        crate::invoice_repository::jobs::job_revision_dao::Scope::Publication,
+        key,
+        next,
+        prior,
+        capacity,
     )
-    .bind(key)
-    .bind(next)
-    .bind(prior)
-    .bind(capacity)
-    .fetch_optional(db)
+    .save(db)
     .await?)
 }
 
@@ -98,17 +98,11 @@ pub(super) async fn update_offer(
     prior: i32,
     capacity: i32,
 ) -> Result<bool> {
-    Ok(sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_MARKET_WRITE_OFFERS_2,
+    Ok(crate::invoice_repository::jobs::job_revision_dao::publish(
+        key, status, next, prior, capacity,
     )
-    .bind(key)
-    .bind(status)
-    .bind(next)
-    .bind(prior)
-    .bind(capacity)
-    .execute(db)
+    .apply(db)
     .await?
-    .rows_affected()
         == 1)
 }
 

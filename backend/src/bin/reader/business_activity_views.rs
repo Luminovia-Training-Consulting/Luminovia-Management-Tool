@@ -1,3 +1,4 @@
+use luminovia_backend::invoice_repository::JobRevision;
 use luminovia_backend::invoice_repository::{
     JobWrite, answer_signature, cancellation_signature, moderation_signature,
 };
@@ -16,14 +17,23 @@ pub(super) fn terms_commands() -> String {
     matching(&[
         sql::REVIEWED_UPDATED_BLOCK_EDIT_JOBS,
         sql::REVIEWED_UPDATED_CORRECT_JOBS,
+        JobRevision::Correct.signature(),
         sql::REVIEWED_UPDATED_CORRECT_JOBS_2,
+        JobRevision::Pending.signature(),
         sql::REVIEWED_UPDATED_LIFECYCLE_OFFER,
+        JobRevision::Edit.signature(),
         sql::REVIEWED_UPDATED_LIFECYCLE_OFFER_2,
+        JobRevision::Transition.signature(),
         sql::REVIEWED_UPDATED_LIFECYCLE_OFFER_3,
+        JobRevision::Rename.signature(),
         sql::REVIEWED_UPDATED_LIFECYCLE_OFFER_4,
+        JobRevision::Status.signature(),
         sql::REVIEWED_UPDATED_REPLAN_JOBS,
+        JobRevision::Replan.signature(),
         sql::REVIEWED_UPDATED_REPLAN_JOBS_2,
+        JobRevision::Details.signature(),
         sql::REVIEWED_UPDATED_REPLAN_JOBS_3,
+        JobRevision::Reprice.signature(),
         super::single_capacity::COMMISSION,
         luminovia_backend::invoice_repository::CapacityWrite::Commission.signature(),
     ])
@@ -33,7 +43,50 @@ pub(crate) fn activity_guard(guard: &str) -> String {
     let mut guarded = guard.to_owned();
     let (shift, directed) = luminovia_backend::invoice_repository::job_decision_signatures();
     let (remove, add) = luminovia_backend::invoice_repository::replanned_course_signatures();
+    use luminovia_backend::invoice_repository::{TaxonomyWrite,AcademyWrite};
+    let cert_statements = luminovia_backend::invoice_repository::certificate_activity_hooks()[0].3;
+    let (report, verify) = luminovia_backend::invoice_repository::attendance_signatures();
     let alternatives: &[(&str, &[&str])] = &[
+        (
+            "starts_with(current_query(),'insert into private.ws_edit_attendance(')",
+            &[report],
+        ),
+        (
+            "starts_with(current_query(),'update private.ws_edit_attendance set state=')",
+            &[verify],
+        ),
+        (
+            "starts_with(current_query(),'update private.ws_edit_attendance set state=$1,minutes=$2,register_status=$3,')",
+            &[verify],
+        ),
+        (
+            "starts_with(current_query(),'with changed as (insert into private.ws_edit_cert(')",
+            &cert_statements[..1],
+        ),
+        (
+            "starts_with(current_query(),'with changed as (insert into private.ws_edit_cert(run_id,user_id,snapshot,academy_pdf_brand)')",
+            &cert_statements[..1],
+        ),
+        (
+            "starts_with(current_query(),'with changed as (update private.ws_edit_cert set revoked_at=')",
+            &cert_statements[1..2],
+        ),
+        (
+            "starts_with(current_query(),'with changed as (insert into private.ws_lock_resource(')",
+            &[luminovia_backend::invoice_repository::workspace_share_signature()],
+        ),
+        (
+            r#"starts_with(current_query(),'update private.archive_write_runs r set published=')"#,
+            &[TaxonomyWrite::Batch.signature()],
+        ),
+        (
+            r#"starts_with(current_query(),'with changed as (update private.catalogue_course_runs set published=')"#,
+            &[TaxonomyWrite::Visibility.signature()],
+        ),
+        (
+            r#"starts_with(current_query(),'with changed as (update private.academy_publish_run set published=true returning ')"#,
+            &[AcademyWrite::Publish.signature()],
+        ),
         (
             r#"starts_with(current_query(),'with changed as (update private.replan_courses set starts_at=')"#,
             &[shift],
@@ -92,57 +145,83 @@ pub(crate) fn activity_guard(guard: &str) -> String {
         ),
         (
             r#"starts_with(current_query(),'update private.allocate_jobs set ')"#,
-            &[sql::REVIEWED_UPDATED_ALLOCATE_JOBS],
+            &[
+                sql::REVIEWED_UPDATED_ALLOCATE_JOBS,
+                JobRevision::Allocate.signature(),
+            ],
         ),
         (
             r#"starts_with(current_query(),'update private.release_write_jobs set ')"#,
             &[
                 sql::REVIEWED_UPDATED_RELEASE_WRITE_JOBS,
+                JobRevision::Release.signature(),
                 sql::REVIEWED_UPDATED_RELEASE_WRITE_JOBS_2,
+                JobRevision::ClearDeadline.signature(),
                 sql::REVIEWED_UPDATED_RELEASE_WRITE_JOBS_3,
+                JobRevision::Reopen.signature(),
             ],
         ),
         (
             r#"starts_with(current_query(),'update private.dispatch_write_jobs set ')"#,
-            &[sql::REVIEWED_UPDATED_DISPATCH_WRITE_JOBS],
+            &[
+                sql::REVIEWED_UPDATED_DISPATCH_WRITE_JOBS,
+                JobRevision::Dispatch.signature(),
+            ],
         ),
         (
             r#"starts_with(current_query(),'update private.create_job_jobs set ')"#,
-            &[sql::REVIEWED_UPDATED_CREATE_JOB_JOBS],
+            &[
+                sql::REVIEWED_UPDATED_CREATE_JOB_JOBS,
+                JobRevision::Created.signature(),
+            ],
         ),
         (
             r#"starts_with(current_query(),'update private.market_write_jobs set ')"#,
-            &[sql::REVIEWED_UPDATED_MARKET_WRITE_JOBS],
+            &[
+                sql::REVIEWED_UPDATED_MARKET_WRITE_JOBS,
+                JobRevision::Matching.signature(),
+            ],
         ),
         (
             r#"starts_with(current_query(),'update private.market_write_offers set ')"#,
             &[
                 sql::REVIEWED_UPDATED_MARKET_WRITE_OFFERS,
+                JobRevision::Publication.signature(),
                 sql::REVIEWED_UPDATED_MARKET_WRITE_OFFERS_2,
+                JobRevision::Publish.signature(),
             ],
         ),
         (
             r#"starts_with(current_query(),'update private.correct_jobs set ')"#,
             &[
                 sql::REVIEWED_UPDATED_CORRECT_JOBS,
+                JobRevision::Correct.signature(),
                 sql::REVIEWED_UPDATED_CORRECT_JOBS_2,
+                JobRevision::Pending.signature(),
             ],
         ),
         (
             r#"starts_with(current_query(),'update private.replan_jobs set ')"#,
             &[
                 sql::REVIEWED_UPDATED_REPLAN_JOBS,
+                JobRevision::Replan.signature(),
                 sql::REVIEWED_UPDATED_REPLAN_JOBS_2,
+                JobRevision::Details.signature(),
                 sql::REVIEWED_UPDATED_REPLAN_JOBS_3,
+                JobRevision::Reprice.signature(),
             ],
         ),
         (
             r#"starts_with(current_query(),'update private.lifecycle_offer set ')"#,
             &[
                 sql::REVIEWED_UPDATED_LIFECYCLE_OFFER,
+                JobRevision::Edit.signature(),
                 sql::REVIEWED_UPDATED_LIFECYCLE_OFFER_2,
+                JobRevision::Transition.signature(),
                 sql::REVIEWED_UPDATED_LIFECYCLE_OFFER_3,
+                JobRevision::Rename.signature(),
                 sql::REVIEWED_UPDATED_LIFECYCLE_OFFER_4,
+                JobRevision::Status.signature(),
             ],
         ),
         (
@@ -187,7 +266,10 @@ pub(crate) fn activity_guard(guard: &str) -> String {
         ),
         (
             r#"starts_with(current_query(),'update private.request_write_publication set ')"#,
-            &[sql::REVIEWED_UPDATED_REQUEST_WRITE_PUBLICATION, luminovia_backend::invoice_repository::request_publication_signature()],
+            &[
+                sql::REVIEWED_UPDATED_REQUEST_WRITE_PUBLICATION,
+                luminovia_backend::invoice_repository::request_publication_signature(),
+            ],
         ),
         (
             r#"starts_with(current_query(),'update private.request_write_requests set ')"#,
@@ -210,13 +292,18 @@ pub(crate) fn activity_guard(guard: &str) -> String {
         ),
         (
             r#"starts_with(current_query(),'update private.create_job_jobs set status=')"#,
-            &[sql::REVIEWED_UPDATED_CREATE_JOB_JOBS],
+            &[
+                sql::REVIEWED_UPDATED_CREATE_JOB_JOBS,
+                JobRevision::Created.signature(),
+            ],
         ),
         (
             r#"starts_with(current_query(),'update private.lifecycle_offer set status=')"#,
             &[
                 sql::REVIEWED_UPDATED_LIFECYCLE_OFFER_2,
+                JobRevision::Transition.signature(),
                 sql::REVIEWED_UPDATED_LIFECYCLE_OFFER_4,
+                JobRevision::Status.signature(),
             ],
         ),
     ];
@@ -461,7 +548,10 @@ pub(crate) fn activity_view(
             ),
             "id",
             "insert(job_id,course_session_id,starts_at,ends_at),select(id)",
-            &[sql::REVIEWED_CREATED_SICK_TIMES],
+            &[
+                sql::REVIEWED_CREATED_SICK_TIMES,
+                JobRevision::Replacement.signature(),
+            ],
         ),
         "wiki_author_revision" => (
             (
@@ -480,6 +570,12 @@ pub(crate) fn activity_view(
     }
     let mut queries = queries.to_vec();
     match name {
+        "forum_edit_cleanup" => queries.push(luminovia_backend::invoice_repository::forum_cleanup_signature()),
+        "cw_remove_file" => queries.push(luminovia_backend::invoice_repository::withdraw_submission_signature()),
+        "wiki_author_revision" => queries.extend_from_slice(statements_for(
+            luminovia_backend::invoice_repository::wiki_activity_hooks(),
+            "public.wiki_revisions",
+        )?),
         "forum_moderate_thread" => queries.push(moderation_signature()),
         "forum_select_answer" => queries.push(answer_signature()),
         _ => {}

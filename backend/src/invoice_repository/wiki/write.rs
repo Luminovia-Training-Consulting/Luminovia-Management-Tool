@@ -1,6 +1,8 @@
 use super::*;
+mod dao;
 mod wire_read_dao;
 use crate::invoice_repository::write_limits::Rate;
+pub use dao::wiki_activity_hooks;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -55,10 +57,7 @@ async fn head(
     }
     let key: String = crate::invoice_repository::request_keys::fresh()?;
     context(db, &key, None, None).await?;
-    sqlx::query(crate::invoice_repository::business_activity::CREATED_WIKI_AUTHOR_CREATE)
-        .bind(&key)
-        .execute(db)
-        .await?;
+    dao::create(db, &key).await?;
     Ok((key, 1, None))
 }
 
@@ -101,34 +100,23 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         "wiki_effect_previous" => (next - 1).to_string(),
     )
     .await?;
-    sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_CREATED_WIKI_AUTHOR_REVISION,
-    )
-    .bind(&key)
-    .bind(next)
-    .bind(title)
-    .bind(p.p_locale)
-    .bind(category)
-    .bind(source)
-    .bind(text)
-    .bind(published)
-    .execute(&mut *db)
+    dao::Revision {
+        page: &key,
+        version: next,
+        title,
+        locale: p.p_locale,
+        category: &category,
+        content: source,
+        plain: text,
+        published,
+    }
+    .append(db)
     .await?;
     if next > 1 {
         wire_read_dao::copy_revision_links(db, next).await?;
     }
     let published_version = if published { Some(next) } else { previous };
-    let updated = sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_WIKI_AUTHOR_PAGE,
-    )
-    .bind(next)
-    .bind(published_version)
-    .bind(archived)
-    .bind(&key)
-    .bind(crate::invoice_repository::period::write_time())
-    .execute(&mut *db)
-    .await?;
-    if updated.rows_affected() != 1 {
+    if !dao::advance(db, &key, next, published_version, archived).await? {
         return Err(STALE);
     }
     let details = json!({"version":next,"published":published,"archived":archived});

@@ -42,30 +42,16 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
     }
     let languages = labels(p.languages, 15, 50)?;
     let labels = labels(p.labels, 20, 40)?;
-    use crate::invoice_repository::business_activity as activity;
-    // A unique-key conflict chooses the update path without a racy existence read.
-    let write = |statement: &'static str| {
-        sqlx::query(statement)
-            .bind(country.trim_matches(' '))
-            .bind(&languages)
-            .bind(&experience)
-            .bind(&labels)
-    };
-    if write(activity::CREATED_PROFILES_WRITE_DETAILS)
-        .execute(&mut *db)
-        .await?
-        .rows_affected()
-        == 0
-    {
-        if write(activity::UPDATED_PROFILES_WRITE_DETAILS)
-            .bind(crate::invoice_repository::period::write_time())
-            .fetch_optional(&mut *db)
-            .await?
-            .is_none()
-        {
-            return Err(ReadError::Conflict);
-        }
-    }
+    dao::details(
+        db,
+        dao::Details {
+            country: country.trim_matches(' '),
+            languages,
+            experience,
+            labels,
+        },
+    )
+    .await?;
     crate::invoice_repository::journal_dao::profiles_write_audit(db).await?;
     Ok(Value::Null)
 }

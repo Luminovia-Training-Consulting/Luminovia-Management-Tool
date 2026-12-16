@@ -2,7 +2,10 @@ use super::*;
 
 mod wire_read_dao;
 
-pub use wire_read_dao::{answer_signature, metadata_activity_hooks, moderation_signature};
+pub(super) use wire_read_dao::cleanup;
+pub use wire_read_dao::{
+    answer_signature, forum_cleanup_signature, metadata_activity_hooks, moderation_signature,
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

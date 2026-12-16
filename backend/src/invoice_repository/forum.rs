@@ -12,7 +12,9 @@ pub use posts::{forum_creation_hooks, forum_edit_hooks};
 mod read;
 mod reports;
 mod threads;
-pub use threads::{answer_signature, metadata_activity_hooks, moderation_signature};
+pub use threads::{
+    answer_signature, forum_cleanup_signature, metadata_activity_hooks, moderation_signature,
+};
 
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;

@@ -181,13 +181,11 @@ impl Price {
         if written.rows_affected() != 1 {
             return Err(STALE);
         }
-        let copied =
-            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_CREATED_SICK_TIMES)
-                .bind(&key)
-                .bind(&day.ids)
-                .execute(&mut *db)
-                .await?;
-        if copied.rows_affected() != day.ids.len() as u64 {
+        if crate::invoice_repository::jobs::job_revision_dao::replacement(&key, &day.ids)
+            .apply(db)
+            .await?
+            != day.ids.len() as u64
+        {
             return Err(STALE);
         }
         let selected: Vec<String> = crate::invoice_repository::projection_dao::sick_topics()
@@ -248,16 +246,20 @@ async fn detach(db: &mut PgConnection, source: &Locked, day: &Day) -> Result<()>
     } else {
         "published"
     };
-    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_SICK_SOURCE)
-        .bind(if source.capacity > 1 {
+    if crate::invoice_repository::jobs::job_revision_dao::sick(
+        if source.capacity > 1 {
             i32::try_from(retained.max(1)).map_err(|_| STALE)?
         } else {
             1
-        })
-        .bind(state)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(STALE)?;
+        },
+        state,
+    )
+    .apply(db)
+    .await?
+        == 0
+    {
+        return Err(STALE);
+    }
     source.leave(db).await
 }
 async fn issue(

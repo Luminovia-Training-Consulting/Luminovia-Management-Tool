@@ -1,5 +1,6 @@
 //! Discovery returns only authorised identifiers and labels. Loading a record
 //! still requires a separate plan read with the resource's own access checks.
+mod dao;
 use super::{InvoiceRepository, InvoiceSession, ReadError, arguments, parse_uuid_bytes};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -92,8 +93,8 @@ fn literal_pattern(term: &str) -> String {
     let mut pattern = String::with_capacity(term.len() + 2);
     pattern.push('%');
     for c in term.chars() {
-        if matches!(c, '%' | '_' | '!') {
-            pattern.push('!');
+        if matches!(c, '%' | '_' | '\\') {
+            pattern.push('\\');
         }
         pattern.push(c);
     }
@@ -127,20 +128,9 @@ async fn candidates(
     let batch = if composite { 256 } else { limit + 1 };
     let mut found = Vec::with_capacity((limit + 1) as usize);
     loop {
-        let page = sqlx::query(
-            "select t.id::text as id,t.label,t.secondary
-           from private.target_catalogue_fields_v3 t
-           where ($1::text is null or t.id>$1::text::uuid) and (t.label is not null or $2)
-             and ($3::text is null or t.label ilike $3 escape '!' or t.secondary ilike $3 escape '!'
-                  or t.id::text ilike $3 escape '!')
-           order by t.id limit $4",
-        )
-        .bind(after.as_deref())
-        .bind(bilingual || kind == "lecturer")
-        .bind(pattern.as_deref())
-        .bind(batch)
-        .fetch_all(&mut *db)
-        .await?;
+        let page = dao::page(
+            db, after.as_deref(), bilingual || kind == "lecturer", pattern.as_deref(), batch,
+        ).await?;
         let first_slots = if kind == "course_run" {
             let ids = page
                 .iter()
@@ -186,4 +176,9 @@ async fn candidates(
         }
         after = Some(page.last().ok_or(INVALID)?.try_get("id")?);
     }
+}
+
+#[test]
+fn postgres_default_escape_keeps_user_wildcards_literal() {
+    assert_eq!(literal_pattern(r"50%_!\x"), r"%50\%\_!\\x%");
 }

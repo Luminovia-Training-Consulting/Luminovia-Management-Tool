@@ -189,17 +189,15 @@ pub(in crate::invoice_repository::jobs) async fn replace(
         )
         .await?;
     }
-    let version: i32 = sqlx::query_scalar(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_RELEASE_WRITE_JOBS_3,
-    )
-    .bind(old.version.checked_add(2).ok_or(STALE)?)
-    .bind(
+    let version = crate::invoice_repository::jobs::job_revision_dao::reopen(
+        old.version.checked_add(2).ok_or(STALE)?,
         crate::invoice_repository::single_capacity::Source::Release
             .capacity(&mut tx, &old.job)
             .await?,
     )
-    .fetch_one(&mut *tx)
-    .await?;
+    .save(&mut tx)
+    .await?
+    .ok_or(STALE)?;
     let result = allocate::replace(
         &mut tx,
         &old.job,

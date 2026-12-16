@@ -259,39 +259,43 @@ impl Amendment {
             .checked_add(1)
             .ok_or(STALE)?;
         local_context!(&mut *db, "offer_revision" => "rust-v1").await?;
-        let n = sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_CORRECT_JOBS,
-        )
-        .bind(s("title")?)
-        .bind(s("scope")?)
-        .bind(s("location")?)
-        .bind(s("terms")?)
-        .bind(target["claim_deadline"].as_str())
-        .bind(if keep {
-            text(j, "rate_unit")?
-        } else {
-            s("rate_unit")?
-        })
-        .bind(if keep {
-            text(j, "amount")?.to_owned()
-        } else {
-            numeric(integer(&target["amount"])?)
-        })
-        .bind(if keep {
-            text(j, "total_amount")?.to_owned()
-        } else {
-            numeric(integer(&target["total_amount"])?)
-        })
-        .bind(terms)
-        .bind(life)
-        .bind(
+        let price = crate::invoice_repository::jobs::job_revision_dao::Price {
+            unit: if keep {
+                text(j, "rate_unit")?
+            } else {
+                s("rate_unit")?
+            },
+            amount: if keep {
+                text(j, "amount")?.to_owned()
+            } else {
+                numeric(integer(&target["amount"])?)
+            },
+            total: if keep {
+                text(j, "total_amount")?.to_owned()
+            } else {
+                numeric(integer(&target["total_amount"])?)
+            },
+        };
+        let details = crate::invoice_repository::jobs::job_revision_dao::Details {
+            location: s("location")?,
+            scope: s("scope")?,
+            terms: s("terms")?,
+            price: Some(price),
+        };
+        if crate::invoice_repository::jobs::job_revision_dao::correct(
+            s("title")?,
+            details,
+            target["claim_deadline"].as_str(),
+            terms,
+            life,
             crate::invoice_repository::single_capacity::Source::Correct
                 .capacity(db, text(j, "id")?)
                 .await?,
         )
-        .execute(&mut *db)
-        .await?;
-        if n.rows_affected() != 1 {
+        .apply(db)
+        .await?
+            != 1
+        {
             return Err(STALE);
         }
         local_context!(&mut *db, "offer_revision" => "").await?;

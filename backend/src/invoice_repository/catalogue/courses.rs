@@ -225,21 +225,8 @@ pub(in crate::invoice_repository) async fn set_visibility(
     let date = archived.then(|| prior.unwrap_or_else(|| utc(Timestamp::now())));
     use crate::invoice_repository::schedule_webhooks as webhooks;
     webhooks::arm(db, webhooks::Write::Run).await?;
-    if sqlx::query(
-        crate::invoice_repository::taxonomy::arm(
-            db,
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_COURSE_RUNS,
-        )
-        .await?,
-    )
-    .bind(published)
-    .bind(date)
-    .bind(key)
-    .execute(&mut *db)
-    .await?
-    .rows_affected()
-        != 1
-    {
+    crate::invoice_repository::taxonomy::arm(db, TaxonomyWrite::Visibility.signature()).await?;
+    if !taxonomy_dao::set_visibility(db, key, published, date).await? {
         return Err(STALE);
     }
     crate::invoice_repository::taxonomy::publication(
