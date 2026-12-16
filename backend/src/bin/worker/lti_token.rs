@@ -227,3 +227,30 @@ fn invalid_client() -> Response {
 fn reply(status: u16, body: Value) -> Response {
     super::lti_http::json(status, body)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{bounded, hex_token, once};
+
+    #[test]
+    fn required_form_fields_must_appear_exactly_once() {
+        let fields = vec![("grant_type".into(), "client_credentials".into())];
+        assert_eq!(once(&fields, "grant_type"), Some("client_credentials"));
+        let duplicate = vec![
+            ("grant_type".into(), "client_credentials".into()),
+            ("grant_type".into(), "other".into()),
+        ];
+        assert_eq!(once(&duplicate, "grant_type"), None);
+        assert_eq!(once(&fields, "scope"), None);
+    }
+
+    #[test]
+    fn opaque_bearer_token_is_canonical_lowercase_hex() {
+        assert!(hex_token(&"ab".repeat(32)));
+        assert!(!hex_token(&"AB".repeat(32)));
+        assert!(!hex_token(&"g0".repeat(32)));
+        assert!(!hex_token(&"a".repeat(63)));
+        assert!(bounded("assertion-id", 255));
+        assert!(!bounded("bad\nvalue", 255));
+    }
+}

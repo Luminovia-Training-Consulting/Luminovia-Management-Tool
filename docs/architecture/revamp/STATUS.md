@@ -2,6 +2,8 @@
 
 ## Native backend on main
 
+See [Rust data access](data-access.md) for the DAO inventory, remaining SQL boundaries and Node dependencies.
+
 The Rust request registry now supplies the HTTP routes, generated gateway
 paths and the list of RPCs eligible for retirement. The storage-only
 profile runs application commands in Rust. SQLx handles data access,
@@ -1365,39 +1367,21 @@ function overloads, ACLs, RLS policy, trigger, sequence, and constraint metadata
 A complete installer replay and effective actor authorization checks are separate
 acceptance requirements.
 
-The Rust 2024 crate ports invoice amount parsing and calendar due dates. The
-invoice functions and their existing TypeScript tests match the files at main
-revision `c6619fa4cd4d47b745456f8051f4d08f2c709c2e`. No application route calls
-the Rust crate yet. The code passed seven Rust unit tests, Clippy with warnings
-denied, and 23,822 differential cases against the existing TypeScript code.
-The 12 existing invoice tests, TypeScript typecheck, and lint also passed.
+The Rust invoice matrix covers 23,835 amount and date cases. The framework
+matrix covers 15,847 payment schedules. The final differential run against
+the browser worksheet matched both matrices. The native integration test
+now checks Gregorian calendar dates against Jiff, decimal values against
+integer cents and malformed input against explicit expectations. The
+browser and Rust suites consume the same independent invoice fixtures.
 
-Run the two repeatable local checks after `npm ci` and installing the pinned
-toolchain. On Windows append `.exe` to the probe executable path.
-
-```sh
-cargo +1.100.1 test --locked --manifest-path backend/Cargo.toml
-cargo +1.100.1 build --locked --manifest-path backend/Cargo.toml --example invoice_contract_probe
-node scripts/revamp/invoice-parity.mjs backend/target/debug/examples/invoice_contract_probe src/features/commercial/invoice-submission.ts
-```
-
-These checks cover the isolated invoice functions and the inventory tools.
-G0, G1, G2, and G3 still require their full [roadmap evidence](../../REVAMP_ROADMAP.md).
-
-## Framework payment deadlines
-
-The Rust crate also calculates the framework payment deadlines for review. Both
-invoice paths share a single strict Gregorian calendar parser and calendar-day
-advance. Existing authorization and activation remain in the portal. The Windows
-build passed thirteen Rust unit tests, Clippy, 23,822 invoice parity cases and
-15,847 framework parity cases. The legacy framework suite passed five tests.
-
-Use the same compiled probe as above to re-run the framework comparison on
-Linux. On Windows append `.exe` to the probe executable path.
+Run the backend checks without a JavaScript runtime.
 
 ```sh
-node scripts/revamp/framework-parity.mjs backend/target/debug/examples/invoice_contract_probe src/features/commercial/framework-payment-dates.ts
+cargo +1.100.1 test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test framework_dates
 ```
+
+These checks cover calculations. Deployment and authorization evidence
+remain separate.
 
 ## Typed UUIDs and RPC catalogue reconciliation
 
@@ -1526,9 +1510,9 @@ and 12 Edge entry points.
 
 ## Independent invoice contract fixtures
 
-Thirteen [language-neutral invoice cases](../../../scripts/revamp/invoice-contract-fixtures.json)
+Thirteen [language-neutral invoice cases](../../../backend/tests/fixtures/invoice-contract.json)
 assert independently specified values for both the TypeScript implementation
-and the Rust probe. The generated differential cases still run alongside them.
+and the native Rust integration test.
 Windows verification passed 23,835 invoice amount and date cases. Intentional
 mismatches in temporary fixture copies proved that either implementation can
 fail its independent check.

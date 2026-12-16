@@ -1,6 +1,8 @@
 //! The run lock precedes its advisory gate and every settings or task write.
 use super::*;
 use crate::invoice_repository::learning_remaining::readiness_task_notice;
+#[path = "tasks/dao.rs"]
+mod dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Settings {
@@ -56,15 +58,7 @@ struct Request {
 impl Request {
     async fn begin(db: &mut PgConnection, run: &str, token: &str, payload: Value) -> Result<Self> {
         target(db, run).await?;
-        sqlx::query("select id from private.start_task_run where id=$1::text::uuid for share")
-            .bind(run)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended('course-readiness:'||$1,0))")
-            .bind(run)
-            .execute(db)
-            .await?;
+        dao::lock_run(db, run).await?;
         Ok(Self {
             run: run.into(),
             token: id(token)?,
@@ -72,16 +66,13 @@ impl Request {
         })
     }
     async fn prior(&self, db: &mut PgConnection) -> Result<Option<Value>> {
-        let prior:Option<(String,String)>=sqlx::query_as(
-            "select payload::text,result::text from private.start_task_requests where request_id=$1::text::uuid"
-        ).bind(&self.token).fetch_optional(db).await?;
-        let Some((payload, result)) = prior else {
+        let Some(prior) = dao::prior(db, &self.token).await? else {
             return Ok(None);
         };
-        if decode(&payload)? != self.payload {
+        if prior.payload != self.payload {
             return Err(BAD);
         }
-        Ok(Some(json!(result)))
+        Ok(Some(json!(prior.result)))
     }
     async fn record(
         self,
@@ -90,8 +81,8 @@ impl Request {
         action: &str,
         details: Value,
     ) -> Result<Value> {
-        sqlx::query("insert into private.start_task_requests(actor_id,request_id,payload,result) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::uuid)").bind(self.token).bind(self.payload.to_string()).bind(key).execute(&mut *db).await?;
-        sqlx::query("insert into private.start_task_events(course_run_id,actor_id,action,details) values($1::text::uuid,auth.uid(),$2,$3::text::jsonb)").bind(&self.run).bind(action).bind(details.to_string()).execute(&mut *db).await?;
+        dao::record_request(db, &self.token, &self.payload, key).await?;
+        dao::record_event(db, &self.run, action, &details).await?;
         audit(
             db,
             &self.run,

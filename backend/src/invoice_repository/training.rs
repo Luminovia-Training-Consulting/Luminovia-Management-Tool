@@ -1,6 +1,8 @@
 //! Training control center. One permission snapshot for the queues, capacity
 //! and customer ledger. Filters never broaden a caller's permission scope.
 mod capacity;
+mod dao;
+use dao::TrainingDao;
 pub(super) mod delivery_plan;
 pub(super) mod delivery_view;
 mod operations;
@@ -72,12 +74,11 @@ pub(super) async fn issues(
     db: &mut PgConnection,
     range: TrainingRequest,
 ) -> Result<Value, ReadError> {
-    let name: String =
-        sqlx::query_scalar("select time_zone from private.training_actor where courses")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(ReadError::Denied)?;
-    let ctx = Context::new(range, &name)?;
+    let actor = TrainingDao(db).actor().await?;
+    if !actor.courses {
+        return Err(ReadError::Denied);
+    }
+    let ctx = Context::new(range, &actor.zone)?;
     operations::read(db, &ctx, &mut Companies::new(), &mut Topics::new()).await
 }
 impl Context {
@@ -125,40 +126,59 @@ async fn receivables(
     ctx: &Context,
     clients: &mut Companies,
 ) -> Result<Value, ReadError> {
-    let rows=bounded(sqlx::query("select id::text,number,total_amount::text,currency,due_on::text,organisation_id::text,name
- from private.training_receivables where issued_on>=$1::text::date and issued_on<$2::text::date order by due_on,id limit $3")
- .bind(ctx.range.from.to_string()).bind(ctx.range.until.to_string()).bind(LIMIT).fetch_all(&mut *db).await?)?;
-    let mut balances = HashMap::new();
-    for r in &rows {
-        let org: String = r.try_get("organisation_id")?;
-        clients.insert((r.try_get("name")?, org.clone()));
-        if ctx.range.company.as_ref().is_some_and(|id| *id != org) {
-            continue;
-        }
-        let mut b = Balance::default();
-        b.original = i128::from(cents(r.try_get("total_amount")?)?);
-        balances.insert(r.try_get::<String, _>("id")?, b);
-    }
-    load_balances(db, &mut balances).await?;
     let today = ctx.zone.to_datetime(ctx.now).date().to_string();
+    let mut balances = HashMap::new();
+    let mut selected = Vec::new();
+    TrainingDao(db)
+        .invoices(ctx, |invoice| {
+            clients.insert((invoice.name.to_owned(), invoice.organisation.to_owned()));
+            if ctx
+                .range
+                .company
+                .as_deref()
+                .is_some_and(|id| id != invoice.organisation)
+            {
+                return Ok(());
+            }
+            let mut balance = Balance::default();
+            balance.original = i128::from(cents(invoice.amount)?);
+            balances.insert(invoice.id.to_owned(), balance);
+            // Keep only overdue candidates in due-date order, then evaluate
+            // outstanding balances after all payments have been applied.
+            let candidate = invoice.due.filter(|day| *day < today.as_str()).map(|day| {
+                (
+                    day.to_owned(),
+                    invoice.number.to_owned(),
+                    invoice.name.to_owned(),
+                )
+            });
+            selected.push((
+                invoice.id.to_owned(),
+                invoice.currency.to_owned(),
+                candidate,
+            ));
+            Ok(())
+        })
+        .await?;
+    load_balances(db, &mut balances).await?;
     let mut totals = BTreeMap::<String, [i128; 3]>::new();
     let mut overdue = vec![];
-    for r in rows {
-        let id: &str = r.try_get("id")?;
-        let Some(b) = balances.get(id) else { continue };
-        let currency: &str = r.try_get("currency")?;
-        let t = totals.entry(currency.into()).or_default();
+    for (id, currency, candidate) in selected {
+        let Some(b) = balances.get(&id) else { continue };
+        let outstanding = b.outstanding();
+        if overdue.len() < 100
+            && outstanding > 0
+            && let Some((day, invoice_number, organisation)) = candidate
+        {
+            overdue.push(
+                json!({"id":id,"number":invoice_number,"organisation":organisation,
+                "currency":currency,"due_on":day,"outstanding_total":number(outstanding)?}),
+            );
+        }
+        let t = totals.entry(currency).or_default();
         t[0] += b.net();
         t[1] += b.retained();
-        t[2] += b.outstanding();
-        if overdue.len() < 100
-            && b.outstanding() > 0
-            && let Some(day) = r.try_get::<Option<&str>, _>("due_on")?
-            && day < today.as_str()
-        {
-            overdue.push(json!({"id":id,"number":r.try_get::<&str,_>("number")?,"organisation":r.try_get::<&str,_>("name")?,"currency":currency,
- "due_on":day,"outstanding_total":number(b.outstanding())?}));
-        }
+        t[2] += outstanding;
     }
     let mut currencies = vec![];
     for (code, [invoice, paid, due]) in totals {
@@ -175,11 +195,12 @@ impl InvoiceRepository {
         let mut tx = self
             .scoped(&session, false, "/rpc/training_control_center")
             .await?;
-        let (name, gross, courses, capacity): (String, bool, bool, bool) =
-            sqlx::query_as("select time_zone,gross,courses,capacity from private.training_actor")
-                .fetch_optional(&mut *tx)
-                .await?
-                .ok_or(ReadError::Denied)?;
+        let dao::Actor {
+            zone: name,
+            gross,
+            courses,
+            capacity,
+        } = TrainingDao(&mut tx).actor().await?;
         let ctx = Context::new(range, &name)?;
         let mut clients = Companies::new();
         let mut topics = Topics::new();

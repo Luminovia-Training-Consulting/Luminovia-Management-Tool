@@ -1,6 +1,7 @@
 // @vitest-environment node
 /** Verify dates at the invoice boundary without relying on the machine time zone. */
 import { describe, expect, it } from "vitest";
+import invoiceContract from "../../../backend/tests/fixtures/invoice-contract.json";
 import {
   parseInvoiceAmountCents,
   resolveInvoiceDueDate,
@@ -44,4 +45,17 @@ it("parses invoice amounts consistently without accepting extra decimals or sign
   for (const amount of ["", "5.001", "-20", "1,200.00", "10000000000"]) {
     expect(parseInvoiceAmountCents(amount)).toBeNull();
   }
+});
+
+describe("shared invoice contract", () => {
+  it.each(invoiceContract.amounts)("$id", ({ input, expectedCents }) => {
+    expect(parseInvoiceAmountCents(input)).toBe(expectedCents);
+  });
+
+  it.each(invoiceContract.dueDates)(
+    "$id",
+    ({ issueDate, dueDate, expectedDueDate }) => {
+      expect(resolveInvoiceDueDate(issueDate, dueDate)).toBe(expectedDueDate);
+    },
+  );
 });

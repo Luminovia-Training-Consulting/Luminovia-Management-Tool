@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "groups_dao.rs"]
+mod dao;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Restricted {
@@ -101,11 +104,7 @@ pub(super) async fn restricted(db: &mut PgConnection, p: Restricted) -> Result<V
         return Err(BAD);
     }
     people(db, &ids).await?;
-    let valid = sqlx::query_scalar::<_, String>(
-        "select id::text from private.topics_candidates where staff order by id limit 102",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let valid = dao::candidates(db, false).await?;
     if valid != ids {
         return Err(DENIED);
     }
@@ -186,8 +185,7 @@ pub(super) async fn create(db: &mut PgConnection, p: Create) -> Result<Value> {
     manual.sort();
     manual.dedup();
     people(db, &manual).await?;
-    let valid=sqlx::query_scalar::<_,String>("select id::text from private.topics_candidates where staff or ($1 and participant) order by id limit 102")
-        .bind(run.is_some()).fetch_all(&mut *db).await?;
+    let valid = dao::candidates(db, run.is_some()).await?;
     if valid != manual {
         return Err(BAD);
     }

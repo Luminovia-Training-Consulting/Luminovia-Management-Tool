@@ -161,4 +161,19 @@ mod tests {
         assert!(name.ends_with(".pdf"));
         assert_eq!(safe_name(&name), name);
     }
+
+    #[test]
+    fn filename_limit_counts_utf16_units_and_keeps_safe_short_extensions() {
+        // Supplementary characters consume two UTF-16 units, as in the
+        // legacy filename policy; a short extension survives truncation.
+        let name = safe_name(&format!("{}x.tar.gz", "🎓".repeat(101)));
+        // A 197-unit stem fits 98 whole emoji. Never emit a replacement character.
+        assert_eq!(name, format!("{}.gz", "🎓".repeat(98)));
+        assert_eq!(name.encode_utf16().count(), 199);
+
+        let no_extension = safe_name(&format!("{}!", "é".repeat(201)));
+        assert_eq!(no_extension.encode_utf16().count(), 200);
+        assert!(!no_extension.ends_with("!"));
+        assert_eq!(safe_name("\u{feff} lesson.txt \u{feff}"), "lesson.txt");
+    }
 }

@@ -4,6 +4,7 @@ use super::{ReadError, mail_worker::recipient::categories, period::bounded};
 use sqlx::{PgConnection, Row};
 mod assignment;
 mod batch;
+mod dao;
 pub(super) use assignment::Assignment;
 
 type Result<T> = std::result::Result<T, ReadError>;
@@ -121,10 +122,7 @@ impl Notice<'_> {
         } else {
             Vec::new()
         };
-        let native=sqlx::query("select set_config('luminovia.notice_origin',$1,true),set_config('luminovia.notice_kind',$2,true),
- set_config('luminovia.notice_resource',$3::text::uuid::text,true),set_config('luminovia.notice_ids','',true),
- set_config('luminovia.notice_insert','rust-v1',true) from private.reader_installation where edition='internal' and current_user='authenticated'")
-            .bind(origin).bind(kind).bind(resource).fetch_optional(&mut *db).await?.is_some();
+        let native = dao::enable_native_notice(db, origin, kind, resource).await?;
 
         // Each source preserves its original conflict and fan-out semantics.
         let insert = match &self {

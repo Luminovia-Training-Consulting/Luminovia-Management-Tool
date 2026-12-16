@@ -1,8 +1,8 @@
 //! Sweep shared windows and bookings once per teacher. A minute covered by
 //! multiple availability records counts once. Absences and bookings win.
+mod dao;
 use super::{
-    BTreeMap, Context, Date, PgConnection, ReadError, Row, Timestamp, Value, json, midnight, stamp,
-    utc,
+    BTreeMap, Context, Date, PgConnection, ReadError, Timestamp, Value, json, midnight, utc,
 };
 type Events = BTreeMap<Timestamp, (i32, i32)>;
 #[derive(Default)]
@@ -64,11 +64,14 @@ pub(super) async fn read(db: &mut PgConnection, ctx: &Context) -> Result<Value, 
     let mut absences = vec![];
     let mut available = super::HashSet::new();
     let (mut begin, mut until) = (ctx.end, ctx.begin);
-    for row in ctx.window(db, READ_SHARES).await? {
-        let who: &str = row.try_get(1)?;
-        let start = stamp(row.try_get(3)?)?;
-        let end = stamp(row.try_get(4)?)?;
-        let kind: &str = row.try_get(5)?;
+    let mut dao = dao::CapacityDao(db);
+    dao.shares(ctx.begin, ctx.end, |share| {
+        let dao::Window {
+            teacher: who,
+            start,
+            end,
+        } = share.window;
+        let kind = share.kind;
         if kind == "available" {
             if !available.contains(who) {
                 available.insert(who.to_owned());
@@ -77,7 +80,9 @@ pub(super) async fn read(db: &mut PgConnection, ctx: &Context) -> Result<Value, 
             until = until.max(end.min(ctx.end));
         }
         if kind == "unavailable" && end > ctx.now && absences.len() < 100 {
-            absences.push(json!({"id":row.try_get::<&str,_>(0)?,"name":row.try_get::<&str,_>(2)?,"starts_at":utc(start),"ends_at":utc(end)}));
+            absences.push(
+                json!({"id":share.id,"name":share.name,"starts_at":utc(start),"ends_at":utc(end)}),
+            );
         }
         let first = weeks.partition_point(|week| week.end <= start);
         for week in weeks
@@ -92,24 +97,18 @@ pub(super) async fn read(db: &mut PgConnection, ctx: &Context) -> Result<Value, 
                 kind == "available",
             );
         }
-    }
+    })
+    .await?;
     if !available.is_empty() {
         let teachers: Vec<_> = available.into_iter().collect();
         // Only bookings for teachers with availability can change a reported
         // capacity total; absence collection above remains independent.
-        let rows = super::bounded(
-            sqlx::query(READ_BOOKED)
-                .bind(begin.to_string())
-                .bind(until.to_string())
-                .bind(&teachers)
-                .bind(super::LIMIT)
-                .fetch_all(&mut *db)
-                .await?,
-        )?;
-        for row in rows {
-            let who: &str = row.try_get(0)?;
-            let start = stamp(row.try_get(1)?)?;
-            let end = stamp(row.try_get(2)?)?;
+        dao.bookings(begin, until, &teachers, |booking| {
+            let dao::Window {
+                teacher: who,
+                start,
+                end,
+            } = booking;
             let first = weeks.partition_point(|week| week.end <= start);
             for week in weeks
                 .iter_mut()
@@ -120,19 +119,40 @@ pub(super) async fn read(db: &mut PgConnection, ctx: &Context) -> Result<Value, 
                     s.add(start.max(week.start), end.min(week.end), false);
                 }
             }
-        }
+        })
+        .await?;
     }
-    let weeks:Vec<_>=weeks.into_iter().filter(|w|!w.people.is_empty()).map(|w|{
- let people=w.people.len();
- let free:i64=w.people.into_values().map(Schedule::free).sum();
- json!({"week":w.day.to_string(),"people":people,"free_minutes":((free+300000)/600000) as f64/100.})
- }).collect();
+    let weeks: Vec<_> = weeks
+        .into_iter()
+        .filter(|w| !w.people.is_empty())
+        .map(|w| {
+            let people = w.people.len();
+            let free: i64 = w.people.into_values().map(Schedule::free).sum();
+            let minutes = ((free + 300_000) / 600_000) as f64 / 100.;
+            json!({"week":w.day.to_string(),"people":people,"free_minutes":minutes})
+        })
+        .collect();
     Ok(json!({"weeks":weeks,"absences":absences}))
 }
 
-const READ_SHARES:&str="select id::text,user_id::text,display_name,starts_at::text,ends_at::text,kind::text
- from private.training_shares s where starts_at<$2::text::timestamptz and ends_at>$1::text::timestamptz order by s.starts_at,s.id limit $3";
-const READ_BOOKED: &str =
-    "select lecturer_id::text,starts_at::text,ends_at::text from private.training_booked
- where starts_at<$2::text::timestamptz and ends_at>$1::text::timestamptz
- and lecturer_id=any($3::text[]::uuid[]) limit $4";
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overlapping_shares_count_once_and_bookings_win_even_at_boundaries() {
+        let at = |minute: i64| Timestamp::from_second(60 * minute).unwrap();
+        let mut schedule = Schedule::default();
+        for (start, end, available) in [
+            (0, 60, true),
+            (15, 75, true),
+            (75, 90, true),
+            (10, 20, false),
+            (15, 25, false),
+            (70, 100, false),
+        ] {
+            schedule.add(at(start), at(end), available);
+        }
+        assert_eq!(schedule.free(), 55 * 60_000_000);
+    }
+}

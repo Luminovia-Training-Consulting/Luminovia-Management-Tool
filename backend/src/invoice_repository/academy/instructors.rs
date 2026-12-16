@@ -5,6 +5,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection, Row};
 
+#[path = "instructors/dao.rs"]
+mod dao;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Assign {
@@ -68,36 +71,17 @@ pub(super) async fn assign(db: &mut PgConnection, input: Assign) -> Result<Value
     target(db, "luminovia.academy_member", &teacher).await?;
     target(db, "luminovia.academy_request", &request).await?;
 
-    if sqlx::query("select id from private.academy_staff_teacher_lock where active for share")
-        .fetch_optional(&mut *db)
-        .await?
-        .is_none()
-    {
-        return Ok(status("not_eligible"));
-    }
-    let teacher_role: bool =
-        sqlx::query_scalar("select teacher from private.academy_staff_profile")
-            .fetch_optional(&mut *db)
-            .await?
-            .unwrap_or(false);
-    if !teacher_role {
+    if !dao::teacher_eligible(db).await? {
         return Ok(status("not_eligible"));
     }
     advisory(db, &teacher).await?;
     advisory(db, &format!("academy-assignment:{}:{request}", actor.id)).await?;
     lock_course(db).await?;
-    let prior = sqlx::query("select course_id::text,instructor_id::text,claim_id::text,status from private.academy_assignment_previous")
-        .fetch_optional(&mut *db).await?;
-    if let Some(prior) = prior {
-        if prior.try_get::<&str, _>("course_id")? != course_id
-            || prior.try_get::<&str, _>("instructor_id")? != teacher
-        {
+    if let Some(prior) = dao::previous_assignment(db).await? {
+        if prior.course_id != course_id || prior.instructor_id != teacher {
             return Ok(status("idempotency_conflict"));
         }
-        return Ok(response(
-            prior.try_get("status")?,
-            prior.try_get("claim_id")?,
-        ));
+        return Ok(response(&prior.status, &prior.claim_id));
     }
     // One snapshot covers staffing and the calendar sweep. Preserve the
     // status precedence even when there are no scheduled meetings.

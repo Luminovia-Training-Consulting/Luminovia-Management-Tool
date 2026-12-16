@@ -63,27 +63,7 @@ pub(super) async fn handle(
         )
         .await
         .map_err(|status| (status, "avatar_unavailable"))?;
-    let document = metadata.get("document").unwrap_or(&Value::Null);
-    let path = metadata
-        .get("object_path")
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-        .ok_or((404, "avatar_unavailable"))?;
-    if metadata.get("id").and_then(Value::as_str) != Some(selected.as_str())
-        || metadata.get("status").and_then(Value::as_str) != Some("clean")
-        || metadata.get("mime_type").and_then(Value::as_str) != Some("image/png")
-        || document.get("owner_id").and_then(Value::as_str) != Some(target)
-        || document.get("scope").and_then(Value::as_str) != Some("personal")
-        || document.get("kind").and_then(Value::as_str) != Some("avatar")
-        || !document.get("deleted_at").is_some_and(Value::is_null)
-    {
-        return Err((403, "access_denied"));
-    }
-    let size = metadata
-        .get("size_bytes")
-        .and_then(Value::as_u64)
-        .filter(|size| *size > 0 && *size <= MAX_AVATAR as u64)
-        .ok_or((404, "avatar_unavailable"))? as usize;
+    let (path, size) = parse_metadata(&metadata, &selected, target)?;
 
     if selection()
         .await
@@ -118,4 +98,90 @@ pub(super) async fn handle(
     }
 
     Ok((bytes, "image/png".to_owned(), selected))
+}
+
+fn parse_metadata<'a>(
+    metadata: &'a Value,
+    selected: &str,
+    target: &str,
+) -> Result<(&'a str, usize), (u16, &'static str)> {
+    let document = metadata.get("document").unwrap_or(&Value::Null);
+    let path = metadata
+        .get("object_path")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .ok_or((404, "avatar_unavailable"))?;
+    if metadata.get("id").and_then(Value::as_str) != Some(selected)
+        || metadata.get("status").and_then(Value::as_str) != Some("clean")
+        || metadata.get("mime_type").and_then(Value::as_str) != Some("image/png")
+        || document.get("owner_id").and_then(Value::as_str) != Some(target)
+        || document.get("scope").and_then(Value::as_str) != Some("personal")
+        || document.get("kind").and_then(Value::as_str) != Some("avatar")
+        || !document.get("deleted_at").is_some_and(Value::is_null)
+    {
+        return Err((403, "access_denied"));
+    }
+    let size = metadata
+        .get("size_bytes")
+        .and_then(Value::as_u64)
+        .filter(|size| *size > 0 && *size <= MAX_AVATAR as u64)
+        .ok_or((404, "avatar_unavailable"))? as usize;
+    Ok((path, size))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn metadata() -> Value {
+        json!({"id":"version","status":"clean","mime_type":"image/png","object_path":"private/image/version","size_bytes":1024,"document":{"owner_id":"teacher","scope":"personal","kind":"avatar","deleted_at":null}})
+    }
+    #[test]
+    fn avatar_metadata_requires_exact_clean_owned_personal_png_and_bounded_size() {
+        let value = metadata();
+        assert_eq!(
+            parse_metadata(&value, "version", "teacher"),
+            Ok(("private/image/version", 1024))
+        );
+        for (key, changed) in [
+            ("id", json!("other")),
+            ("status", json!("pending")),
+            ("mime_type", json!("image/jpeg")),
+        ] {
+            let mut bad = value.clone();
+            bad[key] = changed;
+            assert_eq!(
+                parse_metadata(&bad, "version", "teacher").unwrap_err().0,
+                403
+            );
+        }
+        for (key, changed) in [
+            ("owner_id", json!("other")),
+            ("scope", json!("shared")),
+            ("kind", json!("document")),
+            ("deleted_at", json!("deleted")),
+        ] {
+            let mut bad = value.clone();
+            bad["document"][key] = changed;
+            assert_eq!(
+                parse_metadata(&bad, "version", "teacher").unwrap_err().0,
+                403
+            );
+        }
+        for size in [json!(0), json!(MAX_AVATAR + 1), json!("1024")] {
+            let mut bad = value.clone();
+            bad["size_bytes"] = size;
+            assert_eq!(
+                parse_metadata(&bad, "version", "teacher").unwrap_err().0,
+                404
+            );
+        }
+        for path in [json!(""), json!(null), json!(7)] {
+            let mut bad = value.clone();
+            bad["object_path"] = path;
+            assert_eq!(
+                parse_metadata(&bad, "version", "teacher").unwrap_err().0,
+                404
+            );
+        }
+    }
 }

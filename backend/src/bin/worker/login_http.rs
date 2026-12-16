@@ -349,6 +349,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn legacy_method_and_json_content_type_contract() {
+        let response = respond(
+            Request::get("/functions/v1/human-login")
+                .body(Body::empty())
+                .unwrap(),
+            PORTAL,
+            async |_| panic!("reservation"),
+            async |_, _| panic!("auth"),
+            async |_| panic!("profile"),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(
+            result(response, 405).await,
+            json!({"error":"method_not_allowed"})
+        );
+
+        let mut request = post(r#"{"identifier":"x","password":"x"}"#);
+        request
+            .headers_mut()
+            .insert("content-type", HeaderValue::from_static("text/plain"));
+        let response = respond(
+            request,
+            PORTAL,
+            async |_| panic!("reservation"),
+            async |_, _| panic!("auth"),
+            async |_| panic!("profile"),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        assert_eq!(
+            result(response, 415).await,
+            json!({"error":"json_required"})
+        );
+
+        let mut options = Request::options("/functions/v1/human-login")
+            .body(Body::empty())
+            .unwrap();
+        options
+            .headers_mut()
+            .insert("origin", HeaderValue::from_static(PORTAL));
+        let response = respond(
+            options,
+            PORTAL,
+            async |_| panic!("reservation"),
+            async |_, _| panic!("auth"),
+            async |_| panic!("profile"),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        assert!(
+            response
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
     async fn login_limits_and_profile_failures_are_private() {
         for (reservation, auth_error, profile, status, error) in [
             ("invalid_credentials", 0, Ok(false), 401, FAILURE),

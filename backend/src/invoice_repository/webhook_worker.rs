@@ -4,6 +4,7 @@ use super::{
     ReadError, arguments, parse_uuid_bytes,
     period::{stamp, utc},
 };
+mod dao;
 use hmac::{Hmac, Mac};
 use jiff::{SignedDuration, Timestamp};
 use serde::Deserialize;
@@ -82,8 +83,10 @@ fn alias(r: &PgRow) -> Result<String> {
 // downgrade or reassignment between those calls suppresses the signing key.
 fn allowed(r: &PgRow, now: Timestamp) -> Result<bool> {
     let internal = text(r, "edition")? == Some("internal");
-    let accounting = flag(r, "accounting")?;
-    if flag(r, "revoked")?
+    let accounting = dao::present(r, "accounting_issuer")?;
+    if dao::present(r, "subscription_revoked")?
+        || dao::present(r, "key_revoked")?
+        || dao::present(r, "organisation_archived")?
         || !flag(r, "issuer_active")?
         || r.try_get::<i32, _>("integration_version")? != r.try_get::<i32, _>("key_version")?
         || time(r, "expiry")?.is_none_or(|t| t <= now)
@@ -99,7 +102,7 @@ fn allowed(r: &PgRow, now: Timestamp) -> Result<bool> {
         if accounting {
             return Ok(flag(r, "accounting_staff")?
                 && flag(r, "accounting_read")?
-                && flag(r, "invoice_linked")?);
+                && dao::present(r, "linked_invoice")?);
         }
         if release.is_some() {
             return Ok(false);
@@ -120,7 +123,7 @@ fn allowed(r: &PgRow, now: Timestamp) -> Result<bool> {
         if accounting
             || premium.is_some()
             || !flag(r, "academy_admin")?
-            || !flag(r, "confirmed")?
+            || !dao::present(r, "email_confirmed_at")?
             || text(r, "purpose")? != Some("academy-webhook")
             || release.is_none()
             || release != text(r, "release_commit")?
@@ -141,18 +144,11 @@ fn allowed(r: &PgRow, now: Timestamp) -> Result<bool> {
             }
         }
     }
-    Ok(text(r, "invoice")?.is_none() && flag(r, "run_linked")? && flag(r, "published")?)
+    Ok(text(r, "invoice")?.is_none()
+        && dao::present(r, "linked_run")?
+        && !dao::present(r, "run_archived")?
+        && flag(r, "published")?)
 }
-
-const FACTS:&str="select organisation_id::text company,destination,integration_version,key_version,purpose,
-      (subscription_revoked is not null or key_revoked is not null or organisation_archived is not null) revoked,
-      expires_at::text expiry,issuer_active,issuer_staff,academy_admin,email_confirmed_at is not null confirmed,
-      accounting_issuer is not null accounting,accounting_read,accounting_staff,linked_invoice is not null invoice_linked,
-      linked_run is not null and run_archived is null run_linked,published,edition,platform_lms,premium_enabled,activation,
-      version,webhook_access_epoch,premium_version,release_commit,licensed_release,academy_release_commit,modules::text parts,
-      starts_at::text start,licence_end::text end_at,event_id::text,event_type,invoice_id::text invoice,course_id::text course,
-      occurred_at::text occurrence,id::text delivery,available_at::text ready, attempts
-   from private.webhook_facts";
 
 fn after(now: Timestamp, seconds: i64) -> Result<String> {
     now.checked_add(SignedDuration::from_secs(seconds))
@@ -171,20 +167,9 @@ async fn lease(db: &mut PgConnection, args: Destinations, now: Timestamp) -> Res
         .bind(expiry).execute(&mut *db).await?;
     let earliest = after(now, -86400)?;
     let mut cursor: Option<(String, String)> = None;
-    let query=format!("{FACTS} where available_at<=$1::text::timestamptz and occurred_at>=$2::text::timestamptz and attempts<5
-      and (organisation_id,destination) in(select * from unnest($3::text[]::uuid[],$4::text[]))
-      and ($5::text is null or (available_at,id)>($5::text::timestamptz,$6::text::uuid))
-      order by available_at,id limit 64");
+    let ready = utc(now);
     loop {
-        let page = sqlx::query(sqlx::AssertSqlSafe(query.as_str()))
-            .bind(utc(now))
-            .bind(&earliest)
-            .bind(&companies)
-            .bind(&aliases)
-            .bind(cursor.as_ref().map(|c| &c.0))
-            .bind(cursor.as_ref().map(|c| &c.1))
-            .fetch_all(&mut *db)
-            .await?;
+        let page = dao::page(db, &ready, &earliest, &companies, &aliases, cursor.as_ref()).await?;
         for r in &page {
             if !allowed(r, now)? {
                 continue;
@@ -251,14 +236,7 @@ fn signed_delivery(
 
 async fn prepare(db: &mut PgConnection, p: Reference) -> Result<Value> {
     ids(&p.p_id, &p.p_token)?;
-    sqlx::query("select set_config('luminovia.webhook_id',$1,true),set_config('luminovia.webhook_lease',$2,true)")
-        .bind(&p.p_id).bind(&p.p_token).execute(&mut *db).await?;
-    let source =
-        format!("select * from ({FACTS}) f join private.webhook_secret k on k.id=f.delivery::uuid");
-    let Some(r) = sqlx::query(sqlx::AssertSqlSafe(source))
-        .fetch_optional(db)
-        .await?
-    else {
+    let Some(r) = dao::signing_record(db, &p).await? else {
         return Ok(Value::Null);
     };
     if !allowed(&r, Timestamp::now())? {

@@ -5,6 +5,7 @@ use super::*;
 use jiff::Timestamp;
 use sqlx::postgres::PgRow;
 use std::collections::{BTreeSet, HashMap};
+mod dao;
 mod detail;
 pub(in crate::invoice_repository) use detail::desk;
 mod schedule;
@@ -144,12 +145,16 @@ pub(super) async fn page(db: &mut PgConnection, p: Page) -> Result<Value> {
         .as_deref()
         .map(|s| s.parse::<Timestamp>().map(utc).map_err(|_| BAD))
         .transpose()?;
-    let mut rows=sqlx::query("select v.id::text,claim_id::text,status::text,created_at::text,reason,requires_coordination,group_id::text,review,job_id,title,time_zone,run_id,cancel,staff,lecturer_name
- from private.change_visible v where ($1::boolean is null or (status in ('applied','rejected','withdrawn'))=$1)
- and ($2::text is null or (job_id=$2 and current_job=$2::text::uuid)) and ($3::text is null or claim_id=$3::text::uuid)
- and (not $4 or review) and ($5::text is null or v.created_at<$5::text::timestamptz or (v.created_at=$5::text::timestamptz and v.id>$6::text::uuid))
- order by v.created_at desc,v.id limit 41")
- .bind(p.p_history).bind(p.p_job_id.as_deref().map(id).transpose()?).bind(p.p_claim_id.as_deref().map(id).transpose()?).bind(p.p_company_only).bind(at).bind(p.p_after_id.as_deref().map(id).transpose()?).fetch_all(&mut *db).await?;
+    let mut rows = dao::visible_page(
+        db,
+        p.p_history,
+        p.p_job_id.as_deref().map(id).transpose()?,
+        p.p_claim_id.as_deref().map(id).transpose()?,
+        p.p_company_only,
+        at,
+        p.p_after_id.as_deref().map(id).transpose()?,
+    )
+    .await?;
     let next = if rows.len() > 40 {
         rows.truncate(40);
         let last = rows.last().ok_or(INVALID)?;

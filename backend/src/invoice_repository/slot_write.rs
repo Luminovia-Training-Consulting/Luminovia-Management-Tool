@@ -4,7 +4,7 @@ use super::{
     ReadError,
     period::{stamp, utc},
 };
-use sqlx::{AssertSqlSafe, PgConnection};
+use sqlx::PgConnection;
 
 type Result<T> = std::result::Result<T, ReadError>;
 #[derive(Clone, Copy)]
@@ -25,19 +25,30 @@ impl Target {
         Self::Consent,
         Self::Academy,
     ];
-    pub fn views(self) -> (&'static str, &'static str) {
+    // The reader compares the statement byte for byte with current_query().
+    // Compile both the scoped view names and its command from the same literals.
+    fn binding(self) -> (&'static str, &'static str, &'static str) {
+        macro_rules! target {
+            ($claims:literal, $slots:literal) => {
+                ($claims, $slots, concat!("insert into private.", $slots, "(claim_id,lecturer_id,starts_at,ends_at)
+ select $1::text::uuid,$2::text::uuid,a::timestamptz,b::timestamptz from unnest($3::text[],$4::text[]) as x(a,b) /* reserved-session-v1 */"))
+            };
+        }
         match self {
-            Self::Allocate => ("allocate_claims", "allocate_slots"),
-            Self::Import => ("import_claims", "import_assignments"),
-            Self::Recorded => ("plan_cat_claims", "plan_cat_assignments"),
-            Self::Correction => ("correct_claims", "correct_slots"),
-            Self::Consent => ("replan_claims", "replan_slots"),
-            Self::Academy => ("academy_staff_claim", "academy_staff_sessions"),
+            Self::Allocate => target!("allocate_claims", "allocate_slots"),
+            Self::Import => target!("import_claims", "import_assignments"),
+            Self::Recorded => target!("plan_cat_claims", "plan_cat_assignments"),
+            Self::Correction => target!("correct_claims", "correct_slots"),
+            Self::Consent => target!("replan_claims", "replan_slots"),
+            Self::Academy => target!("academy_staff_claim", "academy_staff_sessions"),
         }
     }
-    pub fn statement(self) -> String {
-        format!("insert into private.{}(claim_id,lecturer_id,starts_at,ends_at)
- select $1::text::uuid,$2::text::uuid,a::timestamptz,b::timestamptz from unnest($3::text[],$4::text[]) as x(a,b) /* reserved-session-v1 */",self.views().1)
+    pub fn views(self) -> (&'static str, &'static str) {
+        let (source, slots, _) = self.binding();
+        (source, slots)
+    }
+    pub fn statement(self) -> &'static str {
+        self.binding().2
     }
     pub(super) async fn write(
         self,
@@ -98,7 +109,7 @@ impl Target {
         }
         let (starts, ends): (Vec<_>, Vec<_>) =
             spans.into_iter().map(|(a, b)| (utc(a), utc(b))).unzip();
-        let done = sqlx::query(AssertSqlSafe(self.statement()))
+        let done = sqlx::query(self.statement())
             .persistent(false)
             .bind(claim)
             .bind(teacher)

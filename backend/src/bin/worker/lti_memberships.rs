@@ -169,3 +169,35 @@ fn unauthorized() -> Response<Body> {
         .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
     response
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{BASE_PATH, endpoint, unauthorized};
+    use axum::body::to_bytes;
+
+    #[test]
+    fn membership_endpoint_requires_trusted_https_base() {
+        let id = "123e4567-e89b-12d3-a456-426614174000";
+        assert_eq!(
+            endpoint(&format!("https://lms.example{BASE_PATH}"), id)
+                .unwrap()
+                .as_str(),
+            format!("https://lms.example{BASE_PATH}/memberships/{id}")
+        );
+        assert!(endpoint(&format!("http://lms.example{BASE_PATH}"), id).is_none());
+        assert!(endpoint(&format!("https://user@lms.example{BASE_PATH}"), id).is_none());
+        assert!(endpoint("https://lms.example/elsewhere", id).is_none());
+    }
+
+    #[tokio::test]
+    async fn missing_or_noncanonical_bearer_gets_legacy_invalid_token_challenge() {
+        let response = unauthorized();
+        assert_eq!(response.status(), 401);
+        assert_eq!(response.headers()["www-authenticate"], "Bearer");
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap()["error"],
+            "invalid_token"
+        );
+    }
+}

@@ -43,7 +43,7 @@ pub(super) async fn dispatch(
         .ok_or((StatusCode::UNAUTHORIZED, "authentication_required"))?;
 
     // Validate the session through the same authenticated router as GET /me.
-    let session = super::forward(next, "account_me", bearer, b"{}".to_vec(), true).await?;
+    let session = super::forward(next, "account_me", bearer, "{}", true).await?;
     match session.status() {
         StatusCode::OK => (),
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {

@@ -186,6 +186,7 @@ async fn dispatch(
         .and_then(Result::ok)
         .ok_or((StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"));
     }
+    drop(fields);
     let response = forward(next, operation, auth, body, read).await?;
     Ok(response::translate(response).await)
 }
@@ -195,13 +196,13 @@ async fn forward(
     next: Next,
     operation: &str,
     auth: HeaderValue,
-    body: Vec<u8>,
+    body: impl Into<Body>,
     read: bool,
 ) -> Result<Response, Failure> {
     let rpc = axum::http::Request::post(format!("/rest/v1/rpc/{operation}"))
         .header(header::AUTHORIZATION, auth)
         .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(body))
+        .body(body.into())
         .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"))?;
     // A disconnected client must not cancel an admitted write mid-receipt.
     let response = if read {

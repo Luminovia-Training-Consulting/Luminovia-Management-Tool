@@ -142,3 +142,47 @@ fn is_format(ch: char) -> bool {
         0x13430..=0x1343f | 0x1bca0..=0x1bca3 | 0x1d173..=0x1d17a | 0xe0001 |
         0xe0020..=0xe007f)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn legacy_brand_rules_match_typescript_normalization_and_validation() {
+        let facts = json!({"academy_pdf_brand": {
+            "name": "Cafe\u{301}", "short_name": "Academy", "theme_color": "#2b8574"
+        }});
+        let brand = academy_pdf_brand("attendance", &facts).unwrap().unwrap();
+        assert_eq!(brand["name"], "Café");
+        assert_eq!(brand["theme_color"], "#2b8574");
+        for name in [" leading", "trailing ", "<b>", "a\u{200b}b", ""] {
+            let facts = json!({"academy_pdf_brand": {"name": name, "short_name": "A", "theme_color": "#abcdef"}});
+            assert_eq!(academy_pdf_brand("attendance", &facts), Err(503));
+        }
+        let bad_color = json!({"academy_pdf_brand": {"name": "A", "short_name": "A", "theme_color": "#ABCDEF"}});
+        assert_eq!(academy_pdf_brand("completion", &bad_color), Err(503));
+    }
+
+    #[test]
+    fn legacy_render_facts_require_string_lines_and_supported_passport_locale() {
+        let valid =
+            json!({"render_lines":["one"], "data":{"locale":"de"}, "issued_at":"2024-01-01"});
+        let rendered = render_facts("qualification_passport", &valid, None, None).unwrap();
+        assert_eq!(rendered["locale"], "de");
+        assert_eq!(rendered["issued_at"], "2024-01-01");
+        assert_eq!(
+            render_facts("attendance", &json!({"render_lines": []}), None, None),
+            Err(503)
+        );
+        assert_eq!(
+            render_facts(
+                "qualification_passport",
+                &json!({"render_lines":["x"],"data":{"locale":"fr"}}),
+                None,
+                None
+            ),
+            Err(503)
+        );
+    }
+}

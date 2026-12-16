@@ -50,13 +50,23 @@ pub(crate) async fn configured(app: Router) -> Result<Router, &'static str> {
 }
 
 pub(super) async fn snapshot(pool: &PgPool, hash: &str) -> Option<wire::Snapshot> {
-    let mut tx = pool.begin().await.ok()?;
-    sqlx::raw_sql("set transaction isolation level repeatable read, read only;set local timezone='UTC';set local datestyle='ISO, YMD';set local statement_timeout='3500ms';set local search_path=pg_catalog;").execute(&mut *tx).await.ok()?;
-    sqlx::query("select set_config('luminovia.calendar_hash',$1,true)")
-        .bind(hash)
-        .execute(&mut *tx)
+    let mut tx = pool
+        .begin_with("begin isolation level repeatable read, read only")
         .await
         .ok()?;
+    // One prepared round trip configures the snapshot. All settings expire
+    // with the transaction, including the caller-specific token digest.
+    sqlx::query(
+        "select pg_catalog.set_config('timezone','UTC',true),
+                pg_catalog.set_config('datestyle','ISO, YMD',true),
+                pg_catalog.set_config('statement_timeout','3500ms',true),
+                pg_catalog.set_config('search_path','pg_catalog',true),
+                pg_catalog.set_config('luminovia.calendar_hash',$1,true)",
+    )
+    .bind(hash)
+    .execute(&mut *tx)
+    .await
+    .ok()?;
     let (label, clock): (String, String) =
         sqlx::query_as("select label,transaction_timestamp()::text from private.feed_label")
             .fetch_one(&mut *tx)

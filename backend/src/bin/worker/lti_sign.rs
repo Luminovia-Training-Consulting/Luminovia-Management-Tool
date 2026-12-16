@@ -1,8 +1,7 @@
 //! Operator-provisioned RSA signing identity for the native LTI platform.
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use rsa::{BigUint, Pkcs1v15Sign, RsaPrivateKey, traits::PublicKeyParts};
+use rsa::{BoxedUint, PrivateKey, sha2::Sha256, traits::PrivateKeyParts};
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     env,
     fs::OpenOptions,
@@ -22,7 +21,7 @@ pub(super) struct Signing {
     kid: String,
     public_n: String,
     public_e: String,
-    key: RsaPrivateKey,
+    key: PrivateKey,
 }
 
 impl Signing {
@@ -34,6 +33,10 @@ impl Signing {
         let path = env::var_os("LUMINOVIA_LTI_SIGNING_KEY_FILE").ok_or(CONFIG)?;
         let raw = private_file(Path::new(&path))?;
         let jwk: Value = serde_json::from_slice(raw.as_bytes()).map_err(|_| CONFIG)?;
+        Self::from_jwk(issuer, &jwk)
+    }
+
+    fn from_jwk(issuer: String, jwk: &Value) -> Result<Self, &'static str> {
         let object = jwk.as_object().ok_or(CONFIG)?;
         let kid = object.get("kid").and_then(Value::as_str).ok_or(CONFIG)?;
         let public_n = object.get("n").and_then(Value::as_str).ok_or(CONFIG)?;
@@ -60,20 +63,12 @@ impl Signing {
         let dp = biguint(object.get("dp").and_then(Value::as_str).ok_or(CONFIG)?)?;
         let dq = biguint(object.get("dq").and_then(Value::as_str).ok_or(CONFIG)?)?;
         let qi = biguint(object.get("qi").and_then(Value::as_str).ok_or(CONFIG)?)?;
-        let one = BigUint::from(1u8);
-        if !(2048..=4096).contains(&n.bits())
-            || p <= one
-            || q <= one
-            || &p * &q != n
-            || dp != &d % (&p - &one)
-            || dq != &d % (&q - &one)
-            || qi >= p
-            || (&qi * &q) % &p != one
-        {
+        if !(2048..=4096).contains(&n.bit_width()) {
             return Err(CONFIG);
         }
-        let key = RsaPrivateKey::from_components(n, e, d, vec![p, q]).map_err(|_| CONFIG)?;
-        if !(2048..=4096).contains(&key.n().bits()) {
+        let key = PrivateKey::from_components(n, e, d, vec![p, q]).map_err(|_| CONFIG)?;
+        let qinv = Zeroizing::new(key.qinv().ok_or(CONFIG)?.retrieve());
+        if key.dp() != Some(&dp) || key.dq() != Some(&dq) || *qinv != qi {
             return Err(CONFIG);
         }
         Ok(Self {
@@ -144,14 +139,10 @@ impl Signing {
         let encoded_payload =
             URL_SAFE_NO_PAD.encode(serde_json::to_vec(&Value::Object(payload)).map_err(|_| ())?);
         let signing_input = format!("{encoded_header}.{encoded_payload}");
-        let digest = Sha256::digest(signing_input.as_bytes());
+        // RSA's getrandom feature supplies an OS RNG for private-operation blinding.
         let signature = self
             .key
-            .sign_with_rng(
-                &mut rand::rngs::OsRng,
-                Pkcs1v15Sign::new::<Sha256>(),
-                &digest,
-            )
+            .pkcs1v15_sign::<Sha256>(signing_input.as_bytes())
             .map_err(|_| ())?;
         Ok(format!(
             "{signing_input}.{}",
@@ -193,7 +184,7 @@ fn private_file(path: &Path) -> Result<Zeroizing<String>, &'static str> {
     ))
 }
 
-fn biguint(value: &str) -> Result<BigUint, &'static str> {
+fn biguint(value: &str) -> Result<BoxedUint, &'static str> {
     if value.is_empty()
         || value.len() > 683
         || !value
@@ -206,7 +197,7 @@ fn biguint(value: &str) -> Result<BigUint, &'static str> {
     if decoded.is_empty() || URL_SAFE_NO_PAD.encode(&*decoded) != value {
         return Err(CONFIG);
     }
-    Ok(BigUint::from_bytes_be(&decoded))
+    BoxedUint::from_be_slice(&decoded, 4096).map_err(|_| CONFIG)
 }
 
 fn valid_issuer(value: &str) -> bool {
@@ -234,4 +225,68 @@ fn key_id(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rsa::{Generate, traits::PublicKeyParts};
+
+    #[test]
+    fn imports_rsa_jwk_checks_crt_and_signs_rs256_launch() {
+        let key = PrivateKey::try_generate().unwrap();
+        let encode =
+            |value: &BoxedUint| URL_SAFE_NO_PAD.encode(value.to_be_bytes_trimmed_vartime());
+        let jwk = json!({
+            "kty": "RSA",
+            "kid": "test-key",
+            "alg": "RS256",
+            "use": "sig",
+            "key_ops": ["sign"],
+            "n": URL_SAFE_NO_PAD.encode(key.n_bytes()),
+            "e": URL_SAFE_NO_PAD.encode(key.e_bytes()),
+            "d": encode(key.d()),
+            "p": encode(key.primes()[0].as_ref()),
+            "q": encode(key.primes()[1].as_ref()),
+            "dp": encode(key.dp().unwrap()),
+            "dq": encode(key.dq().unwrap()),
+            "qi": encode(&key.qinv().unwrap().retrieve()),
+        });
+        let issuer = "https://lms.example";
+        let signing = Signing::from_jwk(issuer.into(), &jwk).unwrap();
+        for field in ["dp", "dq", "qi"] {
+            let mut invalid = jwk.clone();
+            invalid[field] = json!("AA");
+            assert!(
+                Signing::from_jwk(issuer.into(), &invalid).is_err(),
+                "{field}"
+            );
+        }
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let token = signing
+            .sign(
+                &json!({
+                    "subject": "learner",
+                    "client_id": "tool",
+                    "message_claims": {},
+                    "token_claims": {
+                        "iat": now,
+                        "exp": now + 120,
+                        "jti": "123e4567-e89b-12d3-a456-426614174000",
+                    }
+                }),
+                "test-nonce",
+                &json!({}),
+            )
+            .unwrap();
+        let (input, signature) = token.rsplit_once('.').unwrap();
+        let signature = URL_SAFE_NO_PAD.decode(signature).unwrap();
+        key.to_public_key()
+            .pkcs1v15_verify::<Sha256>(input.as_bytes(), &signature)
+            .unwrap();
+        assert_eq!(signing.jwks()["keys"][0]["n"], jwk["n"]);
+    }
 }

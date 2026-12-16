@@ -2,7 +2,7 @@
 //! untrusted issuer and deployment are used for the scoped key lookup.
 use super::*;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use rsa::{BigUint, Pkcs1v15Sign, RsaPublicKey, traits::PublicKeyParts};
+use rsa::{BoxedUint, Pkcs1v15Sign, PublicKey, traits::PublicKeyParts};
 
 const DEPLOYMENT: &str = "https://purl.imsglobal.org/spec/lti/claim/deployment_id";
 
@@ -54,7 +54,7 @@ fn lifetime(claims: &Value) -> Result<i64> {
     Ok(expiry)
 }
 
-pub(super) fn public_key(key: &Value, kid: &str) -> Result<RsaPublicKey> {
+pub(super) fn public_key(key: &Value, kid: &str) -> Result<PublicKey> {
     if key["kty"] != "RSA"
         || key["kid"] != kid
         || key.get("alg").is_some_and(|a| a != "RS256")
@@ -69,15 +69,27 @@ pub(super) fn public_key(key: &Value, kid: &str) -> Result<RsaPublicKey> {
     }
     let modulus = decode(field(&key["n"], 683)?)?;
     let exponent = decode(field(&key["e"], 8)?)?;
-    let rsa = RsaPublicKey::new(
-        BigUint::from_bytes_be(&modulus),
-        BigUint::from_bytes_be(&exponent),
-    )
-    .map_err(|_| DENIED)?;
-    if !(2048..=4096).contains(&rsa.n().bits()) {
+    let integer = |bytes: &[u8]| {
+        if bytes.is_empty() || bytes[0] == 0 {
+            return Err(DENIED);
+        }
+        BoxedUint::from_be_slice(bytes, (bytes.len() * 8) as u32).map_err(|_| DENIED)
+    };
+    PublicKey::new_with_size_limits(integer(&modulus)?, integer(&exponent)?, 2048..=4096)
+        .map_err(|_| DENIED)
+}
+
+fn verify_signature(key: &PublicKey, signed: &[u8], signature: &[u8]) -> Result<()> {
+    use rsa::sha2::{Digest, Sha256};
+    if signature.len() != key.size() {
         return Err(DENIED);
     }
-    Ok(rsa)
+    key.verify(
+        Pkcs1v15Sign::new::<Sha256>(),
+        &Sha256::digest(signed),
+        signature,
+    )
+    .map_err(|_| DENIED)
 }
 
 pub(super) async fn verify(
@@ -124,16 +136,29 @@ pub(super) async fn verify(
     }
     let key = public_key(&registration["key"], kid)?;
     let signature = decode(signature)?;
-    if signature.len() != key.size() {
-        return Err(DENIED);
-    }
-    key.verify(
-        Pkcs1v15Sign::new::<Sha256>(),
-        &Sha256::digest(signed.as_bytes()),
-        &signature,
-    )
-    .map_err(|_| DENIED)?;
+    verify_signature(&key, signed.as_bytes(), &signature)?;
     let expiry = lifetime(&claims)?;
     let at = jiff::Timestamp::from_second(expiry).map_err(|_| BAD)?;
     Ok(json!({"claims":claims, "registration":registration, "expiresAt":at.to_string()}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rs256_accepts_independent_signature_only_for_bound_message_and_key() {
+        // Fixed external PKCS#1 v1.5 / SHA-256 vector. No private material.
+        let mut jwk = json!({"kid":"tool","kty":"RSA","e":"AQAB","n":"jxfNNGkzZg5qVm947R0uevUX1V1JE-mfZ8-DsGkffB51EOtKghpwWn1j3P6qCSeagiFCxzO5L7bKjniYGB9qKuLSslOeKzL-qf3CNVnQoLBqMTkIMh6oG7C1dGo0mWxT1CgbeNUYX6rzvFCX6Yyut_C-_bGFG60CKLQSCuheY9T7LsMNoKCzoRFG-CFWt-KcA6ir0DoJi9bC-9-Smvi_GfyDvDM5TzSCvNiEbMUTNc2VMWepnXwCdYDexVDqNQ6xXJa8PWlMAgiy5DxjWmla82l_eqVwPN6binEuQ7OQAL2W5i-WjUs2bh_T-8j0hE495hNgOootjUKe0QueythMLw"});
+        let sig = decode("PTXFGqQJPK6P_FpPo_HkyMHO06xHbwSaYZ4OEMw3B6MfoBjwD4M_7MduE05sjI7t_J98Nw0SvDY6fjXqW-JW5dZv98YlOAKS3PSkosBwbOZMUiBPrr4y6AGd-bXEbiDpbeQS-8BfZ280bvu70ZMwkX-cwqzk5hVXbD_4MNdwC2erCKXvmJ9PqP2NMvTG9A_M2aB2FoHc5s5DDoFqfSWKtHfVk6akD3-sMCS6azSQQPheSPHs--UX2CVqlDEvRrHqwyjuZ5ZI3Tnvf98zHtu8_mWGBrNdLarxzrGoAqrkOeUj5pX_c5ZAHwT7AhjfWvo04Xe0GI-A33h_VV4LZ8a5_g").unwrap();
+        let key = public_key(&jwk, "tool").unwrap();
+        assert!(verify_signature(&key, b"header.payload", &sig).is_ok());
+        assert!(verify_signature(&key, b"header.changed", &sig).is_err());
+        assert!(verify_signature(&key, b"header.payload", &sig[1..]).is_err());
+        assert!(public_key(&jwk, "other").is_err());
+        for n in [vec![], vec![0; 256], vec![255; 255], vec![255; 513]] {
+            jwk["n"] = json!(URL_SAFE_NO_PAD.encode(n));
+            assert!(public_key(&jwk, "tool").is_err());
+        }
+    }
 }
