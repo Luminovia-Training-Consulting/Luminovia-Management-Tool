@@ -253,7 +253,7 @@ mod tests {
         let mut out = Vec::new();
         worklists(&mut out)?;
         // Independent ceilings prevent progress in one area masking regressions elsewhere.
-        let ceilings = [206, 209, 232, 231, 236, 199];
+        let ceilings = [206, 209, 232, 231, 232, 199];
         let mut totals = [0usize; 6];
         let mut remaining = [0usize; 6];
         for line in std::str::from_utf8(&out).unwrap().lines().skip(1) {
@@ -426,6 +426,7 @@ mod tests {
             "academy_operator/administrator.rs",
             "academy_operator/status.rs",
             "maintenance/alerts/mod.rs",
+            "maintenance/push.rs",
             "maintenance/publication/mod.rs",
             "maintenance/publication/course.rs",
             "maintenance/publication/matching.rs",

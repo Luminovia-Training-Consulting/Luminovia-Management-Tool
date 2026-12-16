@@ -353,7 +353,7 @@ lane	baseline	file
 5	5	invoice_repository/course_series/offer.rs
 5	5	invoice_repository/course_series.rs
 5	5	invoice_repository/assessments/grade.rs
-5	5	bin/maintenance/push.rs
+5	5	bin/maintenance/push/dao.rs
 5	4	invoice_repository/workspace/detail.rs
 5	4	invoice_repository/summary.rs
 5	4	invoice_repository/pathways/assessments.rs

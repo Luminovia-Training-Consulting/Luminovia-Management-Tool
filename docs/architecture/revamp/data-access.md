@@ -149,7 +149,7 @@ statements are still isolated for compatibility.
   locks and the first-element lookup in the migration ledger. These statements
   contain no user-supplied SQL. Deployment and database identity are checked
   before allowing administrative operations.
-- The publication audit and offer status update, six mail delivery calls and
+- The push key rotation, publication audit and offer status update, six mail delivery calls and
   thirteen consent writes retain exact statement identities checked by the
   installer. Replacing them requires changing the matching installer gates.
   Academy membership now shares generated statement signatures with the
@@ -184,10 +184,10 @@ legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
 The current inventory has 2,618 explicit SQLx query prefixes in 656
-source files. Of these, 1,361 occur in 273 files named `dao.rs` or ending in
+source files. Of these, 1,366 occur in 274 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 1,305 bound statement calls,
-including 1,294 in DAOs. The remaining 1,313 SQLx markers form the
+markers alone cannot prove use of a builder. There are 1,309 bound statement calls,
+including 1,298 in DAOs. The remaining 1,309 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
