@@ -1,6 +1,6 @@
 //! Preserve the digest notation of room-owned message links. A reply is
 //! covered if either endpoint belongs to the reviewed room.
-use super::super::{Result, uuid};
+use super::super::{Result, key_filter::Key, uuid};
 use crate::invoice_repository::builder;
 use sea_query::{Expr, ExprTrait, Query};
 
@@ -58,10 +58,26 @@ fn endpoint(input: &str) -> Option<(&str, &str)> {
     (id.len() == 36).then_some((column, id))
 }
 
+pub(in crate::invoice_repository::deletion_review) fn direct_reply(id: &str) -> String {
+    format!("{} or {}", Key::Message.one(id), Key::ReplyTo.one(id))
+}
+
 pub(super) fn lower(input: &str) -> Result<Option<Expr>> {
     let Some((alias, body)) = super::outer_column(input) else {
         return Ok(None);
     };
+    if alias == "x" {
+        if let Some(id) = body.strip_prefix("message_id='").and_then(|s| s.get(..36)) {
+            if direct_reply(id).strip_prefix("x.") == Some(body) {
+                let key = builder::uuid(&uuid(id)?);
+                return Ok(Some(
+                    Expr::col(("x", "message_id"))
+                        .eq(key.clone())
+                        .or(Expr::col(("x", "reply_to_id")).eq(key)),
+                ));
+            }
+        }
+    }
     let (first, second) = match body.split_once(" or ") {
         Some((first, rest)) => (first, Some(rest)),
         None => (body, None),

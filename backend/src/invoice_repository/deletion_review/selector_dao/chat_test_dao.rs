@@ -132,6 +132,20 @@ async fn chat_message_selectors_preserve_room_ownership() {
         assert_eq!(typed, old, "{input}");
         assert_eq!(typed, expected, "{input}");
     }
+    for (message, expected) in [(id(11), id(21)), (id(12), id(23))] {
+        let rule = chat::direct_reply(&message);
+        assert_eq!(
+            rule,
+            format!("x.message_id='{message}'::uuid or x.reply_to_id='{message}'::uuid")
+        );
+        assert!(chat::lower(&rule).unwrap().is_some());
+        let typed = selected(&mut tx, &room, predicate(&rule).unwrap()).await;
+        assert_eq!(
+            typed,
+            selected(&mut tx, &room, compatibility(&rule).unwrap()).await
+        );
+        assert_eq!(typed, [expected]);
+    }
     let input = format!("(({replies}))");
     let typed = selected(&mut tx, &room, predicate(&input).unwrap().not()).await;
     let old = selected(&mut tx, &room, compatibility(&input).unwrap().not()).await;

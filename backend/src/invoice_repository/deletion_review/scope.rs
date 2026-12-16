@@ -91,35 +91,31 @@ impl Scope {
             _ if remaining::root(kind).is_some() => remaining::scope(c, kind, &id)?,
             _ => return Err(DENIED),
         };
-        if let Some(messages) = s.selector("public.messages") {
-            s.add("private.chat_message_draft_imports",format!("x.first_message_id in (select message.id from public.messages message where {})",messages.replace("x.","message.")));
-        }
-        let mut items = Vec::new();
-        if let Some(rooms) = s.selector("public.chat_rooms") {
-            let rooms = format!(
-                "x.room_id in (select r.id from public.chat_rooms r where {})",
-                rooms.replace("x.", "r.")
-            );
-            s.add("private.chat_archives", &rooms);
-            items.push(format!(
-                "x.archive_id in (select a.id from private.chat_archives a where {})",
-                rooms.replace("x.", "a.")
-            ));
-        }
-        if let Some(m) = s.selector("public.messages") {
-            items.push(format!(
-                "x.message_id in (select m.id from public.messages m where {})",
-                m.replace("x.", "m.")
-            ));
-        }
-        if !items.is_empty() {
-            s.add("private.chat_archive_messages", items.join(" or "));
-        }
+        s.archives();
         if kind == "account" {
             s.merge();
         }
         removal::cleanup::Cleanup::include(db, &mut s).await?;
         Ok(s)
+    }
+    pub(super) fn archives(&mut self) {
+        use selector_dao::archive;
+        let mut items = Vec::with_capacity(2);
+        // Keep the historical table and selector order used by review hashes.
+        let message = self.selector("public.messages").map(|rule| {
+            let (draft, message) = archive::messages(&rule);
+            self.add("private.chat_message_draft_imports", draft);
+            message
+        });
+        if let Some(rule) = self.selector("public.chat_rooms") {
+            let (room, archive) = archive::rooms(&rule);
+            self.add("private.chat_archives", room);
+            items.push(archive);
+        }
+        items.extend(message);
+        if !items.is_empty() {
+            self.add("private.chat_archive_messages", items.join(" or "));
+        }
     }
     pub(super) fn base(c: &Catalog, kind: &str, id: &str) -> Result<Self> {
         let id = uuid(id)?;
@@ -267,7 +263,7 @@ impl Scope {
                     pos,
                     (
                         "private.course_submissions".into(),
-                        format!("x.version_id in ('{}')", versions.join("','")),
+                        selector_dao::document::submissions(&versions),
                     ),
                 );
             }

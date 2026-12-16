@@ -1,6 +1,6 @@
 //! Course, assignment and version ownership with fixed table/column pairs.
 //! The run must exist in the caller's view even when its UUID is known.
-use super::{Result, frozen, group, key_filter};
+use super::{Result, group, key_filter, parent_keys};
 use sea_query::{Expr, ExprTrait, JoinType, Query};
 
 const ASSIGNMENT: &str = "x.assignment_id in (select assignment.id from private.course_assignments assignment\n      join public.course_runs scoped on scoped.id = assignment.run_id where ";
@@ -24,29 +24,6 @@ pub(in crate::invoice_repository::deletion_review) fn dependents(
 
 pub(in crate::invoice_repository::deletion_review) fn run_settings(run: &str) -> String {
     format!("x.run_id in (select x.id from public.course_runs x where {run})")
-}
-
-fn parent(input: &str, scoped: bool) -> Result<Option<Expr>> {
-    if input.contains("y.") || (scoped && input.contains("x.")) {
-        return Ok(None);
-    }
-    let normalized;
-    let rule = if scoped {
-        normalized = input.replace("scoped.", "x.");
-        normalized.as_str()
-    } else {
-        input
-    };
-    if let Some(keys) = key_filter::lower(rule)? {
-        return Ok(Some(keys));
-    }
-    if !rule
-        .trim_start_matches('(')
-        .starts_with("x.id = any(array[")
-    {
-        return Ok(None);
-    }
-    frozen::lower(rule)
 }
 
 // The inner relation always has a fresh alias. It must not inherit the
@@ -106,7 +83,7 @@ fn projection(part: &str) -> Result<Option<Expr>> {
     let Some(body) = query.strip_prefix(prefix).and_then(|s| s.strip_suffix(')')) else {
         return Ok(None);
     };
-    let Some(filter) = parent(body, scoped)? else {
+    let Some(filter) = parent_keys(body, if scoped { "scoped." } else { "x." })? else {
         return Ok(None);
     };
     let ids = Query::select()
@@ -127,7 +104,7 @@ fn attempt_arm(part: &str) -> Result<Option<Expr>> {
     else {
         return Ok(None);
     };
-    let Some(filter) = parent(body, true)? else {
+    let Some(filter) = parent_keys(body, "scoped.")? else {
         return Ok(None);
     };
     let assigned = Query::select()

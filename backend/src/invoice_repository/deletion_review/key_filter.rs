@@ -19,6 +19,10 @@ pub(super) enum Key {
     Course,
     TargetRun,
     SourceClaim,
+    Message,
+    Reply,
+    ReplyTo,
+    Page,
     ReplacementClaim,
 }
 
@@ -53,6 +57,10 @@ impl Key {
             Self::Course => "course_id",
             Self::TargetRun => "target_run_id",
             Self::SourceClaim => "source_claim_id",
+            Self::Message => "message_id",
+            Self::Reply => "reply_id",
+            Self::ReplyTo => "reply_to_id",
+            Self::Page => "page_id",
             Self::ReplacementClaim => "replacement_claim_id",
         }
     }
@@ -116,6 +124,10 @@ impl Column {
             Key::Course,
             Key::TargetRun,
             Key::SourceClaim,
+            Key::Message,
+            Key::Reply,
+            Key::ReplyTo,
+            Key::Page,
             Key::ReplacementClaim,
         ]
         .into_iter()

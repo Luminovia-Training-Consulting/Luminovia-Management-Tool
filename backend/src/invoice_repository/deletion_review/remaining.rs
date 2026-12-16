@@ -1,6 +1,7 @@
 //! Review-only roots. Physical removal has its own, narrower registry.
 use super::*;
 use authority::Actor;
+use key_filter::Key;
 pub(super) fn root(kind: &str) -> Option<&'static str> {
     roots_dao::additional(kind)
 }
@@ -10,10 +11,7 @@ pub(super) fn scope(c: &Catalog, kind: &str, id: &str) -> Result<Scope> {
     let mut s = Scope::base(c, kind, &id)?;
     match kind {
         "assignment" => {
-            s.add(
-                "private.assignment_removal_appeals",
-                format!("x.claim_id='{id}'::uuid"),
-            );
+            s.add("private.assignment_removal_appeals", Key::Claim.one(&id));
             let notice =
                 format!("kind='course_assignment_removal_appeal' and resource_id='{id}'::uuid");
             s.add("public.notifications", &notice);
@@ -35,7 +33,7 @@ pub(super) fn scope(c: &Catalog, kind: &str, id: &str) -> Result<Scope> {
                 "private.wiki_revision_attachments",
                 "private.wiki_revision_course_templates",
             ] {
-                s.add(table, format!("x.page_id='{id}'::uuid"));
+                s.add(table, Key::Page.one(&id));
             }
         }
         "message" => {
@@ -45,16 +43,13 @@ pub(super) fn scope(c: &Catalog, kind: &str, id: &str) -> Result<Scope> {
                 "private.chat_hidden_messages",
                 "private.chat_topic_message_pins",
             ] {
-                s.add(table, format!("x.message_id='{id}'::uuid"));
+                s.add(table, Key::Message.one(&id));
             }
             s.add(
                 "private.chat_message_replies",
-                format!("x.message_id='{id}'::uuid or x.reply_to_id='{id}'::uuid"),
+                selector_dao::chat::direct_reply(&id),
             );
-            s.add(
-                "private.chat_reply_requests",
-                format!("x.reply_id='{id}'::uuid"),
-            );
+            s.add("private.chat_reply_requests", Key::Reply.one(&id));
         }
         _ => {}
     }

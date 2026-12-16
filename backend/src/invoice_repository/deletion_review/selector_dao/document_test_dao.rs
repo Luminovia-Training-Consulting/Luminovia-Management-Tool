@@ -39,6 +39,7 @@ async fn document_links_resolve_only_owned_versions() {
             ("document_version_id", Kind::Uuid),
             ("submitted_version_id", Kind::Uuid),
             ("file_version_id", Kind::Uuid),
+            ("version_id", Kind::Uuid),
         ],
     )
     .await;
@@ -69,11 +70,33 @@ async fn document_links_resolve_only_owned_versions() {
                 ("document_version_id", a),
                 ("submitted_version_id", b),
                 ("file_version_id", c),
+                ("version_id", a),
             ],
         )
         .await;
     }
     dao_fixture::row(&mut tx, "version_link_fixture", &[("id", "null")]).await;
+    let versions = document::submissions(&[first.into(), first.into()]);
+    assert_eq!(versions, format!("x.version_id in ('{first}','{first}')"));
+    let merged = format!(
+        "(({versions}) or ({}))",
+        document::submissions(&[second.into()])
+    );
+    for (input, expected) in [(&versions, &["a"][..]), (&merged, &["a", "d"])] {
+        assert!(document::lower(input).unwrap().is_some());
+        let typed = selected(&mut tx, predicate(input).unwrap()).await;
+        assert_eq!(
+            typed,
+            selected(&mut tx, compatibility(input).unwrap()).await
+        );
+        assert_eq!(typed, expected);
+    }
+    assert!(
+        document::lower(&format!("{versions} and x.active"))
+            .unwrap()
+            .is_none()
+    );
+    assert!(document::lower("x.version_id in ('invalid')").is_err());
     let mut scope = Scope::default();
     let table = "public.document_versions";
     scope.add(table, Key::Document.one(doc));

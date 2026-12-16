@@ -12,6 +12,9 @@ use group::group;
 pub(super) mod appeal;
 #[cfg(test)]
 mod appeal_test_dao;
+pub(super) mod archive;
+#[cfg(test)]
+mod archive_test_dao;
 pub(super) mod chat;
 #[cfg(test)]
 mod chat_test_dao;
@@ -33,6 +36,29 @@ pub(super) mod request;
 mod request_test_dao;
 use sea_query::{Expr, ExprTrait};
 use std::fmt::Write as _;
+
+fn parent_keys(input: &str, alias: &str) -> Result<Option<Expr>> {
+    if input.contains("y.") || (alias != "x." && input.contains("x.")) {
+        return Ok(None);
+    }
+    let normalized;
+    let rule = if alias != "x." {
+        normalized = input.replace(alias, "x.");
+        normalized.as_str()
+    } else {
+        input
+    };
+    if let Some(keys) = key_filter::lower(rule)? {
+        return Ok(Some(keys));
+    }
+    if !rule
+        .trim_start_matches('(')
+        .starts_with("x.id = any(array[")
+    {
+        return Ok(None);
+    }
+    frozen::lower(rule)
+}
 
 // Accept only the encoding emitted by PostgreSQL quote_literal for composite
 // keys. Do not treat punctuation in a key as syntax.
@@ -90,6 +116,9 @@ pub(super) fn predicate(input: &str) -> Result<Expr> {
         return Ok(keys);
     }
     if let Some(condition) = frozen::lower(input)? {
+        return Ok(condition);
+    }
+    if let Some(condition) = archive::lower(input)? {
         return Ok(condition);
     }
     if let Some(condition) = course::lower(input)? {
