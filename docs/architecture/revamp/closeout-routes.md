@@ -1,7 +1,7 @@
 # Native function route verification
 
 The standalone Rust check passed locally against the working tree based on
-`f06ef63`. All three tests passed from both the repository root and `backend/`.
+`5fd0778`. All 18 tests passed from both the repository root and `backend/`.
 Run these commands from the repository root to reproduce the check.
 
 ```sh
@@ -41,6 +41,33 @@ switch is off. Both secondary listeners must appear in the historical
 retirement list. Each of the 13 listener files independently fails admission
 to a positive-control native package inventory. The recovery URL is a
 separate 410 response in storage-only mode. It adds no listener.
+
+## Calendar and integration compatibility
+
+The standalone test binary includes the production Rust calendar renderer and
+company integration decision functions. The tests cover their existing
+characterization fixtures, the private event UID and calendar properties,
+integration route aliases and error status mapping. They check the three
+legacy operation names against the two adapters. The server-side worker's
+unprefixed alias is validated at the decision boundary only. The public
+HTTP listener uses the `/functions/v1/` prefix.
+
+A separate local Rust fixture ran 18 additional handler tests. The 15
+calendar route and wire tests used the actual HTTP adapter with synthetic
+snapshots. They include lost assignment access, retained private events,
+same-ID edits, generic failure bodies and the second authorization read.
+Three integration tests exercise the actual request preparation and result
+projection against the old digest and receipt fixtures. They cover encoded
+duplicate fields, unexpected enrolment data, browser-origin denial, paging,
+rate limiting and safe output fields. The isolated harness used unreachable
+storage-dispatch stubs for integration. It did not issue database writes.
+The corresponding tests live in `backend/src/bin/calendar/mod.rs` and
+`backend/src/invoice_repository/integration_worker/http.rs`.
+
+Both mixed-profile listeners remain required by their existing branches.
+Retiring them requires the operational evidence below and an intentional
+update to the source inventory checks. Preserve the Rust fixtures after
+removing the legacy source comparisons.
 
 ## Evidence still needed on the installed host
 

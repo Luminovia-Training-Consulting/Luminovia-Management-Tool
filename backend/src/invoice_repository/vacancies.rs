@@ -7,10 +7,6 @@ pub(super) use dao::available;
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::HashMap;
 
-pub(super) const ANALYTICS_TIMES: &str = "select job_id::text as claim_id,starts_at::text from private.analytics_job_times where job_id=any($1::text[]::uuid[])";
-
-pub(super) const CONTROL_TIMES: &str = "select job_id::text as claim_id,starts_at::text from private.control_job_times where job_id=any($1::text[]::uuid[])";
-
 pub(super) struct Offer {
     pub row: PgRow,
     pub start: Timestamp,

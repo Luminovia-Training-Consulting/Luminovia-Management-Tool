@@ -3,7 +3,7 @@
 use crate::invoice_repository::{
     analytics,
     builder::{statement, text, uuid_set},
-    control, vacancies,
+    control,
 };
 use sea_query::{Query, SelectStatement};
 use std::sync::LazyLock;
@@ -54,55 +54,53 @@ pub(in crate::invoice_repository) fn signatures(view: &str) -> &'static [&'stati
         ]
         .map(|s| statement(&starts(s, &[])).0.0)
     });
-    static LIST: LazyLock<[&str; 20]> = LazyLock::new(|| {
+    static LIST: LazyLock<[&str; 10]> = LazyLock::new(|| {
         [
-            ARCHIVE_STARTS,
             &SQL[0],
-            TARGET_STARTS,
             &SQL[1],
-            REVEAL_STARTS,
             &SQL[2],
-            RELEASE_STARTS,
             &SQL[3],
-            SWAP_STARTS,
             &SQL[4],
-            LIBRARY_OFFER_SLOTS,
             &SQL[5],
-            analytics::JOBS,
             analytics::signatures("analytics_job_times")[0],
-            vacancies::ANALYTICS_TIMES,
             &SQL[6],
-            control::JOBS,
             control::job_signature(),
-            vacancies::CONTROL_TIMES,
             &SQL[7],
         ]
     });
     match view {
-        "academy_archive_sessions" => &LIST[0..2],
-        "target_course_times" => &LIST[2..4],
-        "reader_release_session_times" => &LIST[4..6],
-        "release_session_times" => &LIST[6..8],
-        "swap_job_times" => &LIST[8..10],
-        "library_offer_slots" => &LIST[10..12],
-        "analytics_job_times" => &LIST[12..16],
-        "control_job_times" => &LIST[16..20],
+        "academy_archive_sessions" => &LIST[..1],
+        "target_course_times" => &LIST[1..2],
+        "reader_release_session_times" => &LIST[2..3],
+        "release_session_times" => &LIST[3..4],
+        "swap_job_times" => &LIST[4..5],
+        "library_offer_slots" => &LIST[5..6],
+        "analytics_job_times" => &LIST[6..8],
+        "control_job_times" => &LIST[8..10],
         _ => &[],
     }
 }
 
-const LIBRARY_OFFER_SLOTS: &str = "select job_id::text as claim_id,starts_at::text from private.library_offer_slots where job_id=any($1::text[]::uuid[])";
-
-const ARCHIVE_STARTS: &str = "select id::text as claim_id,starts_at::text from private.academy_archive_sessions where id=any($1::text[]::uuid[])";
-
-const TARGET_STARTS: &str = "select course_run_id::text as claim_id,starts_at::text from private.target_course_times where course_run_id=any($1::text[]::uuid[])";
-
-const REVEAL_STARTS: &str = "select claim_id::text as claim_id,starts_at::text from private.reader_release_session_times where claim_id=any($1::text[]::uuid[])";
-
-const RELEASE_STARTS: &str = "select claim_id::text,starts_at::text from private.release_session_times where claim_id=any($1::text[]::uuid[])";
-
-const SWAP_STARTS: &str = "select job_id::text as claim_id,starts_at::text from private.swap_job_times where job_id=any($1::text[]::uuid[])";
-
+#[test]
+fn current_signatures_remain_bound_to_their_own_reader() {
+    for (view, source) in [
+        ("academy_archive_sessions", Source::Archive),
+        ("target_course_times", Source::Target),
+        ("reader_release_session_times", Source::Reveal),
+        ("release_session_times", Source::Release),
+        ("swap_job_times", Source::Swap),
+        ("library_offer_slots", Source::LibraryOffer),
+        ("analytics_job_times", Source::Analytics),
+        ("control_job_times", Source::Control),
+    ] {
+        let (sql, args) = statement(&starts(source, &["first", "second"]));
+        let allowed = signatures(view);
+        assert!(allowed.contains(&sql.0.as_str()), "{view}");
+        assert_eq!(args.0.0.len(), 1);
+        assert!(allowed.iter().all(|q| q.contains(view)));
+    }
+    assert!(signatures("unknown").is_empty());
+}
 pub(super) async fn earliest(
     db: &mut sqlx::PgConnection,
     source: Source,

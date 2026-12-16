@@ -416,29 +416,30 @@ function preparePlanner(workspace, cargo, build) {
 
 // Stage only regular, non-executable Git blobs selected by the native planner.
 // Retain their verified bytes across compilation, just like generated files.
-function serviceInputs(sourceRoot, workspace, commit, names, artifacts, inputs) {
-    const paths = new Set(names);
-    for (const name of names) {
+function serviceInputs(sourceRoot, workspace, commit, names, artifacts, inputs, plan, nativeCompose) {
+    // Keep an independent path boundary before passing arguments to Git.
+    const expected = new Set(names);
+    if (!expected.size || expected.size !== names.length)
+        throw new Error("Invalid native service inventory.");
+    for (const name of expected) {
         safePath(name);
-        if (!name.startsWith("deploy/hostinger/finance/") || artifacts.has(name))
+        if (!name.startsWith("deploy/hostinger/finance/"))
             throw new Error("Unexpected native service path.");
     }
-    if (!paths.size || paths.size !== names.length)
-        throw new Error("Invalid native service inventory.");
     const entries = releaseGit(sourceRoot, workspace, "ls-tree", "-r", "-z", commit, "--", ...names);
+    const approved = plan("release-services", {nativeCompose, entries});
+    if (!Array.isArray(approved) || approved.length !== expected.size)
+        throw new Error("Incomplete native service inventory.");
     let total = 0;
-    for (const row of entries.split("\0")) {
-        if (!row) continue;
-        const match = /^100644 blob ([a-f0-9]{40})\t(.+)$/.exec(row);
-        if (!match || !paths.delete(match[2])) throw new Error("Invalid native service input.");
-        const [, oid, name] = match;
+    for (const [name, oid] of approved) {
+        if (!expected.delete(name) || artifacts.has(name))
+            throw new Error("Unexpected native service path.");
         const data = verifiedBlob(sourceRoot, join(sourceRoot, name), oid);
         total += data.length;
         if (total > MAX_FILE_BYTES) throw new Error("Oversized service inputs.");
         artifacts.set(name, data);
         inputs.paths?.push(name);
     }
-    if (paths.size) throw new Error("Incomplete native service inventory.");
 }
 
 function renderRuntime(run, inputs, nativeCompose) {
@@ -507,7 +508,7 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, 
         rustSources(sourceRoot, commit, workspace, COMPOSE_TOOL);
         const plan = preparePlanner(workspace, cargo, build);
         const {groups, services} = plan("release-targets", {nativeCompose});
-        serviceInputs(sourceRoot, workspace, commit, services, artifacts, inputs);
+        serviceInputs(sourceRoot, workspace, commit, services, artifacts, inputs, plan, nativeCompose);
         const {runtime, owners, omit = [], compose, web, assets} =
             renderRuntime(plan, inputs, nativeCompose);
         if (noEdge) {

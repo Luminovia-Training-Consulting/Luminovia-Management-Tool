@@ -70,6 +70,7 @@ fn main() -> io::Result<()> {
     }
     let (history, pin) = match args.as_slice() {
         [cmd] if cmd == "release-targets" => return artifacts::targets(),
+        [cmd] if cmd == "release-services" => return artifacts::service_blobs(),
         [cmd] if cmd == "release-artifacts" => return artifacts::manifest(),
         [cmd, profile] if cmd == "release-runtime" => return runtime::run(profile),
         [cmd, profile] if cmd == "compose" => return compose::run(profile),
@@ -108,7 +109,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             return Err(io::Error::other(
-                "usage: release-targets | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
+                "usage: release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
             ));
         }
     };

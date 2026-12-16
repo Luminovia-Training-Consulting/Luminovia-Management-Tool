@@ -43,7 +43,6 @@ fn loose_sql_is_confined_to_reviewed_operations_upstream_and_fixtures() {
         "deploy/hostinger/supabase/upstream/volumes/db/roles.sql",
         "deploy/hostinger/supabase/upstream/volumes/db/webhooks.sql",
         "scripts/revamp/catalogue-dependencies.sql",
-        "scripts/revamp/catalogue-routine-access.sql",
         "scripts/revamp/catalogue.sql",
         "scripts/testing/fixtures/course-private-registry-contract.sql",
         "scripts/testing/fixtures/legacy/offboard.sql",
@@ -62,7 +61,7 @@ fn loose_sql_is_confined_to_reviewed_operations_upstream_and_fixtures() {
     }
     assert_eq!(
         sha256(inventory.as_bytes()),
-        "01e21aa709bb08c439ddf847cf77451bbbcd0dbb40fa76a43e2b41794ef98a8f",
+        "23153ea1870455663660f305bb2f9893d6d6ccd90a785ef5809cbde2bf36fe82",
         "review SQL content changes before updating the fingerprint"
     );
 }

@@ -13,8 +13,6 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::BTreeMap;
 mod wire_read_dao;
 pub(super) use wire_read_dao::job_signature;
-pub(super) const JOBS: &str="select id::text as job_id,title,customer_name,capacity::bigint from private.control_jobs_v2
-                where id in (select job_id from private.control_job_times where starts_at>=$1::text::timestamptz and starts_at<$2::text::timestamptz) limit $3";
 const DISPLAY: usize = 200;
 const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 #[derive(Deserialize)]

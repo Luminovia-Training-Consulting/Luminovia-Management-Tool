@@ -108,6 +108,7 @@ fn state(record: &Value, service: &str, context: &Value, network: &str) -> &'sta
 }
 
 pub(super) fn evaluate(input: &Value) -> Option<Value> {
+    let native = crate::academy_registry::runtime_profile::native(input)?;
     let context = input.get("context")?;
     let project = context.get("project")?.as_str()?;
     let network = format!("{project}-backend");
@@ -116,6 +117,9 @@ pub(super) fn evaluate(input: &Value) -> Option<Value> {
     let mut recognised = true;
     for record in input.get("records")?.as_array()? {
         let name = record["service"].as_str().unwrap_or_default();
+        if native && matches!(name, "functions" | "notification-mail") {
+            return None;
+        }
         recognised &=
             (PRIVATE.contains(&name) || INGRESS.contains(&name) || OPTIONAL.contains(&name))
                 && record["project"] == project;
@@ -128,6 +132,7 @@ pub(super) fn evaluate(input: &Value) -> Option<Value> {
     let mut services = Map::new();
     for name in PRIVATE
         .into_iter()
+        .filter(|name| !native || *name != "functions")
         .chain(OPTIONAL.into_iter().filter(|s| index.contains_key(s)))
         .chain(INGRESS.into_iter().filter(|_| ingress))
     {
@@ -139,5 +144,10 @@ pub(super) fn evaluate(input: &Value) -> Option<Value> {
         recognised &= result != MISMATCH;
         services.insert(name.to_owned(), json!(result));
     }
-    Some(json!({"services":services,"topology":if recognised{"recognised"}else{MISMATCH}}))
+    let mut result =
+        json!({"services":services,"topology":if recognised{"recognised"}else{MISMATCH}});
+    if native {
+        result["runtime_schema"] = json!(5);
+    }
+    Some(result)
 }

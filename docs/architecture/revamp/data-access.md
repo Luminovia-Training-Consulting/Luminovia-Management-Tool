@@ -579,14 +579,14 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 747 files for review. Comments, documentation
+The current scan flagged 743 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.
 
-Fifteen tracked SQL files remain. Nine belong to the vendored Supabase
+Fourteen tracked SQL files remain. Nine belong to the vendored Supabase
 initialization and development tree, one to the host database summary,
-three to catalogue inspection and two to testing fixtures. They are
+two to catalogue inspection and two to testing fixtures. They are
 not covered by the SQLx marker count. The repository also contains
 inline statements in installer, maintenance and test tools. Check the
 deployment profile and consumers separately before retiring them.
@@ -643,3 +643,6 @@ calculation. Rust checks the amount against the schedule and the previous
 fee before writing. A positive job-level fee requires one confirmed claim.
 An older price without a fee retains a zero cost. No historic payments are
 created. Internal earnings remain outside the portal invoice workflow.
+
+
+The reader installer now recognizes twelve retired statement signatures for ten views by their exact UTF-8 SHA-256 digests. The authorized-reader predicate still applies to every match. These pins protect older callers during rollout. Retire them only after all such readers are gone. The period DAO has no inline signature allowance.

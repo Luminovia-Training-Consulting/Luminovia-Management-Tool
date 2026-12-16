@@ -18,10 +18,10 @@ Der [Rust-Test](../../../scripts/revamp/migration-history/tests/database_closeou
 | --- | ---: | --- |
 | `deploy/hostinger/supabase/upstream/` | 9 | Supabase-Initialisierung und Entwicklungsdaten. Darunter sind Rollen, Realtime, Pooler, JWT und Webhooks. Änderungen mit der eingesetzten Upstream-Version abgleichen. |
 | `deploy/hostinger/backups/database-summary.sql` | 1 | Lesender Betriebsbericht mit Tabellenzahlen und Berechtigungen. Vor Entfernung den aufrufenden Betriebsablauf ablösen. |
-| `scripts/revamp/catalogue*.sql` | 3 | Lesende Katalog-, Abhängigkeits- und Berechtigungsabfragen für die Prüfung der verbleibenden Routinen. |
+| `scripts/revamp/catalogue*.sql` | 2 | Lesende Katalog- und Abhängigkeitsabfragen für die Prüfung der verbleibenden Routinen. |
 | `scripts/testing/fixtures/` | 2 | Testdaten für die historische Kursregistrierung und das Offboarding. Die erste Datei enthält eine PL/pgSQL-Testfunktion. Verwendung auf isolierte Tests beschränken. |
 
-Der Test vergleicht alle 15 in Git erfassten SQL-Pfade und ihre Inhalte. Die Prüfsumme basiert auf sortierten Pfaden mit Tabulator, SHA-256 des auf LF normalisierten Inhalts und Zeilenende. Neue oder veränderte Dateien vor Anpassung der Prüfsumme einzeln einordnen. In Rust eingebettete SQL-Texte und installierte Datenbankobjekte erfasst diese Dateiprüfung nicht.
+Der Test vergleicht alle 14 in Git erfassten SQL-Pfade und ihre Inhalte. Die Prüfsumme basiert auf sortierten Pfaden mit Tabulator, SHA-256 des auf LF normalisierten Inhalts und Zeilenende. Neue oder veränderte Dateien vor Anpassung der Prüfsumme einzeln einordnen. In Rust eingebettete SQL-Texte und installierte Datenbankobjekte erfasst diese Dateiprüfung nicht.
 
 ## Archiv und Versionsgrenze
 
@@ -37,3 +37,14 @@ Der Test vergleicht alle 15 in Git erfassten SQL-Pfade und ihre Inhalte. Die Pr�
 4. Die [öffentliche Fassade](rpc-retirement.md) und danach die [private Implementierung](private-rpc-retirement.md) getrennt freigeben. Die 236 Einträge in `backend/src/bin/reader/retirement_private.pins` belegen bekannte Identitäten. Die lokale Ausgabe der lesenden Katalogabfrage für `account_me` öffentlich und `academy_administration` privat gelang. Der private Modus lehnte `account_me` ab. Keine Ausgabe wurde an PostgreSQL übergeben. Für jede ungeklärte Abhängigkeit bleibt die Entfernung gesperrt. Nach genehmigten Änderungen den Katalog und die Aufrufer erneut prüfen.
 
 Weitere Nachweise stehen in der [Verbraucherprüfung](rpc-consumer-evidence.md) und im [Migrationsabschluss](migration-closeout.md).
+
+
+## Routinenrechte lokal prüfen
+
+Der Rust-Exporter liest Rollen, Schemas und Routinen mit drei SeaQuery-Abfragen in einer schreibgeschützten Transaktion. PostgreSQL ermittelt die effektiven Rechte mit den eingebauten Katalogfunktionen. Rust bildet die Rollenmatrix, sortiert Überladungen und schreibt den Bericht im bisherigen Format. Der Aufruf benötigt ein lokales Socket-Verzeichnis und den Namen der isolierten Testdatenbank.
+
+```sh
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --example catalogue_access -- "$PGHOST" "$PGDATABASE" > catalogue-routine-access.json
+```
+
+Der lokale Vergleich mit dem früheren Export aus `5fd0778` auf PostgreSQL 17 war in drei Fällen bytegleich. Geprüft wurden ein leeres Inventar, zwei Überladungen und eine Prozedur bei zwei fehlenden Rollen sowie alle drei Rollen mit vererbten Rechten. Für KVM 1 fehlen weiterhin die Prüfung des installierten Katalogs und die Zuordnung externer Aufrufer.

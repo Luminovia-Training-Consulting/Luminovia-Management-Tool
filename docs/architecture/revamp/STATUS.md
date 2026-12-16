@@ -1498,7 +1498,7 @@ with different OID allocations. PostgreSQL does not track all dependencies
 inside routine bodies supplied as strings, so those remain part of source
 and runtime review. [PostgreSQL dependency tracking](https://www.postgresql.org/docs/17/ddl-depend.html)
 
-The [routine access exporter](../../../scripts/revamp/catalogue-routine-access.sql)
+The [routine access exporter](../../../backend/examples/catalogue_access.rs)
 recorded 8,184 routine checks and six schema usage checks for the three
 Supabase API roles on the same fixture. Routine `EXECUTE`, schema `USAGE`,
 PostgREST exposure, and row-level access each require their own evidence.

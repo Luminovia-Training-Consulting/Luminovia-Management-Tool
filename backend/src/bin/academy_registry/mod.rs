@@ -19,6 +19,7 @@ mod licence_summary;
 mod ordered;
 mod readiness;
 mod runtime;
+pub(crate) mod runtime_profile;
 pub(super) mod sbom_build;
 mod sbom_components;
 mod sbom_packages;
@@ -85,6 +86,8 @@ fn evaluate(input: Value) -> Option<Value> {
         "browser-manifest" => return browser_inventory::plan(&input),
         "browser-release" => return Some(json!({"verified":signature::release(&input).is_some()})),
         "handover-artifacts" => return fulfilment::artifacts(&input),
+        "runtime-profile-target" => return runtime_profile::prepare(&input),
+        "runtime-profile" => return runtime_profile::plan(&input),
         "runtime" => return runtime::verify(&input),
         "runtime-target" => return runtime::prepare(input),
         "drafts" | "draft-plan" | "verify-drafts" => return drafts::plan(&input),

@@ -24,6 +24,12 @@ rustc +1.100.1 --edition 2024 --test backend/src/bin/common/release_paths.rs -o 
 
 Dieser Nachweis umfasst keine Paketinstallation, Wiederherstellung, Dienstumschaltung oder Liveprüfung auf KVM 1.
 
+## Dienstdateien im Paketbau
+
+Der Rust-Planer prüft mit `release-services` die vollständige Ausgabe von `git ls-tree -r -z` gegen die Dienstliste des gewählten Compose-Profils. Er akzeptiert jede erwartete Datei genau einmal als regulären, nicht ausführbaren Blob mit vollständiger Objekt-ID. Bei fehlenden, doppelten oder fremden Einträgen sowie abgeschnittenen Antworten verwirft er die Liste bereits vor dem Einlesen der Dateiinhalte. Die Anfrage ist einschließlich JSON-Escapes auf 64 KiB begrenzt. Node prüft die freigegebenen Pfade nochmals vor dem Zugriff und vergleicht die gelesenen Bytes mit den Git-Objekt-IDs.
+
+Die beiden Rust-Tests im Modul `artifacts/services.rs` bestanden. Im lokalen Abgleich mit Git und der Node-Aufrufstelle stimmten alle 58 Dateien im eigenständigen und alle 60 Dateien im Übergangsprofil überein. Für beide Profile wurde zusätzlich eine unvollständige Liste abgelehnt. Drei ausgewählte Node-Pakettests für Überwachung, Dateipfade und Symlinks bestanden ebenfalls.
+
 ## Verbleibende Betriebspfade
 
 | Aufgabe | Iststand und Bedingung für die Ablösung |

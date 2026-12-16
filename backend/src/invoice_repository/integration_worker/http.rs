@@ -215,3 +215,97 @@ pub async fn execute(
     };
     Ok(mapped(result, operation))
 }
+
+#[cfg(test)]
+mod legacy_parity {
+    use super::*;
+    const ID: &str = "00000000-0000-4000-8000-000000000001";
+    const PERSON: &str = "LV-1111-2222-3333-4444-5555";
+    fn request(suffix: &str) -> Envelope {
+        Envelope {
+            method: if suffix == "/enrolments" {
+                "POST"
+            } else {
+                "GET"
+            }
+            .into(),
+            path: format!("/functions/v1/company-integration{suffix}"),
+            origin: false,
+            authorization: format!("Bearer lvi_{ID}_{}", "f".repeat(64)),
+            search: String::new(),
+            content_type: "application/json".into(),
+            body: None,
+        }
+    }
+    #[test]
+    fn course_index_matches_legacy_digest_and_decoded_pagination() {
+        let mut input = request("");
+        input.search = format!("?limit=50&after={ID}");
+        let prepared = prepare(input).unwrap();
+        assert_eq!(prepared.credential.id, ID);
+        assert_eq!(
+            prepared.credential.hash,
+            "df0790f236013511e91fa4532fb7761f62320a51a3868dabf4a13fe5f53e3263"
+        );
+        assert!(
+            matches!(prepared.command,Command::Courses {limit:50, after:Some(after)} if after==ID)
+        );
+    }
+    #[test]
+    fn enrolment_and_report_reject_ambiguous_inputs_before_dispatch() {
+        let mut report = request("/participation");
+        report.search = format!("?course_id={ID}&course%5fid={ID}");
+        assert_eq!(
+            prepare(report).err(),
+            Some(response(400, "invalid_request"))
+        );
+        let mut enrol = request("/enrolments");
+        enrol.body =
+            Some(json!({"course_id":ID,"participant_id":PERSON,"status":"completed"}).to_string());
+        assert_eq!(prepare(enrol).err(), Some(response(400, "invalid_request")));
+        let mut invalid = request("");
+        invalid.authorization.clear();
+        assert_eq!(
+            prepare(invalid).err(),
+            Some(response(401, "invalid_credential"))
+        );
+        let mut browser = request("/enrolments");
+        browser.origin = true;
+        browser.authorization.clear();
+        assert_eq!(
+            prepare(browser).err(),
+            Some(response(403, "browser_origin_denied"))
+        );
+    }
+    #[test]
+    fn enrolment_and_report_have_distinct_commands_and_closed_receipts() {
+        let mut report = request("/participation");
+        report.search = format!("?course_id={ID}");
+        assert!(matches!(prepare(report).unwrap().command,Command::Report{course} if course==ID));
+        let mut enrol = request("/enrolments");
+        enrol.body = Some(json!({"course_id":ID,"participant_id":PERSON}).to_string());
+        assert!(
+            matches!(prepare(enrol).unwrap().command,Command::Enrol{course,participant} if course==ID && participant==PERSON)
+        );
+        let row = json!({"status":"ok","course_id":ID,"participant_id":PERSON,"session_count":3,"enrolled_count":5,"completed_count":2,"internal":"hidden"});
+        assert_eq!(
+            mapped(row.clone(), Operation::Report),
+            json!({"status":200,"body":{"course_id":ID,"session_count":3,"enrolled_count":5,"completed_count":2}})
+        );
+        assert_eq!(
+            mapped(row, Operation::Enrol),
+            json!({"status":200,"body":{"course_id":ID,"participant_id":PERSON,"status":"enrolled"}})
+        );
+        assert_eq!(
+            mapped(json!({"status":"rate_limited"}), Operation::Courses),
+            json!({"status":429,"body":{"error":"rate_limited"},"retry_after":"60"})
+        );
+        assert_eq!(
+            mapped(
+                json!({"status":"unknown","debug":"hidden"}),
+                Operation::Enrol
+            ),
+            response(503, "integration_unavailable")
+        );
+    }
+}

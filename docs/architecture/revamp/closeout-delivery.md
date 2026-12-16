@@ -25,14 +25,20 @@ Der [Paketplaner](../../../scripts/revamp/migration-history/src/runtime/owners.r
 
 Die lokalen Servicevorlagen haben pro Kanal genau einen Startbefehl. Mail und Push sind jeweils einem Timer zugeordnet. Ihre Freigabedateien stimmen zwischen Timer und Dienst überein. Alle drei Dienste setzen ihren jeweiligen Worker über `After` und `Requisite` voraus. Der [Updater](../../../deploy/hostinger/updates/updater.py) prüft den Zustand der alten Mail- und Push-Units ausdrücklich. Für separat gestartete Webhook-Sender liefert diese Prüfung keinen Ausschluss. Eine systemd-Oneshot-Unit verhindert eine überlappende eigene Ausführung, aber keine zweite Anwendung mit denselben Zugangsdaten.
 
+## Gleichzeitige Webhook-Sender
+
+Der [Rust-Dispatcher](../../../backend/src/bin/webhook/ownership.rs) sperrt für `--run` und `--watch` das bereits vorhandene Verzeichnis `/run/luminovia-webhook` exklusiv. Ein zweiter kooperierender Prozess auf demselben Verzeichnis beendet sich, bevor er eine Zustellung reserviert. Die beiden Prüfmodi beanspruchen die Sperre nicht. Der Dienst benötigt wie in der mitgelieferten Unit Lesezugriff über die Worker-Gruppe. Die erwartete Eigentümer-ID kommt aus `LUMINOVIA_WEBHOOK_WORKER_UID`.
+
+Vor jeder neuen Reservierung prüft der Dispatcher Eigentümer, Rechte und Identität des Verzeichnisses. Wird das Verzeichnis beim Worker-Neustart ersetzt, beendet er die aktuelle Verarbeitung und gibt beim nächsten Prüfschritt einen Fehler für den Dienstneustart zurück. Der Kernel gibt die Sperre auch beim Prozessabbruch frei. Eine lokale Probe mit zwei getrennten Prozessen bestätigte die Ablehnung des zweiten Zugriffs und die anschließende Übernahme nach Beenden des ersten Prozesses. Das Verzeichnis blieb leer. Ältere Programme ohne diese Sperre und Sender auf anderen Hosts müssen separat überprüft werden. Die Zustellreservierung und deren serverseitige Prüfung bleiben erforderlich.
+
 ## Prüfungen wiederholen
 
 Der [Rust-Integrationstest](../../../backend/tests/delivery_ownership.rs) prüft den tatsächlichen Wartungsbefehl mit synthetischen Fakten. Jede fehlende und doppelte Zeile muss scheitern. Die Reihenfolge darf variieren. Fremde Installationen, aktive Altplaner, ein veränderter Passwortschutz und ein doppeltes oder geändertes Relay müssen abgelehnt werden. Mail und Push melden ohne Konfiguration null Netzwerkzugriffe. Der lokale Webhook-Konfigurationscheck scheitert ohne Schlüssel wie vorgesehen.
 
 ```sh
-cargo test --manifest-path backend/Cargo.toml --features finance-db --test delivery_ownership
+cargo test --manifest-path backend/Cargo.toml --features finance-db --test delivery_ownership --bin luminovia-webhook
 ```
 
-Der lokale Durchlauf verwendete die vorhandenen Binärdateien und einen separat mit Rust kompilierten Testtreiber. Alle vier Fälle bestanden. Zusätzlich bestanden 59 ausgewählte Bibliothekstests für Mail, Einwilligung und Webhook-Reservierung, je sechs Tests der Push- und Webhook-Binärdateien und acht Wartungstests. Die Ergebnisse beziehen sich auf die lokal vorhandenen Programme. Ein frischer Release-Build und ein Versandtest auf dem Host sind getrennt nachzuweisen.
+Der lokale Durchlauf verwendete die vorhandenen Binärdateien und einen separat mit Rust kompilierten Testtreiber. Alle vier Fälle bestanden. Zusätzlich bestanden 59 ausgewählte Bibliothekstests für Mail, Einwilligung und Webhook-Reservierung, sechs Push-Tests und acht Wartungstests. Der mit den vorhandenen Abhängigkeiten neu kompilierte Webhook-Testlauf bestand alle neun Fälle einschließlich der drei Sperrprüfungen. Die Ergebnisse beziehen sich auf die lokal vorhandenen Programme. Ein frischer Release-Build und ein Versandtest auf dem Host sind getrennt nachzuweisen.
 
 `--verify-schedule-owners` erwartet `native-schedules-v2` als erfolgreiche Ausgabe. Es prüft Aufbewahrung, Veröffentlichung, Alarme und Auth-Zuständigkeit. Der Eintrag `maintenance|company-course-webhook|t` bestätigt nur die Bereinigung der Zustellhistorie. Vor der Freigabe auf KVM 1 für jeden Kanal den aktiven Besitzer, offene Reservierungen, bereits bestätigte Ereignisse und den letzten Zustellversuch abgleichen. Bei ungeklärtem Ergebnis nach einer externen Annahme zuerst den Empfangsbeleg prüfen. Eine erneute Zustellung könnte dieselbe Nachricht doppelt versenden.

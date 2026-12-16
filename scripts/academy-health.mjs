@@ -1,13 +1,16 @@
 /** Read-only operational witness for one dedicated Academy installation. */
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey, KeyObject } from "node:crypto";
 import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs, parseEnv } from "node:util";
 import { z } from "zod";
-import { academyHealthInventory, inventoryBytes } from "./academy-installation.mjs";
+import {
+  academyHealthInventory,
+  inventoryBytes,
+} from "./academy-installation.mjs";
 import {
   requireAcademyOperator,
   offlineAcademyOperator,
@@ -155,6 +158,8 @@ function nativeHealth(binary, mode, facts) {
   if (result.error || result.status !== 0)
     throw new Error("academy_health_operator");
   const row = JSON.parse(result.stdout);
+  if (facts.native_profile && row?.runtime_schema !== 5)
+    throw new Error("academy_health_operator");
   if (mode === "--health-topology") {
     if (
       !["recognised", "ownership_mismatch"].includes(row?.topology) ||
@@ -188,6 +193,7 @@ export async function monitorAcademy(
     maxBackupAgeHours = 24,
     verifyBackup = false,
     expectIngress = false,
+    nativeProfile,
     now = Date.now(),
   },
   docker = runDocker,
@@ -263,7 +269,25 @@ export async function monitorAcademy(
     binary !== offlineAcademyOperator()
   )
     throw new Error("academy_health_operator");
+  const licenceDigest = createHash("sha256").update(envelope).digest("hex");
+  let runtime;
+  if (nativeProfile !== undefined) {
+    if (!configured) throw new Error("academy_native_operator_required");
+    const trusted =
+      publicKey instanceof KeyObject ? publicKey : createPublicKey(publicKey);
+    runtime = {
+      envelope: JSON.parse(readRuntimeHandoffFile(nativeProfile)),
+      public_key: trusted
+        .export({ type: "spki", format: "der" })
+        .toString("base64url"),
+    };
+  }
   const { services, topology } = nativeHealth(binary, "--health-topology", {
+    ...(runtime && {
+      native_profile: runtime,
+      expected,
+      licence_digest: licenceDigest,
+    }),
     records,
     context,
     expectIngress,
@@ -332,7 +356,8 @@ export async function monitorAcademy(
     },
     limits: licence.terms.limits,
     licence_status: licence.state,
-    licence_digest: createHash("sha256").update(envelope).digest("hex"),
+    licence_digest: licenceDigest,
+    ...(runtime && { native_profile: runtime }),
     ...(Object.hasOwn(receipt, "licence")
       ? { staged_digest: receipt.licence?.sha256 ?? null }
       : {}),
@@ -341,6 +366,7 @@ export async function monitorAcademy(
   return {
     version: 1,
     ...report,
+    ...(runtime && { runtime_schema: 5 }),
     checked_at: new Date(now).toISOString(),
     installation_id: expected.installation_id,
     edition: expected.edition,
@@ -364,6 +390,7 @@ if (
         "max-backup-age-hours": { type: "string", default: "24" },
         "verify-backup": { type: "boolean" },
         "expect-ingress": { type: "boolean" },
+        "native-profile": { type: "string" },
       },
     });
     if (
@@ -388,6 +415,7 @@ if (
       maxBackupAgeHours: Number(values["max-backup-age-hours"]),
       verifyBackup: values["verify-backup"],
       expectIngress: values["expect-ingress"],
+      nativeProfile: values["native-profile"],
     });
     console.log(JSON.stringify(result));
     if (result.status !== "healthy") process.exitCode = 1;

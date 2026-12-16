@@ -78,7 +78,7 @@ fixture and stable repeated output. The dependency query explicitly documents
 that PostgreSQL does not track all string-body/dynamic SQL references and that
 it does not expand indirect calls or incoming references.
 
-`scripts/revamp/catalogue-routine-access.sql` records checks of routine
+`backend/examples/catalogue_access.rs` records checks of routine
 execution and schema usage for the three Supabase API roles. STATUS reports
 8,184 routine checks and six schema usage checks on the same fixture. These
 are catalogue-level role checks; PostgREST exposure, caller identity, RLS row
@@ -219,7 +219,7 @@ The full installer and native Auth paths require separate verification.
 | --- | --- | --- |
 | catalogue.sql | 9,423 objects including 2,734 routines and a separate 3,141 grant records | `887269d799c87d9f7d2c41715edb9650ee23aa6b2ad434ab28f880c441c256ff` |
 | catalogue-dependencies.sql | 12,815 dependency records | `2c94ee59e4824f6e10317b0856d7e0f578918695662b655623521ad72663acf1` |
-| catalogue-routine-access.sql | 8,202 routine execution checks and six schema usage checks | `31ca39b8f1db7bced05d327f5b8faa030daa8ade3a9b93d434ead83886193564` |
+| catalogue_access (historical SQL export) | 8,202 routine execution checks and six schema usage checks | `31ca39b8f1db7bced05d327f5b8faa030daa8ade3a9b93d434ead83886193564` |
 
 The previous 772-source fixture has 2,732 routines. Comparing schema, name,
 identity arguments and active routine metadata found two additions and

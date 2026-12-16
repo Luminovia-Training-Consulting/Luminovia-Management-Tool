@@ -5,6 +5,9 @@ mod credential;
 #[cfg(all(target_os = "linux", feature = "finance-db"))]
 #[path = "webhook/network.rs"]
 mod network;
+#[cfg(all(target_os = "linux", feature = "finance-db"))]
+#[path = "webhook/ownership.rs"]
+mod ownership;
 
 #[cfg(all(target_os = "linux", feature = "finance-db"))]
 #[tokio::main(flavor = "current_thread")]
@@ -196,6 +199,9 @@ mod linux {
             );
             return Ok(());
         }
+        // The check-only paths never contend with a running dispatcher.
+        let owner =
+            crate::ownership::DispatchOwner::acquire(Path::new(SOCKET), uid).map_err(|_| ())?;
         let stop = Arc::new(AtomicBool::new(false));
         let signal_stop = stop.clone();
         let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
@@ -204,7 +210,7 @@ mod linux {
             tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = term.recv() => {} }
             signal_stop.store(true, Ordering::Release);
         });
-        let stopped = || stop.load(Ordering::Acquire);
+        let stopped = || stop.load(Ordering::Acquire) || !owner.current();
         loop {
             if drain(&stopped, async || {
                 dispatch_round(&mut queue, &mut resolver, &mut sender, &aliases, &stopped)
@@ -219,7 +225,10 @@ mod linux {
                 }
                 eprintln!("webhook round unavailable");
             }
-            if !watch || stopped() {
+            if !owner.current() {
+                return Err(());
+            }
+            if !watch || stop.load(Ordering::Acquire) {
                 break;
             }
             tokio::select! {

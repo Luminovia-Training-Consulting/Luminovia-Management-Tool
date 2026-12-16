@@ -29,6 +29,14 @@ Im ersten Durchlauf folgten die Daten auf die Migration. Im zweiten Durchlauf st
 
 Für diese Prüfung wurden die beiden Programme aus `backend/target/debug/` ohne Neubau verwendet. Die Hashes identifizieren die ausgeführten Dateien. Ihre Übereinstimmung mit einem signierten Release bleibt zu belegen.
 
+## MIG-04 · Aktualisierung der Historienprüfung
+
+Die bisherige Abfrage las nur das erste Element aus dem Feld `statements`. Ein weiteres Element blieb unsichtbar, selbst wenn alle 784 Prüfsummen stimmten. Der aktualisierte Host-Updater übermittelt das vollständige Feld an `backend/src/bin/maintenance/baseline.rs`. Rust verlangt für jede Version genau einen Quelltext. Auch der ältere Migrationsplaner prüft die vollständige Liste und lehnt doppelte Versionen vor dem Zusammenführen ab.
+
+Für den Wechsel muss der Rust-Prüfer des Kandidaten die vollständigen Zeilen verstehen. Der aktualisierte Prüfer versteht noch das frühere Eingabeformat `source`, damit ein vorhandener Controller den Umstieg durchführen kann. Ein alter Controller kann zusätzliche Elemente nicht melden. Für die Abnahme den aktualisierten Controller und den aktuellen Kandidaten zusammen prüfen und den Übergangsparser nach dem Wechsel entfernen.
+
+Nach der Änderung bestanden 90 Updater-Tests und zwei separat mit Rust kompilierte Modultests. Das aktualisierte Rust-Modul bestätigte die 784 Archivquellen in beiden Formaten und lehnte ein zusätzliches Element in der letzten Version ab. Auf dem isolierten PostgreSQL-Cluster lieferte die neue Abfrage die vollständige Liste. Der Planer erkannte das nachträglich hinzugefügte zweite Element und verweigerte die Übernahme. Diese Nachprüfung verwendete das neue Modul separat vom oben genannten Debug-Build.
+
 ## Offene Abnahme
 
 Der [frühere native Installationsnachweis](installer-acceptance.md) umfasst 772 Migrationen. Die aktuelle Prüfung bestätigt die **Quellen** aller 784 Archivpositionen und das Verhalten **einer** Migration auf einem gezielten Testmodell. Eine komplette Supabase-Neuinstallation, ein Update einer repräsentativen Bestandskopie mit dem aktuellen Release und der Vergleich aller Anwendungsdaten stehen aus. Das containergebundene `scripts/revamp/check-staged-upgrade.mjs` wurde in dieser isolierten Prüfung nicht ausgeführt.

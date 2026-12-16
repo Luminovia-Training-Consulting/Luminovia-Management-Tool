@@ -85,21 +85,6 @@ struct Facts {
     anchors: super::revenue::Anchors,
     jobs: Vec<vacancies::Offer>,
 }
-// Previous reader fingerprints. These strings are never submitted to SQLx.
-pub(super) const VERSIONS: &str = "select id::text,version from private.analytics_revisions
- where id=any($1::text[]::uuid[]) and ($2::text::uuid is null or lecturer_id=$2::text::uuid)
- and ($3::text::uuid is null or organisation_id=$3::text::uuid) limit 50001";
-pub(super) const CLAIMS:&str="select c.id::text,c.job_id::text,c.currency,c.company_internal,c.total_amount::text,
- c.revised_total,c.gross_total_amount::text,c.internal_amount::text,c.internal_fee::text,
- exists(select from private.analytics_sessions s where s.id=c.id and s.starts_at<$4::text::timestamptz) as earlier
- from private.analytics_terms c
- join unnest($1::text[]::uuid[],$5::integer[]) picked(claim_key,revision_number)
- on c.id=picked.claim_key and c.version is not distinct from picked.revision_number
- where ($2::text::uuid is null or c.lecturer_id=$2::text::uuid)
- and ($3::text::uuid is null or c.organisation_id=$3::text::uuid) limit $6";
-pub(super) const JOBS: &str = "select id::text as job_id,capacity::bigint,claim_deadline::text from private.analytics_jobs_v2
- where id in(select job_id from private.analytics_job_times where starts_at >= $1::text::timestamptz and starts_at < $2::text::timestamptz)
- and ($3::text::uuid is null or organisation_id=$3::text::uuid)";
 impl InvoiceRepository {
     pub async fn analytics(
         &self,

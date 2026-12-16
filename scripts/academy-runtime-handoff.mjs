@@ -46,6 +46,18 @@ export function signAcademyRuntimeHandoff(input, key) {
   return JSON.stringify({ version: 1, target, signature }) + "\n";
 }
 
+/** Attest a checked native release with the trusted Academy licence signer.
+ * No signing key is needed on the customer host. */
+export function signAcademyRuntimeProfile(profile, key) {
+  if (key.type !== "private" || key.asymmetricKeyType !== "ed25519")
+    throw new Error("academy_runtime_profile_key");
+  const { wire } = decideRegistry("runtime-profile-target", { profile });
+  readTarget(wire);
+  const bytes = Buffer.from("Luminovia Academy Native Runtime v1\n" + wire);
+  const signature = sign(null, bytes, key).toString("base64url");
+  return JSON.stringify({ wire, signature }) + "\n";
+}
+
 export function verifyAcademyRuntimeHandoff(bytes, trustedKey) {
   const source = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   const key =

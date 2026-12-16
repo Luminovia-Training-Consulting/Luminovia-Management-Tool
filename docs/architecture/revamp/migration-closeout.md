@@ -15,7 +15,7 @@ Die zehn Aufgaben stehen im [Aufgabenregister](control/tasks.json). Der lokale P
 | [MIG-04 · Installation und Update](closeout-install.md) | Worker 4 | Neuinstallation sowie Update eines unterstützten Releases mit Testdaten. Konten, Rechte, Dateien, Finanzen, Journale und ausstehende Jobs abgleichen. Schema 5 mit geprüftem Bootstrap belegen. |
 | [MIG-05 · Datenbank](closeout-database.md) | Worker 5 | Installierten Katalog, effektive Rechte und externe oder dynamische Aufrufer prüfen. Alte Routinen und Adapter erst nach Ersatz und Nutzungsnachweis entfernen. |
 | [MIG-06 · Betriebswerkzeuge](closeout-ops.md) | Worker 6 | Updater, Paketbau, Monitoring, Reset, Backup, Recovery und Academy-Offboarding auf native Werkzeuge umstellen. Den H5P-Player und Browsercode im Frontend erhalten. |
-| MIG-07 · 15 SQL-Dateien | Worker 5 | Die unten aufgeführten Dateien ersetzen und aus allen Verbrauchern entfernen. Neuinstallation und Update erneut prüfen. |
+| MIG-07 · 14 SQL-Dateien | Worker 5 | Die verbleibenden 14 der ursprünglich 15 SQL-Dateien ersetzen und aus allen Verbrauchern entfernen. Neuinstallation und Update erneut prüfen. |
 | MIG-08 · Ältere Supabase-Komponenten | Worker 1 und 3 | Edge-Dienste, alte Auth-, Storage- und RPC-Adapter in allen Paketen und Installationsprofilen ablösen. |
 | MIG-09 · Übergangspfade | Worker 2 und 6 | Alle Ausweichpfade für alte Aufrufer, Paketformate und Worker inventarisieren. Umschaltung und kontrollierte Ablehnung veralteter Aufrufe prüfen, dann Kompatibilitätscode entfernen. |
 | [MIG-10 · KVM 1](retained-data.md) | Integration und Datenbetrieb | Datenübernahme einschließlich Storage und fachlicher Zuordnung vollständig abgleichen. Installiertes Release, effektive Rechte und laufende Dienste auf der einzigen Produktionsinstanz bestätigen. |
@@ -31,9 +31,9 @@ Die zehn Aufgaben stehen im [Aufgabenregister](control/tasks.json). Der lokale P
 - [ ] **Qualitätssicherung · Altprüfungen ablösen.** Die 34 Edge-Testdateien sowie die im [Laufzeitinventar](runtime-inventory.md) gezählten DB-, API- und Skripttests nach Testfall zuordnen. Für jede fachliche Zusicherung den Rust-Test oder eine begründete Zusammenlegung benennen. Alle drei [Cargo-Profile](STATUS.md#native-regression-coverage) und die [Datenbanktests mit isolierten Fixtures](data-access.md#disposable-local-checks) am selben Commit ausführen. Übersprungene, ignorierte und durch fehlende Umgebung deaktivierte Fälle gesondert ausweisen. Erst nach belegter Abdeckung alte Tests, Implementierungen, Imports, Buildlisten und Dienste entfernen. Aus einem sauberen Checkout erneut bauen und prüfen.
 - [ ] **Releasebetrieb · KVM 1 nachweisen.** Remote-`main`, Paketmanifest, installierten Commit, laufende Binärdateien und sichtbaren CMS-Build abgleichen. Auf KVM 1 beide [Profilprüfungen](native-only-preflight.md#read-the-installed-profile) mit `--installed-profile` und `--installed-residuals` ausführen. Effektive Compose-Dienste, Container, systemd-Timer, Prozessargumente, Gateway-Routen und den Zugriff auf Supabase prüfen. Die Paketbasis `d9d0bed6` bezeichnet einen zugelassenen Ausgangsstand. Den Livebetrieb separat mit Rollen-, Lese-, Schreib- und Zustellproben in einem freigegebenen Testkontext bestätigen.
 
-## Von 16 SQL-Dateien verbleiben 15
+## Von 16 SQL-Dateien verbleiben 14
 
-Gezählt mit `git ls-tree -r --name-only 9154851` und Endung `.sql`. Die ersten neun Pfade sind relativ zu `deploy/hostinger/supabase/upstream/`. Die Zuständigkeiten beschreiben die fachliche Abnahme. Die Tageshonorar-Prüfung wurde nach dem Vergleich aller 5.768 Fälle durch einen Rust-Test ersetzt.
+Gezählt mit `git ls-files` und Endung `.sql`. Die ersten neun Pfade sind relativ zu `deploy/hostinger/supabase/upstream/`. Die Zuständigkeiten beschreiben die fachliche Abnahme. Die Tageshonorar-Prüfung wurde nach dem Vergleich aller 5.768 Fälle durch einen Rust-Test ersetzt.
 
 | Datei | Zuständigkeit | Ersatz und Nachweis vor Entfernung |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ Gezählt mit `git ls-tree -r --name-only 9154851` und Endung `.sql`. Die ersten 
 | `deploy/hostinger/backups/database-summary.sql` | Datenbetrieb | Nur lesendes Inventar in Rust abbilden. Aufrufer `complete_backup.py`, `restore_complete.mjs` und den Kataloghash im Paketbau gemeinsam umstellen. |
 | `scripts/revamp/catalogue.sql` | Datenbetrieb | Rust-Export für den vollständigen Objektkatalog, Ausgabe gegen den bisherigen Export prüfen. |
 | `scripts/revamp/catalogue-dependencies.sql` | Datenbetrieb | Direkte Abhängigkeiten über einen typisierten Katalogzugriff exportieren und alle Kanten vergleichen. |
-| `scripts/revamp/catalogue-routine-access.sql` | Sicherheitsbetrieb | Effektive Routinenrechte je Rolle aus Rust ermitteln und die Berechtigungsmatrix vergleichen. |
+| `backend/examples/catalogue_access.rs` | Sicherheitsbetrieb | SQL-Exporter entfernt. Drei lokale Vergleiche der Berechtigungsmatrix waren bytegleich. |
 | `scripts/testing/fixtures/course-private-registry-contract.sql` | Qualitätssicherung | Datenschutzfälle aus `scripts/course-document-privacy-db-tests.mjs` mit Rust-Fixtures einschließlich fehlender optionaler Module abdecken. |
 | `scripts/testing/fixtures/legacy/offboard.sql` | Qualitätssicherung | Exportvertrag aus `scripts/academy-offboard-db-tests.mjs` gegen die native Ausgabe prüfen. |
 | Tageshonorar-Test (entfernt) | Finanzen | Ersetzt durch `backend/tests/platform_daily.rs`. Alle 5.768 Fälle stimmen mit der PostgreSQL-17-Referenz überein. |
@@ -69,5 +69,6 @@ Für jeden Punkt einen datierten Beleg mit Commit, Umgebung, Prüfbefehl, Ergebn
 
 - Finanzänderungen aus `8d83c4d`. Die Tests für die Rust-Bibliothek mit `--features calendar-api --lib -- --include-ignored` bestanden nach Korrektur des Testdatums im Datenbankformat. Die übrigen Targets aus dem lokalen Gesamtlauf und die separate Kalenderprüfung bestanden ebenfalls. Für die Standalone-PR-Paketierung liefen drei Rust-Tests und die Integration mit dem lokalen Launcher.
 - Neun Frontend-Testsuiten für Analysen, Finanzen, Prognose und Umsatz mit 193 erfolgreichen Tests. TypeScript, ESLint der geänderten Finanzmodule und der lokale Vite-Build mit fiktiver CI-Konfiguration bestanden. Das Swagger-Modul überschreitet die Warnschwelle von 1.000 kB.
-- Nach Integration von `c0b0cbe` in `79f4e15` wurden die elf DAO-Prüfungen erneut ausgeführt. Die Gesamtzahl der SQL-Dateien beträgt 15. Die 747 Treffer im repositoryweiten Textscan schließen auch Beispiele und Dokumentation im Code ein.
+- Nach Integration von `c0b0cbe` in `79f4e15` wurden die elf DAO-Prüfungen erneut ausgeführt. Die Gesamtzahl der SQL-Dateien betrug damals 15. Die damaligen 747 Treffer im repositoryweiten Textscan schließen auch Beispiele und Dokumentation im Code ein.
 - Die lokalen Prüfungen belegen weder einen Datenabgleich mit KVM 1 noch die dort aktive Version. Vor dem Einsatz des neuen Prognosepfads die zugehörigen Reader-Definitionen aktualisieren.
+- Nach dem Rust-Ersatz der Routinenrechte verbleiben 14 SQL-Dateien. Der repositoryweite Textscan erfasst jetzt 743 Dateien. Die elf DAO-Prüfungen und 28 Tests des Migrationswerkzeugs bestanden. Der lokale Nachweis für Routinenrechte steht im [Datenbankprotokoll](closeout-database.md).

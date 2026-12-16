@@ -309,6 +309,8 @@ mod retirement;
 mod retirement_inventory;
 #[path = "reader/retirement_private.rs"]
 mod retirement_private;
+#[path = "reader/revision_compat.rs"]
+mod revision_compat;
 #[path = "reader/role_admission.rs"]
 mod role_admission;
 #[path = "reader/roster.rs"]
@@ -396,17 +398,14 @@ impl Projection {
                 "{};",
                 rows.replace(":'finance_reader'", &format!("'{login}'"))
             )?;
-        } else if let [first, rest @ ..] =
-            luminovia_backend::invoice_repository::revision_statements(name)
-        {
-            write!(
+        } else if let Some(predicate) = revision_compat::predicate(
+            name,
+            luminovia_backend::invoice_repository::revision_statements(name),
+        )? {
+            writeln!(
                 out,
-                "select source.* from ({rows}) source where (select authorized from private.dashboard_reader) and current_query() collate \"C\" in ($revision${first}$revision$"
+                "select source.* from ({rows}) source where (select authorized from private.dashboard_reader) and {predicate};"
             )?;
-            for statement in rest {
-                write!(out, ",$revision${statement}$revision$")?;
-            }
-            writeln!(out, ");")?;
         } else {
             writeln!(
                 out,

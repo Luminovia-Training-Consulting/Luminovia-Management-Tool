@@ -86,12 +86,26 @@ fn digest(input: &Value, key: &str, len: usize) -> io::Result<String> {
 }
 
 fn read_request() -> io::Result<Value> {
+    bounded_request(4096)
+}
+
+fn bounded_request(limit: u64) -> io::Result<Value> {
     let mut bytes = Vec::new();
-    io::stdin().lock().take(4097).read_to_end(&mut bytes)?;
-    if bytes.len() > 4096 {
+    io::stdin().lock().take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
         return Err(invalid());
     }
     Ok(serde_json::from_slice(&bytes)?)
+}
+
+pub(super) fn service_blobs() -> io::Result<()> {
+    // Includes JSON escaping of Git's tab and NUL separators.
+    let input = bounded_request(64 * 1024)?;
+    let standalone = input["nativeCompose"].as_bool().ok_or_else(invalid)?;
+    let tree = input["entries"].as_str().ok_or_else(invalid)?;
+    let rows = services::blobs(tree, standalone)?;
+    serde_json::to_writer(io::stdout().lock(), &rows)?;
+    Ok(())
 }
 
 pub(super) fn manifest() -> io::Result<()> {

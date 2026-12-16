@@ -335,3 +335,140 @@ mod tests {
         }
     }
 }
+
+// Exercise the same dependency-free decision code the two live Rust
+// handlers call, including their legacy characterization suites.
+#[cfg(test)]
+#[path = "../src/calendar_feed.rs"]
+mod calendar_feed;
+#[cfg(test)]
+#[path = "../src/company_integration.rs"]
+mod company_integration;
+
+#[cfg(test)]
+mod legacy_routes {
+    use super::{
+        company_integration::{Method, Operation, RouteDecision, decide_route},
+        read, root,
+    };
+
+    #[test]
+    fn both_legacy_bindings_are_confined_to_the_compatibility_branch() {
+        let root = root();
+        for (name, old_operations, target, required) in [
+            (
+                "calendar-feed",
+                &["calendar_subscription_snapshot"][..],
+                "backend/src/bin/calendar/mod.rs",
+                "direct::snapshot(pool, hash)",
+            ),
+            (
+                "company-integration",
+                &["integration_course_index", "integration_course_operation"][..],
+                "backend/src/invoice_repository/integration_worker/http.rs",
+                "company_integration::decide_route",
+            ),
+        ] {
+            let old = read(&root, &format!("supabase/functions/{name}/legacy.ts"));
+            let adapter = read(&root, &format!("supabase/functions/{name}/index.ts"));
+            let rust = read(&root, target);
+            assert!(rust.contains(required));
+            assert_eq!(adapter.matches("import(\"./legacy.ts\")").count(), 1);
+            for op in old_operations {
+                assert!(old.contains(&format!("\"{op}\"")));
+                assert!(!rust.contains(op));
+            }
+        }
+    }
+
+    #[test]
+    fn private_feed_matches_legacy_wire_properties() {
+        use super::calendar_feed::{Event, EventKind, Snapshot, render, same_facts};
+        let private = Event {
+            id: "c07c53ca-88d7-4609-ac99-d8413c200667",
+            kind: EventKind::Private,
+            title: "Fictional private event",
+            time_zone: "Europe/Berlin",
+            starts_at: "2026-10-25T00:30:00Z",
+            ends_at: "2026-10-25T01:30:00Z",
+            starts_ms: 1_792_888_200_000,
+            ends_ms: 1_792_891_800_000,
+        };
+        let original = Snapshot {
+            label: "Subscribed calendar",
+            items: &[private],
+        };
+        let changed = Snapshot {
+            items: &[Event {
+                kind: EventKind::Assignment,
+                ..private
+            }],
+            ..original
+        };
+        assert!(!same_facts(original, changed));
+        let rendered = render(original, 0).unwrap();
+        let legacy = read(&root(), "supabase/functions/calendar-feed/handler.ts");
+        for property in [
+            "CLASS:PRIVATE",
+            "TRANSP:OPAQUE",
+            "REFRESH-INTERVAL;VALUE=DURATION:PT1H",
+        ] {
+            assert!(legacy.contains(property) && rendered.lines().any(|line| line == property));
+        }
+        assert!(
+            rendered.contains("UID:private.c07c53ca-88d7-4609-ac99-d8413c200667@luminovia.org")
+        );
+        assert!(!rendered.contains("ORGANIZER") && !rendered.contains("METHOD:PUBLISH"));
+    }
+    #[test]
+    fn integration_result_codes_agree_with_the_legacy_contract() {
+        use super::company_integration::{ResultStatus::*, map_result};
+        let handler = read(&root(), "supabase/functions/company-integration/handler.ts");
+        for (result, code, error) in [
+            (NotFound, 404, "not_found"),
+            (Conflict, 409, "enrolment_unavailable"),
+            (InvalidRequest, 400, "invalid_request"),
+            (Denied, 401, "invalid_credential"),
+            (RateLimited, 429, "rate_limited"),
+            (Outage, 503, "integration_unavailable"),
+        ] {
+            assert!(handler.contains(&format!("respond({code}, {{ error: \"{error}\" }}")));
+            let status = map_result(result);
+            assert_eq!(status.http, code);
+            assert_eq!(status.error, Some(error));
+            assert_eq!(status.retry_after, (code == 429).then_some("60"));
+        }
+        assert_eq!(map_result(Ok).http, 200);
+    }
+
+    #[test]
+    fn integration_public_and_legacy_aliases_choose_the_same_operation() {
+        for path in ["/functions/v1/company-integration", "/company-integration"] {
+            for (suffix, verb, op) in [
+                ("", Method::Get, Operation::Courses),
+                ("/participation", Method::Get, Operation::Report),
+                ("/enrolments", Method::Post, Operation::Enrol),
+            ] {
+                let route = format!("{path}{suffix}");
+                assert_eq!(
+                    decide_route(&route, verb, false, true),
+                    RouteDecision::Authenticate(op)
+                );
+                assert_eq!(
+                    decide_route(&route, verb, true, true),
+                    RouteDecision::BrowserOriginDenied
+                );
+                assert_eq!(
+                    decide_route(&route, Method::Other, true, true),
+                    RouteDecision::MethodNotAllowed {
+                        allow: if verb == Method::Post { "POST" } else { "GET" }
+                    }
+                );
+                assert_eq!(
+                    decide_route(&format!("{route}/extra"), verb, false, true),
+                    RouteDecision::NotFound
+                );
+            }
+        }
+    }
+}

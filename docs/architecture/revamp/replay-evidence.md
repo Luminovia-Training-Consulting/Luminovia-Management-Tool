@@ -112,7 +112,7 @@ Point the commands at the disposable migrated template only.
 node scripts/revamp/source-inventory.mjs --revision 01a7b2f512d329649772b5e13e0a2bd8f2a9e8e6 > source.json
 psql -XqAt -f scripts/revamp/catalogue.sql > catalogue.json
 psql -XqAt -f scripts/revamp/catalogue-dependencies.sql > catalogue-dependencies.json
-psql -XqAt -f scripts/revamp/catalogue-routine-access.sql > catalogue-routine-access.json
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --example catalogue_access -- "$PGHOST" "$PGDATABASE" > catalogue-routine-access.json
 cargo run --locked --manifest-path backend/Cargo.toml --features revamp-tools --example reconcile_inventory -- --source source.json --catalogue catalogue.json > reconciled.json
 ```
 

@@ -369,6 +369,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn lost_assignment_is_not_disclosed_and_private_opt_in_survives() {
+        let current = snapshot("Subscribed calendar");
+        let mut initial = current.clone();
+        let mut assignment = current["items"][0].clone();
+        assignment["kind"] = "assignment".into();
+        assignment["title"] = "Confidential assignment".into();
+        assignment["id"] = "c07c53ca-88d7-4609-ac99-d8413c200667".into();
+        initial["items"].as_array_mut().unwrap().push(assignment);
+        let (status, body, hashes) = run_route(vec![initial, current.clone()]).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body, "calendar_unavailable");
+        assert_eq!(hashes, vec![expected_hash(); 2]);
+        let mut fresh = current.clone();
+        fresh["read_revision"] = 2.into();
+        let (status, body, hashes) = run_route(vec![current, fresh]).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(hashes, vec![expected_hash(); 2]);
+        assert!(body.contains("SUMMARY:Fixture event"));
+        assert!(!body.contains("Confidential assignment"));
+        assert!(!body.contains(TOKEN));
+    }
+
+    #[tokio::test]
+    async fn stable_event_id_does_not_authorize_stale_calendar_details() {
+        let initial = snapshot("Stable");
+        for (field, new_value) in [
+            ("title", "New title"),
+            ("ends_at", "2026-01-01T12:00:00Z"),
+            ("time_zone", "Europe/Berlin"),
+        ] {
+            let mut changed = initial.clone();
+            changed["items"][0][field] = new_value.into();
+            let (status, body, hashes) = run_route(vec![initial.clone(), changed]).await;
+            assert_eq!(status, StatusCode::NOT_FOUND);
+            assert_eq!(body, "calendar_unavailable");
+            assert_eq!(hashes, vec![expected_hash(); 2]);
+        }
+    }
+
+    #[tokio::test]
     async fn unavailable_uses_private_headers() {
         let response = unavailable();
         assert_eq!(response.status(), StatusCode::NOT_FOUND);

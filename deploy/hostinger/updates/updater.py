@@ -2651,7 +2651,7 @@ begin read only;
 set local search_path=pg_catalog;
 set local statement_timeout='10s';
 select row_to_json(history_row) from (
- select version, statements[1] as source from supabase_migrations.schema_migrations
+ select version, statements from supabase_migrations.schema_migrations
  order by version limit 785
 ) as history_row;
 commit;
@@ -2972,8 +2972,23 @@ class Updater:
 
     # Read actual stored migration source, not merely version numbers.
     def current_history(self):
-        raw = self.sql("SELECT coalesce(json_agg(json_build_object('version',version,'source',statements[1])),'[]'::json)::text FROM supabase_migrations.schema_migrations;")
-        return {row["version"]: row["source"] for row in json.loads(raw)}
+        # Both release writers persist one source per version. Avoid discarding
+        # additional statements or silently coalescing duplicate versions.
+        raw = self.sql("SELECT row_to_json(h) FROM (SELECT version,statements FROM supabase_migrations.schema_migrations ORDER BY version LIMIT 4097) AS h;")
+        history = {}
+        try:
+            for line in raw.split("\n") if raw else ():
+                row = json.loads(line)
+                version, sources = row["version"], row["statements"]
+                if (not isinstance(version, str) or not re.fullmatch(r"[0-9]{14}", version)
+                        or version in history or len(history) >= 4096
+                        or not isinstance(sources, list) or len(sources) != 1
+                        or not isinstance(sources[0], str)):
+                    raise ValueError()
+                history[version] = sources[0]
+        except (ValueError, KeyError, TypeError) as error:
+            raise UpdateError("invalid_installed_migration_history") from error
+        return history
 
     # Preserve released source byte-for-byte and accept only compatible forward migrations.
     def migration_inventory(self, tree, manifest, applied, *, operator_reviewed=False):

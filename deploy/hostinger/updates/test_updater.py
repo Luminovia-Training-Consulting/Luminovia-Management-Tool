@@ -281,6 +281,20 @@ class MigrationTests(unittest.TestCase):
             ".map(([file, bytes]) => [file, bytes.toString('utf8')]))));",
         ], cwd=Path(__file__).resolve().parents[3]))
 
+    def test_history_retains_whole_sources_and_rejects_ambiguous_versions(self):
+        version, source = "20261213161000", "line 1\r\nline 2\u2028line 3"
+        row = json.dumps({"version": version, "statements": [source]})
+        def read(raw):
+            return u.Updater.current_history(SimpleNamespace(sql=lambda query: raw))
+        self.assertEqual(read(""), {})
+        self.assertEqual(read(row), {version: source})
+        for raw in [row + "\n" + row, "invalid", "null", "{}"]:
+            with self.assertRaisesRegex(u.UpdateError, "invalid_installed_migration_history"):
+                read(raw)
+        for values in [None, [], [None], [source, "extra"], [[source]], source]:
+            with self.assertRaisesRegex(u.UpdateError, "invalid_installed_migration_history"):
+                read(json.dumps({"version": version, "statements": values}))
+
     def test_forward_release_requires_every_exact_installed_source(self):
         history = {file[:14]: source for file, source in self.sources.items()}
         manifest = {"installedMigrationPrefix": dict(u.KVM_PREFIX), "migrations": []}

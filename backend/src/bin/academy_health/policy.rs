@@ -10,13 +10,24 @@ pub(super) fn evaluate(input: &Value) -> Option<Value> {
     let quotas = input.get("quotas")?;
     let backup = input.get("backup")?;
 
-    let file_validation = if services.get("functions").and_then(Value::as_str) == Some("healthy") {
-        "format-only"
-    } else {
-        "unverified"
-    };
+    let native = crate::academy_registry::runtime_profile::native(input)?;
+    if native
+        && (services.contains_key("functions")
+            || services.contains_key("notification-mail")
+            || input["legacy_facts"] != false
+            || staged_licence != "matched")
+    {
+        return None;
+    }
+    let file_validation =
+        if native || services.get("functions").and_then(Value::as_str) == Some("healthy") {
+            "format-only"
+        } else {
+            "unverified"
+        };
     let private_ok = super::topology::PRIVATE
         .iter()
+        .filter(|name| !native || **name != "functions")
         .all(|name| services.get(*name).and_then(Value::as_str) == Some("healthy"));
     let ingress = super::topology::INGRESS;
     let ingress_ok = ingress.iter().all(|name| !services.contains_key(*name))
@@ -34,7 +45,9 @@ pub(super) fn evaluate(input: &Value) -> Option<Value> {
         && topology == "recognised"
         && private_ok
         && ingress_ok;
-    Some(
-        json!({"status": if healthy {"healthy"} else {"degraded"}, "file_validation": file_validation}),
-    )
+    let mut result = json!({"status": if healthy {"healthy"} else {"degraded"}, "file_validation": file_validation});
+    if native {
+        result["runtime_schema"] = json!(5);
+    }
+    Some(result)
 }

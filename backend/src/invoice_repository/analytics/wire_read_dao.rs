@@ -270,12 +270,11 @@ pub(in crate::invoice_repository) fn signatures(view: &str) -> &'static [&'stati
             statement(&job_query("", "", None)).0.0,
         ]
     });
-    static ALLOWED: LazyLock<[&str; 5]> =
-        LazyLock::new(|| [super::VERSIONS, &SQL[0], super::CLAIMS, &SQL[1], &SQL[2]]);
+    static ALLOWED: LazyLock<[&str; 3]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
     match view {
-        "analytics_revisions" => &ALLOWED[..2],
-        "analytics_terms" => &ALLOWED[2..4],
-        "analytics_job_times" => &ALLOWED[4..],
+        "analytics_revisions" => &ALLOWED[..1],
+        "analytics_terms" => &ALLOWED[1..2],
+        "analytics_job_times" => &ALLOWED[2..],
         _ => &[],
     }
 }
@@ -291,11 +290,11 @@ fn report_signatures_do_not_depend_on_scope_or_page_contents() {
         "begin",
         50001,
     ));
-    assert_eq!(sql.0, signatures("analytics_terms")[1]);
+    assert_eq!(sql.0, signatures("analytics_terms")[0]);
     assert!(sql.0.contains(r#""c"."version" IS NULL"#));
     assert_eq!(
         statement(&heads(&["first"], Some("owner"), None)).0.0,
-        signatures("analytics_revisions")[1]
+        signatures("analytics_revisions")[0]
     );
     assert_eq!(
         statement(&job_query("start", "stop", Some("org"))).0.0,
