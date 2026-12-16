@@ -326,11 +326,8 @@ export async function monitorAcademy(
   if (current && current.native_inventory?.ledger == null) {
     // An operator may run on a host with a release-specific replay tail.
     try {
-      const { academyMigrationInventory, loadAcademyMigrations } =
-        await import("./academy-migrations.mjs");
-      expected_ledger = academyMigrationInventory(
-        await loadAcademyMigrations(),
-      );
+      const { academyInventory } = await import("./academy-planner.mjs");
+      expected_ledger = academyInventory();
     } catch {
       current = null;
     }

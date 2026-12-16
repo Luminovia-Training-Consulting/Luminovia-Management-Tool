@@ -37,15 +37,12 @@ prefix or that each installer path applies the same transaction wrapper.
 
 ### Runner facts from source
 
-- `scripts/academy-migrations.mjs` sorts migration filenames, constructs the
-  Academy ledger and compares stored statement digests against the expected
-  release inputs. It rejects a ledger containing unknown/changed entries or a
-  missing earlier release version, with the error “The migration ledger is
-  not an exact prefix of this release”. Source inspection is not evidence that
-  a live or disposable ledger passed this check.
-- `scripts/migration-transaction.mjs` wraps five named legacy migration files
-  only when their source SHA-256 matches the pinned expected digest. This is
-  installer behavior distinct from editing the historical SQL bytes.
+- The Rust planner in `scripts/revamp/migration-history/src/academy.rs`
+  checks target identity and database readiness, serializes upgrades in
+  one psql session and verifies the entire ordered ledger in Rust before
+  and after replay. The shared `replay.rs` accepts five historical scripts
+  without an explicit transaction only for their pinned SHA-256 values.
+  `scripts/testing/academy-migrations.mjs` is an independent test oracle.
 - `scripts/testing/database.mjs` selects and lexically sorts migration SQL
   files and submits them to its database replay helper. It serializes replay
   for a restricted local container-name pattern because some migrations alter

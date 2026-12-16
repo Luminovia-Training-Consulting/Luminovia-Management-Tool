@@ -231,6 +231,40 @@ impl History {
         Ok(history)
     }
 
+    /// Expose the checked-out snapshot without reopening paths during replay.
+    /// Both archive and directory loaders enforce UTF-8 and ordered filenames
+    /// in append() before admitting a source.
+    pub fn academy_sources(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.sources.iter().map(|(filename, bytes)| {
+            (
+                filename.as_str(),
+                std::str::from_utf8(bytes).expect("validated migration source"),
+            )
+        })
+    }
+
+    /// The Academy monitor hashes version:source-digest rows separated by LF,
+    /// without a trailing newline. Its receipt never contains the source text.
+    pub fn academy_inventory(&self) -> serde_json::Value {
+        let mut digest = Sha256::new();
+        let mut last_version = None;
+        for (filename, bytes) in &self.sources {
+            let version = &filename[..14];
+            if last_version.is_some() {
+                digest.update(b"\n");
+            }
+            digest.update(version.as_bytes());
+            digest.update(b":");
+            digest.update(sha256(bytes));
+            last_version = Some(version);
+        }
+        serde_json::json!({
+            "count": self.count(),
+            "last_version": last_version,
+            "sha256": format!("{:x}", digest.finalize())
+        })
+    }
+
     /// Same ordered version/hash fingerprint as scripts/migration-source-inventory.mjs.
     pub fn fingerprint(&self) -> String {
         let rows = self
@@ -637,6 +671,26 @@ mod tests {
         let overlap = loose.join("20261213161000_overlap.sql");
         write_new(&overlap, b"select 1;")?;
         assert!(History::from_checkout(root.path()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn academy_inventory_matches_the_monitor_wire_format() -> io::Result<()> {
+        let mut history = History::default();
+        history.append(FIRST.into(), "-- Grüße\r\n".as_bytes().to_vec())?;
+        history.append(SECOND.into(), b"-- second\n".to_vec())?;
+        assert_eq!(
+            history.academy_sources().collect::<Vec<_>>(),
+            [(FIRST, "-- Grüße\r\n"), (SECOND, "-- second\n")]
+        );
+        assert_eq!(
+            history.academy_inventory(),
+            serde_json::json!({
+                "count": 2,
+                "last_version": "20261202000000",
+                "sha256": "b09f5487b6f4ee21c5392d401e891984be584404e614514b4a360e76e0f0dcaf"
+            })
+        );
         Ok(())
     }
 

@@ -1567,7 +1567,7 @@ test("incremental release binds complete and partial image proofs to the archive
 test("the pinned compact history reaches the updater and Academy as the same original sources", async (t) => {
     const {packedHistory} = await import("../../../scripts/testing/packed-history.mjs");
     const {archivePath, migrationSources} = await import("../../../scripts/migration-history.mjs");
-    const {loadAcademyMigrations} = await import("../../../scripts/academy-migrations.mjs");
+    const {loadAcademyMigrations} = await import("../../../scripts/testing/academy-migrations.mjs");
     const {migrationDigest} = await import("../../../scripts/runtime-lib.mjs");
     const {root, put, release} = fixture(t);
     const archive = packedHistory(repositoryRoot);

@@ -44,7 +44,7 @@ inventory before planning (`deploy/hostinger/updates/updater.py`,
 `migration_inventory`). Academy has a separate edition-targeted runner that
 checks Auth/Storage/Realtime readiness, installation identity, exact migration
 ledger/source digests, and serializes migrations
-(`scripts/academy-migrations.mjs`). These are source-level safeguards, not
+(`scripts/revamp/migration-history/src/academy.rs`). These are source-level safeguards, not
 proof of a current installed release or successful operational rehearsal.
 
 The task's digest-mismatch/recovery-witness proposal remained unexecuted at the

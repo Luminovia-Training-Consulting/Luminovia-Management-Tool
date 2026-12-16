@@ -16,7 +16,7 @@ import { signAcademyLicence } from "./academy-licence.mjs";
 import {
   academyMigrationInventory,
   loadAcademyMigrations,
-} from "./academy-migrations.mjs";
+} from "./testing/academy-migrations.mjs";
 const currentLedger = academyMigrationInventory(await loadAcademyMigrations());
 import { initializeAcademyRuntime } from "./academy-runtime-config.mjs";
 

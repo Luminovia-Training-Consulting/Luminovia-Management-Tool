@@ -373,7 +373,7 @@ async function composeTarget(root, expected, { allowRoot = false } = {}) {
     "-T",
     "db",
   ];
-  return { command, required: nativeRequired(environment) };
+  return { command, project, required: nativeRequired(environment) };
 }
 
 function psqlArguments(target) {
@@ -678,10 +678,7 @@ async function databaseTransport(
   operation = "write",
 ) {
   const compose = root ? await composeTarget(root, expected) : undefined;
-  if (operation === "migrate") {
-    if (compose?.required || nativeRequired())
-      throw new Error("academy_migration_requires_storage_schema");
-  } else if (useNativeOperator(compose)) {
+  if (useNativeOperator(compose)) {
     return nativeTransport(
       timeout,
       compose?.command,
@@ -771,37 +768,22 @@ async function migrateAcademyInstallation(input) {
       "backend/Cargo.lock",
       "scripts/build-academy-storage-export.sh",
       "backend/src/transaction_dao.rs",
-      "scripts/academy-migrations.mjs",
+      "scripts/academy-planner.mjs",
+      "scripts/revamp/migration-history",
     ])
   )
     throw new Error("academy_migration_release_checkout");
-  const executeSql = await databaseTransport(
-    input.expected,
-    10 * 60 * 1000,
-    process.env.PORTAL_ACADEMY_RUNTIME_ROOT,
-    "migrate",
-  );
-  const { academyMigrationsScript, loadAcademyMigrations } =
-    await import("./academy-migrations.mjs");
-  const migrations = await loadAcademyMigrations();
-  requireStoppedAcademyIngress(
-    process.env.PORTAL_ACADEMY_RUNTIME_ROOT,
-    "academy-" + terms.installation_id.replaceAll("-", ""),
-  );
-  const output = executeSql(
-    academyMigrationsScript({
-      installationId: terms.installation_id,
-      edition: terms.edition,
-      migrations,
-    }),
-  );
-  const receipt = JSON.parse(output.trim().split("\n").at(-1));
-  if (
-    receipt.migration_count !== migrations.length ||
-    receipt.last_version !== migrations.at(-1).version
-  )
-    throw new Error("academy_migration_receipt");
-  return receipt;
+  const root = process.env.PORTAL_ACADEMY_RUNTIME_ROOT;
+  const target = await composeTarget(root, input.expected);
+  const project = "academy-" + terms.installation_id.replaceAll("-", "");
+  if (target.required) throw new Error("academy_migration_requires_storage_schema");
+  if (process.env.PGSERVICE || (process.env.PGHOST && process.env.PGDATABASE))
+    throw new Error("academy_database_connection_required");
+  if (target.project !== project) throw new Error("academy_migration_target");
+  const { academyPlanner, upgradeAcademy } = await import("./academy-planner.mjs");
+  academyPlanner();
+  requireStoppedAcademyIngress(root, project);
+  return upgradeAcademy(root, terms);
 }
 
 if (

@@ -178,8 +178,8 @@
       "status": "planned",
       "preparation": "reviewed",
       "source_anchors": [
-        "scripts/academy-migrations.mjs:126",
-        "scripts/migration-transaction.mjs:3",
+        "scripts/revamp/migration-history/src/runtime/journal.rs:49",
+        "scripts/revamp/migration-history/src/replay.rs:7",
         "scripts/testing/database.mjs:103"
       ],
       "proposed_test": "Intakte Migrationsfolge passiert. Fehlende frühere Version oder veränderte Statements stoppen den Lauf.",
@@ -309,7 +309,7 @@
       "status": "planned",
       "preparation": "reviewed",
       "source_anchors": [
-        "scripts/academy-migrations.mjs:11,88",
+        "scripts/revamp/migration-history/src/academy.rs:16,56",
         "deploy/hostinger/updates/updater.py:621",
         "docs/REVAMP_ROADMAP.md:150,188"
       ],

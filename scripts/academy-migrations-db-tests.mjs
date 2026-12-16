@@ -8,9 +8,9 @@ import {
 import { signAcademyLicence } from "./academy-licence.mjs";
 import {
   academyMigrationInventory,
-  academyMigrationsScript,
   loadAcademyMigrations,
-} from "./academy-migrations.mjs";
+} from "./testing/academy-migrations.mjs";
+import { runAcademyFixture } from "./testing/academy-replay.mjs";
 import {
   quoteSql as q,
   withMigrationReplayLock,
@@ -19,7 +19,7 @@ import {
 
 await withTestDatabase(
   "academy_migration",
-  async ({ sql }) => {
+  async ({ sql, container, database }) => {
     const installationId = randomUUID();
     const edition = "customer-self-hosted";
     const original = {
@@ -35,7 +35,13 @@ await withTestDatabase(
         "begin; alter table public.fictional_academy add column active boolean not null default true; select false; commit;\n",
     };
     const apply = (...migrations) =>
-      sql(academyMigrationsScript({ installationId, edition, migrations }));
+      runAcademyFixture({
+        installationId,
+        edition,
+        migrations,
+        container,
+        database,
+      });
     await assert.rejects(
       apply(original),
       /Native Auth, Storage and Realtime are not ready/,
@@ -52,7 +58,7 @@ await withTestDatabase(
       source:
         "begin; create table public.fictional_academy(id text primary key); select 1/0; commit;\n",
     };
-    await assert.rejects(apply(failed), /22012/);
+    await assert.rejects(apply(failed), /Academy database session failed/);
     assert.equal(
       await sql("select to_regclass('public.fictional_academy') is null;"),
       "t",
@@ -68,13 +74,13 @@ await withTestDatabase(
     insert into auth.users(id,email) values (${q(randomUUID())},'retained@example.invalid');
     insert into public.fictional_academy values ('retained');`);
     await assert.rejects(
-      sql(
-        academyMigrationsScript({
-          installationId: randomUUID(),
-          edition,
-          migrations: [original, upgrade],
-        }),
-      ),
+      runAcademyFixture({
+        installationId: randomUUID(),
+        edition,
+        migrations: [original, upgrade],
+        container,
+        database,
+      }),
       /dedicated database identity does not match/,
     );
     await assert.rejects(
@@ -125,7 +131,7 @@ assert.equal(
 for (const edition of ["customer-self-hosted", "customer-managed"]) {
   await withTestDatabase(
     "academy_upgrade_retention",
-    async ({ sql, actor, container }) => {
+    async ({ sql, actor, container, database }) => {
       const [
         installationId,
         manager,
@@ -156,22 +162,27 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
       const apply = (migrations) =>
         withMigrationReplayLock(container, async () => {
           const receipt = JSON.parse(
-            await sql(
-              academyMigrationsScript({ installationId, edition, migrations }),
-            ),
+            await runAcademyFixture({
+              installationId,
+              edition,
+              migrations,
+              container,
+              database,
+            }),
           );
           assert.deepEqual(receipt, {
             migration_count: migrations.length,
             last_version: migrations.at(-1).version,
           });
         });
-      assert.throws(
-        () =>
-          academyMigrationsScript({
-            installationId,
-            edition,
-            migrations: [{ ...legacy, source: legacy.source + "\n-- changed" }],
-          }),
+      await assert.rejects(
+        runAcademyFixture({
+          installationId,
+          edition,
+          migrations: [{ ...legacy, source: legacy.source + "\n-- changed" }],
+          container,
+          database,
+        }),
         /academy_migration_source/,
       );
       await apply(baseline);
