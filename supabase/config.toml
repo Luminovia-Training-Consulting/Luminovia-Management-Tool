@@ -413,10 +413,6 @@ verify_jwt = false
 # Password verification and rate limits are enforced by the credential handler/Auth.
 verify_jwt = false
 
-[functions.human-recovery]
-# Compatibility route returns HTTP 410. Use the native email recovery flow.
-verify_jwt = false
-
 [functions.files]
 # Local CLI cannot exempt individual methods of a worker. Every private file operation
 # still requires an allowed Origin and a current Auth user inside the handler.

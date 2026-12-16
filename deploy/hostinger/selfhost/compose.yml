@@ -420,7 +420,6 @@ services:
       - ../../../supabase/functions/learning-lti:/home/deno/functions/learning-lti:ro
       - ../../../supabase/functions/calendar-feed:/home/deno/functions/calendar-feed:ro
       - ../../../supabase/functions/human-login:/home/deno/functions/human-login:ro
-      - ../../../supabase/functions/human-recovery:/home/deno/functions/human-recovery:ro
       - ../../../supabase/functions/company-integration:/home/deno/functions/company-integration:ro
       - ../../../supabase/functions/portal-api:/home/deno/functions/portal-api:ro
       - deno-cache:/root/.cache/deno

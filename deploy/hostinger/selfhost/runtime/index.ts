@@ -30,7 +30,6 @@ const PORTAL_FUNCTIONS = new Set([
     "website-enquiries",
     "mail-admin",
     "human-login",
-    "human-recovery",
     "company-integration",
     "portal-api",
 ]);
@@ -384,7 +383,10 @@ Deno.serve({onError}, async (req: Request) => {
     const {pathname} = url;
     const path_parts = pathname.split("/");
     const service_name = path_parts[1];
-    if (!PORTAL_FUNCTIONS.has(service_name)) {
+    // Retired compatibility URL. Never resolve a worker directory or read a
+    // request body for recovery. The browser uses Supabase email Auth.
+    const retiredRecovery = pathname === "/human-recovery";
+    if (!retiredRecovery && !PORTAL_FUNCTIONS.has(service_name)) {
         return Response.json({error: "not_found"}, {status: 404, headers: {"cache-control": "no-store"}});
     }
     // Caddy handles these routes before forwarding to Edge. A misdirected
@@ -394,16 +396,11 @@ Deno.serve({onError}, async (req: Request) => {
             "cache-control": "private, no-store", "referrer-policy": "no-referrer",
         }});
     }
-    if (storageOnly && service_name === "human-recovery") {
-        return Response.json({error: "email_recovery_required"}, {
-            status: 410, headers: {"cache-control": "no-store"},
-        });
-    }
     // The login handler enforces online rate checks. The former recovery route
     // returns 410. The calendar GET uses an owner-issued revocable capability.
     // Other methods and suffixes retain the normal JWT boundary.
     const credentialExchange =
-        (service_name === "human-login" || service_name === "human-recovery") &&
+        (service_name === "human-login" || retiredRecovery) &&
         pathname === `/${service_name}` &&
         (req.method === "POST" || req.method === "OPTIONS");
     const capabilityFeed =
@@ -482,7 +479,7 @@ Deno.serve({onError}, async (req: Request) => {
             },
         });
     }
-    if (req.method !== "OPTIONS" && VERIFY_JWT && !capabilityFeed && !publicLtiKeys && !ltiToolService && !credentialExchange && !companyIntegrationMethod && !accountPlanningTokenMethod && !academyPwaAsset) {
+    if (req.method !== "OPTIONS" && VERIFY_JWT && !(storageOnly && retiredRecovery) && !capabilityFeed && !publicLtiKeys && !ltiToolService && !credentialExchange && !companyIntegrationMethod && !accountPlanningTokenMethod && !academyPwaAsset) {
         const token = getAuthToken(req);
         if (typeof token !== "string") {
             return getAuthErrorResponse(token);
@@ -491,6 +488,12 @@ Deno.serve({onError}, async (req: Request) => {
         if (authFailure) {
             return getAuthErrorResponse(authFailure);
         }
+    }
+
+    if (retiredRecovery) {
+        return Response.json({error: "email_recovery_required"}, {
+            status: 410, headers: {"cache-control": "no-store"},
+        });
     }
 
     const servicePath = `/home/deno/functions/${service_name}`;

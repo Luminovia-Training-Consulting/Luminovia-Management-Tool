@@ -413,7 +413,6 @@ try {
         "course-documents",
         "calendar-feed",
         "human-login",
-        "human-recovery",
         "company-integration",
         "portal-api",
         "website-enquiries",

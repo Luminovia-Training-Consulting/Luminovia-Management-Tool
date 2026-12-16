@@ -10,6 +10,7 @@ import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {fileURLToPath, pathToFileURL} from "node:url";
 import test from "node:test";
+import {compatibilityContracts} from "../../../scripts/revamp/generate-portal-registry.mjs";
 import {API_URL, createRelease, REPOSITORY} from "./package.mjs";
 
 const commit = "a".repeat(40);
@@ -71,6 +72,7 @@ function fixture(t) {
         "supabase/migrations/20261115111133_fixture.sql",
         "begin;\ncreate table public.example(id uuid);\ncommit;\n",
     );
+    for (const [path, content] of compatibilityContracts()) put(path, content);
     put("supabase/templates/invite.html", "<html>{{ .TokenHash }}</html>");
     put(
         "supabase/templates/recovery.html",
@@ -159,6 +161,8 @@ function fixture(t) {
         put(name, readFileSync(join(repositoryRoot, name)));
     for (const name of [
         "package.json",
+        "src/lib/canonical-png.ts",
+        "deploy/hostinger/selfhost/compose.native.yml",
         "package-lock.json",
         "scripts/mail-relay.py",
         "scripts/notification-mail-worker.py",
