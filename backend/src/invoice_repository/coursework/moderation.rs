@@ -1,5 +1,7 @@
 use super::*;
 use md5::{Digest, Md5};
+#[path = "moderation/dao.rs"]
+mod dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Input {
@@ -42,8 +44,7 @@ pub(super) async fn execute(db: &mut PgConnection, mut p: Input) -> Result<Value
     }
     setting(db, "round", &round.to_string()).await?;
     if let Some(stage) = required {
-        let current=sqlx::query("select stage,scoring_rubric::text from private.coursework_rounds where round_number=$1")
-            .bind(round).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+        let current = dao::round(db, round).await?.ok_or(STALE)?;
         if text(&current, "stage")? != stage {
             return Err(STALE);
         }
@@ -64,20 +65,7 @@ pub(super) async fn execute(db: &mut PgConnection, mut p: Input) -> Result<Value
     Ok(json!(true))
 }
 async fn open(db: &mut PgConnection, s: &Scope, round: i32, v: &Value) -> Result<()> {
-    let last = super::super::ordered_rows::latest(
-        db,
-        sqlx::query("select round_number::int,stage from private.coursework_rounds"),
-        "round_number",
-    )
-    .await?;
-    let last = last
-        .map(|row| {
-            Ok::<_, sqlx::Error>((
-                row.try_get::<i32, _>("round_number")?,
-                row.try_get::<String, _>("stage")?,
-            ))
-        })
-        .transpose()?;
+    let last = dao::last(db).await?;
     if Some(round) != last.as_ref().map_or(Some(1), |r| r.0.checked_add(1))
         || last.is_some_and(|r| r.1 != "released")
     {
@@ -105,8 +93,7 @@ async fn open(db: &mut PgConnection, s: &Scope, round: i32, v: &Value) -> Result
             .optional(&mut *db)
             .await?
             .ok_or(STALE)?;
-        let r=sqlx::query("select title,rubric::text from private.coursework_definitions where id=$1::text::uuid and version=$2 and published_version=version")
-            .bind(key).bind(version).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+        let r = dao::definition(db, &key, version).await?.ok_or(STALE)?;
         let rubric = data(&r, "rubric")?;
         let criteria = rubric
             .as_array()
@@ -121,8 +108,7 @@ async fn open(db: &mut PgConnection, s: &Scope, round: i32, v: &Value) -> Result
             scoring = Some(rubric.to_string())
         }
     }
-    sqlx::query("insert into private.cw_peer_rounds(run_id,round_number,prompt,assignment_rubric,scoring_rubric)
-        values($1::text::uuid,$2,$3,$4::text::jsonb,$5::text::jsonb)").bind(&s.run).bind(round).bind(prompt).bind(snapshot).bind(scoring).execute(db).await?;
+    dao::open(db, &s.run, round, prompt, snapshot, scoring).await?;
     Ok(())
 }
 async fn entry(
@@ -136,28 +122,18 @@ async fn entry(
     if action == "approve_entry" {
         fields(v, &["id", "revision"])?;
         let key = value_id(v, "id")?;
-        sqlx::query("select id from private.coursework_entries where id=$1::text::uuid and (attachment_version is null or mime_type is not null)")
-            .bind(&key).fetch_optional(&mut *db).await?.ok_or(STALE)?;
-        let changed=sqlx::query("update private.cw_peer_approve set approved=true where id=$1::text::uuid and revision=$2")
-            .bind(key).bind(revision).execute(db).await?;
-        if changed.rows_affected() != 1 {
+        if !dao::eligible_entry(db, &key).await? || !dao::approve_entry(db, &key, revision).await? {
             return Err(STALE);
         }
         return Ok(());
     }
-    let previous: Option<(i32, Option<String>)> = sqlx::query_as(
-        "select revision,attachment_version::text from private.cw_peer_own for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?;
+    let previous = dao::own(db).await?;
     if previous.as_ref().map_or(0, |r| r.0) != revision {
         return Err(STALE);
     }
     if action == "withdraw" {
         fields(v, &["revision"])?;
-        sqlx::query("delete from private.cw_peer_own")
-            .execute(db)
-            .await?;
+        dao::withdraw(db).await?;
         return Ok(());
     }
     fields(v, &["body", "revision", "attachment_version"])?;
@@ -175,29 +151,12 @@ async fn entry(
             .ok_or(DENIED)?;
     }
     if previous.is_none() {
-        if crate::invoice_repository::quota::reached(
-            db,
-            sqlx::query("select 1 from private.cw_peer_capacity limit 1 offset $1"),
-            60,
-        )
-        .await?
-        {
+        if dao::at_capacity(db).await? {
             return Err(BAD);
         }
-        sqlx::query(
-            "insert into private.cw_peer_own(run_id,round_number,user_id,body,attachment_version)
-            values($1::text::uuid,$2,auth.uid(),$3,$4::text::uuid)",
-        )
-        .bind(&s.run)
-        .bind(round)
-        .bind(body)
-        .bind(attachment)
-        .execute(db)
-        .await?;
+        dao::insert_entry(db, &s.run, round, body, attachment).await?;
     } else {
-        let changed=sqlx::query("update private.cw_peer_own set body=$1,attachment_version=$2::text::uuid,approved=false,revision=$3 where revision=$4")
-            .bind(body).bind(attachment).bind(revision+1).bind(revision).execute(db).await?;
-        if changed.rows_affected() != 1 {
+        if !dao::update_entry(db, body, attachment, revision).await? {
             return Err(STALE);
         }
     }
@@ -205,11 +164,7 @@ async fn entry(
 }
 async fn advance(db: &mut PgConnection, s: &Scope, round: i32, start: bool) -> Result<()> {
     let stage = if start {
-        let mut ids: Vec<String> = sqlx::query_scalar(
-            "select id::text from private.coursework_entries where approved limit 61",
-        )
-        .fetch_all(&mut *db)
-        .await?;
+        let mut ids = dao::approved(db).await?;
         if !(3..=60).contains(&ids.len()) {
             return Err(BAD);
         }
@@ -223,22 +178,15 @@ async fn advance(db: &mut PgConnection, s: &Scope, round: i32, start: bool) -> R
         });
         let mut authors = ids.clone();
         authors.rotate_left(1);
-        sqlx::query("insert into private.cw_peer_matches(run_id,round_number,reviewer_entry,author_entry)
-            select $1::text::uuid,$2,p.reviewer,p.author from unnest($3::text[]::uuid[],$4::text[]::uuid[]) p(reviewer,author)")
-            .bind(&s.run).bind(round).bind(ids).bind(authors).execute(&mut *db).await?;
+        dao::pairs(db, &s.run, round, ids, authors).await?;
         "reviewing"
     } else {
-        sqlx::query("select id from private.coursework_moderation where approved limit 1")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(BAD)?;
+        if !dao::has_moderated(db).await? {
+            return Err(BAD);
+        }
         "released"
     };
-    let changed = sqlx::query("update private.cw_peer_rounds set stage=$1")
-        .bind(stage)
-        .execute(db)
-        .await?;
-    if changed.rows_affected() != 1 {
+    if !dao::stage(db, stage).await? {
         return Err(STALE);
     }
     Ok(())
@@ -247,13 +195,17 @@ async fn feedback(db: &mut PgConnection, action: &str, v: &Value, rubric: Value)
     let changed = match action {
         "approve_feedback" => {
             fields(v, &["id"])?;
-            sqlx::query("update private.cw_peer_matches set approved=true where id=$1::text::uuid and feedback is not null")
-                .bind(value_id(v,"id")?).execute(db).await?
+            dao::approve_feedback(db, &value_id(v, "id")?).await?
         }
         "resolve" => {
             fields(v, &["id", "keep", "body"])?;
-            sqlx::query("update private.cw_peer_matches set approved=$1,resolution=$2 where id=$3::text::uuid and dispute is not null and resolution is null")
-                .bind(v["keep"].as_bool().ok_or(BAD)?).bind(string(v,"body",3,1000)?).bind(value_id(v,"id")?).execute(db).await?
+            dao::resolve(
+                db,
+                &value_id(v, "id")?,
+                v["keep"].as_bool().ok_or(BAD)?,
+                string(v, "body", 3, 1000)?,
+            )
+            .await?
         }
         "feedback" => {
             fields(v, &["body", "scores"])?;
@@ -267,17 +219,15 @@ async fn feedback(db: &mut PgConnection, action: &str, v: &Value, rubric: Value)
                 scores(&rubric, &v["scores"])?;
                 Some(v["scores"].to_string())
             };
-            sqlx::query("update private.cw_peer_outgoing set feedback=$1,scores=$2::text::jsonb where feedback is null or (feedback=$1 and scores is not distinct from $2::text::jsonb)")
-                .bind(body).bind(marks).execute(db).await?
+            dao::feedback(db, body, marks).await?
         }
         "dispute" => {
             fields(v, &["body"])?;
-            sqlx::query("update private.cw_peer_incoming set dispute=$1 where approved and resolution is null and (dispute is null or dispute=$1)")
-                .bind(string(v,"body",3,1000)?).execute(db).await?
+            dao::dispute(db, string(v, "body", 3, 1000)?).await?
         }
         _ => return Err(BAD),
     };
-    if changed.rows_affected() != 1 {
+    if !changed {
         return Err(DENIED);
     }
     Ok(())

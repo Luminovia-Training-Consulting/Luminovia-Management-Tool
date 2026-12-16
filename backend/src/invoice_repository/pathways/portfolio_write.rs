@@ -1,4 +1,6 @@
 use super::*;
+#[path = "portfolio_write/dao.rs"]
+mod dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Command {
@@ -20,18 +22,11 @@ struct Entry {
 }
 impl Entry {
     async fn lock(db: &mut PgConnection, id: String) -> Result<Self> {
-        let row:Option<(i32,bool,bool)>=sqlx::query_as("select state_revision::int,archived_at is not null,deleted_at is not null from private.path_port_entries where id=$1::text::uuid for update")
- .bind(&id).fetch_optional(&mut *db).await?;
+        let row = dao::lock_entry(db, &id).await?;
         let (state, archived, deleted) = row.unwrap_or_default();
-        let latest=super::super::ordered_rows::latest(db,sqlx::query("select revision::int from private.path_port_revisions where entry_id=$1::text::uuid").bind(&id),"revision").await?;
-        let (revision, title, body, reflection): (i32, String, String, String) = if let Some(row) =
-            latest
-        {
-            sqlx::query_as("select revision::int,title,body,reflection::text from private.path_port_revisions where entry_id=$1::text::uuid and revision=$2")
-                .bind(&id).bind(row.try_get::<i32,_>("revision")?).fetch_optional(db).await?.ok_or(STALE)?
-        } else {
-            (0, String::new(), String::new(), "{}".into())
-        };
+        let (revision, title, body, reflection) = dao::latest(db, &id)
+            .await?
+            .unwrap_or_else(|| (0, String::new(), String::new(), "{}".into()));
         Ok(Self {
             id,
             state,
@@ -84,18 +79,15 @@ impl Entry {
                 return Err(BAD);
             }
             // Deleting revisions cascades to shares and links. Keep the opaque tombstone.
-            sqlx::query("delete from private.path_port_revisions where entry_id=$1::text::uuid")
-                .bind(&self.id)
-                .execute(&mut *db)
-                .await?;
-            sqlx::query("update private.path_port_entries set deleted_at=$3::text::timestamptz,archived_at=null,state_revision=$2 where id=$1::text::uuid").bind(&self.id).bind(state+1).bind(&changed_at).execute(db).await?;
+            dao::delete_revisions(db, &self.id).await?;
+            dao::tombstone(db, &self.id, state + 1, &changed_at).await?;
             return Ok(json!({"deleted":true}));
         }
         if archive && !self.archived {
-            sqlx::query("update private.path_port_entries set archived_at=$3::text::timestamptz,state_revision=$2 where id=$1::text::uuid").bind(&self.id).bind(state+1).bind(&changed_at).execute(&mut *db).await?;
-            sqlx::query("update private.path_port_shares set revoked_at=$2::text::timestamptz where entry_id=$1::text::uuid and revoked_at is null").bind(&self.id).bind(&changed_at).execute(db).await?;
+            dao::archive(db, &self.id, state + 1, &changed_at).await?;
+            dao::revoke_all(db, &self.id, &changed_at).await?;
         } else if !archive && self.archived {
-            sqlx::query("update private.path_port_entries set archived_at=null,state_revision=$2 where id=$1::text::uuid").bind(&self.id).bind(state+1).execute(db).await?;
+            dao::restore(db, &self.id, state + 1).await?;
         }
         Ok(self.result())
     }
@@ -130,16 +122,10 @@ impl Entry {
         }
         if self.revision == 0 {
             const MAX_ENTRIES: i64 = 40;
-            if crate::invoice_repository::quota::reached(
-                db,
-                sqlx::query("select 1 from private.paths_entries limit 1 offset $1"),
-                MAX_ENTRIES,
-            )
-            .await?
-            {
+            if dao::at_quota(db, None, MAX_ENTRIES).await? {
                 return Err(BAD);
             }
-            let insert=sqlx::query("insert into private.path_port_entries(id,owner_id) values($1::text::uuid,auth.uid())").bind(&self.id).execute(&mut *db).await;
+            let insert = dao::create(db, &self.id).await;
             if let Err(e) = insert {
                 if e.as_database_error()
                     .is_some_and(|db| db.is_unique_violation())
@@ -164,10 +150,11 @@ impl Entry {
         fields(data, &["version_id"])?;
         let file = id(string(data, "version_id")?)?;
         if link {
-            sqlx::query("select id from private.paths_files where id=$1::text::uuid and owner_id=auth.uid()").bind(&file).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+            if !dao::file_owned(db, &file).await? {
+                return Err(DENIED);
+            }
         }
-        let versions:Vec<String>=sqlx::query_scalar("select version_id::text from private.path_port_evidence where entry_id=$1::text::uuid and revision=$2")
- .bind(&self.id).bind(self.revision).fetch_all(&mut *db).await?;
+        let versions = dao::evidence_versions(db, &self.id, self.revision).await?;
         if versions.contains(&file) == link
             && (expected == self.revision || expected == self.revision - 1)
         {
@@ -186,12 +173,25 @@ impl Entry {
             return Err(BAD);
         }
         let next = self.revision + 1;
-        sqlx::query("insert into private.path_port_revisions(entry_id,revision,title,body,reflection) values($1::text::uuid,$2,$3,$4,$5::text::jsonb)")
- .bind(&self.id).bind(next).bind(&self.title).bind(&self.body).bind(self.reflection.to_string()).execute(&mut *db).await?;
-        sqlx::query("insert into private.path_port_evidence(entry_id,revision,version_id) select entry_id,$3,version_id from private.path_port_evidence where entry_id=$1::text::uuid and revision=$2 and version_id is distinct from $4::text::uuid")
- .bind(&self.id).bind(self.revision).bind(next).bind(change.as_ref().map(|(key,_)|key.as_str())).execute(&mut *db).await?;
+        dao::insert_revision(
+            db,
+            &self.id,
+            next,
+            &self.title,
+            &self.body,
+            &self.reflection,
+        )
+        .await?;
+        dao::copy_evidence(
+            db,
+            &self.id,
+            self.revision,
+            next,
+            change.as_ref().map(|(key, _)| key.as_str()),
+        )
+        .await?;
         if let Some((file, true)) = change {
-            sqlx::query("insert into private.path_port_evidence(entry_id,revision,version_id) values($1::text::uuid,$2,$3::text::uuid)").bind(&self.id).bind(next).bind(file).execute(db).await?;
+            dao::insert_link(db, &self.id, next, &file).await?;
         }
         Ok(json!({"revision":next}))
     }
@@ -199,26 +199,21 @@ impl Entry {
         fields(data, &["course_id", "teacher_id"])?;
         let run = id(string(data, "course_id")?)?;
         let teacher = id(string(data, "teacher_id")?)?;
-        sqlx::query("select l.run from private.paths_learners l join private.paths_teachers t using(run)
- where l.learner=auth.uid() and t.teacher<>auth.uid() and l.run=$1::text::uuid and t.teacher=$2::text::uuid")
- .bind(&run).bind(&teacher).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        if !dao::share_allowed(db, &run, &teacher).await? {
+            return Err(DENIED);
+        }
         if self.revision != expected {
             return Err(STALE);
         }
-        let existing:Option<String>=sqlx::query_scalar("select id::text from private.path_port_shares where entry_id=$1::text::uuid and revision=$2 and course_id=$3::text::uuid and teacher_id=$4::text::uuid and revoked_at is null")
- .bind(&self.id).bind(expected).bind(&run).bind(&teacher).fetch_optional(&mut *db).await?;
+        let existing = dao::share_existing(db, &self.id, expected, &run, &teacher).await?;
         if let Some(key) = existing {
             return Ok(json!({"share_id":key}));
         }
         const MAX_SHARES: i64 = 40;
-        if crate::invoice_repository::quota::reached(db, sqlx::query(
-            "select 1 from private.path_port_shares where entry_id=$1::text::uuid limit 1 offset $2",
-        )
-        .bind(&self.id), MAX_SHARES).await? {
+        if dao::at_quota(db, Some(&self.id), MAX_SHARES).await? {
             return Err(BAD);
         }
-        let key:String=sqlx::query_scalar("insert into private.path_port_shares(entry_id,revision,course_id,teacher_id) values($1::text::uuid,$2,$3::text::uuid,$4::text::uuid) returning id::text")
- .bind(&self.id).bind(expected).bind(run).bind(teacher).fetch_one(db).await?;
+        let key = dao::insert_share(db, &self.id, expected, &run, &teacher).await?;
         Ok(json!({"share_id":key}))
     }
 }
@@ -237,10 +232,9 @@ pub(super) async fn command(db: &mut PgConnection, q: Command) -> Result<Value> 
     }
     let key = id(&q.p_entry_id)?;
     let who = text(&enrol::write_actor(db).await?, "id")?;
-    sqlx::query("select id from private.paths_course_access where premium")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    if !dao::premium(db).await? {
+        return Err(DENIED);
+    }
     crate::invoice_repository::row_dao::path_lock_profile_on_id_by_id_actor_share()
         .optional(&mut *db)
         .await?
@@ -270,18 +264,10 @@ pub(super) async fn command(db: &mut PgConnection, q: Command) -> Result<Value> 
             let receipt = id(string(data, "share_id")?)?;
             // The per-owner advisory lock serializes changes. Never rewrite a previously
             // revoked share or change its original revocation timestamp.
-            let updated = sqlx::query(
-                "update private.path_port_shares set revoked_at=$3::text::timestamptz
-                where id=$1::text::uuid and entry_id=$2::text::uuid and revoked_at is null",
-            )
-            .bind(&receipt)
-            .bind(&entry.id)
-            .bind(jiff::Timestamp::now().to_string())
-            .execute(&mut *db)
-            .await?;
-            if updated.rows_affected() == 0 {
-                sqlx::query("select id from private.path_port_shares where id=$1::text::uuid and entry_id=$2::text::uuid and revoked_at is not null")
-                    .bind(&receipt).bind(&entry.id).fetch_optional(db).await?.ok_or(DENIED)?;
+            if !dao::revoke(db, &receipt, &entry.id, &jiff::Timestamp::now().to_string()).await?
+                && !dao::revoked(db, &receipt, &entry.id).await?
+            {
+                return Err(DENIED);
             }
             Ok(json!({"share_id":receipt}))
         }

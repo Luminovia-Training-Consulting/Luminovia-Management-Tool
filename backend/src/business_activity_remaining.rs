@@ -219,10 +219,6 @@ more_commands! {
         REVIEWED_UPDATED_HANDOFF_CLOSE_MARKET: "updated",
             "update private.handoff_close_market set status='cancelled',version=$2
              where id=$1::text::uuid and version=$3 and status='open'", "id";
-        REVIEWED_UPDATED_SWAP_WRITE_OFFERS: "updated",
-            "update private.swap_write_offers set status='cancelled',version=$2 where id=$1::text::uuid and status='open' and version=$3", "id";
-        REVIEWED_UPDATED_SWAP_WRITE_OFFERS_2: "updated",
-            "update private.swap_write_offers set status='completed',version=$2,replacement_claim_id=$3::text::uuid,completed_at=$4::text::timestamptz where id=$1::text::uuid and version=$5 and status='open'", "id";
     }
     ("private", "support_tickets", "id", "all") {
         REVIEWED_UPDATED_ASSIST_UPDATE_STATUS: "'updated'",

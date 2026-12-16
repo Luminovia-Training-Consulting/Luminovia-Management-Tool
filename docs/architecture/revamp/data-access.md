@@ -75,16 +75,22 @@ comments and tests, miss aliases and generated code, and do not count
 queries executed in production. Review the reader's view definitions
 separately. A count of zero raw batch calls does not mean zero embedded SQL.
 
-The current inventory has 3,552 explicit SQLx query prefixes in 556
-source files. Of these, 592 occur in 99 files named `dao.rs` or ending in
+The current inventory has 3,538 explicit SQLx query prefixes in 560
+source files. Of these, 667 occur in 106 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 539 builder call
-sites in the reviewed DAOs. The remaining 3,013 SQLx markers form the
+markers alone cannot prove use of a builder. There are 614 builder call
+sites in the reviewed DAOs. The remaining 2,924 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
 | --- | ---: | ---: |
 | Ten jobs DAOs including change listing and detail | 86 | 4 |
+| Replacement marketplace and signed offer transitions | 18 | 0 |
+| Coursework moderation | 13 | 0 |
+| Portfolio writes and evidence | 20 | 0 |
+| Support change facts, alerts and receipts | 13 | 0 |
+| Knowledge actor and categories | 2 | 0 |
+| Series case lookup, corrections and repayments | 9 | 0 |
 | Nine training DAOs | 29 | 0 |
 | Shared exam paper DAO | 3 | 0 |
 | Course readiness DAOs | 68 | 0 |
@@ -107,6 +113,19 @@ upper bound checked by the regression test.
 | Academy capacity, profile and uploads | 40 | 6 |
 | Accounting access, search, notes, approval, invoice browser and claims | 13 | 0 |
 | Accounting evidence, expenses, exports, journal, payments and register (excluding three payment calls above) | 56 | 0 |
+
+Replacement creation, cancellation and completion register three distinct
+writer statements with the reader installer. The same builder constructs
+the fingerprint and binds the live request. Closing an offer requires both
+the open state and the expected version. The activity insert consumes only
+the affected row, so a failed compare-and-set emits no event.
+
+Portfolio writes lock the entry before reading the newest revision and
+its contents in one ordered lookup. Archiving revokes active shares.
+Deletion removes revision content and marks the existing opaque entry as
+deleted. Support throttling loads only the timestamp at the threshold and
+Rust evaluates the time window. Signed support changes, taxonomy mutations
+and parts of series billing still need conversion.
 
 Accounting executes all its SQLx calls through builders. Seven statements
 also record activity within the mutation. Unchanged rows still count toward
@@ -237,7 +256,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,186 files for review. Comments, documentation
+The current scan flagged 1,179 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

@@ -18,6 +18,7 @@ pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
         .chain(luminovia_backend::invoice_repository::accounting_hooks())
         .chain(luminovia_backend::invoice_repository::readiness_business_hooks())
         .chain(luminovia_backend::invoice_repository::workflow_hooks())
+        .chain(luminovia_backend::invoice_repository::swap_hooks())
     {
         tables.insert(table);
     }
@@ -48,6 +49,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         .chain(luminovia_backend::invoice_repository::accounting_hooks())
         .chain(luminovia_backend::invoice_repository::readiness_business_hooks())
         .chain(luminovia_backend::invoice_repository::workflow_hooks())
+        .chain(luminovia_backend::invoice_repository::swap_hooks())
     {
         let (original_key, original_filter, queries) =
             by_table.entry(table).or_insert((key, filter, Vec::new()));

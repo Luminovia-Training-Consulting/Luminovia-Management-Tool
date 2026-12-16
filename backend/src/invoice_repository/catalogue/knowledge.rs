@@ -4,6 +4,8 @@ use crate::invoice_repository::{
     records::instant,
 };
 use std::collections::BTreeMap;
+#[path = "knowledge/dao.rs"]
+mod dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Kind {
@@ -53,16 +55,13 @@ pub(super) struct Qualify {
     p_reason: String,
 }
 pub(super) async fn access(db: &mut PgConnection, _: account::Empty) -> Result<Value> {
-    let r = sqlx::query("select staff,moderator,wiki from private.knowledge_actor")
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+    let r = dao::access(db).await?.ok_or(DENIED)?;
     Ok(
         json!({"can_author":flag(&r,"staff")?,"can_publish_wiki":flag(&r,"wiki")?,"can_moderate_forum":flag(&r,"moderator")?}),
     )
 }
 pub(super) async fn categories(db: &mut PgConnection, p: Kind) -> Result<Value> {
-    let rows=bounded(sqlx::query("select id::text,slug,label_de,label_en,archived from private.knowledge_categories where kind=$1 order by label_de,id limit 50001").bind(&p.p_kind).fetch_all(db).await?)?;
+    let rows = bounded(dao::categories(db, &p.p_kind).await?)?;
     Ok(Value::Array(rows.iter().map(|r|Ok(json!({"id":text(r,"id")?,"kind":p.p_kind,"slug":text(r,"slug")?,"label_de":text(r,"label_de")?,
  "label_en":text(r,"label_en")?,"archived":flag(r,"archived")?}))).collect::<Result<_>>()?))
 }

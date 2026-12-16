@@ -260,10 +260,6 @@ commands! {
         CREATED_SKILL_WRITE_STATE: "created",
             "insert into private.skill_write_state(user_id,topic_id) values($1::text::uuid,$2::text::uuid) on conflict do nothing", "user_id";
     }
-    ("private", "replacement_offers", "id", "all") {
-        CREATED_SWAP_WRITE_NEW: "created",
-            "insert into private.swap_write_new(original_claim_id,requested_by,reason,mode,invited_user_ids,emergency,job_version) values($1::text::uuid,auth.uid(),$2,$3,$4::text[]::uuid[],$5,$6) returning id::text", "id::uuid", "", "*";
-    }
     ("private", "support_messages", "ticket_id", "all") {
         CREATED_ASSIST_UPDATE_MESSAGES: "created",
             "insert into private.assist_update_messages(ticket_id,author_id,body,internal) values($1::text::uuid,auth.uid(),$2,$3)", "$1::text::uuid";

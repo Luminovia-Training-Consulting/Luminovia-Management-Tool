@@ -281,6 +281,9 @@ mod tests {
             "notice_policy",
             "consent_effects",
             "orders/recorded",
+            "jobs/transfer/market",
+            "coursework/moderation",
+            "pathways/portfolio_write",
             "claims/commerce",
             "submission",
             "nested",
@@ -388,6 +391,13 @@ mod tests {
             ("workflow/dao.rs", 0),
             ("workflow/templates/dao.rs", 0),
             ("workflow_activity_dao.rs", 0),
+            ("swap_dao.rs", 0),
+            ("coursework/moderation/dao.rs", 0),
+            ("pathways/portfolio_write/dao.rs", 0),
+            ("assistance/changes/dao.rs", 0),
+            ("catalogue/knowledge/dao.rs", 0),
+            ("preferences/series/write/dao.rs", 0),
+            ("preferences/series/write/corrections_dao.rs", 0),
             ("progress/dao.rs", 0),
             ("progress/closeout/dao.rs", 0),
             ("progress/statistics/dao.rs", 0),
@@ -555,7 +565,7 @@ mod tests {
             legacy += counts.queries - counts.bound_statements;
             Ok(())
         })?;
-        assert!(legacy <= 3013, "legacy SQLx markers increased to {legacy}");
+        assert!(legacy <= 2924, "legacy SQLx markers increased to {legacy}");
         Ok(())
     }
 

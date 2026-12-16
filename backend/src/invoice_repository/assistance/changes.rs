@@ -1,19 +1,19 @@
 //! Support mutations share a request ledger and one serialisation key per actor.
+#[path = "changes/dao.rs"]
+mod dao;
 use super::super::period::stamp;
 use super::*;
 
 async fn limited(
     db: &mut PgConnection,
-    sql: &'static str,
-    threshold: usize,
+    rate: dao::Rate,
     minutes: i64,
     now: jiff::Timestamp,
 ) -> Result<bool> {
-    let facts = sqlx::query_scalar::<_, String>(sql).fetch_all(db).await?;
-    let Some(at) = facts.get(threshold - 1) else {
+    let Some(at) = dao::rate_cutoff(db, rate).await? else {
         return Ok(false);
     };
-    Ok(stamp(at)?
+    Ok(stamp(&at)?
         > now
             .checked_sub(jiff::SignedDuration::from_secs(minutes * 60))
             .map_err(|_| INVALID)?)
@@ -68,8 +68,7 @@ async fn serialise(db: &mut PgConnection) -> Result<()> {
     Ok(())
 }
 async fn retry(db: &mut PgConnection, token: &str, signature: &str) -> Result<Option<Value>> {
-    let prior:Option<(bool,String)>=sqlx::query_as("select signature=$2::text::jsonb,ticket_id::text from private.assist_write_requests where request_id=$1::text::uuid")
- .bind(token).bind(signature).fetch_optional(db).await?;
+    let prior = dao::prior(db, token, signature).await?;
     match prior {
         Some((false, _)) => Err(BAD),
         Some((true, key)) => Ok(Some(json!(key))),
@@ -84,8 +83,7 @@ async fn receipt(
     action: &str,
 ) -> Result<()> {
     let at = jiff::Timestamp::now().to_string();
-    sqlx::query("insert into private.assist_write_requests(actor_id,request_id,signature,ticket_id,created_at) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::uuid,$4::text::timestamptz)")
- .bind(token).bind(signature).bind(key).bind(at).execute(&mut *db).await?;
+    dao::receipt(db, token, signature, key, &at).await?;
     audit(db, &format!("support.{action}"), key).await
 }
 type Links = [Option<String>; 3];
@@ -109,22 +107,15 @@ async fn links(db: &mut PgConnection, v: &Value, old: Links) -> Result<Links> {
             return Err(BAD);
         }
         next[i] = optional(&v[*column])?;
-        let query = [
-            "select id from private.assist_courses where id=$1::text::uuid",
-            "select id from private.assist_claims where id=$1::text::uuid",
-            "select id from private.assist_organisations where id=$1::text::uuid",
-        ][i];
         // A hidden link cannot be cleared by a legacy replacement or overwritten by a partial edit.
         for key in old[i]
             .iter()
             .filter(|_| old[i] != next[i])
             .chain(next[i].iter())
         {
-            sqlx::query(query)
-                .bind(key)
-                .fetch_optional(&mut *db)
-                .await?
-                .ok_or(DENIED)?;
+            if !dao::visible_link(db, i, key).await? {
+                return Err(DENIED);
+            }
         }
     }
     Ok(next)
@@ -167,7 +158,7 @@ pub(super) async fn create(db: &mut PgConnection, p: Create) -> Result<Value> {
         return Ok(result);
     }
     let observed = jiff::Timestamp::now();
-    let throttled=limited(db,"select created_at::text from private.assist_write_tickets t where created_at is not null order by t.created_at desc limit 10",10,15,observed).await?;
+    let throttled = limited(db, dao::Rate::Tickets, 15, observed).await?;
     if throttled {
         return Err(ReadError::TooLarge);
     }
@@ -183,9 +174,9 @@ pub(super) async fn create(db: &mut PgConnection, p: Create) -> Result<Value> {
     .bind(organisation)
     .fetch_one(&mut *db)
     .await?;
-    sqlx::query("insert into private.assist_write_events(ticket_id,actor_id,action) values($1::text::uuid,auth.uid(),'created')").bind(&key).execute(&mut *db).await?;
+    dao::event_created(db, &key).await?;
     receipt(db, &token, &signature, &key, "created").await?;
-    sqlx::query("insert into private.assist_write_alerts(user_id,kind,resource_id) select id,'support_update',$1::text::uuid from private.assist_write_staff where id<>auth.uid() on conflict do nothing").bind(&key).execute(db).await?;
+    dao::created_alerts(db, &key).await?;
     Ok(json!(key))
 }
 
@@ -196,15 +187,16 @@ async fn attach(db: &mut PgConnection, key: &str, v: &Value, manager: bool) -> R
         return Err(DENIED);
     }
     let document = id(v["document_id"].as_str().ok_or(BAD)?)?;
-    let current:Option<String>=sqlx::query_scalar("select current_version_id::text from private.assist_update_documents where id=$1::text::uuid for update")
- .bind(&document).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let current = dao::attachment_current(db, &document)
+        .await?
+        .ok_or(DENIED)?;
     let current = current.ok_or(DENIED)?;
-    let versions:Vec<(String,String,bool,i32)>=sqlx::query_as("select id::text,status::text,sha256 is not null,version from private.assist_update_versions where document_id=$1::text::uuid limit 2").bind(&document).fetch_all(&mut *db).await?;
+    let versions = dao::attachment_versions(db, &document).await?;
     if !matches!(versions.as_slice(),[(version,status,true,1)] if *version==current && status=="clean")
     {
         return Err(DENIED);
     }
-    sqlx::query("insert into private.assist_update_files(ticket_id,document_id,version_id,attached_by,internal) values($1::text::uuid,$2::text::uuid,$3::text::uuid,auth.uid(),$4)").bind(key).bind(document).bind(current).bind(internal).execute(db).await?;
+    dao::attach_file(db, key, &document, &current, internal).await?;
     Ok(internal)
 }
 async fn notify(
@@ -214,16 +206,8 @@ async fn notify(
     assignee: Option<&str>,
 ) -> Result<()> {
     let at = jiff::Timestamp::now().to_string();
-    let target: Option<String> = sqlx::query_scalar(
-        "select id::text from private.assist_write_staff where id=$1::text::uuid",
-    )
-    .bind(assignee)
-    .fetch_optional(&mut *db)
-    .await?;
-    sqlx::query("insert into private.assist_write_alerts(user_id,kind,resource_id)
- select recipient,'support_update',$1::text::uuid from (select $2::text::uuid recipient union select id from private.assist_write_staff where $3::text is null or id=$3::text::uuid) recipients where recipient<>auth.uid()
- on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=$4::text::timestamptz")
- .bind(key).bind(requester).bind(target).bind(at).execute(db).await?;
+    let target = dao::staff_target(db, assignee).await?;
+    dao::notify(db, key, requester, target, &at).await?;
     Ok(())
 }
 async fn transition(
@@ -290,8 +274,7 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
         .await?
         .ok_or(DENIED)?;
     serialise(db).await?;
-    let ticket=sqlx::query("select requester_id::text,status::text,assigned_to::text,version,closed_at::text,course_run_id::text,claim_id::text,organisation_id::text from private.assist_update_ticket for update")
- .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let ticket = dao::ticket(db).await?.ok_or(DENIED)?;
     if let Some(result) = retry(db, &token, &signature).await? {
         return Ok(result);
     }
@@ -300,7 +283,7 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
     if version != p.p_expected_version {
         return Err(ReadError::Conflict);
     }
-    let throttled=limited(db,"select created_at::text from private.assist_write_requests t where created_at is not null order by t.created_at desc limit 30",30,1,observed).await?;
+    let throttled = limited(db, dao::Rate::Requests, 1, observed).await?;
     let next_version = version.checked_add(1).ok_or(ReadError::TooLarge)?;
     if throttled {
         return Err(ReadError::TooLarge);
@@ -410,8 +393,7 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
     if updated.rows_affected() != 1 {
         return Err(ReadError::Conflict);
     }
-    sqlx::query("insert into private.assist_write_events(ticket_id,actor_id,action,reason,previous_status,new_status,internal) values($1::text::uuid,auth.uid(),$2,$3,$4,$5,$6)")
- .bind(&key).bind(action).bind(reason).bind(previous).bind(target).bind(internal).execute(&mut *db).await?;
+    dao::event(db, &key, action, reason, previous, target, internal).await?;
     receipt(db, &token, &signature, &key, action).await?;
     if !internal {
         notify(db, &key, ticket.try_get(0)?, assignee.as_deref()).await?

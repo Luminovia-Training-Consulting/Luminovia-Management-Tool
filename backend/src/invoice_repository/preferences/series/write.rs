@@ -3,6 +3,10 @@
 use super::*;
 use jiff::{civil::Date, tz::TimeZone};
 use serde_json::Number;
+#[path = "write/corrections_dao.rs"]
+mod corrections_dao;
+#[path = "write/dao.rs"]
+mod dao;
 
 macro_rules! command{
     ($name:ident{$($field:ident:$ty:ty),+})=>{
@@ -115,8 +119,7 @@ pub(in crate::invoice_repository::preferences) async fn approve(
     let total = amount(&q.p_amount, false)?;
     let due = day(&q.p_due_on)?.to_string();
     let note = note(&q.p_note)?;
-    let (claim,state,reason):(String,String,String)=sqlx::query_as("select claim_id::text,status,reason from private.case_resolve where id=$1::text::uuid for update")
-        .bind(&request).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    let (claim, state, reason) = dao::resolve_case(db, &request).await?.ok_or(BAD)?;
     if let Some(old)=sqlx::query("select id::text,request_id::text,contract_id::text,amount::text,due_on::text,approved_by=auth.uid() as mine,approval_note
         from private.series_write_exception where claim_id=$1::text::uuid and revoked_at is null")
         .bind(&claim).fetch_optional(&mut *db).await?{
@@ -303,12 +306,16 @@ pub(in crate::invoice_repository::preferences) async fn propose(
     if f.mine {
         return Err(DENIED);
     }
-    if let Some(old)=sqlx::query("select id::text,claim_id::text,contract_id::text,reviewed_total::text,due_on::text,note
-        from private.series_write_correction where proposed_by=auth.uid() and client_id=$1::text::uuid")
-        .bind(&client).fetch_optional(&mut *db).await?{
-        if text(&old,"claim_id")?==claim&&text(&old,"contract_id")?==contract&&cash(&old,"reviewed_total")?==total&&
-            text(&old,"due_on")?==due&&text(&old,"note")?==note{return Ok(Value::String(old.try_get("id")?))}
-        return Err(BAD)
+    if let Some(old) = corrections_dao::prior_proposal(db, &client).await? {
+        if text(&old, "claim_id")? == claim
+            && text(&old, "contract_id")? == contract
+            && cash(&old, "reviewed_total")? == total
+            && text(&old, "due_on")? == due
+            && text(&old, "note")? == note
+        {
+            return Ok(Value::String(old.try_get("id")?));
+        }
+        return Err(BAD);
     }
     if f.pending || !f.gate("final") {
         return Err(STALE);
@@ -317,11 +324,21 @@ pub(in crate::invoice_repository::preferences) async fn propose(
         return Err(BAD);
     }
     let v = version(db, &claim, &contract, &f).await?;
-    let id:String=sqlx::query_scalar("insert into private.series_write_correction(claim_id,contract_id,contract_version,currency,
-        reviewed_total,credited,credited_payment_ids,basis,due_on,note,proposed_by,client_id)
-        values($1::text::uuid,$2::text::uuid,$3,$4,$5::text::numeric,$6::text::numeric,$7::text[]::uuid[],$8::text::jsonb,$9::text::date,$10,auth.uid(),$11::text::uuid)
-        returning id::text").bind(&claim).bind(contract).bind(v).bind(&f.currency).bind(decimal(total)).bind(decimal(f.credited))
-        .bind(&f.paid).bind(f.basis()?.to_string()).bind(&due).bind(note).bind(client).fetch_one(&mut *db).await?;
+    let id = corrections_dao::proposal(
+        db,
+        &claim,
+        &contract,
+        v,
+        &f.currency,
+        &decimal(total),
+        &decimal(f.credited),
+        &f.paid,
+        &f.basis()?.to_string(),
+        &due,
+        note,
+        &client,
+    )
+    .await?;
     audit(
         db,
         "invoice.series_correction_proposed",
@@ -339,9 +356,7 @@ pub(in crate::invoice_repository::preferences) async fn withdraw(
     authorize(db, true).await?;
     let id = key(q.p_correction_id)?;
     let note = note(&q.p_note)?;
-    let row=sqlx::query("select claim_id::text,withdrawn_at is not null as done,withdrawn_by=auth.uid() as mine,withdrawal_note
-        from private.series_write_correction where id=$1::text::uuid for update")
-        .bind(&id).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let row = corrections_dao::withdrawal(db, &id).await?.ok_or(DENIED)?;
     if flag(&row, "done")? {
         if flag(&row, "mine")? && optional(&row, "withdrawal_note")? == Some(note) {
             return Ok(Value::Null);
@@ -355,10 +370,7 @@ pub(in crate::invoice_repository::preferences) async fn withdraw(
     {
         return Err(STALE);
     }
-    let change=sqlx::query("update private.series_write_correction set withdrawn_by=auth.uid(),withdrawn_at=$2::text::timestamptz,
-        withdrawal_note=$3 where id=$1::text::uuid and withdrawn_at is null")
-        .bind(&id).bind(utc(Timestamp::now())).bind(note).execute(&mut *db).await?;
-    if change.rows_affected() != 1 {
+    if !corrections_dao::withdraw(db, &id, &utc(Timestamp::now()), note).await? {
         return Err(STALE);
     }
     audit(
@@ -384,9 +396,7 @@ pub(in crate::invoice_repository::preferences) async fn dispute(
 }
 async fn respond(db: &mut PgConnection, id: String, reason: Option<&str>) -> Result<Value> {
     authorize(db, false).await?;
-    let row=sqlx::query("select claim_id::text,withdrawn_at is not null as withdrawn,accepted,dispute_note,basis::text,
-        credited_payment_ids::text[] as credits from private.series_write_response where id=$1::text::uuid for update")
-        .bind(&id).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let row = corrections_dao::response(db, &id).await?.ok_or(DENIED)?;
     if flag(&row, "withdrawn")? {
         return Err(STALE);
     }
@@ -403,10 +413,7 @@ async fn respond(db: &mut PgConnection, id: String, reason: Option<&str>) -> Res
     {
         return Err(STALE);
     }
-    let result=sqlx::query("update private.series_write_response set responded_at=$2::text::timestamptz,accepted=$3,dispute_note=$4
-        where id=$1::text::uuid and accepted is null and withdrawn_at is null")
-        .bind(&id).bind(utc(Timestamp::now())).bind(accept).bind(reason).execute(&mut *db).await?;
-    if result.rows_affected() != 1 {
+    if !corrections_dao::respond(db, &id, &utc(Timestamp::now()), accept, reason).await? {
         return Err(STALE);
     }
     audit(
@@ -431,10 +438,7 @@ pub(in crate::invoice_repository::preferences) async fn repay(
     let client = key(q.p_client_id)?;
     let paid = amount(&q.p_amount, false)?;
     let reference = q.p_reference.trim_matches(' ');
-    let zone: String = sqlx::query_scalar("select time_zone from private.series_write_zone")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    let zone = corrections_dao::zone(db).await?.ok_or(DENIED)?;
     let today = TimeZone::get(&zone)
         .map_err(|_| INVALID)?
         .to_datetime(Timestamp::now())
@@ -444,30 +448,24 @@ pub(in crate::invoice_repository::preferences) async fn repay(
         return Err(BAD);
     }
     let date = received.to_string();
-    let row=sqlx::query("select credited::text,reviewed_total::text,currency,accepted,withdrawn_at is not null as withdrawn
-        from private.series_write_correction where id=$1::text::uuid for update")
-        .bind(&correction).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    if let Some(old)=sqlx::query("select id::text,correction_id::text,amount::text,received_on::text,reference
-        from private.series_write_repayment where client_id=$1::text::uuid and recorded_by=auth.uid()")
-        .bind(&client).fetch_optional(&mut *db).await?{
-        if text(&old,"correction_id")?==correction&&cash(&old,"amount")?==paid&&text(&old,"received_on")?==date&&
-            text(&old,"reference")?==reference{return Ok(Value::String(old.try_get("id")?))}
-        return Err(BAD)
+    let row = corrections_dao::repayable(db, &correction)
+        .await?
+        .ok_or(DENIED)?;
+    if let Some(old) = corrections_dao::prior_repayment(db, &client).await? {
+        if text(&old, "correction_id")? == correction
+            && cash(&old, "amount")? == paid
+            && text(&old, "received_on")? == date
+            && text(&old, "reference")? == reference
+        {
+            return Ok(Value::String(old.try_get("id")?));
+        }
+        return Err(BAD);
     }
     if flag(&row, "withdrawn")? || row.try_get::<Option<bool>, _>("accepted")? != Some(true) {
         return Err(STALE);
     }
     let mut remaining = cash(&row, "credited")? - cash(&row, "reviewed_total")?;
-    let active = bounded(
-        sqlx::query_as::<_, (String, String)>(
-            "select amount::text,reference from private.series_write_repayment
-        where correction_id=$1::text::uuid and voided_at is null limit $2",
-        )
-        .bind(&correction)
-        .bind(LIMIT)
-        .fetch_all(&mut *db)
-        .await?,
-    )?;
+    let active = bounded(corrections_dao::active(db, &correction).await?)?;
     for (prior, reference_used) in active {
         if reference_used == reference {
             return Err(STALE);
@@ -477,9 +475,8 @@ pub(in crate::invoice_repository::preferences) async fn repay(
     if paid > remaining {
         return Err(STALE);
     }
-    let id:String=sqlx::query_scalar("insert into private.series_write_repayment(correction_id,amount,received_on,reference,recorded_by,client_id)
-        values($1::text::uuid,$2::text::numeric,$3::text::date,$4,auth.uid(),$5::text::uuid) returning id::text")
-        .bind(&correction).bind(decimal(paid)).bind(&date).bind(reference).bind(client).fetch_one(&mut *db).await?;
+    let id =
+        corrections_dao::repay(db, &correction, &decimal(paid), &date, reference, &client).await?;
     audit(
         db,
         "invoice.series_repayment_recorded",
@@ -497,18 +494,14 @@ pub(in crate::invoice_repository::preferences) async fn void(
     authorize(db, true).await?;
     let id = key(q.p_repayment_id)?;
     let note = note(&q.p_note)?;
-    let r=sqlx::query("select correction_id::text,voided_at is not null as done,voided_by=auth.uid() as mine,void_note
-        from private.series_write_repayment where id=$1::text::uuid for update")
-        .bind(&id).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let r = corrections_dao::voidable(db, &id).await?.ok_or(DENIED)?;
     if flag(&r, "done")? {
         if flag(&r, "mine")? && optional(&r, "void_note")? == Some(note) {
             return Ok(Value::Null);
         }
         return Err(STALE);
     }
-    let change=sqlx::query("update private.series_write_repayment set voided_by=auth.uid(),voided_at=$2::text::timestamptz,void_note=$3
-        where id=$1::text::uuid and voided_at is null").bind(&id).bind(utc(Timestamp::now())).bind(note).execute(&mut *db).await?;
-    if change.rows_affected() != 1 {
+    if !corrections_dao::void(db, &id, &utc(Timestamp::now()), note).await? {
         return Err(STALE);
     }
     audit(
