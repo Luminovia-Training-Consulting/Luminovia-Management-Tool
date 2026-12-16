@@ -55,15 +55,13 @@ pub(super) fn extend(at: Timestamp, minutes: i32) -> Result<Timestamp> {
     at.checked_add(SignedDuration::from_secs(i64::from(minutes) * 60))
         .map_err(|_| INVALID)
 }
-pub(super) const OWN: &str = "select revision,extra_minutes from private.timed_own_versions";
-pub(super) const ROSTER: &str = "select participant_id::text,revision,extra_minutes,manager,enrolled from private.timed_allowance_versions";
-
+pub(super) mod dao;
 // A newer zero-minute allowance revokes the previous extension.
 pub(super) async fn current_allowance(
     db: &mut PgConnection,
-    query: &'static str,
+    query: dao::Allowance,
 ) -> Result<(i32, i32)> {
-    let mut rows = sqlx::query_as::<_, (i32, i32)>(query).fetch(db);
+    let mut rows = dao::allowance(db, query);
     let mut current = (0, 0);
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
         current = current.max(row?);
@@ -77,7 +75,7 @@ struct Allowances {
     maximum: i32,
 }
 async fn allowances(db: &mut PgConnection) -> Result<Allowances> {
-    let mut rows = sqlx::query_as::<_, (String, i32, i32, bool, bool)>(ROSTER).fetch(db);
+    let mut rows = dao::heads(db);
     let mut heads = std::collections::HashMap::new();
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
         let (id, revision, minutes, manager, enrolled) = row?;

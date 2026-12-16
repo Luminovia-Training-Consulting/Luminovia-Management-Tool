@@ -61,13 +61,7 @@ pub(super) async fn before_grant(db: &mut PgConnection, user: &str) -> Result<()
         fresh: stamp(row.try_get("registered_at")?)? >= stamp(row.try_get("reserved_at")?)?,
     };
     if facts.needs_marker(row.try_get("mode")?)? {
-        sqlx::query(
-            "insert into private.identity_password_gate(user_id)
-                     values($1::text::uuid) on conflict(user_id) do nothing",
-        )
-        .bind(user)
-        .execute(&mut *db)
-        .await?;
+        dao::password(db, user).await?;
         crate::invoice_repository::row_dao::identity_password_gate(user)
             .optional(db)
             .await?

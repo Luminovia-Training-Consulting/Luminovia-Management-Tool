@@ -74,14 +74,7 @@ pub(super) async fn save(db: &mut PgConnection, s: Save) -> Result<Value> {
         if s.p_expected_version != 0 {
             return Err(STALE);
         }
-        const MAX_REGISTRATIONS: i64 = 20;
-        if crate::invoice_repository::quota::reached(
-            db,
-            sqlx::query("select 1 from private.placement_registration_facts limit 1 offset $1"),
-            MAX_REGISTRATIONS,
-        )
-        .await?
-        {
+        if dao::full(db).await? {
             return Err(BAD);
         }
         wire_read_dao::save_insert(

@@ -1,6 +1,8 @@
 use super::*;
 #[path = "confirm_dao.rs"]
 mod confirm_dao;
+#[path = "graph_dao.rs"]
+mod graph_dao;
 #[path = "operation_dao.rs"]
 mod operation_dao;
 #[path = "confirm/wire_read_dao.rs"]
@@ -42,24 +44,10 @@ pub(super) async fn lock_graph(db: &mut PgConnection, cat: &Catalog, s: &Scope) 
             tables.insert(&fk.child);
         }
     }
-    for t in tables {
+    for t in &tables {
         catalog::table(t)?;
-        let oid = sqlx::query_scalar::<_, i64>("select $1::text::regclass::oid::bigint")
-            .bind(t)
-            .fetch_one(&mut *db)
-            .await?;
-        sqlx::query(AssertSqlSafe(format!(
-            "lock table private.deletion_lock_{oid} in share row exclusive mode"
-        )))
-        .persistent(false)
-        .execute(&mut *db)
-        .await?;
-        let locked=sqlx::query_scalar::<_,bool>("select exists(select from pg_catalog.pg_locks where pid=pg_backend_pid() and locktype='relation' and granted and relation::bigint=$1 and mode in ('ShareRowExclusiveLock','ExclusiveLock','AccessExclusiveLock'))").bind(oid).fetch_one(&mut *db).await?;
-        if !locked {
-            return Err(DENIED);
-        }
     }
-    Ok(())
+    graph_dao::acquire(db, tables.into_iter().cloned().collect()).await
 }
 pub(super) fn operation(row: &sqlx::postgres::PgRow) -> Result<Value> {
     Ok(
@@ -82,12 +70,7 @@ pub(super) async fn scoped(
     let request = uuid(&p.p_request_id)?;
     // READ COMMITTED is essential here. Waiting for the locks must be followed
     // by a new snapshot that includes changes made while we were waiting.
-    if !sqlx::query_scalar::<_, bool>(
-        "select current_setting('transaction_isolation')='read committed'",
-    )
-    .fetch_one(&mut *db)
-    .await?
-    {
+    if !operation_dao::read_committed(db).await? {
         return Err(INVALID);
     }
     lock_actor(db).await?;
@@ -152,18 +135,29 @@ pub(super) async fn scoped(
     } else {
         json!({})
     };
-    let row = if kind == "account" {
-        let rank = other::deactivate(db, &id, &plan).await?;
-        sqlx::query("insert into private.deletion_operations(actor_id,request_id,plan_id,kind,target_id,scope,objects,authority,target_rank,authorization_context)
- values(auth.uid(),$1::text::uuid,$2::text::uuid,'account',$3::text::uuid,$4::text::jsonb,$5::text::jsonb,'admin',$6,'{}'::jsonb)
- returning id::text,status::text,kind,target_id::text").bind(&request).bind(&plan).bind(&id)
- .bind(expected["scope"].to_string()).bind(&objects).bind(rank).fetch_one(&mut *db).await?
+    use operation_dao::{Authority, NewOperation};
+    let authority = if kind == "account" {
+        Authority::Account(other::deactivate(db, &id, &plan).await?)
     } else {
-        sqlx::query("insert into private.deletion_operations(actor_id,request_id,plan_id,kind,target_id,scope,objects,authority,organisation_id,authorization_context)
- values(auth.uid(),$1::text::uuid,$2::text::uuid,$3,$4::text::uuid,$5::text::jsonb,$6::text::jsonb,$7,$8::text::uuid,$9::text::jsonb)
- returning id::text,status::text,kind,target_id::text").bind(&request).bind(&plan).bind(&kind).bind(&id)
- .bind(expected["scope"].to_string()).bind(&objects).bind(actor.mode).bind(actor.organisation).bind(context.to_string()).fetch_one(&mut *db).await?
+        Authority::Scoped {
+            mode: actor.mode,
+            organisation: actor.organisation,
+            context,
+        }
     };
+    let row = operation_dao::record(
+        db,
+        NewOperation {
+            request: &request,
+            plan: &plan,
+            kind: &kind,
+            id: &id,
+            scope: &expected["scope"],
+            objects,
+            authority,
+        },
+    )
+    .await?;
     let result = operation(&row)?;
     sqlx::query(crate::admin_activity::CONFIRMED)
         .bind(&id)
@@ -187,16 +181,7 @@ async fn fence(db: &mut PgConnection, s: &Scope) -> Result<String> {
                 .await?,
         )?;
         objects = planned_objects(&paths)?;
-        sqlx::query(
-            "insert into private.deletion_storage_fences(bucket,path)
-            select b.bucket,p.path from unnest($1::text[]) with ordinality p(path,path_order)
-            cross join unnest($2::text[]) with ordinality b(bucket,bucket_order)
-            order by b.bucket_order,p.path_order on conflict do nothing",
-        )
-        .bind(&paths)
-        .bind(&BUCKETS[..])
-        .execute(&mut *db)
-        .await?;
+        operation_dao::fences(db, paths).await?;
     }
     if let Some(p) = s.selector("public.documents") {
         let sql=format!("update public.documents x set deleted_at=$1::text::timestamptz where x.deleted_at is null and ({p})

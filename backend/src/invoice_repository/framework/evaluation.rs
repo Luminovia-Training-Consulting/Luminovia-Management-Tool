@@ -117,7 +117,7 @@ impl Context {
             .await?
             .ok_or(DENIED)?;
         let now = Timestamp::now();
-        let last=crate::invoice_repository::period::final_end(db,sqlx::query("select ends_at::text from private.evaluation_slots where course_run_id=$1::text::uuid").bind(&run)).await?;
+        let last = learning_dao::last_end(db, &run).await?;
         let complete = last.is_some_and(|t| t < now);
         let mut ctx = Self {
             run,
@@ -149,10 +149,7 @@ impl Context {
                 row.try_get("name")?,
             );
         }
-        let subjects=bounded(sqlx::query_as::<_,(String,String,String)>("select 'lecturer',id::text,display_name from private.evaluation_lecturers where run_id=$1::text::uuid
-            union all select 'participant',id::text,display_name from private.evaluation_participants where run_id=$1::text::uuid
-            union all select 'class',id::text,name from private.evaluation_classes where run_id=$1::text::uuid limit $2")
-            .bind(&ctx.run).bind(LIMIT).fetch_all(db).await?)?;
+        let subjects = bounded(learning_dao::subjects(db, &ctx.run).await?)?;
         for (kind, id, mut label) in subjects {
             if kind == "class" && !customer {
                 label.clear()
@@ -183,9 +180,7 @@ pub(super) async fn list(db: &mut PgConnection, args: Run) -> Result<Value> {
             }
         }
     }
-    let rows=bounded(sqlx::query("select subject_kind,subject_id::text,rater_role,score::int,mine,version,
-        case when mine then comment end as own_comment,display_name,company,class from private.evaluation_ratings
-        where run_id=$1::text::uuid limit $2").bind(&ctx.run).bind(LIMIT).fetch_all(db).await?)?;
+    let rows = bounded(learning_dao::ratings(db, &ctx.run).await?)?;
     let mut mine = BTreeMap::new();
     let mut totals = BTreeMap::<Target, (i64, i64)>::new();
     for r in rows {
@@ -250,10 +245,16 @@ pub(super) async fn comments(db: &mut PgConnection, q: Comments) -> Result<Value
     ) {
         Ok(t) => t,
         Err(ReadError::Denied) if ctx.manager => {
-            wire_read_dao::rating_exists(db, &ctx.run, &q.p_rater_role, &q.p_subject_kind, &subject)
-                .await?
-                .then_some(())
-                .ok_or(DENIED)?;
+            wire_read_dao::rating_exists(
+                db,
+                &ctx.run,
+                &q.p_rater_role,
+                &q.p_subject_kind,
+                &subject,
+            )
+            .await?
+            .then_some(())
+            .ok_or(DENIED)?;
             Target {
                 role: q.p_rater_role,
                 kind: q.p_subject_kind,
@@ -266,10 +267,17 @@ pub(super) async fn comments(db: &mut PgConnection, q: Comments) -> Result<Value
     if !ctx.can_read(&target, true) {
         return Err(DENIED);
     }
-    let mut page=sqlx::query_as::<_,(String,String,i32)>("select id::text,comment,score::int from private.evaluation_ratings
-        where run_id=$1::text::uuid and rater_role=$2 and subject_kind=$3 and subject_id=$4::text::uuid
-        and ($5::text is null or id>$5::text::uuid) order by id limit 26")
-        .bind(ctx.run).bind(target.role).bind(target.kind).bind(target.id).bind(q.p_after).fetch_all(db).await?;
+    let mut page = learning_dao::comments(
+        db,
+        learning_dao::Target {
+            run: &ctx.run,
+            role: &target.role,
+            kind: &target.kind,
+            id: &target.id,
+        },
+        q.p_after.as_deref(),
+    )
+    .await?;
     let more = page.len() > 25;
     page.truncate(25);
     let next = if more {
@@ -340,27 +348,21 @@ async fn persist(
     if prior.as_ref().map_or(0, |p| p.0) != expected {
         return Err(ReadError::Conflict);
     }
-    let sql = if expected == 0 {
-        "insert into private.evaluation_rating(run_id,user_id,rater_role,subject_kind,subject_id,score,comment)
-         values($1::text::uuid,auth.uid(),$2,$3,$4::text::uuid,$5,$6) returning id::text,version"
-    } else {
-        "update private.evaluation_rating set score=$5,comment=$6,version=$7 where run_id=$1::text::uuid and rater_role=$2
-         and subject_kind=$3 and subject_id=$4::text::uuid and version=$8 returning id::text,version"
-    };
-    let mut write = sqlx::query_as::<_, (String, i32)>(sql)
-        .bind(run)
-        .bind(&t.role)
-        .bind(&t.kind)
-        .bind(&t.id)
-        .bind(score)
-        .bind(comment);
-    if expected != 0 {
-        write = write.bind(version).bind(expected)
-    }
-    let (id, actual) = write
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(ReadError::Conflict)?;
+    let (id, actual) = learning_dao::rate(
+        db,
+        learning_dao::Target {
+            run,
+            role: &t.role,
+            kind: &t.kind,
+            id: &t.id,
+        },
+        score,
+        comment,
+        version,
+        expected,
+    )
+    .await?
+    .ok_or(ReadError::Conflict)?;
     if actual != version {
         return Err(ReadError::Conflict);
     }

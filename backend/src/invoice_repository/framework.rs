@@ -12,9 +12,13 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod commercial;
+mod dao;
 pub(super) mod evaluation;
 mod feedback;
+mod finance_dao;
 pub(super) mod invoice_cases;
+mod learning_dao;
+mod roster_dao;
 pub(super) use invoice_cases::resolve;
 mod lecturer;
 mod reviews;
@@ -199,9 +203,7 @@ pub(super) async fn ready(db: &mut PgConnection, companies: &[String]) -> Result
     if companies.is_empty() {
         return Ok(BTreeSet::new());
     }
-    let rows=bounded(sqlx::query("select f.organisation_id::text,c.time_zone,f.shared_with_company,f.scanner_version,f.approved,f.valid_until::text
-        from private.framework_status f join private.framework_companies c on f.organisation_id=c.id
-        where f.organisation_id=any($1::text[]::uuid[]) limit $2").bind(companies).bind(LIMIT).fetch_all(db).await?)?;
+    let rows = bounded(dao::statuses(db, companies).await?)?;
     let at = Timestamp::now();
     let mut dates = BTreeMap::new();
     let mut ready = BTreeSet::new();
@@ -228,17 +230,14 @@ pub(super) async fn ready(db: &mut PgConnection, companies: &[String]) -> Result
     Ok(ready)
 }
 async fn directory(db: &mut PgConnection, filter: Option<Vec<String>>) -> Result<Value> {
-    let rows=bounded(sqlx::query_as::<_,(String,String)>("select id::text,name from private.framework_companies
-        where listed and ($1::text[] is null or id=any($1::text[]::uuid[])) order by name,id limit $2")
-        .bind(filter).bind(LIMIT).fetch_all(&mut *db).await?)?;
+    let rows = bounded(dao::companies(db, filter.as_deref()).await?)?;
     let ids = rows.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
     let active = ready(db, &ids).await?;
     Ok(Value::Array(rows.into_iter().map(|(id,name)|json!({"id":id,"name":name,"has_framework_contract":active.contains(&id)})).collect()))
 }
 async fn dossier(db: &mut PgConnection, id: &str) -> Result<(String, bool)> {
     parse_uuid_bytes(id).map_err(|_| BAD)?;
-    sqlx::query_as("select time_zone,reviewer from private.framework_companies where id=$1::text::uuid and dossier")
-        .bind(id).fetch_optional(db).await?.ok_or(DENIED)
+    dao::dossier(db, id).await?.ok_or(DENIED)
 }
 async fn list(db: &mut PgConnection, args: Page) -> Result<Value> {
     let (zone, reviewer) = dossier(db, &args.p_organisation_id).await?;
@@ -256,11 +255,12 @@ async fn list(db: &mut PgConnection, args: Page) -> Result<Value> {
     };
     let mut items = Vec::new();
     loop {
-        let rows=sqlx::query("select id::text,original_name,created_at::text,shared_with_company,scanner_version,approved,valid_until::text
-            from private.framework_files where organisation_id=$1::text::uuid and
-            ($2::text is null or (created_at,id)<($2::text::timestamptz,$3::text::uuid))
-            order by framework_files.created_at desc,framework_files.id desc limit 64")
-            .bind(&args.p_organisation_id).bind(&cursor).bind(&last).fetch_all(&mut *db).await?;
+        let rows = dao::files(
+            db,
+            &args.p_organisation_id,
+            cursor.as_deref().zip(last.as_deref()),
+        )
+        .await?;
         let full = rows.len() == 64;
         for row in rows {
             let created = utc(stamp(row.try_get("created_at")?)?);
@@ -295,15 +295,9 @@ async fn review(db: &mut PgConnection, args: Review) -> Result<Value> {
     {
         return Err(BAD);
     }
-    let row = sqlx::query(
-        "select scanner_version,approved,valid_until::text from private.framework_files
-        where organisation_id=$1::text::uuid and id=$2::text::uuid",
-    )
-    .bind(&args.p_organisation_id)
-    .bind(doc)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let row = dao::document(db, &args.p_organisation_id, doc)
+        .await?
+        .ok_or(DENIED)?;
     if !accepted(&row)? {
         return Err(DENIED);
     }
@@ -312,18 +306,7 @@ async fn review(db: &mut PgConnection, args: Review) -> Result<Value> {
     {
         return Ok(Value::Null);
     }
-    let query = if previous.is_some() {
-        "update private.framework_decisions set approved=$2,valid_until=$3::text::date where document_id=$1::text::uuid"
-    } else {
-        "insert into private.framework_decisions(document_id,approved,valid_until) values($1::text::uuid,$2,$3::text::date)"
-    };
-    let changed = sqlx::query(query)
-        .bind(doc)
-        .bind(args.p_approved)
-        .bind(until)
-        .execute(&mut *db)
-        .await?;
-    if changed.rows_affected() != 1 {
+    if !dao::decide(db, doc, args.p_approved, until, previous.is_some()).await? {
         return Err(ReadError::Conflict);
     }
     let details = json!({"organisation_id":args.p_organisation_id,"approved":args.p_approved,"valid_until":until});

@@ -24,13 +24,7 @@ async fn directory(
     let mut list = Vec::new();
     let mut next = None;
     'pages: loop {
-        let rows = sqlx::query_as::<_, (String, String)>(
-            "select id::text,display_name from private.feedback_people
-            where $1::text is null or id>$1::text::uuid order by id limit 512",
-        )
-        .bind(cursor.as_deref())
-        .fetch_all(&mut *db)
-        .await?;
+        let rows = learning_dao::people(db, cursor.as_deref()).await?;
         let done = rows.len() < 512;
         for (id, name) in rows {
             cursor = Some(id.clone());
@@ -55,9 +49,7 @@ async fn directory(
     Ok(json!({"lecturers":people,"next":next}))
 }
 async fn minutes(db: &mut PgConnection, user: &str, at: Timestamp) -> Result<i64> {
-    let rows=bounded(sqlx::query_as::<_,(String,String,Option<i32>)>("select starts_at::text,ends_at::text,break_minutes::int
-        from private.feedback_delivery where lecturer_id=$1::text::uuid and ends_at<=$2::text::timestamptz limit $3")
-        .bind(user).bind(utc(at)).bind(LIMIT).fetch_all(db).await?)?;
+    let rows = bounded(learning_dao::delivery(db, user, utc(at)).await?)?;
     let mut sum = 0_i64;
     for (a, b, pause) in rows {
         let duration = stamp(&b)?
@@ -79,9 +71,7 @@ async fn scores(
     let mut next = None;
     let mut finished = BTreeMap::<String, bool>::new();
     loop {
-        let rows=sqlx::query_as::<_,(String,String,String,i32)>("select id::text,run_id::text,rater_role::text,score::int
-            from private.feedback_scores where lecturer_id=$1::text::uuid and ($2::text is null or id>$2::text::uuid)
-            order by id limit 128").bind(user).bind(&cursor).fetch_all(&mut *db).await?;
+        let rows = learning_dao::scores(db, user, cursor.as_deref()).await?;
         let done = rows.len() < 128;
         let missing = rows
             .iter()

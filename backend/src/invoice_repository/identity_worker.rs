@@ -6,6 +6,7 @@ use super::{ReadError, parse_uuid_bytes};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Postgres, Row, Transaction};
 mod academy;
+mod dao;
 mod execute;
 mod internal;
 mod invitation_input;
@@ -141,10 +142,9 @@ async fn company(db: &mut PgConnection) -> Result<()> {
     Ok(())
 }
 async fn platform(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select enabled from private.identity_platform where enabled for share")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    if !dao::lock(db, dao::Gate::Platform).await? {
+        return Err(DENIED);
+    }
     company(db).await
 }
 async fn class(db: &mut PgConnection, id: Option<&str>) -> Result<()> {
@@ -163,13 +163,9 @@ struct Authority {
 }
 impl Authority {
     async fn lock(db: &mut PgConnection, actor: &str) -> Result<Self> {
-        sqlx::query(
-            "select id from private.identity_profile where id=$1::text::uuid and active for share",
-        )
-        .bind(actor)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+        if !dao::lock(db, dao::Gate::Profile(actor)).await? {
+            return Err(DENIED);
+        }
         let roles = crate::invoice_repository::projection_dao::identity_roles_for_user_id(&actor)
             .scalar_all(&mut *db)
             .await?;
@@ -182,7 +178,8 @@ impl Authority {
         self.permissions.iter().any(|(_, p)| p == permission)
     }
     async fn client(&self, db: &mut PgConnection, actor: &str) -> Result<bool> {
-        Ok(self.roles.iter().any(|r|r=="client") && sqlx::query("select user_id from private.identity_client where user_id=$1::text::uuid and removed_at is null for share").bind(actor).fetch_optional(db).await?.is_some())
+        Ok(self.roles.iter().any(|r| r == "client")
+            && dao::lock(db, dao::Gate::Client(actor)).await?)
     }
 }
 async fn assign(
@@ -205,7 +202,7 @@ async fn assign(
             .await?;
     }
     password::before_grant(db, user).await?;
-    sqlx::query("insert into private.identity_assign(user_id,role) values($1::text::uuid,$2) on conflict do nothing").bind(user).bind(role).execute(&mut *db).await?;
+    dao::grant(db, user, role).await?;
     if role == "client"
         && let Some(org) = org
     {

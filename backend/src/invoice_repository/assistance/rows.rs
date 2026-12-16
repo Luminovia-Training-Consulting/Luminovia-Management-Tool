@@ -10,18 +10,6 @@ pub(super) fn at(row: &PgRow, field: &str) -> Result<Option<String>> {
         .transpose()
 }
 
-// The two fixed projections let the default inbox skip large message bodies.
-macro_rules! projection {
-    ($pager:expr,$fields:literal,$extra:literal,$source:literal) => {
-        if $pager.searching() {
-            concat!("select ", $fields, ",", $extra, " ", $source)
-        } else {
-            concat!("select ", $fields, " ", $source)
-        }
-    };
-}
-pub(super) use projection;
-
 pub(super) struct Page {
     pub(super) cursor: Cursor,
     column: &'static str,

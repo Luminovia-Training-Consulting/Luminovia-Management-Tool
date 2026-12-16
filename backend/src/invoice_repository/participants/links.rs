@@ -61,20 +61,24 @@ pub(super) async fn link(db: &mut PgConnection, p: Link) -> Result<Value> {
     };
     let expires = at.checked_add(WINDOW).map_err(|_| INVALID)?;
     let target = candidate.filter(|_| status == "pending");
-    let id:String=sqlx::query_scalar("insert into private.participant_invite_link(organisation_id,requested_by,request_id,luminovia_user_id,target_user_id,status,expires_at)
-        values($1::text::uuid,auth.uid(),$2::text::uuid,$3,$4::text::uuid,$5,$6::text::timestamptz) returning id::text")
-        .bind(&org).bind(req).bind(code).bind(&target).bind(status).bind(utc(expires)).fetch_one(&mut *db).await?;
+    let id = dao::invite(
+        db,
+        &org,
+        &req,
+        code,
+        target.as_deref(),
+        status,
+        &utc(expires),
+    )
+    .await?;
     if let Some(user) = target {
         match membership {
             None => {
-                sqlx::query(crate::invoice_repository::business_activity::CREATED_PARTICIPANT_INVITE_MEMBERSHIP)
-                .bind(org).bind(user).bind(id).execute(db).await?;
+                dao::add_member(db, &org, &user, &id).await?;
             }
             Some((state, version)) if state == "removed" => {
                 let next = version.checked_add(1).ok_or(CONFLICT)?;
-                let changed=sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_INVITE_MEMBERSHIP)
-                    .bind(id).bind(next).bind(version).execute(db).await?;
-                if changed.rows_affected() != 1 {
+                if !dao::change(db, dao::Membership::Reactivate(&id), next, version).await? {
                     return Err(CONFLICT);
                 }
             }
@@ -157,16 +161,18 @@ async fn change(db: &mut PgConnection, p: Accept, user: String, accepting: bool)
             let email = row.try_get::<Option<&str>, _>("invitation_id")?.is_some();
             let link = row.try_get::<Option<&str>, _>("link_request_id")?.is_some();
             verify(db, email, link).await?;
-            let changed=sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_CHANGE_MEMBERSHIP)
-                .bind(next).bind(version).bind(crate::invoice_repository::period::write_time()).execute(&mut *db).await?;
-            if changed.rows_affected() != 1 {
+            if !dao::change(
+                db,
+                dao::Membership::Accept(&crate::invoice_repository::period::write_time()),
+                next,
+                version,
+            )
+            .await?
+            {
                 return Err(CONFLICT);
             }
-            if link {
-                let changed=sqlx::query("update private.participant_change_link set status='accepted' where status='pending'").execute(&mut *db).await?;
-                if changed.rows_affected() != 1 {
-                    return Err(CONFLICT);
-                }
+            if link && !dao::accept_link(db).await? {
+                return Err(CONFLICT);
             }
         } else {
             let changed=sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_CHANGE_MEMBERSHIP_2)

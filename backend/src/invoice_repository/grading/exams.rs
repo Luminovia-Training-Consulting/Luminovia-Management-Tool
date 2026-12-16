@@ -53,13 +53,7 @@ pub(super) async fn export(db: &mut PgConnection, q: Page) -> Result<Value> {
     } else {
         utc(calendar_precision(now)?)
     };
-    let (questions, threshold): (String, i32) = sqlx::query_as(
-        "select questions::text,pass_percent::int from private.grading_exams where revision=$1",
-    )
-    .bind(q.p_revision)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let (questions, threshold) = dao::exam(db, q.p_revision).await?;
     let max = maximum(&parse(&questions)?)?;
     // Limit people, then choose the last review released by the cutoff for each person.
     let mut scores=sqlx::query(

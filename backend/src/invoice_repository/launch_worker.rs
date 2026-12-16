@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Postgres, Row, Transaction, postgres::PgRow};
 mod ags;
 mod assertion;
+mod dao;
 mod protocol;
 pub use protocol::{project_protocol, project_protocol_value};
 mod roster;
@@ -227,9 +228,10 @@ pub async fn issue(
     }
     let registration = text(&t, "id")?;
     crate::invoice_repository::mutation_dao::delete_lw_assertions(&mut *db, utc(now)).await?;
-    sqlx::query("delete from private.lw_tokens where expires_at<=$1::text::timestamptz or registration_version<>$2").bind(utc(now)).bind(s.p_version).execute(&mut *db).await?;
-    if sqlx::query("insert into private.lw_assertions select $1::text::uuid,$2,$3::text::timestamptz where $3::text::timestamptz>clock_timestamp() on conflict do nothing")
-        .bind(registration).bind(s.p_assertion_id).bind(utc(expiry)).execute(&mut *db).await?.rows_affected()!=1{return Err(DENIED)}
+    dao::prune(db, utc(now), s.p_version).await?;
+    if !dao::reserve(db, registration, s.p_assertion_id, utc(expiry)).await? {
+        return Err(DENIED);
+    }
     let mut entropy = [0u8; 32];
     getrandom::fill(&mut entropy).map_err(|_| INVALID)?;
     let token = format!("{:x}", Sha256::digest(entropy));

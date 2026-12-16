@@ -223,15 +223,11 @@ pub(super) async fn reserve(
         }
         let mut head = None;
         let mut bound = false;
-        super::super::period::bounded_rows(
-            db,
-            sqlx::query("select version,contract_bound from private.reservation_versions limit $1"),
-            |row| {
-                head = head.max(Some(row.try_get::<i32, _>("version")?));
-                bound |= row.try_get::<bool, _>("contract_bound")?;
-                Ok(())
-            },
-        )
+        super::binding_dao::versions(db, |row| {
+            head = head.max(Some(row.try_get::<i32, _>("version")?));
+            bound |= row.try_get::<bool, _>("contract_bound")?;
+            Ok(())
+        })
         .await?;
         let previous = head.ok_or(INVALID)?;
         // Every binding fixes the version, including a pending review.

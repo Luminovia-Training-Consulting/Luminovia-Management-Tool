@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use std::collections::HashMap;
 pub(super) mod action;
+mod dao;
 mod detail;
 pub(super) mod facts;
 mod projection;

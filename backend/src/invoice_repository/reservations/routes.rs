@@ -235,21 +235,7 @@ pub(super) async fn contract(db: &mut PgConnection, form: Contract) -> Result<Va
     let reservation = allocation::reserve(db, input, &actor, true).await?;
     let document = reservation["document_id"].as_str().ok_or(INVALID)?;
     let version = reservation["version_id"].as_str().ok_or(INVALID)?;
-    sqlx::query(
-        "insert into private.reservation_contract_binding
-        (document_id,version_id,organisation_id,expected_sha256,shared_with_company)
-        values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,$5)",
-    )
-    .bind(document)
-    .bind(version)
-    .bind(&org)
-    .bind(hash)
-    .bind(shared)
-    .execute(&mut *db)
-    .await?;
-    sqlx::query("update private.reservation_contract_document set kind='organisation_contract'")
-        .execute(db)
-        .await?;
+    super::binding_dao::contract(db, document, version, &org, hash, shared).await?;
     Ok(reservation)
 }
 
@@ -288,14 +274,7 @@ pub(super) async fn portfolio(db: &mut PgConnection, form: Evidence) -> Result<V
     .await?;
     let version = reservation["version_id"].as_str().ok_or(INVALID)?;
     context(db, "luminovia.resv_version", version).await?;
-    sqlx::query(
-        "insert into private.reservation_portfolio_binding(version_id,expected_sha256)
-        values($1::text::uuid,$2) on conflict do nothing",
-    )
-    .bind(version)
-    .bind(hash)
-    .execute(&mut *db)
-    .await?;
+    super::binding_dao::portfolio(db, version, hash).await?;
     let previous: String =
         crate::invoice_repository::projection_dao::reservation_portfolio_binding()
             .scalar_optional(db)

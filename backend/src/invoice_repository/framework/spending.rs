@@ -68,10 +68,7 @@ pub(super) async fn summary(db: &mut PgConnection) -> Result<Value> {
                 text(claim, "display_name")?.into(),
             );
     }
-    let entries=bounded(sqlx::query("select organisation_id::text,currency,job_id::text,status::text,job_status::text,
-        internal,requested,gross_total_amount::text,capacity::int from private.spend_requests
-        union all select organisation_id::text,currency,job_id::text,null,status::text,false,null,gross_total_amount::text,capacity::int
-        from private.spend_offers limit $1").bind(LIMIT).fetch_all(db).await?)?;
+    let entries = bounded(finance_dao::entries(db).await?)?;
     for entry in &entries {
         let status = entry.try_get::<Option<&str>, _>("status")?;
         if status == Some("cancelled") || internal(entry)? {
@@ -141,16 +138,7 @@ pub(super) async fn monthly(db: &mut PgConnection, period: Period, page: Window)
     if let Some(ref id) = period.p_organisation_id {
         parse_uuid_bytes(id).map_err(|_| BAD)?;
     }
-    let members = bounded(
-        sqlx::query_as::<_, (String, String, String)>(
-            "select id::text,name,time_zone from private.spend_members
-        where $1::text is null or id=$1::text::uuid order by name,id limit $2",
-        )
-        .bind(period.p_organisation_id)
-        .bind(LIMIT)
-        .fetch_all(&mut *db)
-        .await?,
-    )?;
+    let members = bounded(finance_dao::members(db, period.p_organisation_id.as_deref()).await?)?;
     if members.is_empty() {
         return Err(DENIED);
     }
@@ -176,12 +164,15 @@ pub(super) async fn monthly(db: &mut PgConnection, period: Period, page: Window)
     }
     // A one-day margin covers both UTC offset directions. Only the local
     // calendar decides inclusion, including a skipped or repeated midnight.
-    let rows=bounded(sqlx::query("select organisation_id::text,currency,accepted_at::text,gross_total_amount::text
-        from private.spend_ledger where organisation_id=any($1::text[]::uuid[]) and accepted_at >= $2::text::timestamptz
-        and accepted_at < $3::text::timestamptz limit $4")
-        .bind(calendars.keys().copied().collect::<Vec<_>>())
-        .bind(format!("{}T00:00:00Z",start.yesterday().map_err(|_|BAD)?))
-        .bind(format!("{}T00:00:00Z",end.tomorrow().map_err(|_|BAD)?)).bind(LIMIT).fetch_all(db).await?)?;
+    let rows = bounded(
+        finance_dao::ledger(
+            db,
+            &calendars.keys().copied().collect::<Vec<_>>(),
+            format!("{}T00:00:00Z", start.yesterday().map_err(|_| BAD)?),
+            format!("{}T00:00:00Z", end.tomorrow().map_err(|_| BAD)?),
+        )
+        .await?,
+    )?;
     for row in rows {
         let calendar = calendars
             .get_mut(text(&row, "organisation_id")?)
@@ -226,11 +217,12 @@ pub(super) async fn requests(db: &mut PgConnection, filter: Filter) -> Result<Va
     {
         parse_uuid_bytes(key).map_err(|_| BAD)?;
     }
-    let rows=sqlx::query("select r.id::text,r.organisation_id::text,o.name,r.payload::text,r.status::text,r.job_id::text,
-        r.job_status::text,r.internal,r.requested,r.gross_amount::text,r.gross_total_amount::text,r.capacity::int,r.created_at::text
-        from private.spend_requests r join private.spend_companies o on o.id=r.organisation_id
-        where ($1::text is null or r.organisation_id=$1::text::uuid) and ($2::text is null or r.id=$2::text::uuid)
-        order by r.created_at desc,r.id limit 500").bind(filter.p_organisation_id).bind(filter.p_request_id).fetch_all(&mut *db).await?;
+    let rows = finance_dao::requests(
+        db,
+        filter.p_organisation_id.as_deref(),
+        filter.p_request_id.as_deref(),
+    )
+    .await?;
     let mut jobs = Vec::new();
     for row in &rows {
         if let Some(id) = row.try_get::<Option<&str>, _>("job_id")? {

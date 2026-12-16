@@ -12,13 +12,9 @@ pub(in crate::invoice_repository) async fn bind(
 ) -> Result<()> {
     // Include zero-minute revisions. A revoked extension must suppress
     // every earlier positive allowance, even on a previously opened file.
-    let versions = match source {
-        Source::Workspace => "select revision from private.ws_exam_revisions",
-        Source::File => "select revision from private.access_file_exam_revisions",
-    };
     let mut latest = None;
     {
-        let mut rows = sqlx::query_scalar::<_, i32>(versions).fetch(&mut *db);
+        let mut rows = super::dao::window_versions(db, &source);
         while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
             latest = latest.max(Some(row?));
         }
@@ -32,17 +28,7 @@ pub(in crate::invoice_repository) async fn bind(
     if latest.is_none() {
         return Ok(());
     }
-    let facts = match source {
-        Source::Workspace => {
-            "select w::text,w.ends_at::text,w.extra_minutes from private.ws_exam_window w"
-        }
-        Source::File => {
-            "select w::text,w.ends_at::text,w.extra_minutes from private.access_file_exam_window w"
-        }
-    };
-    let row = sqlx::query_as::<_, (String, String, i32)>(facts)
-        .fetch_optional(&mut *db)
-        .await?;
+    let row = super::dao::window(db, &source).await?;
     if let Some((snapshot, base, minutes)) = row {
         if !(1..=480).contains(&minutes) {
             return Err(DENIED);

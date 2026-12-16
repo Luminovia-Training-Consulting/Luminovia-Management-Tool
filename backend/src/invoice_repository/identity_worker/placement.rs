@@ -215,12 +215,17 @@ pub(super) async fn managed(
         }
         member.change_class(db, class_id).await?;
     } else {
-        let link:String=sqlx::query_scalar(
-          "insert into private.identity_link(organisation_id,requested_by,request_id,luminovia_user_id,target_user_id,status,expires_at)
-           select $1::text::uuid,$2::text::uuid,$5::text::uuid,luminovia_user_id,id,'pending',$4::text::timestamptz
-           from private.identity_profile where id=$3::text::uuid and active returning id::text")
-           .bind(org).bind(actor).bind(user).bind(clock::deadline(at, INVITATION_WINDOW)?)
-           .bind(request_keys::fresh()?).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let link = dao::link(
+            db,
+            org,
+            actor,
+            &request_keys::fresh()?,
+            user,
+            dao::Link::Pending,
+            clock::deadline(at, INVITATION_WINDOW)?,
+        )
+        .await?
+        .ok_or(DENIED)?;
         pending(
             db,
             current.as_ref(),
@@ -251,9 +256,17 @@ pub(super) async fn academy(
 ) -> Result<()> {
     company(db).await?;
     let joined = jiff::Timestamp::now();
-    let link:String=sqlx::query_scalar("insert into private.identity_link(organisation_id,requested_by,request_id,luminovia_user_id,target_user_id,status,expires_at)
- select $1::text::uuid,$2::text::uuid,$3::text::uuid,luminovia_user_id,id,'accepted',$5::text::timestamptz from private.identity_profile where id=$4::text::uuid and active returning id::text")
- .bind(org).bind(actor).bind(creation).bind(user).bind(clock::deadline(joined,7*86400)?).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let link = dao::link(
+        db,
+        org,
+        actor,
+        creation,
+        user,
+        dao::Link::Accepted,
+        clock::deadline(joined, 7 * 86400)?,
+    )
+    .await?
+    .ok_or(DENIED)?;
     let (sql, args) = statement(
         Query::insert()
             .into_table(("private", "identity_membership"))

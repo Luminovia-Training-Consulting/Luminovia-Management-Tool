@@ -16,6 +16,8 @@ pub(super) struct Defaults {
     p_expected_version: i32,
 }
 
+#[path = "defaults_dao.rs"]
+mod dao;
 fn scaled(n: i64) -> String {
     format!("{}.{:02}", n / 100, n % 100)
 }
@@ -25,44 +27,21 @@ pub(super) async fn save(db: &mut PgConnection, value: Defaults) -> Result<Value
     if regular < 0 || regular >= senior || senior > 10_000 {
         return Err(BAD);
     }
-    let existing = sqlx::query_scalar::<_, i32>(
-        "select version from private.price_defaults where singleton for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?;
+    let existing = dao::version(db).await?;
     if existing.unwrap_or(0) != value.p_expected_version {
         return Err(ReadError::Conflict);
     }
     let version = value.p_expected_version.checked_add(1).ok_or(INVALID)?;
-    let now = jiff::Timestamp::now().to_string();
-    let statement = if existing.is_some() {
-        "update private.price_defaults set regular_percent=$1::text::numeric,senior_percent=$2::text::numeric,
-            version=$3,updated_at=$4::text::timestamptz,updated_by=auth.uid() where singleton"
-    } else {
-        "insert into private.price_defaults(regular_percent,senior_percent,version,updated_at,updated_by,singleton)
-            values($1::text::numeric,$2::text::numeric,$3,$4::text::timestamptz,auth.uid(),true)"
+    let policy = dao::Policy {
+        regular: scaled(regular),
+        senior: scaled(senior),
+        version,
+        platform: scaled(10_000 - regular),
     };
-    let written = sqlx::query(statement)
-        .bind(scaled(regular))
-        .bind(scaled(senior))
-        .bind(version)
-        .bind(&now)
-        .execute(&mut *db)
-        .await?;
-    if written.rows_affected() != 1 {
+    if policy.write(db, existing.is_some()).await? != 1 {
         return Err(ReadError::Conflict);
     }
-
-    let rows = bounded(
-        sqlx::query(
-            "select o.job_id::text,o.gross_amount::text,o.gross_total_amount::text,j.terms_version
-        from private.price_unclaimed_jobs j join private.price_unclaimed_offers o on j.id=o.job_id
-        where o.policy_version is null order by j.id limit $1 for update of j,o",
-        )
-        .bind(LIMIT)
-        .fetch_all(&mut *db)
-        .await?,
-    )?;
+    let rows = dao::unclaimed(db).await?;
     let mut ids = Vec::<String>::new();
     let mut rates = Vec::new();
     let mut totals = Vec::new();
@@ -86,19 +65,13 @@ pub(super) async fn save(db: &mut PgConnection, value: Defaults) -> Result<Value
     }
     if !ids.is_empty() {
         super::resolved_split(db).await?;
-        let offers=sqlx::query("update private.price_unclaimed_offers o set regular_percent=$5::text::numeric,
-            senior_percent=$6::text::numeric,policy_version=$7,platform_percent=$8::text::numeric,
-            lecturer_net_amount=x.rate::numeric,lecturer_net_total_amount=x.total::numeric,platform_total_amount=x.margin::numeric
-            from unnest($1::text[],$2::text[],$3::text[],$4::text[]) x(id,rate,total,margin)
-            where o.job_id=x.id::uuid and o.policy_version is null")
-            .bind(&ids).bind(rates).bind(totals).bind(margins).bind(scaled(regular)).bind(scaled(senior)).bind(version)
-            .bind(scaled(10_000-regular)).execute(&mut *db).await?;
+        let offers = policy.offers(db, &ids, rates, totals, margins).await?;
         let jobs = sqlx::query(crate::invoice_repository::single_capacity::DEFAULTS)
             .bind(&ids)
             .bind(revisions)
             .execute(&mut *db)
             .await?;
-        if offers.rows_affected() != ids.len() as u64 || jobs.rows_affected() != ids.len() as u64 {
+        if offers != ids.len() as u64 || jobs.rows_affected() != ids.len() as u64 {
             return Err(ReadError::Conflict);
         }
     }

@@ -76,8 +76,7 @@ pub(super) async fn enrol(db: &mut PgConnection, q: Enrol) -> Result<Value> {
     }
     scope(db, &pid, &text(&program, "organisation_id")?, &person).await?;
     let courses = edit::steps(db).await?;
-    let locked=sqlx::query("select id from private.path_lock_run where id in(select course_id from private.paths_steps) order by id for update").fetch_all(&mut *db).await?;
-    if courses.len() != locked.len() {
+    if courses.len() != dao::lock_courses(db).await? {
         return Err(STALE);
     }
     lock(db).await?;

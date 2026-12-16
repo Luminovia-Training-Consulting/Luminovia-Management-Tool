@@ -139,11 +139,7 @@ pub(super) async fn extra(db: &mut PgConnection, input: Extra) -> Result<Value> 
     if published || jiff::Timestamp::now() >= stamp(&start)? {
         return Err(STALE);
     }
-    let (revision, old) = current_allowance(
-        db,
-        "select revision,extra_minutes::integer from private.timed_extra_allowances",
-    )
-    .await?;
+    let (revision, old) = current_allowance(db, dao::Allowance::Extra).await?;
     if old == minutes {
         return Ok(json!(revision));
     }

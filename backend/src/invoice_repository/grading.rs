@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{HashMap, HashSet};
 mod command;
+mod dao;
 mod evidence;
 mod exams;
 mod marks;
@@ -65,12 +66,7 @@ impl Context {
     async fn load(db: &mut PgConnection, run: &str) -> Result<Self> {
         let run = id(run)?;
         local_context!(&mut *db, "path_course" => &run).await?;
-        let (actor, staff, writable, edition): (String, bool, bool, String) = sqlx::query_as(
-            "select auth.uid()::text,assessor,writable,edition from private.paths_skills",
-        )
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+        let (actor, staff, writable, edition) = dao::access(db).await?;
         Ok(Self {
             run,
             actor,

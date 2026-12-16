@@ -120,9 +120,9 @@ impl Bill {
         Ok(())
     }
 }
-const TIMES: &str = "select starts_at::text,ends_at::text,break_minutes::bigint,state::text,claim_id::text from private.reconcile_time where claim_id=any($1::text[]::uuid[]) limit $2";
-const DELIVERIES: &str = "select actual_start::text,actual_end::text,claim_id::text from private.reconcile_delivery where claim_id=any($1::text[]::uuid[]) limit $2";
-const EXPENSES: &str = "select currency,approved_amount::text,state::text,claim_id::text from private.reconcile_expenses where claim_id=any($1::text[]::uuid[]) limit $2";
+#[path = "reconcile_dao.rs"]
+mod dao;
+use dao::{Projection::*, rows};
 #[derive(Default)]
 struct Facts {
     times: Vec<PgRow>,
@@ -237,7 +237,13 @@ async fn claims(db: &mut PgConnection, ids: &[String]) -> Result<Vec<PgRow>, Rea
         return Err(ReadError::Denied);
     }
     let mut prices = HashMap::<String, (Timestamp, std::cmp::Reverse<String>)>::new();
-    for row in rows(db, PRICES, ids).await? {
+    for row in bounded(
+        sqlx::query(PRICES)
+            .bind(ids)
+            .bind(LIMIT)
+            .fetch_all(&mut *db)
+            .await?,
+    )? {
         let id: String = row.try_get(0)?;
         let key = (stamp(row.try_get(1)?)?, std::cmp::Reverse(row.try_get(2)?));
         let current = prices.entry(id).or_insert_with(|| key.clone());
@@ -263,34 +269,6 @@ async fn claims(db: &mut PgConnection, ids: &[String]) -> Result<Vec<PgRow>, Rea
             .await?,
     )
 }
-const SELECTED:&str="select distinct claim_id::text from private.reconcile_slots where starts_at<$2::text::timestamptz and ends_at>$1::text::timestamptz
- union all select c.id::text from private.reconcile_base c where c.created_at>=$1::text::timestamptz and c.created_at<$2::text::timestamptz
- and not exists(select from private.reconcile_slots s where s.claim_id=c.id) limit 1001";
-const BILLS:&str="select id::text,claim_id::text,number,status::text,currency,total_amount::text as total,base_amount::text as base,amended,
- exception_approval_id::text,series_approval_id::text
- from private.reconcile_bills b where claim_id=any($1::text[]::uuid[]) order by b.created_at desc,b.id limit $2";
-const ITEMS: &str =
-    "select id::text,claim_id::text,total_amount::text as total,base_amount::text as base,amended,
- exception_approval_id::text,series_approval_id::text
- from private.reconcile_bills where id=any($1::text[]::uuid[]) limit $2";
-const PAYMENTS: &str = "select invoice_id::text,amount::text from private.reconcile_payments where invoice_id=any($1::text[]::uuid[]) limit $2";
-const CUSTOMER:&str="select item.claim_id::text,item.id::text,item.number,item.total_amount::text from private.reconcile_customer item
- join private.reconcile_base c on c.id=item.claim_id and c.currency=item.currency
- where item.claim_id=any($1::text[]::uuid[]) limit $2";
-
-async fn rows(
-    db: &mut PgConnection,
-    query: &'static str,
-    ids: &[String],
-) -> Result<Vec<PgRow>, ReadError> {
-    bounded(
-        sqlx::query(query)
-            .bind(ids)
-            .bind(LIMIT)
-            .fetch_all(db)
-            .await?,
-    )
-}
 fn target<'a>(
     facts: &'a mut HashMap<String, Facts>,
     r: &PgRow,
@@ -305,7 +283,7 @@ async fn payments(
     facts: &mut HashMap<String, Facts>,
 ) -> Result<(), ReadError> {
     let mut bills = HashMap::new();
-    for r in rows(db, BILLS, ids).await? {
+    for r in rows(db, Bills, ids).await? {
         let id: String = r.try_get("id")?;
         bills.entry(id).or_insert(Bill {
             total: amount(r.try_get("total")?)?,
@@ -320,13 +298,13 @@ async fn payments(
     // Include every line of a shared invoice, even if its assignment falls
     // outside the export window. Only selected claims receive output rows.
     let keys: Vec<_> = bills.keys().cloned().collect();
-    for r in rows(db, ITEMS, &keys).await? {
+    for r in rows(db, Items, &keys).await? {
         let bill = bills
             .get_mut(r.try_get::<&str, _>("id")?)
             .ok_or(ReadError::Invalid)?;
         bill.items.push((r.try_get("claim_id")?, item_amount(&r)?));
     }
-    for r in rows(db, PAYMENTS, &keys).await? {
+    for r in rows(db, Payments, &keys).await? {
         bills
             .get_mut(r.try_get::<&str, _>(0)?)
             .ok_or(ReadError::Invalid)?
@@ -351,7 +329,7 @@ async fn customer_balances(
     // A claim can have several customer links. Preserve the lowest UUID
     // preference before loading the full item sets for the selected bills.
     let mut selected = HashMap::<String, (String, PgRow)>::new();
-    for row in rows(db, CUSTOMER, ids).await? {
+    for row in rows(db, Customer, ids).await? {
         let claim: &str = row.try_get("claim_id")?;
         let id: &str = row.try_get("id")?;
         if selected
@@ -373,8 +351,7 @@ async fn customer_balances(
     }
     let keys: Vec<_> = first.keys().cloned().collect();
     let mut grouped = HashSet::new();
-    let item_keys = "select id::text,claim_id::text from private.reconcile_customer where id=any($1::text[]::uuid[]) limit $2";
-    for row in rows(db, item_keys, &keys).await? {
+    for row in rows(db, Keys, &keys).await? {
         let id: &str = row.try_get("id")?;
         if first.get(id).ok_or(ReadError::Invalid)? != row.try_get::<&str, _>("claim_id")? {
             grouped.insert(id.to_owned());
@@ -406,21 +383,8 @@ pub(in crate::invoice_repository) async fn load_balances(
         return Ok(());
     }
     let keys: Vec<_> = balances.keys().cloned().collect();
-    for (kind, q) in [
-        (
-            Entry::Credit,
-            "select invoice_id::text,amount::text,reverses_id::text from private.settlement_credits where invoice_id=any($1::text[]::uuid[]) limit $2",
-        ),
-        (
-            Entry::Payment,
-            "select invoice_id::text,amount::text,reverses_id::text from private.settlement_payments where invoice_id=any($1::text[]::uuid[]) limit $2",
-        ),
-        (
-            Entry::Refund,
-            "select invoice_id::text,amount::text,reverses_id::text from private.settlement_refunds where invoice_id=any($1::text[]::uuid[]) limit $2",
-        ),
-    ] {
-        for r in rows(db, q, &keys).await? {
+    for kind in [Entry::Credit, Entry::Payment, Entry::Refund] {
+        for r in rows(db, Movement(kind), &keys).await? {
             let b = balances
                 .get_mut(r.try_get::<&str, _>("invoice_id")?)
                 .ok_or(ReadError::Invalid)?;
@@ -442,13 +406,13 @@ async fn report(db: &mut PgConnection, ids: &[String]) -> Result<Vec<Value>, Rea
         .iter()
         .map(|id| (id.clone(), Facts::default()))
         .collect();
-    for row in rows(db, TIMES, ids).await? {
+    for row in rows(db, Times, ids).await? {
         target(&mut facts, &row)?.times.push(row);
     }
-    for row in rows(db, DELIVERIES, ids).await? {
+    for row in rows(db, Deliveries, ids).await? {
         target(&mut facts, &row)?.deliveries.push(row);
     }
-    for row in rows(db, EXPENSES, ids).await? {
+    for row in rows(db, Expenses, ids).await? {
         target(&mut facts, &row)?.expenses.push(row);
     }
     payments(db, ids, &mut facts).await?;
@@ -492,11 +456,7 @@ impl InvoiceRepository {
             .scoped(&session, true, "/rpc/assignment_finance_export")
             .await?;
         let now = Timestamp::now();
-        let name: String =
-            sqlx::query_scalar("select time_zone from private.analytics_actor where finance")
-                .fetch_optional(&mut *tx)
-                .await?
-                .ok_or(ReadError::Denied)?;
+        let name = dao::zone(&mut tx).await?.ok_or(ReadError::Denied)?;
         let zone = TimeZone::get(&name).map_err(|_| ReadError::Invalid)?;
         let start = midnight(range.from, &zone)?;
         let end = midnight(
@@ -506,11 +466,7 @@ impl InvoiceRepository {
                 .map_err(|_| ReadError::BadRequest)?,
             &zone,
         )?;
-        let ids: Vec<String> = sqlx::query_scalar(SELECTED)
-            .bind(start.to_string())
-            .bind(end.to_string())
-            .fetch_all(&mut *tx)
-            .await?;
+        let ids = dao::selected(&mut tx, start.to_string(), end.to_string()).await?;
         if ids.len() > 1000 {
             return Err(ReadError::TooLarge);
         }

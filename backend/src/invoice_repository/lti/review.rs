@@ -37,12 +37,7 @@ pub(super) async fn review(db: &mut PgConnection, p: Request) -> Result<Value> {
     }
     let run = writer(db, None, &link, action).await?;
     if action == "withdraw" {
-        if sqlx::query("update private.placement_withdraw set active=false where active")
-            .execute(&mut *db)
-            .await?
-            .rows_affected()
-            == 1
-        {
+        if dao::withdraw(db).await? {
             audit(
                 db,
                 &run,
@@ -80,8 +75,7 @@ pub(super) async fn review(db: &mut PgConnection, p: Request) -> Result<Value> {
             .get("custom")
             .cloned()
             .unwrap_or_else(|| json!({}));
-        let added=sqlx::query("insert into private.placement_publish(id,registration_id,title,target_uri,custom) values($1::text::uuid,$2::text::uuid,$3,$4,$5::text::jsonb) on conflict do nothing")
- .bind(&link).bind(registration).bind(name).bind(url).bind(custom.to_string()).execute(&mut *db).await?.rows_affected()==1;
+        let added = dao::publish(db, &link, registration, name, url, custom.to_string()).await?;
         if added {
             if let Some(item) = line {
                 validate(item)?;
@@ -105,10 +99,7 @@ pub(super) async fn review(db: &mut PgConnection, p: Request) -> Result<Value> {
             .await?;
         }
     }
-    let published: bool =
-        sqlx::query_scalar("select exists(select from private.placement_resource where active)")
-            .fetch_one(db)
-            .await?;
+    let published = dao::active(db).await?;
     let mut result =
         json!({"run_id":run,"title":title,"target_uri":selection["url"],"published":published});
     if let Some(item) = line {

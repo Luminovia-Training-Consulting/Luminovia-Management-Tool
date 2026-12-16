@@ -117,11 +117,7 @@ async fn memberships(db: &mut PgConnection, installation: &str, s: Members) -> R
         (*learner && role != Some("Instructor")) || (*teacher && role != Some("Learner"))
     });
     let people = roster.keys().cloned().collect::<Vec<_>>();
-    sqlx::query("insert into private.lw_new_subjects(registration_id,user_id) select $1::text::uuid,u::uuid from unnest($2::text[]) u on conflict(registration_id,user_id) do nothing")
-        .bind(deployment).bind(&people).execute(&mut *db).await?;
-    let rows=sqlx::query("select user_id::text,subject_id::text from private.lw_subjects where user_id=any($1::text[]::uuid[])
-        and ($2::text is null or subject_id>$2::text::uuid) order by subject_id limit $3")
-        .bind(people).bind(after).bind(s.p_limit as i64+1).fetch_all(&mut *db).await?;
+    let rows = dao::roster(db, deployment, people, after, s.p_limit as u64 + 1).await?;
     let has_more = rows.len() > s.p_limit;
     let count = if s.p_page {
         rows.len().min(s.p_limit)

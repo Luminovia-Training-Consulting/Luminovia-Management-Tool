@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 
 mod assignment;
+mod dao;
+pub use dao::participant_membership_hooks;
 mod changes;
 mod courses;
 mod links;
@@ -112,10 +114,9 @@ async fn access(db: &mut PgConnection, p: Company) -> Result<Value> {
 }
 async fn roster(db: &mut PgConnection, p: Company) -> Result<Value> {
     scope(db, &p.p_organisation_id, None).await?;
-    sqlx::query("select org from private.participant_access where standard")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    if !dao::standard(db).await? {
+        return Err(DENIED);
+    }
     let rows = bounded(
         crate::invoice_repository::projection_dao::participant_roster_bounded()
             .row_all(db)
@@ -148,10 +149,7 @@ async fn employees(db: &mut PgConnection, p: Page) -> Result<Value> {
             .await?
             .ok_or(DENIED)?;
     let c = p.cursor(50)?;
-    let rows=sqlx::query("select user_id::text,display_name,email::text,active,created_at::text,senior from private.participant_employee e
-        where $1::text is null or (e.created_at,e.user_id)<($1::text::timestamptz,$2::text::uuid)
-        order by e.created_at desc,e.user_id desc limit $3")
-        .bind(c.at).bind(c.key).bind(c.limit+1).fetch_all(db).await?;
+    let rows = dao::employees(db, &c).await?;
     let mut items = Vec::new();
     for r in rows {
         let user = r.try_get::<&str, _>("user_id")?;

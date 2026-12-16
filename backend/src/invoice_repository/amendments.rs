@@ -263,13 +263,13 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
         "learning_file_pinned_framework" => &[metadata::FRAMEWORK],
         "learning_file_revisions" => &[metadata::VERSIONS],
         "learning_file_metadata" => &[metadata::METADATA],
-        "assessment_own_allowances" => &[super::assessments::OWN_TIME],
-        "assessment_time_history" => &[super::assessments::exam::HISTORY],
+        "assessment_own_allowances" => super::exams::dao::allowed(view),
+        "assessment_time_history" => super::exams::dao::allowed(view),
         "progress_review_facts" => progress::signatures(),
         "learning_pin_numbers" => &[assessment::PINS],
         "learning_pinned_decisions" => &[assessment::DECISIONS],
-        "timed_own_versions" => &[super::exams::OWN],
-        "timed_allowance_versions" => &[super::exams::ROSTER],
+        "timed_own_versions" => super::exams::dao::allowed(view),
+        "timed_allowance_versions" => super::exams::dao::allowed(view),
         "commission_versions" | "commission_terms" | "commission_prices" => {
             commission::allowed(view)
         }

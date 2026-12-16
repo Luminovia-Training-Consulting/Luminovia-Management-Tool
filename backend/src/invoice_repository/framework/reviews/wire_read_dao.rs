@@ -7,13 +7,14 @@ fn timestamp(value: String) -> Expr {
     Expr::val(value).cast_as("text").cast_as("timestamptz")
 }
 
-pub(super) fn ends(run: &str) -> (sqlx::AssertSqlSafe<String>, sea_query_sqlx::SqlxValues) {
-    statement(
+pub(super) async fn last_end(db: &mut PgConnection, run: &str) -> Result<Option<jiff::Timestamp>> {
+    let (sql, args) = statement(
         Query::select()
             .expr_as(text("ends_at"), "ends_at")
             .from(("private", "review_dates"))
             .and_where(Expr::col("course_run_id").eq(uuid(run))),
-    )
+    );
+    crate::invoice_repository::period::final_end(db, sqlx::query_with(sql, args)).await
 }
 
 pub(super) async fn teacher(db: &mut PgConnection, run: &str, teacher: &str) -> Result<bool> {

@@ -128,11 +128,23 @@ pub(super) async fn register(db: &mut PgConnection, input: Registration) -> Resu
     } else {
         "active"
     };
-    let saved:String=sqlx::query_scalar("insert into private.contract_versions(user_id,status,effective_from,expires_at,version,title,kind,
-        parent_contract_id,document_version_id,document_sha256,registered_by,client_id) values($1::text::uuid,$2,$3::text::timestamptz,
-        $4::text::timestamptz,$5,$6,$7,$8::text::uuid,$9::text::uuid,$10,auth.uid(),$11::text::uuid) returning id::text")
-        .bind(&user).bind(status).bind(utc(from)).bind(end.map(utc)).bind(version).bind(name).bind(kind)
-        .bind(parent).bind(&document).bind(sha).bind(&client).fetch_one(&mut *db).await?;
+    let saved = super::dao::register(
+        db,
+        super::dao::Contract {
+            user: &user,
+            status,
+            from: utc(from),
+            until: end.map(utc),
+            version,
+            name,
+            kind,
+            parent,
+            document: &document,
+            sha,
+            client: &client,
+        },
+    )
+    .await?;
     let detail = json!({"user_id":user,"version":version,"document_version_id":document,"basis":"externally_executed_document"});
     crate::invoice_repository::journal_dao::contract_audit(&mut *db, &saved, &(detail.to_string()))
         .await?;

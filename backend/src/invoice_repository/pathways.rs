@@ -8,6 +8,7 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeMap, HashMap, HashSet};
 mod assessments;
 mod competency;
+mod dao;
 mod directory;
 mod edit;
 mod enrol;
@@ -87,21 +88,7 @@ async fn selected(db: &mut PgConnection) -> Result<PgRow> {
 pub(super) async fn curriculum_snapshot(
     db: &mut PgConnection,
 ) -> Result<Option<(i32, Option<String>)>> {
-    let Some(revision) = super::ordered_rows::number(
-        db,
-        sqlx::query("select revision::int from private.paths_curricula"),
-    )
-    .await?
-    else {
-        return Ok(None);
-    };
-    let body = sqlx::query_scalar(
-        "select curriculum::text from private.paths_curricula where revision=$1",
-    )
-    .bind(revision)
-    .fetch_one(db)
-    .await?;
-    Ok(Some((revision, body)))
+    Ok(dao::curriculum(db).await?)
 }
 async fn curriculum(db: &mut PgConnection) -> Result<Value> {
     let row = curriculum_snapshot(db).await?;
@@ -116,11 +103,7 @@ async fn curriculum(db: &mut PgConnection) -> Result<Value> {
     Ok(Value::Null)
 }
 async fn has_members(db: &mut PgConnection) -> Result<bool> {
-    Ok(
-        sqlx::query_scalar("select exists(select from private.paths_members)")
-            .fetch_one(db)
-            .await?,
-    )
+    Ok(dao::members(db, None).await?)
 }
 
 fn fields(value: &Value, allowed: &[&str]) -> Result<()> {

@@ -61,3 +61,60 @@ pub(super) async fn choices(db: &mut PgConnection) -> Result<Vec<(String, String
     );
     sqlx::query_as_with(sql, args).fetch_all(db).await
 }
+
+fn current() -> sea_query::SelectStatement {
+    Query::select()
+        .expr_as(text("id"), "id")
+        .columns(["title", "locale"])
+        .expr_as(text("category_id"), "category_id")
+        .columns(["category_label_de", "category_label_en"])
+        .expr_as(text("owner_id"), "owner_id")
+        .columns([
+            "owner_name",
+            "archived",
+            "editor",
+            "version",
+            "published_version",
+        ])
+        .expr_as(text("updated_at"), "updated_at")
+        .from(("private", "wiki_reader_current"))
+        .take()
+}
+
+pub(super) async fn list(
+    db: &mut PgConnection,
+    archived: bool,
+    category: Option<&str>,
+    locale: &str,
+    search: &str,
+) -> Result<Vec<PgRow>, sqlx::Error> {
+    use sea_query::{Func, extension::postgres::PgExpr};
+    let mut q = current();
+    if !archived {
+        q.and_where(Expr::col("archived").eq(false));
+    }
+    if let Some(category) = category {
+        q.and_where(
+            Expr::col("category_id").eq(crate::invoice_repository::builder::uuid(category)),
+        );
+    }
+    if !locale.is_empty() {
+        q.and_where(Expr::col("locale").eq(locale));
+    }
+    if !search.is_empty() {
+        let body = Expr::col("title")
+            .concatenate(" ")
+            .concatenate(Expr::col("content_text"));
+        q.and_where(Expr::from(Func::cust("strpos").arg(Func::lower(body)).arg(search)).gt(0));
+    }
+    let (sql, args) = statement(
+        q.order_by(("wiki_reader_current", "updated_at"), Order::Desc)
+            .order_by(("wiki_reader_current", "id"), Order::Asc)
+            .limit(200),
+    );
+    sqlx::query_with(sql, args).fetch_all(db).await
+}
+pub(super) async fn page(db: &mut PgConnection) -> Result<Option<PgRow>, sqlx::Error> {
+    let (sql, args) = statement(current().expr_as(text("content"), "content"));
+    sqlx::query_with(sql, args).fetch_optional(db).await
+}

@@ -31,7 +31,7 @@ pub async fn reserve_academy_company_invitation(
         return Err(BAD);
     }
     context(db, &creator, None, None, &email, Some(&course)).await?;
-    let org:String=sqlx::query_scalar("select organisation_id::text from private.identity_course where organisation_id is not null for share").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let org = dao::organisation(db).await?.ok_or(DENIED)?;
     context(db, &creator, None, Some(&org), &email, Some(&course)).await?;
     academy::authorize(db, &creator, true, "participant").await?;
     crate::invoice_repository::context_dao::Lock::key(format!(
@@ -71,13 +71,7 @@ pub async fn reserve_academy_company_invitation(
     }
     let requested = json!({"status":"requested"});
     let (pending, blocked) = super::super::InvoiceRepository::invitation_limits(db, true).await?;
-    if pending
-        || sqlx::query("select id from private.identity_users where lower(email)=$1")
-            .bind(&email)
-            .fetch_optional(&mut *db)
-            .await?
-            .is_some()
-    {
+    if pending || dao::exists(db, &email).await? {
         return Ok(requested);
     }
     if blocked {

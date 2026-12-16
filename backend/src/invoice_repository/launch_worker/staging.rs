@@ -99,8 +99,7 @@ pub async fn receive(
         validate_item(&s.p_item, &t)?;
         Some(s.p_item.to_string())
     };
-    let row=sqlx::query("update private.lw_stage set responded=true,selection=$1::text::jsonb where not responded returning id::text,portal_origin")
-      .bind(selection).fetch_optional(&mut **tx).await?.ok_or(DENIED)?;
+    let row = dao::respond(tx, selection).await?.ok_or(DENIED)?;
     Ok(json!({"id":text(&row,"id")?,"origin":text(&row,"portal_origin")?}))
 }
 #[derive(Deserialize)]
@@ -180,13 +179,7 @@ pub async fn register(
     {
         return Err(BAD);
     }
-    if crate::invoice_repository::quota::reached(
-        db,
-        sqlx::query("select 1 from private.lw_existing limit 1 offset $1"),
-        20,
-    )
-    .await?
-    {
+    if dao::full(db).await? {
         return Err(BAD);
     }
     let roster = grant.try_get("allow_roster")?;
@@ -198,12 +191,23 @@ pub async fn register(
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect::<Vec<_>>();
-    let row=sqlx::query("insert into private.lw_pending(id,run_id,title,client_id,login_uri,redirect_uri,target_uri,active,
- tool_public_key,nrps_enabled,ags_enabled,deep_link_uri,registration_scopes)
- select $9::text::uuid,run_id,$1,$10::text,$2,$3,$4,false,verification_key,$5,$6,$7,$8
- from private.lw_manager returning id::text,client_id")
-        .bind(title).bind(&input.login).bind(&input.redirect).bind(&input.target).bind(scopes.iter().any(|s|s==ROSTER))
-        .bind(scopes.iter().any(|s|s.starts_with(AGS))).bind(input.picker.as_deref()).bind(&scopes).bind(crate::invoice_repository::request_keys::fresh()?).bind(crate::invoice_repository::request_keys::fresh()?).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let row = dao::register(
+        db,
+        dao::Pending {
+            id: crate::invoice_repository::request_keys::fresh()?,
+            client: crate::invoice_repository::request_keys::fresh()?,
+            title,
+            login: &input.login,
+            redirect: &input.redirect,
+            target: &input.target,
+            roster: scopes.iter().any(|s| s == ROSTER),
+            grades: scopes.iter().any(|s| s.starts_with(AGS)),
+            picker: input.picker.as_deref(),
+            scopes: &scopes,
+        },
+    )
+    .await?
+    .ok_or(DENIED)?;
     let deployment = text(&row, "id")?;
     if sqlx::query(crate::admin_activity::STAGED)
         .bind(json!({"registration":deployment,"active":false}).to_string())
@@ -214,12 +218,7 @@ pub async fn register(
     {
         return Err(DENIED);
     }
-    if sqlx::query("delete from private.lw_grant")
-        .execute(db)
-        .await?
-        .rows_affected()
-        != 1
-    {
+    if !dao::consume(db).await? {
         return Err(DENIED);
     }
     // Construct the public response from the accepted grant, never the

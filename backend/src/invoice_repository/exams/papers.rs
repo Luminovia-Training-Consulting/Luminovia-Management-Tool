@@ -91,15 +91,7 @@ pub(super) async fn share(db: &mut PgConnection, input: Share) -> Result<Value> 
         crate::invoice_repository::mutation_dao::restore_pdf_link(&mut *db, &key).await?;
         key
     } else {
-        sqlx::query_scalar(
-            "insert into private.timed_pdf_links(run_id,version_id,audience,created_by)
- values($1::text::uuid,$2::text::uuid,$3,auth.uid()) returning id::text",
-        )
-        .bind(&run)
-        .bind(&version)
-        .bind(audience)
-        .fetch_one(&mut *db)
-        .await?
+        dao::share(db, &run, &version, audience).await?
     };
     milestone.finish(db, &key).await?;
     keys(db, &version, &key).await?;
@@ -125,8 +117,7 @@ pub(super) async fn remove(db: &mut PgConnection, input: Remove) -> Result<Value
         keys(db, &version, &key).await?;
         files(db, false).await?;
     }
-    let audience:String=sqlx::query_scalar("select audience from private.timed_pdf_links where id=$1::text::uuid and removed_at is null for update")
- .bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let audience = dao::audience(db, &key).await?.ok_or(DENIED)?;
     if audience == "exam_staff" && !editor.grader() {
         return Err(DENIED);
     }

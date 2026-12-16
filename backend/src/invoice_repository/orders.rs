@@ -7,6 +7,7 @@ use super::{
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use std::collections::BTreeSet;
+mod receipt_dao;
 pub(super) mod recorded;
 mod wire_read_dao;
 
@@ -57,9 +58,7 @@ pub(super) async fn revision(
 
 pub(super) async fn confirmed(db: &mut PgConnection, key: &str) -> Result<()> {
     event(db, key).await?;
-    let rows = bounded(
-        wire_read_dao::confirmed_rows(db).await?,
-    )?;
+    let rows = bounded(wire_read_dao::confirmed_rows(db).await?)?;
     let companies = rows
         .iter()
         .filter_map(|(org, _)| org.as_deref())
@@ -148,30 +147,14 @@ async fn send(
     };
     // A previous receipt can belong to another account. Roll back this
     // notice on conflict without granting DELETE on any notification.
-    sqlx::query("savepoint order_receipt_attempt")
-        .execute(&mut *db)
-        .await?;
-    let inserted=sqlx::query_as::<_,(String,String)>("insert into private.order_notices(user_id,kind,resource_id) values($1::text::uuid,$2,$3::text::uuid) on conflict do nothing returning id::text,created_at::text")
-        .bind(user).bind(kind).bind(key).fetch_optional(&mut *db).await?;
-    if let Some((notice, at)) = inserted {
-        let saved=sqlx::query("insert into private.order_records(notification_id,organisation_id,request_id,claim_id) values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4::text::uuid) on conflict do nothing")
-            .bind(&notice).bind(org).bind(submitted.then_some(key)).bind((!submitted).then_some(key)).execute(&mut *db).await?;
-        if saved.rows_affected() == 0 {
-            sqlx::query("rollback to savepoint order_receipt_attempt")
-                .execute(&mut *db)
-                .await?;
-        } else {
-            let allowed = super::consent_effects::Source::Orders
-                .select(db, kind, std::slice::from_ref(&notice), &[])
-                .await?;
-            if !allowed.email.is_empty() {
-                crate::invoice_repository::insert_dao::order_mail(&mut *db, &notice, &at).await?;
-            }
-            super::consent_effects::finish(db).await?;
+    if let Some((notice, at)) = receipt_dao::reserve(db, &user, kind, key, org, submitted).await? {
+        let allowed = super::consent_effects::Source::Orders
+            .select(db, kind, std::slice::from_ref(&notice), &[])
+            .await?;
+        if !allowed.email.is_empty() {
+            crate::invoice_repository::insert_dao::order_mail(&mut *db, &notice, &at).await?;
         }
+        super::consent_effects::finish(db).await?;
     }
-    sqlx::query("release savepoint order_receipt_attempt")
-        .execute(db)
-        .await?;
     Ok(())
 }

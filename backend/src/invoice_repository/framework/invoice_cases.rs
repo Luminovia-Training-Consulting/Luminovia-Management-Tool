@@ -148,12 +148,7 @@ fn column<'a>(rows: &'a [PgRow], key: &str) -> Result<Vec<&'a str>> {
         .collect::<std::result::Result<Vec<_>, sqlx::Error>>()?)
 }
 async fn candidates(db: &mut PgConnection) -> Result<Value> {
-    let rows=super::super::ordered_rows::first(db,sqlx::query("select c.id::text,c.job_id::text,c.title,c.status::text,l.status::text as review_status,
-        l.requested_at::text,l.resolution_note from
-        (select id,job_id,title,status,created_at from private.case_claims where mine and not company_internal and not invoiced
-        and status in ('confirmed','cancelled') order by created_at desc,id limit $1) c
-        left join private.case_requests l on l.claim_id=c.id and l.mine
-        order by c.created_at desc,c.id,l.requested_at desc,l.id desc").bind(LIMIT)).await?;
+    let rows = finance_dao::mine(db).await?;
     let mut dates = schedules(db, &column(&rows, "id")?, false).await?;
     let planned = planned(db, &column(&rows, "job_id")?).await?;
     let mut items = Vec::new();
@@ -174,10 +169,7 @@ async fn candidates(db: &mut PgConnection) -> Result<Value> {
     Ok(Value::Array(items))
 }
 async fn queue(db: &mut PgConnection, filter: Option<String>) -> Result<Value> {
-    let rows=bounded(sqlx::query("select r.id::text,r.claim_id::text,c.job_id::text,c.title,c.lecturer_id::text,c.display_name,
-        r.reason,r.requested_at::text,c.total_amount::text,c.currency from private.case_requests r join private.case_claims c on c.id=r.claim_id
-        where ($1::text is null or r.id=$1::text::uuid) and (r.status='pending' or r.outstanding)
-        order by r.requested_at,r.id limit $2").bind(filter).bind(LIMIT).fetch_all(&mut *db).await?)?;
+    let rows = bounded(finance_dao::queue(db, filter.as_deref()).await?)?;
     let dates = schedules(db, &column(&rows, "claim_id")?, true).await?;
     let mut items = Vec::new();
     for r in rows {

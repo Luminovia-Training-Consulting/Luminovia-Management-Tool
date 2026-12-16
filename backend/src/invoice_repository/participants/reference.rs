@@ -26,14 +26,8 @@ pub(super) async fn save(db: &mut PgConnection, p: Input) -> Result<Value> {
     crate::invoice_repository::context_dao::Lock::key(format!("participant-membership:{}", &user))
         .acquire(&mut *db)
         .await?;
-    for lock in [
-        "select enabled from private.participant_edit_platform for share",
-        "select id from private.participant_edit_company for share",
-    ] {
-        sqlx::query(lock)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    if !dao::lock_reference(db).await? {
+        return Err(DENIED);
     }
     let row = crate::invoice_repository::projection_dao::participant_edit_membership()
         .row_optional(&mut *db)
@@ -57,16 +51,17 @@ pub(super) async fn save(db: &mut PgConnection, p: Input) -> Result<Value> {
         return Ok(json!({"company_reference":reference,"version":version}));
     }
     let next = version.checked_add(1).ok_or(ReadError::Conflict)?;
-    let changed = sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_EDIT_MEMBERSHIP,
+    if !dao::change(
+        db,
+        dao::Membership::Reference {
+            reference,
+            actor: &actor,
+        },
+        next,
+        version,
     )
-    .bind(reference)
-    .bind(next)
-    .bind(&actor)
-    .bind(version)
-    .execute(&mut *db)
-    .await?;
-    if changed.rows_affected() != 1 {
+    .await?
+    {
         return Err(ReadError::Conflict);
     }
     crate::invoice_repository::journal_dao::participant_edit_audit(

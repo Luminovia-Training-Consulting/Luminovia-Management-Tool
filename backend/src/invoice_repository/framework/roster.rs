@@ -132,10 +132,7 @@ async fn access(db: &mut PgConnection, org: &str) -> Result<Access> {
 }
 async fn list_people(db: &mut PgConnection, org: &str) -> Result<Value> {
     let role = access(db, org).await?;
-    let rows=bounded(sqlx::query_as::<_,(String,String,bool)>("select p.id::text,p.display_name,m.lecturer_id is not null
-        from private.roster_people p left join private.roster_members m on m.lecturer_id=p.id and m.organisation_id=$1::text::uuid
-        where p.active and p.teacher and ($2 or m.lecturer_id is not null) order by p.display_name,p.id limit $3")
-        .bind(org).bind(role.manager).bind(LIMIT).fetch_all(db).await?)?;
+    let rows = bounded(roster_dao::people(db, org, role.manager).await?)?;
     let mut members = Vec::new();
     let mut candidates = Vec::new();
     for (id, name, member) in rows {
@@ -161,11 +158,8 @@ async fn change(db: &mut PgConnection, input: Change) -> Result<Value> {
     if !(role.manager || (role.client && input.p_remove)) {
         return Err(DENIED);
     }
-    let (query, event) = if input.p_remove {
-        (
-            crate::invoice_repository::business_activity::REVIEWED_DELETED_ROSTER_REMOVE,
-            "company.lecturer_removed",
-        )
+    let event = if input.p_remove {
+        "company.lecturer_removed"
     } else {
         let active = crate::invoice_repository::projection_dao::roster_people_for_id(&person)
             .record_optional::<(bool, bool)>(&mut *db)
@@ -173,17 +167,9 @@ async fn change(db: &mut PgConnection, input: Change) -> Result<Value> {
         if active != Some((true, true)) {
             return Err(BAD);
         }
-        (
-            crate::invoice_repository::business_activity::REVIEWED_CREATED_ROSTER_ADD,
-            "company.lecturer_added",
-        )
+        "company.lecturer_added"
     };
-    let changed = sqlx::query(query)
-        .bind(&org)
-        .bind(&person)
-        .execute(&mut *db)
-        .await?;
-    if changed.rows_affected() == 1 {
+    if roster_dao::change(db, &org, &person, input.p_remove).await? {
         record(db, &org, event, json!({"lecturer_id":person})).await?
     }
     Ok(Value::Null)
@@ -209,11 +195,7 @@ async fn directory(
     if !role.client && !role.manager {
         return Err(DENIED);
     }
-    let rows=bounded(sqlx::query("select p.id::text,p.display_name,p.active,p.teacher,b.version,b.blocked,
-        exists(select from private.roster_claims c where c.organisation_id=$1::text::uuid and c.lecturer_id=p.id) as previous
-        from private.roster_people p left join private.roster_blocks b on b.lecturer_id=p.id and b.organisation_id=$1::text::uuid
-        where $2::text is null or p.id=$2::text::uuid order by p.display_name,p.id limit $3")
-        .bind(org).bind(id).bind(LIMIT).fetch_all(db).await?)?;
+    let rows = bounded(roster_dao::directory(db, org, id).await?)?;
     rows.into_iter()
         .map(|r| {
             Ok(Person {
@@ -271,20 +253,7 @@ async fn restrict(db: &mut PgConnection, input: Restriction) -> Result<Value> {
     }
     person.blocked = blocked;
     person.version = expected.checked_add(1).ok_or(BAD)?;
-    let stmt = if expected == 0 {
-        "insert into private.roster_restriction(organisation_id,lecturer_id,blocked,version) values($1::text::uuid,$2::text::uuid,$3,$4)"
-    } else {
-        "update private.roster_restriction set blocked=$3,version=$4 where organisation_id=$1::text::uuid and lecturer_id=$2::text::uuid and version=$5"
-    };
-    let mut query = sqlx::query(stmt)
-        .bind(&org)
-        .bind(&id)
-        .bind(blocked)
-        .bind(person.version);
-    if expected != 0 {
-        query = query.bind(expected)
-    }
-    if query.execute(&mut *db).await?.rows_affected() != 1 {
+    if !roster_dao::restrict(db, &org, &id, blocked, person.version, expected).await? {
         return Err(ReadError::Conflict);
     }
     record(
@@ -327,9 +296,7 @@ async fn decisions(db: &mut PgConnection, id: &str, rejected: bool) -> Result<Va
     if claim_ids.is_empty() {
         return Ok(Value::Array(Vec::new()));
     }
-    let first=crate::invoice_repository::period::claim_starts(db,sqlx::query(
-        "select claim_id::text,starts_at::text from private.roster_sessions where claim_id=any($1::text[]::uuid[])"
-    ).bind(claim_ids)).await?;
+    let first = roster_dao::first(db, &claim_ids).await?;
     let now = Timestamp::now();
     let mut list = Vec::with_capacity(rows.len());
     for r in rows {

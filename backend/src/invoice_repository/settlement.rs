@@ -1,5 +1,6 @@
 //! Customer receivables. Reversals are separate ledger events. Use one
 //! repeatable-read snapshot and signed minor units even on overpaid invoices.
+mod dao;
 mod position;
 pub(super) mod reconciliation;
 use super::{
@@ -101,34 +102,6 @@ impl Entry {
             Self::Payment => "payments",
         }
     }
-    // A company statement, or an unrelated movement family while posting,
-    // only needs the signed amounts. Never retrieve private labels there.
-    fn amounts(self) -> &'static str {
-        match self {
-            Self::Credit => {
-                "select amount::text,reverses_id::text from private.settlement_credits where invoice_id=$1::text::uuid limit $2"
-            }
-            Self::Payment => {
-                "select amount::text,reverses_id::text from private.settlement_payments where invoice_id=$1::text::uuid limit $2"
-            }
-            Self::Refund => {
-                "select amount::text,reverses_id::text from private.settlement_refunds where invoice_id=$1::text::uuid limit $2"
-            }
-        }
-    }
-    fn query(self) -> &'static str {
-        match self {
-            Self::Credit => {
-                "select id::text,amount::text,reverses_id::text,reference,created_at::text,credit_note_id::text,reason from private.settlement_credits e where invoice_id=$1::text::uuid order by e.created_at,e.id limit $2"
-            }
-            Self::Payment => {
-                "select id::text,amount::text,reverses_id::text,reference,paid_at::text from private.settlement_payments e where invoice_id=$1::text::uuid order by e.created_at,e.id limit $2"
-            }
-            Self::Refund => {
-                "select id::text,amount::text,reverses_id::text,reference,created_at::text,refunded_at::text from private.settlement_refunds e where invoice_id=$1::text::uuid order by e.created_at,e.id limit $2"
-            }
-        }
-    }
     fn apply(self, row: &PgRow, balance: &mut Balance) -> Result<i128, ReadError> {
         let amount = i128::from(cents(row.try_get("amount")?)?);
         let change = if row.try_get::<Option<&str>, _>("reverses_id")?.is_some() {
@@ -180,15 +153,7 @@ impl InvoiceRepository {
             "/rpc/accounting_customer_settlement"
         };
         let mut tx = self.scoped(&session, false, path).await?;
-        let projection = if request.company {
-            "select currency,total_amount::text,gross from private.settlement_invoices where id=$1::text::uuid and member"
-        } else {
-            "select currency,total_amount::text,gross,number,document_id::text,document_version_id::text
-             from private.settlement_invoices where id=$1::text::uuid"
-        };
-        let invoice = sqlx::query(projection)
-            .bind(&request.id)
-            .fetch_optional(&mut *tx)
+        let invoice = dao::invoice(&mut tx, &request.id, request.company)
             .await?
             .ok_or(ReadError::Denied)?;
         let currency: &str = invoice.try_get("currency")?;
@@ -230,13 +195,12 @@ async fn ledger(
     data: &mut Value,
 ) -> Result<(), ReadError> {
     for kind in [Entry::Credit, Entry::Payment, Entry::Refund] {
-        let rows = bounded(
-            sqlx::query(if manage { kind.query() } else { kind.amounts() })
-                .bind(invoice_id)
-                .bind(MAX_PAYMENTS as i64 + 1)
-                .fetch_all(&mut *db)
-                .await?,
-        )?;
+        let scope = if manage {
+            dao::Scope::History
+        } else {
+            dao::Scope::Balance
+        };
+        let rows = dao::entries(db, invoice_id, kind, scope).await?;
         let mut details = Vec::with_capacity(if manage { rows.len() } else { 0 });
         for row in rows {
             kind.apply(&row, balance)?;

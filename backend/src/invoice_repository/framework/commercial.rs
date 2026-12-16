@@ -133,9 +133,8 @@ impl Request {
                 )
             }
             Self::People(page) => {
-                let people=sqlx::query_as::<_,(String,String)>("select id::text,display_name from private.commercial_accounts
-                    where ($1::text is null or id=$1::text::uuid) order by display_name,id limit $2 offset $3")
-                    .bind(page.person).bind(page.limit).bind(page.offset).fetch_all(db).await?;
+                let people =
+                    dao::people(db, page.person.as_deref(), page.limit, page.offset).await?;
                 Ok(Value::Array(
                     people
                         .into_iter()
@@ -169,11 +168,7 @@ async fn contracts(db: &mut PgConnection, all: bool, page: Window) -> Result<Val
             return Err(DENIED);
         }
     }
-    let rows=sqlx::query("select c.id::text,c.user_id::text,c.user_name,c.title,c.kind::text,c.parent_contract_id::text,c.status::text,c.effective_from::text,
-        c.expires_at::text,c.version,c.document_version_id::text,c.document_id::text,c.document_sha256 as sha256,c.acknowledged_at::text,c.created_at::text
-        from private.commercial_contracts c where ($1 or c.user_id=auth.uid()) and ($2::text is null or c.user_id=$2::text::uuid)
-        order by c.created_at desc,c.version desc,c.id limit $3 offset $4")
-        .bind(all).bind(page.person).bind(page.limit).bind(page.offset).fetch_all(db).await?;
+    let rows = dao::contracts(db, all, page.person.as_deref(), page.limit, page.offset).await?;
     let mut list = Vec::with_capacity(rows.len());
     for r in rows {
         let mut item = json!({"version":r.try_get::<i32,_>("version")?});
@@ -254,12 +249,8 @@ async fn acknowledge(db: &mut PgConnection, args: Receipt) -> Result<Value> {
     for key in [&id, &client] {
         parse_uuid_bytes(key).map_err(|_| BAD)?;
     }
-    let version:i32=sqlx::query_scalar("select version from private.commercial_contracts
-        where id=$1::text::uuid and user_id=auth.uid() and document_version_id is not null and document_sha256=$2")
-        .bind(&id).bind(&args.p_sha256).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let matches=sqlx::query_as::<_,(String,String,String)>("select id::text,contract_id::text,document_sha256
-        from private.commercial_receipts where client_id=$1::text::uuid or contract_id=$2::text::uuid")
-        .bind(&client).bind(&id).fetch_all(&mut *db).await?;
+    let version = dao::version(db, &id, &args.p_sha256).await?.ok_or(DENIED)?;
+    let matches = dao::receipts(db, &client, &id).await?;
     let mut previous = None;
     for (receipt, target, digest) in matches {
         if target != id || digest != args.p_sha256 {
@@ -270,15 +261,7 @@ async fn acknowledge(db: &mut PgConnection, args: Receipt) -> Result<Value> {
     if let Some(key) = previous {
         return Ok(Value::String(key));
     }
-    let key = sqlx::query_scalar(
-        "insert into private.commercial_receipts(user_id,contract_id,client_id,document_sha256)
-        values(auth.uid(),$1::text::uuid,$2::text::uuid,$3) returning id::text",
-    )
-    .bind(&id)
-    .bind(client)
-    .bind(args.p_sha256)
-    .fetch_one(&mut *db)
-    .await?;
+    let key = dao::acknowledge(db, &id, &client, args.p_sha256).await?;
     audit(
         db,
         &id,

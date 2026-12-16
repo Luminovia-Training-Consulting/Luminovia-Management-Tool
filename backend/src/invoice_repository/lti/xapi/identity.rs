@@ -28,8 +28,7 @@ impl InvoiceRepository {
         if valid.is_none() {return Err(sqlx::Error::Protocol("invalid xAPI key login".into()));}
         sqlx::query("set default_transaction_read_only=on").execute(&mut *db).await?;
         sqlx::query("set statement_timeout='2s'").execute(&mut *db).await?;
-        let available=sqlx::query("select 1 from private.xapi_backend_identity limit 2").fetch_all(db).await?;
-        if available.len()!=1 {return Err(sqlx::Error::Protocol("xAPI key unavailable".into()));}
+        if !super::super::dao::xapi_available(db).await? {return Err(sqlx::Error::Protocol("xAPI key unavailable".into()));}
         Ok(())
     })).connect_with(options).await?;
         self.xapi_key = Some(pool);
@@ -54,13 +53,7 @@ pub(super) struct Key {
 impl Key {
     pub(super) async fn load() -> Result<Self> {
         let pool = POOL.try_with(Clone::clone).map_err(|_| UNAVAILABLE)?;
-        let key = Zeroizing::new(
-            sqlx::query_scalar::<_, Vec<u8>>(
-                "select pseudonym_key from private.xapi_backend_identity",
-            )
-            .fetch_one(&pool)
-            .await?,
-        );
+        let key = Zeroizing::new(super::super::dao::xapi_key(&pool).await?);
         if key.len() != 32 {
             return Err(UNAVAILABLE);
         }

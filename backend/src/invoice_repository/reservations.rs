@@ -5,6 +5,7 @@ use crate::identifiers::parse_uuid_bytes;
 use sqlx::PgConnection;
 
 mod allocation;
+mod binding_dao;
 mod eligibility;
 mod routes;
 

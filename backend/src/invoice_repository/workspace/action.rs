@@ -5,6 +5,7 @@ use crate::invoice_repository::learning_notices::Notice;
 use detail::time;
 mod attendance;
 mod grades;
+mod learning_dao;
 mod quiz;
 mod resources;
 mod wire_read_dao;
@@ -221,7 +222,7 @@ pub(in crate::invoice_repository) async fn apply(
         "resource_acknowledge" => {
             let target = key(&data["id"])?;
             require(wire_read_dao::file(db, &target).await?)?;
-            sqlx::query("insert into private.ws_edit_ack(resource_id,user_id) select $1::text::uuid,auth.uid() where not exists(select from private.ws_edit_ack where resource_id=$1::text::uuid)").bind(&target).execute(db).await?;
+            learning_dao::acknowledge(db, &target).await?;
             Some(target)
         }
         "notebook" | "feedback" => {

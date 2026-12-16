@@ -5,15 +5,15 @@ use serde::Deserialize;
 use serde_json::{Number, Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 
+#[path = "policy_dao.rs"]
+mod dao;
 fn optional(row: &PgRow, key: &str) -> Result<Option<Value>> {
     row.try_get::<Option<&str>, _>(key)?
         .map(|s| money(cents(s)?.into()))
         .transpose()
 }
 pub(super) async fn access(db: &mut PgConnection) -> Result<Value> {
-    let a=sqlx::query("select c.edition,c.gross,c.configured,c.member,c.roles,c.organisations,c.price_own,
-        p.regular_percent::text,p.senior_percent::text,p.version from private.pricing_capabilities c left join private.pricing_policy p on true")
-        .fetch_one(db).await?;
+    let a = dao::access(db).await?;
     let gross: bool = a.try_get("gross")?;
     let accounts = gross
         || (text(&a, "edition")? == "internal"
@@ -32,12 +32,7 @@ pub(super) async fn access(db: &mut PgConnection) -> Result<Value> {
 }
 
 pub(super) async fn offer(db: &mut PgConnection, id: &str) -> Result<Value> {
-    let row=sqlx::query("select gross,pricing_mode,policy_version,regular_percent::text,senior_percent::text,platform_percent_override::text,
-        platform_share_fixed_total::text,platform_share_per_teaching_day::text as daily,gross_amount::text as offer_rate,
-        gross_total_amount::text as offer_total,company_internal,time_zone,rate_unit,
-        v.id::text visible_id,a.allowed admin_allowed
-        from private.pricing_admin a left join private.pricing_visible_policy v on v.id=$1::text::uuid")
-        .bind(id).fetch_optional(&mut *db).await?;
+    let row = dao::offer(db, id).await?;
     let Some(row) = row else {
         return Err(ReadError::Denied);
     };
@@ -111,26 +106,7 @@ async fn store(db: &mut PgConnection, p: &Payment, version: i32, custom: bool) -
         return Err(BAD);
     }
     let next = version.checked_add(1).ok_or(super::INVALID)?;
-    let sql = if custom {
-        "update private.price_teacher set mode=$2,percent=$3::text::numeric,daily_rate=$4::text::numeric,currency=$5,version=$6,
-         updated_by=auth.uid(),updated_at=$7::text::timestamptz where user_id=$1::text::uuid and version=$8"
-    } else {
-        "insert into private.price_teacher(user_id,mode,percent,daily_rate,currency,version,updated_by)
-         values($1::text::uuid,$2,$3::text::numeric,$4::text::numeric,$5,$6,auth.uid())"
-    };
-    let mut statement = sqlx::query(sql)
-        .bind(&p.p_user_id)
-        .bind(&p.p_mode)
-        .bind(p.p_percent.to_string())
-        .bind(p.p_daily_rate.to_string())
-        .bind(&p.p_currency)
-        .bind(next);
-    if custom {
-        statement = statement
-            .bind(jiff::Timestamp::now().to_string())
-            .bind(version);
-    }
-    if statement.execute(&mut *db).await?.rows_affected() != 1 {
+    if dao::store(db, p, version, next, custom).await? != 1 {
         return Err(ReadError::Conflict);
     }
     audit(
@@ -150,9 +126,7 @@ pub(super) async fn teacher(
     id: &str,
     change: Option<&Payment>,
 ) -> Result<Value> {
-    let t=sqlx::query("select t.mode,t.version,t.currency,t.daily_rate::text,t.percent::text,t.senior,p.senior_percent::text,p.regular_percent::text
-        from private.pricing_teachers t left join private.pricing_policy p on true where t.id=$1::text::uuid")
-        .bind(id).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    let t = dao::teacher(db, id).await?.ok_or(BAD)?;
     let version = t.try_get::<Option<i32>, _>("version")?;
     if let Some(p) = change {
         return store(db, p, version.unwrap_or(1), version.is_some()).await;

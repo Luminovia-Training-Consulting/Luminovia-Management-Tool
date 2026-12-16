@@ -225,10 +225,7 @@ async fn roster(db: &mut PgConnection, sessions: &[Value], legacy: bool) -> Resu
     Ok(Value::Array(people))
 }
 async fn feedback_summary(db: &mut PgConnection) -> Result<Value> {
-    let mut facts = sqlx::query_as::<_, (Option<i64>, Option<String>)>(
-        "select rating::bigint,comment from private.ws_feedback_facts",
-    )
-    .fetch(db);
+    let mut facts = super::dao::feedback(db);
     let mut count = 0_i64;
     let mut ratings = 0_i64;
     let mut sum = 0_i64;
@@ -306,14 +303,7 @@ async fn quiz(db: &mut PgConnection, c: &Value) -> Result<Value> {
     let pooled = !q["draw_count"].is_null();
     let (draft, request, positions) = if participant {
         let (request, positions) = super::active_draw(db, &q).await?.unzip();
-        let row = sqlx::query(
-            "select request_id::text,revision,answers::text from private.ws_draft
-            where not $1 or request_id=$2::text::uuid",
-        )
-        .bind(pooled)
-        .bind(request.as_deref())
-        .fetch_optional(&mut *db)
-        .await?;
+        let row = super::dao::draft(db, pooled, request.as_deref()).await?;
         let draft = match row {
             Some(row) => {
                 json!({"request_id":row.try_get::<&str,_>("request_id")?,"revision":row.try_get::<i32,_>("revision")?,

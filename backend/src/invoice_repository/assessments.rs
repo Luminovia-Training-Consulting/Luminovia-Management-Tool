@@ -11,12 +11,13 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use std::collections::BTreeSet;
 pub(super) mod bank;
+mod dao;
 pub(super) mod exam;
 mod grade;
 pub(super) mod layout;
 mod quiz;
-mod written;
 mod wire_read_dao;
+mod written;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;
@@ -24,8 +25,6 @@ const DENIED: ReadError = ReadError::Denied;
 const CONFLICT: ReadError = ReadError::Conflict;
 const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 
-pub(super) const OWN_TIME: &str =
-    "select revision,extra_minutes from private.assessment_own_allowances";
 // Reserve, poll and submit use the same half-open interval. A missing
 // schedule stays invisible to polling and is denied for writes.
 pub(super) async fn submission_window(
@@ -38,7 +37,9 @@ pub(super) async fn submission_window(
     let Some((start, end, true, false)) = times else {
         return Ok(None);
     };
-    let minutes = super::exams::current_allowance(db, OWN_TIME).await?.1;
+    let minutes = super::exams::current_allowance(db, super::exams::dao::Allowance::Text)
+        .await?
+        .1;
     if !(0..=480).contains(&minutes) {
         return Err(DENIED);
     }
@@ -77,10 +78,7 @@ pub(super) async fn arm_quiz_draft_cleanup(
 }
 
 pub(super) async fn clear_superseded_quiz_drafts(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("delete from private.learning_effect_superseded_quiz_drafts")
-        .execute(db)
-        .await?;
-    Ok(())
+    dao::clear(db).await
 }
 
 fn id(s: &str) -> Result<String> {
@@ -129,8 +127,7 @@ pub(super) struct Access {
 async fn access(db: &mut PgConnection, run: &str) -> Result<Access> {
     let run = id(run)?;
     local_context!(&mut *db, "materials_run" => &run).await?;
-    let r=sqlx::query("select auth.uid()::text as actor,edition,staff,manager,learner,writable from private.assessment_course")
- .fetch_optional(db).await?.ok_or(DENIED)?;
+    let r = dao::course(db).await?.ok_or(DENIED)?;
     Ok(Access {
         run,
         actor: r.try_get("actor")?,
@@ -235,10 +232,12 @@ async fn questions(db: &mut PgConnection, p: Questions) -> Result<Value> {
         .p_after_at
         .map(|s| s.parse::<Timestamp>().map(utc).map_err(|_| BAD))
         .transpose()?;
-    let rows=sqlx::query("select id::text,created_at::text,body,answer,version::int from private.assessment_questions q
- where ($1::text is null or q.id=$1::text::uuid) and ($2::text is null or (q.created_at,q.id)<($2::text::timestamptz,$3::text::uuid))
- order by q.created_at desc,q.id desc limit 51").bind(p.p_question_id.as_deref().map(id).transpose()?).bind(at)
- .bind(p.p_after_id.as_deref().map(id).transpose()?).fetch_all(db).await?;
+    let rows = dao::questions(
+        db,
+        p.p_question_id.as_deref().map(id).transpose()?,
+        at.zip(p.p_after_id.as_deref().map(id).transpose()?),
+    )
+    .await?;
     let mut items = Vec::new();
     for r in rows.iter().take(50) {
         items.push(json!({"id":r.try_get::<&str,_>("id")?,"created_at":instant(r.try_get("created_at")?)?,"body":r.try_get::<&str,_>("body")?,
@@ -269,9 +268,7 @@ async fn submit(db: &mut PgConnection, p: Submission) -> Result<Value> {
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    wire_read_dao::enrolled(db)
-    .await?
-    .ok_or(DENIED)?;
+    wire_read_dao::enrolled(db).await?.ok_or(DENIED)?;
     let window = submission_window(db).await?.ok_or(DENIED)?;
     if !window.contains(&Timestamp::now())
         || !super::exam_papers::Scope::Submission
@@ -280,8 +277,9 @@ async fn submit(db: &mut PgConnection, p: Submission) -> Result<Value> {
     {
         return Err(DENIED);
     }
-    sqlx::query("select id from private.assess_exam_doc where id in(select document_id from private.assessment_upload where id=$1::text::uuid) for share")
- .bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    if !dao::document(db, &key).await? {
+        return Err(DENIED);
+    }
     crate::invoice_repository::row_dao::assess_exam_file(&key)
         .optional(&mut *db)
         .await?

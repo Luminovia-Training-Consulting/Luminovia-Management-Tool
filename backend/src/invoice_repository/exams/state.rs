@@ -30,9 +30,7 @@ pub(super) async fn results(db: &mut PgConnection, input: Results) -> Result<Val
         .map(|v| id(v.as_str().ok_or(BAD)?))
         .transpose()?;
     local_context!(&mut *db,"timed_user" => @actor: user.as_deref()).await?;
-    let rows=sqlx::query("select run_id::text,course,title,score,pass_percent,published_at::text from private.timed_results r
- where ($1::text is null or organisation_id=$1::text::uuid) and ($2::text is null or r.run_id=$2::text::uuid)
- order by r.published_at desc,r.run_id").bind(org).bind(run).fetch_all(db).await?;
+    let rows = dao::results(db, org, run).await?;
     let mut list = Vec::with_capacity(rows.len());
     let mut sum = 0_i64;
     for r in rows {
@@ -61,9 +59,9 @@ pub(super) async fn read(db: &mut PgConnection, input: Request) -> Result<Value>
     let run = id(&input.p_run_id)?;
     context(db, &run).await?;
     require(db, crate::invoice_repository::row_dao::timed_scope()).await?;
-    let Some(row)=sqlx::query("select title,visible_from::text,starts_at::text,ends_at::text,pass_percent::integer,version,
- required,published,manager,teacher,client,learner,writable,submitted_at::text,enrolled from private.timed_schedule_base")
- .fetch_optional(&mut *db).await? else{return Ok(Value::Null)};
+    let Some(row) = dao::schedule(db).await? else {
+        return Ok(Value::Null);
+    };
     let now = jiff::Timestamp::now();
     let start = stamp(text(&row, "starts_at")?)?;
     let end = stamp(text(&row, "ends_at")?)?;
@@ -79,7 +77,7 @@ pub(super) async fn read(db: &mut PgConnection, input: Request) -> Result<Value>
         .try_get::<Option<&str>, _>("submitted_at")?
         .map(instant)
         .transpose()?;
-    let own_end = extend(end, current_allowance(db, OWN).await?.1)?;
+    let own_end = extend(end, current_allowance(db, dao::Allowance::Timed).await?.1)?;
     let effective = if learner { own_end } else { end };
     if !grader
         && !client
@@ -110,8 +108,7 @@ pub(super) async fn read(db: &mut PgConnection, input: Request) -> Result<Value>
     };
     let mut rows = vec![];
     if required && (grader || client) {
-        let roster=sqlx::query("select participant_id::text,name,enrolled,submitted_at::text,score,version_id::text,file_name,eligible
- from private.timed_roster_base r order by r.name,r.participant_id").fetch_all(&mut *db).await?;
+        let roster = dao::roster(db).await?;
         for p in roster {
             let allowance = if manager && p.try_get::<bool, _>("enrolled")? {
                 let (revision, minutes) = times
@@ -141,11 +138,7 @@ pub(super) async fn read(db: &mut PgConnection, input: Request) -> Result<Value>
     };
     let mut draft = Value::Null;
     if paper == Some(true) && submitted.is_none() {
-        let current = super::super::ordered_rows::newest_id(
-            db,
-            sqlx::query("select version_id::text,created_at::text from private.timed_draft"),
-        )
-        .await?;
+        let current = dao::draft(db).await?;
         if let Some(key) = current {
             let name: String =
                 crate::invoice_repository::projection_dao::timed_draft_for_version_id(&key)

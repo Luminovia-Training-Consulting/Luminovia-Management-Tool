@@ -9,20 +9,7 @@ fn points(v: &Value) -> Result<i64> {
         .ok_or(INVALID)
 }
 pub(super) async fn exam(db: &mut PgConnection) -> Result<Value> {
-    let mut heads = sqlx::query_as::<_, (i32, i32)>(
-        "select exam_revision::int,review_revision::int from private.paths_exam",
-    )
-    .fetch(&mut *db);
-    let mut latest = None;
-    while let Some(row) = std::future::poll_fn(|cx| heads.as_mut().poll_next(cx)).await {
-        latest = latest.max(Some(row?));
-    }
-    drop(heads);
-    let Some((exam, grade)) = latest else {
-        return Ok(Value::Null);
-    };
-    let result=sqlx::query("select exam_revision::int,review_revision::int,title,questions::text,points::text from private.paths_exam where exam_revision=$1 and review_revision=$2")
- .bind(exam).bind(grade).fetch_optional(db).await?;
+    let result = dao::exam(db).await?;
     let Some(r) = result else {
         return Ok(Value::Null);
     };
@@ -173,8 +160,7 @@ pub(super) async fn decide(
     };
     let assignment = checked_assignment(db, data).await?;
     let exam = checked_exam(db, data).await?;
-    let previous=super::super::ordered_rows::latest(db,sqlx::query("select revision::int,level_id::text,evidence_note,quiz_id::text,assignment_evidence::text,text_exam_evidence::text from private.paths_decisions where pin_revision=$1 and competency_id=$2::text::uuid")
- .bind(revision).bind(&skill),"revision").await?;
+    let previous = dao::decision(db, revision, &skill).await?;
     let next = expected.checked_add(1).ok_or(STALE)?;
     if let Some(row) = previous {
         let version: i32 = row.try_get("revision")?;
@@ -193,9 +179,21 @@ pub(super) async fn decide(
     } else if expected != 0 {
         return Err(STALE);
     }
-    sqlx::query("insert into private.path_skill_decisions(run_id,pin_revision,user_id,competency_id,revision,level_id,evidence_note,quiz_attempt_id,created_by,assignment_evidence,text_exam_evidence)
- values($1::text::uuid,$2,$3::text::uuid,$4::text::uuid,$5,$6::text::uuid,$7,$8::text::uuid,auth.uid(),$9::text::jsonb,$10::text::jsonb)")
- .bind(run).bind(revision).bind(user).bind(skill).bind(next).bind(level).bind(note).bind(quiz)
- .bind((!assignment.is_null()).then(||assignment.to_string())).bind((!exam.is_null()).then(||exam.to_string())).execute(db).await?;
+    dao::save_decision(
+        db,
+        dao::Decision {
+            run,
+            pin: revision,
+            user: &user,
+            skill: &skill,
+            revision: next,
+            level: &level,
+            note,
+            quiz,
+            assignment,
+            exam,
+        },
+    )
+    .await?;
     Ok(json!({"revision":next}))
 }

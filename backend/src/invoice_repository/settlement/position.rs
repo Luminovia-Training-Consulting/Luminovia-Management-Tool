@@ -1,7 +1,7 @@
 //! Hold the invoice lock while reconstructing the same signed balance as the
 //! read side. Index only the requested movement family. Reversal order does
 //! not matter, including events with identical timestamps.
-use super::{Balance, Entry, MAX_PAYMENTS, ReadError, bounded, cents};
+use super::{Balance, Entry, ReadError, cents, dao};
 use crate::invoice_repository::period::stamp;
 use jiff::Timestamp;
 use sqlx::{PgConnection, Row};
@@ -30,15 +30,7 @@ impl Position {
         invoice: &str,
         kind: Entry,
     ) -> Result<Self> {
-        let (total, locale): (String, String) = sqlx::query_as(
-            "select i.total_amount::text,
-            (select datctype from pg_catalog.pg_database where datname=current_database())
-            from private.receivable_invoice_lock i where i.id=$1::text::uuid for update of i",
-        )
-        .bind(invoice)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+        let (total, locale) = dao::lock(db, invoice).await?.ok_or(DENIED)?;
         let mut position = Self {
             balance: Balance {
                 original: i128::from(cents(&total)?),
@@ -51,24 +43,12 @@ impl Position {
         };
         for family in [Entry::Credit, Entry::Payment, Entry::Refund] {
             // A writer does not need ordered history, reason text or PDF references.
-            let query = match family {
-                _ if kind != family => family.amounts(),
-                Entry::Credit => {
-                    "select id::text,amount::text,reverses_id::text,credit_note_id::text from private.settlement_credits where invoice_id=$1::text::uuid limit $2"
-                }
-                Entry::Payment => {
-                    "select id::text,amount::text,reverses_id::text,reference,paid_at::text from private.settlement_payments where invoice_id=$1::text::uuid limit $2"
-                }
-                Entry::Refund => {
-                    "select id::text,amount::text,reverses_id::text,reference from private.settlement_refunds where invoice_id=$1::text::uuid limit $2"
-                }
+            let scope = if kind == family {
+                dao::Scope::Posting
+            } else {
+                dao::Scope::Balance
             };
-            let rows = sqlx::query(query)
-                .bind(invoice)
-                .bind(MAX_PAYMENTS as i64 + 1)
-                .fetch_all(&mut *db)
-                .await?;
-            for row in bounded(rows)? {
+            for row in dao::entries(db, invoice, family, scope).await? {
                 let signed = family.apply(&row, &mut position.balance)?;
                 if kind != family {
                     continue;

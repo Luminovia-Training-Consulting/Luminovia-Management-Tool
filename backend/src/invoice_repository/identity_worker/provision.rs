@@ -9,13 +9,7 @@ mod sql;
 mod reference;
 
 pub(super) async fn create(db: &mut PgConnection, user: &str, missing: ReadError) -> Result<()> {
-    let allowed = sqlx::query_scalar::<_, bool>(
-        "select provision_profiles from private.identity_scope where target=$1::text::uuid
-         and actor<>target and op in ('creation','invitation','academy')",
-    )
-    .bind(user)
-    .fetch_optional(&mut *db)
-    .await?;
+    let allowed = dao::allowed(db, user).await?;
     if allowed != Some(true) {
         return Err(missing);
     }

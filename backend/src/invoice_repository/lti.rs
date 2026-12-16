@@ -3,10 +3,11 @@ use crate::identifiers::parse_uuid_bytes;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
+mod dao;
 mod review;
 pub(super) mod setup;
-mod xapi;
 mod wire_read_dao;
+mod xapi;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;
@@ -111,7 +112,10 @@ async fn tools(db: &mut PgConnection, input: Run) -> Result<Value> {
     let mut resources = std::collections::HashMap::<String, Vec<(String, String, String)>>::new();
     if !registrations.is_empty() {
         for (registration, key, title, uri) in wire_read_dao::links(db).await? {
-            resources.entry(registration).or_default().push((key,title,uri));
+            resources
+                .entry(registration)
+                .or_default()
+                .push((key, title, uri));
         }
     }
     for r in registrations {
@@ -174,16 +178,14 @@ async fn grades(db: &mut PgConnection, input: Grades) -> Result<Value> {
         _ => return Err(BAD),
     };
     scope(db, None, Some(&input.p_registration_id), "").await?;
-    let columns=sqlx::query("select id::text as item,label,maximum::text from private.placement_columns where ($1::text is null or id>$1::text::uuid) order by id limit $2")
- .bind(after).bind(input.p_limit+1).fetch_all(&mut *db).await?;
+    let columns = dao::columns(db, after, (input.p_limit + 1) as u64).await?;
     let ids = columns
         .iter()
         .map(|r| text(r, "item"))
         .collect::<Result<Vec<_>>>()?;
     let mut counts = std::collections::BTreeMap::<String, usize>::new();
     if !ids.is_empty() {
-        let mut grades=sqlx::query_scalar::<_,String>("select line_item_id::text from private.placement_scores where line_item_id=any($1::text[]::uuid[]) and score_ratio is not null")
-        .bind(&ids).fetch(&mut *db);
+        let mut grades = dao::graded(db, &ids);
         while let Some(id) = std::future::poll_fn(|cx| grades.as_mut().poll_next(cx)).await {
             *counts.entry(id?).or_default() += 1;
         }
@@ -192,13 +194,7 @@ async fn grades(db: &mut PgConnection, input: Grades) -> Result<Value> {
     // per column. Preserve the database collation and subject tie-breaker.
     let mut results_by_item = std::collections::BTreeMap::<String, Vec<Value>>::new();
     if !ids.is_empty() {
-        let mut rows=sqlx::query("select c.item::text, s.subject_id::text,s.name,s.score_ratio::text,
-            s.score_maximum::text,s.grading_progress,s.comment
-            from unnest($1::text[]::uuid[]) c(item)
-            cross join lateral (select subject_id,name,score_ratio,score_maximum,grading_progress,comment
-                from private.placement_scores where line_item_id=c.item
-                order by name,subject_id limit 100) s
-            order by c.item,s.name,s.subject_id").bind(ids).fetch(&mut *db);
+        let mut rows = dao::scores(db, ids);
         while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
             let row = row?;
             let results = results_by_item

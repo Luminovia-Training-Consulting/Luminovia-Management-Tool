@@ -89,6 +89,7 @@ mod oversight;
 mod package_upload;
 mod packages;
 mod participants;
+pub use participants::participant_membership_hooks;
 mod pathways;
 mod people;
 mod plan;

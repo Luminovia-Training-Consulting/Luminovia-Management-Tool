@@ -1,5 +1,6 @@
 //! Ticket pages, activity and support desk reporting.
 use super::*;
+mod dao;
 use crate::invoice_repository::period::stamp;
 use std::collections::BTreeMap;
 fn forty() -> i64 {
@@ -58,23 +59,8 @@ pub(in crate::invoice_repository) async fn inbox(db: &mut PgConnection, p: Inbox
     search(&p.p_search, 200)?;
     let cursor = Cursor::new(p.p_before_at, p.p_before_id, p.p_limit, 100)?;
     let mut pager = rows::Page::new(db, cursor, "updated_at", p.p_search.trim_matches(' ')).await?;
-    let sql = rows::projection!(
-        pager,
-        "id::text,title,category,status,priority,version,created_at::text,updated_at::text,requester_name,assigned_name,mine",
-        "description",
-        "from private.assist_tickets t where (not $1 or mine) and ($2::text[] is null or status=any($2))
-         and ($3::text is null or (t.updated_at,t.id)<($3::text::timestamptz,$4::text::uuid))
-         order by t.updated_at desc,t.id desc limit $5"
-    );
     loop {
-        let batch = sqlx::query(sql)
-            .bind(own)
-            .bind(filters.as_deref())
-            .bind(&pager.cursor.at)
-            .bind(&pager.cursor.key)
-            .bind(pager.batch())
-            .fetch_all(&mut *db)
-            .await?;
+        let batch = dao::inbox(db, &pager, own, filters.as_deref()).await?;
         if pager.complete(batch, &["title", "description"], summary)? {
             return Ok(pager.finish());
         }
@@ -114,26 +100,29 @@ pub(super) async fn detail(db: &mut PgConnection, p: Key) -> Result<Value> {
     for (name, query, strings) in [
         (
             "messages",
-            "select id::text,author_name,body,internal,created_at::text from private.assist_messages m
-             where ticket_id=$1::text::uuid order by m.created_at,m.id limit 50001",
-            &["author_name","body"][..],
+            dao::Activity::Messages,
+            &["author_name", "body"][..],
         ),
         (
             "events",
-            "select id::text,actor_name,action,reason,previous_status,new_status,created_at::text from private.assist_events e
-             where ticket_id=$1::text::uuid order by e.created_at,e.id limit 50001",
-            &["actor_name","action","reason","previous_status","new_status"][..],
+            dao::Activity::Events,
+            &[
+                "actor_name",
+                "action",
+                "reason",
+                "previous_status",
+                "new_status",
+            ][..],
         ),
         (
             "attachments",
-            "select id::text,document_id::text,version_id::text,name,internal,created_at::text from private.assist_files f
-             where ticket_id=$1::text::uuid order by f.created_at,f.id limit 50001",
-            &["document_id","version_id","name"][..],
+            dao::Activity::Attachments,
+            &["document_id", "version_id", "name"][..],
         ),
     ] {
-        let mut stream = sqlx::query(query).bind(&key).fetch(&mut *db);
+        let mut stream = dao::activity(db, &key, query);
         let mut values = Vec::new();
-        while let Some(row) = std::future::poll_fn(|cx|stream.as_mut().poll_next(cx)).await {
+        while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
             if values.len() == crate::invoice_repository::MAX_PAYMENTS {
                 return Err(ReadError::TooLarge);
             }
@@ -143,10 +132,10 @@ pub(super) async fn detail(db: &mut PgConnection, p: Key) -> Result<Value> {
                 "created_at":instant(row.try_get("created_at")?)?,
             });
             for &field in strings {
-                item[field] = json!(row.try_get::<Option<&str>,_>(field)?);
+                item[field] = json!(row.try_get::<Option<&str>, _>(field)?);
             }
             if name != "events" {
-                item["internal"] = json!(row.try_get::<bool,_>("internal")?);
+                item["internal"] = json!(row.try_get::<bool, _>("internal")?);
             }
             values.push(item);
         }
@@ -163,9 +152,7 @@ struct Category {
 }
 async fn report(db: &mut PgConnection) -> Result<Vec<Value>> {
     let mut categories = BTreeMap::<String, Category>::new();
-    let mut stream = sqlx::query(
-        "select category,status,created_at::text,resolved_at::text from private.assist_report limit 50001",
-    ).fetch(db);
+    let mut stream = dao::report(db);
     let mut seen = 0;
     while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
         let row = row?;
@@ -202,28 +189,15 @@ pub(super) async fn context(db: &mut PgConnection, _: Empty) -> Result<Value> {
     };
     let mut result = json!({"can_manage":manager,"staff":[],"report":stats});
     for (key, query) in [
-        (
-            "staff",
-            "select id::text,name from private.assist_staff order by name,id limit 50001",
-        ),
-        (
-            "courses",
-            "select id::text,label from private.assist_courses order by created_at desc limit 200",
-        ),
-        (
-            "claims",
-            "select id::text,label from private.assist_claims order by created_at desc limit 200",
-        ),
-        (
-            "organisations",
-            "select id::text,label from private.assist_organisations order by label limit 200",
-        ),
+        ("staff", dao::Choice::Staff),
+        ("courses", dao::Choice::Courses),
+        ("claims", dao::Choice::Claims),
+        ("organisations", dao::Choice::Organisations),
     ] {
         if key == "staff" && !manager {
             continue;
         }
-        let rows: Vec<(String, String)> =
-            bounded(sqlx::query_as(query).fetch_all(&mut *db).await?)?;
+        let rows: Vec<(String, String)> = bounded(dao::options(db, query).await?)?;
         result[key] = Value::Array(
             rows.into_iter()
                 .map(|(id, label)| {

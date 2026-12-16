@@ -137,9 +137,7 @@ pub async fn finish_academy_account(
     {
         return Err(DENIED);
     }
-    let targets=sqlx::query("select u.id::text,u.email_confirmed_at is not null confirmed from private.identity_users u cross join private.identity_academy a
- where ($1::text::uuid is null or u.id=$1::text::uuid) and (a.user_id is null or a.user_id=u.id)
- and lower(u.email)=a.email and u.created_at>=a.created_at limit 2 for update of u").bind(&user).fetch_all(&mut *db).await?;
+    let targets = dao::targets(db, user.as_deref()).await?;
     if targets.is_empty() && decision == "cleanup" && user.is_none() {
         if status == "reserved" && !super::super::InvoiceRepository::reservation_stale(&r)? {
             return Ok(json!({"status":"in_progress"}));

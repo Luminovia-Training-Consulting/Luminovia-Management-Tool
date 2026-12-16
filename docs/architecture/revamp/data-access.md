@@ -183,11 +183,11 @@ another. Individual files are also checked against their original baseline. Newl
 legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
-The current inventory has 2,586 explicit SQLx query prefixes in 667
-source files. Of these, 1,545 occur in 315 files named `dao.rs` or ending in
+The current inventory has 2,570 explicit SQLx query prefixes in 647
+source files. Of these, 1,711 occur in 341 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 1,498 bound statement calls,
-including 1,477 in DAOs. The remaining 1,088 SQLx markers form the
+markers alone cannot prove use of a builder. There are 1,661 bound statement calls,
+including 1,641 in DAOs. The remaining 909 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
@@ -412,7 +412,35 @@ preferences use additional bound DAOs. The inventory still counts older
 journal and taxonomy statements tied to installed statement signatures.
 Replacing these requires upgrading the corresponding reader hooks together.
 
+### Deletion review and graph locking
+
+The connection DAO checks the dedicated login, role membership, plan
+access and absence of destructive table privileges before admitting the
+connection. Previews use repeatable read. Confirmations recheck their
+scope at read committed after waiting for the actor and graph locks.
+
+For a nonempty graph, the graph DAO resolves the validated catalogue
+names in one read, locks the corresponding views in bytewise name order,
+then reads the current backend's granted relation locks once. Every
+source relation must have a sufficiently strong lock. The technical
+exception is the single LOCK TABLE command. Its identifiers consist of
+a fixed private prefix and checked, nonzero 32-bit catalogue identifiers.
+No selector or name supplied by the request is interpolated. The worklist
+moves one existing marker from confirmation to the graph DAO.
+
+The operation DAO binds the exact actor scope, request ID, plan ID and
+storage paths. Account operations record a target rank, whereas scoped
+operations record the organisation and authorization context. Storage
+fences remain idempotent and share the confirmation transaction. The
+worker still checks the manifest and dependencies before physical removal.
+
 ### Reader upgrade requirement
+
+Refresh the participant membership activity hooks and coordinate the
+exam reader grants with the API release. Timed and written exam allowance
+queries now share their builder definitions with the installer. Review the
+remaining signed grading and roster writes before retiring older grants.
+
 
 Coordinate the staff report allowlists with the new API. Drain requests
 using the old report queries during the switch. Refresh the catalogue
@@ -436,7 +464,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,025 files for review. Comments, documentation
+The current scan flagged 965 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

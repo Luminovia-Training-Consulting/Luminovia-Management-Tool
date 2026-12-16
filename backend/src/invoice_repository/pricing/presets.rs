@@ -45,7 +45,8 @@ fn render(r: &PgRow) -> Result<Value> {
         "updated_at":instant(text(r,"updated_at")?)?,"archived_at":r.try_get::<Option<&str>,_>("archived_at")?.map(instant).transpose()?}),
     )
 }
-macro_rules! fields {()=>{"id::text,name,currency,revision,rate_unit,base_rate::text,configuration::text,updated_at::text,archived_at::text"}}
+#[path = "presets_dao.rs"]
+mod dao;
 pub(super) async fn apply(db: &mut PgConnection, p: Preset) -> Result<Value> {
     let client =
         crate::invoice_repository::projection_dao::pricing_clients_for_id(&p.p_organisation_id)
@@ -53,17 +54,7 @@ pub(super) async fn apply(db: &mut PgConnection, p: Preset) -> Result<Value> {
             .await?
             .ok_or(BAD)?;
     if p.p_action == "list" {
-        let rows = bounded(
-            sqlx::query(concat!(
-                "select ",
-                fields!(),
-                " from private.pricing_presets where organisation_id=$1::text::uuid limit $2"
-            ))
-            .bind(client)
-            .bind(LIMIT)
-            .fetch_all(db)
-            .await?,
-        )?;
+        let rows = dao::list(db, &client).await?;
         let mut list = rows.iter().map(render).collect::<Result<Vec<_>>>()?;
         list.sort_by_cached_key(|r| {
             (
@@ -74,30 +65,23 @@ pub(super) async fn apply(db: &mut PgConnection, p: Preset) -> Result<Value> {
         return Ok(Value::Array(list));
     }
     let archive = p.p_action == "archive";
-    let now = jiff::Timestamp::now().to_string();
     let row = if let Some(id) = p.p_preset_id {
         let version = p.p_expected_revision.ok_or(ReadError::Conflict)?;
         let next = version.checked_add(1).ok_or(ReadError::Conflict)?;
-        macro_rules! filter {()=>{"where id=$1::text::uuid and organisation_id=$2::text::uuid and revision=$3 and archived_at is null"}}
-        if archive{
-            sqlx::query(concat!("update private.price_preset set revision=$4,updated_at=$5::text::timestamptz,archived_at=$5::text::timestamptz ",filter!()," returning ",fields!()))
-                .bind(id).bind(&client).bind(version).bind(next).bind(now).fetch_optional(&mut *db).await?
-        }else{
-            let d=Draft::new(p.p_payload.ok_or(BAD)?)?;
-            sqlx::query(concat!("update private.price_preset set revision=$4,updated_at=$5::text::timestamptz,
-                name=$6,currency=$7,configuration=$8::text::jsonb,base_rate=$9::text::numeric,rate_unit=$10 ",filter!()," returning ",fields!()))
-                .bind(id).bind(&client).bind(version).bind(next).bind(now).bind(d.name).bind(d.currency)
-                .bind(d.configuration.to_string()).bind(d.base_rate).bind(d.rate_unit).fetch_optional(&mut *db).await?
-        }.ok_or(ReadError::Conflict)?
+        let draft = if archive {
+            None
+        } else {
+            Some(Draft::new(p.p_payload.ok_or(BAD)?)?)
+        };
+        dao::update(db, &client, &id, version, next, draft)
+            .await?
+            .ok_or(ReadError::Conflict)?
     } else {
         if archive || p.p_expected_revision != Some(0) {
             return Err(BAD);
         }
         let d = Draft::new(p.p_payload.ok_or(BAD)?)?;
-        sqlx::query(concat!("insert into private.price_preset(organisation_id,name,currency,configuration,base_rate,rate_unit)
-            values($1::text::uuid,$2,$3,$4::text::jsonb,$5::text::numeric,$6) returning ",fields!()))
-            .bind(&client).bind(d.name).bind(d.currency).bind(d.configuration.to_string()).bind(d.base_rate).bind(d.rate_unit)
-            .fetch_one(&mut *db).await?
+        dao::insert(db, &client, d).await?
     };
     let event = if archive {
         "organisation.commercial_preset_archived"

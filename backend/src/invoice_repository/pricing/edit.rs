@@ -147,6 +147,8 @@ async fn terms(db: &mut PgConnection, r: &Request, row: &PgRow) -> Result<Terms>
     })
 }
 
+#[path = "edit_dao.rs"]
+mod dao;
 #[path = "../../commission_sql.rs"]
 mod statements;
 use statements::{INSERT, UPDATE};
@@ -156,13 +158,7 @@ pub(super) async fn save(db: &mut PgConnection, mut r: Request) -> Result<Value>
         .scalar_optional::<i32>(&mut *db)
         .await?
         .ok_or(ReadError::Denied)?;
-    let row=sqlx::query("select e.organisation_id::text,e.currency,e.version,e.gross,e.edition,p.company_internal,p.rate_unit,p.time_zone,
-        p.currency as offer_currency,p.pricing_mode,p.policy_version,p.gross_amount::text,p.gross_total_amount::text,
-        p.platform_share_per_teaching_day::text,p.platform_share_fixed_total::text,p.platform_percent_override::text,
-        p.platform_total_amount::text,p.regular_percent::text,p.senior_percent::text,
-        d.regular_percent::text as default_regular,d.senior_percent::text as default_senior
-        from private.pricing_editable e join private.pricing_visible_policy p on p.id=e.id left join private.pricing_policy d on true where e.id=$1::text::uuid")
-        .bind(&r.id).fetch_one(&mut *db).await?;
+    let row = dao::editable(db, &r.id).await?;
     if r.percent.is_none() && r.daily.is_none() && r.fixed.is_none() {
         r.daily = previous(&row, "platform_share_per_teaching_day")?;
         r.fixed = previous(&row, "platform_share_fixed_total")?;

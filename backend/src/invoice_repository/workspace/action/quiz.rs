@@ -28,15 +28,9 @@ pub(super) async fn configure(db: &mut PgConnection, c: &Change<'_>) -> Result<(
             }
         }
     }
-    sqlx::query("insert into private.ws_edit_quiz(run_id) select $1::text::uuid where not exists(select from private.ws_edit_quiz)").bind(c.run).execute(&mut *db).await?;
-    let next = sqlx::query_scalar::<_, i32>(
-        "update private.ws_edit_quiz set version=$2 where version=$1 returning version",
-    )
-    .bind(c.expected)
-    .bind(next_version(c.expected)?)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(STALE)?;
+    let next = learning_dao::advance_quiz(db, c, next_version(c.expected)?)
+        .await?
+        .ok_or(STALE)?;
     let notice = published.then_some(Notice::Quiz(next));
     if let Some(notice) = notice {
         notice.arm(db, c.run).await?;
@@ -120,9 +114,6 @@ pub(super) async fn submit(db: &mut PgConnection, c: &Change<'_>) -> Result<Valu
     let score = 100 * correct / i32::try_from(items.len()).map_err(|_| INVALID)?;
     let passed = score >= integer(&q["pass_percent"])?;
     arm_quiz_draft_cleanup(db, c.run, c.expected, Some(&request)).await?;
-    let target=sqlx::query_scalar::<_,String>("insert into private.ws_edit_attempt(run_id,quiz_version,user_id,request_id,answers,score,passed) values($1::text::uuid,$2,auth.uid(),$3::text::uuid,$4::text::jsonb,$5,$6) returning id::text").bind(c.run).bind(c.expected).bind(request).bind(answers.to_string()).bind(score).bind(passed).fetch_one(&mut *db).await?;
-    sqlx::query("delete from private.learning_effect_accepted_quiz_draft")
-        .execute(db)
-        .await?;
+    let target = learning_dao::submit(db, c, &request, answers.to_string(), score, passed).await?;
     Ok(json!({"id":target,"score":score,"passed":passed}))
 }

@@ -253,7 +253,7 @@ mod tests {
         let mut out = Vec::new();
         worklists(&mut out)?;
         // Independent ceilings prevent progress in one area masking regressions elsewhere.
-        let ceilings = [163, 177, 200, 155, 207, 186];
+        let ceilings = [163, 152, 182, 128, 146, 138];
         let mut totals = [0usize; 6];
         let mut remaining = [0usize; 6];
         for line in std::str::from_utf8(&out).unwrap().lines().skip(1) {
@@ -401,6 +401,7 @@ mod tests {
             "branding",
             "staff_api/service",
             "staff_api/favourites",
+            "deletion_review/connection",
         ] {
             let file = Path::new(module).with_extension("rs");
             inspect(&file, &fs::read_to_string(root.join(&file))?)?;
@@ -501,6 +502,31 @@ mod tests {
             ("academy_upload/dao.rs", 0),
             ("academy_upload/status/dao.rs", 0),
             ("access/dao.rs", 0),
+            ("assessments/dao.rs", 0),
+            ("assistance/tickets/dao.rs", 0),
+            ("assistance/bulletins/dao.rs", 0),
+            ("deletion_review/connection_dao.rs", 0),
+            ("exams/dao.rs", 0),
+            ("framework/dao.rs", 0),
+            ("framework/finance_dao.rs", 0),
+            ("framework/learning_dao.rs", 0),
+            ("framework/roster_dao.rs", 1),
+            ("grading/dao.rs", 0),
+            ("identity_worker/dao.rs", 0),
+            ("launch_worker/dao.rs", 0),
+            ("lti/dao.rs", 0),
+            ("orders/receipt_dao.rs", 0),
+            ("participants/dao.rs", 0),
+            ("pathways/dao.rs", 0),
+            ("pricing/defaults_dao.rs", 0),
+            ("pricing/edit_dao.rs", 0),
+            ("pricing/policy_dao.rs", 0),
+            ("pricing/presets_dao.rs", 0),
+            ("reservations/binding_dao.rs", 0),
+            ("settlement/dao.rs", 0),
+            ("settlement/reconcile_dao.rs", 0),
+            ("workspace/action/learning_dao.rs", 0),
+            ("workspace/dao.rs", 0),
             ("deletion_review/handoff/wire_read_dao.rs", 0),
             ("exams/grades/wire_read_dao.rs", 0),
             ("exchange/intake/eligibility/wire_read_dao.rs", 0),
@@ -874,7 +900,18 @@ mod tests {
                 "deletion_review/catalog.rs"
                 | "deletion_review/removal/cleanup.rs"
                 | "deletion_review/snapshot.rs" => 2,
-                "deletion_review/confirm.rs" | "deletion_review/removal/manifest.rs" => 3,
+                "deletion_review/confirm.rs" => 2,
+                "deletion_review/graph_dao.rs" => {
+                    // LOCK TABLE accepts no parameters for relation names.
+                    // Both metadata reads must stay bound. Only this one
+                    // command can cross the SQLx trust boundary here.
+                    let calls = markers(source);
+                    assert_eq!(calls.queries - calls.bound_statements, 1);
+                    assert!(source.contains("sqlx::query(lock_command(&ids)?)"));
+                    assert!(source.contains("u32::try_from(*id)"));
+                    1
+                }
+                "deletion_review/removal/manifest.rs" => 3,
                 "deletion_review/removal/account.rs" | "mail_worker/recipient/snapshot_dao.rs" => 1,
                 "deletion_review/removal/apply.rs" => 5,
                 _ => 0,

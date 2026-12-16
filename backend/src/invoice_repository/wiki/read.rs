@@ -58,15 +58,6 @@ fn summary(row: &PgRow) -> Result<Value> {
     }
     Ok(item)
 }
-macro_rules! projection {
-    ($tail:literal) => {
-        concat!(
-            "select id::text,title,locale,category_id::text,category_label_de,category_label_en,
- owner_id::text,owner_name,archived,editor,version,published_version,updated_at::text",
-            $tail
-        )
-    };
-}
 async fn visible(db: &mut PgConnection, page: &str, org: Option<&str>) -> Result<()> {
     context(db, &id(page)?, org, None).await?;
     wire_read_dao::visible(db).await?.ok_or(DENIED)?;
@@ -80,22 +71,21 @@ pub(super) async fn list(db: &mut PgConnection, p: List) -> Result<Value> {
         return Err(BAD);
     }
     let search = crate::invoice_repository::text_case::Case::term(db, &search).await?;
-    let rows=sqlx::query(projection!(" from private.wiki_reader_current w where (not archived or $1) and ($2::text is null or category_id=$2::text::uuid)
- and ($3::text='' or locale=$3) and ($4::text='' or strpos(lower(title||' '||content_text),$4)>0)
- order by w.updated_at desc,w.id limit 200"))
- .bind(p.p_include_archived.unwrap_or_default()).bind(category).bind(locale).bind(search).fetch_all(db).await?;
+    let rows = wire_read_dao::list(
+        db,
+        p.p_include_archived.unwrap_or_default(),
+        category.as_deref(),
+        &locale,
+        &search,
+    )
+    .await?;
     Ok(Value::Array(
         rows.iter().map(summary).collect::<Result<_>>()?,
     ))
 }
 pub(super) async fn page(db: &mut PgConnection, p: Key) -> Result<Value> {
     visible(db, &p.p_id, None).await?;
-    let row = sqlx::query(projection!(
-        ",content::text from private.wiki_reader_current"
-    ))
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)?;
+    let row = wire_read_dao::page(db).await?.ok_or(DENIED)?;
     let mut item = summary(&row)?;
     item["content"] = content(&row)?;
     Ok(item)

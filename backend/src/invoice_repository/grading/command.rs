@@ -154,10 +154,7 @@ async fn lock(db: &mut PgConnection, ctx: &Context) -> Result<()> {
     crate::invoice_repository::row_dao::path_lock_role()
         .drain(&mut *db)
         .await?;
-    sqlx::query("select id from private.paths_skills where writable and assessor")
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+    dao::writable(db).await?;
     Ok(())
 }
 struct Change<'a> {

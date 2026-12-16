@@ -84,8 +84,7 @@ pub(super) async fn update(
             .record_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-    let current:Option<(i32,String)>=sqlx::query_as("select revision::int,content::text from private.paths_definitions where framework_id=$1::text::uuid and revision=$2")
- .bind(&key).bind(head).fetch_optional(&mut *db).await?;
+    let current = dao::definition(db, &key, head).await?;
     let content = if archive {
         if desired == archived && (head == expected || head == next) {
             return Ok(json!({"id":key,"revision":head}));
@@ -136,7 +135,7 @@ pub(super) async fn pin(
     let key = id(string(data, "framework_id")?)?;
     let version = number(data, "framework_revision", 1)?;
     let (current, pinned) = competency::pin(db).await?;
-    let actual:i32=sqlx::query_scalar("select revision::int from private.path_skill_framework where id=$1::text::uuid and not archived for share").bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let actual = dao::framework(db, &key).await?.ok_or(DENIED)?;
     if pinned["id"] == key
         && pinned["revision"] == version
         && (expected == current || expected == current - 1)

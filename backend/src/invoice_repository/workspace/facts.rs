@@ -24,10 +24,7 @@ pub(super) async fn timed(db: &mut PgConnection, source: &projection::Shape) -> 
     if course.is_null() {
         return Err(DENIED);
     }
-    let mut bounds = sqlx::query_as::<_, (String, String)>(
-        "select starts_at::text,ends_at::text from private.ws_course_times",
-    )
-    .fetch(db);
+    let mut bounds = super::dao::times(db);
     let mut first = None;
     let mut last = None;
     while let Some(row) = std::future::poll_fn(|cx| bounds.as_mut().poll_next(cx)).await {

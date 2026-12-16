@@ -89,9 +89,7 @@ pub(super) async fn submit(db: &mut PgConnection, s: Submit) -> Result<Value> {
     let comment = s.p_comment.trim_matches(' ');
     let next = s.p_version.checked_add(1).ok_or(BAD)?;
     let now = Timestamp::now();
-    let (sql, args) = wire_read_dao::ends(&run);
-    let last =
-        crate::invoice_repository::period::final_end(db, sqlx::query_with(sql, args)).await?;
+    let last = wire_read_dao::last_end(db, &run).await?;
     if last.ok_or(DENIED)? > now {
         return Err(DENIED);
     }

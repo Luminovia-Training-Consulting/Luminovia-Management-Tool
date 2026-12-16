@@ -95,22 +95,7 @@ pub(super) async fn import(db: &mut PgConnection, input: Import) -> Result<Value
     // Each lock class is acquired in the same UUID order. All candidates must
     // still be active and have exactly the reviewed mark, including null.
     let keys = changes.keys().cloned().collect::<Vec<_>>();
-    for sql in [
-        "select id from private.timed_import_profiles where id=any($1::text[]::uuid[]) order by id for share",
-        "select user_id from private.timed_import_roles where user_id=any($1::text[]::uuid[]) order by user_id for share",
-        "select user_id from private.timed_import_members where user_id=any($1::text[]::uuid[]) order by user_id for share",
-        "select user_id from private.timed_import_enrolments where user_id=any($1::text[]::uuid[]) order by user_id for share",
-    ] {
-        if sqlx::query(sql)
-            .bind(&keys)
-            .fetch_all(&mut *db)
-            .await?
-            .len()
-            != keys.len()
-        {
-            return Err(STALE);
-        }
-    }
+    dao::lock_import(db, &keys).await?;
     let actual = wire_read_dao::roster(db, &keys).await?;
     if actual.len() != keys.len()
         || actual.iter().any(|(key, value)| {
@@ -138,12 +123,8 @@ async fn persist(
 ) -> Result<()> {
     let (users, points): (Vec<_>, Vec<_>) = scores.into_iter().unzip();
     if !users.is_empty() {
-        let written=sqlx::query("insert into private.timed_grade_results(run_id,participant_id,score)
- select $1::text::uuid,input.id,input.score from unnest($2::text[]::uuid[],$3::integer[]) input(id,score)
- join private.timed_roster_base r on r.participant_id=input.id where true
- on conflict(run_id,participant_id) do update set score=excluded.score")
- .bind(run).bind(&users).bind(points).execute(&mut *db).await?;
-        if written.rows_affected() != users.len() as u64 {
+        let expected = users.len();
+        if dao::scores(db, run, users, points).await? != expected as u64 {
             return Err(BAD);
         }
     }

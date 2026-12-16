@@ -43,17 +43,9 @@ impl Source {
         self,
         db: &mut PgConnection,
     ) -> Result<Option<PgRow>> {
-        let query = match self {
-            Self::Publication => sqlx::query(
-                "select id::text,quiz_version,score,passed,created_at::text from private.ws_grade_attempts",
-            ),
-            Self::Competency => {
-                sqlx::query("select id::text,score,created_at::text from private.paths_quiz")
-            }
-        };
         // New quizzes permit at most ten attempts. Stream older data too,
         // retaining just the winner and never truncating before ranking.
-        let mut rows = query.fetch(db);
+        let mut rows = dao::attempts(db, self);
         let mut best = Best::default();
         while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
             best.consider(row?)?;

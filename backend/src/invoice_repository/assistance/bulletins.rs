@@ -1,6 +1,7 @@
 //! Only a current publication within its audience and window is visible to an end user.
 use super::*;
 mod ack_dao;
+mod dao;
 fn twenty() -> i64 {
     20
 }
@@ -63,33 +64,13 @@ fn notice(row: &PgRow) -> Result<Value> {
     Ok(item)
 }
 
-// Use the same audience-limited projection for a list and a direct link.
-// Authors and targeting roles are only available to the admin view.
-macro_rules! notices {
-    ($tail:literal) => {
-        concat!("select id::text,announcement_id::text,revision,title_de,title_en,body_de,body_en,important,
-                 starts_at::text,ends_at::text,time_zone,published_at::text,acknowledged_at::text
-                 from private.assist_notices v where ", $tail)
-    };
-}
-
 pub(super) async fn list(db: &mut PgConnection, p: List) -> Result<Value> {
     actor(db).await?;
     search(&p.p_search, 160)?;
     let cursor = Cursor::new(p.p_before_at, p.p_before_id, p.p_limit, 50)?;
     let mut pager = rows::Page::new(db, cursor, "published_at", &p.p_search).await?;
     loop {
-        let batch = sqlx::query(notices!(
-            "(not $1 or acknowledged_at is null)
-             and ($2::text is null or (v.published_at,v.id)<($2::text::timestamptz,$3::text::uuid))
-             order by v.published_at desc,v.id desc limit $4"
-        ))
-        .bind(p.p_unacknowledged)
-        .bind(&pager.cursor.at)
-        .bind(&pager.cursor.key)
-        .bind(pager.batch())
-        .fetch_all(&mut *db)
-        .await?;
+        let batch = dao::notices(db, &pager, p.p_unacknowledged).await?;
         if pager.complete(
             batch,
             &["title_de", "title_en", "body_de", "body_en"],
@@ -103,11 +84,7 @@ pub(super) async fn list(db: &mut PgConnection, p: List) -> Result<Value> {
     Ok(result)
 }
 pub(super) async fn one(db: &mut PgConnection, p: Revision) -> Result<Value> {
-    let row = sqlx::query(notices!("v.id=$1::text::uuid"))
-        .bind(id(&p.p_revision_id)?)
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+    let row = dao::one(db, &id(&p.p_revision_id)?).await?.ok_or(DENIED)?;
     notice(&row)
 }
 pub(super) async fn acknowledge(db: &mut PgConnection, p: Revision) -> Result<Value> {
@@ -127,16 +104,7 @@ pub(super) async fn admin(db: &mut PgConnection, p: Key) -> Result<Value> {
     record(db, &id(&p.p_id)?).await
 }
 pub(super) async fn record(db: &mut PgConnection, key: &str) -> Result<Value> {
-    let records=sqlx::query(
-        "select a.version,a.archived_at::text,a.updated_at::text,a.draft_revision_id::text,
-         r.id::text,r.announcement_id::text,r.revision,r.title_de,r.title_en,r.body_de,r.body_en,
-         r.important,r.starts_at::text,r.ends_at::text,r.time_zone,r.audience_roles,r.created_by::text,
-         r.created_at::text,p.published_at::text
-         from private.assist_admin a
-         left join private.assist_revisions r on r.announcement_id=a.id and r.id in (a.draft_revision_id,a.published_revision_id)
-         left join private.assist_publications p on p.revision_id=r.id and p.revision_id=a.published_revision_id
-         where a.id=$1::text::uuid"
-    ).bind(key).fetch_all(db).await?;
+    let records = dao::record(db, key).await?;
     let row = records.first().ok_or(DENIED)?;
     let mut result = json!({
         "id":key,
@@ -205,25 +173,8 @@ pub(super) async fn admin_list(db: &mut PgConnection, p: AdminList) -> Result<Va
         _ => return Err(BAD),
     };
     let mut pager = rows::Page::new(db, cursor, "updated_at", &p.p_search).await?;
-    let sql = rows::projection!(
-        pager,
-        "a.id::text,a.version,a.archived_at::text,a.updated_at::text,a.draft_revision_id::text,a.published_revision_id::text,d.title_de,d.title_en",
-        "d.body_de,d.body_en,r.title_de as public_title_de,r.title_en as public_title_en,r.body_de as public_body_de,r.body_en as public_body_en",
-        "from private.assist_admin a join private.assist_revisions d on d.id=a.draft_revision_id and d.announcement_id=a.id
-         left join private.assist_revisions r on r.id=a.published_revision_id and r.announcement_id=a.id
-         where ($1::bool is null or (a.archived_at is not null)=$1) and ($2::bool is null or (a.published_revision_id is not null)=$2)
-         and ($3::text is null or (a.updated_at,a.id)<($3::text::timestamptz,$4::text::uuid))
-         order by a.updated_at desc,a.id desc limit $5"
-    );
     loop {
-        let batch = sqlx::query(sql)
-            .bind(archived)
-            .bind(published)
-            .bind(&pager.cursor.at)
-            .bind(&pager.cursor.key)
-            .bind(pager.batch())
-            .fetch_all(&mut *db)
-            .await?;
+        let batch = dao::admin_list(db, &pager, archived, published).await?;
         if pager.complete(
             batch,
             &[

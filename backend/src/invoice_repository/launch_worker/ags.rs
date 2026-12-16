@@ -299,11 +299,7 @@ async fn write(
 }
 async fn results(db: &mut PgConnection, max: f64, v: &Value) -> Result<Value> {
     let (after, n) = page(v)?;
-    let rows=sqlx::query("select g.subject_id::text,g.score_ratio::text,g.comment from private.lw_results g
- join private.lw_subjects s using(registration_id,subject_id) where exists(select from private.lw_learners l where l.user_id=s.user_id)
- and (g.score_ratio is not null or g.comment is not null) and ($1::text is null or g.subject_id=$1::text::uuid)
- and ($2::text is null or g.subject_id>$2::text::uuid) order by g.subject_id limit $3")
-        .bind(optional_id(v,"user_id")?).bind(after).bind(n).fetch_all(db).await?;
+    let rows = dao::results(db, optional_id(v, "user_id")?, after, n as u64).await?;
     let mut records = vec![];
     for r in rows {
         let ratio = r

@@ -137,7 +137,8 @@ lane	baseline	file
 2	1	invoice_repository/catalogue.rs
 2	1	invoice_repository/assistance.rs
 2	1	invoice_repository/academy/administration/setup_dao.rs
-3	17	invoice_repository/deletion_review/confirm.rs
+3	16	invoice_repository/deletion_review/confirm.rs
+3	1	invoice_repository/deletion_review/graph_dao.rs
 3	16	invoice_repository/staff_api/time_actions.rs
 3	12	invoice_repository/invitations_admin/internal.rs
 3	12	invoice_repository/forum/posts.rs
@@ -387,7 +388,7 @@ lane	baseline	file
 6	10	invoice_repository/files_admin/course.rs
 6	9	invoice_repository/plan/operations.rs
 6	9	invoice_repository/messaging.rs
-6	9	invoice_repository/framework/roster.rs
+6	9	invoice_repository/framework/roster_dao.rs
 6	9	invoice_repository/framework/reviews.rs
 6	9	invoice_repository/framework/commercial.rs
 6	9	invoice_repository/attendance/register.rs

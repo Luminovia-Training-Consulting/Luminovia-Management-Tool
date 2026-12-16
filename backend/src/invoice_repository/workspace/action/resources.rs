@@ -47,7 +47,7 @@ async fn share(db: &mut PgConnection, c: &Change<'_>) -> Result<(String, String,
         format!("course-resource:{}:{version}:{audience}", c.run),
     )
     .await?;
-    let existing:Option<(String,String,bool,bool)>=sqlx::query_as("select id::text,ownership_kind::text,created_by=auth.uid(),removed_at is not null from private.ws_lock_resource where audience=$1 for update").bind(audience).fetch_optional(&mut *db).await?;
+    let existing = learning_dao::lock_resource(db, audience).await?;
     if let Some((_, kind, mine, _)) = &existing {
         crate::invoice_repository::course_ownership::retain_owner(
             kind,

@@ -32,14 +32,7 @@ pub(super) async fn classes(db: &mut PgConnection, q: Key) -> Result<Value> {
     // Page participants, keeping every learner's modules in the same batch.
     // The repeatable-read snapshot also covers the final class ordering.
     loop {
-        let page: Vec<(String, String)> = sqlx::query_as(
-            "select user_id::text,class_id::text from private.paths_members m
-        where active and class_id is not null and ($1::text is null or m.user_id>$1::text::uuid)
-        order by m.user_id limit 500",
-        )
-        .bind(&cursor)
-        .fetch_all(&mut *db)
-        .await?;
+        let page = dao::class_page(db, cursor.as_deref()).await?;
         if page.is_empty() {
             break;
         }
@@ -114,13 +107,7 @@ pub(super) async fn report(db: &mut PgConnection, q: Target) -> Result<Value> {
     if (learner != own && !flag(&a, "staff")?) || !flag(&selected(db).await?, "grades")? {
         return Err(DENIED);
     }
-    if !sqlx::query_scalar::<_, bool>(
-        "select exists(select from private.paths_members where active and user_id=$1::text::uuid)",
-    )
-    .bind(&learner)
-    .fetch_one(&mut *db)
-    .await?
-    {
+    if !dao::members(db, Some(&learner)).await? {
         return Err(DENIED);
     }
     grades(db, std::slice::from_ref(&learner))
@@ -137,8 +124,7 @@ pub(super) async fn cohort(db: &mut PgConnection, q: Page) -> Result<Value> {
     if !flag(&actor(db).await?, "staff")? || !flag(&selected(db).await?, "grades")? {
         return Err(DENIED);
     }
-    let mut page:Vec<(String,String)>=sqlx::query_as("select user_id::text,display_name from private.paths_members where active and strpos(lower(display_name),$1)>0 order by lower(display_name),user_id limit 31 offset $2")
- .bind(term).bind(q.p_offset).fetch_all(&mut *db).await?;
+    let mut page = dao::cohort(db, &term, q.p_offset).await?;
     let more = page.len() > 30;
     page.truncate(30);
     let users: Vec<_> = page.iter().map(|(u, _)| u.clone()).collect();

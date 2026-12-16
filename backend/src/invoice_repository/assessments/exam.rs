@@ -76,16 +76,10 @@ struct Times {
     overrides: std::collections::HashMap<i32, ByPerson>,
 }
 
-pub(in crate::invoice_repository) const HISTORY:&str="select learner_id::text,own,exam_revision,revision,extra_minutes from private.assessment_time_history
- where (exam_revision is null or exam_revision=any($1::integer[])) and ($2::text[] is null or learner_id=any($2::text[]::uuid[]))";
-
 async fn times(db: &mut PgConnection, exams: &[i32], people: Option<&[String]>) -> Result<Times> {
     let mut result = Times::default();
     let mut count = 0;
-    let mut rows = sqlx::query_as::<_, (String, bool, Option<i32>, i32, i32)>(HISTORY)
-        .bind(exams)
-        .bind(people)
-        .fetch(db);
+    let mut rows = crate::invoice_repository::exams::dao::history(db, exams, people);
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
         let (person, own, exam, revision, minutes) = row?;
         let map = match exam {
@@ -140,8 +134,7 @@ pub(super) async fn prior(
         .map(|h| (h.0, h.1)))
 }
 pub(super) async fn papers(db: &mut PgConnection, staff: bool) -> Result<Vec<Paper>> {
-    let rows=bounded(sqlx::query("select v.revision,v.title,v.opens_at::text,v.closes_at::text,v.pass_percent::int,v.second_reviewer_required,
- v.published_at::text,v.questions::text from private.assessment_text_exams v order by v.revision desc limit $1").bind(LIMIT).fetch_all(&mut *db).await?)?;
+    let rows = bounded(dao::papers(db).await?)?;
     if rows.is_empty() {
         return Ok(Vec::new());
     }
@@ -284,9 +277,7 @@ async fn reviews(
     if users.is_empty() {
         return Ok(result);
     }
-    let versions=super::super::ordered_rows::first(db,sqlx::query(
-        "select learner_id::text,revision from private.assessment_review_versions where exam_revision=$1 and learner_id=any($2::text[]::uuid[]) order by learner_id,revision desc"
-    ).bind(exam).bind(users)).await?;
+    let versions = dao::versions(db, exam, users).await?;
     if versions.is_empty() {
         return Ok(result);
     }
@@ -296,9 +287,7 @@ async fn reviews(
         ids.push(row.try_get(0)?);
         heads.push(row.try_get(1)?);
     }
-    let rows=sqlx::query("select r.learner_id::text,r.revision,r.points::text,r.feedback,r.released_at::text,r.mine
- from private.assessment_review_current r join unnest($2::text[]::uuid[],$3::int[]) as chosen(learner_id,revision)
- using(learner_id,revision) where r.exam_revision=$1").bind(exam).bind(&ids).bind(heads).fetch_all(db).await?;
+    let rows = dao::current(db, exam, &ids, heads).await?;
     for row in rows {
         if result.insert(row.try_get("learner_id")?, row).is_some() {
             return Err(INVALID);
@@ -315,10 +304,7 @@ async fn submissions(
     offset: i32,
     import: bool,
 ) -> Result<(Value, bool)> {
-    let rows=sqlx::query("select t.learner_id::text,t.display_name,t.submitted_at::text,t.eligible
- from private.assessment_text_attempts t
- where t.exam_revision=$1 and t.learner_id<>auth.uid() and t.submitted_at is not null order by t.learner_id offset $2 limit 26")
- .bind(e.revision).bind(offset).fetch_all(&mut *db).await?;
+    let rows = dao::attempts(db, e.revision, offset).await?;
     let ids = rows
         .iter()
         .take(25)
@@ -354,8 +340,7 @@ async fn submissions(
     Ok((Value::Array(list), rows.len() > 25))
 }
 async fn options(db: &mut PgConnection, revision: i32, offset: i32) -> Result<Value> {
-    let rows=sqlx::query_as::<_,(String,String)>("select user_id::text,display_name from private.assessment_text_roster where eligible and status='enrolled' order by display_name,user_id limit 26 offset $1")
- .bind(offset).fetch_all(&mut *db).await?;
+    let rows = dao::roster(db, offset).await?;
     let keys = rows
         .iter()
         .take(25)

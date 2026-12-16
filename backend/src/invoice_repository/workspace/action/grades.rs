@@ -42,21 +42,7 @@ pub(super) async fn execute(db: &mut PgConnection, c: &Change<'_>) -> Result<Val
         return Err(BAD);
     }
     serial(db, format!("course-gradebook:{}", c.run)).await?;
-    let policy_revision = crate::invoice_repository::ordered_rows::number(
-        &mut *db,
-        sqlx::query("select version from private.ws_edit_policies"),
-    )
-    .await?;
-    let policy: Option<(i32, String, String)> = if let Some(version) = policy_revision {
-        sqlx::query_as(
-            "select version,scheme,bands::text from private.ws_edit_policies where version=$1",
-        )
-        .bind(version)
-        .fetch_optional(&mut *db)
-        .await?
-    } else {
-        None
-    };
+    let policy = learning_dao::policy(db).await?;
     if policy.as_ref().map_or(0, |p| p.0) != c.expected {
         return Err(STALE);
     }
@@ -108,8 +94,7 @@ pub(super) async fn execute(db: &mut PgConnection, c: &Change<'_>) -> Result<Val
     } else {
         None
     };
-    let prior = crate::invoice_repository::ordered_rows::latest(&mut *db,
-        sqlx::query("select revision,attempt_id::text as id,quiz_version,source_score as score,source_passed as passed from private.ws_edit_grades"), "revision").await?;
+    let prior = learning_dao::last_grade(db).await?;
     let prior_revision = prior
         .as_ref()
         .map(|r| r.try_get::<i32, _>("revision"))
@@ -143,8 +128,22 @@ pub(super) async fn execute(db: &mut PgConnection, c: &Change<'_>) -> Result<Val
             Some(string(&p["grade_value"])?.trim_matches(' '))
         },
     )?;
-    sqlx::query("insert into private.ws_edit_grades(run_id,user_id,revision,attempt_id,quiz_version,source_score,source_passed,policy_version,grade_percent,grade_label,correction_reason,created_by) values($1::text::uuid,$2::text::uuid,$3,$4::text::uuid,$5,$6,$7,$8,$9,$10,$11,auth.uid())")
-.bind(c.run).bind(&user).bind(revision).bind(attempt).bind(quiz_version).bind(score).bind(passed).bind(c.expected).bind(percent).bind(label).bind(reason).execute(&mut *db).await?;
+    learning_dao::record_grade(
+        db,
+        c,
+        learning_dao::Grade {
+            user: &user,
+            revision,
+            attempt,
+            quiz_version,
+            score,
+            passed,
+            percent,
+            label,
+            reason,
+        },
+    )
+    .await?;
     let event = if publish {
         "course.gradebook_grade_published"
     } else {
