@@ -4,6 +4,9 @@ use super::{
 };
 use crate::invoice_repository::schedule_webhooks as webhooks;
 use std::collections::BTreeSet;
+#[path = "template/wire_read_dao.rs"]
+mod wire_read_dao;
+pub use wire_read_dao::edit_template_activity_hooks;
 #[path = "template/budget_dao.rs"]
 mod budget_dao;
 
@@ -158,16 +161,17 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
         }
         saved
     } else {
-        sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_EDIT_TEMPLATE)
-            .bind(label)
-            .bind(input.description)
-            .bind(input.syllabus)
-            .bind(input.prerequisites)
-            .bind(&owner)
-            .bind(input.exam_required.unwrap_or(false))
-            .bind(&archived)
-            .fetch_one(&mut *db)
-            .await?
+        wire_read_dao::create(
+            db,
+            label,
+            input.description,
+            input.syllabus,
+            input.prerequisites,
+            owner.as_deref(),
+            input.exam_required.unwrap_or(false),
+            archived,
+        )
+        .await?
     };
     let prior = if creating {
         BTreeSet::new()

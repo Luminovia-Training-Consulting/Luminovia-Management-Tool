@@ -4,6 +4,7 @@ mod question_dao;
 use crate::invoice_repository::learning_notices::Notice;
 use detail::time;
 mod attendance;
+pub use attendance::certificate_activity_hooks;
 mod grades;
 mod learning_dao;
 mod quiz;
@@ -206,10 +207,7 @@ pub(in crate::invoice_repository) async fn apply(
                     .await?
                     .ok_or(DENIED)?;
             }
-            sqlx::query(crate::invoice_repository::business_activity::CREATED_WS_EDIT_SETTINGS)
-                .bind(run)
-                .execute(&mut *db)
-                .await?;
+            wire_read_dao::create_settings(db, run).await?;
             sqlx::query(crate::invoice_repository::business_activity::UPDATED_WS_EDIT_SETTINGS)
                 .bind(&target)
                 .bind(expected)
@@ -343,4 +341,27 @@ impl Change<'_> {
         }
         Ok(())
     }
+}
+
+type ActivityHook = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+);
+
+pub fn created_ws_edit_settings_hooks() -> &'static [ActivityHook] {
+    use std::sync::LazyLock;
+
+    static SQL: LazyLock<String> = LazyLock::new(wire_read_dao::create_settings_sql);
+    static COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
+    static HOOKS: LazyLock<[ActivityHook; 1]> = LazyLock::new(|| {
+        [(
+            "private.course_workspace_settings",
+            "run_id",
+            "all",
+            &*COMMANDS,
+        )]
+    });
+    &*HOOKS
 }

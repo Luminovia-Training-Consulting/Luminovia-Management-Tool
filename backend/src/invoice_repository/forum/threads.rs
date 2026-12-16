@@ -2,6 +2,8 @@ use super::*;
 
 mod wire_read_dao;
 
+pub use wire_read_dao::metadata_activity_hooks;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Metadata {
@@ -56,15 +58,14 @@ pub(super) async fn metadata(db: &mut PgConnection, input: Metadata) -> Result<V
         return Err(STALE);
     }
     let next = state.version.checked_add(1).ok_or(LIMIT)?;
-    let version: i32 = sqlx::query_scalar(
-        crate::invoice_repository::business_activity::UPDATED_FORUM_EDIT_METADATA,
+    let version = wire_read_dao::update_metadata(
+        db,
+        title,
+        &cat,
+        next,
+        state.version,
+        jiff::Timestamp::now().to_string(),
     )
-    .bind(title)
-    .bind(&cat)
-    .bind(next)
-    .bind(state.version)
-    .bind(jiff::Timestamp::now().to_string())
-    .fetch_optional(&mut *db)
     .await?
     .ok_or(STALE)?;
     audit(

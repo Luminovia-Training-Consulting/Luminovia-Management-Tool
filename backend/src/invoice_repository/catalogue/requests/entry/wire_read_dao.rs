@@ -69,3 +69,53 @@ pub(super) async fn company(db: &mut PgConnection) -> Result<Option<String>> {
         .fetch_optional(db)
         .await?)
 }
+
+fn submission_statement(company: &str, client: &str, payload: String) -> sea_query::WithQuery {
+    use crate::invoice_repository::{
+        activity_dao::{business, business_write},
+        builder::uuid,
+    };
+    use sea_query::Func;
+    let write = Query::insert()
+        .into_table(("private", "request_write_submissions"))
+        .columns(["organisation_id", "requested_by", "client_id", "payload"])
+        .values_panic([
+            uuid(company).into(),
+            Func::cust("auth.uid").into(),
+            uuid(client).into(),
+            Expr::val(payload).cast_as("text").cast_as("jsonb").into(),
+        ])
+        .returning(Query::returning().column("id"))
+        .take();
+    business_write(
+        write,
+        business("client_course_requests", "created", Expr::col(("c", "id"))),
+        Some(Query::select().expr(text("id")).take()),
+    )
+}
+
+pub(super) async fn submit(
+    db: &mut PgConnection,
+    company: &str,
+    client: &str,
+    payload: String,
+) -> Result<String> {
+    let (sql, args) = statement(&submission_statement(company, client, payload));
+    Ok(sqlx::query_scalar_with(sql, args).fetch_one(db).await?)
+}
+
+pub fn submission_hooks() -> &'static [(
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+)] {
+    use crate::invoice_repository::activity_dao::wire;
+    use std::sync::LazyLock;
+    static SQL: LazyLock<String> =
+        LazyLock::new(|| wire(submission_statement("", "", String::new())));
+    static QUERIES: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
+    static HOOKS: LazyLock<[(&str, &str, &str, &[&str]); 1]> =
+        LazyLock::new(|| [("private.client_course_requests", "id", "all", &*QUERIES)]);
+    &*HOOKS
+}

@@ -164,11 +164,49 @@ pub(super) async fn publish_revision(
     Ok(())
 }
 
+// The version predicate and activity insert share the caller's transaction.
+fn update_publication_statement(
+    draft: &str,
+    key: &str,
+    next: i32,
+    version: i32,
+    now: String,
+) -> sea_query::WithQuery {
+    use crate::invoice_repository::activity_dao::{business, business_write};
+    let write = Query::update()
+        .table(("private", "assist_edit_notices"))
+        .value("published_revision_id", uuid(draft))
+        .value("version", next)
+        .value(
+            "updated_at",
+            Expr::val(now).cast_as("text").cast_as("timestamptz"),
+        )
+        .and_where(Expr::col("id").eq(uuid(key)))
+        .and_where(Expr::col("version").eq(version))
+        .returning(Query::returning().exprs([Expr::col("id")]))
+        .take();
+    let events = business("portal_announcements", "updated", Expr::col(("c", "id")));
+    business_write(write, events, None)
+}
+
+pub(super) async fn update_publication(
+    db: &mut PgConnection,
+    draft: &str,
+    key: &str,
+    next: i32,
+    version: i32,
+    now: String,
+) -> Result<sqlx::postgres::PgQueryResult, sqlx::Error> {
+    let (sql, args) = statement(&update_publication_statement(
+        draft, key, next, version, now,
+    ));
+    sqlx::query_with(sql, args).execute(db).await
+}
 pub fn announcement_activity_hooks() -> &'static [ActivityHook] {
     use std::sync::LazyLock;
 
     use crate::invoice_repository::activity_dao::wire;
-    static SQL: LazyLock<[String; 3]> = LazyLock::new(|| {
+    static SQL: LazyLock<[String; 4]> = LazyLock::new(|| {
         [
             wire(create_statement()),
             wire(revision_statement(
@@ -185,14 +223,16 @@ pub fn announcement_activity_hooks() -> &'static [ActivityHook] {
                 String::new(),
             )),
             wire(publication_statement("")),
+            wire(update_publication_statement("", "", 0, 0, String::new())),
         ]
     });
-    static CREATE: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL[0].as_str()]);
+    static ANNOUNCEMENTS: LazyLock<[&str; 2]> =
+        LazyLock::new(|| [SQL[0].as_str(), SQL[3].as_str()]);
     static REVISIONS: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL[1].as_str()]);
     static PUBLICATIONS: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL[2].as_str()]);
     static HOOKS: LazyLock<[ActivityHook; 3]> = LazyLock::new(|| {
         [
-            ("private.portal_announcements", "id", "all", &*CREATE),
+            ("private.portal_announcements", "id", "all", &*ANNOUNCEMENTS),
             ("private.announcement_revisions", "id", "all", &*REVISIONS),
             (
                 "private.announcement_publications",

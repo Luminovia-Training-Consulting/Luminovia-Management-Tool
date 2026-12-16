@@ -33,17 +33,36 @@ fn hooks() -> impl Iterator<Item = &'static Hook> {
         .chain(luminovia_backend::invoice_repository::filled_job_activity_hooks())
         .chain(luminovia_backend::invoice_repository::class_activity_hooks())
         .chain(luminovia_backend::invoice_repository::creator_copy_hooks())
-        .chain(luminovia_backend::invoice_repository::company_create_hooks())
+        .chain(luminovia_backend::invoice_repository::company_activity_hooks())
         .chain(luminovia_backend::invoice_repository::copy_template_hooks())
         .chain(luminovia_backend::invoice_repository::block_load_template_hooks())
         .chain(luminovia_backend::invoice_repository::academy_manage_delegation_hooks())
         .chain(luminovia_backend::invoice_repository::academy_customer_settings_hooks())
         .chain(luminovia_backend::invoice_repository::settings_activity_hooks())
+        .chain(luminovia_backend::invoice_repository::forum_creation_hooks())
+        .chain(luminovia_backend::invoice_repository::metadata_activity_hooks())
+        .chain(luminovia_backend::invoice_repository::exam_activity_hooks())
+        .chain(luminovia_backend::invoice_repository::edit_template_activity_hooks())
+        .chain(luminovia_backend::invoice_repository::premium_create_hooks())
+        .chain(luminovia_backend::invoice_repository::profile_activity_hooks())
+        .chain(luminovia_backend::invoice_repository::submission_hooks())
+        .chain(luminovia_backend::invoice_repository::block_load_times_hooks())
+        .chain(luminovia_backend::invoice_repository::certificate_activity_hooks())
+        .chain(luminovia_backend::invoice_repository::created_ws_edit_settings_hooks())
+        .chain(luminovia_backend::invoice_repository::path_program_create_hooks())
         .chain(luminovia_backend::invoice_repository::swap_hooks())
 }
 
+pub(super) fn statements_for(hooks: &[Hook], table: &str) -> io::Result<&'static [&'static str]> {
+    hooks
+        .iter()
+        .find(|hook| hook.0 == table)
+        .map(|hook| hook.3)
+        .ok_or_else(|| io::Error::other(format!("missing activity statements for {table}")))
+}
+
 pub(super) fn statement_for(hooks: &[Hook], table: &str) -> io::Result<&'static str> {
-    let Some((_, _, _, [statement])) = hooks.iter().find(|hook| hook.0 == table) else {
+    let [statement] = statements_for(hooks, table)? else {
         return Err(io::Error::other(format!(
             "missing single statement for {table}"
         )));
@@ -167,19 +186,23 @@ fn installer_accepts_previous_and_typed_announcement_creates() {
     let output = String::from_utf8(output).unwrap();
     let table = "private.portal_announcements";
     let hooks = luminovia_backend::invoice_repository::announcement_activity_hooks();
-    let current = statement_for(hooks, table).unwrap();
     let (_, key, filter, _) = hooks.iter().find(|hook| hook.0 == table).unwrap();
     assert_eq!((*key, *filter), ("id", "all"));
-    let previous = sql::CREATED_ASSIST_EDIT_NOTICES;
-    let [previous, current] =
-        [previous, current].map(|query| format!("'{:x}'", Sha256::digest(query.as_bytes())));
-    assert_ne!(previous, current);
+    let current = statements_for(hooks, table).unwrap();
+    assert_eq!(current.len(), 2);
     let allowed = output
         .lines()
         .find(|line| line.contains("resource_kind='portal_announcements' and"))
         .unwrap();
-    assert!(allowed.contains(&previous));
-    assert!(allowed.contains(&current));
+    for query in [
+        sql::CREATED_ASSIST_EDIT_NOTICES,
+        sql::UPDATED_ASSIST_EDIT_NOTICES,
+    ]
+    .into_iter()
+    .chain(current.iter().copied())
+    {
+        assert!(allowed.contains(&format!("'{:x}'", Sha256::digest(query.as_bytes()))));
+    }
 }
 
 #[test]

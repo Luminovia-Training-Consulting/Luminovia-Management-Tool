@@ -1,5 +1,6 @@
 use super::*;
-mod wire_read_dao;
+pub(super) mod wire_read_dao;
+pub use wire_read_dao::forum_creation_hooks;
 use crate::invoice_repository::write_limits::{Capacity, Rate};
 
 #[derive(Deserialize)]
@@ -45,15 +46,7 @@ async fn insert(
     let client = client
         .map(str::to_owned)
         .map_or_else(crate::invoice_repository::request_keys::fresh, Ok)?;
-    let key: String =
-        sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_FORUM_NEW_POST)
-            .bind(thread)
-            .bind(client)
-            .bind(&doc.source)
-            .bind(&doc.text)
-            .bind(&doc.hash)
-            .fetch_one(db)
-            .await?;
+    let key = wire_read_dao::insert_post(db, thread, &client, doc).await?;
     Ok(key)
 }
 
@@ -67,12 +60,7 @@ pub(super) async fn create(db: &mut PgConnection, input: Create) -> Result<Value
     let doc = document::validate(&input.p_content)?;
     author_lock(db).await?;
     rate(db).await?;
-    let thread: String =
-        sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_FORUM_NEW_THREAD)
-            .bind(cat)
-            .bind(title)
-            .fetch_one(&mut *db)
-            .await?;
+    let thread = wire_read_dao::insert_thread(db, &cat, &title).await?;
     context(db, &thread, "").await?;
     insert(db, &thread, None, &doc).await?;
     crate::invoice_repository::insert_dao::forum_self_subscription(db, &thread).await?;

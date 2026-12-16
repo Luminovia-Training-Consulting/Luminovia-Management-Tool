@@ -1,6 +1,6 @@
 use super::*;
 mod wire_read_dao;
-pub use wire_read_dao::company_create_hooks;
+pub use wire_read_dao::company_activity_hooks;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Policy {
@@ -204,20 +204,18 @@ pub(super) async fn store(db: &mut PgConnection, key: &str, v: &Value, create: b
         )
         .await?
     } else {
-        sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_ORG_COMPANY,
+        wire_read_dao::update(
+            &mut *db,
+            key,
+            name,
+            country,
+            zone,
+            field("industry", "", 200)?,
+            field("city", "", 200)?,
+            tags,
+            date,
         )
-        .bind(key)
-        .bind(name)
-        .bind(country)
-        .bind(zone)
-        .bind(field("industry", "", 200)?)
-        .bind(field("city", "", 200)?)
-        .bind(tags)
-        .bind(date)
-        .execute(&mut *db)
         .await?
-        .rows_affected()
     };
     if affected != 1 {
         return Err(STALE);

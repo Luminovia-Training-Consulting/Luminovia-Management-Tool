@@ -8,6 +8,7 @@ use crate::invoice_repository::period::stamp;
 mod cert_dao;
 #[path = "attendance/wire_read_dao.rs"]
 mod wire_read_dao;
+pub use wire_read_dao::certificate_activity_hooks;
 pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option<String>> {
     let report = c.kind == "attendance_report";
     require(c.has(if report { "learner" } else { "staff" }))?;
@@ -177,13 +178,7 @@ pub(super) async fn certificate(db: &mut PgConnection, c: &Change<'_>) -> Result
     } else {
         completion_pdf_brand(db).await?
     };
-    let target: String =
-        sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_WS_EDIT_CERT)
-            .bind(c.run)
-            .bind(facts.to_string())
-            .bind(brand)
-            .fetch_one(&mut *db)
-            .await?;
+    let target = wire_read_dao::create_certificate(db, c.run, facts.to_string(), brand).await?;
     milestone.finish(db, &target).await?;
     if !c.has("internal") {
         Notice::CompletionIssued.emit(db, &target).await?;

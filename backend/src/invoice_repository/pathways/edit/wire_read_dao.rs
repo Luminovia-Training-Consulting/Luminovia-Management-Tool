@@ -18,3 +18,79 @@ pub(super) async fn titles(
     );
     sqlx::query_as_with(sql, args).fetch_all(db).await
 }
+
+use crate::invoice_repository::activity_dao::{business, business_write, wire};
+use sea_query::WithQuery;
+use std::sync::LazyLock;
+
+fn create_program_statement(
+    pid: &str,
+    org: &str,
+    title: &str,
+    description: &str,
+    sequential: bool,
+    archived_at: Option<&str>,
+) -> WithQuery {
+    let write = Query::insert()
+        .into_table(("private", "path_write_program"))
+        .columns([
+            "id",
+            "organisation_id",
+            "title",
+            "description",
+            "sequential",
+            "archived_at",
+        ])
+        .values_panic([
+            uuid(pid),
+            uuid(org),
+            Expr::val(title.to_owned()),
+            Expr::val(description.to_owned()),
+            Expr::val(sequential),
+            Expr::val(archived_at.map(str::to_owned))
+                .cast_as("text")
+                .cast_as("timestamptz"),
+        ])
+        .returning_col("id")
+        .take();
+    business_write(
+        write,
+        business("learning_programs", "created", Expr::col(("c", "id"))),
+        None,
+    )
+}
+
+pub(super) async fn create_program(
+    db: &mut PgConnection,
+    pid: &str,
+    org: &str,
+    title: &str,
+    description: &str,
+    sequential: bool,
+    archived_at: Option<&str>,
+) -> Result<(), Error> {
+    let (sql, args) = statement(&create_program_statement(
+        pid,
+        org,
+        title,
+        description,
+        sequential,
+        archived_at,
+    ));
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}
+
+pub fn path_program_create_hooks() -> &'static [(
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+)] {
+    static SQL: LazyLock<String> =
+        LazyLock::new(|| wire(create_program_statement("", "", "", "", false, None)));
+    static QUERIES: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
+    static HOOKS: LazyLock<[(&str, &str, &str, &[&str]); 1]> =
+        LazyLock::new(|| [("private.learning_programs", "id", "all", &*QUERIES)]);
+    &*HOOKS
+}

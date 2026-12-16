@@ -69,3 +69,67 @@ pub(super) async fn update(
         .await?
         .is_some())
 }
+
+fn certificate_statement(run: &str, snapshot: &str, brand: Option<&str>) -> sea_query::WithQuery {
+    use crate::invoice_repository::activity_dao::{business, business_write};
+    use sea_query::Func;
+
+    let write = Query::insert()
+        .into_table(("private", "ws_edit_cert"))
+        .columns(["run_id", "user_id", "snapshot", "academy_pdf_brand"])
+        .values_panic([
+            uuid(run).into(),
+            Func::cust("auth.uid").into(),
+            Expr::val(snapshot.to_owned())
+                .cast_as("text")
+                .cast_as("jsonb")
+                .into(),
+            Expr::val(brand.map(str::to_owned))
+                .cast_as("text")
+                .cast_as("jsonb")
+                .into(),
+        ])
+        .returning(Query::returning().exprs([Expr::col("id").cast_as("text"), Expr::col("run_id")]))
+        .take();
+    business_write(
+        write,
+        business(
+            "course_completion_records",
+            "created",
+            Expr::col(("c", "run_id")),
+        ),
+        Some(Query::select().column("id").take()),
+    )
+}
+
+pub(super) async fn create_certificate(
+    db: &mut PgConnection,
+    run: &str,
+    snapshot: String,
+    brand: Option<String>,
+) -> Result<String> {
+    let (sql, args) = statement(&certificate_statement(run, &snapshot, brand.as_deref()));
+    Ok(sqlx::query_scalar_with(sql, args).fetch_one(db).await?)
+}
+
+pub fn certificate_activity_hooks() -> &'static [(
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+)] {
+    use std::sync::LazyLock;
+    static SQL: LazyLock<String> = LazyLock::new(|| {
+        crate::invoice_repository::activity_dao::wire(certificate_statement("", "", None))
+    });
+    static COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
+    static HOOKS: LazyLock<[(&str, &str, &str, &[&str]); 1]> = LazyLock::new(|| {
+        [(
+            "private.course_completion_records",
+            "run_id",
+            "all",
+            &*COMMANDS,
+        )]
+    });
+    &*HOOKS
+}

@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use std::collections::HashMap;
 pub(super) mod action;
+pub use action::{certificate_activity_hooks, created_ws_edit_settings_hooks};
 mod dao;
 mod detail;
 pub(super) mod facts;

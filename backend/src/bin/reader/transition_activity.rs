@@ -11,6 +11,10 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         luminovia_backend::invoice_repository::class_activity_hooks(),
         "private.company_dispatch_settings",
     )?;
+    let workspace_settings = super::business_activity::statement_for(
+        luminovia_backend::invoice_repository::created_ws_edit_settings_hooks(),
+        "private.course_workspace_settings",
+    )?;
     let hooks: &[JournalSource<'_>] = &[
         (
             "claim",
@@ -44,6 +48,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
                 sql::CREATED_OPERATIONAL_WORKSPACE,
                 sql::CREATED_CALENDAR_WORKSPACE,
                 sql::CREATED_WS_EDIT_SETTINGS,
+                workspace_settings,
                 sql::UPDATED_WS_EDIT_SETTINGS,
             ],
         ),

@@ -40,3 +40,67 @@ pub(super) async fn state(
     );
     sqlx::query_as_with(sql, args).fetch_optional(db).await
 }
+
+fn profile_statement(key: &str, name: &str, locale: &str, zone: &str) -> sea_query::WithQuery {
+    use crate::invoice_repository::activity_dao::{business, business_write};
+    use sea_query::{Func, JoinType};
+
+    let write = Query::update()
+        .table(("private", "catalogue_edit_profiles"))
+        .value("display_name", Expr::val(name.to_owned()))
+        .value("locale", Expr::val(locale.to_owned()))
+        .value("time_zone", Expr::val(zone.to_owned()))
+        .and_where(Expr::col("id").eq(uuid(key)))
+        .returning_all()
+        .take();
+    let business_fields = |alias: &'static str| {
+        Expr::from(Func::cust("to_jsonb").arg(Expr::col(alias)))
+            .sub(Expr::Constant("updated_at".into()).cast_as("text"))
+            .sub(Expr::Constant("last_seen_at".into()).cast_as("text"))
+    };
+    let mut events = business("profiles", "updated", Expr::col(("c", "id")));
+    events
+        .join_as(
+            JoinType::LeftJoin,
+            ("private", "catalogue_edit_profiles"),
+            "previous",
+            Expr::col(("c", "id")).equals(("previous", "id")),
+        )
+        .and_where(
+            Expr::col(("previous", "id"))
+                .is_null()
+                .or(business_fields("c").ne(business_fields("previous"))),
+        );
+    business_write(
+        write,
+        events,
+        Some(Query::select().expr(Expr::Constant(1.into())).take()),
+    )
+}
+
+pub(super) async fn update_profile(
+    db: &mut PgConnection,
+    key: &str,
+    name: &str,
+    locale: &str,
+    zone: &str,
+) -> Result<sqlx::postgres::PgQueryResult, sqlx::Error> {
+    let (sql, args) = statement(&profile_statement(key, name, locale, zone));
+    sqlx::query_with(sql, args).execute(db).await
+}
+
+pub fn profile_activity_hooks() -> &'static [(
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+)] {
+    use crate::invoice_repository::activity_dao::wire;
+    use std::sync::LazyLock;
+
+    static SQL: LazyLock<String> = LazyLock::new(|| wire(profile_statement("", "", "", "")));
+    static COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
+    static HOOKS: LazyLock<[(&str, &str, &str, &[&str]); 1]> =
+        LazyLock::new(|| [("public.profiles", "id", "all", &*COMMANDS)]);
+    &*HOOKS
+}

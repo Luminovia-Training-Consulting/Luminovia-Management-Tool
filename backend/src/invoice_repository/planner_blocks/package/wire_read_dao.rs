@@ -95,3 +95,55 @@ pub fn block_load_template_hooks() -> &'static [Hook] {
         LazyLock::new(|| [("public.course_templates", "id", "all", &*QUERIES)]);
     &*HOOKS
 }
+
+fn times_query(run: &str, starts: Vec<String>, ends: Vec<String>) -> sea_query::WithQuery {
+    use crate::invoice_repository::activity_dao::{business, business_write};
+    use sea_query::Func;
+
+    // PostgreSQL evaluates the two target-list set functions in parallel,
+    // padding shorter inputs with NULL just as the original multi-array unnest.
+    let rows = Query::select()
+        .expr(uuid(run))
+        .expr(
+            Expr::from(Func::cust("pg_catalog.unnest").arg(Expr::val(starts).cast_as("text[]")))
+                .cast_as("timestamptz"),
+        )
+        .expr(
+            Expr::from(Func::cust("pg_catalog.unnest").arg(Expr::val(ends).cast_as("text[]")))
+                .cast_as("timestamptz"),
+        )
+        .take();
+    let write = Query::insert()
+        .into_table(("private", "block_load_times"))
+        .columns(["course_run_id", "starts_at", "ends_at"])
+        .select_from(rows)
+        .expect("fixed block load time fields")
+        .returning(Query::returning().column("id"))
+        .take();
+    business_write(
+        write,
+        business("course_sessions", "created", Expr::col(("c", "id"))),
+        None,
+    )
+}
+
+pub(super) async fn create_times(
+    db: &mut PgConnection,
+    run: &str,
+    starts: Vec<String>,
+    ends: Vec<String>,
+) -> Result<()> {
+    let (sql, args) = statement(&times_query(run, starts, ends));
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}
+
+pub fn block_load_times_hooks() -> &'static [Hook] {
+    use crate::invoice_repository::activity_dao::wire;
+    use std::sync::LazyLock;
+    static SQL: LazyLock<String> = LazyLock::new(|| wire(times_query("", vec![], vec![])));
+    static QUERIES: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
+    static HOOKS: LazyLock<[Hook; 1]> =
+        LazyLock::new(|| [("public.course_sessions", "id", "all", &*QUERIES)]);
+    &*HOOKS
+}

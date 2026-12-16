@@ -98,15 +98,7 @@ pub(super) async fn update(db: &mut PgConnection, key: &str, v: &Value) -> Resul
         return Err(BAD);
     }
     crate::invoice_repository::period::arm_zone(db, zone).await?;
-    let n = sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_EDIT_PROFILES,
-    )
-    .bind(key)
-    .bind(name)
-    .bind(locale)
-    .bind(zone)
-    .execute(&mut *db)
-    .await?;
+    let n = wire_read_dao::update_profile(db, key, name, locale, zone).await?;
     if n.rows_affected() != 1 {
         return Err(DENIED);
     }
@@ -286,3 +278,5 @@ async fn withdraw(db: &mut PgConnection, key: &str, topic: &str) -> Result<()> {
     profile_dao::withdrawal(db, key, topic, next, proof).await?;
     Ok(())
 }
+
+pub use wire_read_dao::profile_activity_hooks;

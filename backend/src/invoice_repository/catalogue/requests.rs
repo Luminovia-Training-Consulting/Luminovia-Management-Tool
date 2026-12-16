@@ -6,6 +6,7 @@ use super::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 pub(super) mod entry;
+pub use entry::submission_hooks;
 mod wire_read_dao;
 
 #[derive(Deserialize)]

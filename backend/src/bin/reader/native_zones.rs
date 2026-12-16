@@ -55,15 +55,24 @@ const WRITES: &[(&str, &[&str])] = &[
 ];
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
-    let company = super::business_activity::statement_for(
-        luminovia_backend::invoice_repository::company_create_hooks(),
+    let company = super::business_activity::statements_for(
+        luminovia_backend::invoice_repository::company_activity_hooks(),
         "public.organisations",
     )?;
+    let profiles = super::business_activity::statements_for(
+        luminovia_backend::invoice_repository::profile_activity_hooks(),
+        "public.profiles",
+    )?;
     for &(table, commands) in WRITES {
+        let typed = match table {
+            "organisations" => company,
+            "profiles" => profiles,
+            _ => &[],
+        };
         let hashes = commands
             .iter()
+            .chain(typed)
             .copied()
-            .chain((table == "organisations").then_some(company))
             .map(|sql| format!("'{:x}'", Sha256::digest(sql.as_bytes())))
             .collect::<Vec<_>>()
             .join(",");
@@ -97,4 +106,52 @@ select format('comment on trigger {name} on public.{table} is %L',{seal})
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use luminovia_backend::invoice_repository::{company_activity_hooks, profile_activity_hooks};
+
+    #[test]
+    fn native_zone_hashes_stay_scoped_to_their_trigger() {
+        let mut output = Vec::new();
+        install(&mut output, "zone_fixture_login").unwrap();
+        let output = String::from_utf8(output).unwrap();
+        let commands = |table| {
+            let marker = format!("create or replace trigger {table}_time_zone ");
+            output
+                .split_once(&marker)
+                .unwrap()
+                .1
+                .split("create or replace trigger")
+                .next()
+                .unwrap()
+        };
+        let profiles = commands("profiles");
+        let organisations = commands("organisations");
+        let [(_, _, _, profile_sql)] = profile_activity_hooks() else {
+            panic!("profile hooks")
+        };
+        let [(_, _, _, company_sql)] = company_activity_hooks() else {
+            panic!("organisation hooks")
+        };
+        for query in profile_sql
+            .iter()
+            .copied()
+            .chain([REVIEWED_UPDATED_CATALOGUE_EDIT_PROFILES])
+        {
+            let hash = format!("{:x}", Sha256::digest(query.as_bytes()));
+            assert!(profiles.contains(&hash));
+            assert!(!organisations.contains(&hash));
+        }
+        for query in company_sql.iter().copied().chain([
+            CREATED_CATALOGUE_ORG_COMPANY,
+            REVIEWED_UPDATED_CATALOGUE_ORG_COMPANY,
+        ]) {
+            let hash = format!("{:x}", Sha256::digest(query.as_bytes()));
+            assert!(organisations.contains(&hash));
+            assert!(!profiles.contains(&hash));
+        }
+    }
 }

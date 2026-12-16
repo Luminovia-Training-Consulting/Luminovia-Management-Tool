@@ -158,3 +158,69 @@ pub(super) async fn insert_question(
     );
     Ok(sqlx::query_scalar_with(sql, args).fetch_one(db).await?)
 }
+
+fn create_settings_query(run: &str) -> sea_query::WithQuery {
+    use crate::invoice_repository::activity_dao::business;
+    use sea_query::{CommonTableExpression, WithQuery};
+
+    let existing = Query::select()
+        .expr(Expr::Constant(1_i32.into()))
+        .from(("private", "ws_edit_settings"))
+        .take();
+    let source = Query::select()
+        .expr(uuid(run))
+        .and_where(Expr::not_exists(existing))
+        .take();
+    let mut write = Query::insert();
+    write
+        .into_table(("private", "ws_edit_settings"))
+        .columns(["run_id"])
+        .select_from(source)
+        .expect("one settings column")
+        .returning(Query::returning().expr(uuid(run)));
+
+    let mut changed = CommonTableExpression::new();
+    changed.table_name("changed").column("target").query(write);
+    let mut transition = Query::insert();
+    transition
+        .into_table(("private", "command_transitions"))
+        .columns(["actor_id", "action", "resource_id"])
+        .select_from(
+            Query::select()
+                .expr(Func::cust("auth.uid"))
+                .expr(Expr::Constant("course.contact_changed".into()))
+                .expr(Expr::col("target"))
+                .from("changed")
+                .take(),
+        )
+        .expect("three transition columns");
+    let mut notified = CommonTableExpression::new();
+    notified.table_name("notified").query(transition);
+    let mut events = Query::insert();
+    events
+        .into_table(("private", "command_business_activity"))
+        .columns(["actor_id", "action", "resource_id", "resource_kind"])
+        .select_from(business(
+            "course_workspace_settings",
+            "created",
+            Expr::col(("c", "target")),
+        ))
+        .expect("four activity columns");
+    let mut query = WithQuery::new();
+    query.cte(changed).cte(notified).query(events);
+    query
+}
+
+pub(super) fn create_settings_sql() -> String {
+    statement(&create_settings_query(
+        "00000000-0000-0000-0000-000000000000",
+    ))
+    .0
+    .0
+}
+
+pub(super) async fn create_settings(db: &mut PgConnection, run: &str) -> Result<()> {
+    let (sql, args) = statement(&create_settings_query(run));
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}
