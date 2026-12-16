@@ -112,15 +112,16 @@ another. Individual files are also checked against their original baseline. Newl
 legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
-The current inventory has 2,848 explicit SQLx query prefixes in 565
-source files. Of these, 851 occur in 146 files named `dao.rs` or ending in
+The current inventory has 2,845 explicit SQLx query prefixes in 568
+source files. Of these, 859 occur in 150 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 799 builder call
-sites in the reviewed DAOs. The remaining 2,049 SQLx markers form the
+markers alone cannot prove use of a builder. There are 807 builder call
+sites in the reviewed DAOs. The remaining 2,038 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
 | --- | ---: | ---: |
+| Catalogue directory, enquiries, availability and subscription reads | 8 | 0 |
 | Subject, expertise, assignment release, staffing, wiki link and material draft DAOs | 10 | 0 |
 | Room, class note, deletion, planner slots, certificate and material review lookups | 7 | 0 |
 | Closed scoped projections | 9 | 0 |
@@ -310,7 +311,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,135 files for review. Comments, documentation
+The current scan flagged 1,134 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

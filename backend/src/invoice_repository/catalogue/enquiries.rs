@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 use crate::invoice_repository::{
     period::{Cursor, bounded, stamp},
     records::instant,
@@ -33,37 +34,21 @@ async fn allowed(db: &mut PgConnection, write: bool) -> Result<bool> {
 fn optional<'a>(r: &'a PgRow, k: &str) -> Result<Option<&'a str>> {
     Ok(r.try_get(k)?)
 }
-async fn choices(db: &mut PgConnection, sql: &'static str) -> Result<Vec<Value>> {
-    Ok(bounded(
-        sqlx::query_as::<_, (String, String)>(sql)
-            .fetch_all(db)
-            .await?,
-    )?
-    .into_iter()
-    .map(|(id, label)| json!({"id":id,"label":label}))
-    .collect())
+async fn choices(db: &mut PgConnection, kind: wire_read_dao::Choice) -> Result<Vec<Value>> {
+    Ok(bounded(wire_read_dao::choices(db, kind).await?)?
+        .into_iter()
+        .map(|(id, label)| json!({"id":id,"label":label}))
+        .collect())
 }
 pub(super) async fn options(db: &mut PgConnection, _: account::Empty) -> Result<Value> {
     let convert = allowed(db, false).await?;
-    let companies = choices(
-        db,
-        "select id::text,label from private.intake_clients order by label,id limit 50001",
-    )
-    .await?;
+    let companies = choices(db, wire_read_dao::Choice::Company).await?;
     let templates = if convert {
-        choices(
-            db,
-            "select id::text,label from private.intake_templates order by label,id limit 50001",
-        )
-        .await?
+        choices(db, wire_read_dao::Choice::Template).await?
     } else {
         vec![]
     };
-    let staff = choices(
-        db,
-        "select id::text,label from private.intake_staff order by label,id limit 50001",
-    )
-    .await?;
+    let staff = choices(db, wire_read_dao::Choice::Staff).await?;
     Ok(json!({"organisations":companies,"templates":templates,"staff":staff,"can_convert":convert}))
 }
 pub(super) async fn inbox(db: &mut PgConnection, p: Page) -> Result<Value> {
@@ -83,10 +68,8 @@ pub(super) async fn inbox(db: &mut PgConnection, p: Page) -> Result<Value> {
     let batch = if search.is_empty() { c.limit + 1 } else { 256 };
     let mut items = Vec::new();
     while items.len() <= c.limit as usize {
-        let rows=sqlx::query("select e.id::text,e.payload->>'company_name' company_name,e.payload->>'topic' topic,e.payload->>'email' email,
- e.status,e.version,e.received_at::text,e.updated_at::text,e.responsible_name from private.intake_records e
- where ($1='' or e.status=$1) and ($2::text is null or (e.updated_at,e.id)<($2::text::timestamptz,$3::text::uuid)) order by e.updated_at desc,e.id desc limit $4")
- .bind(&status).bind(&c.at).bind(&c.key).bind(batch).fetch_all(&mut *db).await?;
+        let rows =
+            wire_read_dao::inbox(db, &status, c.at.as_deref(), c.key.as_deref(), batch).await?;
         for r in &rows {
             let name = text(r, "company_name")?;
             let topic = text(r, "topic")?;
@@ -168,8 +151,18 @@ pub(super) async fn detail(db: &mut PgConnection, p: Key) -> Result<Value> {
     } else {
         false
     };
-    let history=bounded(sqlx::query("select h.id::text,action,reason,actor_name,h.created_at::text from private.intake_history h where enquiry_id=$1::text::uuid order by h.created_at,h.id limit 50001")
- .bind(&key).fetch_all(db).await?)?.iter().map(|r|Ok(json!({"id":text(r,"id")?,"action":text(r,"action")?,"reason":text(r,"reason")?,"actor_name":optional(r,"actor_name")?,"created_at":instant(text(r,"created_at")?)?}))).collect::<Result<Vec<_>>>()?;
+    let history = bounded(wire_read_dao::history(db, &key).await?)?
+        .iter()
+        .map(|r| {
+            Ok(json!({
+                "id": text(r, "id")?,
+                "action": text(r, "action")?,
+                "reason": text(r, "reason")?,
+                "actor_name": optional(r, "actor_name")?,
+                "created_at": instant(text(r, "created_at")?)?,
+            }))
+        })
+        .collect::<Result<Vec<_>>>()?;
     Ok(
         json!({"id":key,"payload":serde_json::from_str::<Value>(text(&r,"payload")?).map_err(|_|INVALID)?,"status":status,
  "responsible_id":optional(&r,"responsible_id")?,"organisation_id":org,"course_run_id":run,"can_unlink_course":detach,

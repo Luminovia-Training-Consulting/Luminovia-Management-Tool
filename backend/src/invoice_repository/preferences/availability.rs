@@ -1,5 +1,6 @@
 //! Own availability includes private notes. Shared windows deliberately
 //! expose only the lecturer, type and interval.
+mod wire_read_dao;
 use super::calendar_effects;
 use super::{
     super::{
@@ -65,24 +66,10 @@ async fn list(db: &mut PgConnection, w: Window, shared: bool) -> Result<Value> {
     {
         return Err(BAD);
     }
-    let query = if shared {
-        sqlx::query("select id from private.personal_capabilities where shared")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(ReadError::Denied)?;
-        "select id::text,user_id::text,display_name,kind,starts_at::text,ends_at::text,time_zone
-         from private.personal_shared a where a.starts_at<$2::text::timestamptz and a.ends_at>$1::text::timestamptz
-         order by a.starts_at,a.user_id,a.id limit 1000"
-    } else {
-        "select id::text,user_id::text,kind,starts_at::text,ends_at::text,time_zone,notes,share_with_management,
-          version,created_at::text,updated_at::text from private.personal_availability a
-          where a.starts_at<$2::text::timestamptz and a.ends_at>$1::text::timestamptz order by a.starts_at,a.id limit 500"
-    };
-    let rows = sqlx::query(query)
-        .bind(utc(start))
-        .bind(utc(end))
-        .fetch_all(db)
-        .await?;
+    if shared && !wire_read_dao::shared_capability(db).await? {
+        return Err(ReadError::Denied);
+    }
+    let rows = wire_read_dao::windows(db, shared, utc(start), utc(end)).await?;
     let mut list = Vec::with_capacity(rows.len());
     for r in rows {
         let text = |key: &str| r.try_get::<&str, _>(key);
@@ -132,10 +119,9 @@ pub(super) async fn save_locked(
     {
         return Err(BAD);
     }
-    sqlx::query("select id from private.personal_capabilities where staff")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(ReadError::Denied)?;
+    if !wire_read_dao::staff_capability(db).await? {
+        return Err(ReadError::Denied);
+    }
     calendar_effects::check_zone(&entry.time_zone)?;
     let before = crate::invoice_repository::projection_dao::personal_write_availability_for_id(&id)
         .row_optional(&mut *db)

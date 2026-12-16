@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in super::super) struct Save {
@@ -22,8 +23,7 @@ fn public(r: &PgRow) -> Result<Value> {
     )
 }
 pub(in super::super) async fn list(db: &mut PgConnection, _: Empty) -> Result<Value> {
-    let rows=sqlx::query("select id::text,label,include_private,expires_at::text,revoked_at::text,version,created_at::text
- from private.planner_links s order by s.created_at desc,s.id").fetch_all(db).await?;
+    let rows = wire_read_dao::list(db).await?;
     Ok(Value::Array(
         rows.iter().map(public).collect::<Result<_>>()?,
     ))

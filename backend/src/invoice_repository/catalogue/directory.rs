@@ -1,5 +1,6 @@
 use super::super::records::instant;
 use super::*;
+mod wire_read_dao;
 
 #[derive(Deserialize)]
 #[serde(tag = "p_lookup", rename_all = "snake_case", deny_unknown_fields)]
@@ -30,10 +31,8 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
     let mut list = vec![];
     match q {
         Query::Companies { after, active } => {
-            let rows=sqlx::query("select o.id::text,o.name,o.country,o.time_zone,o.industry,o.city,o.tags,o.archived_at::text
-                from private.company_directory o where ($1::text is null or o.id>$1::text::uuid)
-                and (not $2 or o.archived_at is null) order by o.id limit 250")
-                .bind(after.as_deref().map(id).transpose()?).bind(active).fetch_all(db).await?;
+            let validated_after = after.as_deref().map(id).transpose()?;
+            let rows = wire_read_dao::companies(db, validated_after.as_deref(), active).await?;
             for row in rows {
                 let mut item = json!({"id":row.try_get::<&str,_>("id")?,"name":row.try_get::<&str,_>("name")?});
                 if !active {
@@ -51,20 +50,17 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             }
         }
         Query::Zone { company } => {
-            let zone = sqlx::query_scalar::<_, String>(
-                "select time_zone from private.company_directory
-                where id=$1::text::uuid and archived_at is null",
-            )
-            .bind(id(&company)?)
-            .fetch_optional(db)
-            .await?;
+            let zone = wire_read_dao::zone(db, &id(&company)?)
+                .await?
+                .map(|row| row.try_get::<String, _>("time_zone"))
+                .transpose()?;
             return Ok(json!(zone));
         }
         Query::Contacts { company, after } => {
-            let rows=sqlx::query("select c.id::text,c.organisation_id::text,c.name,c.position,c.email,c.phone,c.notes,c.archived_at::text
-                from private.company_directory_contacts c where organisation_id=$1::text::uuid
-                and ($2::text is null or c.id>$2::text::uuid) order by c.id limit 250")
-                .bind(id(&company)?).bind(after.as_deref().map(id).transpose()?).fetch_all(db).await?;
+            let validated_company = id(&company)?;
+            let validated_after = after.as_deref().map(id).transpose()?;
+            let rows =
+                wire_read_dao::contacts(db, &validated_company, validated_after.as_deref()).await?;
             for row in rows {
                 let mut item = json!({"archived_at":row.try_get::<Option<&str>,_>("archived_at")?.map(instant).transpose()?});
                 for key in [
@@ -97,10 +93,16 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             );
         }
         Query::Intake { user } => {
-            let companies=sqlx::query_as::<_,(String,String)>("select c.id::text,c.name from private.framework_companies c
-                where c.listed and auth.uid()=$1::text::uuid and exists(select from private.company_directory_memberships m
-                  where m.organisation_id=c.id and m.user_id=auth.uid()) order by c.name,c.id limit 10001")
-                .bind(id(&user)?).fetch_all(db).await?;
+            let rows = wire_read_dao::intake(db, &id(&user)?).await?;
+            let companies = rows
+                .iter()
+                .map(|row| {
+                    Ok((
+                        row.try_get::<String, _>("id")?,
+                        row.try_get::<String, _>("name")?,
+                    ))
+                })
+                .collect::<std::result::Result<Vec<_>, sqlx::Error>>()?;
             if companies.len() > 10000 {
                 return Err(ReadError::TooLarge);
             }
