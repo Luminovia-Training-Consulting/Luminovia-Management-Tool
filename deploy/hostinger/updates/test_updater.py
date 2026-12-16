@@ -757,6 +757,41 @@ class InstallationTests(unittest.TestCase):
         self.addCleanup(disk.stop)
         disk.start()
 
+    def test_activation_inventory_excludes_omitted_workers_and_rejects_duplicate_history(self):
+        with tempfile.TemporaryDirectory() as directory:
+            host = FakeUpdater(instance(directory))
+            host.native_only = SimpleNamespace(storage_only=True, no_edge=True)
+            excluded = "scripts/mail-relay.py"
+            kept = "supabase/functions/accounts/index.ts"
+            files = [{"path": name, "size": 0, "sha256": "0"*64} for name in (kept, excluded)]
+            facts, _ = host.release_facts({"files": files}, {excluded})
+
+            def verify(stage, payload, command):
+                self.assertEqual(command, "--plan-activation-v2")
+                self.assertEqual(json.loads(payload)["files"], [[kept, False]])
+                return b'{"delivery":[],"edge":["supabase/functions/accounts/index.ts"],"plan":"activation-v1 full 0 0"}'
+
+            native = SimpleNamespace(verify_storage_facts=verify)
+            result = host.activation_plan("stage", native, facts, False, [], False, "old")
+            self.assertEqual(result, ("full", False, False, [kept], {"delivery": [], "edge": [kept]}))
+            host.state["installedRuntimeFiles"] = [kept, kept]
+            with self.assertRaisesRegex(u.UpdateError, "invalid_installed_runtime_inventory"):
+                host.release_facts({"files": files}, {excluded})
+
+    def test_controller_rejects_forged_or_incomplete_ownership(self):
+        relay = "scripts/mail-relay.py"
+        edge = "supabase/functions/files/index.ts"
+        files = [relay, edge]
+        valid = {"delivery": [relay], "edge": [edge], "plan": "activation-v1 full 1 0"}
+        wire = lambda value: json.dumps(value, separators=(",", ":"), sort_keys=True).encode()
+        self.assertEqual(u.Updater.activation_inventory(wire(valid), files)[:3], ("full", True, False))
+        for bad in [wire(dict(valid, edge=[])), wire(dict(valid, delivery=[edge])),
+                    wire(dict(valid, edge=[edge, edge])), wire(dict(valid, edge=["../private/key"])),
+                    wire(dict(valid, plan="activation-v1 full 1 0\n")), wire(dict(valid, extra=True)),
+                    b'{"edge":[],' + wire(valid)[1:], b"activation-v1 full 1 0\n"]:
+            with self.assertRaisesRegex(u.UpdateError, "invalid_native_activation_plan"):
+                u.Updater.activation_inventory(bad, files)
+
     def test_native_compose_retires_only_recorded_unmodified_initializer(self):
         db = "deploy/hostinger/supabase/upstream/volumes/db/"
         names = [db + file for file in ("webhooks.sql", "logs.sql", "pooler.sql")]

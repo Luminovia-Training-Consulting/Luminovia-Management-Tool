@@ -3426,10 +3426,42 @@ class Updater:
             matches = target.is_file() and target.stat().st_size == item["size"] and digest(target) == item["sha256"]
             files[name] = matches
         previous_files = self.state.get("installedRuntimeFiles", [])
-        if not isinstance(previous_files, list) or any(not isinstance(name, str) or not allowed_path(name) or name.startswith("site/") or name == CONTROLLER for name in previous_files):
+        if (not isinstance(previous_files, list)
+                or any(not isinstance(name, str) or not allowed_path(name) or name.startswith("site/")
+                       or name == CONTROLLER for name in previous_files)
+                or len(previous_files) != len(set(previous_files))):
             raise UpdateError("invalid_installed_runtime_inventory")
         deferred, restored = self.deferred_edge_files(omitted, files.keys())
         return (files, sorted(set(previous_files).union(restored))), deferred
+
+    @staticmethod
+    def owned_runtime_paths(runtime_files):
+        # Trusted host boundary for the candidate's ownership claims. Mixed
+        # releases also use it directly because they have no native planner.
+        delivery = LEGACY_DELIVERY_FILES | LEGACY_RELAY_INPUTS
+        vendor = "supabase/functions/course-documents/vendor/pdf-runtime.js"
+        return {
+            "delivery": [name for name in runtime_files if name in delivery],
+            "edge": [name for name in runtime_files if name in EDGE_RUNTIME or name == vendor
+                     or (name.startswith("supabase/functions/") and name.endswith(".ts"))],
+        }
+
+    @staticmethod
+    def activation_inventory(result, runtime_files):
+        if not isinstance(result, bytes) or len(result) > 10 * 1024 * 1024:
+            raise UpdateError("invalid_native_activation_plan")
+        try:
+            record = json.loads(result)
+            if (not isinstance(record, dict) or set(record) != {"delivery", "edge", "plan"}
+                    or not isinstance(record["plan"], str)
+                    or json.dumps(record, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode() != result):
+                raise UpdateError("invalid_native_activation_plan")
+        except (ValueError, RecursionError, UnicodeError) as error:
+            raise UpdateError("invalid_native_activation_plan") from error
+        plan = re.fullmatch(r"activation-v1 (full|site_controller) ([01]) ([01])", record.pop("plan"))
+        if not plan or record != Updater.owned_runtime_paths(runtime_files):
+            raise UpdateError("invalid_native_activation_plan")
+        return plan[1], plan[2] == "1", plan[3] == "1", record
 
     def activation_plan(self, stage, native, facts, recovering, pending, runtime_changed, old_target):
         files, previous = facts
@@ -3444,11 +3476,8 @@ class Updater:
                 "recovering": recovering, "images_changed": runtime_changed,
                 "site_installed": bool(old_target),
             }, ensure_ascii=False, separators=(",", ":"))
-            result = native.verify_storage_facts(stage, payload, "--plan-activation")
-            plan = re.fullmatch(rb"activation-v1 (full|site_controller) ([01]) ([01])\n", result)
-            if not plan:
-                raise UpdateError("invalid_native_activation_plan")
-            mode, controller, recreate = plan[1].decode("ascii"), plan[2] == b"1", plan[3] == b"1"
+            result = native.verify_storage_facts(stage, payload, "--plan-activation-v2")
+            mode, controller, recreate, inventory = self.activation_inventory(result, runtime_files)
             # A sandbox response must never authorize skipping reconciliation
             # with a missing target, unhandled removals or mismatched bytes.
             web = "deploy/hostinger/Caddyfile"
@@ -3459,13 +3488,14 @@ class Updater:
                         or not all(files[name] for name in runtime_files)
                         or not set(previous).issubset(files)))):
                 raise UpdateError("inconsistent_native_activation_plan")
-            return mode, controller, recreate, runtime_files
+            return mode, controller, recreate, runtime_files, inventory
 
         # Older mixed packages have no native planner and may include migrations.
         changed = {name for name in runtime_files if not files[name]}
         changed.update(set(previous) - set(runtime_files))
         mode = "full" if recovering or changed or pending or runtime_changed or not old_target else "site_controller"
-        return mode, files.get(CONTROLLER) is False, "deploy/hostinger/Caddyfile" in changed, runtime_files
+        return (mode, files.get(CONTROLLER) is False, "deploy/hostinger/Caddyfile" in changed,
+                runtime_files, self.owned_runtime_paths(runtime_files))
 
     # Reconcile web services; force recreation only when changed file bind mounts would otherwise retain an old inode.
     def activate_web(self, recreate):
@@ -3941,7 +3971,7 @@ class Updater:
                 runtime_changed, database_changed = self.verify_runtime(stage, manifest)
             if (self.www / "current").exists() and not (self.www / "current").is_symlink():
                 raise UpdateError("static_current_must_be_release_symlink")
-            mode, controller_changed, recreate_web, runtime_files = self.activation_plan(
+            mode, controller_changed, recreate_web, runtime_files, inventory = self.activation_plan(
                 stage, native, facts, recovering, pending, runtime_changed, old_target)
             if mode == "full":
                 if self.native_only and self.native_only.storage_only:
@@ -4023,10 +4053,11 @@ class Updater:
             self.health(env, (stage / "site/index.html").read_bytes(), **health_options)
             if controller_changed:
                 self.install_controller(stage)
-            self.state["installedDeliveryHashes"] = {
-                item["path"]: item["sha256"] for item in manifest["files"]
-                if item["path"] in LEGACY_DELIVERY_FILES or item["path"] in LEGACY_RELAY_INPUTS
-            }
+            # Bind ownership only to selected runtime files. The verifier
+            # never supplies a digest or a path outside the checked manifest.
+            hashes = {item["path"]: item["sha256"] for item in manifest["files"]}
+            self.state["installedDeliveryHashes"] = {name: hashes[name] for name in inventory["delivery"]}
+            self.state["installedEdgeHashes"] = {name: hashes[name] for name in inventory["edge"]}
             self.state["deferredEdgeHashes"] = deferred
             if self.native_only and self.native_only.storage_only:
                 self.state["lastChangedImageServices"] = self.changed_image_services
@@ -4038,14 +4069,6 @@ class Updater:
                 self.state["nativeRelayOwner"] = "native-relay-v1"
             if native and native.function_only:
                 self.state["nativeFunctionOwner"] = "native-functions-v1"
-            self.state["installedEdgeHashes"] = {
-                item["path"]: item["sha256"] for item in manifest["files"]
-                if item["path"] not in omitted and (item["path"] in EDGE_RUNTIME or (item["path"].startswith("supabase/functions/")
-                and (item["path"].endswith(".ts") or item["path"] in {
-                    "supabase/functions/course-documents/vendor/pdf-runtime.js",
-                    "supabase/functions/course-documents/vendor/pdf-runtime.d.ts",
-                })))
-            }
             self.state.update(
                 {"status": "updated", "currentCommit": commit, "previousCommit": self.state.get("currentCommit"), "lastSuccessAt": now(), "failedCommit": None, "failureCode": None, "manualRecoveryRequired": False, "forwardRetryAvailable": False, "bootstrapApproved": False, "appliedMigrationVersions": [item[0] for item in pending], "lastUpdateMode": mode, "lastAttemptMode": mode, "backupCreatedForCurrentUpdate": mode == "full", "installedRuntimeFiles": runtime_files, "networkRetryAttempts": 0, "nextNetworkRetryAt": None})
             atomic_json(self.state_file, self.state)

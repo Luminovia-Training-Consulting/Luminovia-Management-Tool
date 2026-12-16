@@ -757,11 +757,15 @@ readiness command. Rust timers own retention on installations that completed
 the handoff.
 
 Storage-only updates call the verified candidate's
-`luminovia-maintenance --plan-activation` under the existing transient
+`luminovia-maintenance --plan-activation-v2` under the existing transient
 systemd sandbox before stopping services. The host supplies relative file
 names, byte-match flags, the preceding inventory and image and site state.
 Rust chooses the activation mode and identifies controller replacement
-and web bind-mount recreation. Missing support or contradictory output
+and web bind-mount recreation. It returns sorted Edge and delivery paths
+from the selected runtime files. The controller checks both sets against
+local ownership rules and records hashes from the verified manifest only.
+Older controllers can still request the original `--plan-activation` output.
+Missing support or contradictory output
 stops the update before downtime. Ship the controller and maintenance
 binary together. Mixed profiles retain migration-aware host planning.
 
