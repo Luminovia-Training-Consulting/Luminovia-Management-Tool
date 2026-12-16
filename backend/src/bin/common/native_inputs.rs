@@ -2,6 +2,7 @@
 //! installed-profile inspector. Browser assets have a separate inventory.
 #[path = "delivery_inputs.rs"]
 mod delivery_inputs;
+pub(super) const DELIVERY_GROUPS: &[(&str, &[&str])] = delivery_inputs::DELIVERY;
 use std::collections::BTreeSet;
 
 // New standalone releases have no pg_net, Logflare or Supavisor service.
@@ -123,7 +124,7 @@ pub(super) fn inventory<'a>(
             || path.starts_with("deploy/hostinger/supabase/upstream/dev/")
             || path.starts_with("deploy/hostinger/selfhost/runtime/")
             || path.starts_with("deploy/hostinger/supabase/upstream/volumes/functions/")
-            || delivery_inputs::DELIVERY
+            || DELIVERY_GROUPS
                 .iter()
                 .any(|(_, names)| names.contains(&path))
             || match path.strip_prefix(DB) {

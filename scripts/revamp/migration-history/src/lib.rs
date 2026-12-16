@@ -144,13 +144,15 @@ pub fn migration_version(name: &str) -> io::Result<&str> {
 impl History {
     fn append(&mut self, name: String, data: Vec<u8>) -> io::Result<()> {
         let version = migration_version(&name)?;
-        if let Some((prev, _)) = self.sources.last() {
-            if &prev[..14] >= version {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "duplicate version or migration overlaps earlier history",
-                ));
-            }
+        if self
+            .sources
+            .last()
+            .is_some_and(|(prev, _)| &prev[..14] >= version)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "duplicate version or migration overlaps earlier history",
+            ));
         }
         if self.sources.len() >= MAX_FILES
             || data.iter().all(u8::is_ascii_whitespace)

@@ -1,7 +1,5 @@
 //! A storage-only host can temporarily retain Edge ingress and optional
 //! delivery workers. Account for the exact inputs before declaring ownership.
-#[path = "../../../../../backend/src/bin/common/delivery_inputs.rs"]
-mod delivery_inputs;
 #[path = "../../../../../backend/src/bin/common/edge_inputs.rs"]
 mod edge_inputs;
 #[path = "../../../../../backend/src/bin/common/retired_inputs.rs"]
@@ -88,11 +86,7 @@ pub(super) fn plan(input: &Value) -> io::Result<Value> {
             )));
         }
     }
-    let workers = delivery_inputs::DELIVERY
-        .iter()
-        .find(|(name, _)| *name == "delivery")
-        .ok_or_else(invalid)?
-        .1;
+    let workers = super::owners::delivery_workers().ok_or_else(invalid)?;
     for &path in workers {
         if paths.remove(path) == delivery {
             return Err(io::Error::other("inconsistent delivery worker inventory"));

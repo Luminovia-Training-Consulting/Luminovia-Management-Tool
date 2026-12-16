@@ -15,6 +15,12 @@ mod release_paths;
 use native_inputs::{BOOTSTRAP, MIXED_ONLY};
 const CATALOGUE_HASH: &str = "88bb1d6cbd246c476ba1ad0406a9fe6d9636a4cdf98b5047c81cb497674fc099";
 
+pub(super) fn delivery_workers() -> Option<&'static [&'static str]> {
+    native_inputs::DELIVERY_GROUPS
+        .iter()
+        .find_map(|&(group, paths)| (group == "delivery").then_some(paths))
+}
+
 // Use the very same Git inputs as the installed verifier. The surrounding
 // packager supplies only the base Compose text and the static path inventory.
 const RELAY: &str = include_str!("../../../../../backend/src/bin/maintenance/native-relay.yml");

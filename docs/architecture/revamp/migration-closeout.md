@@ -74,6 +74,36 @@ Gezählt mit `git ls-files` und Endung `.sql`. Die ersten sieben Pfade sind rela
 
 Sieben Datenbankdateien sind direkt in `deploy/hostinger/supabase/upstream/docker-compose.yml` eingebunden. Für technische Supabase-Initialisierung vor einer Entfernung sowohl Neuinstallation als auch Aktualisierung mit Bestandsdaten nachweisen. Zusätzlich enthält `supabase/migration-history.gz` **784 SQL-Manifesteinträge**. `scripts/migration-history.mjs`, `scripts/revamp/migration-history/src/sources.rs` und `scripts/academy-installation.mjs` verwenden das Archiv. Zuerst einen geprüften aktuellen Ausgangsstand für Installation, Aktualisierung und Testaufbau schaffen. Dann Archiv, alte Wiederholungswege und Referenzen gemeinsam ablösen.
 
+### Katalogprüfung der optionalen Supabase-Dienste
+
+Im Verzeichnis `scripts/revamp/migration-history` prüft
+`cargo run --locked -- optional-service-inventory` die Datenbanken `postgres`
+und `_supabase` mit dem lokalen PostgreSQL-Client `psql`. Vor dem Aufruf
+`PGHOST`, `PGPORT` und `PGUSER` für die zu prüfende Instanz setzen und den
+Zugang über die geschützte Passwortdatei konfigurieren. Der Befehl fordert
+kein Passwort an. Er verwendet pro Datenbank eine eigene schreibgeschützte
+Transaktion mit wiederholbarer Lesesicht. Bei fehlender Verbindung oder
+unvollständigem Ergebnis schlägt der gesamte Aufruf fehl.
+
+Der JSON-Bericht enthält pro Datenbank sieben Wahrheitswerte. Sie zeigen
+die Schemas von Logflare und Supavisor, die Erweiterung `pg_net`, die
+Webhook-Schemas, Trigger einschließlich Ereignistriggern, mögliche Verweise
+in Routinen sowie Katalogabhängigkeiten von Schemas, Routinen und Relationen.
+Die Textsuche kann Kommentare erfassen und dynamisch zusammengesetzte Namen
+übersehen. Auch dienstinterne Abhängigkeiten können Treffer erzeugen.
+Bei einem Treffer die zugehörigen Objekte und Aufrufer separat abgleichen.
+Externe Aufrufer, effektive Rechte und tatsächliche Zustellungen brauchen
+eigene Nachweise. Der Bericht erteilt keine Freigabe zur Entfernung.
+
+Der lokale Integrationstest läuft als unprivilegierter Benutzer mit
+`cargo test --locked --test optional_services -- --ignored` und PostgreSQL 17
+im Suchpfad. Er startet einen temporären Cluster ohne TCP, prüft den Abbruch
+bei fehlender Datenbank, die Originalskripte für `_supabase`, Realtime,
+Logflare und Supavisor sowie die Schema- und Funktionsdefinition aus
+`webhooks.sql`. Die Erweiterung und den Versand prüft dieser Test nicht.
+Ein Bericht für KVM 1 steht aus.
+
+
 ## Abgleich älterer Kurszuweisungen
 
 - [ ] Bestätigte Zuweisungen ohne eigene Terminzeilen getrennt je Auftrag und Währung prüfen. Die Finanzansicht berücksichtigt bei veröffentlichten und besetzten Aufträgen den hinterlegten Kursplan, sofern es keinerlei Zuweisungstermine, Freigaben, Ersetzungen oder Notfalltage gibt. Dieser Lesepfad überträgt keine Daten. Vor seiner Entfernung den verbindlichen Terminbestand abgleichen und fehlende historische Zeilen nur bei eindeutiger Zuordnung übernehmen. Für jede Abweichung den Betrag vor und nach der Umstellung prüfen.
@@ -93,7 +123,7 @@ Für jeden Punkt einen datierten Beleg mit Commit, Umgebung, Prüfbefehl, Ergebn
 - Die Exporte für Objekte, Rechte und Abhängigkeiten laufen jetzt über Rust. Die beiden bisherigen SQL-Dateien wurden nach [lokalen Vergleichen](closeout-database.md) entfernt. Damit verblieben 12 SQL-Dateien und 741 Dateien mit Treffern im Textscan.
 - Nach dem Vergleich der 17 Academy-Abschnitte verblieben 11 SQL-Dateien und 739 Dateien mit Texttreffern. Zu diesem Zeitpunkt schützte die Kurs-Testdatei beide historischen Installationsreihenfolgen.
 - Die Supabase-Demodaten und die leere Initialisierungsdatei wurden mit dem ungenutzten Entwicklungsprofil und seinem Reset-Skript entfernt. Danach verblieben acht SQL-Dateien. Die sieben eingebundenen Upstream-Skripte bleiben bis zum geprüften Ersatz erhalten.
-- Der Rust-Ersatz für die private Dokumentregistrierung bestand 22 Prüfgruppen auf PostgreSQL 17. Die SQL-Testdatei ist entfernt. Der repositoryweite Textscan markiert nach dem Entfernen früherer Abfragetexte 735 Dateien zur Prüfung. Darunter sind auch Kommentare und Tests. Die 33 früheren Signaturen für 28 Ansichten sind als Prüfsummen erfasst. Auf PostgreSQL 17.12 bestanden 7.784 Vergleiche der erzeugten Zugriffsbedingungen und 705 weitere Prüfungen für Aufträge, Terminbuchungen und Academy. Die sechs neuen [DAO-Integrationstests](data-access.md#isolated-dao-contracts) bestanden mit isolierten Tabellen auf PostgreSQL 17.12. Geprüft wurden sechs Schreibziele für Termine, Lernmaterialien, Lernpfade, Bewertung, Honorarabrechnung und Benachrichtigungsdetails. Die produktiven Rollen, Views und Trigger sind separat zu prüfen.
+- Der Rust-Ersatz für die private Dokumentregistrierung bestand 22 Prüfgruppen auf PostgreSQL 17. Die SQL-Testdatei ist entfernt. Der repositoryweite Textscan markiert nach dem Entfernen früherer Abfragetexte 736 Dateien zur Prüfung. Darunter sind auch Kommentare und Tests. Die 33 früheren Signaturen für 28 Ansichten sind als Prüfsummen erfasst. Auf PostgreSQL 17.12 bestanden 7.784 Vergleiche der erzeugten Zugriffsbedingungen und 705 weitere Prüfungen für Aufträge, Terminbuchungen und Academy. Die sechs neuen [DAO-Integrationstests](data-access.md#isolated-dao-contracts) bestanden mit isolierten Tabellen auf PostgreSQL 17.12. Geprüft wurden sechs Schreibziele für Termine, Lernmaterialien, Lernpfade, Bewertung, Honorarabrechnung und Benachrichtigungsdetails. Die produktiven Rollen, Views und Trigger sind separat zu prüfen.
 
 
 ### Transaktionen und geplante Veröffentlichungen
