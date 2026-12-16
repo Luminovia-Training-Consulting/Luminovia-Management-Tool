@@ -1,4 +1,6 @@
 use super::*;
+#[path = "portfolio/wire_read_dao.rs"]
+mod wire_read_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Query {
@@ -36,13 +38,9 @@ fn item(r: &PgRow, files: &Links) -> Result<Value> {
 }
 async fn inbox(db: &mut PgConnection, course: String, offset: i32) -> Result<Value> {
     local_context!(&mut *db, "path_course" => &course).await?;
-    sqlx::query(
-        "select run from private.paths_teachers where run=$1::text::uuid and teacher=auth.uid()",
-    )
-    .bind(course)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    if !wire_read_dao::teacher(db, &course).await? {
+        return Err(DENIED);
+    }
     let mut rows=sqlx::query("select id::text,entry_id::text,revision::int,title,body,reflection::text,shared_at::text,display_name from private.paths_shared s order by s.shared_at desc,s.id offset $1 limit 21")
  .bind(offset).fetch_all(&mut *db).await?;
     let more = rows.len() > 20;
@@ -108,12 +106,11 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
  history.entry(text(&r,"entry_id")?).or_default().push(version);
  }
     let mut shares: HashMap<String, Vec<Value>> = HashMap::new();
-    for r in sqlx::query("select id::text,entry_id::text,revision::int,shared_at::text,revoked_at::text,title,display_name from private.paths_shares s where entry_id=any($1::text[]::uuid[]) order by s.shared_at desc,s.id")
- .bind(&ids).fetch_all(&mut *db).await?{
- shares.entry(text(&r,"entry_id")?).or_default().push(json!({
+    for r in wire_read_dao::shares(db, &ids).await? {
+        shares.entry(text(&r,"entry_id")?).or_default().push(json!({
  "id":text(&r,"id")?,"revision":r.try_get::<i32,_>("revision")?,"shared_at":instant(&text(&r,"shared_at")?)?,
  "revoked_at":optional(&r,"revoked_at")?.as_deref().map(instant).transpose()?,"course":optional(&r,"title")?,"teacher":optional(&r,"display_name")?}));
- }
+    }
     let mut entries = Vec::new();
     for (_, key, r) in headers {
         let versions = history.remove(&key).ok_or(INVALID)?;
@@ -123,10 +120,9 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
     }
     let mut targets = Vec::new();
     if !full {
-        for r in sqlx::query("select l.run::text,l.title,t.teacher::text,t.display_name from private.paths_learners l join private.paths_teachers t using(run)
- where l.learner=auth.uid() and t.teacher<>auth.uid() order by l.title,t.display_name,l.run").fetch_all(db).await?{
- targets.push(json!({"course_id":text(&r,"run")?,"course":text(&r,"title")?,"teacher_id":text(&r,"teacher")?,"teacher":text(&r,"display_name")?}));
- }
+        for r in wire_read_dao::targets(db).await? {
+            targets.push(json!({"course_id":text(&r,"run")?,"course":text(&r,"title")?,"teacher_id":text(&r,"teacher")?,"teacher":text(&r,"display_name")?}));
+        }
     }
     Ok(json!({"entries":entries,"targets":targets}))
 }

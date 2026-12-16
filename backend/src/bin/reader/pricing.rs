@@ -67,7 +67,8 @@ where c.lecturer_id=(select auth.uid()) and (select operational from private.rea
     Projection::new(
         "pricing_internal",
         r#"select j.id,j.currency,j.company_internal,j.time_zone,p.amount,p.calculation,
-        exists(select from public.job_claims c where c.job_id=j.id and c.status='confirmed') as confirmed
+        exists(select from public.job_claims c where c.job_id=j.id and c.status='confirmed') as confirmed,
+        exists(select from public.job_claims c where c.job_id=j.id and c.status='confirmed' offset 1) as multiple_claims
         from public.jobs j left join private.internal_course_revenue p on p.job_id=j.id
         where (select allowed from private.pricing_admin) and exists(select from private.reader_grants where permission='finance.manage')
         and exists(select from private.reader_visible_jobs vj where vj.id=j.id)"#,

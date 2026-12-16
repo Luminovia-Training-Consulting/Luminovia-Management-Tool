@@ -228,11 +228,10 @@ where not j.company_internal and exists(select from private.reader_grants where 
     Projection::new(
         "forecast_base_v2",
         forecast_claims!(
-            "j.course_run_id,j.company_internal,c.currency,c.total_amount,l.gross_total_amount,i.amount as internal_amount,i.calculation->'fee'->>'total' as internal_fee",
+            "j.course_run_id,j.company_internal,c.currency,c.total_amount,l.gross_total_amount,case when exists(select from private.reader_grants where permission='finance.gross.read') then i.amount end as internal_amount,i.calculation->'fee'->>'total' as internal_fee",
             r#"left join private.claim_revenue_ledger l on l.claim_id=c.id
   and exists(select from private.reader_grants where permission='finance.gross.read')
-left join private.internal_course_revenue i on i.job_id=c.job_id and j.company_internal
-  and exists(select from private.reader_grants where permission='finance.gross.read')"#
+left join private.internal_course_revenue i on i.job_id=c.job_id and j.company_internal"#
         ),
     ),
     Projection::new(

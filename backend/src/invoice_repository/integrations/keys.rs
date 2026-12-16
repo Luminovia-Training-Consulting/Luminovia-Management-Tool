@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Company {
@@ -12,8 +13,7 @@ fn date(r: &PgRow, k: &str) -> Result<Option<String>> {
 }
 pub(super) async fn list(db: &mut PgConnection, p: Company) -> Result<Value> {
     let scope = CompanyScope::load(db, &p.p_organisation_id, false, false).await?;
-    let rows=sqlx::query("select id::text,label,created_at::text,expires_at::text,revoked_at::text,version,last_used_at::text,purpose,issuer_authorized
-        from private.integration_keys k order by k.created_at desc,k.id limit 100").fetch_all(db).await?;
+    let rows = wire_read_dao::list(db).await?;
     let mut items = Vec::new();
     for r in rows {
         let purpose = text(&r, "purpose")?;
@@ -107,15 +107,15 @@ pub(super) async fn scoped(db: &mut PgConnection, p: Scoped) -> Result<Value> {
         None => return Err(BAD),
     };
     let rotate = p.p_rotate_id.as_deref().map(id).transpose()?;
-    let entries=sqlx::query("select id from private.integration_keys where revoked_at is null and expires_at>$1::text::timestamptz and id is distinct from $2::text::uuid limit 20")
-        .bind(utc(now)).bind(&rotate).fetch_all(&mut *db).await?;
+    let entries = wire_read_dao::active_ids(db, utc(now), rotate.as_deref()).await?;
     if entries.len() >= 20 {
         return Err(ReadError::TooLarge);
     }
     let next = if let Some(key) = &rotate {
         setting(db, "key", key).await?;
-        let version:i32=sqlx::query_scalar("select version from private.integration_manage_rotate where purpose=$1 and revoked_at is null for update")
-            .bind(purpose).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+        let version = wire_read_dao::locked_version(db, purpose)
+            .await?
+            .ok_or(STALE)?;
         if Some(version) != p.p_expected_version {
             return Err(STALE);
         }
@@ -129,14 +129,19 @@ pub(super) async fn scoped(db: &mut PgConnection, p: Scoped) -> Result<Value> {
     let digest = Sha256::digest(token.as_bytes()).to_vec();
     let expiry = expires.as_deref().unwrap_or("infinity");
     let (key, version): (String, i32) = if let Some(next) = next {
-        sqlx::query_as("update private.integration_manage_rotate set label=$1,secret_hash=$2,issued_by=auth.uid(),
-            expires_at=$3::text::timestamptz,version=$4,window_requests=0,window_started_at=null
-            where version=$5 and purpose=$6 and revoked_at is null returning id::text,version")
-            .bind(label).bind(digest).bind(expiry).bind(next).bind(p.p_expected_version).bind(purpose).fetch_optional(&mut *db).await?.ok_or(STALE)?
+        wire_read_dao::rotate(
+            db,
+            label,
+            digest,
+            expiry,
+            next,
+            p.p_expected_version,
+            purpose,
+        )
+        .await?
+        .ok_or(STALE)?
     } else {
-        sqlx::query_as("insert into private.integration_manage_create(organisation_id,label,secret_hash,issued_by,expires_at,purpose)
-            values($1::text::uuid,$2,$3,auth.uid(),$4::text::timestamptz,$5) returning id::text,version")
-            .bind(&scope.company).bind(label).bind(digest).bind(expiry).bind(purpose).fetch_one(&mut *db).await?
+        wire_read_dao::create(db, &scope.company, label, digest, expiry, purpose).await?
     };
     audit(
         db,

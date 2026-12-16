@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Input {
@@ -123,7 +124,9 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
             return Ok(json!({"run_ids":ids,"conflicts":[]}));
         }
     }
-    let exam:bool=sqlx::query_scalar("select exam_required from private.calendar_templates where id=$1::text::uuid and archived_at is null and (owner_organisation_id=$2::text::uuid or ($3 and owner_organisation_id is null)) and ($3 or (building_block_id is null and building_block_source_id is null)) for share").bind(&template).bind(&org).bind(manager).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let exam = wire_read_dao::exam_required(db, &template, &org, manager)
+        .await?
+        .ok_or(DENIED)?;
     let mut runs = Vec::with_capacity(p.p_runs.len());
     let mut defaults = Vec::with_capacity(p.p_runs.len());
     let mut locked_classes = std::collections::HashSet::new();
@@ -242,6 +245,15 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
         }
         ids.push(key);
     }
-    sqlx::query("insert into private.calendar_requests(actor_id,request_id,request_digest,run_ids,organisation_id,time_zone,patterns) values(auth.uid(),$1::text::uuid,$2,$3::text::uuid[],$4::text::uuid,$5,$6::text::jsonb)").bind(key).bind(digest).bind(format!("{{{}}}",ids.join(","))).bind(org).bind(p.p_time_zone).bind(patterns.to_string()).execute(db).await?;
+    wire_read_dao::record_request(
+        db,
+        key,
+        digest,
+        format!("{{{}}}", ids.join(",")),
+        org,
+        p.p_time_zone,
+        patterns.to_string(),
+    )
+    .await?;
     Ok(json!({"run_ids":ids,"conflicts":[]}))
 }

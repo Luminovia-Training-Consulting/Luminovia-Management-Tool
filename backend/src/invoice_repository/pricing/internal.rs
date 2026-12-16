@@ -388,6 +388,15 @@ pub(super) async fn save(db: &mut PgConnection, batch: Batch) -> Result<Value> {
             slots.get(&id).map(Vec::as_slice).unwrap_or_default(),
             &zone,
         )?;
+        // The stored fee belongs to the whole job. Never charge the same
+        // fee to two confirmed lecturers.
+        if r.try_get::<bool, _>("multiple_claims")?
+            && c.calculation
+                .as_ref()
+                .is_some_and(|p| p["fee"]["total"].as_f64().unwrap_or_default() > 0.0)
+        {
+            return Err(BAD);
+        }
         if existing == Some(c.amount) && previous == c.calculation {
             continue;
         }

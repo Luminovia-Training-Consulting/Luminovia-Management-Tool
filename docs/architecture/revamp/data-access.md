@@ -156,11 +156,11 @@ another. Individual files are also checked against their original baseline. Newl
 legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
-The current inventory has 2,651 explicit SQLx query prefixes in 635
-source files. Of these, 1,146 occur in 229 files named `dao.rs` or ending in
+The current inventory has 2,650 explicit SQLx query prefixes in 647
+source files. Of these, 1,182 occur in 243 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 1,096 builder call
-sites in the reviewed DAOs. The remaining 1,555 SQLx markers form the
+markers alone cannot prove use of a builder. There are 1,136 bound call
+sites including 1,132 in reviewed DAOs. The remaining 1,514 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
@@ -297,6 +297,11 @@ materialized snapshot for licence, account and reservation facts. The shared Aca
 a closed set of relations for publication and instructor chat. A missing
 target denies access even if the remaining markers are empty.
 
+Support replies and internal notes use one bound statement to write the
+message and its business activity. The reader installer registers the current
+statement from that builder alongside the previous exact signature. Refresh
+the reader before updating the backend.
+
 The remaining four jobs calls write matching, briefing and publication
 changes and audit events. The installer fingerprints the activity statements.
 Keep linked activity writes atomic and preserve the reader's exact
@@ -368,7 +373,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,097 files for review. Comments, documentation
+The current scan flagged 1,091 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.
@@ -424,3 +429,12 @@ The browser build and the CMS package step still use npm and Node in
 `.github/workflows/automatic-cms-release.yml`. Legacy Edge sources remain
 for compatible installations. A local Rust build cannot establish which
 profile is active on KVM 1.
+
+### Internal course fees
+
+Refresh the reader projections before serving the updated API. The internal
+course price stores a separate fee basis, rate and total alongside its price
+calculation. Rust checks the amount against the schedule and the previous
+fee before writing. A positive job-level fee requires one confirmed claim.
+An older price without a fee retains a zero cost. No historic payments are
+created. Internal earnings remain outside the portal invoice workflow.

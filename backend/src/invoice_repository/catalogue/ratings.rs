@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 use crate::invoice_repository::{framework::evaluation::dispatch_rating, period::bounded};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -23,17 +24,18 @@ struct Assignment {
     org: String,
 }
 async fn load(db: &mut PgConnection, class: &str, job: &str) -> Result<Assignment> {
-    let (claim,course,org)=sqlx::query_as("select id::text,course_id::text,organisation_id::text from private.class_claims where job_id=$1::text::uuid and class_id=$2::text::uuid")
- .bind(job).bind(class).fetch_optional(db).await?.ok_or(DENIED)?;
+    let (sql, args) =
+        crate::invoice_repository::builder::statement(&wire_read_dao::assignment(class, job));
+    let (claim, course, org) = sqlx::query_as_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .ok_or(DENIED)?;
     Ok(Assignment { claim, course, org })
 }
 async fn complete(db: &mut PgConnection, claim: &str) -> Result<bool> {
-    let last = crate::invoice_repository::period::final_end(
-        db,
-        sqlx::query("select ends_at::text from private.class_slots where claim_id=$1::text::uuid")
-            .bind(claim),
-    )
-    .await?;
+    let (sql, args) = crate::invoice_repository::builder::statement(&wire_read_dao::ends(claim));
+    let last =
+        crate::invoice_repository::period::final_end(db, sqlx::query_with(sql, args)).await?;
     Ok(last.is_some_and(|t| t < Timestamp::now()))
 }
 pub(super) async fn read(db: &mut PgConnection, p: Query) -> Result<Value> {
@@ -43,11 +45,9 @@ pub(super) async fn read(db: &mut PgConnection, p: Query) -> Result<Value> {
         let a = load(db, &class, &id(&job)?).await?;
         (Some(a.course), complete(db, &a.claim).await?)
     } else {
-        sqlx::query("select id from private.class_scope where id=$1::text::uuid and company")
-            .bind(&class)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+        if !wire_read_dao::exists(db, wire_read_dao::scope(&class)).await? {
+            return Err(DENIED);
+        }
         (None, false)
     };
     let scores = bounded(
@@ -61,13 +61,13 @@ pub(super) async fn read(db: &mut PgConnection, p: Query) -> Result<Value> {
     for row in &scores {
         let score = row.try_get::<i32, _>("score")?;
         if flag(row, "mine")? && Some(text(row, "run_id")?) == course.as_deref() {
-            let comment: String = sqlx::query_scalar(
-                "select comment from private.class_ratings where id=$1::text::uuid and mine",
-            )
-            .bind(text(row, "id")?)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(STALE)?;
+            let (sql, args) = crate::invoice_repository::builder::statement(
+                &wire_read_dao::comment(text(row, "id")?),
+            );
+            let comment: String = sqlx::query_scalar_with(sql, args)
+                .fetch_optional(&mut *db)
+                .await?
+                .ok_or(STALE)?;
             rating =
                 json!({"score":score,"comment":comment,"version":row.try_get::<i32,_>("version")?});
         }
@@ -107,25 +107,14 @@ pub(super) async fn rate(db: &mut PgConnection, p: Save) -> Result<Value> {
         return Err(BAD);
     }
     let a = load(db, &class, &job).await?;
-    for (sql, key) in [
-        (
-            "select id from private.class_vote_job where id=$1::text::uuid for share",
-            &job,
-        ),
-        (
-            "select id from private.class_vote_course where id=$1::text::uuid for update",
-            &a.course,
-        ),
-        (
-            "select id from private.class_vote_company where id=$1::text::uuid for share",
-            &a.org,
-        ),
+    for (kind, key) in [
+        (wire_read_dao::VoteLock::Job, &job),
+        (wire_read_dao::VoteLock::Course, &a.course),
+        (wire_read_dao::VoteLock::Company, &a.org),
     ] {
-        sqlx::query(sql)
-            .bind(key)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+        if !wire_read_dao::exists(db, wire_read_dao::vote_lock(kind, key)).await? {
+            return Err(DENIED);
+        }
     }
     actor(db, None, true, false).await?;
     crate::invoice_repository::row_dao::class_vote_claim(&a.claim)

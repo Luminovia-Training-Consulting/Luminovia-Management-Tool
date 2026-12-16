@@ -1,3 +1,4 @@
+mod wire_read_dao;
 use super::*;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,34 +31,23 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
         }
         detail = describe(db, &p, &a, &term).await?;
         if manager && writable && !flag(&p, "archived")? {
-            for r in sqlx::query("select id::text,display_name,luminovia_user_id::text as reference from private.paths_candidates where strpos(lower(display_name),$1)>0 or strpos(lower(luminovia_user_id),$1)>0 order by display_name,id limit 100")
- .bind(&term).fetch_all(&mut *db).await?{
- candidates.push(json!({"id":text(&r,"id")?,"name":text(&r,"display_name")?,"reference":optional(&r,"reference")?}));
- }
+            for r in wire_read_dao::candidates(db, &term).await? {
+                candidates.push(json!({"id":text(&r,"id")?,"name":text(&r,"display_name")?,"reference":optional(&r,"reference")?}));
+            }
         }
     } else if let Some(o) = &org {
-        manager = sqlx::query_scalar(
-            "select exists(select from private.paths_orgs where id=$1::text::uuid and manager)",
-        )
-        .bind(o)
-        .fetch_one(&mut *db)
-        .await?;
+        manager = wire_read_dao::manager(db, o).await?;
         if !manager {
             return Err(DENIED);
         }
     }
     let mut programs = Vec::new();
-    for r in sqlx::query("select id::text,title,name,archived_at is not null archived from private.paths_programs where ($1::text is null or organisation_id=$1::text::uuid) order by archived,title,id limit 100").bind(org).fetch_all(&mut *db).await?{
- programs.push(json!({"id":text(&r,"id")?,"title":text(&r,"title")?,"organisation_name":text(&r,"name")?,"archived":flag(&r,"archived")?}));
- }
+    for r in wire_read_dao::programs(db, org).await? {
+        programs.push(json!({"id":text(&r,"id")?,"title":text(&r,"title")?,"organisation_name":text(&r,"name")?,"archived":flag(&r,"archived")?}));
+    }
     let mut organisations = Vec::new();
     if writable {
-        for r in sqlx::query(
-            "select id::text,name from private.paths_orgs where manager order by name,id limit 100",
-        )
-        .fetch_all(&mut *db)
-        .await?
-        {
+        for r in wire_read_dao::organisations(db).await? {
             organisations.push(json!({"id":text(&r,"id")?,"name":text(&r,"name")?}));
         }
     }
@@ -137,13 +127,16 @@ async fn describe(db: &mut PgConnection, p: &PgRow, a: &PgRow, term: &str) -> Re
             }
             detail["classes"] = Value::Array(classes);
         }
-        for r in sqlx::query("select user_id::text,display_name,active,status::text,class_id::text,version::int from private.paths_members where strpos(lower(display_name),$1)>0 order by display_name,user_id limit 100")
- .bind(term).fetch_all(&mut *db).await?{
- let place=if writable&&optional(&r,"status")?.as_deref()==Some("active"){json!({"class_id":optional(&r,"class_id")?,"version":r.try_get::<i32,_>("version")?})}else{Value::Null};
- let user=text(&r,"user_id")?;
- roster.push(json!({"id":user,"name":text(&r,"display_name")?,"active":flag(&r,"active")?,"placement":place}));
- people.push(user);
- }
+        for r in wire_read_dao::members(db, term).await? {
+            let place = if writable && optional(&r, "status")?.as_deref() == Some("active") {
+                json!({"class_id":optional(&r,"class_id")?,"version":r.try_get::<i32,_>("version")?})
+            } else {
+                Value::Null
+            };
+            let user = text(&r, "user_id")?;
+            roster.push(json!({"id":user,"name":text(&r,"display_name")?,"active":flag(&r,"active")?,"placement":place}));
+            people.push(user);
+        }
     }
     if learner && !people.contains(&own) {
         people.push(own.clone())

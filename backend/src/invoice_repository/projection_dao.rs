@@ -1228,7 +1228,7 @@ keyed! {batch, &[impl AsRef<str>];
     paths_evidence_for_many_entry_id => "paths_evidence" ("entry_id") [Text("entry_id"), Int("revision"),
         Text("version_id"), Col("original_name")] order ["original_name": Asc, "version_id": Asc];
     pricing_internal_for_many_id => "pricing_internal" ("id") [Text("id"), Col("company_internal"),
-        Col("confirmed"), Col("time_zone"), Text("amount"), Text("calculation")] order ["id": Asc];
+        Col("confirmed"), Col("multiple_claims"), Col("time_zone"), Text("amount"), Text("calculation")] order ["id": Asc];
     relay_due_choices_for_many_id => "relay_due_choices" ("id") [Text("id"), Col("email_enabled"),
         Col("version"), Col("recipient_roles"), Col("verified"), Col("active"), Col("reminders"),
         Col("push_enabled"), Text("email_choice"), Text("push_choice")];

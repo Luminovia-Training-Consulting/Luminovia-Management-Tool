@@ -9,17 +9,28 @@ use std::io::{self, Write};
 
 const CAPTURE: &str = "8adbaf14208f72bd3c14361cbe71bab8928ad7dff51eaeb2b80a0c8fc766a157";
 
-pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
-    let mut tables = std::collections::BTreeSet::new();
-    for &(table, _, _, _) in sql::HOOKS
+type Hook = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+);
+
+fn hooks() -> impl Iterator<Item = &'static Hook> {
+    sql::HOOKS
         .iter()
         .chain(sql::ADDITIONAL)
         .chain(sql::COMPOUND)
         .chain(luminovia_backend::invoice_repository::accounting_hooks())
         .chain(luminovia_backend::invoice_repository::readiness_business_hooks())
         .chain(luminovia_backend::invoice_repository::workflow_hooks())
+        .chain(luminovia_backend::invoice_repository::support_activity_hooks())
         .chain(luminovia_backend::invoice_repository::swap_hooks())
-    {
+}
+
+pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
+    let mut tables = std::collections::BTreeSet::new();
+    for &(table, _, _, _) in hooks() {
         tables.insert(table);
     }
     tables
@@ -42,15 +53,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let fingerprint = "encode(sha256(convert_to(current_query(),'UTF8')),'hex')";
     let mut allowed = Vec::new();
     let mut by_table = std::collections::BTreeMap::new();
-    for &(table, key, filter, commands) in sql::HOOKS
-        .iter()
-        .chain(sql::ADDITIONAL)
-        .chain(sql::COMPOUND)
-        .chain(luminovia_backend::invoice_repository::accounting_hooks())
-        .chain(luminovia_backend::invoice_repository::readiness_business_hooks())
-        .chain(luminovia_backend::invoice_repository::workflow_hooks())
-        .chain(luminovia_backend::invoice_repository::swap_hooks())
-    {
+    for &(table, key, filter, commands) in hooks() {
         let (original_key, original_filter, queries) =
             by_table.entry(table).or_insert((key, filter, Vec::new()));
         if *original_key != key || *original_filter != filter {
@@ -107,4 +110,28 @@ select format('comment on trigger capture_business_activity on {table} is %L',{s
 revoke all on private.command_business_activity from public,anon,authenticated,service_role;
 grant insert(actor_id,action,resource_id,resource_kind) on private.command_business_activity to authenticated;"#
     )
+}
+
+#[test]
+fn installer_accepts_previous_and_typed_support_message_statements() {
+    let mut output = Vec::new();
+    install(&mut output, "support_fixture_login").unwrap();
+    let output = String::from_utf8(output).unwrap();
+    let hooks = luminovia_backend::invoice_repository::support_activity_hooks();
+    let [(table, key, filter, [current])] = hooks else {
+        panic!("one support message signature");
+    };
+    assert_eq!(
+        (*table, *key, *filter),
+        ("private.support_messages", "ticket_id", "all")
+    );
+    let previous = sql::CREATED_ASSIST_UPDATE_MESSAGES;
+    let hashes =
+        [previous, *current].map(|query| format!("'{:x}'", Sha256::digest(query.as_bytes())));
+    assert_ne!(hashes[0], hashes[1]);
+    let gate = format!(
+        "resource_kind='support_messages' and encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ({},{})",
+        hashes[0], hashes[1]
+    );
+    assert!(output.contains(&gate));
 }
