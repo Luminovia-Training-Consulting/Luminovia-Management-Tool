@@ -94,10 +94,16 @@ fn main() -> io::Result<()> {
         [cmd, directory, output] if cmd == "zip" => {
             return publish_zip(Path::new(directory), Path::new(output));
         }
-        [cmd, root, dest @ ..] if cmd == "checkout" && dest.len() <= 1 => {
+        [cmd, root, dest @ ..]
+            if (cmd == "checkout" || cmd == "maintenance-inventory") && dest.len() <= 1 =>
+        {
             let history = History::from_checkout(Path::new(root))?;
             if let Some(path) = dest.first() {
                 history.materialize(Path::new(path))?;
+            }
+            if cmd == "maintenance-inventory" {
+                println!("{}", history.maintenance_inventory());
+                return Ok(());
             }
             println!(
                 "count={} fingerprint={} migration_inventory_sha256={}",
@@ -126,7 +132,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             return Err(io::Error::other(
-                "usage: verify-pg-proof structure|installed|candidate | database-summary | release-summary | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
+                "usage: verify-pg-proof structure|installed|candidate | database-summary | release-summary | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
             ));
         }
     };

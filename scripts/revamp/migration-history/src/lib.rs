@@ -12,6 +12,7 @@
 //! migration-history verify history.gz TRUSTED_SHA256 [reviewed-forward-directory]
 //! migration-history materialize history.gz TRUSTED_SHA256 stage/supabase/migrations [reviewed-forward-directory]
 //! migration-history checkout REVIEWED_ROOT [NEW_DIRECTORY]
+//! migration-history maintenance-inventory REVIEWED_ROOT [NEW_DIRECTORY]
 //! ```
 //!
 //! The archive digest covers a single gzip member containing a TSV manifest,
@@ -246,22 +247,39 @@ impl History {
         sha256(format!("[{}]", rows.join(",")).as_bytes())
     }
 
-    /// Match deploy/hostinger/maintenance/daily-updates.mjs migrationInventorySha256.
+    /// Reproduce JSON.stringify's exact key order for PostgreSQL witnesses.
     /// append() restricts filenames to JSON-safe ASCII. Paths always use '/'.
-    pub fn migration_inventory_sha256(&self) -> String {
-        let mut digest = Sha256::new();
-        digest.update(b"[");
+    fn write_inventory(&self, mut write: impl FnMut(&str)) {
+        write("[");
         for (i, (name, data)) in self.sources.iter().enumerate() {
             if i != 0 {
-                digest.update(b",");
+                write(",");
             }
-            digest.update(format!(
+            write(&format!(
                 r#"{{"path":"supabase/migrations/{name}","sha256":"{}"}}"#,
                 sha256(data)
             ));
         }
-        digest.update(b"]");
+        write("]");
+    }
+
+    pub fn migration_inventory_sha256(&self) -> String {
+        let mut digest = Sha256::new();
+        self.write_inventory(|chunk| digest.update(chunk.as_bytes()));
         format!("{:x}", digest.finalize())
+    }
+
+    /// Hash the exact inventory bytes sent to the maintenance caller.
+    /// Each source is hashed once, from the same snapshot used for staging.
+    pub fn maintenance_inventory(&self) -> String {
+        let mut json = String::from(r#"{"migrationInventory":"#);
+        let start = json.len();
+        self.write_inventory(|chunk| json.push_str(chunk));
+        let hash = sha256(&json.as_bytes()[start..]);
+        json.push_str(r#","migrationInventorySha256":""#);
+        json.push_str(&hash);
+        json.push_str(r#""}"#);
+        json
     }
 
     pub fn count(&self) -> usize {
@@ -619,6 +637,39 @@ mod tests {
         let overlap = loose.join("20261213161000_overlap.sql");
         write_new(&overlap, b"select 1;")?;
         assert!(History::from_checkout(root.path()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn maintenance_inventory_binds_staged_bytes_and_sorted_paths() -> io::Result<()> {
+        let root = tempdir()?;
+        let source = root.path().join("supabase/migrations");
+        fs::create_dir_all(&source)?;
+        let first = "-- Grüße\r\n".as_bytes();
+        let second = b"-- second\n";
+        write_new(&source.join(SECOND), second)?;
+        write_new(&source.join(FIRST), first)?;
+        let history = History::from_checkout(root.path())?;
+        fs::write(source.join(FIRST), b"-- changed after loading")?;
+        let staged = root.path().join("staged");
+        history.materialize(&staged)?;
+        let rows = serde_json::json!([
+            {"path": format!("supabase/migrations/{FIRST}"), "sha256": sha256(first)},
+            {"path": format!("supabase/migrations/{SECOND}"), "sha256": sha256(second)}
+        ]);
+        let expected = serde_json::json!({
+            "migrationInventorySha256": sha256(&serde_json::to_vec(&rows)?),
+            "migrationInventory": rows
+        });
+        assert_eq!(history.maintenance_inventory(), expected.to_string());
+        assert_eq!(
+            history.migration_inventory_sha256(),
+            expected["migrationInventorySha256"]
+        );
+        assert_eq!(
+            History::from_directory(&staged)?.maintenance_inventory(),
+            history.maintenance_inventory()
+        );
         Ok(())
     }
 

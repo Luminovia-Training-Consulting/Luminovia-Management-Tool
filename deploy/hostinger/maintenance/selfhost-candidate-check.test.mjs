@@ -3,6 +3,7 @@
  */
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
+import {createHash} from "node:crypto";
 import {EventEmitter} from "node:events";
 import fs, {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {syncBuiltinESMExports} from "node:module";
@@ -12,9 +13,25 @@ import {basename, join, resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 import test from "node:test";
 import {packedHistory} from "../../../scripts/testing/packed-history.mjs";
-import {archivePath} from "../../../scripts/migration-history.mjs";
-import {maintenanceMigrations, migrationInventory} from "./daily-updates.mjs";
+import {archivePath, migrationSources} from "../../../scripts/migration-history.mjs";
+import {maintenanceInventory, migrationInventory} from "./daily-updates.mjs";
 import {acceptedBaselineMigrations, adaptCandidateApiFixture, adaptStagedCandidateApiFixture, allocateCandidatePorts, assertCandidateConfiguration, baselineFixtureMigrations, candidateApiSuites, candidateCommandFailure, candidateContainerHealthDiagnostics, candidateDatabaseCommand, candidateDatabaseMemoryDiagnostics, candidateDatabaseOptions, candidateServiceDiagnostics, changedRuntimeServices, checkCandidate, financialProbeReceipt, migrationWithHistory, ownershipLabel, stageCandidateSource,} from "./selfhost-candidate-check.mjs";
+
+// The local verifier build and fixture subprocesses must never inherit real credentials.
+for (const key of ["GH_TOKEN", "GITHUB_TOKEN"]) {
+    const previous = process.env[key];
+    if (previous === undefined) continue;
+    test.before(() => { delete process.env[key]; });
+    test.after(() => { process.env[key] = previous; });
+}
+
+// Independent fixture reader for parity with the Rust staging and proof command.
+function migrationFixture() {
+    const {archived, loose} = migrationSources(resolve("."));
+    for (const name of loose)
+        archived.set(name, readFileSync(join("supabase/migrations", name)));
+    return archived;
+}
 
 test("only exact unaccepted migrations are deferred from the previous deployment baseline", () => {
     const old = "20261124055710_support_chf_currency.sql";
@@ -693,13 +710,27 @@ test("the remaining batch duration can shorten a migration and a spent budget is
     assert.throws(() => migrationWithHistory(filename, source, 0), /Invalid migration transaction budget/);
 });
 
-test("every actual application migration can be atomically replayed with its exact history source", () => {
+test("every actual application migration can be atomically replayed with its exact history source", (t) => {
     // A fresh CLI replay can accept a source that the retained-data path rejects.
     // Keep the real migration inventory bound to that stricter upgrade contract.
-    const migrations = maintenanceMigrations();
+    const migrations = migrationFixture();
     assert(migrations.size >= 784);
+    const directory = mkdtempSync(join(tmpdir(), "candidate-inventory-"));
+    t.after(() => rmSync(directory, {recursive: true, force: true}));
+    const target = join(directory, "migrations");
+    const sha = bytes => createHash("sha256").update(bytes).digest("hex");
+    const expected = Array.from(migrations, ([name, bytes]) => ({
+        path: "supabase/migrations/" + name, sha256: sha(bytes),
+    }));
+    assert.deepEqual(maintenanceInventory(resolve("."), target), {
+        migrationInventory: expected,
+        migrationInventorySha256: sha(JSON.stringify(expected)),
+    });
+    assert.deepEqual(fs.readdirSync(target).sort(), [...migrations.keys()]);
     for (const [name, bytes] of migrations) {
-        const source = bytes.toString("utf8");
+        const staged = readFileSync(join(target, name));
+        assert.deepEqual(staged, bytes, name);
+        const source = staged.toString("utf8");
         const replay = migrationWithHistory(name, source);
         assert(
             replay.includes(
@@ -712,7 +743,7 @@ test("every actual application migration can be atomically replayed with its exa
 });
 
 test("released migrations without envelopes are wrapped only with their exact source", () => {
-    const migrations = maintenanceMigrations();
+    const migrations = migrationFixture();
     for (const name of [
         "20261123021230_job_material_archiving.sql",
         "20261126205000_lms_portfolio_lifecycle.sql",
@@ -730,7 +761,7 @@ test("released migrations without envelopes are wrapped only with their exact so
 test("job briefing upgrade follows the accepted enquiry migration", () => {
     // An empty database accepts interleaving, but a retained installation cannot
     // replay a newly introduced version older than its applied migration history.
-    const names = [...maintenanceMigrations().keys()];
+    const names = [...migrationFixture().keys()];
     const enquiry = names.find((name) =>
         name.endsWith("_website_enquiry_intake.sql"),
     );
@@ -758,7 +789,7 @@ test("archived native upgrade and loose checkout produce identical PostgreSQL pr
     assert.deepEqual(migrationInventory(scratch), expected);
     assert(!existsSync(join(scratch, archivePath)));
     writeFileSync(join(baseline, expected[0].path), "select 1;");
-    assert.throws(() => stageCandidateSource(baseline, scratch), /overlaps/);
+    assert.throws(() => stageCandidateSource(baseline, scratch), /Invalid maintenance migration inventory/);
 });
 
 test("candidate source stages the actual API contract and catalogue without copying private files or replacing retained runtime data", (t) => {
@@ -785,6 +816,11 @@ test("candidate source stages the actual API contract and catalogue without copy
         readFileSync(join(scratch, "data/course-building-blocks.json")),
         readFileSync(join(source, "data/course-building-blocks.json")),
     );
+    const contracts = "backend/src/contracts";
+    for (const name of ["accounts.json", "portal.json"]) {
+        assert.deepEqual(readFileSync(join(scratch, contracts, name)), readFileSync(join(source, contracts, name)));
+    }
+    rmSync(join(baseline, contracts), {recursive: true});
     const contract = "src/features/developer-api/contract.ts";
     assert.deepEqual(readFileSync(join(scratch, contract)), readFileSync(join(source, contract)));
     writeFileSync(join(scratch, "package.json"), '{"type":"module"}\n');
@@ -807,6 +843,7 @@ test("candidate source stages the actual API contract and catalogue without copy
     const extra = "20990101000000_baseline_only.sql";
     writeFileSync(join(baseline, "supabase/migrations", extra), "select 1;");
     stageCandidateSource(baseline, scratch);
+    assert(!existsSync(join(scratch, contracts)));
     assert(existsSync(join(scratch, "supabase/migrations", extra)));
     assert.equal(
         readFileSync(join(scratch, "deploy/hostinger/clamd.conf"), "utf8"),

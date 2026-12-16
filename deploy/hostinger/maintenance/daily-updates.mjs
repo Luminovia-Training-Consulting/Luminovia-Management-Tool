@@ -4,8 +4,8 @@
 import assert from "node:assert/strict";
 import {execFileSync, spawnSync} from "node:child_process";
 import {createHash} from "node:crypto";
-import {lstatSync, readFileSync} from "node:fs";
-import {migrationSources, requireReplayMode, storageOnlyHistory, storageOnlyMode} from "../../../scripts/migration-history.mjs";
+import {lstatSync} from "node:fs";
+import {requireReplayMode, storageOnlyHistory, storageOnlyMode} from "../../../scripts/migration-history.mjs";
 import {lstat, mkdir, readdir, readFile, writeFile} from "node:fs/promises";
 import {dirname, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -713,25 +713,25 @@ export async function exportCandidate(plan, component, status, root = ROOT) {
     return result;
 }
 
-// Use identical bytes for native staging, proof capture and synchronous promotion.
-export function maintenanceMigrations(root = ROOT) {
+// A single native read authenticates the archive, checks the loose tail,
+// hashes each source and optionally stages exactly those bytes for replay.
+export function maintenanceInventory(root = ROOT, destination) {
     requireReplayMode();
-    const {archived, loose} = migrationSources(root);
-    for (const name of loose) {
-        if (!/^\d{14}_[a-z0-9_]+\.sql$/.test(name)) continue;
-        const path = resolve(root, "supabase/migrations", name);
-        assert(lstatSync(path).isFile(), "Candidate migrations must be regular files.");
-        archived.set(name, readFileSync(path));
-    }
-    assert(archived.size > 0, "Missing candidate migration history.");
-    return archived;
+    const args = ["maintenance-inventory", resolve(root)];
+    if (destination !== undefined) args.push(resolve(destination));
+    const result = spawnSync(proofVerifier(), args, {
+        cwd: ROOT, env: {}, encoding: "utf8", timeout: 60000,
+        maxBuffer: 8 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"],
+    });
+    assert(!result.error && result.status === 0, "Invalid maintenance migration inventory.");
+    const receipt = JSON.parse(result.stdout);
+    assert(Array.isArray(receipt?.migrationInventory) && receipt.migrationInventory.length > 0 &&
+        /^[a-f0-9]{64}$/.test(receipt.migrationInventorySha256), "Invalid maintenance migration receipt.");
+    return receipt;
 }
 
 export function migrationInventory(root = ROOT) {
-    return Array.from(maintenanceMigrations(root), ([name, bytes]) => ({
-        path: "supabase/migrations/" + name,
-        sha256: sha(bytes),
-    }));
+    return maintenanceInventory(root).migrationInventory;
 }
 
 // Validate the installed baseline before using its compact proof identity.

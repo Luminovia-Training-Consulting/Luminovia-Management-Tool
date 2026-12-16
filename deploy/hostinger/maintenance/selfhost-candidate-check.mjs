@@ -13,7 +13,7 @@ import {fileURLToPath} from "node:url";
 import {createConfiguration} from "../../../scripts/testing/fixtures/native-selfhost-env.mjs";
 import {assertLocalDocker, cleanEnvironment,} from "../../../scripts/runtime-lib.mjs";
 import {requireReplayMode} from "../../../scripts/migration-history.mjs";
-import {maintenanceMigrations} from "./daily-updates.mjs";
+import {maintenanceInventory} from "./daily-updates.mjs";
 import {migrationTransaction} from "../../../scripts/migration-transaction.mjs";
 
 export const ownershipLabel = "org.luminovia.candidate";
@@ -333,18 +333,19 @@ export function migrationWithHistory(filename, source, transactionTimeoutMs = mi
 }
 
 // Copy allowed source files without private data or unrelated checkout artifacts.
-function copySource(source, target) {
+function copySource(source, target, exclude) {
     const info = lstatSync(source);
     assert(!info.isSymbolicLink(), "Candidate source symlinks are refused.");
     if (info.isDirectory()) {
         mkdirSync(target, {recursive: true, mode: 0o755});
         for (const entry of readdirSync(source)) {
             if (
+                (exclude && join(source, entry) === exclude) ||
                 entry.startsWith(".env") ||
                 [".local", ".git", "private", "node_modules"].includes(entry)
             )
                 continue;
-            copySource(join(source, entry), join(target, entry));
+            copySource(join(source, entry), join(target, entry), exclude);
         }
     } else {
         assert(info.isFile());
@@ -365,14 +366,23 @@ export function stageCandidateSource(sourceRoot, scratch) {
         "deploy/hostinger/supabase/upstream/volumes",
     ]) {
         rmSync(join(scratch, item), {recursive: true, force: true});
-        copySource(join(sourceRoot, item), join(scratch, item));
+        copySource(join(sourceRoot, item), join(scratch, item),
+            join(sourceRoot, "scripts/revamp/migration-history/target"));
     }
-    const migrations = maintenanceMigrations(sourceRoot);
+    // Current API fixtures import Rust contract JSON. Older releases may
+    // own neither contract, so never inherit one from a previous phase.
+    const contracts = "backend/src/contracts";
+    rmSync(join(scratch, contracts), {recursive: true, force: true});
+    for (const name of ["accounts.json", "portal.json"]) {
+        const source = join(sourceRoot, contracts, name);
+        if (!existsSync(source)) continue;
+        assert(lstatSync(source).isFile(), "Invalid API contract source.");
+        mkdirSync(join(scratch, contracts), {recursive: true});
+        copyFileSync(source, join(scratch, contracts, name));
+    }
     const directory = join(scratch, "supabase/migrations");
     rmSync(directory, {recursive: true, force: true});
-    mkdirSync(directory, {mode: 0o755});
-    for (const [name, bytes] of migrations)
-        writeFileSync(join(directory, name), bytes, {flag: "wx"});
+    const inventory = maintenanceInventory(sourceRoot, directory);
     // Public versioned fixture/catalogue data belongs to the matching source
     // phase. An older baseline may have no data directory at all.
     rmSync(join(scratch, "data"), {recursive: true, force: true});
@@ -389,6 +399,7 @@ export function stageCandidateSource(sourceRoot, scratch) {
     if (existsSync(legacyScannerConfig))
         copySource(legacyScannerConfig, stagedScannerConfig);
     else rmSync(stagedScannerConfig, {force: true});
+    return inventory;
 }
 
 // Discover the candidate's actual API check programs.
@@ -819,7 +830,7 @@ export async function checkCandidate({
         console.log("Candidate: preparing fictional isolated self-host topology.");
         const stageSource = (sourceRoot) =>
             stageCandidateSource(sourceRoot, scratch);
-        stageSource(baselineRoot);
+        const baselineInventory = stageSource(baselineRoot);
         symlinkSync(join(root, "node_modules"), join(scratch, "node_modules"));
         writeFileSync(join(scratch, "package.json"), '{"type":"module"}\n');
         writeFileSync(
@@ -1061,45 +1072,51 @@ export async function checkCandidate({
         await sql(
             "CREATE SCHEMA IF NOT EXISTS supabase_migrations; CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations(version text PRIMARY KEY, statements text[], name text);",
         );
-        const readMigrationNames = () =>
-            readdirSync(join(scratch, "supabase/migrations"))
-                .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
-                .sort();
+        const stagedMigrations = ({migrationInventory}) => {
+            const expected = new Map(migrationInventory.map(({path, sha256}) =>
+                [path.slice("supabase/migrations/".length), sha256]));
+            assert.deepEqual(
+                readdirSync(join(scratch, "supabase/migrations")).sort(),
+                [...expected.keys()],
+                "Staged migration names differ from the verified inventory.",
+            );
+            return expected;
+        };
         let upgradeMigrationBatch;
-        const replay = async (migrations = readMigrationNames(), {upgrade = false} = {}) => {
+        const replay = async (expected, migrations, {upgrade = false} = {}) => {
             assert(
                 migrations.length >= 14,
                 "Complete application history is required.",
             );
             const applied = JSON.parse(
                 await sql(
-                    "SELECT coalesce(json_agg(json_build_object('version',version,'source',statements[1])),'[]'::json)::text FROM supabase_migrations.schema_migrations;",
+                    "SELECT coalesce(json_agg(json_build_object('version',version,'name',name,'source',statements[1])),'[]'::json)::text FROM supabase_migrations.schema_migrations;",
                 ),
             );
             const sources = new Map(
-                migrations.map((name) => [
-                    name.slice(0, 14),
-                    readFileSync(join(scratch, "supabase/migrations", name), "utf8"),
-                ]),
+                migrations.map((name) => {
+                    const source = readFileSync(join(scratch, "supabase/migrations", name), "utf8");
+                    assert.equal(hash(source), expected.get(name), "Staged migration contents changed.");
+                    return [name, source];
+                }),
             );
-            for (const record of applied)
-                assert.equal(
-                    sources.get(record.version),
-                    record.source,
+            const checkRecord = ({version, name, source}) => {
+                const filename = version + "_" + name + ".sql";
+                assert(
+                    /^\d{14}$/.test(version) && typeof name === "string" &&
+                    sources.has(filename) && sources.get(filename) === source,
                     "An applied baseline migration was changed or removed.",
                 );
+            };
+            for (const record of applied) checkRecord(record);
             const versions = new Set(applied.map((record) => record.version));
+            const lastApplied = [...versions].sort().at(-1);
             const batchStartedAt = performance.now();
             let pendingCount = 0;
             for (const filename of migrations)
                 if (!versions.has(filename.slice(0, 14))) {
                     assert(
-                        !applied.length ||
-                        filename.slice(0, 14) >
-                        applied
-                            .map((record) => record.version)
-                            .sort()
-                            .at(-1),
+                        !lastApplied || filename.slice(0, 14) > lastApplied,
                         "Out-of-order candidate migration.",
                     );
                     let transactionTimeoutMs = migrationTransactionTimeoutMs;
@@ -1119,7 +1136,7 @@ export async function checkCandidate({
                         assert(transactionTimeoutMs > 0, "Candidate migration batch deadline exceeded.");
                     }
                     await sql(
-                        migrationWithHistory(filename, sources.get(filename.slice(0, 14)), transactionTimeoutMs),
+                        migrationWithHistory(filename, sources.get(filename), transactionTimeoutMs),
                         transactionTimeoutMs + 30_000,
                     );
                     pendingCount++;
@@ -1132,17 +1149,16 @@ export async function checkCandidate({
             }
             const recorded = JSON.parse(
                 await sql(
-                    "SELECT json_agg(json_build_object('version',version,'source',statements[1]) ORDER BY version)::text FROM supabase_migrations.schema_migrations;",
+                    "SELECT json_agg(json_build_object('version',version,'name',name,'source',statements[1]) ORDER BY version)::text FROM supabase_migrations.schema_migrations;",
                 ),
             );
             assert.equal(recorded.length, migrations.length);
-            for (const record of recorded)
-                assert.equal(hash(record.source), hash(sources.get(record.version)));
-            return migrations;
+            for (const record of recorded) checkRecord(record);
         };
-        const baselineMigrations = acceptedBaselineMigrations(readMigrationNames());
+        const baselineSources = stagedMigrations(baselineInventory);
+        const baselineMigrations = acceptedBaselineMigrations([...baselineSources.keys()]);
         const fixtureMigrations = baselineFixtureMigrations(baselineMigrations);
-        let migrations = await replay(fixtureMigrations);
+        await replay(baselineSources, fixtureMigrations);
         await sql("NOTIFY pgrst,'reload schema';");
         const fixtureEnvironment = {
             SUPABASE_URL: "https://127.0.0.1:" + ports.api,
@@ -1182,7 +1198,7 @@ export async function checkCandidate({
         });
         if (fixtureMigrations !== baselineMigrations) {
             console.log("Candidate: completing the exact baseline migration history after fictional provisioning.");
-            migrations = await replay(baselineMigrations);
+            await replay(baselineSources, baselineMigrations);
             await sql("NOTIFY pgrst,'reload schema';");
         }
         const probe = join(
@@ -1208,7 +1224,7 @@ export async function checkCandidate({
         const baselineRoles = JSON.parse(await sql(roleSnapshotSQL));
         // Stop writers before replacing mounted source; all data, keys and volumes survive.
         await compose(["stop"], {timeout: 120000});
-        stageSource(candidateRoot);
+        const candidateInventory = stageSource(candidateRoot);
         await renderConfiguration();
         assert.match(baselineImages.db, /^supabase\/postgres:17\./);
         assert.match(
@@ -1247,7 +1263,9 @@ export async function checkCandidate({
             assert.equal(value.State.Status, "running");
             if (name !== "web") assert.equal(value.State.Health.Status, "healthy");
         }
-        migrations = await replay(readMigrationNames(), {upgrade: true});
+        const candidateSources = stagedMigrations(candidateInventory);
+        const migrations = [...candidateSources.keys()];
+        await replay(candidateSources, migrations, {upgrade: true});
         assert.deepEqual(
             JSON.parse(await sql(roleSnapshotSQL)),
             baselineRoles,
@@ -1396,18 +1414,17 @@ export async function checkCandidate({
             fictionalOnly: true,
         };
         if (proofOutput && baselineImages.db !== configuration.services.db.image) {
-            const migrationInventory = migrations.map((name) => ({
-                path: "supabase/migrations/" + name,
-                sha256: hash(readFileSync(join(scratch, "supabase/migrations", name))),
-            }));
+            // Bind the final proof to the bytes replayed, even after the API probes.
+            assert.deepEqual(maintenanceInventory(scratch), candidateInventory,
+                "The candidate migration inventory changed after replay.");
             postgresProof = {
                 schemaVersion: 1,
                 sourceImage: baselineImages.db,
                 targetImage: configuration.services.db.image,
                 postgresMajor: 17,
                 sourceCommit: baselineCommit,
-                migrationInventory,
-                migrationInventorySha256: hash(JSON.stringify(migrationInventory)),
+                migrationInventory: candidateInventory.migrationInventory,
+                migrationInventorySha256: candidateInventory.migrationInventorySha256,
                 validation: {
                     kind: "isolated-selfhost-upgrade-fixture",
                     passed: true,
