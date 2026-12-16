@@ -13,6 +13,7 @@ pub(super) mod handover;
 pub(super) mod offers;
 mod review;
 pub(super) mod starts;
+mod wire_read_dao;
 
 pub(super) use cancel::cancel;
 pub(super) use review::{review, withdraw};
@@ -215,14 +216,18 @@ pub(super) async fn transfer(db: &mut PgConnection, key: &str, directed: bool) -
     crate::invoice_repository::row_dao::release_write_rooms()
         .drain(&mut *db)
         .await?;
-    sqlx::query(
-        "update private.release_write_rooms set owner_id=auth.uid() where owner_id=$1::text::uuid",
-    )
-    .bind(&old.teacher)
-    .execute(&mut *db)
-    .await?;
+    wire_read_dao::transfer_rooms(db, &old.teacher).await?;
     old.leave(db).await?;
-    sqlx::query("insert into private.release_write_events(claim_id,actor_id,event_type) values ($1::text::uuid,auth.uid(),$2)").bind(key).bind(if directed{"substituted_out"}else{"cancelled"}).execute(&mut *db).await?;
+    wire_read_dao::event(
+        db,
+        key,
+        if directed {
+            "substituted_out"
+        } else {
+            "cancelled"
+        },
+    )
+    .await?;
     if directed {
         notify(db, "claim_cancelled", key, &[old.teacher]).await?
     }
@@ -289,7 +294,7 @@ async fn close_assignment(db: &mut PgConnection, claim: &str) -> Result<()> {
         "handoff" => "",
     )
     .await?;
-    sqlx::query("update private.release_write_slots set released_at=$1::text::timestamptz where released_at is null").bind(&now).execute(db).await?;
+    wire_read_dao::release_slots(db, &now).await?;
     Ok(())
 }
 

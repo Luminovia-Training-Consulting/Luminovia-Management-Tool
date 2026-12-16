@@ -1,5 +1,7 @@
 use super::*;
 
+mod wire_read_dao;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Target {
@@ -60,34 +62,17 @@ pub(super) async fn begin(db: &mut PgConnection, input: Target) -> Result<Value>
     let document = document.ok_or(STATE)?;
     // The global deletion lock and the document lock were acquired in
     // earlier statements. Observe both guards together after those locks.
-    let guards: Option<(bool, bool, Option<String>)> = sqlx::query_as(
-        "select f.operation_fence,f.storage_fence,l.id::text
-         from private.file_worker_fence_facts f
-         left join private.file_worker_lease l on l.document_id=f.document_id
-         where f.document_id=$1::text::uuid limit 1",
-    )
-    .bind(&document)
-    .fetch_optional(&mut *db)
-    .await?;
+    let guards = wire_read_dao::guards(db, &document).await?;
     if !matches!(guards, Some((false, false, None))) {
         return Err(STATE);
     }
-    let lease: String = sqlx::query_scalar(
-        "insert into private.file_worker_lease(document_id,version_id)
-        values($1::text::uuid,$2::text::uuid) returning id::text",
-    )
-    .bind(document)
-    .bind(id(&input.p_version_id)?)
-    .fetch_one(db)
-    .await?;
+    let lease = wire_read_dao::begin(db, &document, &id(&input.p_version_id)?).await?;
     Ok(json!(lease))
 }
 
 pub(super) async fn end(db: &mut PgConnection, input: Lease) -> Result<Value> {
     context(db, "luminovia.file_worker_lease", &id(&input.p_lease_id)?).await?;
-    sqlx::query("delete from private.file_worker_lease")
-        .execute(db)
-        .await?;
+    wire_read_dao::end(db).await?;
     Ok(Value::Null)
 }
 
@@ -227,10 +212,7 @@ pub(super) async fn scan(
         return Err(BAD);
     }
     let updated = if matches!(operation, Scan::Start) {
-        sqlx::query("update private.file_worker_scan_version set status=$1")
-            .bind(state)
-            .execute(&mut *db)
-            .await?
+        wire_read_dao::scanning_version(db, state).await?
     } else {
         sqlx::query(crate::admin_activity::FILE)
             .bind(state)
@@ -238,21 +220,18 @@ pub(super) async fn scan(
             .bind(scanner)
             .execute(&mut *db)
             .await?
+            .rows_affected()
     };
-    if updated.rows_affected() != 1 {
+    if updated != 1 {
         return Err(STATE);
     }
-    let updated = sqlx::query("update private.file_worker_scan_document set status=$1")
-        .bind(state)
-        .execute(&mut *db)
-        .await?;
-    if updated.rows_affected() != 1 {
+    let updated = wire_read_dao::scan_document(db, state).await?;
+    if updated != 1 {
         return Err(STATE);
     }
     if matches!(operation, Scan::Clean(..)) && kind == "organisation_contract" {
-        let result=sqlx::query("update private.file_worker_contract set retained_at=$1::text::timestamptz where retained_at is null")
-            .bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
-        if result.rows_affected() != 1 {
+        let result = wire_read_dao::retain(db, &jiff::Timestamp::now().to_string()).await?;
+        if result != 1 {
             return Err(STATE);
         }
     }

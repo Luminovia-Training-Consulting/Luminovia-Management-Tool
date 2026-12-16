@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 use crate::invoice_repository::grading::score::Decimal;
 
 // Preserve PostgreSQL numeric's division scale for grades. Extremely small
@@ -214,12 +215,15 @@ pub async fn execute_ags(
     let deployment = text(&t, "id")?;
     if action == "list" {
         let (after, n) = page(v)?;
-        let rows=sqlx::query("select id::text,label,score_maximum::text,resource_link_id::text,resource_id,tag,starts_at::text,ends_at::text
- from private.lw_items where archived_at is null and ($1::text is null or id>$1::text::uuid)
- and ($2::text is null or resource_id=$2) and ($3::text is null or tag=$3)
- and ($4::text is null or resource_link_id=$4::text::uuid) order by id limit $5")
-            .bind(after).bind(string(v,"resource_id")?).bind(string(v,"tag")?).bind(optional_id(v,"resource_link_id")?).bind(n)
-            .fetch_all(db).await?;
+        let rows = wire_read_dao::list(
+            db,
+            after.as_deref(),
+            string(v, "resource_id")?,
+            string(v, "tag")?,
+            optional_id(v, "resource_link_id")?.as_deref(),
+            n,
+        )
+        .await?;
         let result = Value::Array(rows.iter().map(item).collect::<Result<_>>()?);
         return response(result);
     }
@@ -228,14 +232,14 @@ pub async fn execute_ags(
     }
     let key = id(s.p_item.as_deref().ok_or(BAD)?)?;
     local_context!(&mut *db, "lti_item" => &key).await?;
-    let row=sqlx::query("select id::text,label,score_maximum::text,resource_link_id::text,resource_id,tag,starts_at::text,ends_at::text
- from private.lw_items where archived_at is null for no key update").fetch_optional(&mut *db).await?.ok_or(MISSING)?;
+    let row = wire_read_dao::item_lock(db).await?.ok_or(MISSING)?;
     let result = match action {
         "read" => item(&row),
         "delete" => {
             let action_at = jiff::Timestamp::now().to_string();
-            if sqlx::query("update private.lw_retire_items set archived_at=$1::text::timestamptz where archived_at is null")
-                .bind(action_at).execute(db).await?.rows_affected()!=1{return Err(MISSING)}
+            if wire_read_dao::retire(db, &action_at).await? != 1 {
+                return Err(MISSING);
+            }
             Ok(Value::Bool(true))
         }
         "update" => write(db, deployment, Some(&row), v).await,
@@ -268,32 +272,30 @@ async fn write(
             .await?
             .ok_or(MISSING)?;
     }
-    let stmt = if let Some(row) = prior {
+    if let Some(row) = prior {
         if v.get("resourceLinkId").is_some()
             && row.try_get::<Option<&str>, _>("resource_link_id")? != link.as_deref()
         {
             return Err(BAD);
         }
-        sqlx::query("update private.lw_edit_items set label=$1,score_maximum=$2::text::numeric,resource_id=$3,tag=$4,starts_at=$5::text::timestamptz,ends_at=$6::text::timestamptz
- where archived_at is null returning id::text,label,score_maximum::text,resource_link_id::text,resource_id,tag,starts_at::text,ends_at::text")
-    } else {
-        sqlx::query("insert into private.lw_new_items(label,score_maximum,resource_id,tag,starts_at,ends_at,registration_id,resource_link_id)
- values($1,$2::text::numeric,$3,$4,$5::text::timestamptz,$6::text::timestamptz,$7::text::uuid,$8::text::uuid)
- returning id::text,label,score_maximum::text,resource_link_id::text,resource_id,tag,starts_at::text,ends_at::text")
-    };
-    let stmt = stmt
-        .bind(label)
-        .bind(max.to_string())
-        .bind(resource)
-        .bind(tag)
-        .bind(start.map(utc))
-        .bind(end.map(utc));
-    let stmt = if prior.is_some() {
-        stmt
-    } else {
-        stmt.bind(deployment).bind(link)
-    };
-    item(&stmt.fetch_optional(db).await?.ok_or(MISSING)?)
+    }
+    let start = start.map(utc);
+    let end = end.map(utc);
+    let row = wire_read_dao::write(
+        db,
+        prior.is_some(),
+        label,
+        &max.to_string(),
+        resource,
+        tag,
+        start.as_deref(),
+        end.as_deref(),
+        deployment,
+        link.as_deref(),
+    )
+    .await?
+    .ok_or(MISSING)?;
+    item(&row)
 }
 async fn results(db: &mut PgConnection, max: f64, v: &Value) -> Result<Value> {
     let (after, n) = page(v)?;
@@ -351,17 +353,17 @@ async fn score(
         Some(score_ratio(n, d))
     };
     local_context!(&mut *db, "lti_subject" => &subject).await?;
-    for sql in [
-        "select subject_id from private.lw_subjects for share",
-        "select id from private.lw_learner_profile for share",
-        "select user_id from private.lw_learner_role for share",
-        "select user_id from private.lw_membership for share",
-        "select user_id from private.lw_enrolment for share",
+    use wire_read_dao::ScoreFact;
+    for fact in [
+        ScoreFact::Subject,
+        ScoreFact::Profile,
+        ScoreFact::Role,
+        ScoreFact::Membership,
+        ScoreFact::Enrolment,
     ] {
-        sqlx::query(sql)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(MISSING)?;
+        if !wire_read_dao::score_fact(db, fact).await? {
+            return Err(MISSING);
+        }
     }
     // The line item lock serializes all scores on this column. Late events are
     // acknowledged without overwriting newer results or clearing their comments.
@@ -381,12 +383,25 @@ async fn score(
         if stamp(text(&old, "source_at")?)?.as_microsecond() >= at.as_microsecond() {
             return Ok(Value::Bool(true));
         }
-        if sqlx::query("update private.lw_scores set source_at=$1::text::timestamptz,score_ratio=$2::text::numeric,activity_progress=$3,grading_progress=$4,comment=$5
- where source_at<$1::text::timestamptz").bind(utc(at)).bind(ratio).bind(activity).bind(grading).bind(comment).execute(db).await?.rows_affected()!=1{return Err(DENIED)}
+        if wire_read_dao::update_score(db, &utc(at), ratio.as_deref(), activity, grading, comment)
+            .await?
+            != 1
+        {
+            return Err(DENIED);
+        }
     } else {
-        sqlx::query("insert into private.lw_scores(registration_id,line_item_id,subject_id,source_at,score_ratio,activity_progress,grading_progress,comment)
- values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4::text::timestamptz,$5::text::numeric,$6,$7,$8)")
-        .bind(deployment).bind(key).bind(subject).bind(utc(at)).bind(ratio).bind(activity).bind(grading).bind(comment).execute(db).await?;
+        wire_read_dao::insert_score(
+            db,
+            deployment,
+            key,
+            &subject,
+            &utc(at),
+            ratio.as_deref(),
+            activity,
+            grading,
+            comment,
+        )
+        .await?;
     }
     Ok(Value::Bool(true))
 }

@@ -1,5 +1,6 @@
 use super::*;
 use crate::invoice_repository::records::cents;
+mod wire_read_dao;
 pub(super) async fn lock(db: &mut PgConnection, run: Option<&str>) -> Result<()> {
     let teachers = crate::invoice_repository::projection_dao::consent_requests()
         .scalar_all::<String>(&mut *db)
@@ -28,11 +29,7 @@ pub(super) async fn lock(db: &mut PgConnection, run: Option<&str>) -> Result<()>
     crate::invoice_repository::row_dao::replan_claims()
         .drain(&mut *db)
         .await?;
-    sqlx::query(
-        "select id from private.replan_slots where released_at is null order by id for update",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    wire_read_dao::lock_slots(db).await?;
     crate::invoice_repository::row_dao::replan_courses()
         .drain(&mut *db)
         .await?;
@@ -86,10 +83,23 @@ async fn record(
         let share = i64::from(
             crate::platform_split::earned_share(budget, budget - total).map_err(|_| INVALID)?,
         );
-        sqlx::query("insert into private.replan_ledger(amendment_id,claim_id,organisation_id,currency,gross_amount,gross_total_amount,lecturer_net_amount,lecturer_net_total_amount,platform_amount,platform_total_amount,platform_percent)
- values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,$5::text::numeric,$6::text::numeric,$7::text::numeric,$8::text::numeric,$9::text::numeric,$10::text::numeric,$11::text::numeric)")
- .bind(&key).bind(&c.claim).bind(text(&s.row,"ledger_company")?).bind(text(&s.row,"gross_currency")?)
- .bind(numeric(gross)).bind(numeric(budget)).bind(numeric(rate)).bind(numeric(total)).bind(numeric(gross-rate)).bind(numeric(budget-total)).bind(numeric(share)).execute(db).await?;
+        wire_read_dao::ledger(
+            db,
+            &key,
+            &c.claim,
+            text(&s.row, "ledger_company")?,
+            text(&s.row, "gross_currency")?,
+            [
+                numeric(gross),
+                numeric(budget),
+                numeric(rate),
+                numeric(total),
+                numeric(gross - rate),
+                numeric(budget - total),
+                numeric(share),
+            ],
+        )
+        .await?;
     }
     Ok(key)
 }

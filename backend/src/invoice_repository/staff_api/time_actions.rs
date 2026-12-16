@@ -5,6 +5,8 @@ use crate::{identifiers::parse_uuid_bytes, invoice_repository::records::instant}
 use jiff::Timestamp;
 use sqlx::postgres::PgRow;
 
+mod wire_read_dao;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct History {
@@ -72,8 +74,7 @@ fn input_time(s: &str) -> Result<Timestamp> {
 }
 async fn scope(db: &mut PgConnection, key: &str) -> Result<(String, bool, bool)> {
     local_context!(&mut *db, "time_id" => key).await?;
-    sqlx::query_as("select id::text,review,exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) from private.staff_time_actor")
-        .fetch_optional(db).await?.ok_or(DENIED)
+    wire_read_dao::scope(db).await?.ok_or(DENIED)
 }
 async fn item(db: &mut PgConnection) -> Result<Value> {
     let row = crate::invoice_repository::projection_dao::staff_time_items()
@@ -92,8 +93,7 @@ pub(super) async fn history(db: &mut PgConnection, p: History) -> Result<Value> 
     {
         return Err(DENIED);
     }
-    let mut rows=sqlx::query("select id::text,timesheet_id::text,actor_id::text,action,before_state::text,after_state::text,created_at::text
-        from private.staff_time_history order by created_at,id limit 50001").fetch(db);
+    let mut rows = wire_read_dao::history(db);
     let mut items = Vec::new();
     let mut bytes = 0;
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
@@ -198,9 +198,7 @@ async fn record(
 ) -> Result<Value> {
     let after = item(db).await?;
     let before = previous.map(prior).transpose()?.map(|v| v.to_string());
-    one(sqlx::query("insert into private.staff_clock_events(timesheet_id,actor_id,action,before_state,after_state)
-        values($1::text::uuid,auth.uid(),$2,$3::text::jsonb,$4::text::jsonb)")
-        .bind(key).bind(action).bind(before).bind(after.to_string()).execute(&mut *db).await?.rows_affected())?;
+    one(wire_read_dao::event(db, key, action, before, after.to_string()).await?)?;
     one(crate::invoice_repository::journal_dao::staff_clock_audit(
         db,
         &(format!("timesheet.{action}")),
@@ -364,10 +362,7 @@ pub(super) async fn manage(db: &mut PgConnection, p: Manage) -> Result<Value> {
     .await?
     .rows_affected())?;
     if !submit {
-        one(sqlx::query("insert into private.staff_clock_notice(user_id,kind,resource_id)
-          values($1::text::uuid,'timesheet_reviewed',$2::text::uuid)
-          on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=$3::text::timestamptz")
-          .bind(owner).bind(key).bind(&now).execute(db).await?.rows_affected())?;
+        one(wire_read_dao::notice(db, &owner, &key, &now).await?)?;
     }
     Ok(result)
 }

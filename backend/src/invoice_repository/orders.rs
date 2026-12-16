@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use std::collections::BTreeSet;
 pub(super) mod recorded;
+mod wire_read_dao;
 
 type Result<T> = std::result::Result<T, ReadError>;
 
@@ -101,13 +102,7 @@ async fn recipient(db: &mut PgConnection, actor: Option<&str>) -> Result<Option<
     // Explicitly clearing the contact disables the implicit default.
     let target = match preferred {
         Some(configured) => configured,
-        None => {
-            super::ordered_rows::newest_id(
-                db,
-                sqlx::query("select id::text,created_at::text from private.order_contacts"),
-            )
-            .await?
-        }
+        None => wire_read_dao::newest_contact(db).await?,
     };
     let contact = if let Some(id) = target {
         crate::invoice_repository::projection_dao::order_contacts_for_id(&id)
@@ -119,12 +114,21 @@ async fn recipient(db: &mut PgConnection, actor: Option<&str>) -> Result<Option<
         None
     };
     let mut choice = None;
-    for r in bounded(sqlx::query("select a.user_id::text,a.created_at::text,e.email::text from private.order_accounts a join private.order_addresses e on e.id=a.user_id limit 50001").fetch_all(db).await?)?{
- let who:String=r.try_get("user_id")?;
- let Some(email)=r.try_get::<Option<&str>,_>("email")?.filter(|s|valid(s)) else{continue};
- let rank=(actor!=Some(who.as_str()),contact.as_ref().is_some_and(|s|*s!=email.to_lowercase()),stamp(r.try_get("created_at")?)?,who);
- if choice.as_ref().is_none_or(|old|rank<*old){choice=Some(rank)}
- }
+    for r in bounded(wire_read_dao::accounts(db).await?)? {
+        let who: String = r.try_get("user_id")?;
+        let Some(email) = r.try_get::<Option<&str>, _>("email")?.filter(|s| valid(s)) else {
+            continue;
+        };
+        let rank = (
+            actor != Some(who.as_str()),
+            contact.as_ref().is_some_and(|s| *s != email.to_lowercase()),
+            stamp(r.try_get("created_at")?)?,
+            who,
+        );
+        if choice.as_ref().is_none_or(|old| rank < *old) {
+            choice = Some(rank);
+        }
+    }
     Ok(choice.map(|(_, _, _, id)| id))
 }
 async fn send(

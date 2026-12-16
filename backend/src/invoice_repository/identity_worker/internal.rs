@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 use crate::invoice_repository::role_authority::rank;
 fn authorize(a: &Authority, role: &str, org: Option<&str>, existing: &[String]) -> Result<()> {
     let authority = a.roles.iter().map(|r| rank(r)).max().unwrap_or_default();
@@ -45,8 +46,7 @@ pub async fn complete_account_creation(
 ) -> Result<()> {
     let db = &mut **tx;
     begin(db, installation, "creation", creation).await?;
-    let r=sqlx::query("select actor_id::text,email,display_name,requested_role,organisation_id::text,participant_organisation_id::text,participant_class_id::text
- from private.identity_creation where status='reserved' for update").fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    let r = wire_read_dao::creation(&mut *db).await?.ok_or(BAD)?;
     if !success {
         let failed = sqlx::query(crate::worker_transitions::CREATE_FAILED)
             .execute(db)
@@ -89,7 +89,9 @@ pub async fn complete_account_creation(
         )
         .await?;
     }
-    if sqlx::query("update private.identity_creation set status='created',auth_user_id=$1::text::uuid where status='reserved'").bind(&user).execute(&mut *db).await?.rows_affected()!=1{return Err(CONFLICT)}
+    if wire_read_dao::created(&mut *db, &user).await? != 1 {
+        return Err(CONFLICT);
+    }
     audit(
         db,
         actor,
@@ -138,7 +140,7 @@ async fn complete(
     let db = &mut **tx;
     let id = begin(db, installation, "invitation", invitation).await?;
     let user = user.map(uuid).transpose()?;
-    let r=sqlx::query("select actor_id::text,email,requested_role,display_name,organisation_id::text from private.identity_invitation where status='reserved' for update").fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    let r = wire_read_dao::invitation(&mut *db).await?.ok_or(BAD)?;
     let actor = r.try_get::<&str, _>("actor_id")?;
     let role = r.try_get::<&str, _>("requested_role")?;
     let org = r.try_get::<Option<&str>, _>("organisation_id")?;
@@ -209,11 +211,13 @@ pub async fn claim_company_participant_invitation(
 ) -> Result<Value> {
     let db = &mut **tx;
     let request = begin(db, installation, "claim", request).await?;
-    let Some(d)=sqlx::query("select organisation_id::text,invitation_id::text from private.identity_dispatch where status='pending' and invitation_id is not null for update").fetch_optional(&mut *db).await? else{return Ok(json!({"deliver":false}))};
+    let Some(d) = wire_read_dao::dispatch(&mut *db).await? else {
+        return Ok(json!({"deliver":false}));
+    };
     let invitation = d.try_get::<&str, _>("invitation_id")?;
     let org = d.try_get::<&str, _>("organisation_id")?;
     local_context!(&mut *db, "identity_invite" => invitation).await?;
-    let r=sqlx::query("select email,display_name,idempotency_key::text from private.identity_invitation where status='reserved' and requested_role='participant' and organisation_id=$1::text::uuid for update").bind(org).fetch_optional(&mut *db).await?;
+    let r = wire_read_dao::participant_invitation(&mut *db, org).await?;
     if sqlx::query(crate::worker_transitions::DISPATCH)
         .bind(if r.is_some() { "sending" } else { "failed" })
         .execute(db)

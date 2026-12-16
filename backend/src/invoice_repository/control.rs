@@ -2,7 +2,7 @@
 //! deduplicating scheduled jobs and assembling complete feedback cohorts.
 use super::{
     InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError,
-    period::{bounded, bounded_rows, date, midnight},
+    period::{bounded, date, midnight},
     records::instant,
     vacancies,
 };
@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::BTreeMap;
+mod wire_read_dao;
 pub(super) const JOBS: &str="select id::text as job_id,title,customer_name,capacity::bigint from private.control_jobs_v2
                 where id in (select job_id from private.control_job_times where starts_at>=$1::text::timestamptz and starts_at<$2::text::timestamptz) limit $3";
 const DISPLAY: usize = 200;
@@ -46,14 +47,7 @@ impl Window {
         // Count distinct jobs against the safety bound, retaining only the
         // displayed titles even when many sessions lack materials.
         let mut missing = Vec::new();
-        let query = sqlx::query(
-            "select distinct id::text,title from private.control_material
-             where starts_at>=$1::text::timestamptz and starts_at<$2::text::timestamptz
-             order by 1 limit $3",
-        )
-        .bind(&self.start)
-        .bind(&self.end);
-        bounded_rows(db, query, |row| {
+        wire_read_dao::missing_material(db, &self.start, &self.end, |row| {
             if missing.len() < DISPLAY {
                 missing.push(json!({"id":text(&row,0)?,"title":text(&row,1)?}));
             }
@@ -200,31 +194,37 @@ impl InvoiceRepository {
                 let unstaffed = window.jobs(&mut tx).await?;
                 let missing = window.missing_material(&mut tx).await?;
                 let mut cancellations = vec![];
-                for r in sqlx::query("select id::text,job_id::text,title,lecturer_id::text,event_type::text,created_at::text from private.control_cancellations c
- where created_at>=$1::text::timestamptz and created_at<$2::text::timestamptz order by c.created_at desc,c.id limit 200").bind(&window.start).bind(&window.end).fetch_all(&mut *tx).await?{
- cancellations.push(json!({"id":text(&r,0)?,"job_id":text(&r,1)?,"title":text(&r,2)?,"lecturer_id":text(&r,3)?,"event_type":text(&r,4)?,"created_at":instant(text(&r,5)?)?}));
- }
+                for r in wire_read_dao::cancellations(&mut tx, &window.start, &window.end).await? {
+                    cancellations.push(json!({"id":text(&r,0)?,"job_id":text(&r,1)?,"title":text(&r,2)?,"lecturer_id":text(&r,3)?,"event_type":text(&r,4)?,"created_at":instant(text(&r,5)?)?}));
+                }
                 let mut tasks = vec![];
-                for r in sqlx::query("select id::text,title,due_at::text,state::text,assignee_id::text from private.control_tasks t
- where due_at>=$1::text::timestamptz and due_at<$2::text::timestamptz and due_at<$3::text::timestamptz order by t.due_at,t.id limit 200").bind(&window.start).bind(&window.end).bind(Timestamp::now().to_string()).fetch_all(&mut *tx).await?{
- tasks.push(json!({"id":text(&r,0)?,"title":text(&r,1)?,"due_at":instant(text(&r,2)?)?,"state":text(&r,3)?,"assignee_id":text(&r,4)?}));
- }
+                for r in wire_read_dao::tasks(
+                    &mut tx,
+                    &window.start,
+                    &window.end,
+                    Timestamp::now().to_string(),
+                )
+                .await?
+                {
+                    tasks.push(json!({"id":text(&r,0)?,"title":text(&r,1)?,"due_at":instant(text(&r,2)?)?,"state":text(&r,3)?,"assignee_id":text(&r,4)?}));
+                }
                 let mut requests = vec![];
-                for r in sqlx::query("select id::text,organisation_id::text,name,title,status::text,job_id::text,created_at::text from private.control_requests r
- where created_at>=$1::text::timestamptz and created_at<$2::text::timestamptz order by r.created_at desc,r.id limit 200").bind(&window.start).bind(&window.end).fetch_all(&mut *tx).await?{
- requests.push(json!({"id":text(&r,0)?,"organisation_id":text(&r,1)?,"organisation_name":text(&r,2)?,"title":text(&r,3)?,"status":text(&r,4)?,"job_id":r.try_get::<Option<&str>,_>(5)?,"created_at":instant(text(&r,6)?)?}));
- }
+                for r in wire_read_dao::requests(&mut tx, &window.start, &window.end).await? {
+                    requests.push(json!({"id":text(&r,0)?,"organisation_id":text(&r,1)?,"organisation_name":text(&r,2)?,"title":text(&r,3)?,"status":text(&r,4)?,"job_id":r.try_get::<Option<&str>,_>(5)?,"created_at":instant(text(&r,6)?)?}));
+                }
                 let mut expiring = vec![];
                 if contracts {
-                    for r in sqlx::query("select id::text,user_id::text,expires_at::text from private.control_contracts c where expires_at>=$1::text::timestamptz and expires_at<$2::text::timestamptz order by c.expires_at,c.id limit 200").bind(&window.start).bind(&window.end).fetch_all(&mut *tx).await?{
- expiring.push(json!({"id":text(&r,0)?,"user_id":text(&r,1)?,"expires_at":instant(text(&r,2)?)?}));
- }
+                    for r in wire_read_dao::contracts(&mut tx, &window.start, &window.end).await? {
+                        expiring.push(json!({"id":text(&r,0)?,"user_id":text(&r,1)?,"expires_at":instant(text(&r,2)?)?}));
+                    }
                 }
                 let mut topics = vec![];
                 if qualifications {
-                    for r in sqlx::query("select user_id::text,topic_id::text,label_de,label_en,valid_until::text from private.control_qualifications q where valid_until>=$1::text::timestamptz and valid_until<$2::text::timestamptz order by q.valid_until,q.user_id,q.topic_id limit 200").bind(&window.start).bind(&window.end).fetch_all(&mut *tx).await?{
- topics.push(json!({"user_id":text(&r,0)?,"topic_id":text(&r,1)?,"label_de":text(&r,2)?,"label_en":text(&r,3)?,"valid_until":instant(text(&r,4)?)?}));
- }
+                    for r in
+                        wire_read_dao::qualifications(&mut tx, &window.start, &window.end).await?
+                    {
+                        topics.push(json!({"user_id":text(&r,0)?,"topic_id":text(&r,1)?,"label_de":text(&r,2)?,"label_en":text(&r,3)?,"valid_until":instant(text(&r,4)?)?}));
+                    }
                 }
                 let (preparation, quality) = if courses {
                     window.courses(&mut tx).await?

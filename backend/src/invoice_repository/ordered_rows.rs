@@ -64,9 +64,9 @@ pub(super) async fn number(
 
 /// Select a key by creation time, breaking ties by UUID. The query
 /// supplies only IDs and times. Fetch personal content for the winner.
-pub(super) async fn newest_id(
+pub(super) async fn newest_id<A: sqlx::IntoArguments<Postgres>>(
     db: &mut PgConnection,
-    query: Query<'_, Postgres, PgArguments>,
+    query: Query<'_, Postgres, A>,
 ) -> Result<Option<String>, ReadError> {
     let mut keys = query.fetch(db);
     let mut latest = None;

@@ -14,6 +14,7 @@ use crate::{
 };
 use jiff::{civil::Date, tz::TimeZone};
 use std::collections::BTreeMap;
+mod wire_read_dao;
 const REVIEW: ReadError = ReadError::FinancialReview;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -33,8 +34,7 @@ struct Day {
 impl Day {
     async fn load(db: &mut PgConnection, session: &str, zone: &str) -> Result<Self> {
         let zone = TimeZone::get(zone).map_err(|_| INVALID)?;
-        let rows=bounded(sqlx::query("select s.id::text,s.starts_at::text,s.ends_at::text,s.released_at is null active from private.sick_slots s order by s.starts_at,s.id limit 50001 for update")
- .fetch_all(db).await?)?;
+        let rows = bounded(wire_read_dao::slots(db).await?)?;
         let mut slots = Vec::with_capacity(rows.len());
         let mut selection = None;
         let mut by_date = BTreeMap::new();
@@ -217,8 +217,7 @@ impl Price {
     }
 }
 async fn detach(db: &mut PgConnection, source: &Locked, day: &Day) -> Result<()> {
-    let freed=sqlx::query("update private.sick_slots set released_at=$1::text::timestamptz where id=any($2::text[]::uuid[]) and released_at is null")
- .bind(utc(day.now)).bind(&day.ids).execute(&mut *db).await?;
+    let freed = wire_read_dao::release_slots(db, utc(day.now), &day.ids).await?;
     if freed.rows_affected() != day.ids.len() as u64 {
         return Err(STALE);
     }
@@ -287,8 +286,15 @@ async fn issue(
         .await?;
     local_context!(&mut *db, "sick_day" => if retired { source.claim.as_str() } else { "" })
         .await?;
-    sqlx::query("insert into private.sick_days(job_id,source_claim_id,teaching_date,released_count,released_gross) values($1::text::uuid,$2::text::uuid,$3::text::date,$4,$5::text::numeric)")
- .bind(&key).bind(&source.claim).bind(day.date.to_string()).bind(count).bind(money(gross)?).execute(&mut *db).await?;
+    wire_read_dao::record_day(
+        db,
+        &key,
+        &source.claim,
+        day.date.to_string(),
+        count,
+        money(gross)?,
+    )
+    .await?;
     local_context!(&mut *db, "sick_day" => "").await?;
     sqlx::query("insert into private.release_write_events(claim_id,actor_id,event_type) values($1::text::uuid,auth.uid(),'emergency_day_released')").bind(&source.claim).execute(&mut *db).await?;
     audit(
@@ -313,9 +319,7 @@ pub(in crate::invoice_repository::jobs) async fn report(
     if !source.own {
         return Err(DENIED);
     }
-    let r=sqlx::query("select c.status,o.course_run_id::text,o.time_zone,o.rate_unit,o.amount::text,o.total_amount::text,o.gross_amount::text,o.gross_total_amount::text,
- o.pricing_mode,o.lecturer_net_amount::text,o.lecturer_net_total_amount::text,o.regular_percent::text,o.platform_percent::text,o.ledger::text,o.personal,o.billed,o.reserved
- from private.emergency_origin o join private.release_write_claims c using(id)").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let r = wire_read_dao::origin(db).await?.ok_or(DENIED)?;
     let day = Day::load(db, &session, text(&r, "time_zone")?).await?;
     let date = day.date.to_string();
     let payload = json!({"action":"emergency_day","claim_id":source.claim,"teaching_date":date});

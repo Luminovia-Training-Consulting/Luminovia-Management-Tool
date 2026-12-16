@@ -1,4 +1,6 @@
 use super::*;
+
+mod wire_read_dao;
 use crate::invoice_repository::{orders, publication};
 
 /// One transaction writes the course calendar, vacancy, private pricing,
@@ -92,8 +94,8 @@ impl Plan {
                     .scalar_one(&mut *db)
                     .await?;
             pricing::apply_preset(db, &key, version, config).await?;
-            let saved=sqlx::query("update private.create_job_sources set training_creation_preset=$1::text::jsonb where job_id=$2::text::uuid").bind(origin.to_string()).bind(&key).execute(&mut *db).await?;
-            if saved.rows_affected() != 1 {
+            let saved = wire_read_dao::save_preset(db, &key, origin.to_string()).await?;
+            if saved != 1 {
                 return Err(STALE);
             }
         }

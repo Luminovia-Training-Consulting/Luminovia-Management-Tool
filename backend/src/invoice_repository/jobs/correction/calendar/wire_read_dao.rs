@@ -1,7 +1,7 @@
-//! Read-only calendar facts on the caller's authorized transaction connection.
+//! Calendar facts, locks and writes on the caller's authorized transaction connection.
 use super::{PgConnection, ReadError, Result, Span, overlaps, span};
 use crate::invoice_repository::builder::statement;
-use sea_query::{Expr, ExprTrait, Query, SelectStatement, UnionType};
+use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement, UnionType};
 use sqlx::postgres::PgRow;
 
 fn source(name: &'static str) -> SelectStatement {
@@ -166,4 +166,55 @@ mod tests {
         assert!(sql.0.contains("$2"));
         assert!(sql.0.contains("UNION ALL"));
     }
+}
+
+/// Lock the visible active slots in their original chronological order.
+pub(super) async fn locked_slots(db: &mut PgConnection) -> Result<Vec<PgRow>> {
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(Expr::col(("s", "id")).cast_as("text"), "id")
+            .expr_as(Expr::col("starts_at").cast_as("text"), "starts_at")
+            .expr_as(Expr::col("ends_at").cast_as("text"), "ends_at")
+            .from_as(("private", "correct_slots"), "s")
+            .and_where(Expr::col("released_at").is_null())
+            .order_by(("s", "starts_at"), Order::Asc)
+            .order_by(("s", "id"), Order::Asc)
+            .limit(61)
+            .lock_exclusive(),
+    );
+    Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
+}
+
+/// Lock course sessions by identifier before comparing their schedule.
+pub(super) async fn locked_courses(db: &mut PgConnection) -> Result<Vec<PgRow>> {
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(Expr::col("id").cast_as("text"), "id")
+            .expr_as(Expr::col("starts_at").cast_as("text"), "starts_at")
+            .expr_as(Expr::col("ends_at").cast_as("text"), "ends_at")
+            .from_as(("private", "correct_courses"), "s")
+            .order_by(("s", "id"), Order::Asc)
+            .limit(61)
+            .lock_exclusive(),
+    );
+    Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
+}
+
+fn cast_text(value: String, kind: &'static str) -> Expr {
+    Expr::val(value).cast_as("text").cast_as(kind)
+}
+
+/// Release one active slot in the current transaction.
+pub(super) async fn release_slot(db: &mut PgConnection, now: &str, slot: &str) -> Result<u64> {
+    let (sql, args) = statement(
+        Query::update()
+            .table(("private", "correct_slots"))
+            .value("released_at", cast_text(now.to_owned(), "timestamptz"))
+            .and_where(Expr::col("id").eq(cast_text(slot.to_owned(), "uuid")))
+            .and_where(Expr::col("released_at").is_null()),
+    );
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected())
 }
