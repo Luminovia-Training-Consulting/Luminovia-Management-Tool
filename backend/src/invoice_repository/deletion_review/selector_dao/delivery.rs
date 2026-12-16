@@ -1,6 +1,6 @@
 //! Only complete, reconstructed notification groups are eligible here.
 //! The parent, receipt and delivery each keep their own table scope.
-use super::{Result, academic, appeal, group, key_filter, notice};
+use super::{Result, academic, appeal, claim_notice, group, key_filter, notice};
 use sea_query::{Expr, ExprTrait, Query};
 
 #[derive(Clone, Copy)]
@@ -66,6 +66,9 @@ pub(in crate::invoice_repository::deletion_review) fn receipt_filters(
 
 fn notice_arm(part: &str) -> Result<Option<Expr>> {
     if let Some(expr) = notice::lower(part)? {
+        return Ok(Some(expr));
+    }
+    if let Some(expr) = claim_notice::arm(part)? {
         return Ok(Some(expr));
     }
     if part.starts_with("x.kind = ") {
@@ -144,7 +147,7 @@ fn delivery_arm(part: &str) -> Result<Option<Expr>> {
             .take();
         return Ok(Some(Expr::col(("x", key)).in_subquery(receipts)));
     }
-    if part.starts_with("x.notification_id in(") {
+    if part.starts_with("x.notification_id in(") || part.starts_with("x.notification_id in (") {
         return appeal::lower(part);
     }
     notice_arm(part)

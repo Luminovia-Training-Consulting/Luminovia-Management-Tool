@@ -163,7 +163,20 @@ async fn job_appeal_selectors_keep_claim_and_notification_scope() {
     assert_eq!(appeal::Link::Appeal.fingerprint(&job), appeal_rule);
     assert_eq!(appeal::Link::Notice.fingerprint(&job), notice_rule);
     assert_eq!(appeal::Link::Outbox.fingerprint(&job), outbox_rule);
+    let direct = format!("kind='course_assignment_removal_appeal' and resource_id='{claim}'::uuid");
+    let queue =
+        format!("x.notification_id in (select id from public.notifications where {direct})");
+    assert_eq!(appeal::Link::ClaimNotice.fingerprint(&claim), direct);
+    assert_eq!(appeal::Link::ClaimOutbox.fingerprint(&claim), queue);
     let cases = [
+        ("public", "notifications", direct, vec![id(31)]),
+        (
+            "private",
+            "notification_email_outbox",
+            queue.clone(),
+            vec![id(41)],
+        ),
+        ("private", "notification_push_outbox", queue, vec![id(51)]),
         (
             "private",
             "assignment_removal_appeals",

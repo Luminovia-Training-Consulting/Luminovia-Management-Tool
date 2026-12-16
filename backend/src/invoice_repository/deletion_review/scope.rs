@@ -141,7 +141,10 @@ impl Scope {
             "assignment" => {
                 s.add("public.assignment_sessions", Key::Claim.one(&id));
                 s.add("public.claim_events", Key::Claim.one(&id));
-                s.add("public.notifications",format!("(x.resource_id='{id}'::uuid and x.kind in('claim_confirmed','claim_cancelled')) or (x.kind='session_reminder' and x.resource_id in(select id from public.assignment_sessions where claim_id='{id}'::uuid))"));
+                s.add(
+                    "public.notifications",
+                    selector_dao::claim_notice::fingerprint(&id),
+                );
                 s.add(
                     "private.job_lifecycle_requests",
                     selector_dao::request::Owner::Claim.fingerprint(&id),

@@ -12,19 +12,14 @@ pub(super) fn scope(c: &Catalog, kind: &str, id: &str) -> Result<Scope> {
     match kind {
         "assignment" => {
             s.add("private.assignment_removal_appeals", Key::Claim.one(&id));
-            let notice =
-                format!("kind='course_assignment_removal_appeal' and resource_id='{id}'::uuid");
-            s.add("public.notifications", &notice);
+            use selector_dao::appeal::Link;
+            s.add("public.notifications", Link::ClaimNotice.fingerprint(&id));
+            let outbox = Link::ClaimOutbox.fingerprint(&id);
             for table in [
                 "private.notification_email_outbox",
                 "private.notification_push_outbox",
             ] {
-                s.add(
-                    table,
-                    format!(
-                        "x.notification_id in (select id from public.notifications where {notice})"
-                    ),
-                );
+                s.add(table, &outbox);
             }
             s.receipts();
         }

@@ -18,6 +18,9 @@ mod archive_test_dao;
 pub(super) mod chat;
 #[cfg(test)]
 mod chat_test_dao;
+pub(super) mod claim_notice;
+#[cfg(test)]
+mod claim_notice_test_dao;
 pub(super) mod course;
 #[cfg(test)]
 mod course_test_dao;
@@ -131,6 +134,9 @@ pub(super) fn predicate(input: &str) -> Result<Expr> {
         return Ok(condition);
     }
     if let Some(condition) = request::lower(input)? {
+        return Ok(condition);
+    }
+    if let Some(condition) = claim_notice::lower(input)? {
         return Ok(condition);
     }
     if let Some(condition) = appeal::lower(input)? {

@@ -685,7 +685,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 734 files for review. Thirteen of these files contain
+The current scan flagged 735 files for review. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
 flagged because its variable name and SeaQuery table builder form a pair
@@ -741,7 +741,7 @@ Use a separate local database named `lum_dao_contracts` with an empty
 `private` schema owned by the test login. The ownership tests also require permission
 to create `public.course_sessions`, `public.messages`, `public.document_versions`,
 `public.job_claims`, `public.organisations`, `public.notifications`, `public.jobs`,
-`public.chat_rooms` and `public.course_runs` in that disposable database.
+`public.chat_rooms`, `public.assignment_sessions` and `public.course_runs` in that disposable database.
 An existing table aborts the test before any rows are inserted. Set `LUMINOVIA_DAO_FIXTURE_SOCKET`
 to its absolute Unix socket directory. In `backend/` run
 `cargo test --locked --features finance-db --lib -- --ignored --test-threads=1`
@@ -753,7 +753,7 @@ contracts alone, add the test name filters `payload_dao_reads`,
 `document_links_resolve`, `reference_checks_preserve`,
 `lifecycle_and_replacement_request_keys`, `job_appeal_selectors`,
 `job_notification_arms`, `receipt_origins_keep`, `academic_scope_preserves`,
-`course_and_job_projections` and `archives_keep_room` after the test options.
+`course_and_job_projections`, `claim_notification_fingerprint` and `archives_keep_room` after the test options.
 
 The test-only fixture builds tables with SeaQuery and binds row values
 through the regular SQLx adapter. A collision with an existing table fails
