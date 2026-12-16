@@ -1,6 +1,8 @@
 //! A reference may be public to offer viewers only after customer release.
 //! Never put personal contact text or external URLs in general audit events.
 use super::*;
+#[path = "briefing/dao.rs"]
+mod dao;
 use std::collections::BTreeMap;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -115,14 +117,7 @@ fn validate(data: &BTreeMap<String, String>) -> Result<[&str; 8]> {
 }
 
 pub(super) async fn custom(db: &mut PgConnection, key: &str) -> Result<bool> {
-    let Some(row)=sqlx::query("select contact_name,contact_email,contact_phone,contact_description from private.dispatch_brief where job_id=$1::text::uuid")
- .bind(key).fetch_optional(db).await? else{return Ok(false)};
-    for (field, _) in &FIELDS[3..7] {
-        if !row.try_get::<&str, _>(*field)?.is_empty() {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    dao::custom(db, key).await
 }
 pub(super) async fn read(db: &mut PgConnection, p: Job) -> Result<Value> {
     let key = id(&p.p_job_id)?;
@@ -131,9 +126,7 @@ pub(super) async fn read(db: &mut PgConnection, p: Job) -> Result<Value> {
     if !s.try_get::<bool, _>("visible")? || (!manager && !s.try_get::<bool, _>("teacher")?) {
         return Err(DENIED);
     }
-    let row=sqlx::query("select r.version,r.contact_visibility,b.reference_url,b.reference_label,b.reference_description,b.contact_name,b.contact_email,b.contact_phone,b.contact_description
- from private.dispatch_references r left join private.dispatch_brief b on b.job_id=r.job_id where r.job_id=$1::text::uuid")
- .bind(&key).fetch_optional(&mut *db).await?;
+    let row = dao::read(db, &key).await?;
     let mut values = [""; 7];
     let mut version = 0;
     let mut visibility = "after_claim";
@@ -172,47 +165,26 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     }
     let saved = p.p_expected_version.checked_add(1).ok_or(BAD)?;
     let input = json!(p.p_payload);
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('job-briefing-request:'||auth.uid()::text||':'||$1,0))").bind(&request).execute(&mut *db).await?;
-    if let Some((job,expected,raw))=sqlx::query_as::<_,(String,i32,String)>("select job_id::text,expected_version,request_payload::text from private.dispatch_write_requests where request_id=$1::text::uuid")
- .bind(&request).fetch_optional(&mut *db).await?{
- if job!=key||expected!=p.p_expected_version||serde_json::from_str::<Value>(&raw).map_err(|_|INVALID)?!=input{return Err(BAD)}
- return read(db,Job{p_job_id:key}).await
- }
-    let status: String = sqlx::query_scalar(
-        "select status from private.dispatch_write_jobs where id=$1::text::uuid for update",
-    )
-    .bind(&key)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    dao::lock_request(db, &request).await?;
+    if let Some((job, expected, raw)) = dao::request(db, &request).await? {
+        if job != key
+            || expected != p.p_expected_version
+            || serde_json::from_str::<Value>(&raw).map_err(|_| INVALID)? != input
+        {
+            return Err(BAD);
+        }
+        return read(db, Job { p_job_id: key }).await;
+    }
+    let status = dao::status(db, &key).await?.ok_or(DENIED)?;
     if status == "archived" {
         return Err(BAD);
     }
-    let current: Option<i32> = sqlx::query_scalar(
-        "select version from private.dispatch_write_brief where job_id=$1::text::uuid for update",
-    )
-    .bind(&key)
-    .fetch_optional(&mut *db)
-    .await?;
+    let current = dao::version(db, &key).await?;
     if current.unwrap_or(0) != p.p_expected_version {
         return Err(STALE);
     }
-    let stmt = if current.is_some() {
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_DISPATCH_WRITE_BRIEF
-    } else {
-        crate::invoice_repository::business_activity::CREATED_DISPATCH_WRITE_BRIEF
-    };
-    let mut query = sqlx::query(stmt).bind(&key);
-    for field in fields {
-        query = query.bind(field);
-    }
-    query = query.bind(saved);
-    if current.is_some() {
-        query = query.bind(crate::invoice_repository::period::write_time());
-    }
-    query.execute(&mut *db).await?;
-    sqlx::query("insert into private.dispatch_write_requests(actor_id,request_id,job_id,expected_version,request_payload,saved_version) values(auth.uid(),$1::text::uuid,$2::text::uuid,$3,$4::text::jsonb,$5)")
- .bind(request).bind(&key).bind(p.p_expected_version).bind(input.to_string()).bind(saved).execute(&mut *db).await?;
+    dao::write(db, &key, current.is_some(), fields, saved).await?;
+    dao::record_request(db, &request, &key, p.p_expected_version, &input, saved).await?;
     dispatch::audit(
         db,
         &key,

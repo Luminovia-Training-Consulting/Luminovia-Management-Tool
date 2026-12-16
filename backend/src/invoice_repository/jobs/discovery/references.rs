@@ -22,7 +22,7 @@ pub(in crate::invoice_repository::jobs) async fn titles(
         .iter()
         .map(|k| id(k))
         .collect::<Result<Vec<_>>>()?;
-    let rows=sqlx::query_as::<_,(String,String)>("select id::text,title from private.discovery_titles where id=any($1::text[]::uuid[]) order by id").bind(keys).fetch_all(db).await?;
+    let rows = dao::titles(db, &keys).await?;
     Ok(Value::Array(
         rows.into_iter()
             .map(|(id, title)| json!({"id":id,"title":title}))
@@ -42,22 +42,13 @@ pub(in crate::invoice_repository::jobs) async fn source(
     db: &mut PgConnection,
     p: Source,
 ) -> Result<Value> {
-    let row = sqlx::query(
-        "select file_name,sha256,assigned,manager,teacher,courses,client
-        from private.discovery_job_files where job_id=$1::text::uuid and source_id=$2::text::uuid",
-    )
-    .bind(id(&p.p_job_id)?)
-    .bind(id(&p.p_source_id)?)
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)?;
-    if !(row.try_get::<bool, _>("manager")? || row.try_get::<bool, _>("assigned")?)
-        || !(row.try_get::<bool, _>("courses")?
-            || (row.try_get::<bool, _>("teacher")? && !row.try_get::<bool, _>("client")?))
-    {
+    let row = dao::attachment(db, &id(&p.p_job_id)?, &id(&p.p_source_id)?)
+        .await?
+        .ok_or(DENIED)?;
+    if !(row.manager || row.assigned) || !(row.courses || (row.teacher && !row.client)) {
         return Err(DENIED);
     }
-    let digest = row.try_get::<&str, _>("sha256")?;
+    let digest = row.digest;
     if digest.len() != 64
         || !digest
             .bytes()
@@ -66,7 +57,7 @@ pub(in crate::invoice_repository::jobs) async fn source(
         return Err(DENIED);
     }
     Ok(json!({
-        "file_name":row.try_get::<&str,_>("file_name")?,
+        "file_name":row.name,
         "sha256":digest,
         "max_bytes":10 * 1024 * 1024
     }))
@@ -76,14 +67,11 @@ pub(in crate::invoice_repository::jobs) async fn block(
     db: &mut PgConnection,
     p: Job,
 ) -> Result<Value> {
-    let row=sqlx::query("select template_id::text,building_block_id::text,building_block_source_id::text from private.discovery_sources where id=$1::text::uuid")
- .bind(id(&p.p_job_id)?).fetch_optional(db).await?.ok_or(DENIED)?;
-    let Some(block) = row.try_get::<Option<&str>, _>(1)? else {
+    let (template, block, source) = dao::source(db, &id(&p.p_job_id)?).await?.ok_or(DENIED)?;
+    let Some(block) = block else {
         return Ok(Value::Null);
     };
-    Ok(
-        json!({"template_id":row.try_get::<&str,_>(0)?,"building_block_id":block,"source_id":row.try_get::<Option<&str>,_>(2)?}),
-    )
+    Ok(json!({"template_id":template.ok_or(INVALID)?,"building_block_id":block,"source_id":source}))
 }
 pub(in crate::invoice_repository::jobs) async fn offers(
     db: &mut PgConnection,
@@ -172,32 +160,19 @@ pub(in crate::invoice_repository::jobs) async fn recommended(
     }
     let mut topic_favs = HashSet::new();
     let mut company_favs = HashSet::new();
-    for (kind, key) in bounded(
-        sqlx::query_as::<_, (String, String)>(
-            "select kind,resource_id::text from private.discovery_favourites limit $1",
-        )
-        .bind(LIMIT)
-        .fetch_all(&mut *db)
-        .await?,
-    )? {
+    for (kind, key) in dao::favourites(db).await? {
         if kind == "topic" {
             topic_favs.insert(key);
         } else {
             company_favs.insert(key);
         }
     }
-    let topics: HashSet<_> = bounded(
-        sqlx::query_scalar::<_, String>(
-            "select topic_id::text from private.notice_credentials limit $1",
-        )
-        .bind(LIMIT)
-        .fetch_all(&mut *db)
-        .await?,
-    )?
-    .into_iter()
-    .collect();
+    let topics: HashSet<_> = dao::credentials(db).await?.into_iter().collect();
     let mut out = vec![];
-    let companies:HashMap<_,_>=bounded(sqlx::query_as::<_,(String,String)>("select id::text,organisation_id::text from private.dispatch_scope where released and visible and organisation_id is not null and id=any($1::text[]::uuid[]) limit $2").bind(matching.iter().collect::<Vec<_>>()).bind(LIMIT).fetch_all(db).await?)?.into_iter().collect();
+    let companies: HashMap<_, _> = dao::organisations(db, &matching.iter().collect::<Vec<_>>())
+        .await?
+        .into_iter()
+        .collect();
     for key in matching {
         let j = entries.remove(&key).ok_or(INVALID)?;
         let matches = j.subjects.iter().filter(|s| topics.contains(&s.id)).count();

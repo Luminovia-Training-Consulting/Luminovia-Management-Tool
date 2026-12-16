@@ -1,0 +1,37 @@
+//! Single SQLx trust boundary for SeaQuery statements. Identifiers, functions
+//! and cast names must be fixed in the DAO. Input values go through the binder.
+use sea_query::{Expr, ExprTrait, PostgresQueryBuilder};
+use sea_query_sqlx::{SqlxBinder, SqlxValues};
+use sqlx::AssertSqlSafe;
+
+pub(super) fn statement(query: &impl SqlxBinder) -> (AssertSqlSafe<String>, SqlxValues) {
+    let (sql, args) = query.build_sqlx(PostgresQueryBuilder);
+    (AssertSqlSafe(sql), args)
+}
+
+pub(super) fn text(column: &'static str) -> Expr {
+    Expr::col(column).cast_as("text")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sea_query::Query;
+    #[test]
+    fn text_values_are_bound_separately() {
+        let value = "O'Brien – Köln";
+        let (sql, _) = statement(
+            Query::select()
+                .expr(text("id"))
+                .from(("private", "market_views"))
+                .and_where(Expr::col("name").eq(value)),
+        );
+        assert!(!sql.0.contains(value));
+        assert!(sql.0.contains("$1"));
+        assert!(sql.0.contains(r#""private"."market_views""#));
+    }
+}
+
+pub(super) fn uuid(value: &str) -> Expr {
+    Expr::val(value.to_owned()).cast_as("text").cast_as("uuid")
+}

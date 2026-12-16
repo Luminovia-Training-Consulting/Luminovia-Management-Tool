@@ -131,34 +131,31 @@ impl Filters {
     }
 }
 
-async fn rows(db: &mut PgConnection) -> Result<Vec<Value>> {
-    let rows=sqlx::query("select id::text,name,filters::text,version,created_at::text,updated_at::text from private.market_views limit 21").fetch_all(db).await?;
+mod dao;
+fn render((id, name, filters, version, created, updated): dao::Saved) -> Result<Value> {
+    let filters = serde_json::from_str::<Value>(&filters).map_err(|_| INVALID)?;
+    Ok(
+        json!({"id":id,"name":name,"filters":filters,"version":version,"created_at":instant(&created)?,"updated_at":instant(&updated)?}),
+    )
+}
+async fn rows(db: &mut PgConnection) -> Result<Vec<dao::Saved>> {
+    let rows = dao::list(db).await?;
     if rows.len() > 20 {
         return Err(ReadError::TooLarge);
     }
-    let mut views = Vec::with_capacity(rows.len());
-    for r in rows {
-        let name = r.try_get::<String, _>("name")?;
-        let key = (name.to_lowercase(), r.try_get::<String, _>("id")?);
-        let view = json!({"id":key.1,"name":name,"filters":serde_json::from_str::<Value>(r.try_get("filters")?).map_err(|_|INVALID)?,"version":r.try_get::<i32,_>("version")?,
- "created_at":instant(r.try_get("created_at")?)?,"updated_at":instant(r.try_get("updated_at")?)?});
-        views.push((key, view));
-    }
-    views.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-    Ok(views.into_iter().map(|(_, view)| view).collect())
+    Ok(rows)
 }
 pub(super) async fn list(db: &mut PgConnection, _: Empty) -> Result<Value> {
     authorize(db, Scope::Either, false).await?;
-    Ok(Value::Array(rows(db).await?))
+    let mut views = rows(db).await?;
+    views.sort_by_cached_key(|r| (r.1.to_lowercase(), r.0.clone()));
+    Ok(Value::Array(
+        views.into_iter().map(render).collect::<Result<_>>()?,
+    ))
 }
 async fn lock(db: &mut PgConnection) -> Result<()> {
     authorize(db, Scope::Either, true).await?;
-    sqlx::query(
-        "select pg_advisory_xact_lock(hashtextextended('saved-job-views:'||auth.uid()::text,0))",
-    )
-    .execute(db)
-    .await?;
-    Ok(())
+    dao::lock(db).await
 }
 pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     let key = id(&p.p_id)?;
@@ -173,7 +170,8 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     lock(db).await?;
     let all = rows(db).await?;
     let count = all.len();
-    if let Some(prior) = all.into_iter().find(|r| r["id"] == key) {
+    if let Some(prior) = all.into_iter().find(|r| r.0 == key) {
+        let prior = render(prior)?;
         if p.p_expected_version == 0
             && prior["version"] == 1
             && prior["name"] == name
@@ -186,9 +184,17 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         }
         let next = p.p_expected_version.checked_add(1).ok_or(STALE)?;
         let updated_at = jiff::Timestamp::now().to_string();
-        let n=sqlx::query("update private.market_write_views set name=$2,filters=$3::text::jsonb,version=$4,updated_at=$6::text::timestamptz
- where id=$1::text::uuid and version=$5").bind(&key).bind(name).bind(filters.to_string()).bind(next).bind(p.p_expected_version).bind(updated_at).execute(&mut *db).await?;
-        if n.rows_affected() != 1 {
+        if !dao::update(
+            db,
+            &key,
+            name,
+            filters.to_string(),
+            p.p_expected_version,
+            next,
+            updated_at,
+        )
+        .await?
+        {
             return Err(STALE);
         }
     } else {
@@ -198,29 +204,19 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         if count >= 20 {
             return Err(ReadError::TooLarge);
         }
-        sqlx::query("insert into private.market_write_views(id,user_id,name,filters) values ($1::text::uuid,auth.uid(),$2,$3::text::jsonb)").bind(&key).bind(name).bind(filters.to_string()).execute(&mut *db).await?;
+        dao::insert(db, &key, name, filters.to_string()).await?;
     }
-    rows(db)
-        .await?
-        .into_iter()
-        .find(|r| r["id"] == key)
-        .ok_or(INVALID)
+    render(dao::get(db, &key).await?.ok_or(INVALID)?)
 }
 pub(super) async fn remove(db: &mut PgConnection, p: Remove) -> Result<Value> {
     let key = id(&p.p_id)?;
     lock(db).await?;
-    let existing: Option<i32> = sqlx::query_scalar(
-        "select version from private.market_write_views where id=$1::text::uuid for update",
-    )
-    .bind(&key)
-    .fetch_optional(&mut *db)
-    .await?;
+    let existing = dao::locked_version(db, &key).await?;
     if existing.ok_or(DENIED)? != p.p_expected_version {
         return Err(STALE);
     }
-    sqlx::query("delete from private.market_write_views where id=$1::text::uuid")
-        .bind(key)
-        .execute(db)
-        .await?;
+    if !dao::remove(db, &key, p.p_expected_version).await? {
+        return Err(STALE);
+    }
     Ok(Value::Null)
 }

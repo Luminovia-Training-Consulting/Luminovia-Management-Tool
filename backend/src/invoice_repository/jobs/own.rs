@@ -2,6 +2,7 @@
 //! Selection always binds the requesting account, even for managers.
 use super::amendments::ScopeFor;
 use super::*;
+mod dao;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -60,26 +61,15 @@ pub(super) async fn detail(db: &mut PgConnection, p: Detail) -> Result<Value> {
     let Some((claim, version)) = versions.pop_first() else {
         return Ok(Value::Null);
     };
-    let row = sqlx::query(amendments::OWN_DETAIL)
-        .bind(&actor)
-        .bind(&claim)
-        .bind(version)
-        .fetch_one(&mut *db)
-        .await?;
-    let slots = sqlx::query(
-        "select id::text,starts_at::text,ends_at::text from private.planner_slots s
-        where s.claim_id=$1::text::uuid order by s.starts_at,s.id limit 10001",
-    )
-    .bind(&claim)
-    .fetch_all(db)
-    .await?;
+    let row = dao::detail(db, &actor, &claim, version).await?;
+    let slots = dao::slots(db, &claim).await?;
     if slots.len() > 10000 {
         return Err(INVALID);
     }
     let mut sessions = Vec::with_capacity(slots.len());
-    for r in slots {
-        sessions.push(json!({"id":r.try_get::<&str,_>("id")?,"claim_id":claim,"released_at":null,
-            "starts_at":instant(r.try_get("starts_at")?)?,"ends_at":instant(r.try_get("ends_at")?)?}));
+    for (id, start, end) in slots {
+        sessions.push(json!({"id":id,"claim_id":claim,"released_at":null,
+            "starts_at":instant(&start)?,"ends_at":instant(&end)?}));
     }
     let mut data = json!({"id":claim,"job_id":job,"lecturer_id":actor,"status":"confirmed",
         "created_at":instant(row.try_get("created_at")?)?,"terms_version":row.try_get::<i32,_>("terms_version")?,
@@ -99,30 +89,15 @@ pub(super) async fn cases(db: &mut PgConnection, p: Cases) -> Result<Value> {
     let actor = id(&p.p_actor)?;
     let mut list = Vec::new();
     if let Some(page) = p.p_page {
-        let rows=sqlx::query("select e.id::text,e.claim_id::text,e.event_type,e.created_at::text,e.job_id::text,e.title,e.time_zone
-            from private.discovery_case_history e where auth.uid()=$1::text::uuid order by e.created_at desc,e.id desc limit 26 offset $2")
-            .bind(actor).bind(i64::from(page)*25).fetch_all(db).await?;
-        for r in rows {
-            list.push(json!({"id":r.try_get::<&str,_>("id")?,"claim_id":r.try_get::<&str,_>("claim_id")?,
-                "event_type":r.try_get::<&str,_>("event_type")?,"created_at":instant(r.try_get("created_at")?)?,
-                "job_claims":{"job_id":r.try_get::<&str,_>("job_id")?,
-                    "jobs":{"title":r.try_get::<&str,_>("title")?,"time_zone":r.try_get::<&str,_>("time_zone")?}}}));
+        for (id, claim, event, at, job, title, zone) in dao::history(db, &actor, page).await? {
+            list.push(
+                json!({"id":id,"claim_id":claim,"event_type":event,"created_at":instant(&at)?,
+                "job_claims":{"job_id":job,"jobs":{"title":title,"time_zone":zone}}}),
+            );
         }
     } else {
-        let rows = sqlx::query(
-            "select c.job_id::text,c.title,c.time_zone from private.discovery_assignment c
-            join private.reader_customer_jobs j on j.id=c.job_id
-            where exists(select from private.planner_slots s where s.lecturer_id=$1::text::uuid
-             and s.claim_id=c.id and s.starts_at>$2::text::timestamptz)
-            order by c.created_at desc,c.id desc limit 100",
-        )
-        .bind(actor)
-        .bind(jiff::Timestamp::now().to_string())
-        .fetch_all(db)
-        .await?;
-        for r in rows {
-            list.push(json!({"job_id":r.try_get::<&str,_>("job_id")?,
-                "jobs":{"title":r.try_get::<&str,_>("title")?,"time_zone":r.try_get::<&str,_>("time_zone")?}}));
+        for (id, title, zone) in dao::upcoming(db, &actor, jiff::Timestamp::now()).await? {
+            list.push(json!({"job_id":id,"jobs":{"title":title,"time_zone":zone}}));
         }
     }
     Ok(Value::Array(list))

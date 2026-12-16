@@ -16,6 +16,7 @@ use crate::platform_split::Budget;
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use sqlx::postgres::PgRow;
 use std::collections::HashMap;
+mod dao;
 mod dashboard;
 mod ranking;
 pub(super) mod references;
@@ -25,20 +26,26 @@ const LIMIT: i64 = super::super::MAX_PAYMENTS as i64 + 1;
 
 pub(super) async fn board(db: &mut PgConnection, _: Empty) -> Result<Value> {
     authorize(db, Scope::Manager, false).await?;
-    let jobs=sqlx::query("select id::text,title,status,lifecycle_version,capacity::int from private.discovery_jobs where manager order by created_at desc,discovery_jobs.id limit 500").fetch_all(&mut *db).await?;
-    let ids = jobs
-        .iter()
-        .map(|j| j.try_get::<String, _>(0))
-        .collect::<sqlx::Result<Vec<_>>>()?;
-    let mut counts = HashMap::<String, usize>::new();
-    for (job,status) in bounded(sqlx::query_as::<_,(String,String)>("select job_id::text,status from private.dispatch_bookings where job_id=any($1::text[]::uuid[]) limit $2").bind(ids).bind(LIMIT).fetch_all(db).await?)?{
- *counts.entry(job).or_default()+=usize::from(status=="confirmed");
- }
-    let mut out = vec![];
-    for j in jobs {
-        let key: &str = j.try_get(0)?;
-        out.push(json!({"id":key,"title":j.try_get::<&str,_>(1)?,"status":j.try_get::<&str,_>(2)?,"version":j.try_get::<i32,_>(3)?,"capacity":j.try_get::<i32,_>(4)?,"confirmed_count":counts.get(key).copied().unwrap_or_default(),"can_transition":!counts.contains_key(key)}));
-    }
+    let jobs = dao::board(db).await?;
+    let ids: Vec<_> = jobs.iter().map(|j| j.id.as_str()).collect();
+    let mut counts = HashMap::<String, usize>::with_capacity(ids.len());
+    dao::bookings(db, &ids, |job, status| {
+        if let Some(count) = counts.get_mut(job) {
+            *count += usize::from(status == "confirmed");
+        } else {
+            counts.insert(job.to_owned(), usize::from(status == "confirmed"));
+        }
+    })
+    .await?;
+    let out = jobs
+        .into_iter()
+        .map(|j| {
+            let count = counts.get(&j.id);
+            json!({"id":j.id,"title":j.title,"status":j.status,"version":j.version,
+            "capacity":j.capacity,"confirmed_count":count.copied().unwrap_or_default(),
+            "can_transition":count.is_none()})
+        })
+        .collect();
     Ok(Value::Array(out))
 }
 
@@ -50,7 +57,7 @@ struct Viewer {
 impl Viewer {
     async fn load(db: &mut PgConnection, detail: bool) -> Result<Self> {
         let now = Timestamp::now();
-        let row=sqlx::query("select id::text,teacher,manager,admin,senior,mode,percent::text,daily_rate::text,currency,compensation_version,policy_version::text from private.discovery_identity").fetch_optional(db).await?.ok_or(DENIED)?;
+        let row = dao::identity(db).await?.ok_or(DENIED)?;
         let manager: bool = row.try_get("manager")?;
         let teacher: bool = row.try_get("teacher")?;
         if !detail && !(manager || teacher) {
@@ -200,14 +207,7 @@ async fn load(
     active: bool,
     exclude_own: bool,
 ) -> Result<HashMap<String, Entry>> {
-    let rows=bounded(sqlx::query("select j.id::text,j.title,j.description,j.delivery_type,j.time_zone,j.status,j.currency,j.capacity::int,j.capacity_basis,
- j.rate_unit,j.created_at::text,j.terms_version,j.company_internal,j.visible,j.released,j.assigned,
- j.lifecycle_version,c.customer_name,c.location,c.course_run_id::text,c.created_by::text,t.terms,t.requires_contract,t.claim_deadline::text,t.urgent_reopened_at::text,
- t.amount::text,t.total_amount::text,t.pricing_mode,t.gross_amount::text,t.gross_total_amount::text,t.regular_percent::text,
- t.senior_percent::text,t.platform_percent_override::text,t.platform_share_fixed_total::text,t.platform_share_per_teaching_day::text,t.training_components::text
- from private.discovery_jobs j left join private.discovery_customers c using(id) left join private.discovery_terms t using(id)
- where (($1::text is null and j.visible) or j.id=$1::text::uuid) and (not $2 or j.status='published') and (not $3 or not (j.assigned and j.teacher)) limit $4")
- .bind(key).bind(active).bind(exclude_own).bind(LIMIT).fetch_all(&mut *db).await?)?;
+    let rows = dao::jobs(db, key, active, exclude_own).await?;
     let mut entries = HashMap::with_capacity(rows.len());
     for job in rows {
         entries.insert(
@@ -228,10 +228,14 @@ async fn load(
         return Ok(entries);
     }
     let keys: Vec<_> = entries.keys().cloned().collect();
-    for row in bounded(sqlx::query("select id::text,job_id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode,course_session_id::text from private.discovery_times s where job_id=any($1::text[]::uuid[]) limit $2").bind(&keys).bind(LIMIT).fetch_all(&mut *db).await?)?{
- let entry=entries.get_mut(row.try_get::<&str,_>("job_id")?).ok_or(INVALID)?;
- entry.slots.push(row);
- }
+    dao::slots(db, &keys, |row| {
+        let entry = entries
+            .get_mut(row.try_get::<&str, _>("job_id")?)
+            .ok_or(INVALID)?;
+        entry.slots.push(row);
+        Ok(())
+    })
+    .await?;
     for entry in entries.values_mut() {
         let ordered = crate::invoice_repository::scheduled::OrderedSlots::new(std::mem::take(
             &mut entry.slots,
@@ -239,12 +243,16 @@ async fn load(
         entry.slots = ordered.rows;
         entry.times = ordered.times;
     }
-    for row in bounded(sqlx::query("select job_id::text,topic_id::text,label_de,label_en,aliases::text[] from private.discovery_subjects where job_id=any($1::text[]::uuid[]) order by topic_id limit $2").bind(&keys).bind(LIMIT).fetch_all(&mut *db).await?)?{
- entries.get_mut(row.try_get::<&str,_>(0)?).ok_or(INVALID)?.subjects.push(Subject{id:row.try_get(1)?,de:row.try_get(2)?,en:row.try_get(3)?,aliases:row.try_get::<Option<Vec<String>>,_>(4)?.unwrap_or_default()});
- }
-    for job in bounded(sqlx::query_scalar::<_,String>("select job_id::text from private.dispatch_capacity where job_id=any($1::text[]::uuid[]) limit $2").bind(&keys).bind(LIMIT).fetch_all(db).await?)?{
- entries.get_mut(&job).ok_or(INVALID)?.confirmed+=1;
- }
+    dao::subjects(db, &keys, |key, subject| {
+        entries.get_mut(key).ok_or(INVALID)?.subjects.push(subject);
+        Ok(())
+    })
+    .await?;
+    dao::capacity(db, &keys, |key| {
+        entries.get_mut(key).ok_or(INVALID)?.confirmed += 1;
+        Ok(())
+    })
+    .await?;
     Ok(entries)
 }
 pub(super) async fn detail(db: &mut PgConnection, p: Job) -> Result<Value> {
@@ -259,9 +267,9 @@ pub(super) async fn detail(db: &mut PgConnection, p: Job) -> Result<Value> {
         return job.render(false, Value::Null);
     }
     if !job.flag("released")? && job.flag("assigned")? {
-        if let Some(row)=sqlx::query("select id::text,default_mode,default_hours,mode,lead_hours from private.reader_release_inputs_v2 where job_id=$1::text::uuid").bind(&key).fetch_optional(&mut *db).await?{
- job.reveal=release_time(db,&row).await?.filter(|t|*t>actor.now);
- }
+        if let Some(row) = dao::release(db, &key).await? {
+            job.reveal = release_time(db, &row).await?.filter(|t| *t > actor.now);
+        }
     }
     let summary = summaries(db, std::slice::from_ref(&key))
         .await?

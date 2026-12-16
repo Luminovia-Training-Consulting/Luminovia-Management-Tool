@@ -11,12 +11,17 @@ struct Counts {
     queries: usize,
     raw: usize,
     asserted: usize,
+    bound_statements: usize,
 }
 
 fn markers(source: &str) -> Counts {
     Counts {
         queries: source.matches("sqlx::query").count(),
         raw: source.matches("sqlx::raw_sql").count(),
+        bound_statements: ["query_with", "query_scalar_with", "query_as_with"]
+            .iter()
+            .map(|name| source.matches(&format!("sqlx::{name}")).count())
+            .sum(),
         asserted: source.matches("AssertSqlSafe(").count(),
     }
 }
@@ -50,17 +55,21 @@ fn visit(
 fn main() -> io::Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut out = io::BufWriter::new(io::stdout().lock());
-    writeln!(out, "query_markers\traw_sql\tassert_sql_safe\tfile")?;
+    writeln!(
+        out,
+        "query_markers\traw_sql\tassert_sql_safe\tfile\twith_arguments"
+    )?;
     visit(&root, &root, &mut |name, source| {
         let counts = markers(source);
         if counts != Counts::default() {
             writeln!(
                 out,
-                "{}\t{}\t{}\t{}",
+                "{}\t{}\t{}\t{}\t{}",
                 counts.queries,
                 counts.raw,
                 counts.asserted,
-                name.display()
+                name.display(),
+                counts.bound_statements
             )?;
         }
         Ok(())
@@ -73,11 +82,12 @@ mod tests {
     use super::*;
     #[test]
     fn distinguishes_parameterized_calls_from_dynamic_and_batch_markers() {
-        let input = "sqlx::query_as(A); sqlx::query_scalar(B); sqlx::query(AssertSqlSafe(c)); sqlx::raw_sql(D)";
+        let input = "sqlx::query_as(A); sqlx::query_scalar(B); sqlx::query(AssertSqlSafe(c)); sqlx::raw_sql(D); sqlx::query_as_with::<_, Row, _>(sql,args)";
         assert_eq!(
             markers(input),
             Counts {
-                queries: 3,
+                queries: 4,
+                bound_statements: 1,
                 raw: 1,
                 asserted: 1
             }
@@ -85,7 +95,7 @@ mod tests {
     }
 
     #[test]
-    fn training_only_executes_queries_in_daos() -> io::Result<()> {
+    fn migrated_modules_only_execute_queries_in_daos() -> io::Result<()> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/invoice_repository");
         let mut files = 0;
         let mut inspect = |path: &Path, source: &str| {
@@ -120,7 +130,80 @@ mod tests {
             &fs::read_to_string(root.join("training.rs"))?,
         )?;
         visit(&root.join("training"), &root, &mut inspect)?;
-        assert!(files > 1);
+        for name in [
+            "discovery",
+            "own",
+            "matching",
+            "briefing",
+            "dispatch/history",
+            "picker",
+            "handoffs",
+            "views",
+        ] {
+            let path = Path::new("jobs").join(name);
+            let file = path.with_extension("rs");
+            inspect(&file, &fs::read_to_string(root.join(&file))?)?;
+            visit(&root.join(path), &root, &mut inspect)?;
+        }
+        assert!(files > 9);
+        Ok(())
+    }
+
+    #[test]
+    fn builder_daos_reject_inline_fragments_and_track_legacy_calls() -> io::Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/invoice_repository/jobs");
+        let mut remaining = 0;
+        for name in [
+            "discovery",
+            "own",
+            "matching",
+            "briefing",
+            "dispatch/history",
+            "picker",
+            "handoffs",
+            "views",
+        ] {
+            let path = root.join(name).join("dao.rs");
+            let source = fs::read_to_string(&path)?;
+            for token in [
+                "Expr::cust",
+                "Expr::Custom",
+                "Expr::raw",
+                "raw_sql(",
+                "AssertSqlSafe(",
+                ".to_string(PostgresQueryBuilder)",
+            ] {
+                assert!(
+                    !source.contains(token),
+                    "unbound fragment {token} in {}",
+                    path.display()
+                );
+            }
+            for tail in source.split("Func::cust(").skip(1) {
+                let function = tail.split(')').next().unwrap();
+                assert!(
+                    matches!(
+                        function,
+                        r#""auth.uid""#
+                            | r#""concat""#
+                            | r#""hashtextextended""#
+                            | r#""pg_advisory_xact_lock""#
+                    ),
+                    "unreviewed function in {}",
+                    path.display()
+                );
+            }
+            let counts = markers(&source);
+            let legacy = counts.queries - counts.bound_statements;
+            if name == "views" {
+                assert_eq!(legacy, 0);
+            }
+            remaining += legacy;
+        }
+        assert!(
+            remaining <= 50,
+            "new legacy calls in jobs DAOs: {remaining}"
+        );
         Ok(())
     }
 
@@ -130,6 +213,7 @@ mod tests {
         visit(&root, &root, &mut |path, source| {
             let path = path.to_string_lossy().replace('\\', "/");
             let limits = match path.strip_prefix("invoice_repository/").unwrap_or("") {
+                "builder.rs" => 1,
                 "deletion_review/catalog.rs"
                 | "deletion_review/removal/cleanup.rs"
                 | "deletion_review/snapshot.rs" => 2,

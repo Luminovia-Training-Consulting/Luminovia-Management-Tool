@@ -14,7 +14,7 @@ revamp-tools = ["dep:serde_json", "dep:sha2", "dep:libc"]
 # uses scoped storage and may only contact Supabase Auth for identity.
 finance-api = ["finance-db"]
 calendar-api = ["finance-db"]
-finance-db = ["tokio/process", "dep:tempfile", "dep:ed25519-dalek", "dep:native-tls", "dep:tokio-native-tls", "dep:subtle", "dep:zip", "dep:multer", "dep:bytes", "dep:rsa", "sha2/oid", "dep:hyper", "dep:hyper-util", "hyper/server", "hyper-util/service", "dep:libc", "dep:pgp", "dep:rand", "dep:hmac", "dep:zeroize", "dep:getrandom", "dep:form_urlencoded", "dep:sha2", "dep:sha1", "dep:md-5", "dep:jiff", "http-server", "dep:time", "dep:reqwest", "dep:serde_json", "dep:sqlx", "dep:base64", "dep:p256", "dep:hkdf", "dep:aes-gcm", "dep:httpdate", "dep:flate2", "dep:krilla", "dep:rustybuzz", "dep:unicode-normalization"]
+finance-db = ["tokio/process", "dep:tempfile", "dep:ed25519-dalek", "dep:native-tls", "dep:tokio-native-tls", "dep:subtle", "dep:zip", "dep:multer", "dep:bytes", "dep:rsa", "sha2/oid", "dep:hyper", "dep:hyper-util", "hyper/server", "hyper-util/service", "dep:libc", "dep:pgp", "dep:rand", "dep:hmac", "dep:zeroize", "dep:getrandom", "dep:form_urlencoded", "dep:sha2", "dep:sha1", "dep:md-5", "dep:jiff", "http-server", "dep:time", "dep:reqwest", "dep:serde_json", "dep:sea-query", "dep:sea-query-sqlx", "dep:sqlx", "dep:base64", "dep:p256", "dep:hkdf", "dep:aes-gcm", "dep:httpdate", "dep:flate2", "dep:krilla", "dep:rustybuzz", "dep:unicode-normalization"]
 h5p-runtime = ["http-server", "tokio/fs", "dep:libc", "dep:http-body", "dep:url", "dep:percent-encoding", "dep:serde_json"]
 http-server = ["dep:axum", "dep:http-body-util", "dep:serde", "dep:tokio"]
 
@@ -82,6 +82,8 @@ md-5 = { version = "=0.11.0", default-features = false, optional = true }
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"], optional = true }
 base64 = { version = "=0.22.1", optional = true }
 getrandom = { version = "=0.4.4", optional = true }
+sea-query = { version = "=1.0.0", default-features = false, features = ["backend-postgres"], optional = true }
+sea-query-sqlx = { version = "=0.9.1", default-features = false, features = ["sqlx-postgres"], optional = true }
 sqlx = { version = "=0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "tls-native-tls"], optional = true }
 # Supabase Auth transport and date parsing for native requests.
 time = { version = "0.3", default-features = false, features = ["parsing"], optional = true }

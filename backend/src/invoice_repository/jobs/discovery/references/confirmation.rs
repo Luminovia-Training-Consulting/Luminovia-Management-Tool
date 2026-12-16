@@ -76,12 +76,7 @@ pub(in crate::invoice_repository::jobs) async fn confirmation(
         .await?
         .remove(&key)
         .ok_or(DENIED)?;
-    let r = sqlx::query(amendments::CONFIRMATION)
-        .bind(&key)
-        .bind(amended)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    let r = dao::confirmation(db, &key, amended).await?.ok_or(DENIED)?;
     let mode = effective(&r, "accepted_mode", "delivery_type")?;
     let place = if matches!(mode, "onsite" | "hybrid") {
         optional(&r, "revised")?
@@ -92,12 +87,15 @@ pub(in crate::invoice_repository::jobs) async fn confirmation(
     };
     let mut sessions = vec![];
     let mut micros = 0i128;
-    for row in bounded(sqlx::query("select starts_at::text,ends_at::text,released_at::text from private.discovery_confirmation_times s where claim_id=$1::text::uuid order by s.starts_at,s.id limit $2").bind(&key).bind(LIMIT).fetch_all(&mut *db).await?)?{
- let a=stamp(row.try_get(0)?)?;let b=stamp(row.try_get(1)?)?;
- let released=optional(&row,"released_at")?.map(instant).transpose()?;
- if released.is_none(){micros+=i128::from(b.as_microsecond())-i128::from(a.as_microsecond())}
- sessions.push(json!({"starts_at":utc(a),"ends_at":utc(b),"released_at":released}));
- }
+    for (start, end, release) in dao::confirmation_times(db, &key).await? {
+        let a = stamp(&start)?;
+        let b = stamp(&end)?;
+        let released = release.as_deref().map(instant).transpose()?;
+        if released.is_none() {
+            micros += i128::from(b.as_microsecond()) - i128::from(a.as_microsecond())
+        }
+        sessions.push(json!({"starts_at":utc(a),"ends_at":utc(b),"released_at":released}));
+    }
     let minutes = if micros % 60_000_000 == 0 {
         json!(micros / 60_000_000)
     } else {

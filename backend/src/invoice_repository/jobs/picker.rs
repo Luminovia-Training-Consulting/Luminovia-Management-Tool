@@ -8,20 +8,12 @@ use super::{
 };
 use jiff::Timestamp;
 use std::collections::{HashMap, HashSet};
+mod dao;
 const LIMIT: i64 = super::super::MAX_PAYMENTS as i64 + 1;
 pub(super) async fn navigation(db: &mut PgConnection, p: Job) -> Result<Value> {
     let job = id(&p.p_job_id)?;
-    let run: Option<String> = sqlx::query_scalar(
-        "select run::text from private.discovery_navigation where id=$1::text::uuid",
-    )
-    .bind(&job)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
-    let rooms=bounded(sqlx::query_as::<_,(String,String)>("select r.id::text,r.kind from private.discovery_rooms r
- join private.dispatch_scope a on a.id=$1::text::uuid and a.visible cross join private.reader_installation i
- where (r.kind='lecturer_course' and r.job_id=a.id) or (i.enabled and r.kind='participant_course' and r.course_run_id=a.course_run_id)
- order by r.kind,r.id limit $2").bind(job).bind(LIMIT).fetch_all(db).await?)?;
+    let run = dao::course_run(db, &job).await?.ok_or(DENIED)?;
+    let rooms = bounded(dao::rooms(db, &job, LIMIT).await?)?;
     Ok(
         json!({"course_id":run,"rooms":rooms.into_iter().map(|(id,kind)|json!({"id":id,"kind":kind})).collect::<Vec<_>>()}),
     )
@@ -65,12 +57,7 @@ pub(super) async fn list(db: &mut PgConnection, p: Request) -> Result<Value> {
         return Err(BAD);
     }
     if courses {
-        if !sqlx::query_scalar::<_, bool>(
-            "select exists(select from private.reader_grants where permission='courses.manage')",
-        )
-        .fetch_one(&mut *db)
-        .await?
-        {
+        if !dao::can_manage_courses(db).await? {
             return Err(DENIED);
         }
     } else {
@@ -92,15 +79,10 @@ pub(super) async fn list(db: &mut PgConnection, p: Request) -> Result<Value> {
     let wanted = p.p_selected_id.as_deref().map(id).transpose()?;
     // For course picks return the oldest job as the stable representative. A
     // previously selected job retains its actual ID even when off-page.
-    let query = if courses {
-        "select id::text,title,customer_name,course_run_id::text,time_zone,created_at::text from private.discovery_courses a order by a.created_at desc,a.course_run_id desc,a.job_created,a.id limit $1"
-    } else {
-        "select id::text,title,customer_name,course_run_id::text,time_zone,created_at::text from private.discovery_picker a order by a.created_at desc,a.id desc limit $1"
-    };
     let mut seen = HashSet::new();
     let mut page = Vec::new();
     let mut selected = None;
-    for r in bounded(sqlx::query(query).bind(LIMIT).fetch_all(&mut *db).await?)? {
+    for r in bounded(dao::choices(db, courses, LIMIT).await?)? {
         let job: &str = r.try_get(0)?;
         let run: Option<&str> = r.try_get(3)?;
         let key = if courses { run.ok_or(INVALID)? } else { job };
@@ -148,18 +130,7 @@ pub(super) async fn list(db: &mut PgConnection, p: Request) -> Result<Value> {
         .collect::<Vec<_>>();
     let mut starts = HashMap::<String, Timestamp>::new();
     if !keys.is_empty() {
-        let times = if courses {
-            "select course_run_id::text,starts_at::text from private.discovery_course_times where course_run_id=any($1::text[]::uuid[]) limit $2"
-        } else {
-            "select job_id::text,starts_at::text from private.discovery_times where job_id=any($1::text[]::uuid[]) limit $2"
-        };
-        for (k, v) in bounded(
-            sqlx::query_as::<_, (String, String)>(times)
-                .bind(keys)
-                .bind(LIMIT)
-                .fetch_all(db)
-                .await?,
-        )? {
+        for (k, v) in bounded(dao::times(db, courses, &keys, LIMIT).await?)? {
             let at = stamp(&v)?;
             starts
                 .entry(k)

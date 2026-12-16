@@ -9,14 +9,21 @@ eligibility and response shaping in Rust. Keep database permissions, keys,
 constraints, atomic updates, locks and transaction isolation at the storage
 boundary. A browser preview never grants access or authorizes a payment.
 
-Use SQLx with fixed statements and bound values. The crate already uses
-SQLx for its Supabase PostgreSQL connections and transaction lifetimes.
-The DAOs reuse that pool. Adding a second ORM and connection pool would
-complicate sharing a session and its row-level policies. SQLx itself is
-a database client. The current DAOs still contain SQL text.
+Use SeaQuery inside the Rust DAO and pass its bound arguments to SQLx
+through `invoice_repository/builder.rs`. This preserves the caller's
+transaction, session and row-level policies without introducing another
+pool. SeaQuery builds statements. SQLx transports them. Neither validates
+database schema changes at compile time. Keep identifiers and casts fixed
+in the DAO, bind every external value, and never interpolate request data.
+The shared adapter owns the one SQLx assertion for builder output. Review
+custom functions, identifiers and expressions before expanding its use.
 
 | Area | Data boundary | Rust responsibility |
 | --- | --- | --- |
+| Saved searches | `jobs/views/dao.rs` | Normalize filters, enforce the per-account limit, handle idempotent retries and compare versions |
+| Discovery | `jobs/discovery/dao.rs` and `jobs/own/dao.rs` | Stream staffing status, capacity and schedules, rank offers, shape lecturer history |
+| Assignment | `jobs/briefing/dao.rs`, `jobs/handoffs/dao.rs`, `jobs/dispatch/history/dao.rs` | Validate requests, handle transfers, group sessions and calculate budgets |
+| Matching | `jobs/matching/dao.rs` and `jobs/picker/dao.rs` | Apply requirements, preferences and visibility rules |
 | Training | `training/dao.rs` | Select permitted sections, retain company filters, apply payments and determine overdue invoices |
 | Capacity | `training/capacity/dao.rs` | Merge availability, subtract absences and bookings, round the final weekly total |
 | Readiness | `readiness/tasks/dao.rs` | Check repeated request payloads and audit changes |
@@ -34,7 +41,7 @@ a database client. The current DAOs still contain SQL text.
 The training module now sends its queries through nine DAO files. Its
 readiness inputs and some delivery projections still return database rows.
 The inventory test checks for direct SQLx execution calls in the training
-module and caps dynamic SQL assertions by file. It runs in the standard
+module and the eight jobs areas listed above. It caps dynamic SQL assertions by file. It runs in the standard
 Cargo test suite. New operations must use DAO methods with bound values.
 Keep business modules independent of SQL, including query strings.
 
@@ -45,7 +52,7 @@ rejects partial, unexpected and duplicate results. The execution allowlist
 is separate from the preview registry. A payment remains ineligible for
 physical deletion even when its preview is visible.
 
-Outside training these boundaries cover individual operations. Other operations in the
+Outside these areas the boundaries cover individual operations. Other operations in the
 same domains still issue queries directly. In particular the change page
 and webhook adapters still expose PostgreSQL rows to their consumers.
 
@@ -66,15 +73,18 @@ comments and tests, miss aliases and generated code, and do not count
 queries executed in production. Review the reader's view definitions
 separately. A count of zero raw batch calls does not mean zero embedded SQL.
 
-After the training and deletion pass there are 4,580 explicit SQLx query
-prefixes in 574 source files. Of these, 53 occur in 18 files named
-`dao.rs` or ending in `_dao.rs`. Splitting a general statement into typed
-operations can increase this count. File names alone do not prove that
-the other calls are correctly isolated.
+After the first SeaQuery pass there are 4,581 explicit SQLx query
+prefixes in 570 source files. Of these, 123 occur in 26 files named
+`dao.rs` or ending in `_dao.rs`. The last column tracks the SQLx
+`query*_with` family. These markers alone cannot prove use of a builder.
+The eight jobs DAOs account for 70 calls. Twenty use SeaQuery including
+all seven operations on saved searches. Fifty still use fixed statements.
+The inventory test caps this remainder and rejects direct custom
+expressions in these adapters. It is a regression check, not a SQL parser.
 
-There are zero explicit SQLx raw batch calls and 19 SQL safety assertions,
-down from 21 at `962205f`. Eighteen concern deletion scope, identifiers and
-locking. The remaining one imports a validated mail snapshot. PostgreSQL
+There are zero explicit SQLx raw batch calls and 20 SQL safety assertions.
+One handles SeaQuery output, 18 concern deletion scope, identifiers and
+locking, and one imports a validated mail snapshot. PostgreSQL
 does not accept a bound value in every identifier or utility statement
 position. Review the origin of each fragment before changing those paths.
 Never put request strings in an assertion.

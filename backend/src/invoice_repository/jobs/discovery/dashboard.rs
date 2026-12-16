@@ -28,8 +28,7 @@ pub(super) async fn recommendations(
     let profile = Profile::from_topics(db, topics).await?;
     let mut matched = HashSet::new();
     let mut pending = Vec::new();
-    let rows = bounded(sqlx::query("select id::text,teaching_language,languages,required,qualifications,evidence,exempt from private.discovery_match where id=any($1::text[]::uuid[]) limit $2")
-        .bind(ids).bind(LIMIT).fetch_all(&mut *db).await?)?;
+    let rows = dao::matches(db, &ids).await?;
     for row in rows {
         let key: String = row.try_get(0)?;
         let job = open.get(&key).ok_or(INVALID)?;
@@ -69,23 +68,13 @@ async fn assignment_overview(
     let mut seen = HashMap::<[u8; 16], usize>::new();
     let mut count = 0usize;
     let mut selected = std::collections::BTreeMap::new();
-    let mut rows = sqlx::query(
-        "select s.id::text,s.starts_at::text,s.ends_at::text,a.id::text,a.job_id::text
-        from private.discovery_owned_index a left join private.discovery_owned_slots s
-          on s.claim_id=a.id and s.ends_at>$1::text::timestamptz
-        order by s.starts_at,s.id limit $2",
-    )
-    .bind(utc(now))
-    .bind(2 * LIMIT - 1)
-    .fetch(&mut *db);
-    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        let row = row?;
+    dao::upcoming(db, now, |row| {
         assignments.insert(parse_uuid_bytes(row.try_get(3)?).map_err(|_| INVALID)?);
         if assignments.len() >= LIMIT as usize {
             return Err(ReadError::TooLarge);
         }
         if row.try_get::<Option<&str>, _>(0)?.is_none() {
-            continue;
+            return Ok(());
         }
         count += 1;
         if count >= LIMIT as usize {
@@ -105,8 +94,9 @@ async fn assignment_overview(
                 selected.pop_last();
             }
         }
-    }
-    drop(rows);
+        Ok(())
+    })
+    .await?;
     if selected.is_empty() {
         return Ok((assignments.len(), count, Vec::new()));
     }
@@ -164,7 +154,7 @@ pub(in crate::invoice_repository::jobs) async fn dashboard(
         }
     }
     let management = if manager {
-        let drafts=bounded(sqlx::query_scalar::<_,String>("select id::text from private.discovery_jobs where manager and status='draft' limit $1").bind(LIMIT).fetch_all(&mut *db).await?)?.len();
+        let drafts = dao::drafts(db).await?;
         json!({"drafts":drafts,"expired":expired,"upcoming":upcoming})
     } else {
         Value::Null

@@ -100,10 +100,16 @@ impl Key {
 type Interval = (Timestamp, Timestamp);
 pub(super) async fn occupied(db: &mut PgConnection) -> Result<Vec<Interval>> {
     let mut periods: Vec<Interval> = vec![];
-    for (start,end) in bounded(sqlx::query_as::<_,(String,String)>("select starts_at::text,ends_at::text from private.discovery_busy b order by b.starts_at limit $1").bind(LIMIT).fetch_all(db).await?)?{
- let span=(stamp(&start)?,stamp(&end)?);
- if let Some(last)=periods.last_mut().filter(|last|last.1>=span.0){last.1=last.1.max(span.1)}else{periods.push(span)}
- }
+    dao::busy(db, |start, end| {
+        let span = (stamp(start)?, stamp(end)?);
+        if let Some(last) = periods.last_mut().filter(|last| last.1 >= span.0) {
+            last.1 = last.1.max(span.1);
+        } else {
+            periods.push(span)
+        }
+        Ok(())
+    })
+    .await?;
     Ok(periods)
 }
 struct Criteria {
