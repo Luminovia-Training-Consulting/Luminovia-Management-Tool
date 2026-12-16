@@ -4,6 +4,7 @@ use super::{ReadError, period::stamp};
 use sqlx::{PgConnection, Row};
 
 mod dao;
+pub(super) use dao::sign_in;
 
 pub(super) async fn authorize(
     db: &mut PgConnection,

@@ -105,3 +105,170 @@ pub(super) async fn intake_run(db: &mut PgConnection) -> Result<Option<String>, 
     );
     sqlx::query_scalar_with(sql, args).fetch_optional(db).await
 }
+
+use sea_query::{Func, Keyword, OnConflict, Order};
+
+fn receipt_query(editable: bool, payload: bool) -> SelectStatement {
+    use sea_query::extension::postgres::PgExpr;
+    let mut q = projection(
+        "creator_rows",
+        &[
+            "revision",
+            "state",
+            "next_action",
+            "source_title",
+            "course_title",
+        ],
+    );
+    for key in ["id", "updated_at", "course_run_id", "enquiry_id"] {
+        q.expr_as(builder::text(key), key);
+    }
+    q.expr_as(
+        Expr::col("payload")
+            .get_json_field(Expr::Constant("content".into()))
+            .cast_json_field(Expr::Constant("title".into())),
+        "title",
+    )
+    .expr_as(
+        if editable && payload {
+            builder::text("payload")
+        } else {
+            Expr::Keyword(Keyword::Null).cast_as("text")
+        },
+        "data",
+    );
+    if editable {
+        q.and_where(Expr::col("state").eq(Expr::Constant("editing".into())));
+    } else {
+        q.and_where(Expr::col("state").ne(Expr::Constant("editing".into())))
+            .and_where(Expr::col("state").ne(Expr::Constant("discarded".into())))
+            .and_where(Expr::col("course_run_id").is_not_null());
+    }
+    q
+}
+
+pub(super) async fn receipt(
+    db: &mut PgConnection,
+    key: &str,
+    editable: bool,
+) -> Result<Option<PgRow>, sqlx::Error> {
+    let (sql, args) = builder::statement(
+        receipt_query(editable, true).and_where(Expr::col("id").eq(builder::uuid(key))),
+    );
+    sqlx::query_with(sql, args).fetch_optional(db).await
+}
+
+pub(super) async fn summaries(
+    db: &mut PgConnection,
+    editable: bool,
+    limit: usize,
+) -> Result<Vec<PgRow>, sqlx::Error> {
+    let (sql, args) = builder::statement(
+        receipt_query(editable, false)
+            .order_by("updated_at", Order::Desc)
+            .order_by("id", Order::Asc)
+            .limit(limit as u64),
+    );
+    sqlx::query_with(sql, args).fetch_all(db).await
+}
+fn optional_id(id: Option<&str>) -> Expr {
+    Expr::val(id.map(str::to_owned))
+        .cast_as("text")
+        .cast_as("uuid")
+}
+pub(super) async fn insert(
+    db: &mut PgConnection,
+    key: &str,
+    payload: String,
+    source: Option<(&str, i32)>,
+) -> Result<bool, sqlx::Error> {
+    let (enquiry, version) = source.unzip();
+    let (sql, args) = builder::statement(
+        Query::insert()
+            .into_table(("private", "creator_edit_drafts"))
+            .columns(["id", "owner_id", "payload", "enquiry_id", "enquiry_version"])
+            .values_panic([
+                builder::uuid(key),
+                Func::cust("auth.uid").into(),
+                Expr::val(payload).cast_as("text").cast_as("jsonb"),
+                optional_id(enquiry),
+                Expr::val(version),
+            ])
+            .on_conflict(OnConflict::new().do_nothing().to_owned())
+            .returning_col("id"),
+    );
+    Ok(sqlx::query_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .is_some())
+}
+
+pub(super) async fn lock_template(
+    db: &mut PgConnection,
+    key: &str,
+    owner: Option<&str>,
+) -> Result<bool, sqlx::Error> {
+    let mut q = projection("creator_edit_templates", &["id"]);
+    q.and_where(Expr::col("id").eq(builder::uuid(key)))
+        .lock_shared();
+    if let Some(owner) = owner {
+        q.and_where(Expr::col("owner_organisation_id").eq(builder::uuid(owner)));
+    }
+    let (sql, args) = builder::statement(&q);
+    Ok(sqlx::query_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .is_some())
+}
+
+pub(super) struct DraftRevision<'a> {
+    pub key: &'a str,
+    pub next: i32,
+    pub expected: i32,
+    pub data: String,
+    pub state: &'a str,
+    pub run: Option<&'a str>,
+    pub step: Option<&'a str>,
+    pub now: String,
+}
+pub(super) async fn update(
+    db: &mut PgConnection,
+    v: DraftRevision<'_>,
+) -> Result<bool, sqlx::Error> {
+    let (sql, args) = builder::statement(
+        Query::update()
+            .table(("private", "creator_edit_drafts"))
+            .value("revision", v.next)
+            .value(
+                "payload",
+                Expr::val(v.data).cast_as("text").cast_as("jsonb"),
+            )
+            .value("state", v.state.to_owned())
+            .value("course_run_id", optional_id(v.run))
+            .value("next_action", v.step.map(str::to_owned))
+            .value(
+                "updated_at",
+                Expr::val(v.now).cast_as("text").cast_as("timestamptz"),
+            )
+            .and_where(Expr::col("id").eq(builder::uuid(v.key)))
+            .and_where(Expr::col("revision").eq(v.expected))
+            .returning_col("id"),
+    );
+    Ok(sqlx::query_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .is_some())
+}
+#[test]
+fn receipt_payload_requires_an_editable_selection() {
+    for editable in [true, false] {
+        for selected in [true, false] {
+            let (sql, _) = builder::statement(&receipt_query(editable, selected));
+            assert_eq!(
+                sql.0.contains("CAST(NULL AS text)"),
+                !(editable && selected)
+            );
+            assert_eq!(sql.0.contains("IS NOT NULL"), !editable);
+        }
+    }
+}

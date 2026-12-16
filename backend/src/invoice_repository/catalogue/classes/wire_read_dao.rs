@@ -102,3 +102,23 @@ pub(super) async fn lock_company(
     let (sql, args) = statement(&q);
     sqlx::query_with(sql, args).fetch_optional(db).await
 }
+
+pub(super) async fn at_capacity(
+    db: &mut sqlx::PgConnection,
+    limit: u64,
+) -> Result<bool, sqlx::Error> {
+    let Some(last) = limit.checked_sub(1) else {
+        return Ok(true);
+    };
+    let (sql, args) = crate::invoice_repository::builder::statement(
+        sea_query::Query::select()
+            .expr(sea_query::Expr::Constant(1.into()))
+            .from(("private", "class_write_classes"))
+            .limit(1)
+            .offset(last),
+    );
+    Ok(sqlx::query_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .is_some())
+}

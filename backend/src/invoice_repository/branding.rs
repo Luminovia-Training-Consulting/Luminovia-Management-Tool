@@ -33,6 +33,7 @@ pub(super) fn public_read(path: &str) -> bool {
     matches!(path, NAME | LOGO | ICON | LINKS)
 }
 
+mod dao;
 async fn read(db: &mut PgConnection, path: &str) -> Result<Value> {
     let edition = crate::invoice_repository::projection_dao::branding_installation()
         .scalar_optional::<String>(&mut *db)
@@ -41,18 +42,7 @@ async fn read(db: &mut PgConnection, path: &str) -> Result<Value> {
     if edition == "internal" {
         return Ok(Value::Null);
     }
-    let source = match path {
-        NAME => {
-            "select installation_id::text,version,name,short_name,theme_color from private.branding_name"
-        }
-        LINKS => {
-            "select installation_id::text,version,support_url,privacy_url,legal_url,terms_url from private.branding_links"
-        }
-        ICON => "select installation_id::text,version,custom from private.branding_icon",
-        LOGO => "select installation_id::text,version,png from private.branding_logo",
-        _ => return Err(DENIED),
-    };
-    let Some(row) = sqlx::query(source).fetch_optional(db).await? else {
+    let Some(row) = dao::public_fields(db, path).await? else {
         return Ok(Value::Null);
     };
     // Keep each public response an explicit allowlist. The icon probe must
@@ -107,24 +97,9 @@ impl InvoiceRepository {
         if !body.is_empty() && no_arguments(body).is_none() {
             return Err(BAD);
         }
-        let mut tx = self.reader.begin().await?;
-        sqlx::query("set transaction isolation level repeatable read, read only")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("set local role authenticated")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("set local statement_timeout = '3000ms'")
-            .execute(&mut *tx)
-            .await?;
-        crate::invoice_repository::session_dao::request(&mut *tx, r#"{"role":"anon"}"#, route)
-            .await?;
-        {
-            use crate::invoice_repository::context_dao::{Marker, anonymous};
-            if !anonymous(&mut tx, Marker::text("request.method", "GET")).await? {
-                return Err(DENIED);
-            }
-        }
+        let mut tx =
+            super::session_dao::public_read(&self.reader, route, super::session_dao::Method::Get)
+                .await?;
         let output = read(&mut tx, route).await?;
         tx.commit().await?;
         serde_json::to_vec(&output).map_err(|_| INVALID)

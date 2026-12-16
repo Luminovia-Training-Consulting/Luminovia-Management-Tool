@@ -21,8 +21,9 @@ struct Draft {
 }
 impl Draft {
     async fn lock(db: &mut PgConnection, run: Option<&str>, key: &str) -> Result<Option<Self>> {
-        let Some(r)=sqlx::query("select revision,updated_at::text,state,payload::text,job_id::text,confirmation_hash from private.creator_drafts where id=$1::text::uuid and course_run_id is not distinct from $2::text::uuid for update")
- .bind(key).bind(run).fetch_optional(db).await? else{return Ok(None)};
+        let Some(r) = dao::draft(db, key, run).await? else {
+            return Ok(None);
+        };
         Ok(Some(Self {
             key: key.into(),
             revision: r.try_get("revision")?,
@@ -43,15 +44,7 @@ impl Draft {
         key: &str,
         payload: &Value,
     ) -> Result<Value> {
-        if crate::invoice_repository::quota::reached(
-            db,
-            sqlx::query(
-                "select 1 from private.creator_drafts where state='editing' limit 1 offset $1",
-            ),
-            100,
-        )
-        .await?
-        {
+        if dao::drafts_at_limit(db, 100).await? {
             return Err(BAD);
         }
         crate::invoice_repository::insert_dao::creator_drafts(
@@ -190,9 +183,20 @@ pub(in crate::invoice_repository::jobs) async fn action(
         "discard" => (json!({}), "discarded", None),
         _ => (data, "editing", None),
     };
-    let n=sqlx::query("update private.creator_drafts set revision=$2,updated_at=$3::text::timestamptz,payload=$4::text::jsonb,state=$5,confirmation_hash=$6,job_id=$7::text::uuid where id=$1::text::uuid and revision=$8 and state='editing'")
- .bind(&key).bind(version.checked_add(1).ok_or(STALE)?).bind(utc(Timestamp::now())).bind(payload.to_string()).bind(state).bind(digest).bind(job).bind(version).execute(&mut *db).await?;
-    if n.rows_affected() != 1 {
+    if !dao::update_draft(
+        db,
+        dao::DraftUpdate {
+            key: &key,
+            version,
+            next: version.checked_add(1).ok_or(STALE)?,
+            payload: payload.to_string(),
+            state,
+            digest,
+            job,
+        },
+    )
+    .await?
+    {
         return Err(STALE);
     }
     Ok(Draft::lock(db, run, &key).await?.ok_or(STALE)?.receipt())

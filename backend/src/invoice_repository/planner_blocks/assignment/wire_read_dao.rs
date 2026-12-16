@@ -52,3 +52,40 @@ pub(super) async fn remove_approval(
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
 }
+
+pub(super) async fn respond(
+    db: &mut PgConnection,
+    job: &str,
+    desired: &str,
+    at: String,
+) -> Result<bool, sqlx::Error> {
+    use sea_query::OnConflict;
+    let table = "block_respond_answers";
+    // The incoming choice is required. A NULL prior choice also needs updating.
+    let old = Expr::col((table, "response"));
+    let changed = old
+        .clone()
+        .is_null()
+        .or(old.not_equals(("excluded", "response")));
+    let (sql, args) = statement(
+        Query::insert()
+            .into_table(("private", table))
+            .columns(["job_id", "lecturer_id", "response"])
+            .values_panic([uuid(job), Func::cust("auth.uid").into(), Expr::val(desired)])
+            .on_conflict(
+                OnConflict::columns(["job_id", "lecturer_id"])
+                    .update_column("response")
+                    .value(
+                        "changed_at",
+                        Expr::val(at).cast_as("text").cast_as("timestamptz"),
+                    )
+                    .action_and_where(changed)
+                    .to_owned(),
+            ),
+    );
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected()
+        != 0)
+}

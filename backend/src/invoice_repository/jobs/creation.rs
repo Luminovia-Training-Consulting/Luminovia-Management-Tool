@@ -45,11 +45,15 @@ pub(super) async fn source(db: &mut PgConnection, key: &str) -> Result<Value> {
     }
     let mut rows = Vec::new();
     let mut tokens = Vec::new();
-    for (slot,start,end) in bounded(sqlx::query_as::<_,(String,String,String)>("select id::text,starts_at::text,ends_at::text from private.creation_times s where course_run_id=$1::text::uuid order by s.starts_at,s.id limit 50001")
- .bind(key).fetch_all(db).await?)?{
- rows.push(json!({"source_course_session_id":slot,"starts_at":instant(&start)?,"ends_at":instant(&end)?}));
- tokens.push(format!("[{}, {}, {}]",json!(slot),epoch(stamp(&start)?),epoch(stamp(&end)?)));
- }
+    for (slot, start, end) in dao::times(db, key).await? {
+        rows.push(json!({"source_course_session_id":slot,"starts_at":instant(&start)?,"ends_at":instant(&end)?}));
+        tokens.push(format!(
+            "[{}, {}, {}]",
+            json!(slot),
+            epoch(stamp(&start)?),
+            epoch(stamp(&end)?)
+        ));
+    }
     let dates = if tokens.is_empty() {
         "null".to_owned()
     } else {
@@ -66,6 +70,7 @@ pub(super) async fn source(db: &mut PgConnection, key: &str) -> Result<Value> {
 use super::super::{exchange::schedule, period::utc, pricing};
 use jiff::{Timestamp, tz::TimeZone};
 use std::collections::BTreeSet;
+mod dao;
 pub(super) mod draft;
 mod linked;
 mod write;
@@ -121,13 +126,7 @@ struct Access {
 impl Access {
     async fn load(db: &mut PgConnection) -> Result<Self> {
         authorize(db, Scope::Manager, true).await?;
-        let (gross,own,course,staff)=sqlx::query_as("select gross,price_own,exists(select from private.reader_grants where permission='courses.manage'),exists(select from private.reader_roles where role in ('admin','management')) from private.pricing_capabilities").fetch_one(db).await?;
-        Ok(Self {
-            gross,
-            own,
-            course,
-            staff,
-        })
+        dao::access(db).await
     }
     fn allowed(&self, p: &Value, percent: &Value) -> bool {
         self.gross

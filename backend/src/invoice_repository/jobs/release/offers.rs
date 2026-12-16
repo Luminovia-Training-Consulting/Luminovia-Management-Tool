@@ -1,16 +1,9 @@
 //! Both commands lock the source job and claim first. Only directed
 //! acceptance records a reconciliation event for each open market offer.
-use super::{PgConnection, Result, STALE, bounded, json};
+use super::{PgConnection, Result, STALE, bounded, dao, json};
 
 async fn cancel_open(db: &mut PgConnection) -> Result<Vec<String>> {
-    let offers = bounded(
-        sqlx::query_as::<_, (String, i32)>(
-            "select id::text,version from private.handoff_close_market
-         where status='open' order by id limit 50001 for update",
-        )
-        .fetch_all(&mut *db)
-        .await?,
-    )?;
+    let offers = bounded(dao::open_offers(db).await?)?;
     let mut closed = Vec::with_capacity(offers.len());
     for (id, version) in offers {
         let next = version.checked_add(1).ok_or(STALE)?;
@@ -43,16 +36,9 @@ pub(in crate::invoice_repository::jobs) async fn directed(
 ) -> Result<()> {
     // Do this while the substitution is still 'accepting'. The target
     // projection stops authorizing it once acceptance is recorded.
-    let (old,new):(String,String)=sqlx::query_as(
-        "select original.status::text,replacement.status::text
-         from private.handoff_write_offers s
-         join private.release_target t on t.id=s.original_claim_id and t.job_id=s.job_id
-         join private.handoff_write_claims original on original.id=t.id and original.job_id=t.job_id
-         join private.handoff_write_claims replacement on replacement.id=$3::text::uuid and replacement.job_id=t.job_id
-          and replacement.lecturer_id=s.target_user_id
-         where s.id=$1::text::uuid and s.original_claim_id=$2::text::uuid
-          and s.status='accepting' and s.target_user_id=auth.uid()")
-         .bind(substitution).bind(claim).bind(replacement).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+    let (old, new) = dao::directed(db, substitution, claim, replacement)
+        .await?
+        .ok_or(STALE)?;
     if old != "cancelled" || new != "confirmed" {
         return Err(STALE);
     }

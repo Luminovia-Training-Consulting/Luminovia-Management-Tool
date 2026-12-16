@@ -14,19 +14,14 @@ pub(in super::super) async fn links(db: &mut PgConnection, resources: &[&str]) -
         return Ok(out);
     };
     if manager {
-        for id in sqlx::query_scalar::<_,String>("select id::text from private.case_requests where status='pending' and id=any($1::text[]::uuid[])")
- .bind(resources).fetch_all(&mut *db).await?{
- out.insert(("invoice_review_requested".into(),id.clone()),format!("/admin/finance?reviewRequest={id}"));
- }
+        for id in dao::pending(db, resources).await? {
+            out.insert(
+                ("invoice_review_requested".into(), id.clone()),
+                format!("/admin/finance?reviewRequest={id}"),
+            );
+        }
     }
-    let rows=sqlx::query("select 'exception' as source,id::text,claim_id::text,basis::text,revoked_at is not null as revoked,
- null::text as kind,null::text as gross_amount,null::text[] as credits,null::boolean as accepted,mine
- from private.series_exceptions where mine and id=any($1::text[]::uuid[])
- union all select 'series',id::text,claim_id::text,basis::text,revoked_at is not null,kind,gross_amount::text,
- credited_payment_ids::text[],null,mine from private.series_approvals where mine and id=any($1::text[]::uuid[])
- union all select 'correction',id::text,claim_id::text,basis::text,withdrawn_at is not null,null,null,
- credited_payment_ids::text[],accepted,mine from private.series_corrections where id=any($1::text[]::uuid[])")
- .bind(resources).fetch_all(&mut *db).await?;
+    let rows = dao::notices(db, resources).await?;
     let facts = load(db, &ids(&rows, "claim_id")?).await?;
     for r in rows {
         let claim = text(&r, "claim_id")?;
@@ -81,14 +76,7 @@ pub(in super::super) async fn links(db: &mut PgConnection, resources: &[&str]) -
         }
     }
     if teacher {
-        let paid = sqlx::query_as::<_, (String, String, bool)>(
-            "select p.id::text,p.correction_id::text,p.voided_at is not null
- from private.series_repayments p join private.series_corrections c on c.id=p.correction_id
- where c.mine and c.withdrawn_at is null and p.id=any($1::text[]::uuid[])",
-        )
-        .bind(resources)
-        .fetch_all(db)
-        .await?;
+        let paid = dao::repayments(db, resources).await?;
         for (id, correction, voided) in paid {
             let suffix = if voided { "voided" } else { "recorded" };
             out.insert(

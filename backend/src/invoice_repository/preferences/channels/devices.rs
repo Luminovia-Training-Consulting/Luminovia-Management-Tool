@@ -1,4 +1,5 @@
 mod wire_read_dao;
+mod write_dao;
 use super::super::super::{parse_uuid_bytes, period::stamp, records::instant};
 use super::super::*;
 use crate::invoice_repository::consent_effects;
@@ -116,9 +117,15 @@ pub(in super::super) async fn register(
     let until = utc(now
         .checked_add(jiff::SignedDuration::from_hours(90 * 24))
         .map_err(|_| INVALID)?);
-    let old=sqlx::query("select id::text,active,expires_at::text,device_token::text,consent_generation,
- p256dh=$2 and auth_secret=$3 as same_keys from private.channel_write_devices where endpoint=$1 for update")
- .bind(&subscription.endpoint).bind(&p256dh).bind(&auth).fetch_optional(&mut *db).await?;
+    let device = write_dao::Device {
+        endpoint: &subscription.endpoint,
+        key: &p256dh,
+        secret: &auth,
+        token: &token,
+        label,
+        until,
+    };
+    let old = device.current(db).await?;
     let live = if let Some(row) = &old {
         row.try_get::<bool, _>("active")? && stamp(row.try_get("expires_at")?)? > now
     } else {
@@ -139,20 +146,21 @@ pub(in super::super) async fn register(
             .checked_add(i64::from(!same))
             .ok_or(INVALID)?;
         consent_effects::device(db, row.try_get("id")?).await?;
-        let saved=sqlx::query_scalar("update private.channel_write_devices set p256dh=$2,auth_secret=$3,device_token=$4::text::uuid,
- label=$5,active=true,expires_at=$6::text::timestamptz,updated_at=$7::text::timestamptz,consent_generation=$8
- where id=$1::text::uuid returning id::text")
- .bind(row.try_get::<&str,_>("id")?).bind(p256dh).bind(auth).bind(token).bind(label).bind(until).bind(utc(now)).bind(generation)
- .fetch_one(&mut *db).await?;
+        let saved = device
+            .update(db, row.try_get("id")?, generation, utc(now))
+            .await?;
         consent_effects::device(db, "").await?;
         saved
     } else {
         // The unique endpoint index is the final ownership barrier. A collision
         // can never move a subscription between accounts.
-        sqlx::query_scalar("insert into private.channel_write_devices(user_id,endpoint,p256dh,auth_secret,device_token,label,expires_at)
- values(auth.uid(),$1,$2,$3,$4::text::uuid,$5,$6::text::timestamptz) returning id::text")
- .bind(subscription.endpoint).bind(p256dh).bind(auth).bind(token).bind(label).bind(until).fetch_one(db).await
- .map_err(|e|if e.as_database_error().and_then(|e|e.code()).as_deref()==Some("23505"){ReadError::Denied}else{e.into()})?
+        device.insert(db).await.map_err(|e| {
+            if e.as_database_error().and_then(|e| e.code()).as_deref() == Some("23505") {
+                ReadError::Denied
+            } else {
+                e.into()
+            }
+        })?
     };
     Ok(json!(id))
 }

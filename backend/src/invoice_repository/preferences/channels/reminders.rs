@@ -28,9 +28,7 @@ pub(in super::super) async fn refresh(db: &mut PgConnection, _: Empty) -> Result
         let (kinds, resources): (Vec<String>, Vec<String>) =
             Window::new(now)?.due(db).await?.into_iter().unzip();
         if !resources.is_empty() {
-            inserted=sqlx::query_scalar::<_,String>("insert into private.channel_write_reminders(user_id,kind,resource_id,created_at)
- select auth.uid(),p.kind,p.resource::uuid,$3::text::timestamptz from unnest($1::text[],$2::text[]) as p(kind,resource)
- on conflict do nothing returning id::text").bind(kinds).bind(resources).bind(utc(now)).fetch_all(&mut *db).await?;
+            inserted = super::dao::reminders(db, kinds, resources, utc(now)).await?;
         }
     }
     if !inserted.is_empty() {
@@ -43,23 +41,10 @@ async fn enqueue(db: &mut PgConnection, ids: &[String], now: Timestamp) -> Resul
     let allowed = consent_effects::Source::Reminders
         .select(db, "task_due", ids, ids)
         .await?;
-    if !allowed.email.is_empty()
-        && sqlx::query_scalar::<_, bool>(
-            "select exists(select from private.notice_delivery_options)",
-        )
-        .fetch_one(&mut *db)
-        .await?
-    {
+    if !allowed.email.is_empty() && super::dao::delivery(db).await? {
         let mail = Mail::load(db).await?;
         if mail.email && mail.verified {
-            sqlx::query(
-                "insert into private.channel_write_email(notification_id,occurrence_at)
- select n.id,n.created_at from private.channel_write_reminders n where n.id=any($1::text[]::uuid[])
- on conflict do nothing",
-            )
-            .bind(&allowed.email)
-            .execute(&mut *db)
-            .await?;
+            super::dao::email(db, &allowed.email).await?;
         }
     }
     if !allowed.push.is_empty()
@@ -68,10 +53,7 @@ async fn enqueue(db: &mut PgConnection, ids: &[String], now: Timestamp) -> Resul
             .await?
             .unwrap_or_default()
     {
-        sqlx::query("insert into private.channel_write_push(notification_id,occurrence_at,subscription_id,subscription_generation)
- select n.id,n.created_at,d.id,d.consent_generation from private.channel_write_reminders n cross join private.notice_devices d
- where n.id=any($1::text[]::uuid[]) and d.expires_at>$2::text::timestamptz on conflict do nothing")
- .bind(&allowed.push).bind(utc(now)).execute(&mut *db).await?;
+        super::dao::push(db, &allowed.push, utc(now)).await?;
     }
     consent_effects::finish(db).await
 }

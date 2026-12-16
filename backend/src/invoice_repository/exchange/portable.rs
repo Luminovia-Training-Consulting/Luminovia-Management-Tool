@@ -1,5 +1,6 @@
 //! Portable projections are constructed using allowlists. No local account or
 //! session IDs survive outside the download manifest consumed by the browser.
+use super::portable_dao as dao;
 use super::{BAD, ReadError, Result, parse_uuid_bytes};
 use crate::course_price_import::{
     Decimal, ExportInput, ExportPrice, Permissions, Property, Publication, export_price,
@@ -114,17 +115,18 @@ async fn intervals(
     job: Option<&str>,
     claim: Option<&str>,
 ) -> Result<Vec<Value>> {
-    sqlx::query("select starts_at::text,ends_at::text from private.portable_intervals where job_id=$1::text::uuid or claim_id=$2::text::uuid order by starts_at,id limit 61")
-        .bind(job).bind(claim).fetch_all(db).await?.iter().map(interval).collect()
+    dao::intervals(db, job, claim)
+        .await?
+        .iter()
+        .map(interval)
+        .collect()
 }
 async fn topics(
     db: &mut PgConnection,
     template: Option<&str>,
     job: Option<&str>,
 ) -> Result<(BTreeSet<String>, Vec<Value>)> {
-    let data=sqlx::query("select id::text,kind,label_de,label_en from private.portable_topics
-        where template_id=$1::text::uuid or job_id=$2::text::uuid order by kind,label_de,label_en,id limit 51")
-        .bind(template).bind(job).fetch_all(db).await?;
+    let data = dao::topics(db, template, job).await?;
     if data.len() > 50 {
         return Err(BAD);
     }
@@ -314,8 +316,9 @@ async fn assignment(
         return Ok(());
     }
     // pricing_internal enforces both finance permissions and per-job visibility.
-    let Some(value)=sqlx::query_scalar::<_,String>("select amount::text from private.pricing_internal where id=$1::text::uuid and amount is not null")
-        .bind(id).fetch_optional(db).await? else{return Ok(())};
+    let Some(value) = dao::amount(db, id).await? else {
+        return Ok(());
+    };
     let publication = match offer["publication"].as_str() {
         Some("published") => Publication::Published,
         Some("recorded") => Publication::Recorded,
@@ -344,24 +347,34 @@ async fn assignment(
 async fn files(db: &mut PgConnection, run: Option<&str>, job: Option<&str>) -> Result<Vec<Value>> {
     let mut files = Vec::new();
     let mut total = 0;
-    for (target,sql) in [
-        (run,"select id::text,null::text as version_id,original_name,sha256,size_bytes::bigint,audience,category from private.portable_course_files where run_id=$1::text::uuid order by id limit 11"),
-        (job,"select f.id::text,f.version_id::text,f.original_name,f.sha256,f.size_bytes::bigint,f.scope as audience,'material' as category
-            from private.portable_job_files f where f.job_id=$1::text::uuid order by f.id limit 11")
-    ]{
-        let Some(id)=target else{continue};
-        for r in sqlx::query(sql).bind(id).fetch_all(&mut *db).await?{
-            let size=r.try_get::<i64,_>("size_bytes")?;
-            let hash=txt(&r,"sha256")?;
-            let name=txt(&r,"original_name")?;
-            if !(1..=10_485_760).contains(&size) || files.len()>=10 || !(1..=160).contains(&name.chars().count())
-                || name.chars().any(|c|c=='/' || c=='\\' || c.is_control())
-                || hash.len()!=64 || !hash.bytes().all(|b|b.is_ascii_digit() || (b'a'..=b'f').contains(&b)){return Err(BAD)}
-            total+=size;
-            if total>25_165_824{return Err(BAD)}
-            let mut item=json!({"id":txt(&r,"id")?,"name":name,"size_bytes":size,"sha256":hash,
+    for (target, is_job) in [(run, false), (job, true)] {
+        let Some(id) = target else { continue };
+        for r in dao::files(db, id, is_job).await? {
+            let size = r.try_get::<i64, _>("size_bytes")?;
+            let hash = txt(&r, "sha256")?;
+            let name = txt(&r, "original_name")?;
+            if !(1..=10_485_760).contains(&size)
+                || files.len() >= 10
+                || !(1..=160).contains(&name.chars().count())
+                || name
+                    .chars()
+                    .any(|c| c == '/' || c == '\\' || c.is_control())
+                || hash.len() != 64
+                || !hash
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            {
+                return Err(BAD);
+            }
+            total += size;
+            if total > 25_165_824 {
+                return Err(BAD);
+            }
+            let mut item = json!({"id":txt(&r,"id")?,"name":name,"size_bytes":size,"sha256":hash,
                 "audience":txt(&r,"audience")?,"category":txt(&r,"category")?});
-            if let Some(version)=opt(&r,"version_id")?{item["version_id"]=json!(version)}
+            if let Some(version) = opt(&r, "version_id")? {
+                item["version_id"] = json!(version)
+            }
             files.push(item)
         }
     }

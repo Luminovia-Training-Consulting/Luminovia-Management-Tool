@@ -12,6 +12,7 @@ use jiff::{Timestamp, tz::TimeZone};
 use sqlx::postgres::PgRow;
 use std::collections::BTreeSet;
 mod copy;
+mod dao;
 mod edit;
 pub(super) use copy::{CopyRun, copy_run};
 
@@ -93,16 +94,6 @@ async fn audit(db: &mut PgConnection, action: &str, key: &str, data: Value) -> R
         .await?;
     Ok(())
 }
-async fn first_slot(db: &mut PgConnection, key: &str) -> Result<Option<Timestamp>> {
-    super::super::period::first_session_start(
-        db,
-        sqlx::query(
-            "select starts_at::text from private.lifecycle_slots s where job_id=$1::text::uuid",
-        )
-        .bind(key),
-    )
-    .await
-}
 async fn renew(db: &mut PgConnection, key: &str, teachers: BTreeSet<String>) -> Result<()> {
     let mut missing = Vec::new();
     for user in teachers {
@@ -137,19 +128,16 @@ async fn transition(
     let action = p.p_action.as_str();
     let mut confirmed = 0;
     let mut cancelled = BTreeSet::new();
-    let claims=bounded(sqlx::query("select status,lecturer_id::text,exists(select from private.lifecycle_emergency e where e.source_claim_id=c.id) emergency from private.lifecycle_claims c where job_id=$1::text::uuid limit 50001").bind(key).fetch_all(&mut *db).await?)?;
-    for claim in &claims {
-        match claim.try_get::<&str, _>(0)? {
+    let claims = dao::claims(db, key).await?;
+    let has_claims = !claims.is_empty();
+    for claim in claims {
+        match claim.status.as_str() {
             "confirmed" => confirmed += 1,
             "cancelled" => {
-                if action == "reopen"
-                    && capacity == 1
-                    && status == "archived"
-                    && claim.try_get::<bool, _>(2)?
-                {
+                if action == "reopen" && capacity == 1 && status == "archived" && claim.emergency {
                     return Err(BAD);
                 }
-                cancelled.insert(claim.try_get::<String, _>(1)?);
+                cancelled.insert(claim.lecturer.ok_or(INVALID)?);
             }
             _ => {}
         }
@@ -177,7 +165,7 @@ async fn transition(
         {
             return Err(BAD);
         }
-    } else if !staffed && (confirmed > 0 || (!claims.is_empty() && action != "archived")) {
+    } else if !staffed && (confirmed > 0 || (has_claims && action != "archived")) {
         return Err(BAD);
     }
     let patch = &p.p_payload;
@@ -197,7 +185,7 @@ async fn transition(
     } else if reviewed_start.is_some() {
         reviewed_start
     } else {
-        first_slot(db, key).await?
+        dao::first_slot(db, key).await?
     };
     let now = Timestamp::now();
     if deadline.zip(first).is_some_and(|(d, f)| d > f)
@@ -258,10 +246,12 @@ pub(super) async fn manage(db: &mut PgConnection, p: Request) -> Result<Value> {
     crate::invoice_repository::context_dao::Lock::actor("job-request:", &req)
         .acquire(&mut *db)
         .await?;
-    if let Some((previous,result))=sqlx::query_as::<_,(String,String)>("select payload::text,result::text from private.market_write_actions where actor_id=auth.uid() and request_id=$1::text::uuid").bind(&req).fetch_optional(&mut *db).await?{
- if serde_json::from_str::<Value>(&previous).map_err(|_|INVALID)?!=payload{return Err(STALE)}
- return Ok(Value::String(result))
- }
+    if let Some((previous, result)) = dao::receipt(db, &req).await? {
+        if serde_json::from_str::<Value>(&previous).map_err(|_| INVALID)? != payload {
+            return Err(STALE);
+        }
+        return Ok(Value::String(result));
+    }
     let row = crate::invoice_repository::projection_dao::lifecycle_offer_for_id(&key)
         .row_optional(&mut *db)
         .await?
@@ -362,7 +352,7 @@ pub(super) async fn set_status(db: &mut PgConnection, p: Status) -> Result<Value
         return Err(BAD);
     }
     if desired == "published" {
-        let first = first_slot(db, &key).await?.ok_or(BAD)?;
+        let first = dao::first_slot(db, &key).await?.ok_or(BAD)?;
         let now = Timestamp::now();
         if first <= now
             || deadline

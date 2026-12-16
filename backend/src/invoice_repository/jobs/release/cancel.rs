@@ -98,8 +98,8 @@ impl Locked {
             return Err(STALE);
         }
         self.leave(db).await?;
-        sqlx::query("insert into private.release_write_events(claim_id,actor_id,event_type) values ($1::text::uuid,auth.uid(),'cancelled')")
- .bind(&self.claim).execute(&mut *db).await?;
+        crate::invoice_repository::insert_dao::release_write_events(db, &self.claim, "cancelled")
+            .await?;
         audit(
             db,
             "claim.cancelled",
@@ -133,9 +133,13 @@ impl Locked {
             .await?;
         }
         if !recipients.is_empty() {
-            sqlx::query("update private.release_write_notices set read_at=null,created_at=$3::text::timestamptz
- where kind='job_reopened' and resource_id=$1::text::uuid and user_id=any($2::text[]::uuid[]) and created_at<transaction_timestamp()")
- .bind(&self.job).bind(&recipients).bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
+            dao::reopen_notices(
+                db,
+                &self.job,
+                &recipients,
+                jiff::Timestamp::now().to_string(),
+            )
+            .await?;
             notify(db, "job_reopened", &self.job, &recipients).await?;
             let occupied = wire_read_dao::occupied(&mut *db, &self.job).await?;
             audit(
@@ -149,14 +153,11 @@ impl Locked {
         Ok(())
     }
     pub(super) async fn leave(&self, db: &mut PgConnection) -> Result<()> {
-        let lecturer_rooms=sqlx::query_as::<_,(String,Option<String>)>("select id::text,owner_id::text from private.release_write_rooms where kind='lecturer_course' order by id for update")
- .fetch_all(&mut *db).await?;
+        let lecturer_rooms = dao::rooms(db, dao::Rooms::Lecturer).await?;
         for (room, owner) in lecturer_rooms {
             remove(db, &room).await?;
             if owner.as_ref() == Some(&self.teacher) {
-                let next = crate::invoice_repository::ordered_rows::successor(db,sqlx::query(
-                    "select lecturer_id::text,created_at::text,id::text from private.release_successors where room_id=$1::text::uuid",
-                ).bind(&room)).await?;
+                let next = dao::successor(db, &room).await?;
                 ownership_dao::owner(&mut *db, &room, next).await?;
             }
         }
@@ -167,8 +168,7 @@ impl Locked {
         {
             return Ok(());
         }
-        let rooms=sqlx::query_as::<_,(String,Option<String>)>("select id::text,owner_id::text from private.release_write_rooms where kind='participant_course' order by id for update")
- .fetch_all(&mut *db).await?;
+        let rooms = dao::rooms(db, dao::Rooms::Participant).await?;
         if rooms.is_empty() {
             return Ok(());
         }
@@ -180,7 +180,9 @@ impl Locked {
             return Ok(());
         }
         for (room, owner) in rooms {
-            if sqlx::query("select room_id from private.release_write_members where room_id=$1::text::uuid and removed_at is null for update").bind(&room).fetch_optional(&mut *db).await?.is_none(){continue}
+            if !dao::active_member(db, &room).await? {
+                continue;
+            }
             let (manual, unknown, assignment): (bool, bool, bool) =
                 crate::invoice_repository::projection_dao::release_write_origins_for_room_id(&room)
                     .record_optional(&mut *db)

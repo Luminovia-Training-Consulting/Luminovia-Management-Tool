@@ -253,7 +253,7 @@ mod tests {
         let mut out = Vec::new();
         worklists(&mut out)?;
         // Independent ceilings prevent progress in one area masking regressions elsewhere.
-        let ceilings = [206, 204, 218, 223, 214, 193];
+        let ceilings = [163, 186, 209, 155, 208, 186];
         let mut totals = [0usize; 6];
         let mut remaining = [0usize; 6];
         for line in std::str::from_utf8(&out).unwrap().lines().skip(1) {
@@ -395,6 +395,12 @@ mod tests {
             "archives/saved",
             "archives/drafts",
             "assistance/topics",
+            "staff",
+            "portal",
+            "pwa",
+            "branding",
+            "staff_api/service",
+            "staff_api/favourites",
         ] {
             let file = Path::new(module).with_extension("rs");
             inspect(&file, &fs::read_to_string(root.join(&file))?)?;
@@ -495,6 +501,27 @@ mod tests {
             ("academy_upload/dao.rs", 0),
             ("academy_upload/status/dao.rs", 0),
             ("access/dao.rs", 0),
+            ("branding/dao.rs", 0),
+            ("catalogue/catalogue_activity_dao.rs", 0),
+            ("exchange/dao.rs", 0),
+            ("exchange/intake/materials_dao.rs", 0),
+            ("exchange/intake/targets_dao.rs", 0),
+            ("exchange/portable_dao.rs", 0),
+            ("exchange/publication_dao.rs", 0),
+            ("jobs/creation/dao.rs", 0),
+            ("jobs/lifecycle/dao.rs", 0),
+            ("jobs/release/dao.rs", 0),
+            ("planner_blocks/documents_dao.rs", 0),
+            ("planner_blocks/package/dao.rs", 0),
+            ("preferences/channels/dao.rs", 0),
+            ("preferences/channels/devices/write_dao.rs", 0),
+            ("preferences/inbox/scan_dao.rs", 0),
+            ("preferences/planner/course_dao.rs", 0),
+            ("preferences/planner/personal_dao.rs", 0),
+            ("preferences/planner/window/dao.rs", 0),
+            ("preferences/series/dao.rs", 0),
+            ("pwa/dao.rs", 0),
+            ("staff_api/favourites/dao.rs", 0),
             ("access_files/dao.rs", 0),
             ("assistance/changes/wire_read_dao.rs", 0),
             ("catalogue/ratings/wire_read_dao.rs", 0),
@@ -784,6 +811,8 @@ mod tests {
                             | r#""pg_catalog.starts_with""#
                             | r#""pg_catalog.to_regclass""#
                             | r#""strpos""#
+                            | r#""btrim""#
+                            | r#""transaction_timestamp""#
                             | r#""unnest""#
                             | r#""nullif""#
                             | r#""concat""#

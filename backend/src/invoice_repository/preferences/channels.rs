@@ -1,6 +1,7 @@
 //! Quiet hours for mail are independent of the in-app attention schedule.
 use super::*;
 use jiff::tz::TimeZone;
+mod dao;
 pub(super) mod devices;
 pub(super) mod reminders;
 #[derive(Deserialize)]
@@ -83,10 +84,19 @@ pub(super) async fn save(db: &mut PgConnection, p: Update<Settings>) -> Result<V
             .required(&mut *db)
             .await?;
     }
-    let result=sqlx::query("update private.channel_write_delivery set email_enabled=$1,quiet_start=$2::text::time,
- quiet_end=$3::text::time,time_zone=$4,version=$5,updated_at=$6::text::timestamptz where version=$7")
- .bind(email_enabled).bind(quiet_start).bind(quiet_end).bind(time_zone).bind(version.checked_add(1).ok_or(BAD)?)
- .bind(utc(Timestamp::now())).bind(version).execute(&mut *db).await?;
+    let result = dao::save(
+        db,
+        Settings {
+            email_enabled,
+            quiet_start,
+            quiet_end,
+            time_zone,
+        },
+        version,
+        version.checked_add(1).ok_or(BAD)?,
+        utc(Timestamp::now()),
+    )
+    .await?;
     if result.rows_affected() != 1 {
         return Err(STALE);
     }

@@ -4,6 +4,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
+mod dao;
 mod publish;
 pub use publish::BrandUpload;
 type Result<T> = std::result::Result<T, ReadError>;
@@ -82,24 +83,7 @@ async fn icon(db: &mut PgConnection, input: Variant) -> Result<Value> {
 }
 
 async fn icon_bytes(db: &mut PgConnection, input: Variant) -> Result<Option<Vec<u8>>> {
-    let query = match input.p_variant.as_str() {
-        "icon_192" => {
-            "select icon_192 from private.pwa_icons where ($1::int is null or version=$1)"
-        }
-        "icon_512" => {
-            "select icon_512 from private.pwa_icons where ($1::int is null or version=$1)"
-        }
-        "maskable_512" => {
-            "select maskable_512 from private.pwa_icons where ($1::int is null or version=$1)"
-        }
-        _ => return Ok(None),
-    };
-    let png = sqlx::query_scalar::<_, Option<Vec<u8>>>(query)
-        .bind(input.p_version)
-        .fetch_optional(db)
-        .await?
-        .flatten();
-    Ok(png)
+    Ok(dao::icon(db, &input.p_variant, input.p_version).await?)
 }
 impl InvoiceRepository {
     pub async fn public_pwa(&self, path: &str, body: &[u8]) -> Result<Vec<u8>> {
@@ -122,22 +106,9 @@ impl InvoiceRepository {
         &self,
         route: &'static str,
     ) -> Result<sqlx::Transaction<'_, sqlx::Postgres>> {
-        let mut tx = self.reader.begin().await?;
-        sqlx::query("set transaction isolation level repeatable read, read only")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("set local role authenticated")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("set local statement_timeout = '3000ms'")
-            .execute(&mut *tx)
-            .await?;
-        crate::invoice_repository::session_dao::request(&mut *tx, r#"{"role":"anon"}"#, route)
-            .await?;
-        sqlx::query("select 1 where auth.uid() is null and current_user='authenticated'")
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(DENIED)?;
+        let tx =
+            super::session_dao::public_read(&self.reader, route, super::session_dao::Method::Post)
+                .await?;
         Ok(tx)
     }
 

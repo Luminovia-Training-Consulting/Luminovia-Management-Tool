@@ -13,7 +13,10 @@ type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
 const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 pub const BATCH: &str = "/rest/v1/rpc/course_json_batch_existing";
+mod dao;
 pub(super) mod intake;
+mod portable_dao;
+mod publication_dao;
 pub use intake::{filled_job_activity_hooks, filled_job_statement, import_template_activity_hooks};
 pub(super) mod portable;
 pub(super) mod publication;
@@ -108,8 +111,7 @@ async fn people(db: &mut PgConnection, p: People) -> Result<Value> {
             blocked.extend(bounded(crate::invoice_repository::projection_dao::exchange_blocks_bounded_by_organisation_id(&market.iter().cloned().collect::<Vec<_>>()).scalar_all::<String>(&mut *db).await?)?);
         }
     }
-    let mut rows=bounded(sqlx::query_as::<_,(String,String)>("select id::text,display_name from private.exchange_teachers where display_name is not null limit $1")
-        .bind(LIMIT).fetch_all(db).await?)?;
+    let mut rows = bounded(dao::teachers(db).await?)?;
     rows.retain(|(id, name)| {
         let name = name.trim();
         (1..=200).contains(&name.chars().count())
@@ -327,33 +329,7 @@ impl Review {
                     .map_err(|_| BAD)
             })
             .collect::<Result<Vec<_>>>()?;
-        macro_rules! read {
-            ($table:literal, $condition:literal) => {
-                concat!("select m.id::text,m.title,m.organisation_id::text from private.", $table,
-                " m where (m.organisation_id=any($1::text[]::uuid[]) or ($2 and m.organisation_id is null))",
-                " and m.title is not null ", $condition, " order by m.id")
-            }
-        }
-        let sql = match kind {
-            "course_template" => read!("exchange_templates", ""),
-            "course_run" => read!(
-                "exchange_runs",
-                "and exists(select from private.exchange_run_slots s where s.id=m.id and s.starts_at=any($3::text[]::timestamptz[]))"
-            ),
-            "job" => read!(
-                "exchange_jobs",
-                "and exists(select from private.exchange_job_slots s where s.id=m.id and s.starts_at=any($3::text[]::timestamptz[]))"
-            ),
-            "client_request" => read!("exchange_requests", ""),
-            _ => return Err(BAD),
-        };
-        let mut query = sqlx::query_as::<_, (String, String, Option<String>)>(sql)
-            .bind(ids)
-            .bind(unowned);
-        if matches!(kind, "job" | "course_run") {
-            query = query.bind(starts);
-        }
-        let mut rows = query.fetch(&mut *db);
+        let mut rows = dao::candidates(db, kind, ids, unowned, starts)?;
         let mut need = BTreeMap::new();
         while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
             let (id, label, company) = row?;
@@ -381,12 +357,7 @@ impl Review {
         let needed_ids = need.keys().cloned().collect::<Vec<_>>();
         if kind == "client_request" {
             // Do not transfer submitted lesson plans for unrelated requests.
-            let mut pending = sqlx::query_as::<_, (String, Option<String>)>(
-                "select id::text,sessions::text from private.exchange_requests
-                 where id=any($1::text[]::uuid[]) order by id",
-            )
-            .bind(needed_ids)
-            .fetch(db);
+            let mut pending = dao::pending(db, &needed_ids);
             while let Some(row) = std::future::poll_fn(|cx| pending.as_mut().poll_next(cx)).await {
                 let (id, raw) = row?;
                 let (key, label) = need.get(&id).ok_or(ReadError::Invalid)?;
@@ -399,18 +370,7 @@ impl Review {
             }
             return Ok(());
         }
-        let source = if kind == "job" {
-            "select id::text,starts_at::text,ends_at::text from private.exchange_job_slots where id=any($1::text[]::uuid[]) order by id,starts_at,ends_at limit $2"
-        } else {
-            "select id::text,starts_at::text,ends_at::text from private.exchange_run_slots where id=any($1::text[]::uuid[]) order by id,starts_at,ends_at limit $2"
-        };
-        let slots = bounded(
-            sqlx::query_as::<_, (String, String, String)>(source)
-                .bind(needed_ids)
-                .bind(LIMIT)
-                .fetch_all(db)
-                .await?,
-        )?;
+        let slots = bounded(dao::slots(db, &needed_ids, kind == "job").await?)?;
         let mut times = BTreeMap::<String, Schedule>::new();
         for (id, start, end) in slots {
             times.entry(id).or_default().push((
@@ -549,11 +509,7 @@ pub(super) async fn lock_candidates(
     // The UI preview is capped at eight. A ninth assignment by the same
     // lecturer must still prevent an accidental second booking.
     review.display_limit = MAX_PAYMENTS;
-    let mut locks =
-        sqlx::query_scalar::<_, i64>("select hashtextextended(k,0) from unnest($1::text[]) as k")
-            .bind(keys)
-            .fetch_all(&mut *db)
-            .await?;
+    let mut locks = dao::lock_keys(db, keys).await?;
     locks.sort_unstable();
     locks.dedup();
     for lock in locks {
@@ -598,18 +554,7 @@ pub(super) async fn check_candidates(
         .as_str()
         .ok_or(BAD)?
         .trim_matches(' ');
-    let assigned = sqlx::query(
-        "select id from private.plan_cat_assigned
-        where (id=any($1::text[]::uuid[]) or course_run_id=any($2::text[]::uuid[]))
-        and (lecturer_id=$3::text::uuid or ($3::text is null and btrim(display_name)=$4)) limit 1",
-    )
-    .bind(jobs)
-    .bind(runs)
-    .bind(account)
-    .bind(name)
-    .fetch_optional(db)
-    .await?;
-    if assigned.is_some() {
+    if dao::assigned(db, &jobs, &runs, account, name).await? {
         return Err(duplicate);
     }
     Ok(())

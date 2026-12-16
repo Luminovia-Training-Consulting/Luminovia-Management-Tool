@@ -71,3 +71,78 @@ pub(super) async fn rejected(
     let (sql, args) = statement(Query::select().expr(Expr::exists(sub)));
     sqlx::query_scalar_with(sql, args).fetch_one(db).await
 }
+
+pub(super) async fn teachers(
+    db: &mut PgConnection,
+    account: Option<String>,
+) -> Result<Vec<(String, String)>, Error> {
+    use crate::invoice_repository::builder::text;
+    let mut q = Query::select();
+    q.expr(text("id"))
+        .column("display_name")
+        .from(("private", "exchange_teachers"))
+        .order_by("id", sea_query::Order::Asc)
+        .limit(50001);
+    if let Some(id) = account {
+        q.and_where(Expr::col("id").eq(uuid(&id)));
+    }
+    let (sql, args) = statement(&q);
+    sqlx::query_as_with(sql, args).fetch_all(db).await
+}
+pub(super) async fn plan(
+    db: &mut PgConnection,
+    job: &str,
+    teacher: &str,
+) -> Result<Option<sqlx::postgres::PgRow>, Error> {
+    let mut invited = Query::select();
+    invited
+        .column("job_id")
+        .from(("private", "import_invitees"))
+        .and_where(Expr::col("job_id").eq(uuid(job)))
+        .and_where(Expr::col("lecturer_id").eq(uuid(teacher)));
+    let (sql, args) = statement(
+        Query::select()
+            .columns(["state", "audience"])
+            .expr(crate::invoice_repository::builder::text(
+                "selection_ends_at",
+            ))
+            .expr_as(Expr::exists(invited), "invited")
+            .from(("private", "import_plans"))
+            .and_where(Expr::col("job_id").eq(uuid(job))),
+    );
+    sqlx::query_with(sql, args).fetch_optional(db).await
+}
+pub(super) async fn busy(
+    db: &mut PgConnection,
+    teacher: &str,
+    start: String,
+    end: String,
+) -> Result<Vec<(String, String, bool)>, Error> {
+    use crate::invoice_repository::builder::text;
+    use sea_query::UnionType;
+    let time = |v: &str| {
+        Expr::val(v.to_owned())
+            .cast_as("text")
+            .cast_as("timestamptz")
+    };
+    let ranges = |view: &'static str, column: &'static str, personal: bool| {
+        Query::select()
+            .expr(text("starts_at"))
+            .expr(text("ends_at"))
+            .expr(Expr::Constant(personal.into()))
+            .from(("private", view))
+            .and_where(Expr::col(column).eq(uuid(teacher)))
+            .and_where(Expr::col("starts_at").lt(time(&end)))
+            .and_where(Expr::col("ends_at").gt(time(&start)))
+            .to_owned()
+    };
+    let mut q = ranges("import_assignments", "lecturer_id", false);
+    q.union(
+        UnionType::All,
+        ranges("import_unavailable", "user_id", false),
+    )
+    .union(UnionType::All, ranges("import_events", "user_id", true))
+    .limit(50001);
+    let (sql, args) = statement(&q);
+    sqlx::query_as_with(sql, args).fetch_all(db).await
+}

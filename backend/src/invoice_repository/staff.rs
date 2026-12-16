@@ -10,6 +10,7 @@ use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::postgres::PgRow;
+pub(super) use wire_read_dao::allowed;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -70,35 +71,6 @@ impl StaffRequest {
         }))
     }
 }
-const SESSIONS: &str = "select claim_id::text,starts_at::text,ends_at::text from private.staff_finance_sessions
- where lecturer_id=$1::text::uuid and starts_at<$3::text::timestamptz and ends_at>$2::text::timestamptz limit $4";
-pub(super) const VERSIONS: &str =
-    "select v.claim_id::text,v.version from private.forecast_versions_v2 v
- join private.staff_finance_base_v2 c on c.claim_id=v.claim_id
- where c.claim_id=any($1::text[]::uuid[]) and c.lecturer_id=$2::text::uuid limit 50001";
-pub(super) const PLATFORM_VERSIONS: &str =
-    "select claim_id::text,version from private.staff_platform_versions
- where claim_id=any($1::text[]::uuid[]) and lecturer_id=$2::text::uuid limit 50001";
-pub(super) const CLAIMS: &str = "select c.claim_id::text,c.job_id::text,c.company_internal,c.currency,c.total_amount::text,
- m.revised_total,c.gross_total_amount::text,c.internal_amount::text,c.internal_fee,c.title,c.visible,
- c.ledger_currency,c.platform_total_amount::text,p.platform_total_amount::text as revised_platform
- from private.staff_finance_base_v2 c
- join unnest($1::text[]::uuid[],$4::integer[],$5::integer[]) picked(id,rev,price) on picked.id=c.claim_id
- left join private.forecast_terms m on m.claim_id=c.claim_id and m.version=picked.rev
- left join private.staff_platform_terms p on p.claim_id=c.claim_id and p.version=picked.price and p.lecturer_id=c.lecturer_id
- where (picked.rev is null or m.version is not null) and (picked.price is null or p.version is not null)
- and c.lecturer_id=$2::text::uuid limit $3";
-const INVOICES: &str =
-    "select id::text,issued_on::text,currency,total_amount::text from private.book_invoices
- where user_id=$1::text::uuid and issued_on between $2::text::date and $3::text::date
- and status in ('submitted','approved','paid') limit $4";
-const PAYMENTS: &str = "select i.id::text,p.paid_at::text,p.currency,p.amount::text from private.book_receipts p
- join private.book_invoices i on i.id=p.invoice_id and i.currency=p.currency
- where i.user_id=$1::text::uuid and p.voided_at is null and p.paid_at<=$2::text::timestamptz
- and (i.id=any($3::text[]::uuid[]) or (p.paid_at>=$4::text::timestamptz and p.paid_at<$5::text::timestamptz)) limit $6";
-const REPAYMENTS: &str = "select received_on::text,currency,amount::text from private.staff_finance_repayments
- where lecturer_id=$1::text::uuid and received_on between $2::text::date and $3::text::date limit $4";
-
 type Entry = (String, String, String, String);
 #[derive(Default)]
 struct Bills {
@@ -142,7 +114,7 @@ impl InvoiceRepository {
         let (zone_name, gross): (String, bool) = wire_read_dao::reader(&mut tx)
             .await?
             .ok_or(ReadError::Denied)?;
-        let limit = MAX_PAYMENTS as i64 + 1;
+
         let (lecturer, from, through, assignments, cursor) = match request.0 {
             Request::Accounts(term) => {
                 let names: Vec<(String, String)> = bounded(
@@ -191,15 +163,7 @@ impl InvoiceRepository {
             return Err(ReadError::BadRequest);
         }
         let now = Timestamp::now();
-        let sessions: Vec<(String, String, String)> = bounded(
-            sqlx::query_as(SESSIONS)
-                .bind(&lecturer)
-                .bind(begin.to_string())
-                .bind(end.to_string())
-                .bind(limit)
-                .fetch_all(&mut *tx)
-                .await?,
-        )?;
+        let sessions = bounded(wire_read_dao::sessions(&mut tx, &lecturer, begin, end).await?)?;
         let after = cursor.clone();
         let mut schedule = tokio::task::spawn_blocking(move || {
             report::Schedule::select(sessions, begin, end, assignments, after)
@@ -222,40 +186,24 @@ impl InvoiceRepository {
         let claims = if ids.is_empty() {
             vec![]
         } else {
-            let versions = super::amendments::reduce(
-                &mut tx,
-                sqlx::query(VERSIONS).bind(&ids).bind(&lecturer),
-                expected,
-            )
-            .await?;
+            use wire_read_dao::{Revision, revisions};
+            let versions = revisions(&mut tx, Revision::Fee, &ids, &lecturer).await?;
             let mut prices = if gross {
-                super::amendments::reduce(
-                    &mut tx,
-                    sqlx::query(PLATFORM_VERSIONS).bind(&ids).bind(&lecturer),
-                    expected,
-                )
-                .await?
+                revisions(&mut tx, Revision::Platform, &ids, &lecturer).await?
             } else {
                 Default::default()
             };
-            let (keys, numbers): (Vec<_>, Vec<_>) = versions.into_iter().unzip();
-            let platform: Vec<_> = keys
-                .iter()
-                .map(|key| prices.remove(key).flatten())
+            let picks = versions
+                .into_iter()
+                .map(|(key, revision)| {
+                    let price = prices.remove(&key).flatten();
+                    (key, revision, price)
+                })
                 .collect();
             if !prices.is_empty() {
                 return Err(ReadError::Invalid);
             }
-            bounded(
-                sqlx::query(CLAIMS)
-                    .bind(keys)
-                    .bind(&lecturer)
-                    .bind(limit)
-                    .bind(numbers)
-                    .bind(platform)
-                    .fetch_all(&mut *tx)
-                    .await?,
-            )?
+            bounded(wire_read_dao::claims(&mut tx, &lecturer, picks).await?)?
         };
         if claims.len() != expected {
             return Err(ReadError::Invalid);
@@ -268,36 +216,14 @@ impl InvoiceRepository {
         };
         let mut bills = Bills::default();
         if !assignments {
-            bills.invoices = bounded(
-                sqlx::query_as(INVOICES)
-                    .bind(&lecturer)
-                    .bind(from.to_string())
-                    .bind(through.to_string())
-                    .bind(limit)
-                    .fetch_all(&mut *tx)
-                    .await?,
-            )?;
-            let invoice_ids: Vec<_> = bills.invoices.iter().map(|(id, ..)| id.clone()).collect();
+            bills.invoices =
+                bounded(wire_read_dao::invoices(&mut tx, &lecturer, from, through).await?)?;
+            let invoice_ids = bills.invoices.iter().map(|(id, ..)| id.clone()).collect();
             bills.payments = bounded(
-                sqlx::query_as(PAYMENTS)
-                    .bind(&lecturer)
-                    .bind(now.to_string())
-                    .bind(invoice_ids)
-                    .bind(begin.to_string())
-                    .bind(end.to_string())
-                    .bind(limit)
-                    .fetch_all(&mut *tx)
-                    .await?,
+                wire_read_dao::payments(&mut tx, &lecturer, now, invoice_ids, begin, end).await?,
             )?;
-            bills.repayments = bounded(
-                sqlx::query_as(REPAYMENTS)
-                    .bind(&lecturer)
-                    .bind(from.to_string())
-                    .bind(through.to_string())
-                    .bind(limit)
-                    .fetch_all(&mut *tx)
-                    .await?,
-            )?;
+            bills.repayments =
+                bounded(wire_read_dao::repayments(&mut tx, &lecturer, from, through).await?)?;
         }
         tx.commit().await?;
         let data = Snapshot {

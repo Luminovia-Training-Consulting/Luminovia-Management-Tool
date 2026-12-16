@@ -103,18 +103,7 @@ async fn membership(
             .optional(&mut *db)
             .await?
             .is_some();
-        if exists {
-            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_GRANT_EDIT_MEMBERSHIPS)
- .bind(key).fetch_one(&mut *db).await?;
-        } else {
-            sqlx::query(
-                crate::invoice_repository::business_activity::CREATED_GRANT_EDIT_MEMBERSHIPS,
-            )
-            .bind(user)
-            .bind(key)
-            .execute(&mut *db)
-            .await?;
-        }
+        catalogue_activity_dao::grant(db, user, key, exists).await?;
         audit(
             db,
             user,
@@ -123,8 +112,9 @@ async fn membership(
         )
         .await?;
     } else {
-        sqlx::query("select m.user_id from private.grant_edit_memberships m join private.grant_edit_companies c on c.id=m.organisation_id where m.removed_at is null order by c.id limit 1 for share of m,c")
- .fetch_optional(db).await?.ok_or(BAD)?;
+        if !wire_read_dao::lock_active_membership(db).await? {
+            return Err(BAD);
+        }
     }
     Ok(())
 }
@@ -199,9 +189,7 @@ pub(super) async fn apply(db: &mut PgConnection, p: Apply) -> Result<Value> {
         if contains(&before, "client") && !contains(&roles, "client") {
             // The target profile remains locked until commit. Close every
             // active company link, including links to archived companies.
-            sqlx::query(crate::invoice_repository::business_activity::REVOKE_CLIENT_MEMBERSHIPS)
-                .bind(crate::invoice_repository::period::write_time())
-                .execute(&mut *db)
+            catalogue_activity_dao::revoke(db, &crate::invoice_repository::period::write_time())
                 .await?;
         }
         audit(
@@ -303,15 +291,7 @@ async fn place(
         if row.is_some() {
             sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_GRANT_PLACE_MEMBERSHIP_2).bind(next).bind(class).bind(link).fetch_one(&mut *db).await?;
         } else {
-            sqlx::query(
-                crate::invoice_repository::business_activity::CREATED_GRANT_PLACE_MEMBERSHIP,
-            )
-            .bind(org)
-            .bind(user)
-            .bind(link)
-            .bind(class)
-            .execute(&mut *db)
-            .await?;
+            catalogue_activity_dao::add_placement(db, org, user, &link, class).await?;
         }
     }
     audit(

@@ -1,3 +1,4 @@
+mod dao;
 mod wire_read_dao;
 use super::*;
 use sha2::{Digest, Sha256};
@@ -53,15 +54,9 @@ async fn candidates(
     }
     // Never prefilter individual slots by time. Dropping extra sessions would
     // turn a partial overlap into a false duplicate. Group by the whole job.
-    let query = sqlx::query(
-        "select run_id::text,job_id::text,title,job_title,starts_at::text,ends_at::text
-         from private.block_native n where organisation_id=$1::text::uuid
-         order by n.run_id,n.job_id,n.starts_at,n.ends_at limit $2",
-    )
-    .bind(org);
     let mut first: Option<PgRow> = None;
     let mut slots = Times::new();
-    super::super::period::bounded_rows(db, query, |row| {
+    dao::native(db, org, |row| {
         if let Some(head) = &first {
             if head.try_get::<&str, _>("run_id")? != row.try_get::<&str, _>("run_id")?
                 || head.try_get::<Option<&str>, _>("job_id")?
@@ -243,13 +238,18 @@ pub(super) async fn import(db: &mut PgConnection, p: Import) -> Result<Value> {
     }
     let plans = array(package, "internal_schedule")?;
     if !plans.is_empty() {
-        let keys = plans
+        let rows = plans
             .iter()
-            .map(|r| text(r, "external_id"))
+            .map(|plan| Ok((text(plan, "external_id")?.to_owned(), plan.to_string())))
             .collect::<Result<Vec<_>>>()?;
-        let content = plans.iter().map(Value::to_string).collect::<Vec<_>>();
-        sqlx::query("insert into private.block_load_schedule(organisation_id,source_key,external_id,source_version,source) select $1::text::uuid,$2,x.key,$3,x.row_data::jsonb from unnest($4::text[],$5::text[]) x(key,row_data) on conflict(organisation_id,source_key,external_id) do nothing")
- .bind(&org).bind(text(package,"source_key")?).bind(text(package,"source_version")?).bind(keys).bind(content).execute(&mut *db).await?;
+        dao::schedule(
+            db,
+            &org,
+            text(package, "source_key")?,
+            text(package, "source_version")?,
+            rows,
+        )
+        .await?;
     }
     let mut result = inspect(db, &org, package, &times).await?;
     result["imported"] = json!(imported);
@@ -305,8 +305,21 @@ async fn insert(
         .bind(&run)
         .execute(&mut *db)
         .await?;
-    sqlx::query("insert into private.block_load_imports(job_id,course_run_id,organisation_id,source_key,source_version,external_id,module_key,source,provisional) values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,$5,$6,$7,$8::text::jsonb,$9)")
- .bind(&key).bind(&run).bind(org).bind(text(p,"source_key")?).bind(text(p,"source_version")?).bind(text(item,"external_id")?).bind(text(item,"module_key")?).bind(item.to_string()).bind(item["provisional"].as_bool().ok_or(BAD)?).execute(&mut *db).await?;
+    dao::record(
+        db,
+        dao::Import {
+            job: &key,
+            run: &run,
+            org,
+            source_key: text(p, "source_key")?,
+            source_version: text(p, "source_version")?,
+            external: text(item, "external_id")?,
+            module: text(item, "module_key")?,
+            source: item.to_string(),
+            provisional: item["provisional"].as_bool().ok_or(BAD)?,
+        },
+    )
+    .await?;
     audit(
         db,
         &key,

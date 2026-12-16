@@ -123,16 +123,7 @@ async fn list(db: &mut PgConnection, rows: Vec<PgRow>, staff: bool) -> Result<Va
 pub(super) async fn imports(db: &mut PgConnection, p: Company) -> Result<Value> {
     manager(db).await?;
     let org = id(&p.p_organisation_id)?;
-    let data = rows(
-        db,
-        "select b.job_id::text,b.external_id,b.reviewed->>'title' reviewed_title,j.title,
-                b.reviewed->>'code' code,b.source->>'code' original_code,
-                b.source->>'department' department,j.status,b.provisional
-         from private.block_originals b join private.block_jobs j on j.job_id=b.job_id
-         where b.organisation_id=$1::text::uuid limit 50001",
-        &org,
-    )
-    .await?;
+    let data = wire_read_dao::imports(db, &org).await?;
     list(db, data, true).await
 }
 pub(super) async fn offers(db: &mut PgConnection, p: Offers) -> Result<Value> {

@@ -163,16 +163,8 @@ impl InvoiceRepository {
             Asset::Icons { .. } => (ICONS, "academy.pwa_icon.changed"),
         };
         let pool = self.writer.as_ref().ok_or(ReadError::Unavailable)?;
-        let mut tx = pool.begin().await?;
-        sqlx::query("set transaction isolation level serializable, read write")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("set local role authenticated")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("set local statement_timeout = '3000ms'")
-            .execute(&mut *tx)
-            .await?;
+        use crate::invoice_repository::session_dao::{Isolation, begin};
+        let mut tx = begin(pool, Isolation::Write).await?;
         crate::invoice_repository::session_dao::request(&mut *tx, "{}", route).await?;
         {
             use crate::invoice_repository::context_dao::{Marker, anonymous};

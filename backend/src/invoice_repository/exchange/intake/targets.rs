@@ -1,4 +1,5 @@
 use super::super::{Batch, Review};
+use super::targets_dao as dao;
 use super::{
     CHANGED, ExistingJobStatus, ExistingTarget, Failure, Import, MATCH, PgConnection, Result, Row,
     Schedule, Value, id, json, stamp, title,
@@ -17,21 +18,7 @@ impl Target {
     }
 }
 async fn slots(db: &mut PgConnection, key: &str, kind: &str) -> Result<Schedule> {
-    let sql = match kind {
-        "run" => {
-            "select starts_at::text,ends_at::text from private.import_sessions where course_run_id=$1::text::uuid order by starts_at,ends_at limit 61"
-        }
-        "job" => {
-            "select starts_at::text,ends_at::text from private.import_slots where job_id=$1::text::uuid order by starts_at,ends_at limit 61"
-        }
-        "claim" => {
-            "select starts_at::text,ends_at::text from private.import_assignments where claim_id=$1::text::uuid order by starts_at,ends_at limit 61"
-        }
-        _ => return Err(MATCH),
-    };
-    sqlx::query_as::<_, (String, String)>(sql)
-        .bind(key)
-        .fetch_all(db)
+    dao::slots(db, key, kind)
         .await?
         .into_iter()
         .map(|(a, b)| Ok((stamp(&a)?.as_microsecond(), stamp(&b)?.as_microsecond())))
@@ -39,14 +26,7 @@ async fn slots(db: &mut PgConnection, key: &str, kind: &str) -> Result<Schedule>
 }
 impl Import {
     pub(super) async fn receipt(&self, db: &mut PgConnection) -> Result<Option<Value>> {
-        let row=sqlx::query("select q.request_digest,q.template_id::text,q.course_run_id::text,q.job_id::text,q.published,
-            t.id is not null as template_present,r.id is not null as run_present,j.id is not null as job_present,
-            j.course_run_id::text as linked_run,r.template_id::text as linked_template,r.organisation_id::text
-            from private.import_receipts q
-            left join private.exchange_templates t on t.id=q.template_id
-            left join private.import_runs r on r.id=q.course_run_id
-            left join private.import_jobs j on j.id=q.job_id where q.request_id=$1::text::uuid")
-            .bind(&self.request).fetch_optional(db).await?;
+        let row = dao::receipt(db, &self.request).await?;
         let Some(row) = row else { return Ok(None) };
         if !self
             .digest
@@ -105,25 +85,15 @@ impl Import {
                 .iter()
                 .filter_map(|v| v["id"].as_str())
                 .collect::<Vec<_>>();
-            let matches = sqlx::query_scalar::<_, String>(
-                "select job_id::text from private.import_claims where status='confirmed'
-                and lecturer_id=$1::text::uuid and job_id=any($2::text[]::uuid[]) limit 2",
-            )
-            .bind(teacher)
-            .bind(ids)
-            .fetch_all(&mut *db)
-            .await?;
+            let matches = dao::matches(db, teacher, &ids).await?;
             let [matched] = matches.as_slice() else {
                 return Err(MATCH);
             };
             matched.clone()
         };
-        let row=sqlx::query("select j.course_run_id::text,r.template_id::text,t.title,j.title as job_title
-            from private.import_jobs j join private.import_runs r on r.id=j.course_run_id
-            join private.exchange_templates t on t.id=r.template_id
-            join private.exchange_jobs a on a.id=j.id and a.organisation_id=r.organisation_id
-            where j.id=$1::text::uuid and r.organisation_id=$2::text::uuid and r.archived_at is null")
-            .bind(&selected).bind(&self.company).fetch_optional(&mut *db).await?.ok_or(MATCH)?;
+        let row = dao::target(db, &selected, &self.company)
+            .await?
+            .ok_or(MATCH)?;
         let run: String = row.try_get("course_run_id")?;
         if title(row.try_get("title")?) != title(&self.data.course.title)
             || title(row.try_get("job_title")?) != title(self.data.job_title())
@@ -144,9 +114,7 @@ impl Import {
         target: &Target,
         teacher: &str,
     ) -> Result<bool> {
-        let claims=sqlx::query("select id::text,lecturer_id::text,total_amount::text,currency from private.import_claims
-            where job_id=$1::text::uuid and status='confirmed' limit 2")
-            .bind(&target.job).fetch_all(&mut *db).await?;
+        let claims = dao::confirmed(db, &target.job).await?;
         if claims.is_empty() {
             return Ok(false);
         }

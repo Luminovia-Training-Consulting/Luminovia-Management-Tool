@@ -48,20 +48,11 @@ pub(in crate::invoice_repository::jobs) async fn replaceable(
     {
         return Ok(false);
     }
-    let actual=bounded(sqlx::query_as::<_,(String,String,bool)>("select s.starts_at::text,s.ends_at::text,s.released_at is not null from private.handover_sessions s
- where s.id=$1::text::uuid order by s.starts_at,s.ends_at limit 50001").bind(key).fetch_all(&mut *db).await?)?;
+    let actual = bounded(dao::actual(db, key).await?)?;
     if actual.is_empty() || actual.iter().any(|r| r.2) || stamp(&actual[0].0)? <= Timestamp::now() {
         return Ok(false);
     }
-    let expected = bounded(
-        sqlx::query_as::<_, (String, String)>(
-            "select s.starts_at::text,s.ends_at::text from private.publication_slots s
- where s.job_id=$1::text::uuid order by s.starts_at,s.ends_at limit 50001",
-        )
-        .bind(text(row, "job_id")?)
-        .fetch_all(db)
-        .await?,
-    )?;
+    let expected = bounded(dao::expected(db, text(row, "job_id")?).await?)?;
     Ok(actual.into_iter().map(|(a, b, _)| (a, b)).eq(expected))
 }
 
@@ -70,8 +61,9 @@ pub(in crate::invoice_repository::jobs) async fn allowed(
     key: &str,
     now: Timestamp,
 ) -> Result<Option<BTreeSet<String>>> {
-    let Some((provisional,approved,deadline))=sqlx::query_as::<_,(bool,bool,Option<String>)>("select b.provisional,b.authorized_publication,j.claim_deadline::text
- from private.handover_blocks b join private.publication_jobs j on j.id=b.job_id where b.job_id=$1::text::uuid").bind(key).fetch_optional(&mut *db).await? else{return Ok(None)};
+    let Some((provisional, approved, deadline)) = dao::approval(db, key).await? else {
+        return Ok(None);
+    };
     let mut ids = BTreeSet::new();
     if !provisional
         && approved
@@ -137,11 +129,12 @@ pub(in crate::invoice_repository::jobs) async fn replace(
     let payload = json!({"action":"replace_lecturer","claim_id":key,"lecturer_id":target,"terms_version":p.p_terms_version,"version":p.p_expected_job_version,"reason":why});
     request_lock(db, &request).await?;
     let row = source(db, &key).await?;
-    if let Some((old,claim,state))=sqlx::query_as::<_,(String,String,String)>("select r.payload::text,c.id::text,c.status from private.release_write_actions r join private.release_claims_v2 c on c.id=r.result where request_id=$1::text::uuid")
- .bind(&request).fetch_optional(&mut *db).await?{
- if serde_json::from_str::<Value>(&old).map_err(|_|INVALID)?!=payload{return Err(BAD)}
- return Ok(json!({"claim_id":claim,"status":state}))
- }
+    if let Some((old, claim, state)) = dao::replay(db, dao::Receipt::Replacement, &request).await? {
+        if serde_json::from_str::<Value>(&old).map_err(|_| INVALID)? != payload {
+            return Err(BAD);
+        }
+        return Ok(json!({"claim_id":claim,"status":state}));
+    }
     let teacher = text(&row, "lecturer_id")?;
     if teacher == target {
         return Err(BAD);
@@ -219,7 +212,12 @@ pub(in crate::invoice_repository::jobs) async fn replace(
         return Ok(result);
     }
     let new = result["claim_id"].as_str().ok_or(INVALID)?;
-    sqlx::query("insert into private.release_write_events(claim_id,actor_id,event_type) values ($1::text::uuid,auth.uid(),'substituted_out')").bind(&old.claim).execute(&mut *tx).await?;
+    crate::invoice_repository::insert_dao::release_write_events(
+        &mut *tx,
+        &old.claim,
+        "substituted_out",
+    )
+    .await?;
     crate::invoice_repository::insert_dao::release_write_actions(
         &mut *tx,
         &request,

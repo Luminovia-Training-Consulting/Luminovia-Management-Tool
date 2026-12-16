@@ -93,21 +93,18 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         return Err(BAD);
     }
     let (de, en) = (label(&p.p_label_de)?, label(&p.p_label_en)?);
-    let key = if let Some(value) = p.p_id {
-        sqlx::query_scalar::<_,String>(crate::invoice_repository::business_activity::REVIEWED_UPDATED_KNOWLEDGE_WRITE_CATEGORIES)
- .bind(&p.p_slug).bind(de).bind(en).bind(p.p_archived).bind(&p.p_kind).bind(id(&value)?).fetch_optional(&mut *db).await?.ok_or(BAD)?
-    } else {
-        sqlx::query_scalar::<_, String>(
-            crate::invoice_repository::business_activity::CREATED_KNOWLEDGE_WRITE_CATEGORIES,
-        )
-        .bind(&p.p_slug)
-        .bind(de)
-        .bind(en)
-        .bind(p.p_archived)
-        .bind(&p.p_kind)
-        .fetch_one(&mut *db)
-        .await?
-    };
+    let key = p.p_id.as_deref().map(id).transpose()?;
+    let key = catalogue_activity_dao::category(
+        db,
+        key.as_deref(),
+        &p.p_slug,
+        de,
+        en,
+        p.p_archived,
+        &p.p_kind,
+    )
+    .await?
+    .ok_or(BAD)?;
     audit(db, &key, "knowledge.category_saved", json!({})).await?;
     Ok(json!(key))
 }

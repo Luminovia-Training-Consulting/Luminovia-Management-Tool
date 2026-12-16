@@ -44,11 +44,7 @@ pub(super) async fn authorize(
     path: &str,
     all: bool,
 ) -> Result<bool> {
-    let row=sqlx::query("select password_pending,privileged,admitted,operational,participant,guest
- from private.portal_sign_in where current_user='authenticated' and id=$1::text::uuid and id=auth.uid()
- and row_security_active('public.invoices'::regclass)
- and row_security_active('public.payment_records'::regclass)")
-.bind(id).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let row = super::access::sign_in(db, id).await?.ok_or(DENIED)?;
     if row.try_get::<bool, _>("password_pending")? {
         return Err(ReadError::PasswordSetup);
     }
@@ -180,29 +176,12 @@ impl InvoiceRepository {
     /// database role. Use empty claims and a constant path, with no route,
     /// SQL, account or query parameters supplied by the anonymous caller.
     async fn public_installation(&self) -> Result<Installation> {
-        let mut tx = self.reader.begin().await?;
-        sqlx::query("set transaction isolation level repeatable read, read only")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("set local role authenticated")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("set local statement_timeout = '3000ms'")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("set local datestyle = 'ISO, YMD'")
-            .execute(&mut *tx)
-            .await?;
-        crate::invoice_repository::session_dao::request(
-            &mut *tx,
-            r#"{"role":"anon"}"#,
+        let mut tx = super::session_dao::public_read(
+            &self.reader,
             CAPABILITIES,
+            super::session_dao::Method::Post,
         )
         .await?;
-        sqlx::query("select 1 where auth.uid() is null and current_user='authenticated'")
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(DENIED)?;
         let output = Installation::load(&mut tx).await?;
         tx.commit().await?;
         Ok(output)

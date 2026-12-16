@@ -249,7 +249,7 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
     use super::materials::catalogue;
     use super::progress;
     use super::settlement::reconciliation;
-    use super::{forecast, staff, summary};
+    use super::{forecast, staff};
     match view {
         "training_paper_versions"
         | "timed_student_versions"
@@ -292,10 +292,10 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
             super::revenue::ANCHORS,
             super::revenue::STARTS,
         ],
-        "forecast_versions_v2" => &[forecast::VERSIONS, summary::VERSIONS, staff::VERSIONS],
-        "forecast_terms" => &[forecast::CLAIMS, summary::INTERNAL, staff::CLAIMS],
-        "staff_platform_versions" => &[staff::PLATFORM_VERSIONS],
-        "staff_platform_terms" => &[staff::CLAIMS],
+        "forecast_versions_v2"
+        | "forecast_terms"
+        | "staff_platform_versions"
+        | "staff_platform_terms" => staff::allowed(view),
         "reconcile_versions" => &[reconciliation::VERSIONS],
         "reconcile_prices" => &[reconciliation::PRICES],
         "reconcile_terms" | "reconcile_gross" => &[reconciliation::CLAIMS],

@@ -120,3 +120,25 @@ mod tests {
         assert!(sql.0.contains("LIMIT"));
     }
 }
+
+pub(super) async fn lock_active_membership(db: &mut PgConnection) -> Result<bool, Error> {
+    let (sql, args) = builder::statement(
+        Query::select()
+            .column(("m", "user_id"))
+            .from_as(("private", "grant_edit_memberships"), "m")
+            .join_as(
+                sea_query::JoinType::InnerJoin,
+                ("private", "grant_edit_companies"),
+                "c",
+                Expr::col(("c", "id")).equals(("m", "organisation_id")),
+            )
+            .and_where(Expr::col(("m", "removed_at")).is_null())
+            .order_by(("c", "id"), sea_query::Order::Asc)
+            .limit(1)
+            .lock_with_tables(sea_query::LockType::Share, ["m", "c"]),
+    );
+    Ok(sqlx::query_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .is_some())
+}

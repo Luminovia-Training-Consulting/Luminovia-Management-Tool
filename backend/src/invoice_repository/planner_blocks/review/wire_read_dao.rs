@@ -113,3 +113,37 @@ pub(super) async fn version(
         .await?
         .rows_affected())
 }
+
+pub(super) async fn imports(db: &mut PgConnection, org: &str) -> super::Result<Vec<PgRow>> {
+    use sea_query::{JoinType, extension::postgres::PgExpr};
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(Expr::col(("b", "job_id")).cast_as("text"), "job_id")
+            .column(("b", "external_id"))
+            .expr_as(
+                Expr::col(("b", "reviewed")).cast_json_field("title"),
+                "reviewed_title",
+            )
+            .column(("j", "title"))
+            .expr_as(Expr::col(("b", "reviewed")).cast_json_field("code"), "code")
+            .expr_as(
+                Expr::col(("b", "source")).cast_json_field("code"),
+                "original_code",
+            )
+            .expr_as(
+                Expr::col(("b", "source")).cast_json_field("department"),
+                "department",
+            )
+            .columns([("j", "status"), ("b", "provisional")])
+            .from_as(("private", "block_originals"), "b")
+            .join_as(
+                JoinType::InnerJoin,
+                ("private", "block_jobs"),
+                "j",
+                Expr::col(("j", "job_id")).equals(("b", "job_id")),
+            )
+            .and_where(Expr::col(("b", "organisation_id")).eq(uuid(org)))
+            .limit(crate::invoice_repository::MAX_PAYMENTS as u64 + 1),
+    );
+    super::bounded(sqlx::query_with(sql, args).fetch_all(db).await?)
+}

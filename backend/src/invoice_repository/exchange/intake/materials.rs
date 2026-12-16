@@ -75,12 +75,7 @@ impl Import {
                 .or_insert_with(Vec::new)
                 .push((index + 1, m));
         }
-        let rows=sqlx::query("select d.id::text,d.current_version_id::text,d.client_id::text as document_key,d.uploaded_by=auth.uid() as own,
-            v.client_id::text,v.original_name,v.mime_type,v.sha256,v.size_bytes,s.id is not null as staged
-            from private.import_uploads d join private.import_versions v on v.id=d.current_version_id and v.document_id=d.id
-            left join private.import_staged s on s.id=v.id
-            where d.scope='personal' and d.current_version_id=any($1::text[]::uuid[]) order by d.id for update of d")
-            .bind(selected.keys().cloned().collect::<Vec<_>>()).fetch_all(&mut *db).await?;
+        let rows = super::materials_dao::selected(db, selected.keys().cloned().collect()).await?;
         if rows.len() != selected.len() {
             return Err(DENIED);
         }

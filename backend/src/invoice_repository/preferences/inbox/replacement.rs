@@ -86,15 +86,7 @@ pub(in crate::invoice_repository) async fn eligible(
     };
     // Merge the actor's commitments once. Half-open intervals permit back-to-back work.
     let mut busy = Vec::<(Timestamp, Timestamp)>::new();
-    for (a, b) in sqlx::query_as::<_, (String, String)>(
-        "select starts_at::text,ends_at::text from private.notice_busy b
- where starts_at<$1::text::timestamptz and ends_at>$2::text::timestamptz order by b.starts_at",
-    )
-    .bind(utc(end))
-    .bind(utc(now))
-    .fetch_all(db)
-    .await?
-    {
+    for (a, b) in scan_dao::busy(db, utc(end), utc(now)).await? {
         let (a, b) = (stamp(&a)?, stamp(&b)?);
         if let Some(last) = busy.last_mut()
             && last.1 >= a

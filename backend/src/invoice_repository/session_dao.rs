@@ -139,3 +139,34 @@ pub(super) async fn payments(
     let (sql, args) = statement(&q);
     sqlx::query_as_with(sql, args).fetch_all(db).await
 }
+
+pub(super) enum Method {
+    Get,
+    Post,
+}
+/// Only for public bootstrap and published assets. Check the effective role
+/// after setting empty claims and before loading any application data.
+pub(super) async fn public_read(
+    pool: &PgPool,
+    route: &'static str,
+    method: Method,
+) -> Result<Transaction<'static, Postgres>, super::ReadError> {
+    use super::context_dao::{Marker, anonymous};
+    let mut tx = begin(pool, Isolation::Read).await?;
+    request(&mut tx, r#"{"role":"anon"}"#, route).await?;
+    if !anonymous(
+        &mut tx,
+        Marker::text(
+            "request.method",
+            match method {
+                Method::Get => "GET",
+                Method::Post => "POST",
+            },
+        ),
+    )
+    .await?
+    {
+        return Err(super::ReadError::Denied);
+    }
+    Ok(tx)
+}

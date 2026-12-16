@@ -135,11 +135,7 @@ impl Linked {
             && !(p.get("amount").is_some()
                 && p.get("total_amount").is_some()
                 && !price
-                && sqlx::query_scalar::<_, bool>(
-                    "select current_setting('luminovia.plan_net',true) is not distinct from 'yes'",
-                )
-                .fetch_one(&mut *db)
-                .await?)
+                && dao::net_setting(db).await?.as_deref() == Some("yes"))
             || price && access.allowed(&p, &percent)
         {
             if p.get("amount").is_some() || p.get("total_amount").is_some() {
@@ -195,9 +191,15 @@ impl Linked {
             return Err(BAD);
         }
         let preset = if let Some(origin) = preset {
-            let config=sqlx::query_scalar::<_,String>("select configuration::text from private.create_job_presets where id=$1::text::uuid and revision=$2 and organisation_id=$3::text::uuid and currency=$4 for share")
- .bind(origin["id"].as_str().ok_or(BAD)?).bind(origin["revision"].as_i64().ok_or(BAD)?).bind(facts["organisation_id"].as_str().ok_or(BAD)?).bind(p["currency"].as_str().ok_or(BAD)?)
- .fetch_optional(&mut *db).await?.ok_or(STALE)?;
+            let config = dao::preset(
+                db,
+                origin["id"].as_str().ok_or(BAD)?,
+                origin["revision"].as_i64().ok_or(BAD)?,
+                facts["organisation_id"].as_str().ok_or(BAD)?,
+                p["currency"].as_str().ok_or(BAD)?,
+            )
+            .await?
+            .ok_or(STALE)?;
             Some((origin, serde_json::from_str(&config).map_err(|_| INVALID)?))
         } else {
             None

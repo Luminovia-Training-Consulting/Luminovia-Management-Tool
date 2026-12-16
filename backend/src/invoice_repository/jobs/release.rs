@@ -7,6 +7,7 @@ use jiff::Timestamp;
 use sqlx::postgres::PgRow;
 pub(super) mod appeals;
 mod cancel;
+mod dao;
 pub(super) mod decisions;
 pub(super) mod emergency;
 pub(super) mod handover;
@@ -65,18 +66,7 @@ pub(super) async fn list(db: &mut PgConnection, p: Page) -> Result<Value> {
     let now = Timestamp::now();
     // Read one bounded snapshot. SQL limits each mutually exclusive status
     // range, while Rust applies the cross-range pending-first ordering.
-    let items=sqlx::query("select * from (
- (select id::text,claim_id::text,job_id::text,title,lecturer_id::text,display_name,status,reason,review_reason,
-  created_at::text,resolved_at::text,claim_status,invoiced,own,emergency
-  from private.release_items_v2 w where status='pending' and ($1::text is null or job_id=$1::text::uuid)
-  order by w.created_at desc,w.id limit 200)
- union all
- (select id::text,claim_id::text,job_id::text,title,lecturer_id::text,display_name,status,reason,review_reason,
-  created_at::text,resolved_at::text,claim_status,invoiced,own,emergency
-  from private.release_items_v2 w where status<>'pending' and ($1::text is null or job_id=$1::text::uuid)
-  order by w.created_at desc,w.id limit 200)
- ) ranges")
- .bind(&key).fetch_all(&mut *db).await?;
+    let items = dao::items(db, key.as_deref()).await?;
     let ordered = crate::invoice_repository::period::priority_page(items, 200, |r| {
         Ok((
             text(r, "status")? == "pending",
@@ -102,9 +92,7 @@ pub(super) async fn list(db: &mut PgConnection, p: Page) -> Result<Value> {
  "review_reason":r.try_get::<Option<&str>,_>("review_reason")?,"created_at":instant(text(&r,"created_at")?)?,
  "resolved_at":r.try_get::<Option<&str>,_>("resolved_at")?.map(instant).transpose()?,"can_review":can}))
     }
-    let rows=bounded(sqlx::query("select c.id::text,emergency,invoiced,
- exists(select from private.release_items_v2 w where w.claim_id=c.id and w.status='pending') pending
- from private.release_claims_v2 c where c.own and c.status='confirmed' and ($1::text is null or c.job_id=$1::text::uuid) limit 50001").bind(key).fetch_all(&mut *db).await?)?;
+    let rows = bounded(dao::claims(db, key.as_deref()).await?)?;
     let starts_by_claim = starts::load(db, &rows, "id").await?;
     let mut claims = Vec::with_capacity(rows.len());
     let mut ranked = Vec::with_capacity(rows.len());
@@ -269,7 +257,7 @@ async fn retire_pending(db: &mut PgConnection, cancelled: bool) -> Result<()> {
 async fn close_assignment(db: &mut PgConnection, claim: &str) -> Result<()> {
     retire_pending(db, true).await?;
     let now = Timestamp::now().to_string();
-    let retired:Option<String>=sqlx::query_scalar("select id::text from private.release_target where (select allowed from private.release_retired)").fetch_optional(&mut *db).await?;
+    let retired = dao::retired(db).await?;
     local_context!(&mut *db,
         "handoff" => "rust-v1",
         "retired_claim" => retired.unwrap_or_default(),

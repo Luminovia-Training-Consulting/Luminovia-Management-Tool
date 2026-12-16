@@ -80,6 +80,3 @@ async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -
         .await?;
     Ok(())
 }
-async fn rows(db: &mut PgConnection, query: &'static str, key: &str) -> Result<Vec<PgRow>> {
-    bounded(sqlx::query(query).bind(key).fetch_all(db).await?)
-}

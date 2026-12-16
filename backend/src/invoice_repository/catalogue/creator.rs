@@ -60,13 +60,12 @@ pub(super) async fn copy(db: &mut PgConnection, p: Copy) -> Result<Value> {
         .optional(&mut *db)
         .await?
         .ok_or(BAD)?;
-    let target: String = sqlx::query_scalar(
-        crate::invoice_repository::business_activity::CREATED_CREATOR_COPY_TEMPLATES,
+    let target = catalogue_activity_dao::copy_template(
+        db,
+        &source,
+        title,
+        &crate::invoice_repository::request_keys::fresh()?,
     )
-    .bind(&source)
-    .bind(title)
-    .bind(crate::invoice_repository::request_keys::fresh()?)
-    .fetch_one(&mut *db)
     .await?;
     let selected: Vec<String> =
         crate::invoice_repository::projection_dao::creator_copy_topics_for_template_id(&source)
@@ -112,38 +111,11 @@ fn receipt(r: &PgRow) -> Result<Value> {
  "course_run_id":r.try_get::<Option<&str>,_>("course_run_id")?,"next_action":r.try_get::<Option<&str>,_>("next_action")?,"payload":payload}),
     )
 }
-macro_rules! receipt_rows {
-    ($data:literal,$filter:literal) => {
-        concat!(
-            "select d.id::text,d.revision,d.updated_at::text,d.state,d.course_run_id::text,
-                    d.next_action,d.enquiry_id::text,d.payload#>>'{content,title}' title,
-                    d.source_title,d.course_title,",
-            $data,
-            " as data
-             from private.creator_rows d where ",
-            $filter
-        )
-    };
-}
-
 // Only an explicit request for an editable draft reads its payload.
 // A completed run still has a receipt, even after editing has stopped.
 async fn selected(db: &mut PgConnection, key: &str) -> Result<Option<Value>> {
-    for query in [
-        receipt_rows!(
-            "d.payload::text",
-            "d.id=$1::text::uuid and d.state='editing'"
-        ),
-        receipt_rows!(
-            "null::text",
-            "d.id=$1::text::uuid and d.state not in ('editing','discarded') and d.course_run_id is not null"
-        ),
-    ] {
-        if let Some(row) = sqlx::query(query)
-            .bind(key)
-            .fetch_optional(&mut *db)
-            .await?
-        {
+    for editable in [true, false] {
+        if let Some(row) = wire_read_dao::receipt(db, key, editable).await? {
             return receipt(&row).map(Some);
         }
     }
@@ -161,25 +133,11 @@ pub(super) async fn list(db: &mut PgConnection, p: Selector) -> Result<Value> {
     }
     const CAP: usize = 120;
     let mut items = Vec::new();
-    for query in [
-        receipt_rows!(
-            "null::text",
-            "d.state='editing' order by d.updated_at desc,d.id limit $1"
-        ),
-        receipt_rows!(
-            "null::text",
-            "d.state not in ('editing','discarded') and d.course_run_id is not null
-                                     order by d.updated_at desc,d.id limit $1"
-        ),
-    ] {
+    for editable in [true, false] {
         if items.len() == CAP {
             break;
         }
-        for row in sqlx::query(query)
-            .bind((CAP - items.len()) as i64)
-            .fetch_all(&mut *db)
-            .await?
-        {
+        for row in wire_read_dao::summaries(db, editable, CAP - items.len()).await? {
             items.push(receipt(&row)?);
         }
     }
@@ -227,10 +185,9 @@ async fn insert(
     if Capacity::CreatorDrafts.full(db).await? {
         return Err(BAD);
     }
-    let (enquiry, version) = source.unzip();
-    sqlx::query("insert into private.creator_edit_drafts(id,owner_id,payload,enquiry_id,enquiry_version)
- values($1::text::uuid,auth.uid(),$2::text::jsonb,$3::text::uuid,$4) on conflict do nothing returning id")
- .bind(key).bind(payload.to_string()).bind(enquiry).bind(version).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    if !wire_read_dao::insert(db, key, payload.to_string(), source).await? {
+        return Err(DENIED);
+    }
     response(db, key).await
 }
 async fn start(db: &mut PgConnection, key: &str, v: &Value) -> Result<Value> {
@@ -289,8 +246,9 @@ async fn lock_company(db: &mut PgConnection, org: &str, manager: bool) -> Result
     Ok(())
 }
 async fn template(db: &mut PgConnection, key: &str, owner: Option<&str>) -> Result<()> {
-    sqlx::query("select id from private.creator_edit_templates where id=$1::text::uuid and ($2::text is null or owner_organisation_id=$2::text::uuid) for share")
- .bind(key).bind(owner).fetch_optional(db).await?.ok_or(DENIED)?;
+    if !wire_read_dao::lock_template(db, key, owner).await? {
+        return Err(DENIED);
+    }
     Ok(())
 }
 async fn company_scope(
@@ -301,7 +259,9 @@ async fn company_scope(
     payload: &Value,
 ) -> Result<()> {
     let org = if let Some(row) = entry {
-        let receipt = wire_read_dao::company_receipt(&mut *db, key).await?.ok_or(DENIED)?;
+        let receipt = wire_read_dao::company_receipt(&mut *db, key)
+            .await?
+            .ok_or(DENIED)?;
         if row.state == "created" {
             text(&receipt, "course_organisation")?.to_owned()
         } else {
@@ -373,9 +333,7 @@ async fn confirm(
     match payload["next_action"].as_str() {
         Some("course") => {}
         Some("offer") if internal && org.is_some() => {
-            wire_read_dao::jobs_actor(&mut *db)
-                .await?
-                .ok_or(DENIED)?;
+            wire_read_dao::jobs_actor(&mut *db).await?.ok_or(DENIED)?;
         }
         _ => return Err(DENIED),
     }
@@ -541,8 +499,23 @@ pub(super) async fn command(db: &mut PgConnection, p: Command) -> Result<Value> 
         }
         _ => return Err(BAD),
     };
-    sqlx::query("update private.creator_edit_drafts set revision=$2,payload=$3::text::jsonb,state=$4,course_run_id=$5::text::uuid,next_action=$6,updated_at=$7::text::timestamptz where id=$1::text::uuid and revision=$8 returning id")
- .bind(&key).bind(next).bind(data).bind(state).bind(run).bind(step).bind(utc(Timestamp::now())).bind(expected).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+    if !wire_read_dao::update(
+        db,
+        wire_read_dao::DraftRevision {
+            key: &key,
+            next,
+            expected,
+            data,
+            state,
+            run: run.as_deref(),
+            step,
+            now: utc(Timestamp::now()),
+        },
+    )
+    .await?
+    {
+        return Err(STALE);
+    }
     if action == "discard" {
         discarded(db, &key).await
     } else {

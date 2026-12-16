@@ -62,13 +62,7 @@ pub(super) async fn identity(db: &mut PgConnection, id: &str) -> Result<Option<P
     .expr_as(grant("finance.manage"), "finance")
     .from_as(("private", "reader_identity"), "a")
     .cross_join(("private", installation));
-    actor(&mut q, id);
-    for target in ["public.invoices", "public.payment_records"] {
-        q.and_where(Expr::from(
-            Func::cust("pg_catalog.row_security_active")
-                .arg(Expr::val(target).cast_as("text").cast_as("regclass")),
-        ));
-    }
+    protected_actor(&mut q, id);
     let (sql, args) = statement(&q);
     sqlx::query_with(sql, args).fetch_optional(db).await
 }
@@ -82,4 +76,33 @@ pub(super) async fn release_inputs(db: &mut PgConnection) -> Result<Vec<PgRow>, 
             .limit(MAX_PAYMENTS as u64 + 1),
     );
     sqlx::query_with(sql, args).fetch_all(db).await
+}
+
+fn protected_actor(q: &mut SelectStatement, id: &str) {
+    actor(q, id);
+    for target in ["public.invoices", "public.payment_records"] {
+        q.and_where(Expr::from(
+            Func::cust("pg_catalog.row_security_active")
+                .arg(Expr::val(target).cast_as("text").cast_as("regclass")),
+        ));
+    }
+}
+
+pub(in crate::invoice_repository) async fn sign_in(
+    db: &mut PgConnection,
+    id: &str,
+) -> Result<Option<PgRow>, Error> {
+    let mut q = Query::select();
+    q.columns([
+        "password_pending",
+        "privileged",
+        "admitted",
+        "operational",
+        "participant",
+        "guest",
+    ])
+    .from_as(("private", "portal_sign_in"), "a");
+    protected_actor(&mut q, id);
+    let (sql, args) = statement(&q);
+    sqlx::query_with(sql, args).fetch_optional(db).await
 }

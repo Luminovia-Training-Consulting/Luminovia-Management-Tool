@@ -40,13 +40,7 @@ impl Import {
     pub(super) async fn teacher(&self, db: &mut PgConnection) -> Result<String> {
         let assignee = &self.data.offer.assignee;
         let account = assignee.account_id.as_deref().map(id).transpose()?;
-        let rows = sqlx::query_as::<_, (String, String)>(
-            "select id::text,display_name from private.exchange_teachers
-            where ($1::text is null or id=$1::text::uuid) order by id limit 50001",
-        )
-        .bind(account)
-        .fetch_all(db)
-        .await?;
+        let rows = wire_read_dao::teachers(db, account).await?;
         if rows.len() > 50000 {
             return Err(Failure::Storage(super::ReadError::TooLarge));
         }
@@ -76,10 +70,7 @@ impl Import {
                 return Err(BLOCKED);
             }
             // One publication plan per job. Read the invitation in the same snapshot.
-            let plan=sqlx::query("select state,audience,selection_ends_at::text,
-                exists(select from private.import_invitees where job_id=$1::text::uuid and lecturer_id=$2::text::uuid) as invited
-                from private.import_plans where job_id=$1::text::uuid")
-                .bind(job).bind(teacher).fetch_optional(&mut *db).await?;
+            let plan = wire_read_dao::plan(db, job, teacher).await?;
             if let Some(p) = plan {
                 let selection = crate::invoice_repository::audience::Audience::at(
                     p.try_get("state")?,
@@ -100,13 +91,7 @@ impl Import {
         };
         // Query the bounding interval only once. The gaps between separate
         // sessions are free time, and back-to-back bookings are valid.
-        let busy=sqlx::query_as::<_,(String,String,bool)>("select starts_at::text,ends_at::text,false from private.import_assignments
-             where lecturer_id=$1::text::uuid and starts_at<$3::text::timestamptz and ends_at>$2::text::timestamptz
-             union all select starts_at::text,ends_at::text,false from private.import_unavailable
-             where user_id=$1::text::uuid and starts_at<$3::text::timestamptz and ends_at>$2::text::timestamptz
-             union all select starts_at::text,ends_at::text,true from private.import_events
-             where user_id=$1::text::uuid and starts_at<$3::text::timestamptz and ends_at>$2::text::timestamptz limit 50001")
-            .bind(teacher).bind(instant(start)?).bind(instant(end)?).fetch_all(&mut *db).await?;
+        let busy = wire_read_dao::busy(db, teacher, instant(start)?, instant(end)?).await?;
         if busy.len() > 50000 {
             return Err(CONFLICT);
         }

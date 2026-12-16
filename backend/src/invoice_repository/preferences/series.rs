@@ -11,6 +11,7 @@ use super::{
 };
 use sqlx::postgres::PgRow;
 use std::collections::BTreeSet;
+mod dao;
 pub(in crate::invoice_repository) mod facts;
 mod notices;
 pub(super) use notices::links;
@@ -119,13 +120,7 @@ pub(super) async fn exception(db: &mut PgConnection, args: Exception) -> Result<
             .await?
             .ok_or(BAD)?;
     let f = load(db, &[&id]).await?.remove(&id).ok_or(BAD)?;
-    let active = sqlx::query(
-        "select id::text,amount::text,due_on::text,contract_version from private.series_exceptions
-        where claim_id=$1::text::uuid and revoked_at is null",
-    )
-    .bind(&id)
-    .fetch_optional(&mut *db)
-    .await?;
+    let active = dao::active(db, &id).await?;
     let approved = if let Some(row) = active {
         json!({"id":text(&row,"id")?,"amount":money(cash(&row,"amount")?)?,"due_on":text(&row,"due_on")?,
             "contract_version":row.try_get::<i32,_>("contract_version")?})
@@ -148,8 +143,7 @@ pub(super) async fn exception(db: &mut PgConnection, args: Exception) -> Result<
 }
 pub(super) async fn exceptions(db: &mut PgConnection, _: Empty) -> Result<Value> {
     authorize(db, false).await?;
-    let rows=bounded(sqlx::query("select id::text,claim_id::text,contract_version,amount::text,currency,due_on::text,approved_at::text,basis::text
-        from private.series_exceptions where mine and revoked_at is null order by due_on,id limit $1").bind(LIMIT).fetch_all(&mut *db).await?)?;
+    let rows = bounded(dao::exceptions(db).await?)?;
     let facts = load(db, &ids(&rows, "claim_id")?).await?;
     let mut list = Vec::new();
     for row in rows {
@@ -165,10 +159,7 @@ pub(super) async fn exceptions(db: &mut PgConnection, _: Empty) -> Result<Value>
     Ok(Value::Array(list))
 }
 async fn approvals(db: &mut PgConnection, claim: Option<&str>, all: bool) -> Result<Vec<PgRow>> {
-    bounded(sqlx::query("select id::text,claim_id::text,currency,kind,contract_version,gross_amount::text,credit_amount::text,
-        due_on::text,approved_at::text,note,basis::text,credited_payment_ids::text[] as credits,revoked_at is not null as revoked
-        from private.series_approvals where ($1 or mine) and (($2::text is null and revoked_at is null) or claim_id=$2::text::uuid)
-        order by approved_at desc,id limit $3").bind(all).bind(claim).bind(LIMIT).fetch_all(db).await?)
+    bounded(dao::approvals(db, claim, all).await?)
 }
 pub(in crate::invoice_repository) fn usable(row: &PgRow, f: &Facts) -> Result<bool> {
     let id = text(row, "id")?;
@@ -300,11 +291,7 @@ pub(super) async fn corrections(db: &mut PgConnection, q: Corrections) -> Result
     }
     authorize(db, q.p_all).await?;
     let claim = q.p_claim_id.map(key).transpose()?;
-    let rows=bounded(sqlx::query("select id::text,claim_id::text,currency,contract_version,reviewed_total::text,credited::text,
-        due_on::text,note,proposed_at::text,responded_at::text,dispute_note,withdrawn_at::text,withdrawal_note,accepted,
-        basis::text,credited_payment_ids::text[] as credits from private.series_corrections c
-        where ($1::text is null or claim_id=$1::text::uuid) and ($2 or mine) order by c.proposed_at desc,c.id limit $3")
-        .bind(&claim).bind(q.p_all).bind(LIMIT).fetch_all(&mut *db).await?)?;
+    let rows = bounded(dao::corrections(db, claim.as_deref(), q.p_all).await?)?;
     let keys = if q.p_all {
         vec![claim.as_deref().ok_or(BAD)?]
     } else {

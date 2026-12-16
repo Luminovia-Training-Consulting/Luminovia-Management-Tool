@@ -146,7 +146,9 @@ impl Plan {
         let since = Timestamp::now()
             .checked_sub(jiff::SignedDuration::from_secs(3600))
             .map_err(|_| INVALID)?;
-        if crate::invoice_repository::quota::reached(db, sqlx::query("select 1 from private.create_job_requests where created_at>$1::text::timestamptz limit 1 offset $2").bind(utc(since)), max).await?{return Err(ReadError::TooLarge)}
+        if wire_read_dao::quota_reached(db, utc(since), max).await? {
+            return Err(ReadError::TooLarge);
+        }
         let mut payload = json!({"title":f["title"],"description":f["description"],"delivery_type":f["delivery_type"],"location":f["location"],"time_zone":f["time_zone"],
  "sessions":self.sessions.iter().map(|(a,b)|json!({"starts_at":a,"ends_at":b})).collect::<Vec<_>>(),"topic_ids":self.topics,
  "gross_amount":self.price["gross_amount"],"gross_total_amount":self.price["gross_total_amount"],"currency":self.price["currency"],"rate_unit":self.price["rate_unit"]});

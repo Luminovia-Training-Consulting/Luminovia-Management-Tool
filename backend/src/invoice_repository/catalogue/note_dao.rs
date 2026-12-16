@@ -18,3 +18,32 @@ pub(super) async fn lookup(
     );
     sqlx::query_scalar_with(sql, args).fetch_optional(db).await
 }
+pub(super) async fn create(
+    db: &mut PgConnection,
+    class: &str,
+    organisation: &str,
+    request: &str,
+    comment: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    let (sql, args) = statement(
+        Query::insert()
+            .into_table(("private", "class_write_notes"))
+            .columns([
+                "class_id",
+                "organisation_id",
+                "author_id",
+                "request_id",
+                "comment",
+            ])
+            .values_panic([
+                uuid(class),
+                uuid(organisation),
+                sea_query::Func::cust("auth.uid").into(),
+                uuid(request),
+                Expr::val(comment.to_owned()),
+            ])
+            .on_conflict(sea_query::OnConflict::new().do_nothing().to_owned())
+            .returning(Query::returning().expr(crate::invoice_repository::builder::text("id"))),
+    );
+    sqlx::query_scalar_with(sql, args).fetch_optional(db).await
+}

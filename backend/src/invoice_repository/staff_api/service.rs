@@ -62,24 +62,9 @@ impl InvoiceRepository {
         {
             return Ok(json!({"error":"PT401"}));
         }
-        let mut tx = self
-            .writer
-            .as_ref()
-            .ok_or(ReadError::Unavailable)?
-            .begin()
-            .await?;
-        sqlx::query("set transaction isolation level serializable, read write")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("set local role authenticated")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("set local statement_timeout = '3000ms'")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("set local datestyle = 'ISO, YMD'")
-            .execute(&mut *tx)
-            .await?;
+        let pool = self.writer.as_ref().ok_or(ReadError::Unavailable)?;
+        use crate::invoice_repository::session_dao::{Isolation, begin};
+        let mut tx = begin(pool, Isolation::Write).await?;
         crate::invoice_repository::session_dao::request(
             &mut *tx,
             "{}",

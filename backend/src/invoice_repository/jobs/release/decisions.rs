@@ -121,11 +121,7 @@ impl Decision {
         Ok(())
     }
     async fn future(&self, db: &mut PgConnection) -> Result<Timestamp> {
-        crate::invoice_repository::period::future_session_start(
-            db,
-            sqlx::query("select starts_at::text from private.decision_sessions s"),
-        )
-        .await
+        dao::future(db).await
     }
     async fn cancel(&self, db: &mut PgConnection, first: Timestamp, why: &str) -> Result<bool> {
         if self.emergency {
@@ -280,7 +276,7 @@ pub(in crate::invoice_repository::jobs) async fn resolve(
         }
     }
     crate::invoice_repository::insert_dao::decision_write_reviews(&mut *db, &d.claim, note).await?;
-    sqlx::query("update private.decision_write_items set decision='rejected' where decision='review_required'").execute(&mut *db).await?;
+    dao::reject(db).await?;
     d.cancel(db, first, "Company rejection after financial review")
         .await?;
     d.audit(

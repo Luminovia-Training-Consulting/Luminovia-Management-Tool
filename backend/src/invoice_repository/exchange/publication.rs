@@ -1,5 +1,6 @@
 //! Course publication review. Determine eligibility independently of mail
 //! preferences, qualification hints and the identity of the draft author.
+use super::publication_dao;
 use super::{
     super::{
         contracts::{Prerequisites, coverage},
@@ -93,10 +94,9 @@ impl Staffing {
                 return Err(ReadError::TooLarge);
             }
         }
-        let blocked=bounded(sqlx::query_scalar::<_,String>("select lecturer_id::text from private.publication_blocks
-            where organisation_id in (select organisation_id from private.publication_links where job_id=$1::text::uuid
-              union all select organisation_id from private.publication_companies where job_id=any($2::text[]::uuid[])) limit $3")
-            .bind(key).bind(visited.into_iter().collect::<Vec<_>>()).bind(LIMIT).fetch_all(db).await?)?;
+        let blocked = bounded(
+            publication_dao::blocked(db, key, &visited.into_iter().collect::<Vec<_>>()).await?,
+        )?;
         self.excluded.extend(blocked);
         Ok(())
     }
@@ -140,11 +140,9 @@ impl Dates {
         let first = Timestamp::from_microsecond(self.first).map_err(|_| BAD)?;
         let last = Timestamp::from_microsecond(self.last).map_err(|_| BAD)?;
         for chunk in candidates.chunks(256) {
-            let rows=bounded(sqlx::query_as::<_,(String,String,String)>("select lecturer_id::text,starts_at::text,ends_at::text
-                from private.publication_busy where lecturer_id=any($1::text[]::uuid[]) and starts_at<$2::text::timestamptz
-                and ends_at>$3::text::timestamptz limit $4")
-                .bind(chunk).bind(last.to_string()).bind(first.to_string()).bind(LIMIT).fetch_all(&mut *db).await?)?;
-
+            let rows = bounded(
+                publication_dao::busy(db, chunk, first.to_string(), last.to_string()).await?,
+            )?;
             for (teacher, a, b) in rows {
                 if self.overlaps(stamp(&a)?.as_microsecond(), stamp(&b)?.as_microsecond()) {
                     busy.insert(teacher);
@@ -227,14 +225,7 @@ pub(in crate::invoice_repository) async fn schedule(
 }
 
 async fn draft(db: &mut PgConnection, id: &str) -> Result<PgRow> {
-    sqlx::query("select lifecycle_version::bigint,company_internal,own_lecturers_only,active_company::text,organisation_id::text,capacity::int,
-        archived_at is not null as archived,claim_deadline::text,creation_origin::text,description,template_description,syllabus,
-        building_block_id is not null or building_block_source_id is not null as block,
-        time_zone,rate_unit::text,delivery_type::text,amount::text,total_amount::text,currency,pricing_mode::text,
-        gross_amount::text,gross_total_amount::text,regular_percent::text,senior_percent::text,platform_percent_override::text,
-        platform_share_fixed_total::text,platform_share_per_teaching_day::text,training_components::text
-        from private.publication_drafts where id=$1::text::uuid")
-        .bind(id).fetch_optional(db).await?.ok_or(BAD)
+    publication_dao::draft(db, id).await?.ok_or(BAD)
 }
 
 fn window_open(job: &PgRow, now: Timestamp) -> Result<bool> {
@@ -255,15 +246,7 @@ async fn roster_ready(db: &mut PgConnection, job: &PgRow) -> Result<bool> {
     if string(job, "active_company")?.is_none() {
         return Ok(false);
     }
-    let member = sqlx::query(
-        "select p.id from private.publication_people p
-        join private.publication_roster r on r.lecturer_id=p.id
-        where r.organisation_id=$1::text::uuid limit 1",
-    )
-    .bind(org)
-    .fetch_optional(db)
-    .await?;
-    Ok(member.is_some())
+    publication_dao::member(db, org).await
 }
 
 // A staffed publication only consumes readiness. Do not fetch other teachers'
@@ -317,10 +300,8 @@ pub(in crate::invoice_repository) async fn preview(
             if full {
                 ready = material && roster_ready(db, &job).await?;
             } else {
-                let people=bounded(sqlx::query("select p.id::text,senior,mode::text,percent::text,daily_rate::text,currency,cv,exempt,
-                r.lecturer_id is not null as member from private.publication_people p left join private.publication_roster r
-                on r.lecturer_id=p.id and r.organisation_id=$1::text::uuid limit $2")
-                .bind(string(&job,"organisation_id")?).bind(LIMIT).fetch_all(&mut *db).await?)?;
+                let people =
+                    bounded(publication_dao::people(db, string(&job, "organisation_id")?).await?)?;
                 ready = material
                     && (!internal
                         || (string(&job, "active_company")?.is_some()

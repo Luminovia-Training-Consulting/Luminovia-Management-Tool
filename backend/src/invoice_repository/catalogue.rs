@@ -8,6 +8,8 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 mod account;
 mod archive;
 mod classes;
+mod catalogue_activity_dao;
+pub use catalogue_activity_dao::catalogue_hooks;
 mod company;
 mod controls;
 pub(super) mod courses;

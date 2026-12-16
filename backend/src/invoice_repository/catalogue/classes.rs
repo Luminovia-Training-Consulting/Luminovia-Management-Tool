@@ -132,9 +132,7 @@ pub(super) async fn note(db: &mut PgConnection, p: Note) -> Result<Value> {
         .await?
         .ok_or(DENIED)?;
     lock(db, &key, true).await?;
-    let created:Option<String>=sqlx::query_scalar("insert into private.class_write_notes(class_id,organisation_id,author_id,request_id,comment)
- values($1::text::uuid,$2::text::uuid,auth.uid(),$3::text::uuid,$4) on conflict do nothing returning id::text")
- .bind(&class).bind(&key).bind(&req).bind(comment).fetch_optional(&mut *db).await?;
+    let created = note_dao::create(db, &class, &key, &req, comment).await?;
     if let Some(value) = created {
         return Ok(Value::String(value));
     }
@@ -200,31 +198,14 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         .acquire(&mut *db)
         .await?;
     if let Some(class) = p.p_class_id {
-        sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_CLASS_WRITE_CLASSES,
-        )
-        .bind(id(&class)?)
-        .bind(name)
-        .bind(url)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+        if !catalogue_activity_dao::edit_class(db, &id(&class)?, name, url).await? {
+            return Err(DENIED);
+        }
     } else {
-        if crate::invoice_repository::quota::reached(
-            db,
-            sqlx::query("select 1 from private.class_write_classes limit 1 offset $1"),
-            100,
-        )
-        .await?
-        {
+        if wire_read_dao::at_capacity(db, 100).await? {
             return Err(STALE);
         }
-        sqlx::query(crate::invoice_repository::business_activity::CREATED_CLASS_WRITE_CLASSES)
-            .bind(&key)
-            .bind(name)
-            .bind(url)
-            .execute(&mut *db)
-            .await?;
+        catalogue_activity_dao::create_class(db, &key, name, url).await?;
     }
     read(db, &key).await
 }
@@ -245,17 +226,7 @@ pub(super) async fn contact(db: &mut PgConnection, p: Selection) -> Result<Value
             {
                 return Err(BAD);
             }
-            Some(
-                sqlx::query_scalar::<_, String>(
-                    crate::invoice_repository::business_activity::CREATED_CLASS_WRITE_CONTACTS,
-                )
-                .bind(&key)
-                .bind(name)
-                .bind(email)
-                .bind(phone)
-                .fetch_one(&mut *db)
-                .await?,
-            )
+            Some(catalogue_activity_dao::contact(db, &key, name, email, phone).await?)
         }
         (None, Some(target)) => {
             let target = id(&target)?;

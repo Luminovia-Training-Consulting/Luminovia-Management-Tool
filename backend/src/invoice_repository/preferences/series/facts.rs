@@ -120,9 +120,7 @@ pub(in crate::invoice_repository) async fn load(
             },
         );
     }
-    let slots=bounded(sqlx::query("select claim_id::text,id::text,starts_at::text,ends_at::text,released_at::text
-        from private.case_sessions where claim_id=any($1::text[]::uuid[]) and not superseded order by claim_id,id limit $2")
-        .bind(claims).bind(LIMIT).fetch_all(&mut *db).await?)?;
+    let slots = bounded(dao::slots(db, claims).await?)?;
     for slot in slots {
         let f = result.get_mut(text(&slot, "claim_id")?).ok_or(INVALID)?;
         let end = stamp(text(&slot, "ends_at")?)?;
@@ -160,32 +158,13 @@ pub(in crate::invoice_repository) async fn load(
             );
         }
     }
-    let reserved = bounded(
-        sqlx::query_as::<_, (String, String)>(
-            "select claim_id::text,id::text from private.series_approvals
-        where claim_id=any($1::text[]::uuid[]) and revoked_at is null limit $2",
-        )
-        .bind(claims)
-        .bind(LIMIT)
-        .fetch_all(&mut *db)
-        .await?,
-    )?;
+    let reserved = bounded(dao::reserved(db, claims).await?)?;
     for (claim, approval) in reserved {
         let f = result.get_mut(&claim).ok_or(INVALID)?;
         f.reserved = true;
         f.pending |= f.invoices.get(&approval).is_none_or(|i| i.status != "paid");
     }
-    let payments = bounded(
-        sqlx::query(
-            "select claim_id::text,id::text,invoice_id::text,number,amount::text,paid_at::text,
-        voided_at is not null as voided,active,interim from private.series_payments p
-        where claim_id=any($1::text[]::uuid[]) order by p.paid_at,p.id limit $2",
-        )
-        .bind(claims)
-        .bind(LIMIT)
-        .fetch_all(db)
-        .await?,
-    )?;
+    let payments = bounded(dao::payments(db, claims).await?)?;
     let mut seen = BTreeSet::new();
     for p in payments {
         let claim = text(&p, "claim_id")?;

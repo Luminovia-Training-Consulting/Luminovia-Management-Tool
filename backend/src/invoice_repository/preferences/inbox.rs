@@ -94,6 +94,7 @@ impl Notice {
         target
     }
 }
+mod scan_dao;
 type Cursor = (Timestamp, String);
 struct Scan {
     cursor: Option<Cursor>,
@@ -104,16 +105,7 @@ struct Scan {
 }
 impl Scan {
     async fn next(&mut self, db: &mut PgConnection, size: usize) -> Result<Vec<Notice>> {
-        let rows=sqlx::query("select id::text,kind,resource_id::text,created_at::text,read_at::text from private.notice_items n
- where ($1::text is null or (n.created_at,n.id)<($1::text::timestamptz,$2::text::uuid))
- and ($3::text is null or n.created_at<=$3::text::timestamptz)
- and ($4::text[] is null or n.id=any($4::text[]::uuid[]))
- and (n.read_at is null or (not $5 and ($7::text is null or (n.created_at,n.id)<($7::text::timestamptz,$8::text::uuid))))
- order by n.created_at desc,n.id desc limit $6")
- .bind(self.cursor.as_ref().map(|c|utc(c.0))).bind(self.cursor.as_ref().map(|c|&c.1))
- .bind(self.until.map(utc)).bind(self.ids.as_deref()).bind(self.unread).bind(size as i64)
- .bind(self.before.as_ref().map(|c|utc(c.0))).bind(self.before.as_ref().map(|c|&c.1))
- .fetch_all(db).await?;
+        let rows = scan_dao::next(db, self, size).await?;
         let mut batch = Vec::with_capacity(rows.len());
         for row in rows {
             batch.push(Notice {
