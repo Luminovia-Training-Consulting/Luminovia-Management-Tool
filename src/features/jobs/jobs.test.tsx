@@ -36,15 +36,45 @@ import type { Claim, Job } from "../../lib/types";
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "lecturer-a" } } }),
 }));
-const { rpc, from } = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn() }));
-vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc, from }) }));
+const { rpc, from, allocationRead, calendarRead } = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  from: vi.fn(),
+  allocationRead: vi.fn(),
+  calendarRead: vi.fn(),
+}));
+vi.mock("../../lib/supabase", () => ({
+  db: () => ({
+    from,
+    rpc(name: string, args: unknown) {
+      if (
+        name === "my_job_allocation" &&
+        allocationRead.getMockImplementation()
+      ) {
+        const request = allocationRead(args);
+        return Object.assign(request, { abortSignal: () => request });
+      }
+      if (
+        name === "personal_calendar_window" &&
+        calendarRead.getMockImplementation()
+      )
+        return {
+          abortSignal: (signal: AbortSignal) => calendarRead(args, signal),
+        };
+      return rpc(name, args);
+    },
+  }),
+}));
+const emptyCalendar = { data: { items: [], has_more: false }, error: null };
 const failedDetailClients: QueryClient[] = [];
 afterEach(async () => {
   cleanup();
   failedDetailClients.splice(0).forEach((client) => client.clear());
+  vi.unstubAllEnvs();
   vi.clearAllMocks();
   rpc.mockReset();
   from.mockReset();
+  allocationRead.mockReset();
+  calendarRead.mockReset();
   await i18n.changeLanguage("de");
 });
 const job: Job & {
@@ -211,29 +241,10 @@ it("checks the calendar during the exact eligibility reads while keeping the cla
     releaseImport = () => resolve({ data: null, error: null });
   });
   const calendar = new Promise((resolve) => {
-    releaseCalendar = () => resolve({ data: [], error: null });
+    releaseCalendar = () => resolve(emptyCalendar);
   });
-  const exact = {
-    select: () => exact,
-    is: () => exact,
-    eq: () => exact,
-    abortSignal: () => exact,
-    maybeSingle: vi.fn(() => allocation),
-  };
-  const intervals = {
-    select: () => intervals,
-    eq: () => intervals,
-    lt: () => intervals,
-    gt: () => intervals,
-    is: () => intervals,
-    order: () => intervals,
-    range: () => intervals,
-    abortSignal: vi.fn(() => calendar),
-  };
-  from.mockImplementation((table: string) => {
-    if (table === "job_claims") return exact;
-    if (table === "assignment_sessions") return intervals;
-  });
+  allocationRead.mockReturnValue(allocation);
+  calendarRead.mockReturnValue(calendar);
   rpc.mockImplementation((name: string) => ({
     abortSignal: () =>
       name === "training_block_review"
@@ -250,8 +261,8 @@ it("checks the calendar during the exact eligibility reads while keeping the cla
       cache.removeQueries({ queryKey, exact: true });
   });
   // Unlike the old waterfall, all reads have started before any can finish.
-  await waitFor(() => expect(intervals.abortSignal).toHaveBeenCalledOnce());
-  expect(exact.maybeSingle).toHaveBeenCalledOnce();
+  await waitFor(() => expect(calendarRead).toHaveBeenCalledOnce());
+  expect(allocationRead).toHaveBeenCalledOnce();
   if (portalInternalEdition)
     expect(rpc).toHaveBeenCalledWith("training_block_review", {
       p_job_id: job.id,
@@ -665,13 +676,55 @@ describe("safe marketplace interactions", () => {
     },
   );
 
-  it("shows assignment export tools directly", async () => {
+  it.runIf(portalInternalEdition)(
+    "opens the importable export from the same menu as JSON planning",
+    async () => {
+      setup(
+        "/jobs/job-a",
+        false,
+        {},
+        ["admin"],
+        ["jobs.manage", "courses.manage"],
+      );
+      const user = userEvent.setup();
+      const trigger = await screen.findByText("Export und Planung");
+      await user.click(trigger);
+      const menu = within(trigger.closest("details")!);
+      expect(
+        await menu.findByRole("button", { name: "Planung per JSON" }),
+      ).toBeVisible();
+      await user.click(
+        await menu.findByRole("button", {
+          name: "Auftrag als Importdatei exportieren",
+        }),
+      );
+      expect(
+        await screen.findByRole("dialog", {
+          name: "Auftrag als Importdatei exportieren",
+        }),
+      ).toBeVisible();
+    },
+  );
+
+  it("groups assignment exports in the toolbar and dismisses them by keyboard or outside click", async () => {
     setup();
-    expect(
-      await screen.findByRole("button", {
-        name: "Auftragsansicht exportieren",
-      }),
-    ).toBeVisible();
+    const user = userEvent.setup();
+    const trigger = await screen.findByText("Export und Planung");
+    expect(trigger.closest(".job-detail-toolbar")).not.toBeNull();
+    const menu = trigger.closest("details")!;
+    expect(menu.open).toBe(false);
+    await user.click(trigger);
+    const view = within(menu).getByRole("button", {
+      name: "Auftragsansicht exportieren",
+    });
+    expect(view).toBeVisible();
+    view.focus();
+    await user.keyboard("{Escape}");
+    expect(menu.open).toBe(false);
+    expect(trigger).toHaveFocus();
+    await user.click(trigger);
+    await user.click(screen.getByRole("heading", { name: job.title }));
+    expect(menu.open).toBe(false);
   });
 
   it.each(["filled", "archived"] as const)(
@@ -873,20 +926,9 @@ describe("safe marketplace interactions", () => {
       "lecturer-a",
       jobSessionWindow(job.job_sessions)!.window,
     ).queryKey;
-    const assignments = {
-      select: () => assignments,
-      eq: () => assignments,
-      lt: () => assignments,
-      gt: () => assignments,
-      is: () => assignments,
-      order: () => assignments,
-      range: () => assignments,
-      abortSignal: vi
-        .fn()
-        .mockResolvedValueOnce({ data: null, error: new Error("offline") })
-        .mockResolvedValueOnce({ data: [], error: null }),
-    };
-    from.mockReturnValue(assignments);
+    calendarRead
+      .mockResolvedValue(emptyCalendar)
+      .mockResolvedValueOnce({ data: null, error: new Error("offline") });
     await user.click(
       screen.getByRole("checkbox", { name: "Konditionen akzeptieren" }),
     );
@@ -1026,16 +1068,7 @@ describe("safe marketplace interactions", () => {
     const pending = new Promise<string[]>((resolve) => {
       release = () => resolve([]);
     });
-    const exact = {
-      select: () => exact,
-      is: () => exact,
-      eq: () => exact,
-      abortSignal: () => exact,
-      maybeSingle: async () => ({ data: null, error: null }),
-    };
-    from.mockImplementation((table: string) => {
-      if (table === "job_claims") return exact;
-    });
+    allocationRead.mockResolvedValue({ data: null, error: null });
     rpc.mockImplementation((name: string) =>
       name === "claim_job"
         ? Promise.resolve({ data: { status: "conflict" }, error: null })
@@ -1149,26 +1182,8 @@ describe("safe marketplace interactions", () => {
         }),
       };
     });
-    const exact = {
-      select: () => exact,
-      is: () => exact,
-      eq: () => exact,
-      abortSignal: () => exact,
-      maybeSingle: vi.fn(() => allocation),
-    };
-    const intervals = {
-      select: () => intervals,
-      eq: () => intervals,
-      lt: () => intervals,
-      gt: () => intervals,
-      is: () => intervals,
-      order: () => intervals,
-      range: () => intervals,
-      abortSignal: async () => ({ data: [], error: null }),
-    };
-    from.mockImplementation((table: string) =>
-      table === "job_claims" ? exact : intervals,
-    );
+    allocationRead.mockReturnValue(allocation);
+    calendarRead.mockResolvedValue(emptyCalendar);
     const client = setup(
       `/jobs/${offerId}`,
       false,
@@ -1209,7 +1224,7 @@ describe("safe marketplace interactions", () => {
       await user.click(
         screen.getByRole("button", { name: "Auftrag übernehmen" }),
       );
-      await waitFor(() => expect(exact.maybeSingle).toHaveBeenCalledOnce());
+      await waitFor(() => expect(allocationRead).toHaveBeenCalledOnce());
       expect(screen.queryByText(i18n.t("confirmed"))).toBeNull();
       expect(screen.queryByText(acceptedClaim.terms)).toBeNull();
 
@@ -1444,7 +1459,43 @@ it("uses the scoped company detail without querying private material or renderin
   );
 });
 
-it("reads at most one own claim and only active assignment intervals in the offer window", async () => {
+it("scopes native assignment and calendar reads to the actor and offer window", async () => {
+  allocationRead.mockResolvedValue({ data: null, error: null });
+  calendarRead.mockResolvedValue(emptyCalendar);
+  const client = new QueryClient();
+  failedDetailClients.push(client);
+  const offered = jobSessionWindow(job.job_sessions)!;
+  await Promise.all([
+    client.fetchQuery(ownJobClaimQuery("lecturer-a", job.id)),
+    client.fetchQuery(calendarAssignmentsQuery("lecturer-a", offered.window)),
+  ]);
+  expect(allocationRead).toHaveBeenCalledWith({
+    p_actor: "lecturer-a",
+    p_job_id: job.id,
+  });
+  expect(calendarRead).toHaveBeenCalledWith(
+    {
+      p_actor: "lecturer-a",
+      p_kind: "assignments",
+      p_from: offered.window.from,
+      p_to: offered.window.to,
+      p_after_at: undefined,
+      p_after_id: undefined,
+    },
+    expect.any(AbortSignal),
+  );
+  expect(from).not.toHaveBeenCalled();
+});
+
+it("limits compatibility reads to one own claim and active assignment intervals when native routes are missing", async () => {
+  vi.stubEnv("PORTAL_STORAGE_ONLY", "");
+  rpc.mockImplementation((name: string) => {
+    const request = Promise.resolve({
+      data: null,
+      error: { code: "PGRST202", message: name },
+    });
+    return Object.assign(request, { abortSignal: () => request });
+  });
   const exact = {
     select: vi.fn(() => exact),
     is: vi.fn(() => exact),
@@ -1630,19 +1681,9 @@ it("keeps offer dates and terms out of an unverified allocation and recovers the
   const stalled = new Promise((resolve) => {
     endRead = resolve;
   });
-  const exact = {
-    select: () => exact,
-    is: () => exact,
-    eq: () => exact,
-    abortSignal: () => exact,
-    maybeSingle: vi
-      .fn()
-      .mockReturnValueOnce(stalled)
-      .mockResolvedValueOnce({ data: confirmed, error: null }),
-  };
-  from.mockImplementation((table: string) =>
-    table === "job_claims" ? exact : undefined,
-  );
+  allocationRead
+    .mockResolvedValue({ data: confirmed, error: null })
+    .mockReturnValueOnce(stalled);
   const client = setup("/jobs/job-a", false, {
     status: "filled",
     confirmed_count: 1,
@@ -1674,7 +1715,7 @@ it("keeps offer dates and terms out of an unverified allocation and recovers the
   await user.click(
     within(error).getByRole("button", { name: "Erneut versuchen" }),
   );
-  expect(exact.maybeSingle).toHaveBeenCalledTimes(2);
+  expect(allocationRead).toHaveBeenCalledTimes(2);
   expect(await screen.findByText("Accepted fictional terms")).toBeVisible();
   expect(screen.getByText(/2\.715,44\s*€/)).toBeVisible();
   expect(document.querySelector(".session-list")).toHaveTextContent(

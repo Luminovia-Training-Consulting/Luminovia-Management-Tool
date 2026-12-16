@@ -330,7 +330,7 @@ const pairs: Record<string, [string, string]> = {
     "Portalweite Mitteilungen verfassen und veröffentlichen.",
     "Write and publish announcements for the portal.",
   ],
-  assignmentData: ["Auftragsdaten", "Assignment data"],
+  assignmentExportMenu: ["Export und Planung", "Export and planning"],
   exportAssignmentView: [
     "Auftragsansicht exportieren",
     "Export assignment view",

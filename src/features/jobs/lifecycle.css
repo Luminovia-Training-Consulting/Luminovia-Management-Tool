@@ -282,7 +282,8 @@
   transform: rotate(180deg);
 }
 
-.job-related-menu > ul {
+.job-related-menu > ul,
+.job-export-options {
   position: absolute;
   z-index: 5;
   inset-block-start: 100%;
@@ -298,6 +299,29 @@
   border-radius: 0.75rem;
   background: var(--surface);
   box-shadow: var(--shadow);
+}
+
+.job-export-menu > .job-export-options {
+  inline-size: min(21rem, calc(100vw - 3rem));
+  max-inline-size: none;
+  gap: 0.25rem;
+  padding: 0.5rem;
+}
+
+.job-export-options .button {
+  justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  block-size: auto;
+  min-block-size: 2.75rem;
+  inline-size: 100%;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.job-export-options .button svg {
+  flex-shrink: 0;
 }
 
 .job-related-menu a {
@@ -422,6 +446,12 @@ section.job-data-tools {
     > :is(.job-detail-edit, .job-related-menu)
     > :is(.button, summary) {
     inline-size: 100%;
+  }
+
+  .job-export-menu > .job-export-options {
+    position: static;
+    inline-size: 100%;
+    box-shadow: none;
   }
 
   .job-related-menu > ul {

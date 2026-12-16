@@ -32,10 +32,17 @@ import {
   userRolesQuery,
 } from "../../lib/queries";
 import { lazy, Suspense, useMemo, useRef, useState } from "react";
+import { DismissiblePanel } from "../../components/dismissible-panel";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { CalendarDays, CheckCircle2, ChevronLeft, MapPin } from "lucide-react";
+import {
+  CalendarDays,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  MapPin,
+} from "lucide-react";
 import { useAuth } from "../auth/auth-context";
 import {
   hasCourseJsonTransferRole,
@@ -219,7 +226,8 @@ function JobDetailLabels({
 /** Display own accepted terms and request new allocation only through the atomic claim RPC. */
 export function JobDetail() {
   const { id } = useParams();
-  const { state: routeState } = useLocation();
+  const { state: routeState, key: navigationKey } = useLocation();
+  const [exportOpened, setExportOpened] = useState(false);
   const courseRunId = z.uuid().safeParse(routeState?.courseRunId).data;
   const courseDetails = courseRunId
     ? `/courses?run=${encodeURIComponent(courseRunId)}&view=course`
@@ -508,6 +516,43 @@ export function JobDetail() {
       <span>{t(job.delivery_type)}</span>
     </>
   );
+  const exportActions = (
+    <DismissiblePanel
+      key={navigationKey}
+      className="job-related-menu job-export-menu"
+      id="assignment-data"
+      onToggle={(event) => {
+        if (event.currentTarget.open) setExportOpened(true);
+      }}
+    >
+      <summary className="button button-secondary">
+        {t("assignmentExportMenu")}
+        <ChevronDown size={16} aria-hidden="true" />
+      </summary>
+      <div className="job-export-options">
+        <AssignmentViewExport session={session!} jobId={job.id} />
+        {exportOpened && online && (canEditStaffJob || canExportJson) && (
+          <Suspense fallback={<Loading />}>
+            {canEditStaffJob && (
+              <RecordPlanningTool
+                session={session!}
+                kind="job"
+                id={job.id}
+                showNewAssignmentLink={canExportJson}
+              />
+            )}
+            {canExportJson && (
+              <CourseJsonExport
+                session={session!}
+                title={job.title}
+                jobId={job.id}
+              />
+            )}
+          </Suspense>
+        )}
+      </div>
+    </DismissiblePanel>
+  );
   return (
     <>
       <BackLink companyDispatchOnly={companyDispatchOnly} />
@@ -517,10 +562,17 @@ export function JobDetail() {
             <h1>{job.title}</h1>
             <JobDetailLabels job={job} confirmed={confirmedClaims} />
           </div>
-          {companyDispatchOnly && courseDetails && (
-            <Button asChild variant="secondary">
-              <Link to={courseDetails}>{t("jobRelated:courseDetails")}</Link>
-            </Button>
+          {companyDispatchOnly && (
+            <div className="page-actions job-related-actions">
+              {exportActions}
+              {courseDetails && (
+                <Button asChild variant="secondary">
+                  <Link to={courseDetails}>
+                    {t("jobRelated:courseDetails")}
+                  </Link>
+                </Button>
+              )}
+            </div>
           )}
           {!companyDispatchOnly && (
             <JobRelatedNavigation
@@ -537,6 +589,7 @@ export function JobDetail() {
                     </Button>
                   )}
                   {correctionAction}
+                  {exportActions}
                 </>
               }
             />
@@ -883,31 +936,6 @@ export function JobDetail() {
                 )}
             </section>
           )}
-          <section className="panel job-data-tools" id="assignment-data">
-            <h2>{t("assignmentData")}</h2>
-            <div className="page-actions">
-              <AssignmentViewExport session={session!} jobId={job.id} />
-              {online && (canEditStaffJob || canExportJson) && (
-                <Suspense fallback={<Loading />}>
-                  {canEditStaffJob && (
-                    <RecordPlanningTool
-                      session={session!}
-                      kind="job"
-                      id={job.id}
-                      showNewAssignmentLink={canExportJson}
-                    />
-                  )}
-                  {canExportJson && (
-                    <CourseJsonExport
-                      session={session!}
-                      title={job.title}
-                      jobId={job.id}
-                    />
-                  )}
-                </Suspense>
-              )}
-            </div>
-          </section>
           {ordinaryJob && (
             <JobLifecyclePanel
               key={job.id}
