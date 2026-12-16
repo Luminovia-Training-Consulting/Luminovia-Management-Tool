@@ -15,7 +15,7 @@ Die zehn Aufgaben stehen im [Aufgabenregister](control/tasks.json). Der lokale P
 | [MIG-04 · Installation und Update](closeout-install.md) | Worker 4 | Neuinstallation sowie Update eines unterstützten Releases mit Testdaten. Konten, Rechte, Dateien, Finanzen, Journale und ausstehende Jobs abgleichen. Schema 5 mit geprüftem Bootstrap belegen. |
 | [MIG-05 · Datenbank](closeout-database.md) | Worker 5 | Installierten Katalog, effektive Rechte und externe oder dynamische Aufrufer prüfen. Alte Routinen und Adapter erst nach Ersatz und Nutzungsnachweis entfernen. |
 | [MIG-06 · Betriebswerkzeuge](closeout-ops.md) | Worker 6 | Updater, Paketbau, Monitoring, Reset, Backup, Recovery und Academy-Offboarding auf native Werkzeuge umstellen. Den H5P-Player und Browsercode im Frontend erhalten. |
-| MIG-07 · 9 SQL-Dateien | Worker 5 | Die verbleibenden 9 der ursprünglich 15 SQL-Dateien ersetzen und aus allen Verbrauchern entfernen. Neuinstallation und Update erneut prüfen. |
+| MIG-07 · 8 SQL-Dateien | Worker 5 | Die verbleibenden 8 der ursprünglich 15 SQL-Dateien ersetzen und aus allen Verbrauchern entfernen. Neuinstallation und Update erneut prüfen. |
 | MIG-08 · Ältere Supabase-Komponenten | Worker 1 und 3 | Edge-Dienste, alte Auth-, Storage- und RPC-Adapter in allen Paketen und Installationsprofilen ablösen. |
 | MIG-09 · Übergangspfade | Worker 2 und 6 | Alle Ausweichpfade für alte Aufrufer, Paketformate und Worker inventarisieren. Umschaltung und kontrollierte Ablehnung veralteter Aufrufe prüfen, dann Kompatibilitätscode entfernen. |
 | [MIG-10 · KVM 1](retained-data.md) | Integration und Datenbetrieb | Datenübernahme einschließlich Storage und fachlicher Zuordnung vollständig abgleichen. Installiertes Release, effektive Rechte und laufende Dienste auf der einzigen Produktionsinstanz bestätigen. |
@@ -31,7 +31,9 @@ Die zehn Aufgaben stehen im [Aufgabenregister](control/tasks.json). Der lokale P
 - [ ] **Qualitätssicherung · Altprüfungen ablösen.** Die 34 Edge-Testdateien sowie die im [Laufzeitinventar](runtime-inventory.md) gezählten DB-, API- und Skripttests nach Testfall zuordnen. Für jede fachliche Zusicherung den Rust-Test oder eine begründete Zusammenlegung benennen. Alle drei [Cargo-Profile](STATUS.md#native-regression-coverage) und die [Datenbanktests mit isolierten Fixtures](data-access.md#disposable-local-checks) am selben Commit ausführen. Übersprungene, ignorierte und durch fehlende Umgebung deaktivierte Fälle gesondert ausweisen. Erst nach belegter Abdeckung alte Tests, Implementierungen, Imports, Buildlisten und Dienste entfernen. Aus einem sauberen Checkout erneut bauen und prüfen.
 - [ ] **Releasebetrieb · KVM 1 nachweisen.** Remote-`main`, Paketmanifest, installierten Commit, laufende Binärdateien und sichtbaren CMS-Build abgleichen. Auf KVM 1 beide [Profilprüfungen](native-only-preflight.md#read-the-installed-profile) mit `--installed-profile` und `--installed-residuals` ausführen. Effektive Compose-Dienste, Container, systemd-Timer, Prozessargumente, Gateway-Routen und den Zugriff auf Supabase prüfen. Die Paketbasis `d9d0bed6` bezeichnet einen zugelassenen Ausgangsstand. Den Livebetrieb separat mit Rollen-, Lese-, Schreib- und Zustellproben in einem freigegebenen Testkontext bestätigen.
 
-## Von 16 SQL-Dateien verbleiben 9
+Der Rust-Paketbau erzeugt den Betriebsbericht aus SeaQuery. Die SQL-Datei wird für bestehende Installationen weiterhin ausgeliefert. Die Ablösung der ausführenden Betriebswerkzeuge bleibt in MIG-07 offen.
+
+## Von 16 SQL-Dateien verbleiben 8
 
 Gezählt mit `git ls-files` und Endung `.sql`. Die ersten sieben Pfade sind relativ zu `deploy/hostinger/supabase/upstream/`. Die Zuständigkeiten beschreiben die fachliche Abnahme. Die Tageshonorar-Prüfung wurde nach dem Vergleich aller 5.768 Fälle durch einen Rust-Test ersetzt.
 
@@ -44,7 +46,6 @@ Gezählt mit `git ls-files` und Endung `.sql`. Die ersten sieben Pfade sind rela
 | `volumes/db/realtime.sql` | Supabase-Betrieb | Schema `_realtime` und Zustellung an berechtigte Abonnenten nachweisen. |
 | `volumes/db/roles.sql` | Sicherheitsbetrieb | Rollen und Geheimnisse über unterstützte Provisionierung setzen, effektive Rechte und Anmeldung prüfen. |
 | `volumes/db/webhooks.sql` | Backend und Betrieb | Profil 5 lässt den Initialisierer aus. Vor Entfernung alle installierten `pg_net`-Aufrufer und Zustellpfade mit dem Rust-Webhook-Worker abgleichen. |
-| `deploy/hostinger/backups/database-summary.sql` | Datenbetrieb | Nur lesendes Inventar in Rust abbilden. Aufrufer `complete_backup.py`, `restore_complete.mjs` und den Kataloghash im Paketbau gemeinsam umstellen. |
 | `backend/examples/catalogue_inventory.rs` | Datenbetrieb | SQL-Datei nach bytegleichem Vergleich auf drei Testdatenbanken entfernt. |
 | [`catalogue_dependencies.rs`](../../../backend/examples/catalogue_dependencies.rs) | Datenbetrieb | Der Rust-Export ersetzt die SQL-Datei. Alle Kanten mit dem historischen Export auf derselben Testdatenbank vergleichen. |
 | `backend/examples/catalogue_access.rs` | Sicherheitsbetrieb | SQL-Exporter entfernt. Drei lokale Vergleiche der Berechtigungsmatrix waren bytegleich. |
@@ -72,4 +73,4 @@ Für jeden Punkt einen datierten Beleg mit Commit, Umgebung, Prüfbefehl, Ergebn
 - Nach dem Rust-Ersatz der Routinenrechte verblieben 14 SQL-Dateien. Der damalige Textscan erfasste 743 Dateien. Die elf DAO-Prüfungen und 28 Tests des Migrationswerkzeugs bestanden. Der lokale Nachweis für Routinenrechte steht im [Datenbankprotokoll](closeout-database.md).
 - Die Exporte für Objekte, Rechte und Abhängigkeiten laufen jetzt über Rust. Die beiden bisherigen SQL-Dateien wurden nach [lokalen Vergleichen](closeout-database.md) entfernt. Damit verblieben 12 SQL-Dateien und 741 Dateien mit Treffern im Textscan.
 - Nach dem Vergleich der 17 Academy-Abschnitte verblieben 11 SQL-Dateien und 739 Dateien mit Texttreffern. Die verbleibende Kurs-Testdatei schützt beide historischen Installationsreihenfolgen.
-- Die Supabase-Demodaten und die leere Initialisierungsdatei wurden mit dem ungenutzten Entwicklungsprofil und seinem Reset-Skript entfernt. Es verbleiben neun SQL-Dateien und 737 Treffer im repositoryweiten Dateiscan. Die sieben eingebundenen Upstream-Skripte bleiben bis zum geprüften Ersatz erhalten.
+- Die Supabase-Demodaten und die leere Initialisierungsdatei wurden mit dem ungenutzten Entwicklungsprofil und seinem Reset-Skript entfernt. Es verbleiben acht SQL-Dateien und 736 Treffer im repositoryweiten Dateiscan. Die sieben eingebundenen Upstream-Skripte bleiben bis zum geprüften Ersatz erhalten.

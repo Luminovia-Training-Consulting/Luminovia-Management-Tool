@@ -1,6 +1,7 @@
 mod artifacts;
 mod compose;
 mod runtime;
+mod summary;
 use migration_history::{History, sha256, write_new};
 use std::{env, ffi::OsStr, io, path::Path};
 
@@ -69,6 +70,14 @@ fn main() -> io::Result<()> {
         return Ok(());
     }
     let (history, pin) = match args.as_slice() {
+        [cmd] if cmd == "database-summary" => {
+            print!("{}", summary::render());
+            return Ok(());
+        }
+        [cmd] if cmd == "release-summary" => {
+            println!("{}", serde_json::json!({"query":summary::render()}));
+            return Ok(());
+        }
         [cmd] if cmd == "release-targets" => return artifacts::targets(),
         [cmd] if cmd == "release-services" => return artifacts::service_blobs(),
         [cmd] if cmd == "release-artifacts" => return artifacts::manifest(),
@@ -109,7 +118,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             return Err(io::Error::other(
-                "usage: release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
+                "usage: database-summary | release-summary | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
             ));
         }
     };

@@ -17,10 +17,13 @@ Der [Rust-Test](../../../scripts/revamp/migration-history/tests/database_closeou
 | Gruppe | Dateien | Zweck und verbleibende Abhängigkeit |
 | --- | ---: | --- |
 | `deploy/hostinger/supabase/upstream/` | 7 | Supabase-Initialisierung. Darunter sind Rollen, Realtime, Pooler, JWT und Webhooks. Änderungen mit der eingesetzten Upstream-Version abgleichen. |
-| `deploy/hostinger/backups/database-summary.sql` | 1 | Lesender Betriebsbericht mit Tabellenzahlen und Berechtigungen. Vor Entfernung den aufrufenden Betriebsablauf ablösen. |
 | `scripts/testing/fixtures/course-private-registry-contract.sql` | 1 | Historischer Test der Kursfreigabe bei optionalen Modulen. Der archivierte Migrationsstand enthält die dort simulierte Anfragefunktion nicht. |
 
-Der Test vergleicht alle 9 in Git erfassten SQL-Pfade und ihre Inhalte. Die Prüfsumme basiert auf sortierten Pfaden mit Tabulator, SHA-256 des auf LF normalisierten Inhalts und Zeilenende. Neue oder veränderte Dateien vor Anpassung der Prüfsumme einzeln einordnen. In Rust eingebettete SQL-Texte und installierte Datenbankobjekte erfasst diese Dateiprüfung nicht.
+Der Betriebsbericht entsteht mit `migration-history database-summary` aus typisierten SeaQuery-Abfragen in `scripts/revamp/migration-history/src/summary/`. Die installierten Verbraucher erhalten weiterhin die generierte Datei `database-summary.sql`. Paketbau und Verbraucher prüfen den freigegebenen SHA-256-Wert. Die technische Tabellenzählung verwendet weiterhin PostgreSQL-Katalogfunktionen und `query_to_xml` mit maskierten Bezeichnern aus dem Katalog. Die Ausführung in PostgreSQL entfällt erst mit dem Ersatz dieser Verbraucher.
+
+Lokal lieferten die frühere und die generierte Abfrage auf PostgreSQL 17 identische JSON-Daten in einer leeren und einer befüllten Datenbank mit Partitionen, Sonderzeichen, Richtlinien, überladenen Routinen und rollenspezifischen Einstellungen. Der Abgleich auf KVM 1 ist offen.
+
+Der Test vergleicht alle 8 in Git erfassten SQL-Pfade und ihre Inhalte. Die Prüfsumme basiert auf sortierten Pfaden mit Tabulator, SHA-256 des auf LF normalisierten Inhalts und Zeilenende. Neue oder veränderte Dateien vor Anpassung der Prüfsumme einzeln einordnen. In Rust eingebettete SQL-Texte und installierte Datenbankobjekte erfasst diese Dateiprüfung nicht.
 
 ## Archiv und Versionsgrenze
 

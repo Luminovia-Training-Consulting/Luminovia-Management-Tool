@@ -507,6 +507,25 @@ class BackupSafetyTests(unittest.TestCase):
             )
         )
 
+    def test_capture_requires_exact_installed_summary_before_maintenance(self):
+        path = self.root / "database-summary.sql"
+        payload = b"fixture digest with final newline\n"
+        with (patch.object(b, "SUMMARY_PATH", path),
+              patch.object(b, "SUMMARY_SHA256", hashlib.sha256(payload).hexdigest()),
+              patch.object(self.backup, "quiesce") as quiesce):
+            with self.assertRaisesRegex(b.BackupError, "database_summary_unavailable"):
+                self.backup.create()
+            path.write_bytes(payload.rstrip())
+            with self.assertRaisesRegex(b.BackupError, "database_summary_integrity_failed"):
+                self.backup.create()
+            path.write_bytes(payload)
+            self.assertEqual(b.database_summary(), payload.decode())
+            target = path.rename(self.root / "other")
+            path.symlink_to(target)
+            with self.assertRaisesRegex(b.BackupError, "database_summary_unavailable"):
+                self.backup.create()
+            quiesce.assert_not_called()
+
     def test_failed_quiescence_resumes_and_preserves_existing_valid_backup(self):
         valid = synthetic_set(self.destination, 1)
         b.private_dir(self.backup.control)
@@ -520,6 +539,7 @@ class BackupSafetyTests(unittest.TestCase):
             return "0"
 
         with (fixture_disk_headroom(self.destination),
+              patch.object(b, "database_summary", return_value=""),
               patch.object(self.backup, "inspect", return_value=next(iter(b.LEGACY_IMAGES))),
               patch.object(self.backup, "paths", return_value=([], [], [])),
               patch.object(self.backup, "sql", fake_sql),

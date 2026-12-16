@@ -38,7 +38,6 @@ const newRuntimeFiles = [
     "deploy/hostinger/maintenance/atomic_recovery.py",
     "deploy/hostinger/maintenance/configure-os-daily.sh",
     "deploy/hostinger/backups/complete_backup.py",
-    "deploy/hostinger/backups/database-summary.sql",
     "deploy/hostinger/backups/extension-recovery.json",
 ];
 
@@ -369,6 +368,8 @@ test("real archive and manifest contain only runtime files with exact byte hashe
         names.includes("deploy/hostinger/mail-templates/authenticator-unenrolled.html"),
     );
     for (const name of newRuntimeFiles) assert(names.includes(name));
+    const summary = result.manifest.files.find(file => file.path === "deploy/hostinger/backups/database-summary.sql");
+    assert.equal(summary.sha256, "88bb1d6cbd246c476ba1ad0406a9fe6d9636a4cdf98b5047c81cb497674fc099");
     for (const name of deploymentMonitorFiles) assert(names.includes(name));
     assert(!names.some((name) => /(?:test_deployment_monitor\.py|smtp\.json)$/.test(name)));
     assert(

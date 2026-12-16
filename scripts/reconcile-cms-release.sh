@@ -112,6 +112,9 @@ if [[ "$1" == --local ]]; then
   [[ "$(node -p 'process.versions.node')" == "$(cat .node-version)" ]] || fail 'Use the pinned Node version.'
   [[ -n "${VITE_SUPABASE_URL:-}" && -n "${VITE_SUPABASE_PUBLISHABLE_KEY:-}" ]] || fail 'Provide the public CMS build configuration.'
   bash scripts/verify-cms-release.sh --current-main
+  # Only the local build needs the planner. Existing assets require no toolchain.
+  rustup toolchain install 1.100.1 --profile minimal --no-self-update
+  export RUSTUP_TOOLCHAIN=1.100.1
   ./portal test
   verification=local
   package_dir="$(mktemp -d)"

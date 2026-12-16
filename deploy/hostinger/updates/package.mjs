@@ -44,7 +44,6 @@ const REQUIRED_FILES = [
     "deploy/hostinger/maintenance/atomic_recovery.py",
     "deploy/hostinger/maintenance/configure-os-daily.sh",
     "deploy/hostinger/backups/complete_backup.py",
-    "deploy/hostinger/backups/database-summary.sql",
     "deploy/hostinger/backups/extension-recovery.json",
 ];
 const LEGACY_RESET = [
@@ -485,6 +484,34 @@ function renderRuntime(run, inputs, nativeCompose) {
     return plan;
 }
 
+const SUMMARY_PATH = "deploy/hostinger/backups/database-summary.sql";
+const SUMMARY_HASH = "88bb1d6cbd246c476ba1ad0406a9fe6d9636a4cdf98b5047c81cb497674fc099";
+
+function reviewedSummary(bytes) {
+    if (hash(bytes) !== SUMMARY_HASH)
+        throw new Error("Unreviewed database summary.");
+    return bytes;
+}
+
+// Non-native releases have no isolated Rust service build. Use the planner
+// belonging to this packager, never one taken from a fixture or the archive.
+let summaryBytes;
+function legacySummary() {
+    if (!summaryBytes) {
+        const env = {CARGO_PROFILE_DEV_DEBUG: "0", CARGO_INCREMENTAL: "0"};
+        for (const key of ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME", "TMPDIR"])
+            if (process.env[key]) env[key] = process.env[key];
+        summaryBytes = reviewedSummary(execFileSync("cargo", [
+            "+" + RUST_TOOLCHAIN, "run", "--quiet", "--locked", "--manifest-path",
+            COMPOSE_TOOL + "/Cargo.toml", "--bin", "migration-history", "--", "database-summary",
+        ], {
+            cwd: fileURLToPath(new URL("../../../", import.meta.url)), env,
+            timeout: 300000, maxBuffer: 65536, stdio: ["ignore", "pipe", "pipe"],
+        }));
+    }
+    return Buffer.from(summaryBytes);
+}
+
 const COMPOSE_TOOL = "scripts/revamp/migration-history";
 const WEB_COMPOSE = "deploy/hostinger/compose.yml";
 const COMPOSE_FILE = "deploy/hostinger/selfhost/compose.yml";
@@ -526,6 +553,12 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, 
         const artifacts = new Map();
         rustSources(sourceRoot, commit, workspace, COMPOSE_TOOL);
         const plan = preparePlanner(workspace, cargo, build);
+        const summary = reviewedSummary(Buffer.from(plan("release-summary").query));
+        artifacts.set(SUMMARY_PATH, summary);
+        if (inputs.paths) {
+            inputs.paths.push(SUMMARY_PATH);
+            inputs.catalogueSha256 = hash(summary);
+        }
         const {groups, services} = plan("release-targets", {nativeCompose});
         serviceInputs(sourceRoot, workspace, commit, services, artifacts, inputs, plan, nativeCompose);
         const {runtime, owners, omit = [], compose, web, assets} =
@@ -1090,6 +1123,7 @@ export function createRelease(options) {
             );
         }
         const generated = deliveryOnly ? new Map() : workerArtifacts(sourceRoot, tracked);
+        if (!rust) generated.set(SUMMARY_PATH, legacySummary());
         let nativeRuntime;
         const runtimeInputs = {installed: history.installed, switches};
         if (rust) {
@@ -1127,9 +1161,6 @@ export function createRelease(options) {
                     checkedInputs.get("deploy/hostinger/Caddyfile"),
                 );
                 const dbRoot = "deploy/hostinger/supabase/upstream/volumes/db/";
-                const catalogue = "deploy/hostinger/backups/database-summary.sql";
-                reviewed(catalogue);
-                runtimeInputs.catalogueSha256 = hash(checkedInputs.get(catalogue));
                 runtimeInputs.bootstrap = Object.create(null);
                 for (const name of collected.keys()) {
                     if (!name.startsWith(dbRoot)) continue;

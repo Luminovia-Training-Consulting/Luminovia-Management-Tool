@@ -39,11 +39,32 @@ LEGACY_IMAGES = {
     "supabase/postgres:17.6.1.136@sha256:f371b5f3f2ac0a05703f33d6e6134515fb2498cab708fb948a0aeb7481467c00",
     "supabase/postgres:17.12.0.000@sha256:8630950b489ecc70563300180287a98c192a4a48f5ae00b4febdaeea1abe85de",
 }
-SUMMARY_SQL = Path(__file__).with_name("database-summary.sql").read_text()
+SUMMARY_PATH = Path(__file__).with_name("database-summary.sql")
+SUMMARY_SHA256 = "88bb1d6cbd246c476ba1ad0406a9fe6d9636a4cdf98b5047c81cb497674fc099"
 
 
 class BackupError(Exception):
     pass
+
+
+def verify_database_summary(payload: bytes) -> str:
+    """Authenticate the exact release bytes, including the final newline."""
+    if hashlib.sha256(payload).hexdigest() != SUMMARY_SHA256:
+        raise BackupError("database_summary_integrity_failed")
+    return payload.decode("utf-8")
+
+
+def database_summary() -> str:
+    """Only capture needs the installed artifact. Do not compile code on the VPS."""
+    try:
+        fd = os.open(SUMMARY_PATH, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > 1024 ** 2:
+                raise BackupError("unsafe_database_summary")
+            return verify_database_summary(stream.read(1024 ** 2 + 1))
+    except OSError as error:
+        raise BackupError("database_summary_unavailable") from error
 
 
 # Return a UTC timestamp for the backup catalog and freshness checks.
@@ -685,6 +706,7 @@ class CompleteBackup:
 
     # Capture the complete encrypted set under quiescence and accept it only with a completed final manifest.
     def create(self):
+        summary_sql = database_summary()
         private_dir(self.control)
         private_dir(self.destination)
         recipient_file = self.control / "recipient.txt"
@@ -737,9 +759,9 @@ class CompleteBackup:
             for index, database in enumerate(databases):
                 part_name = "database-" + str(index).zfill(3) + ".dump.age"
                 database["part"] = part_name
-                database["summary"] = json.loads(self.sql(SUMMARY_SQL, database=database["name"]))
+                database["summary"] = json.loads(self.sql(summary_sql, database=database["name"]))
                 catalog["parts"][part_name] = encrypt_command(["docker", "exec", DB, "pg_dump", "-U", "supabase_admin", "-d", database["name"], "--format=custom", "--no-password"], partial / part_name, recipient, age=self.age, reserve=self.reserve)
-                if database["summary"] != json.loads(self.sql(SUMMARY_SQL, database=database["name"])):
+                if database["summary"] != json.loads(self.sql(summary_sql, database=database["name"])):
                     raise BackupError("database_changed_during_quiescent_backup")
             metadata, files = self.archive_files(roots, partial / "files.tar.gz.age", recipient)
             catalog["parts"]["files.tar.gz.age"] = metadata

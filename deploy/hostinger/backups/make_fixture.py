@@ -5,6 +5,7 @@ import argparse
 import json
 import re
 import subprocess
+from unittest.mock import patch
 from pathlib import Path
 
 import complete_backup as module
@@ -59,5 +60,14 @@ class FixtureBackup(CompleteBackup):
         return [portal], [], []
 
 
-result = FixtureBackup(portal, args.directory / 'sets', age=args.age, reserve=0, host_root=args.directory / 'unrelated-host').create()
+# This source-only drill uses the reviewed checkout, never the generated portal
+# or an input directory, to build the same bytes as the release packager.
+checkout = Path(__file__).resolve().parents[3]
+summary = module.verify_database_summary(subprocess.check_output(
+    ["cargo", "run", "--quiet", "--locked", "--manifest-path",
+     "scripts/revamp/migration-history/Cargo.toml", "--", "database-summary"],
+    cwd=checkout, stdin=subprocess.DEVNULL,
+))
+with patch.object(module, "database_summary", return_value=summary):
+    result = FixtureBackup(portal, args.directory / 'sets', age=args.age, reserve=0, host_root=args.directory / 'unrelated-host').create()
 print(json.dumps({'status': result['status'], 'backup': str(args.directory / 'sets' / result['backup'])}))

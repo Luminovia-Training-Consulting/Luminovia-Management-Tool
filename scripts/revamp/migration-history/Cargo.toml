@@ -6,6 +6,7 @@ rust-version = "1.100.1"
 publish = false
 
 [dependencies]
+sea-query = { version = "=1.0.0", default-features = false, features = ["backend-postgres"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 sha2 = "0.10"
 sha1 = "0.10"

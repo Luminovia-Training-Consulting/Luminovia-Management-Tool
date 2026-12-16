@@ -50,7 +50,25 @@ Daily VPS verification checks successful age producer exits, ciphertext headers,
 
 ## Install and first actual acceptance
 
-Install the distribution's official `age` package during coordinated maintenance. Install the reviewed Python controller, `database-summary.sql` and required public `extension-recovery.json` together in the source location used below. Before activating the strict systemd sandbox, create the root-owned 0700 directories:
+Install the distribution's official `age` package during coordinated maintenance. The release builder installs the generated `database-summary.sql` next to the reviewed Python controller and the required public `extension-recovery.json`. Capture verifies its exact SHA-256 before maintenance. Verification of existing ciphertext does not need this artifact. A missing or changed file stops capture. No Rust toolchain is required on the VPS.
+
+For a manual release, run the following in a trusted checkout on the build machine. Set `stage` to the operator-owned backups directory of the **inactive** release containing the matching controller. The temporary file and destination must share a filesystem. The final rename publishes only the checked bytes.
+
+```bash
+set -eu
+stage=/path/to/inactive-release/deploy/hostinger/backups
+tmp=$(mktemp "$stage/.database-summary.XXXXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+cargo run --quiet --locked --manifest-path scripts/revamp/migration-history/Cargo.toml -- database-summary > "$tmp"
+printf '%s  %s\n' '88bb1d6cbd246c476ba1ad0406a9fe6d9636a4cdf98b5047c81cb497674fc099' "$tmp" | sha256sum --check --status -
+chmod 0644 "$tmp"
+mv -fT -- "$tmp" "$stage/database-summary.sql"
+trap - EXIT
+```
+
+Transfer and activate the reviewed release together. Do not copy the query from a recovered archive or adjust a failed digest. For desktop recovery from a trusted source checkout, install Cargo and the locked tool dependencies. The helper runs the same command from its own checkout only when the sibling artifact is absent. Both paths verify the digest before unpacking.
+
+Before activating the strict systemd sandbox, create the root-owned 0700 directories:
 
 ```bash
 install -d -m0700 \

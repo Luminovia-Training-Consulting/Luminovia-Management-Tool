@@ -95,9 +95,9 @@ jobs:
           done
           test -n "$VITE_SUPABASE_URL"
           test -n "$VITE_SUPABASE_PUBLISHABLE_KEY"
-          if [[ "$PORTAL_RUST_PACKAGE" == 1 ]]; then
-            rustup toolchain install 1.100.1 --profile minimal --no-self-update
-          fi
+          # Every profile uses the locked Rust release planner.
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          export RUSTUP_TOOLCHAIN=1.100.1
           npm run build
           node deploy/hostinger/updates/package.mjs --commit "$TARGET_SHA" --output "$RUNNER_TEMP/cms-release"
       - name: Publish immutable release for still-current main

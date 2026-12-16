@@ -2,13 +2,14 @@
  * Decrypt and verify a complete recovery set in private scratch paths. Restore databases/files into isolated resources and clean up only resources owned by this drill.
  */
 import assert from "node:assert/strict";
-import {randomUUID} from "node:crypto";
+import {execFile} from "node:child_process";
+import {createHash, randomUUID} from "node:crypto";
 import {constants} from "node:fs";
 import {lstat, mkdir, open, readFile, rename, rm} from "node:fs/promises";
 import {dirname, resolve} from "node:path";
 import {performance} from "node:perf_hooks";
 import {fileURLToPath, pathToFileURL} from "node:url";
-import {isDeepStrictEqual} from "node:util";
+import {isDeepStrictEqual, promisify} from "node:util";
 import {createIsolatedDatabase} from "../restore-check.mjs";
 import {collectCommand} from "../backup.mjs";
 import {canonicalizePrivileges, installExtensionRecovery, restoreExtensionFunctionSettings,} from "./extension_recovery.mjs";
@@ -16,6 +17,44 @@ import {verifyRecoveredCredentials} from "./credential_recovery.mjs";
 import {verifyRestoredRecoveryInventory} from "./postgres_recovery_witness.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
+const summaryDigest = "88bb1d6cbd246c476ba1ad0406a9fe6d9636a4cdf98b5047c81cb497674fc099";
+const summaryLimit = 1024 * 1024;
+
+// In a source checkout, build only from the tool beside this module. Neither
+// the caller's working directory nor any recovery payload selects the project.
+async function databaseSummary() {
+    let file;
+    let bytes;
+    try {
+        file = await open(resolve(here, "database-summary.sql"),
+            constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+        const checkout = resolve(here, "../../..");
+        const manifest = "scripts/revamp/migration-history/Cargo.toml";
+        assert((await lstat(resolve(checkout, manifest))).isFile(), "Missing local summary generator");
+        const env = {CARGO_PROFILE_DEV_DEBUG: "0", CARGO_INCREMENTAL: "0"};
+        for (const key of ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME", "TMPDIR"])
+            if (process.env[key]) env[key] = process.env[key];
+        const {stdout} = await promisify(execFile)("cargo", [
+            "run", "--quiet", "--locked", "--manifest-path", manifest, "--", "database-summary",
+        ], {cwd: checkout, env, timeout: 300000, encoding: "buffer", maxBuffer: summaryLimit});
+        bytes = stdout;
+    }
+    if (file) {
+        try {
+            const info = await file.stat();
+            assert(info.isFile() && info.size <= summaryLimit, "Unsafe database summary");
+            bytes = await file.readFile();
+        } finally {
+            await file.close();
+        }
+    }
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), summaryDigest,
+        "Database summary does not match the reviewed release");
+    return bytes.toString("utf8");
+}
+
 // Quote a SQL identifier, including embedded quotation marks.
 const identifier = (s) => '"' + s.replaceAll('"', '""') + '"';
 // Quote a SQL text value only; object identifiers need a separate quoting path.
@@ -98,6 +137,7 @@ export async function restoreComplete({
                                       }) {
     const nativeVerificationStartedAt = new Date().toISOString();
     const nativeVerificationStart = performance.now();
+    const summarySQL = await databaseSummary();
     const privateRoot = resolve(here, "../../../.local/hostinger");
     await mkdir(privateRoot, {recursive: true, mode: 0o700});
     const temporary = resolve(privateRoot, "complete-restore-" + randomUUID());
@@ -155,10 +195,6 @@ export async function restoreComplete({
         await database.sql(
             globals.replace(/^CREATE ROLE supabase_admin;\r?$/m, ""),
             diagnostic,
-        );
-        const summarySQL = await readFile(
-            resolve(here, "database-summary.sql"),
-            "utf8",
         );
         for (const source of catalog.databases) {
             assert(

@@ -32,7 +32,6 @@ fn loose_sql_is_confined_to_reviewed_operations_upstream_and_fixtures() {
         .filter(|p| p.to_ascii_lowercase().ends_with(".sql"))
         .collect();
     let reviewed = BTreeSet::from([
-        "deploy/hostinger/backups/database-summary.sql",
         "deploy/hostinger/supabase/upstream/volumes/db/_supabase.sql",
         "deploy/hostinger/supabase/upstream/volumes/db/jwt.sql",
         "deploy/hostinger/supabase/upstream/volumes/db/logs.sql",
@@ -56,7 +55,7 @@ fn loose_sql_is_confined_to_reviewed_operations_upstream_and_fixtures() {
     }
     assert_eq!(
         sha256(inventory.as_bytes()),
-        "712f40dc96a20052c0c00580940f0641647a66083d49509b6de30331e4a49e46",
+        "fc40e27e490fec7f8f1b48fb6c1afa0ba8cb3d83d60ecdc1583bbcf541e9feca",
         "review SQL content changes before updating the fingerprint"
     );
 }
@@ -142,5 +141,30 @@ fn legacy_rpc_adapter_imports_cannot_expand_unreviewed() {
             !text.contains("rpc-client-legacy"),
             "unexpected legacy RPC reference in {path}"
         );
+    }
+}
+
+#[test]
+fn summary_commands_and_consumers_share_one_reviewed_digest() {
+    let run = |arg| {
+        let out = Command::new(env!("CARGO_BIN_EXE_migration-history"))
+            .arg(arg)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{arg} failed");
+        out.stdout
+    };
+    let bytes = run("database-summary");
+    let release: serde_json::Value = serde_json::from_slice(&run("release-summary")).unwrap();
+    assert_eq!(release["query"].as_str().unwrap().as_bytes(), bytes);
+    let digest = sha256(&bytes);
+    for consumer in [
+        "deploy/hostinger/backups/complete_backup.py",
+        "deploy/hostinger/backups/restore_complete.mjs",
+        "deploy/hostinger/updates/package.mjs",
+        "scripts/revamp/migration-history/src/runtime/owners.rs",
+    ] {
+        let source = fs::read_to_string(root().join(consumer)).unwrap();
+        assert!(source.contains(&digest), "stale hash in {consumer}");
     }
 }

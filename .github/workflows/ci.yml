@@ -482,6 +482,9 @@ jobs:
         run: |
           test -n "$VITE_SUPABASE_URL"
           test -n "$VITE_SUPABASE_PUBLISHABLE_KEY"
+          # Every profile uses the locked Rust release planner.
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          export RUSTUP_TOOLCHAIN=1.100.1
           # The exact same-run Typecheck gate already passed before this release job.
           npx vite build
           node deploy/hostinger/updates/package.mjs --commit "$GITHUB_SHA" --output "$RUNNER_TEMP/cms-release"

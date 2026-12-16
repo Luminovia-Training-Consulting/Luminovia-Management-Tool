@@ -13,7 +13,7 @@ mod native_inputs;
 #[path = "../../../../../backend/src/bin/common/release_paths.rs"]
 mod release_paths;
 use native_inputs::BOOTSTRAP;
-const CATALOGUE_HASH: &str = "3c79fc6127c23a54554265a4fc993d6bd97d2bc2e837988f609e38b6e2f72478";
+const CATALOGUE_HASH: &str = "88bb1d6cbd246c476ba1ad0406a9fe6d9636a4cdf98b5047c81cb497674fc099";
 
 // Use the very same Git inputs as the installed verifier. The surrounding
 // packager supplies only the base Compose text and the static path inventory.
@@ -140,6 +140,14 @@ pub(super) fn storage_paths<'a>(paths: impl Iterator<Item = &'a str>) -> io::Res
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn database_summary_matches_deployment_pin() {
+        assert_eq!(
+            migration_history::sha256(crate::summary::render().as_bytes()),
+            CATALOGUE_HASH
+        );
+    }
+
     #[test]
     fn native_database_inventory_excludes_only_legacy_webhooks() {
         let pins: serde_json::Map<_, _> = BOOTSTRAP
