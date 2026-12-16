@@ -501,7 +501,7 @@
   min-inline-size: 0;
   gap: 1rem;
   padding: 1rem;
-  border: 1px solid var(--border, #d6dbe4);
+  border: 1px solid var(--line);
   border-radius: 0.875rem;
 }
 .internal-fee-editor legend {
@@ -511,4 +511,16 @@
 .internal-fee-editor p {
   margin: 0;
   font-variant-numeric: tabular-nums;
+}
+
+.internal-fee-editor .field,
+.internal-fee-editor .form-row {
+  min-inline-size: 0;
+}
+.internal-fee-editor :is(legend, .error, .internal-price-preview) {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.internal-fee-editor .error {
+  line-height: 1.5;
 }

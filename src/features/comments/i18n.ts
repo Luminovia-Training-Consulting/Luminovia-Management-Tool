@@ -5,8 +5,19 @@
 import i18n from "../../lib/i18n";
 
 const en = {
-  title: "Comments & teaching notes",
-  help: "Discuss this resource with the teaching team. Company and learner accounts do not see this discussion. Comments do not change the accepted assignment terms.",
+  title: "Teaching experiences",
+  help: "How did the course go? Share tips on pacing, content or preparation with the teaching team. Companies and learners cannot read these notes.",
+  rating: "Your course rating (optional)",
+  score: "{{value}} out of 5 stars",
+  clearRating: "Clear rating",
+  noRating: "No ratings yet",
+  average: "{{value}} / 5 · {{count}} ratings",
+  single: "{{value}} / 5 · 1 rating",
+  open: "Read and contribute",
+  close: "Close discussion",
+  ratingHelp: "Only your latest visible rating counts.",
+  example: "Which topics needed more time? What worked well?",
+  tooLong: "Please shorten your text to {{limit}} characters.",
   denied: "This discussion is restricted to the authorised teaching team.",
   empty: "No comments yet. Add a question or a useful teaching note.",
   body: "Your comment",
@@ -42,8 +53,19 @@ const en = {
   refresh: "Reload comments",
 };
 const de: typeof en = {
-  title: "Kommentare & Unterrichtsnotizen",
-  help: "Tausche dich mit dem Lehrteam über diesen Eintrag aus. Unternehmens- und Lernkonten sehen diese Diskussion nicht. Kommentare ändern keine angenommenen Auftragsbedingungen.",
+  title: "Erfahrungen aus dem Unterricht",
+  help: "Wie lief der Kurs? Teile Tipps zu Zeitplanung, Stoffumfang und Vorbereitung mit dem Lehrteam. Unternehmen und Teilnehmende sehen diese Beiträge nicht.",
+  rating: "Deine Kursbewertung (optional)",
+  score: "{{value}} von 5 Sternen",
+  clearRating: "Bewertung entfernen",
+  noRating: "Noch keine Bewertungen",
+  average: "{{value}} / 5 · {{count}} Bewertungen",
+  single: "{{value}} / 5 · 1 Bewertung",
+  open: "Lesen und mitreden",
+  close: "Austausch schließen",
+  ratingHelp: "Es zählt jeweils deine neueste sichtbare Bewertung.",
+  example: "Welche Themen brauchten mehr Zeit? Was lief besonders gut?",
+  tooLong: "Bitte kürze deinen Text auf {{limit}} Zeichen.",
   denied: "Diese Diskussion ist dem berechtigten Lehrteam vorbehalten.",
   empty:
     "Noch keine Kommentare. Ergänze eine Frage oder eine hilfreiche Unterrichtsnotiz.",

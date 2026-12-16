@@ -792,6 +792,48 @@ it("filters out read preview rows and marks the whole inbox through its server c
   );
 });
 
+it("keeps the published course code, title and job link in the course preview", async () => {
+  const offer = {
+    ...notice,
+    kind: "course_offer_published",
+    title: "S7011 – Software-Architektur und verteilte Systeme",
+  };
+  state.rpc.mockImplementationOnce(() => ({
+    abortSignal: async () => ({
+      data: { items: [offer], unread_count: 1, as_of: offer.created_at },
+      error: null,
+    }),
+  }));
+  view(<NotificationsMenu id="actor-a" zone="UTC" />);
+  await userEvent.click(
+    await screen.findByLabelText("Benachrichtigungen: 1 ungelesen"),
+  );
+  const preview = within(
+    screen.getByRole("region", { name: "Benachrichtigungen" }),
+  );
+  const categories = within(
+    preview.getByRole("group", { name: "Meldungen nach Bereich filtern" }),
+  );
+  expect(
+    categories.getAllByRole("button").map((button) => button.textContent),
+  ).toEqual([
+    "Alle",
+    "Nachrichten",
+    "Kurse",
+    "Aufgaben",
+    "Finanzen",
+    "Support",
+  ]);
+  await userEvent.click(categories.getByRole("button", { name: "Kurse" }));
+  const row = within(preview.getByRole("listitem"));
+  expect(row.getByText("Neuer Kursauftrag veröffentlicht")).toBeVisible();
+  expect(row.getByText(offer.title)).toBeVisible();
+  expect(row.getByRole("link", { name: "Öffnen" })).toHaveAttribute(
+    "href",
+    offer.href,
+  );
+});
+
 it("shows a readable chat preview with its time and separate read action", async () => {
   const chat = {
     ...notice,

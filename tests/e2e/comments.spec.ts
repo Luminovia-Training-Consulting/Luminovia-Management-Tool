@@ -50,6 +50,8 @@ test("job comments persist, stay literal, support own edits and reasoned passwor
     try {
         await login(page, teacher.email);
         await page.goto(`/jobs/${job}`);
+        await page.getByRole("button", {name: "Lesen und mitreden", exact: true}).click();
+        await page.getByRole("radio", {name: "4 von 5 Sternen"}).check();
         await page.getByLabel("Dein Kommentar", {exact: true}).fill(body);
         await page
             .getByRole("button", {name: "Kommentar veröffentlichen", exact: true})
@@ -58,10 +60,13 @@ test("job comments persist, stay literal, support own edits and reasoned passwor
             page.getByText("Dein Kommentar wurde gespeichert.", {exact: true}),
         ).toBeVisible();
         await page.reload();
+        await page.getByRole("button", {name: "Lesen und mitreden", exact: true}).click();
         await expect(page.getByText(body, {exact: true})).toBeVisible();
         const other = await peerContext.newPage();
         await login(other, peer.email);
         await other.goto(`/jobs/${job}`);
+        await other.getByRole("button", {name: "Lesen und mitreden", exact: true}).click();
+        await expect(other.getByRole("img", {name: "4 von 5 Sternen"})).toBeVisible();
         await expect(other.getByText(body, {exact: true})).toBeVisible();
         await expect(
             other.getByRole("button", {name: "Kommentar bearbeiten", exact: true}),
@@ -81,12 +86,14 @@ test("job comments persist, stay literal, support own edits and reasoned passwor
             .click();
         await expect(edit).not.toBeVisible();
         await other.reload();
+        await other.getByRole("button", {name: "Lesen und mitreden", exact: true}).click();
         await expect(
             other.getByText(`${body}\nRevised practical note`, {exact: true}),
         ).toBeVisible();
         const manager = await managerContext.newPage();
         await adminLogin(manager, admin);
         await manager.goto(`/jobs/${job}`);
+        await manager.getByRole("button", {name: "Lesen und mitreden", exact: true}).click();
         await manager
             .getByRole("button", {name: "Kommentar ausblenden", exact: true})
             .click();
@@ -102,10 +109,12 @@ test("job comments persist, stay literal, support own edits and reasoned passwor
             .click();
         await expect(moderation).not.toBeVisible();
         await other.reload();
+        await other.getByRole("button", {name: "Lesen und mitreden", exact: true}).click();
         await expect(
             other.getByText(`${body}\nRevised practical note`, {exact: true}),
         ).toHaveCount(0);
         await page.reload();
+        await page.getByRole("button", {name: "Lesen und mitreden", exact: true}).click();
         await expect(
             page.getByText("Durch Moderation ausgeblendet", {exact: true}),
         ).toBeVisible();
@@ -129,6 +138,7 @@ test("job comments persist, stay literal, support own edits and reasoned passwor
             .click();
         await expect(moderation).not.toBeVisible();
         await page.reload();
+        await page.getByRole("button", {name: "Lesen und mitreden", exact: true}).click();
         await page
             .getByRole("button", {name: "Kommentar zurückziehen", exact: true})
             .click();
@@ -141,6 +151,7 @@ test("job comments persist, stay literal, support own edits and reasoned passwor
             .click();
         await expect(withdrawal).not.toBeVisible();
         await other.reload();
+        await other.getByRole("button", {name: "Lesen und mitreden", exact: true}).click();
         await expect(
             other.getByText("Kommentar zurückgezogen", {exact: true}),
         ).toBeVisible();
@@ -150,7 +161,7 @@ test("job comments persist, stay literal, support own edits and reasoned passwor
         await selectPortalPreference(page, "language", "en");
         await expect(
             page.getByRole("heading", {
-                name: "Comments & teaching notes",
+                name: "Teaching experiences",
                 exact: true,
             }),
         ).toBeVisible();

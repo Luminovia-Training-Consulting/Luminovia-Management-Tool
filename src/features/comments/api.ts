@@ -2,6 +2,7 @@
  * Resource-specific comments for jobs and course templates. Server context permissions, versions
  * and timestamp/ID cursors govern changes; merge overlapping pages without duplicates.
  */
+import { z } from "zod";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { throwPagedReadError } from "../../lib/paged-read";
@@ -22,6 +23,7 @@ export interface ResourceComment {
   author_id: string;
   author_name: string;
   body: string;
+  rating?: Rating | null;
   version: number;
   hidden: boolean;
   withdrawn: boolean;
@@ -39,6 +41,8 @@ export interface CommentCursor {
 
 /** Resource/actor-scoped cache keys for context permissions and comment history. */
 export const commentKeys = {
+  rating: (actor: string, kind: CommentResource, id: string) =>
+    ["course-rating", actor, kind, id] as const,
   context: (actor: string, kind: CommentResource, id: string) =>
     ["comment-context", actor, kind, id] as const,
   list: (actor: string, kind: CommentResource, id: string) =>
@@ -59,7 +63,9 @@ export const commentContextQuery = (
         .abortSignal(signal);
       signal.throwIfAborted();
       if (error) throw error;
-      return data as CommentContext;
+      return z
+        .object({ can_post: z.boolean(), can_moderate: z.boolean() })
+        .parse(data);
     },
     retry: (count, error) => !isDatabasePermissionDenied(error) && count < 2,
     refetchInterval: 15000,
@@ -85,7 +91,7 @@ export const resourceCommentsQuery = (
         .abortSignal(signal);
       signal.throwIfAborted();
       if (error) throwPagedReadError(error, status);
-      return data as ResourceComment[];
+      return commentsSchema.parse(data);
     },
     // Timestamp plus ID stays stable when creation times coincide. Only a full page
     // can have a continuation; the caller merges any overlap.
@@ -113,3 +119,49 @@ export function commentError(error: unknown) {
         ? "denied"
         : "error";
 }
+
+export const scores = [1, 2, 3, 4, 5] as const;
+const ratingSchema = z.union([
+  z.literal(1),
+  z.literal(2),
+  z.literal(3),
+  z.literal(4),
+  z.literal(5),
+]);
+export type Rating = z.infer<typeof ratingSchema>;
+const commentsSchema = z.array(
+  z.object({
+    id: z.string(),
+    author_id: z.string(),
+    author_name: z.string(),
+    body: z.string(),
+    rating: ratingSchema.nullish(),
+    version: z.number().int(),
+    hidden: z.boolean(),
+    withdrawn: z.boolean(),
+    moderation_reason: z.string(),
+    created_at: z.string(),
+    updated_at: z.string(),
+    mine: z.boolean(),
+  }),
+);
+const summary = z
+  .object({
+    count: z.number().int().min(0).max(50000),
+    points: z.number().int().min(0),
+  })
+  .refine(({ count, points }) => points >= count && points <= 5 * count);
+export const ratingQuery = (actor: string, kind: CommentResource, id: string) =>
+  queryOptions({
+    queryKey: commentKeys.rating(actor, kind, id),
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("resource_comments", { p_kind: kind, p_id: id, p_summary: true })
+        .abortSignal(signal);
+      signal.throwIfAborted();
+      if (error) throw error;
+      return summary.parse(data);
+    },
+    retry: false,
+    staleTime: 30000,
+  });

@@ -1,5 +1,5 @@
 /** Export the same current-account assignment projection that can open the detail page. */
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { useMutation } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
 import { Download } from "lucide-react";
@@ -54,6 +54,7 @@ export function AssignmentViewExport({
 }) {
   const { t } = useTranslation();
   const online = useOnline();
+  const hint = useId();
   const operation = useRef<AbortController | null>(null);
   useEffect(() => () => operation.current?.abort(), [session.user.id, jobId]);
   const download = useMutation({
@@ -68,6 +69,8 @@ export function AssignmentViewExport({
       <Button
         type="button"
         variant="secondary"
+        aria-describedby={hint}
+        aria-busy={download.isPending}
         disabled={!online || download.isPending}
         onClick={() => {
           operation.current?.abort();
@@ -78,6 +81,13 @@ export function AssignmentViewExport({
         <Download size={16} aria-hidden="true" />
         {t("exportAssignmentView")}
       </Button>
+      <p className="job-export-hint" id={hint}>
+        {t(online ? "exportAssignmentViewHint" : "offline")}
+      </p>
+      {download.isPending && (
+        <p role="status">{t("exportAssignmentPreparing")}</p>
+      )}
+      {download.isSuccess && <Notice>{t("exportAssignmentReady")}</Notice>}
       {download.isError && (
         <Notice kind="error">{t("exportAssignmentViewError")}</Notice>
       )}

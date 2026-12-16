@@ -14,7 +14,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { MessageSquare } from "lucide-react";
+import { MessageSquare, Star } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
 import { requireOnline, useOnline } from "../../lib/online";
 import { dateTime } from "../../lib/dates";
@@ -29,6 +29,9 @@ import {
 } from "../../components/common";
 import {
   commentContextQuery,
+  ratingQuery,
+  scores,
+  type Rating,
   commentError,
   commentKeys,
   type CommentResource,
@@ -37,6 +40,71 @@ import {
 } from "./api";
 import "./i18n";
 import "./comments.css";
+
+function Stars({ value }: { value: Rating }) {
+  const { t } = useTranslation("comments");
+  return (
+    <span
+      className="course-stars"
+      role="img"
+      aria-label={t("score", { value })}
+    >
+      {scores.map((n) => (
+        <Star
+          key={n}
+          size={18}
+          aria-hidden="true"
+          fill={n <= value ? "currentColor" : "none"}
+        />
+      ))}
+    </span>
+  );
+}
+function RateCourse({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: Rating | null;
+  onChange: (value: Rating | null) => void;
+  disabled: boolean;
+}) {
+  const { t } = useTranslation("comments");
+  const name = useId();
+  return (
+    <fieldset className="rate-course" disabled={disabled}>
+      <legend>{t("rating")}</legend>
+      <div>
+        {scores.map((n) => (
+          <label key={n}>
+            <input
+              type="radio"
+              name={name}
+              checked={value === n}
+              onChange={() => onChange(n)}
+              aria-label={t("score", { value: n })}
+            />
+            <Star
+              size={25}
+              aria-hidden="true"
+              fill={n <= (value ?? 0) ? "currentColor" : "none"}
+            />
+          </label>
+        ))}
+        {value !== null && (
+          <Button variant="ghost" type="button" onClick={() => onChange(null)}>
+            {t("clearRating")}
+          </Button>
+        )}
+      </div>
+      <small>{t("ratingHelp")}</small>
+    </fieldset>
+  );
+}
+const limitFor = (score: Rating | null) => (score ? 4992 : 5000);
+function validReview(text: string, score: Rating | null) {
+  return Boolean(text.trim() || score) && text.length <= limitFor(score);
+}
 
 /** Separate own editing, own withdrawal and reasoned moderation explicitly. */
 type EditAction = "edit" | "withdraw" | "moderate";
@@ -58,6 +126,7 @@ function CommentEntry({
   const [action, setAction] = useState<EditAction | null>(null);
   const [snapshot, setSnapshot] = useState(row);
   const [text, setText] = useState("");
+  const [rating, setRating] = useState<Rating | null>(null);
   const [reason, setReason] = useState("");
   const change = useMutation({
     mutationFn: async () => {
@@ -66,6 +135,7 @@ function CommentEntry({
         await callRpc("edit_resource_comment", {
           p_comment_id: snapshot.id,
           p_body: text,
+          ...(rating || snapshot.rating ? { p_rating: rating ?? 0 } : {}),
           p_version: snapshot.version,
         });
       } else if (action === "withdraw") {
@@ -92,6 +162,7 @@ function CommentEntry({
     // silently turn a stale edit into an overwrite of somebody else's change.
     setSnapshot(row);
     setText(row.body);
+    setRating(row.rating ?? null);
     setReason("");
     change.reset();
     setAction(value);
@@ -113,6 +184,7 @@ function CommentEntry({
         </time>
       </div>
       {row.hidden && <span className="badge">{t("hidden")}</span>}
+      {!row.withdrawn && row.rating && <Stars value={row.rating} />}
       <p className="preserve-text">
         {row.withdrawn ? t("withdrawn") : row.body}
       </p>
@@ -174,11 +246,18 @@ function CommentEntry({
           }}
         >
           {action === "edit" && (
+            <RateCourse
+              value={rating}
+              onChange={setRating}
+              disabled={change.isPending}
+            />
+          )}
+          {action === "edit" && (
             <Field id={`edit-comment-${row.id}`} label={t("body")}>
               <textarea
                 id={`edit-comment-${row.id}`}
-                required
-                maxLength={5000}
+                required={!rating}
+                maxLength={limitFor(rating)}
                 rows={6}
                 disabled={change.isPending}
                 value={text}
@@ -199,12 +278,17 @@ function CommentEntry({
               />
             </Field>
           )}
+          {action === "edit" && text.length > limitFor(rating) && (
+            <Notice kind="error">
+              {t("tooLong", { limit: limitFor(rating) })}
+            </Notice>
+          )}
           <div className="comment-actions">
             <Button
               disabled={
                 !online ||
                 change.isPending ||
-                (action === "edit" && !text.trim()) ||
+                (action === "edit" && !validReview(text, rating)) ||
                 (action === "moderate" && !reason.trim())
               }
             >
@@ -239,10 +323,12 @@ function CommentEntry({
 /** Load authorized pages and preserve request/version safeguards during mutations. */
 function CommentThread({
   actor,
+  active = true,
   kind,
   resourceId,
 }: {
   actor: string;
+  active?: boolean;
   kind: CommentResource;
   resourceId: string;
 }) {
@@ -250,17 +336,26 @@ function CommentThread({
   const heading = useId();
   const online = useOnline();
   const cache = useQueryClient();
-  const access = useQuery(commentContextQuery(actor, kind, resourceId));
+  const access = useQuery({
+    ...commentContextQuery(actor, kind, resourceId),
+    enabled: active,
+  });
   const comments = useInfiniteQuery({
     ...resourceCommentsQuery(actor, kind, resourceId),
-    enabled: access.isSuccess,
+    enabled: active && access.isSuccess,
   });
   const [text, setText] = useState("");
+  const [rating, setRating] = useState<Rating | null>(null);
   const retry = useRef<{ text: string; key: string } | null>(null);
   const refresh = useCallback(async () => {
-    await cache.invalidateQueries({
-      queryKey: commentKeys.list(actor, kind, resourceId),
-    });
+    await Promise.all([
+      cache.invalidateQueries({
+        queryKey: commentKeys.rating(actor, kind, resourceId),
+      }),
+      cache.invalidateQueries({
+        queryKey: commentKeys.list(actor, kind, resourceId),
+      }),
+    ]);
     await cache.invalidateQueries({
       queryKey: commentKeys.context(actor, kind, resourceId),
     });
@@ -268,18 +363,21 @@ function CommentThread({
   const send = useMutation({
     mutationFn: async () => {
       requireOnline();
-      if (!text.trim()) throw new Error("comment_required");
-      if (!retry.current || retry.current.text !== text)
-        retry.current = { text, key: crypto.randomUUID() };
+      if (!validReview(text, rating)) throw new Error("comment_required");
+      const fingerprint = JSON.stringify([text, rating]);
+      if (!retry.current || retry.current.text !== fingerprint)
+        retry.current = { text: fingerprint, key: crypto.randomUUID() };
       return await callRpc<string>("add_resource_comment", {
         p_kind: kind,
         p_id: resourceId,
         p_body: text,
+        ...(rating ? { p_rating: rating } : {}),
         p_request_id: retry.current.key,
       });
     },
     onSuccess: async () => {
       setText("");
+      setRating(null);
       retry.current = null;
       await refresh();
     },
@@ -330,12 +428,21 @@ function CommentThread({
             send.mutate();
           }}
         >
+          <RateCourse
+            value={rating}
+            disabled={send.isPending}
+            onChange={(value) => {
+              setRating(value);
+              send.reset();
+            }}
+          />
           <Field id={`comment-${kind}-${resourceId}`} label={t("body")}>
             <textarea
               id={`comment-${kind}-${resourceId}`}
               rows={4}
-              required
-              maxLength={5000}
+              placeholder={t("example")}
+              required={!rating}
+              maxLength={limitFor(rating)}
               disabled={send.isPending}
               value={text}
               onChange={(event) => {
@@ -344,7 +451,14 @@ function CommentThread({
               }}
             />
           </Field>
-          <Button disabled={!online || send.isPending || !text.trim()}>
+          {text.length > limitFor(rating) && (
+            <Notice kind="error">
+              {t("tooLong", { limit: limitFor(rating) })}
+            </Notice>
+          )}
+          <Button
+            disabled={!online || send.isPending || !validReview(text, rating)}
+          >
             {t(send.isPending ? "sending" : "send")}
           </Button>
           {send.isError && (
@@ -397,11 +511,13 @@ function CommentThread({
  * navigation so private drafts cannot cross contexts.
  */
 export function ResourceComments({
+  active = true,
   kind,
   resourceId,
 }: {
   kind: CommentResource;
   resourceId: string;
+  active?: boolean;
 }) {
   const { session } = useAuth();
   if (!session) return null;
@@ -409,8 +525,86 @@ export function ResourceComments({
     <CommentThread
       key={`${session.user.id}:${kind}:${resourceId}`}
       actor={session.user.id}
+      active={active}
       kind={kind}
       resourceId={resourceId}
     />
+  );
+}
+
+type ExchangeProps = { kind: CommentResource; resourceId: string };
+export function CourseExchange(props: ExchangeProps) {
+  const { session } = useAuth();
+  const actor = session?.user.id;
+  return actor ? (
+    <ExchangePanel
+      key={JSON.stringify([actor, props.kind, props.resourceId])}
+      actor={actor}
+      {...props}
+    />
+  ) : null;
+}
+function ExchangePanel({
+  actor,
+  kind,
+  resourceId,
+}: ExchangeProps & { actor: string }) {
+  const { t, i18n } = useTranslation("comments");
+  const id = useId();
+  const [expanded, setExpanded] = useState(false);
+  const [visited, setVisited] = useState(false);
+  const summary = useQuery(ratingQuery(actor, kind, resourceId));
+  if (summary.isError && isDatabasePermissionDenied(summary.error)) return null;
+  const stats = summary.isSuccess ? summary.data : null;
+  return (
+    <section className="panel course-exchange">
+      <div className="exchange-header">
+        <div>
+          <strong>
+            <MessageSquare size={20} aria-hidden="true" />
+            {t("title")}
+          </strong>
+          {stats && (
+            <span className="exchange-score">
+              {stats.count ? (
+                <>
+                  <Star aria-hidden="true" size={16} fill="currentColor" />
+                  {t(stats.count === 1 ? "single" : "average", {
+                    value: (stats.points / stats.count).toLocaleString(
+                      i18n.language,
+                      { maximumFractionDigits: 1 },
+                    ),
+                    count: stats.count,
+                  })}
+                </>
+              ) : (
+                t("noRating")
+              )}
+            </span>
+          )}
+        </div>
+        <Button
+          type="button"
+          variant="secondary"
+          aria-expanded={expanded}
+          aria-controls={id}
+          onClick={() => {
+            setVisited(true);
+            setExpanded(!expanded);
+          }}
+        >
+          {t(expanded ? "close" : "open")}
+        </Button>
+      </div>
+      <div id={id} hidden={!expanded}>
+        {visited && (
+          <ResourceComments
+            kind={kind}
+            resourceId={resourceId}
+            active={expanded}
+          />
+        )}
+      </div>
+    </section>
   );
 }

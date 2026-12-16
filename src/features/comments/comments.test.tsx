@@ -3,7 +3,13 @@
  * comment mutations. Controlled responses do not establish real resource permissions.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ResourceComments } from "./comments";
@@ -292,4 +298,69 @@ describe("resource comment boundaries", () => {
     expect(calls).toHaveLength(2);
     expect(calls[0][1]).toEqual(calls[1][1]);
   });
+});
+
+it("posts a rating without text and resets selection only on confirmation", async () => {
+  const user = userEvent.setup();
+  setup();
+  const star = await screen.findByRole("radio", { name: "4 von 5 Sternen" });
+  await user.click(star);
+  expect(star).toBeChecked();
+  await user.click(
+    screen.getByRole("button", { name: "Kommentar veröffentlichen" }),
+  );
+  await screen.findByText("Dein Kommentar wurde gespeichert.");
+  expect(mock.rpc).toHaveBeenCalledWith(
+    "add_resource_comment",
+    expect.objectContaining({ p_rating: 4, p_body: "", p_id: "job-a" }),
+  );
+  expect(star).not.toBeChecked();
+});
+
+it("shows a course average without downloading notes and edits the existing rating", async () => {
+  const { CourseExchange } = await import("./comments");
+  const user = userEvent.setup();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  clients.push(client);
+  mock.rpc.mockImplementation(async (name, args) => ({
+    error: null,
+    data:
+      name === "comment_context"
+        ? { can_post: true, can_moderate: false }
+        : args.p_summary
+          ? { count: 2, points: 7 }
+          : name === "resource_comments"
+            ? [{ ...savedComments(1)[0], rating: 4, mine: true }]
+            : null,
+  }));
+  render(
+    <QueryClientProvider client={client}>
+      <CourseExchange kind="template" resourceId="template-a" />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("3,5 / 5 · 2 Bewertungen")).toBeVisible();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(mock.rpc).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole("button", { name: "Lesen und mitreden" }));
+  expect(
+    await screen.findByRole("img", { name: "4 von 5 Sternen" }),
+  ).toBeVisible();
+  await user.click(
+    screen.getByRole("button", { name: "Kommentar bearbeiten" }),
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  await user.click(dialog.getByRole("radio", { name: "5 von 5 Sternen" }));
+  await user.click(dialog.getByRole("button", { name: "Kommentar speichern" }));
+  await waitFor(() =>
+    expect(mock.rpc).toHaveBeenCalledWith(
+      "edit_resource_comment",
+      expect.objectContaining({
+        p_rating: 5,
+        p_body: "Saved comment 0",
+        p_version: 1,
+      }),
+    ),
+  );
 });

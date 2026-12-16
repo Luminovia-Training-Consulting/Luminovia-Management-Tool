@@ -1,4 +1,4 @@
-//! Localized course-offer mail content, ported from the Python notification worker.
+//! Localized course-offer mail content for the native notification worker.
 //!
 //! This module builds only the subject and body. Callers remain responsible for
 //! binding and validating wire fields, URLs, MIME encoding, and delivery.
@@ -61,16 +61,22 @@ pub(crate) fn with_schedule(
         }
     );
 
+    let code = title_code(&title).map(|value| {
+        let label = if german { "Kurskürzel" } else { "Course code" };
+        format!("{label}: {value}")
+    });
     let (intro, fee) = if offer.internal {
         if german {
             (
                 "Hallo! Für dein Unternehmen gibt es einen neuen internen Kursauftrag.",
-                "Interner Auftrag ohne separates Honorar.".to_owned(),
+                "Bitte kläre die Vergütung für diesen internen Auftrag mit deinem Unternehmen."
+                    .to_owned(),
             )
         } else {
             (
                 "Hi! There is a new internal course assignment for your company.",
-                "Internal assignment with no separate fee.".to_owned(),
+                "Please check with your company about compensation for this internal assignment."
+                    .to_owned(),
             )
         }
     } else {
@@ -126,6 +132,7 @@ pub(crate) fn with_schedule(
     for part in [
         intro,
         title.as_str(),
+        code.as_deref().unwrap_or_default(),
         period.as_str(),
         schedule,
         description,
@@ -142,6 +149,39 @@ pub(crate) fn with_schedule(
     }
     body.push('\n');
     (subject, body)
+}
+
+// Only repeat a code already present in the recipient-visible title. Course
+// planning notes and provisional codes are not part of this projection.
+fn title_code(title: &str) -> Option<&str> {
+    let (prefix, rest, bracketed) = if let Some((code, rest)) = title
+        .strip_prefix('[')
+        .and_then(|tail| tail.split_once("] "))
+    {
+        (code, rest, true)
+    } else {
+        let (prefix, rest) = [" – ", " — ", " - ", ": "]
+            .into_iter()
+            .filter_map(|separator| title.split_once(separator))
+            .min_by_key(|(prefix, _)| prefix.len())?;
+        (
+            prefix.rsplit_once(" · ").map_or(prefix, |(_, code)| code),
+            rest,
+            false,
+        )
+    };
+    if rest.is_empty()
+        || !(2..=24).contains(&prefix.len())
+        || !prefix.starts_with(|c: char| c.is_ascii_uppercase())
+        || !prefix.ends_with(|c: char| c.is_ascii_alphanumeric())
+        || !prefix
+            .bytes()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'-')
+        || (!bracketed && !prefix.bytes().any(|c| c.is_ascii_digit()))
+    {
+        return None;
+    }
+    Some(prefix)
 }
 
 fn format_grouped_cents(cents: u64, german: bool) -> String {
@@ -283,6 +323,38 @@ mod tests {
     }
 
     #[test]
+    fn label_only_delimited_codes_and_keep_full_title() {
+        for (title, code) in [
+            ("GFU · S7011 – Software-Architektur", "S7011"),
+            ("[PTEP] Zertifizierung", "PTEP"),
+            ("AZ-104: Microsoft Azure", "AZ-104"),
+        ] {
+            let offer = CourseOffer {
+                id: "offer-id",
+                title,
+                description: "Details",
+                internal: false,
+                quote: None,
+                period: None,
+            };
+            let (subject, body) =
+                course_offer_content(&offer, "https://portal.example", Language::English);
+            assert!(subject.ends_with(title));
+            assert!(body.contains(&format!("{title}\n\nCourse code: {code}\n")));
+        }
+        for title in [
+            "Advanced Rust",
+            "2027 – Cloud",
+            "Team 2 – English",
+            "RUST – Beginner",
+            "[DRAFT]",
+            "A1/B2: Skills",
+        ] {
+            assert_eq!(title_code(title), None);
+        }
+    }
+
+    #[test]
     fn german_internal_offer_omits_quote_and_uses_python_whitespace_rules() {
         let offer = CourseOffer {
             id: "offer-id",
@@ -299,7 +371,9 @@ mod tests {
             course_offer_content(&offer, "https://portal.example/", Language::German);
         assert_eq!(subject, "Luminovia: Neuer Kursauftrag – Team Kurs");
         assert!(body.contains("Team Kurs\n\nBeschreibung"));
-        assert!(body.contains("Interner Auftrag ohne separates Honorar."));
+        assert!(body.contains(
+            "Bitte kläre die Vergütung für diesen internen Auftrag mit deinem Unternehmen."
+        ));
         assert!(!body.contains("USD"));
         assert!(!body.contains("987.654.321"));
         assert!(body.contains("https://portal.example/jobs/offer-id"));

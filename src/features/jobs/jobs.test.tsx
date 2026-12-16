@@ -301,12 +301,16 @@ it("starts offer discussion reads on opening and keeps the draft after closing",
   }));
   const client = setup();
   const user = userEvent.setup();
-  const summary = screen.getByText("Fragen zum Angebot");
+  const summary = screen.getByRole("button", { name: "Lesen und mitreden" });
   const scope = { p_kind: "job", p_id: job.id };
   expect(rpc).not.toHaveBeenCalledWith("comment_context", scope);
+  expect(rpc).toHaveBeenCalledWith("resource_comments", {
+    ...scope,
+    p_summary: true,
+  });
   expect(rpc).not.toHaveBeenCalledWith(
     "resource_comments",
-    expect.objectContaining(scope),
+    expect.objectContaining({ ...scope, p_limit: 40 }),
   );
   await user.click(summary);
   const draft = await screen.findByRole("textbox", { name: "Dein Kommentar" });
@@ -314,7 +318,7 @@ it("starts offer discussion reads on opening and keeps the draft after closing",
   expect(rpc).toHaveBeenCalledWith("comment_context", scope);
   expect(rpc).toHaveBeenCalledWith(
     "resource_comments",
-    expect.objectContaining(scope),
+    expect.objectContaining({ ...scope, p_limit: 40 }),
   );
   await user.click(summary);
   expect(draft).not.toBeVisible();
@@ -745,19 +749,24 @@ describe("safe marketplace interactions", () => {
       const trigger = await screen.findByText("Export und Planung");
       await user.click(trigger);
       const menu = within(trigger.closest("details")!);
-      expect(
-        await menu.findByRole("button", { name: "Planung per JSON" }),
-      ).toBeVisible();
-      await user.click(
-        await menu.findByRole("button", {
-          name: "Auftrag als Importdatei exportieren",
-        }),
-      );
+      const planning = await menu.findByRole("button", {
+        name: "Planung per JSON",
+      });
+      expect(planning).toBeVisible();
+      expect(planning).toHaveAttribute("aria-haspopup", "dialog");
+      const portable = await menu.findByRole("button", {
+        name: "Auftrag als Importdatei exportieren",
+      });
+      expect(portable).toHaveAttribute("aria-haspopup", "dialog");
+      await user.click(portable);
       expect(
         await screen.findByRole("dialog", {
           name: "Auftrag als Importdatei exportieren",
         }),
       ).toBeVisible();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(portable).toHaveFocus());
+      expect(trigger.closest("details")!.open).toBe(true);
     },
   );
 
@@ -773,6 +782,8 @@ describe("safe marketplace interactions", () => {
       name: "Auftragsansicht exportieren",
     });
     expect(view).toBeVisible();
+    expect(view).toHaveAccessibleDescription(/Kein Importpaket/);
+    expect(view).toHaveAttribute("aria-busy", "false");
     view.focus();
     await user.keyboard("{Escape}");
     expect(menu.open).toBe(false);

@@ -335,6 +335,18 @@ const pairs: Record<string, [string, string]> = {
     "Auftragsansicht exportieren",
     "Export assignment view",
   ],
+  exportAssignmentViewHint: [
+    "JSON-Kopie der sichtbaren Daten zum Nachlesen. Kein Importpaket.",
+    "A JSON copy of the visible details for reference. It cannot be imported.",
+  ],
+  exportAssignmentPreparing: [
+    "Die Auftragsansicht wird vorbereitet …",
+    "Preparing the assignment view…",
+  ],
+  exportAssignmentReady: [
+    "Die Auftragsansicht wurde zum Download bereitgestellt.",
+    "The assignment view is ready to download.",
+  ],
   exportAssignmentViewError: [
     "Die aktuelle Auftragsansicht konnte nicht exportiert werden.",
     "The current assignment view could not be exported.",

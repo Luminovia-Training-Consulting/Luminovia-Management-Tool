@@ -214,6 +214,7 @@ function RecordDialog({
     <>
       <Button
         ref={setTrigger}
+        aria-haspopup="dialog"
         type="button"
         variant={showForm ? "default" : "secondary"}
         onClick={() => changeOpen(true)}

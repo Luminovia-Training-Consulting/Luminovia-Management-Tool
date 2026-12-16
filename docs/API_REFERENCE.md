@@ -1102,6 +1102,24 @@ The grants column reports effective PostgreSQL EXECUTE privileges for the three 
 | work_task_history                              | p_id uuid                                                                                                                                                                                                                                                                                                                                                  | jsonb                                                                                                                                                                                                                                                                                                                                                                                                                                            | authenticated                     | INVOKER  |
 | work_tasks                                     | p_before_at timestamp with time zone DEFAULT NULL::timestamp with time zone, p_before_id uuid DEFAULT NULL::uuid, p_limit integer DEFAULT 50, p_state text DEFAULT ''::text                                                                                                                                                                                | jsonb                                                                                                                                                                                                                                                                                                                                                                                                                                            | authenticated                     | INVOKER  |
 
+### Native teaching feedback
+
+The Rust API accepts optional integer `p_rating` (1–5) when creating or editing
+a resource comment. Provide `p_body` as an empty string for a rating alone.
+On edit, omission preserves the rating and zero clears it if text remains.
+The maximum is 4,992 characters with a rating and 5,000 otherwise.
+Storage uses a readable eight-character first line such as `[★★★★☆]\n`
+in the versioned body. This keeps moderation, retries and deletion together.
+A legacy first line in this exact format is also treated as a rating.
+
+`resource_comments` returns the text and nullable integer `rating` separately.
+With `p_summary: true` and no cursor it returns `{count, points}` for the
+latest visible rating per author. Hidden and withdrawn posts never contribute.
+No authors or text are returned in this mode. Rust rejects an oversized
+summary above 50,000 visible entries instead of reporting a partial average.
+Deploy the native comment endpoints before enabling the updated client.
+
+
 ## Files and printable documents
 
 All private responses use no-store semantics and current resource checks. IDs are selectors, never access tokens. The [files gateway](../supabase/functions/files/index.ts) accepts `POST /functions/v1/files` with an approved Origin and bearer JWT:

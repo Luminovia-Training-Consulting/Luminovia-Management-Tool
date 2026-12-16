@@ -7,7 +7,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 
+mod rating;
 mod wire_read_dao;
+mod write_dao;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -25,6 +27,8 @@ pub(super) struct Page {
     p_before_id: Option<String>,
     #[serde(default = "page_size")]
     p_limit: Option<i64>,
+    #[serde(default)]
+    p_summary: bool,
 }
 
 #[derive(Deserialize)]
@@ -33,6 +37,7 @@ pub(super) struct Add {
     p_kind: Option<String>,
     p_id: Option<String>,
     p_body: Option<String>,
+    p_rating: Option<u8>,
     p_request_id: Option<String>,
 }
 
@@ -41,6 +46,7 @@ pub(super) struct Add {
 pub(super) struct Edit {
     p_comment_id: Option<String>,
     p_body: Option<String>,
+    p_rating: Option<u8>,
     p_version: Option<i32>,
 }
 
@@ -79,11 +85,12 @@ pub(super) async fn context(db: &mut PgConnection, input: Resource) -> Result<Va
 }
 
 fn row(row: &PgRow) -> Result<Value> {
+    let (rating, body) = rating::split(row.try_get("body")?);
     Ok(json!({
         "id":row.try_get::<&str,_>("id")?,
         "author_id":row.try_get::<&str,_>("author_id")?,
         "author_name":row.try_get::<&str,_>("author_name")?,
-        "body":row.try_get::<&str,_>("body")?,
+        "body":body,"rating":rating,
         "version":row.try_get::<i32,_>("version")?,
         "hidden":row.try_get::<bool,_>("hidden")?,
         "withdrawn":row.try_get::<bool,_>("withdrawn")?,
@@ -96,24 +103,19 @@ fn row(row: &PgRow) -> Result<Value> {
 
 pub(super) async fn list(db: &mut PgConnection, input: Page) -> Result<Value> {
     resource(db, input.p_kind.as_deref(), input.p_id.as_deref()).await?;
+    if input.p_summary {
+        if input.p_before_at.is_some() || input.p_before_id.is_some() {
+            return Err(BAD);
+        }
+        return rating::summary(wire_read_dao::rating_headers(db).await?);
+    }
     let cursor = Cursor::new(
         input.p_before_at,
         input.p_before_id,
         input.p_limit.ok_or(BAD)?,
         100,
     )?;
-    let rows = sqlx::query(
-        "select c.id::text,c.author_id::text,c.author_name,c.body,c.version,c.hidden,c.withdrawn,
-         c.moderation_reason,c.created_at::text,c.updated_at::text,c.mine
-         from private.comment_visible c
-         where ($1::text is null or (c.created_at,c.id)<($1::text::timestamptz,$2::text::uuid))
-         order by c.created_at desc,c.id desc limit $3",
-    )
-    .bind(cursor.at)
-    .bind(cursor.key)
-    .bind(cursor.limit)
-    .fetch_all(db)
-    .await?;
+    let rows = wire_read_dao::page(db, cursor).await?;
     rows.iter()
         .map(row)
         .collect::<Result<Vec<_>>>()
@@ -139,7 +141,8 @@ pub(super) async fn add(db: &mut PgConnection, input: Add) -> Result<Value> {
         return Err(DENIED);
     }
     let request = uuid(input.p_request_id.as_deref().ok_or(BAD)?)?;
-    let text = body(input.p_body.as_deref())?;
+    let stored = rating::encode(input.p_body.as_deref(), input.p_rating)?;
+    let text = stored.as_str();
     super::context(db, "luminovia.comment_request", &request).await?;
     crate::invoice_repository::context_dao::Lock::actor("resource-comment:", "")
         .acquire(&mut *db)
@@ -168,16 +171,7 @@ pub(super) async fn add(db: &mut PgConnection, input: Add) -> Result<Value> {
     if reached(now, nth(9), 60)? || reached(now, nth(99), 86400)? {
         return Err(ReadError::RateLimited);
     }
-    let id: String = sqlx::query_scalar(
-        "insert into private.comment_add_row(job_id,template_id,author_id,request_id,body)
-         values($1::text::uuid,$2::text::uuid,auth.uid(),$3::text::uuid,$4) returning id::text",
-    )
-    .bind(job)
-    .bind(template)
-    .bind(request)
-    .bind(text)
-    .fetch_one(&mut *db)
-    .await?;
+    let id = write_dao::add(db, job, template, &request, text).await?;
     super::context(db, "luminovia.comment_id", &id).await?;
     crate::invoice_repository::journal_dao::comment_add_audit(db, &id).await?;
     Ok(json!(id))
@@ -200,15 +194,17 @@ pub(super) async fn edit(db: &mut PgConnection, input: Edit) -> Result<Value> {
     let id = uuid(input.p_comment_id.as_deref().ok_or(DENIED)?)?;
     let old = current(db, &id, false).await?;
     let (previous, next) = revision(&old, input.p_version)?;
-    let text = body(input.p_body.as_deref())?;
     let last = old.try_get::<&str, _>("body")?;
+    let stored = rating::encode(
+        input.p_body.as_deref(),
+        input.p_rating.or_else(|| rating::split(last).0),
+    )?;
+    let text = stored.as_str();
     if last == text {
         return Ok(Value::Null);
     }
     let action_at = jiff::Timestamp::now().to_string();
-    sqlx::query("insert into private.comment_edit_revision(comment_id,version,actor_id,previous_body,action)
-        values($1::text::uuid,$2,auth.uid(),$3,'edit')")
-        .bind(&id).bind(previous).bind(last).execute(&mut *db).await?;
+    write_dao::edit_revision(db, &id, previous, last).await?;
     crate::invoice_repository::mutation_dao::update_comment_edit_row(
         &mut *db, text, next, action_at,
     )

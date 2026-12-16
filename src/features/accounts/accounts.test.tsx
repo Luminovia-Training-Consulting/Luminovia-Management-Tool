@@ -27,7 +27,7 @@ const fake = vi.hoisted(() => ({
   currentRoles: [] as string[],
   capabilities: [] as string[],
   companyAccess: false,
-  directoryFilter: vi.fn(),
+  directory: vi.fn(),
   invoke: vi.fn(),
   rpc: vi.fn(),
 }));
@@ -41,36 +41,11 @@ vi.mock("../auth/auth-context", () => ({
 }));
 vi.mock("../../lib/supabase", () => ({
   db: () => ({
-    rpc: fake.rpc,
+    rpc: (route: string, ...args: unknown[]) =>
+      route === "session_directory" || route === "organisation_directory"
+        ? fake.directory(route, ...args)
+        : fake.rpc(route, ...args),
     functions: { invoke: fake.invoke },
-    from: (table: string) => {
-      const query = {
-        select: () => query,
-        is: () => query,
-        eq: (field: string, value: string) => {
-          fake.directoryFilter(table, field, value);
-          return query;
-        },
-        order: () => query,
-        range: () => query,
-        abortSignal: () => query,
-        maybeSingle: async () => ({
-          data: { time_zone: "Europe/Berlin" },
-          error: null,
-        }),
-        then: (resolve: (result: unknown) => unknown) =>
-          Promise.resolve({
-            data:
-              table === "organisations"
-                ? [{ id: "company-a", name: "Fictional conversion company" }]
-                : table === "user_roles"
-                  ? fake.currentRoles.map((role) => ({ role }))
-                  : [],
-            error: null,
-          }).then(resolve),
-      };
-      return query;
-    },
   }),
 }));
 let client: QueryClient;
@@ -97,7 +72,28 @@ beforeEach(() => {
   fake.currentRoles = [];
   fake.capabilities = [];
   fake.companyAccess = false;
-  fake.directoryFilter.mockClear();
+  fake.directory
+    .mockReset()
+    .mockImplementation(
+      (route: string, args: { p_lookup: string; user?: string }) => {
+        const lookup = route + "/" + args.p_lookup;
+        const data =
+          lookup === "session_directory/roles"
+            ? fake.currentRoles
+            : lookup === "session_directory/profile"
+              ? {
+                  id: args.user,
+                  display_name: "Anna",
+                  active: true,
+                  time_zone: "Europe/Berlin",
+                }
+              : lookup === "organisation_directory/companies"
+                ? [{ id: "company-a", name: "Fictional conversion company" }]
+                : [];
+        const request = Promise.resolve({ data, error: null });
+        return Object.assign(request, { abortSignal: () => request });
+      },
+    );
   fake.invoke.mockReset();
   fake.rpc.mockReset();
   fake.rpc.mockImplementation(async (name: string) => ({
@@ -258,9 +254,9 @@ describe("Account administration", () => {
           return {
             select: () => ({
               eq: (_column: string, id: string) => ({
-                abortSignal: () => ({
-                  maybeSingle: async () => ({
-                    data: id === "teacher-id" ? { id } : null,
+                limit: () => ({
+                  abortSignal: async () => ({
+                    data: id === "teacher-id" ? [{ id }] : [],
                     error: null,
                   }),
                 }),
@@ -325,10 +321,9 @@ describe("Account administration", () => {
     );
     const name = await details.findByLabelText("Anzeigename");
     await userEvent.type(name, " QA");
-    expect(fake.directoryFilter).not.toHaveBeenCalledWith(
-      "profiles",
-      "id",
-      "teacher-id",
+    expect(fake.directory).not.toHaveBeenCalledWith(
+      "session_directory",
+      expect.objectContaining({ p_lookup: "profile", user: "teacher-id" }),
     );
     await userEvent.click(
       details.getByRole("button", { name: "Person & Expertise" }),
@@ -341,15 +336,13 @@ describe("Account administration", () => {
     );
     expect(details.getByTestId("lecturer-compensation")).toBeVisible();
     await waitFor(() => {
-      expect(fake.directoryFilter).toHaveBeenCalledWith(
-        "profiles",
-        "id",
-        "teacher-id",
+      expect(fake.directory).toHaveBeenCalledWith(
+        "session_directory",
+        expect.objectContaining({ p_lookup: "profile", user: "teacher-id" }),
       );
-      expect(fake.directoryFilter).toHaveBeenCalledWith(
-        "lecturer_topics",
-        "user_id",
-        "teacher-id",
+      expect(fake.directory).toHaveBeenCalledWith(
+        "session_directory",
+        expect.objectContaining({ p_lookup: "expertise", user: "teacher-id" }),
       );
     });
     await userEvent.click(details.getByRole("button", { name: "Profil" }));
@@ -463,6 +456,8 @@ describe("Account administration", () => {
     expect(
       dialog.queryByRole("option", { name: "Administration" }),
     ).not.toBeInTheDocument();
+    await user.selectOptions(role, "lecturer");
+    expect(role).toHaveAccessibleDescription(/Lehraufträge übernehmen/);
     await user.selectOptions(role, "guest");
     expect(role).toHaveAccessibleDescription(
       /Eigenes Profil und Einstellungen/,
@@ -561,9 +556,13 @@ describe("Account administration", () => {
       screen.getByRole("checkbox", { name: "Gast" }),
     ).toHaveAccessibleDescription(/Eigenes Profil und Einstellungen/);
 
+    const roleGroup = within(screen.getByRole("group", { name: "Kontorolle" }));
     expect(
-      screen.getByRole("checkbox", { name: "Kursteilnehmer:in" }),
+      roleGroup.getByRole("checkbox", { name: "Kursteilnehmer:in" }),
     ).toBeVisible();
+    for (const option of roleGroup.getAllByRole("checkbox")) {
+      expect(option).toHaveAccessibleDescription(/\S+/);
+    }
     expect(
       screen.queryByRole("checkbox", { name: "Plattformmanagement" }),
     ).not.toBeInTheDocument();

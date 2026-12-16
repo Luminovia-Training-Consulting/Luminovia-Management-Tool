@@ -151,9 +151,10 @@ const de = {
   chooseRole: "Rolle auswählen",
   fixedRoles: "Weitere Rollen auf diesem Konto: {{roles}}",
   roleScope: {
-    admin: "Konten und Portal verwalten und freigegebene Vorgänge prüfen.",
+    admin:
+      "Konten und Rollen verwalten, auch für andere Administratoren. Unternehmen, Lizenzen und Kurse verwalten.",
     management:
-      "Kurse und Aufträge organisieren und berechtigte Vorgänge bearbeiten.",
+      "Kurse und Aufträge organisieren, Unternehmen und Lizenzen verwalten.",
     lecturer:
       "Berechtigte Lehraufträge übernehmen, eigene Kurse betreuen und eigene Rechnungen einreichen.",
     senior_lecturer:
@@ -163,7 +164,7 @@ const de = {
     participant:
       "An eingeschriebenen Kursen teilnehmen und die eigenen Lerninhalte nutzen.",
     guest:
-      "Eigenes Profil und Einstellungen bearbeiten und Wissen & Hilfe lesen. Für Aufträge, Kurse oder Unternehmensdaten ist eine weitere Rolle erforderlich.",
+      "Eigenes Profil und Einstellungen bearbeiten, Wissen & Hilfe lesen. Für Kurse und Aufträge ist eine weitere Rolle nötig.",
   },
   organisation: "Zugeordnetes Unternehmen",
   organisationHint:
@@ -348,8 +349,10 @@ const en: typeof de = {
   chooseRole: "Select a role",
   fixedRoles: "Other roles on this account: {{roles}}",
   roleScope: {
-    admin: "Manage accounts and the portal, and review authorized work.",
-    management: "Organize courses and assignments, and handle authorized work.",
+    admin:
+      "Manage accounts and roles, including other administrators. Manage companies, licences and courses.",
+    management:
+      "Organise courses and assignments and manage companies and licences.",
     lecturer:
       "Accept eligible teaching assignments, run your own courses and submit your own invoices.",
     senior_lecturer:
@@ -358,7 +361,7 @@ const en: typeof de = {
     participant:
       "Take part in courses you are enrolled in and use your own learning materials.",
     guest:
-      "Edit your own profile and settings and read Knowledge & Help. Assignments, courses and company data require an additional role.",
+      "Edit your profile and settings and read Knowledge & Help. Courses and assignments require another role.",
   },
   organisation: "Linked company",
   organisationHint: "The company role applies to linked organisations.",

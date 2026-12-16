@@ -20,7 +20,7 @@ import {
   type LifecycleClaim,
 } from "./lifecycle-api";
 import { jobDetailQuery } from "./discovery-api";
-import { ResourceComments } from "../comments/comments";
+import { CourseExchange } from "../comments/comments";
 import { JobBuildingBlockReference } from "../operations/building-blocks";
 import "../commercial/platform-i18n";
 import { JobDocuments } from "../files/files";
@@ -260,7 +260,6 @@ export function JobDetail() {
   }, [priceHost, priceSection, pricingTarget]);
   const [editButtonTarget, setEditButtonTarget] =
     useState<HTMLDivElement | null>(null);
-  const [openedOfferDiscussion, setOpenedOfferDiscussion] = useState(false);
   const [accepted, setAccepted] = useState<string | null>(null);
   // Network uncertainty preserves the same operation; only a confirmed claim
   // later receives a fresh identity for a genuine reopening.
@@ -1008,23 +1007,7 @@ export function JobDetail() {
                   canManage={permissions.data?.includes("jobs.manage") ?? false}
                 />
               )}
-              {isMarketplaceOffer || openedOfferDiscussion ? (
-                <details
-                  className="panel job-detail-disclosure job-data-tools job-offer-discussion"
-                  onToggle={({ currentTarget }) => {
-                    // Keep the thread mounted after opening so closing the
-                    // disclosure preserves the draft and pending replies.
-                    if (currentTarget.open) setOpenedOfferDiscussion(true);
-                  }}
-                >
-                  <summary>{t("jobRelated:offerDiscussion")}</summary>
-                  {openedOfferDiscussion && (
-                    <ResourceComments kind="job" resourceId={job.id} />
-                  )}
-                </details>
-              ) : (
-                <ResourceComments kind="job" resourceId={job.id} />
-              )}
+              <CourseExchange kind="job" resourceId={job.id} />
               {ownClaim && (
                 <section
                   className="job-amendments"

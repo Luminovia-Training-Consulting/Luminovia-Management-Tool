@@ -1,3 +1,4 @@
+mod dao;
 use super::{CONFLICT, DENIED, Result, context, uuid};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -27,15 +28,7 @@ async fn authorize_day(db: &mut PgConnection) -> Result<()> {
     // multi-year roster when the first valid session establishes the scope.
     let mut after: Option<String> = None;
     loop {
-        let candidates = sqlx::query(
-            "select slot_id::text,lecturer_id::text,starts_at::text,ends_at::text,time_zone
-             from private.comment_teaching_candidates x
-             where $1::text is null or x.slot_id>$1::text::uuid
-             order by x.slot_id limit 16",
-        )
-        .bind(after.as_deref())
-        .fetch_all(&mut *db)
-        .await?;
+        let candidates = dao::candidates(db, after.as_deref()).await?;
         for row in &candidates {
             let zone: &str = row.try_get("time_zone")?;
             let start: &str = row.try_get("starts_at")?;
@@ -58,7 +51,7 @@ async fn authorize_day(db: &mut PgConnection) -> Result<()> {
             .await?;
             return Ok(());
         }
-        if candidates.len() < 16 {
+        if candidates.len() < dao::PAGE_SIZE {
             return Err(DENIED);
         }
         after = Some(candidates.last().ok_or(DENIED)?.try_get("slot_id")?);

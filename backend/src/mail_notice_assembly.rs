@@ -761,6 +761,7 @@ mod tests {
         let body = decoded_body(&mail);
         assert!(decoded_subject(&mail).contains("MASL2 – Machine Learning"));
         for part in [
+            "Kurskürzel: MASL2",
             "26.03.2027 08:00 – 13:00",
             "29.03.2027 08:00 – 13:00",
             "Lernziele und Inhalte",

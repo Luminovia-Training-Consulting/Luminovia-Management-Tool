@@ -50,7 +50,32 @@ const pairs: Record<string, [string, string]> = {
   financeCourseDates: ["Kurstermine", "Course dates"],
   internalCoursePriceTitle: ["Preis und Aufteilung", "Price and allocation"],
   internalPersonal: ["Dozierendenhonorar", "Personal fee"],
-  internalFeeTitle: ["Dozentenhonorar", "Instructor fee"],
+  internalFeeTitle: ["Dozierendenhonorar", "Instructor fee"],
+  internalFeeFixed: ["Pauschale für den Kurs", "Flat course fee"],
+  internalFeeInvalidPercent: [
+    "Gib einen Anteil von 0 bis 100 % mit höchstens zwei Nachkommastellen ein.",
+    "Enter a percentage from 0 to 100 with up to two decimal places.",
+  ],
+  internalFeeInvalidRate: [
+    "Gib einen Honorarsatz von 0 bis 1.000.000 mit höchstens zwei Nachkommastellen ein.",
+    "Enter a fee rate from 0 to 1,000,000 with up to two decimal places.",
+  ],
+  internalFeeOverBudget: [
+    "Das Honorar von {{fee}} übersteigt den Gesamtpreis von {{price}}. Prüfe den Honorarsatz oder den Preis.",
+    "The fee of {{fee}} exceeds the total price of {{price}}. Check the fee rate or the price.",
+  ],
+  internalFeeInvalidSchedule: [
+    "Für diese Honorargrundlage werden gültige Kurstermine benötigt. Prüfe die Termine oder wähle eine Pauschale.",
+    "This fee basis requires valid session dates. Check the dates or choose a flat fee.",
+  ],
+  internalPriceInvalidRate: [
+    "Gib einen Preis von 0,01 bis 1.000.000 mit höchstens zwei Nachkommastellen ein.",
+    "Enter a price from 0.01 to 1,000,000 with up to two decimal places.",
+  ],
+  internalPriceInvalidTotal: [
+    "Der berechnete Gesamtpreis muss zwischen 0,01 und 1.000.000 liegen.",
+    "The calculated total must be between 0.01 and 1,000,000.",
+  ],
   internalFeeBasis: ["Honorargrundlage", "Fee basis"],
   internalFeeRate: ["Honorarsatz", "Fee rate"],
   internalFeePercentage: [
@@ -58,8 +83,8 @@ const pairs: Record<string, [string, string]> = {
     "Percentage of customer price",
   ],
   internalFeePreview: [
-    "Persönlich: {{personal}} · Plattform: {{platform}}",
-    "Personal: {{personal}} · Platform: {{platform}}",
+    "Dozierendenhonorar {{personal}} · Plattformanteil {{platform}}",
+    "Instructor fee {{personal}} · Platform share {{platform}}",
   ],
   internalPlatform: ["Plattformanteil", "Platform share"],
   internalUnits: ["UE pro Tag (optional)", "Units per day (optional)"],
@@ -107,10 +132,13 @@ const pairs: Record<string, [string, string]> = {
     "Leave blank to use scheduled time less breaks (45 minutes per unit). Explicit units already exclude breaks.",
   ],
   internalCoursePriceMissing: ["Nicht hinterlegt", "Not recorded"],
-  internalCoursePriceSave: ["Preis speichern", "Save price"],
+  internalCoursePriceSave: [
+    "Preis und Honorar speichern",
+    "Save price and fee",
+  ],
   internalCoursePriceSaved: [
     "Preis und Honorar gespeichert.",
-    "Customer price saved.",
+    "Price and fee saved.",
   ],
   internalCoursePriceImport: [
     "Kundenpreise nach Zeitraum erfassen",

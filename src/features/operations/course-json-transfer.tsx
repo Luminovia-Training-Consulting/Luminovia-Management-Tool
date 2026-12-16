@@ -1262,6 +1262,7 @@ function CourseJsonExportDialog({
   const online = useOnline();
   const startOperation = useTransferSignal();
   const [open, setOpen] = useState(false);
+  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const [includeBudget, setIncludeBudget] = useState(false);
   const [includeMaterials, setIncludeMaterials] = useState(false);
   const [includeAssignee, setIncludeAssignee] = useState(false);
@@ -1296,13 +1297,22 @@ function CourseJsonExportDialog({
   const exportLabel = t(jobId ? "exportOffer" : "export");
   return (
     <>
-      <Button type="button" variant="secondary" onClick={show}>
+      <Button
+        type="button"
+        variant="secondary"
+        aria-haspopup="dialog"
+        onClick={(event) => {
+          setTrigger(event.currentTarget);
+          show();
+        }}
+      >
         <Download size={17} aria-hidden="true" />
         {exportLabel}
       </Button>
       <Dialog
         open={open}
         onOpenChange={setOpen}
+        returnFocusTo={trigger}
         closeDisabled={download.isPending}
         title={exportLabel}
         description={t("exportDescription", { title })}

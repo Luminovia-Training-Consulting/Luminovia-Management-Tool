@@ -21,6 +21,18 @@
   pointer-events: none;
 }
 
+/* Keep room for the account menu beside the bell. The wrapped mobile
+   toolbar supplies its own insets and width. */
+@media (min-width: 761px) {
+  .topbar-actions > .notification-menu > .notification-popover {
+    inline-size: min(36rem, 55vw);
+  }
+}
+
+.notification-popover {
+  container-type: inline-size;
+}
+
 .notification-popover-heading,
 .notification-popover-toolbar {
   display: flex;
@@ -159,7 +171,12 @@
 }
 
 .notification-preview-list .notification-row {
-  padding: 0.75rem;
+  padding: clamp(0.75rem, 3cqi, 1rem);
+}
+
+.notification-preview-list .notification-row-actions > .button {
+  min-block-size: 2.75rem;
+  font-size: 0.875rem;
 }
 
 .notification-preview-list .notification-row:first-child {
@@ -329,15 +346,45 @@
 }
 
 .notification-category-selector > .button {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   max-inline-size: 100%;
   min-height: 44px;
-  white-space: normal;
+  white-space: nowrap;
+  overflow-wrap: normal;
   padding: 7px 9px;
   color: var(--muted);
   border: 1px solid transparent;
   background: transparent;
   font-size: 0.875rem;
+}
+
+/* Reflow complete category buttons before a single label can split.
+   Use the available content width, including any scrollbar or zoom. */
+.notification-popover .notification-category-selector {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: 0.5rem;
+  padding: 0 0 0.625rem;
+}
+
+.notification-popover .notification-category-selector > .button {
+  justify-content: flex-start;
+  gap: 0.5rem;
+  padding-inline: 0.625rem;
+  border-color: var(--line);
+}
+
+@container (max-width: 19.49rem) {
+  .notification-popover .notification-category-selector {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.25rem), 1fr));
+  }
+
+  .notification-popover .notification-category-selector > .button {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.25rem;
+    padding-inline: 0.25rem;
+  }
 }
 
 .notification-category-selector > .button[aria-pressed="true"] {
@@ -351,7 +398,7 @@
 }
 
 .notification-filter-scope {
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   color: var(--muted);
   line-height: 1.5;
   margin: 0 0 10px;

@@ -3376,6 +3376,13 @@ Independent course/organisation file contexts, hierarchical shared folders, expi
 
 `ResourceComments({kind: "template" | "job", resourceId})` provides a resource-specific teaching-team discussion. Jobs use the same `private.can_read_job` check as job RLS; templates require their actual read permission and a teaching-team/management role. Course or invoice access does not give clients and course participants access to teaching-team discussions. Administrator accounts remain subject to the usual role, MFA and resource rules.
 
+The collapsed discussion displays the mean and number of ratings for the
+current job or template. Opening it loads comments and editing controls.
+Choose one to five stars, enter a note or do both. The most recent visible
+rated post from each author counts once. Text-only replies do not displace
+a rating. Hiding or withdrawing that post restores any earlier visible
+score. The resource boundary prevents sharing private notes across jobs.
+
 Records and earlier text versions are stored in unexposed private tables with RLS and no direct user grants. The server supplies the author and timestamps. The UI renders plain text, including line breaks and escaped HTML. Comments do not automatically include gross prices and do not change accepted assignment terms.
 
 <a id="section-resource-comments-api"></a>
@@ -3385,9 +3392,9 @@ Records and earlier text versions are stored in unexposed private tables with RL
 | RPC                                                                   | Behaviour                                                                                                                                     |
 | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `comment_context(p_kind,p_id)`                                        | Current writing/moderation capabilities; no rows when access is denied.                                                                       |
-| `resource_comments(p_kind,p_id,p_before_at,p_before_id,p_limit)`      | Newest first, complete timestamp/UUID cursor, at most 100 rows. Hidden posts are visible only to their author and authorised moderators.      |
-| `add_resource_comment(p_kind,p_id,p_body,p_request_id)`               | 1–5000 characters, actual actor identity, durable resource-bound retry with the same UUID; at most 10 new posts/minute and 100/day per actor. |
-| `edit_resource_comment(p_comment_id,p_body,p_version)`                | Only the actor's own accessible posts, with a checked version; no silent overwrite, author change or removal of moderation.                   |
+| `resource_comments(p_kind,p_id,p_before_at,p_before_id,p_limit,p_summary)`      | Newest first, complete timestamp/UUID cursor, at most 100 rows. Hidden posts are visible only to their author and authorised moderators.      |
+| `add_resource_comment(p_kind,p_id,p_body,p_request_id,p_rating)`               | Up to 5000 characters including the rating header, actual actor identity, durable resource-bound retry with the same UUID; at most 10 new posts/minute and 100/day per actor. |
+| `edit_resource_comment(p_comment_id,p_body,p_version,p_rating)`                | Only the actor's own accessible posts, with a checked version; no silent overwrite, author change or removal of moderation.                   |
 | `withdraw_resource_comment(p_comment_id,p_version)`                   | Author withdrawal removes the text from ordinary read projections; the withdrawal notice and protected history remain.                        |
 | `moderate_resource_comment(p_comment_id,p_hidden,p_reason,p_version)` | Current management capability for the resource type and MFA; reason and current version required; audited.                                    |
 

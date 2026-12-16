@@ -253,7 +253,7 @@ mod tests {
         let mut out = Vec::new();
         worklists(&mut out)?;
         // Independent ceilings prevent progress in one area masking regressions elsewhere.
-        let ceilings = [206, 209, 222, 223, 223, 199];
+        let ceilings = [206, 209, 218, 223, 223, 199];
         let mut totals = [0usize; 6];
         let mut remaining = [0usize; 6];
         for line in std::str::from_utf8(&out).unwrap().lines().skip(1) {
@@ -378,6 +378,8 @@ mod tests {
             "claims/intake",
             "assessments/bank",
             "mail_worker/recipient",
+            "comments/discussion",
+            "comments/teaching",
             "mail_worker/outbox",
             "mail_worker/prepare",
             "mail_worker/reminders",
@@ -546,6 +548,8 @@ mod tests {
             ("attendance/register/wire_read_dao.rs", 0),
             ("catalogue/creator/wire_read_dao.rs", 0),
             ("comments/discussion/wire_read_dao.rs", 0),
+            ("comments/discussion/write_dao.rs", 0),
+            ("comments/teaching/dao.rs", 0),
             ("coursework/assignments/wire_read_dao.rs", 0),
             ("grading/marks/wire_read_dao.rs", 0),
             ("integration_worker/wire_read_dao.rs", 0),
@@ -755,6 +759,7 @@ mod tests {
                             | r#""current_setting""#
                             | r#""pg_catalog.clock_timestamp""#
                             | r#""clock_timestamp""#
+                            | r#""left""#
                             | r#""pg_catalog.current_database""#
                             | r#""pg_catalog.current_setting""#
                             | r#""pg_catalog.has_any_column_privilege""#

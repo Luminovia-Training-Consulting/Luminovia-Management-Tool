@@ -338,6 +338,32 @@
   box-shadow: none;
 }
 
+.job-export-menu > summary:focus-visible,
+.job-export-options .button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.job-export-options {
+  grid-template-columns: minmax(0, 1fr);
+  max-block-size: min(28rem, 65dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
+.job-export-options > p {
+  margin: 0;
+  padding: 0 0.75rem 0.5rem;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.job-export-options .job-export-hint:has(~ .button) {
+  border-block-end: 1px solid var(--line);
+}
+
 .job-export-options .button svg {
   flex-shrink: 0;
 }
@@ -397,18 +423,6 @@
   padding: 0 clamp(0.875rem, 2vw, 1.25rem);
 }
 
-.job-offer-discussion > .resource-comments {
-  margin: 0;
-  padding: 0.5rem 0 1rem;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.job-offer-discussion > .resource-comments > h2:first-child {
-  margin-block-start: 0;
-}
-
 .job-data-tools .notice {
   flex-basis: 100%;
   margin: 0;
@@ -466,6 +480,8 @@
   .job-export-menu > .job-export-options {
     position: static;
     inline-size: 100%;
+    max-block-size: none;
+    overflow: visible;
     box-shadow: none;
   }
 

@@ -1,4 +1,4 @@
-/** Staff editors for internal course revenue with no personal lecturer payout. */
+/** Staff editors for internal course prices and the associated instructor fee. */
 import { useState } from "react";
 import { DateTime } from "luxon";
 import {
@@ -39,12 +39,20 @@ const calculation = z.object({
     )
     .optional(),
 });
+const feeMode = z.enum([
+  "fixed_total",
+  "percentage",
+  "per_day",
+  "per_hour",
+  "per_teaching_unit",
+]);
+const feeAmount = z.number().min(0).max(1000000).multipleOf(0.01);
 const price = z.object({
   calculation: calculation.nullish(),
   amount: z.number().nullable(),
   currency: z.enum(currencyCodes),
   fee: z
-    .object({ mode: z.string(), rate: z.number(), total: z.number() })
+    .object({ mode: feeMode, rate: feeAmount, total: feeAmount })
     .nullable()
     .optional(),
 });
@@ -54,8 +62,8 @@ type Change = {
   expected: number | null;
   amount: number;
   calculation?: z.infer<typeof calculation>;
-  fee?: { mode: string; rate: number; total: number } | null;
-  expected_fee?: { mode: string; rate: number; total: number } | null;
+  fee?: z.infer<typeof price>["fee"];
+  expected_fee?: z.infer<typeof price>["fee"];
 };
 type InternalAssignment = {
   job: NonNullable<CourseRun["jobs"]>[number];
@@ -369,7 +377,7 @@ export function InternalCoursePrice({
   const client = useQueryClient();
   const online = useOnline();
   const [entered, setEntered] = useState<string>();
-  const [feeBasis, setFeeBasis] = useState<string>();
+  const [feeBasis, setFeeBasis] = useState<z.infer<typeof feeMode>>();
   const [feeEntered, setFeeEntered] = useState<string>();
   const [pauseInput, setPauseInput] = useState<string>();
   const [unitInput, setUnitInput] = useState<string>();
@@ -460,9 +468,10 @@ export function InternalCoursePrice({
     );
   const days =
     byUnit && unitText ? countTeachingDays(sessions, job.time_zone) : null;
+  const validRate = customerAmount.safeParse(rate).success;
   const quote =
     basis === "fixed_total" ||
-    !customerAmount.safeParse(rate).success ||
+    !validRate ||
     (timeBased &&
       (!validPause ||
         (byUnit && !validMax) ||
@@ -515,11 +524,15 @@ export function InternalCoursePrice({
   const savedFee = current.data.fee;
   const activeFeeMode = feeBasis ?? savedFee?.mode ?? "fixed_total";
   const feeRateText = feeEntered ?? String(savedFee?.rate ?? 0);
-  const feeRate = Number(feeRateText);
+  const feeRate = feeRateText.trim() ? Number(feeRateText) : NaN;
+  const percentage = activeFeeMode === "percentage";
+  const validFeeRate =
+    feeAmount.safeParse(feeRate).success && (!percentage || feeRate <= 100);
   const feeByUnit = activeFeeMode === "per_teaching_unit";
   const feeTimeBased = activeFeeMode === "per_hour" || feeByUnit;
-  const feeScheduleQuote =
-    activeFeeMode === "per_day"
+  const feeScheduleQuote = !validFeeRate
+    ? null
+    : activeFeeMode === "per_day"
       ? scheduledRateQuote(
           feeRate,
           "per_day",
@@ -542,7 +555,7 @@ export function InternalCoursePrice({
             : null
           : adjustedScheduleQuote(
               feeRate,
-              activeFeeMode as "per_hour" | "per_teaching_unit",
+              activeFeeMode,
               sessions,
               job.time_zone,
               templateTeachingUnitMinutes,
@@ -557,31 +570,47 @@ export function InternalCoursePrice({
               feeByUnit && byUnit ? maxText : "",
             )
         : null;
-  const feeTotal =
-    activeFeeMode === "percentage"
-      ? amount.success && feeRate >= 0 && feeRate <= 100
-        ? Math.floor(
-            (Math.round(amount.data * 100) * Math.round(feeRate * 100) + 5000) /
-              10000,
-          ) / 100
-        : null
-      : activeFeeMode === "fixed_total"
-        ? feeRate
-        : (feeScheduleQuote?.total ?? null);
+  const feeTotal = !validFeeRate
+    ? null
+    : feeRate === 0
+      ? 0
+      : percentage
+        ? amount.success
+          ? Math.floor(
+              (Math.round(amount.data * 100) * Math.round(feeRate * 100) +
+                5000) /
+                10000,
+            ) / 100
+          : null
+        : activeFeeMode === "fixed_total"
+          ? feeRate
+          : (feeScheduleQuote?.total ?? null);
   const validFee =
-    feeRateText.trim() !== "" &&
-    feeRate >= 0 &&
-    feeRate <= 1000000 &&
     feeTotal !== null &&
     Number.isFinite(feeTotal) &&
     feeTotal >= 0 &&
-    (!amount.success || feeTotal <= amount.data) &&
-    z.number().multipleOf(0.01).safeParse(feeRate).success;
+    (!amount.success || feeTotal <= amount.data);
   const { currency } = current.data;
   const formatted = (value: number | null) =>
     value === null
       ? t("internalCoursePriceMissing")
       : money(value, currency, i18n.language);
+  const priceError =
+    !validRate && (entered !== undefined || rateText !== "")
+      ? t("internalPriceInvalidRate")
+      : quote && !amount.success
+        ? t("internalPriceInvalidTotal")
+        : undefined;
+  const feeError = !validFeeRate
+    ? t(percentage ? "internalFeeInvalidPercent" : "internalFeeInvalidRate")
+    : !amount.success || validFee
+      ? undefined
+      : feeTotal !== null && feeTotal > amount.data
+        ? t("internalFeeOverBudget", {
+            fee: formatted(feeTotal),
+            price: formatted(amount.data),
+          })
+        : t("internalFeeInvalidSchedule");
   return (
     <section
       id="job-pricing"
@@ -613,13 +642,19 @@ export function InternalCoursePrice({
         className="internal-price-form"
         onSubmit={(event) => {
           event.preventDefault();
-          if (amount.success && validFee)
+          if (
+            online &&
+            !save.isPending &&
+            amount.success &&
+            validFee &&
+            feeTotal !== null
+          )
             save.mutate([
               {
                 job_id: jobId,
                 expected: current.data.amount,
                 amount: amount.data,
-                fee: { mode: activeFeeMode, rate: feeRate, total: feeTotal! },
+                fee: { mode: activeFeeMode, rate: feeRate, total: feeTotal },
                 expected_fee: savedFee ?? null,
                 ...(basis !== "fixed_total"
                   ? {
@@ -663,6 +698,7 @@ export function InternalCoursePrice({
           </Field>
           <Field
             id="internal-course-price"
+            error={priceError}
             label={t(
               basis === "fixed_total"
                 ? "internalPriceTotal"
@@ -672,6 +708,7 @@ export function InternalCoursePrice({
           >
             <input
               id="internal-course-price"
+              required
               type="number"
               step="0.01"
               min="0.01"
@@ -868,7 +905,7 @@ export function InternalCoursePrice({
             )}
           </>
         )}
-        {basis !== "fixed_total" && rateText && (
+        {basis !== "fixed_total" && !priceError && rateText && (
           <p
             className={quote ? "internal-price-preview" : "muted"}
             aria-live="polite"
@@ -900,12 +937,12 @@ export function InternalCoursePrice({
                 value={activeFeeMode}
                 disabled={!online || save.isPending}
                 onChange={(event) => {
-                  setFeeBasis(event.target.value);
-                  setFeeEntered("0");
+                  setFeeBasis(feeMode.parse(event.target.value));
+                  setFeeEntered("");
                   save.reset();
                 }}
               >
-                <option value="fixed_total">{t("internalPriceFixed")}</option>
+                <option value="fixed_total">{t("internalFeeFixed")}</option>
                 <option value="percentage">{t("internalFeePercentage")}</option>
                 <option value="per_day">{t("internalPriceDay")}</option>
                 <option value="per_hour">{t("internalPriceHour")}</option>
@@ -916,11 +953,13 @@ export function InternalCoursePrice({
             </Field>
             <Field
               id="internal-fee-rate"
+              error={feeError}
               label={t("internalFeeRate")}
               hint={activeFeeMode === "percentage" ? "%" : currency}
             >
               <input
                 id="internal-fee-rate"
+                required
                 type="number"
                 step="0.01"
                 min="0"
@@ -934,15 +973,17 @@ export function InternalCoursePrice({
               />
             </Field>
           </div>
-          <p aria-live="polite">
-            {t("internalFeePreview", {
-              personal: formatted(feeTotal),
-              platform:
-                amount.success && feeTotal !== null
-                  ? formatted(amount.data - feeTotal)
-                  : t("internalCoursePriceMissing"),
-            })}
-          </p>
+          {amount.success && validFee && feeTotal !== null && (
+            <p className="internal-price-preview" aria-live="polite">
+              {t("internalFeePreview", {
+                personal: formatted(feeTotal),
+                platform: formatted(
+                  (Math.round(amount.data * 100) - Math.round(feeTotal * 100)) /
+                    100,
+                ),
+              })}
+            </p>
+          )}
         </fieldset>
         <Button
           type="submit"

@@ -42,7 +42,7 @@ import "../learning/i18n";
 import "./course-json-transfer-i18n";
 import { courseWorkspaceEntitlementQuery } from "../learning/api";
 import { useInternalLmsAvailability } from "../learning/platform-lms-access";
-import { ResourceComments } from "../comments/comments";
+import { CourseExchange } from "../comments/comments";
 import { CourseOrderOffer } from "./course-order-offer";
 import { CourseJsonViewButton } from "./course-json-view";
 import { CoursePhaseFilter } from "../learning/course-phase-filter";
@@ -3277,7 +3277,7 @@ export function CoursesPage() {
                 sourceId={templateDetail.building_block_source_id}
               />
             )}
-            <ResourceComments kind="template" resourceId={templateDetail.id} />
+            <CourseExchange kind="template" resourceId={templateDetail.id} />
           </div>
         )}
       </Dialog>

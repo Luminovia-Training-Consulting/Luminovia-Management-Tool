@@ -92,7 +92,7 @@ it("uses the first local teaching day and saves only the matched internal course
     expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
 });
 
-it("calculates and saves a daily customer total while keeping the personal fee at zero", async () => {
+it("calculates a daily price, validates the instructor fee and saves the percentage split", async () => {
   await i18n.changeLanguage("en");
   rpc.mockReset();
   rpc.mockImplementation((name: string) =>
@@ -124,16 +124,37 @@ it("calculates and saves a daily customer total while keeping the personal fee a
     target: { value: "250" },
   });
   expect(screen.getByText("2 days · Total price €500.00")).toBeVisible();
+  const save = screen.getByRole("button", { name: "Save price and fee" });
+  const fee = screen.getByLabelText("Fee rate");
+  fireEvent.change(fee, { target: { value: "500.01" } });
+  expect(fee).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "The fee of €500.01 exceeds the total price of €500.00",
+  );
+  expect(screen.queryByText(/Platform share -/)).toBeNull();
+  expect(save).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Fee basis"), {
     target: { value: "percentage" },
   });
+  expect(fee).toHaveValue(null);
+  expect(save).toBeDisabled();
+  fireEvent.change(fee, { target: { value: "100.01" } });
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Enter a percentage from 0 to 100",
+  );
+  expect(save).toBeDisabled();
+  fireEvent.change(fee, { target: { value: "0" } });
+  expect(save).toBeEnabled();
+  expect(
+    screen.getByText("Instructor fee €0.00 · Platform share €500.00"),
+  ).toBeVisible();
   fireEvent.change(screen.getByLabelText("Fee rate"), {
     target: { value: "35" },
   });
   expect(
-    screen.getByText(/Personal: €175.00 · Platform: €325.00/),
+    screen.getByText(/Instructor fee €175.00 · Platform share €325.00/),
   ).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Save price" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save price and fee" }));
   await waitFor(() =>
     expect(rpc).toHaveBeenCalledWith("save_internal_course_prices", {
       p_prices: [
@@ -245,7 +266,7 @@ it("rehydrates hourly breaks in chronological session order and saves them", asy
   expect(screen.getAllByLabelText("Break start")[0]).toHaveValue("10:00");
   expect(screen.getAllByLabelText("Break end")[1]).toHaveValue("12:30");
   expect(screen.getByText("11 hours · Total price €1,100.00")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Save price" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save price and fee" }));
   await waitFor(() =>
     expect(rpc).toHaveBeenCalledWith("save_internal_course_prices", {
       p_prices: [
@@ -311,7 +332,7 @@ it("applies the daily unit cap to a saved daily quantity", async () => {
   expect(
     screen.getByText("12 teaching units · Total price €1,200.00"),
   ).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Save price" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save price and fee" }));
   await waitFor(() =>
     expect(rpc).toHaveBeenCalledWith("save_internal_course_prices", {
       p_prices: [
