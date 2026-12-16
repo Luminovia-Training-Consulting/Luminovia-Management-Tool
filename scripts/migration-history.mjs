@@ -111,25 +111,6 @@ const installedPrefix = Object.freeze({
   through: lastPrefixVersion,
   sha256: "c2024add8f4ad4d00782487dba8aa62aadd6a9ec53df74dedc50f05004b71110",
 });
-export const installedInventorySha256 =
-  "0fb36a6501960888456504782d5cae634b06ce7127e0a1099ab7e91bbe2c3f3b";
-
-export function matchesInstalledInventory(entries) {
-  if (
-    !Array.isArray(entries) ||
-    entries.length !== installedPrefix.count ||
-    digest(JSON.stringify(entries)) !== installedInventorySha256
-  )
-    return false;
-  const rows = entries.map(({ path, sha256 }) => ({
-    sha256,
-    version: path.slice("supabase/migrations/".length).slice(0, 14),
-  }));
-  return (
-    rows.at(-1).version === installedPrefix.through &&
-    digest(JSON.stringify(rows)) === installedPrefix.sha256
-  );
-}
 
 export function storageOnlyMode() {
   const mode = process.env.PORTAL_RUST_STORAGE_ONLY ?? "0";

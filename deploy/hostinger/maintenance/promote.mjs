@@ -9,7 +9,7 @@ import {createHash, randomUUID} from "node:crypto";
 import {readFile, writeFile} from "node:fs/promises";
 import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
-import {ALLOWED_FILES, assertPgInventory, compareVersions, composeImages, FILE_TYPE_SOURCE, IMAGE_POLICIES, JOSE_SOURCE, NODE_VERSION, PG_POLICY, PG_PROOF, REPOSITORY, ROOT, SDK_FILES, sha, stableVersion, validatePgProof,} from "./daily-updates.mjs";
+import {ALLOWED_FILES, assertPgInventory, compareVersions, composeImages, FILE_TYPE_SOURCE, hasExactImport, IMAGE_POLICIES, JOSE_SOURCE, NODE_VERSION, PG_POLICY, PG_PROOF, REPOSITORY, ROOT, SDK_FILES, sha, stableVersion, validatePgProof,} from "./daily-updates.mjs";
 
 // Limit one candidate diff to allowed files and their permitted update values.
 export function validateFileChange(
@@ -161,6 +161,7 @@ export function validatePatch(patch, root = ROOT) {
                 ["show", patch.baseCommit + ":" + item.path],
                 {
                     cwd: root,
+                    env: {PATH: process.env.PATH},
                     stdio: ["ignore", "pipe", "pipe"],
                     maxBuffer: 12 * 1024 * 1024,
                 },
@@ -198,7 +199,6 @@ export function validatePatch(patch, root = ROOT) {
             "A PostgreSQL image change and its fresh retained-data proof must be promoted together.",
         );
         const proof = JSON.parse(afterFiles.get(PG_PROOF));
-        validatePgProof(proof);
         assert.equal(proof.sourceImage, oldDb);
         assert.equal(proof.targetImage, newDb);
         assert.equal(proof.sourceCommit, patch.baseCommit);
@@ -218,6 +218,7 @@ export function validatePatch(patch, root = ROOT) {
                 ? Buffer.from(item.contents, "base64").toString("utf8")
                 : execFileSync("git", ["show", patch.baseCommit + ":" + path], {
                     cwd: root,
+                    env: {PATH: process.env.PATH},
                     encoding: "utf8",
                     stdio: ["ignore", "pipe", "pipe"],
                 });
@@ -225,14 +226,14 @@ export function validatePatch(patch, root = ROOT) {
         const pkg = JSON.parse(content("package.json"));
         for (const file of SDK_FILES)
             assert(
-                content(file).includes(
+                hasExactImport(content(file),
                     "npm:@supabase/supabase-js@" +
                     pkg.dependencies["@supabase/supabase-js"],
                 ),
                 "Edge and frontend SDK pins differ.",
             );
         assert(
-            content(FILE_TYPE_SOURCE).includes(
+            hasExactImport(content(FILE_TYPE_SOURCE),
                 "npm:file-type@" + pkg.devDependencies["file-type"],
             ),
             "Edge and tested file-type pins differ.",

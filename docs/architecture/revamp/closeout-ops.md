@@ -34,6 +34,10 @@ Die beiden Rust-Tests im Modul `artifacts/services.rs` bestanden. Im lokalen Abg
 
 Auch Pakete ohne mitgelieferte Rust-Dienste durchlaufen `release-runtime mixed`. Der Rust-Planer des Paketbaus prüft die Compose-Dateien aus dem vorbereiteten Paket, die Dienstliste, feste Image-Digests, die neun Datenbank-Mounts und die Freigabe des PostgreSQL-17-Images. Ein ungültiger Kandidatennachweis blockiert die Veröffentlichung auch bei vorhandener manueller Freigabe.
 
+Für neue PostgreSQL-Images prüft `migration-history verify-pg-proof` die Nachweise vor Übernahme und erneut vor Freigabe. Die Stufe `structure` prüft Format, Prüfsumme und Angaben zum Probelauf. Für die Freigabe verlangt `candidate` das vollständige Inventar des Kandidaten oder `installed` den festgelegten Stand mit allen 784 Quellen. Ein historischer Teilnachweis reicht dafür nicht aus. Die Prüfung des Inventars belegt allein keinen Datenabgleich auf KVM 1.
+
+Der tägliche Workflow baut den Prüfer aus dem festgelegten Basis-Commit vor dem Download der Kandidaten und vor Ausgabe des GitHub-App-Tokens. Er übergibt den absoluten Programmpfad über `LUMINOVIA_PG_PROOF_VERIFIER`. Das Programm liest die Angaben über die Standardeingabe und erbt keine Umgebungsvariablen. Nur lokal ohne `GH_TOKEN` und `GITHUB_TOKEN` darf die Wartung den Prüfer bei Bedarf über Cargo bauen.
+
 Bei älteren Imagenachweisen prüft `release-prefix` die exakten, geordneten Pfade und SHA-256-Werte der 784 Migrationen sowie die Prüfsumme über Versionen und Inhalte. Ein Teilnachweis erfordert das authentifizierte Archiv. Die Prüfung gleicht ihn mit dem Anfang der Paketliste ab. Nur bei vollständigem Nachweis kann der Paketbau für diesen Vergleich die freigegebenen Metadaten verwenden. Der installierte Datenbankstand ist davon unabhängig auf dem Zielhost zu prüfen.
 
 Im lokalen Test mit den Compose-Dateien des Repositories ergaben vollständiges Archiv und freigegebene Metadaten dieselben zehn Image-Einträge. Die Pakettests decken außerdem abweichende Startskripte, fehlende Archive, geänderte Reihenfolgen und die Ablehnung vor der Veröffentlichung ab.

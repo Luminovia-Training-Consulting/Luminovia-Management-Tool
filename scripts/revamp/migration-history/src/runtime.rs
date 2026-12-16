@@ -1,5 +1,6 @@
 //! Build the release runtime contract from the exact rendered
 //! Compose text. Neither the migration archive nor a database is opened.
+pub(super) mod candidate;
 mod gateway;
 mod images;
 mod inventory;

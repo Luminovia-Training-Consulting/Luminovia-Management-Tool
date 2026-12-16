@@ -100,6 +100,12 @@ jobs:
         with:
           ref: ${{ needs.discover.outputs.base }}
           persist-credentials: false
+      - &build-pg-proof-verifier
+        name: Build PostgreSQL proof verifier from the reviewed base
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          cargo +1.100.1 build --locked --manifest-path scripts/revamp/migration-history/Cargo.toml --bin migration-history --target-dir "$RUNNER_TEMP/proof-verifier"
+          echo "LUMINOVIA_PG_PROOF_VERIFIER=$RUNNER_TEMP/proof-verifier/debug/migration-history" >> "$GITHUB_ENV"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: ".node-version"
@@ -167,6 +173,7 @@ jobs:
         with:
           ref: ${{ needs.discover.outputs.base }}
           persist-credentials: false
+      - *build-pg-proof-verifier
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: ".node-version"
@@ -228,6 +235,7 @@ jobs:
         with:
           ref: ${{ needs.discover.outputs.base }}
           persist-credentials: false
+      - *build-pg-proof-verifier
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: ".node-version"
@@ -290,6 +298,7 @@ jobs:
         with:
           ref: ${{ needs.discover.outputs.base }}
           persist-credentials: false
+      - *build-pg-proof-verifier
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: ".node-version"

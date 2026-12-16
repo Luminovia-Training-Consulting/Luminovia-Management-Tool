@@ -4,11 +4,11 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {createHash} from "node:crypto";
-import {mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
+import {mkdir, mkdtemp, readdir, readFile, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {dirname, resolve} from "node:path";
 import test from "node:test";
-import {applyPlan, assembleCandidates, capturePgProof, composeImages, discover, exportCandidate, FILE_TYPE_SOURCE, IMAGE_POLICIES, JOSE_SOURCE, migrationInventory, migrationInventorySha256, NODE_VERSION, packageGroup, passedComponents, PG_PROOF, ROOT, SDK_FILES, sha, stableVersion, validatePgProof, validatePlan,} from "./daily-updates.mjs";
+import {applyPlan, assertPgInventory, assembleCandidates, capturePgProof, composeImages, discover, exportCandidate, FILE_TYPE_SOURCE, IMAGE_POLICIES, JOSE_SOURCE, migrationInventory, NODE_VERSION, packageGroup, passedComponents, PG_PROOF, ROOT, SDK_FILES, sha, stableVersion, validatePgProof, validatePlan,} from "./daily-updates.mjs";
 import {promote, signatureProbe, validateFileChange, validatePatch,} from "./promote.mjs";
 
 const BACKEND = "deploy/hostinger/selfhost/compose.yml",
@@ -311,7 +311,60 @@ test("Node compiler updates change only its exact version file and reject unstab
     }
 });
 
-test("fictional PG proof unit fixture binds same-major pin, exact source inventory and baseline; missing proof cannot promote", async () => {
+// These tests never need a real GitHub credential, including on CI runners.
+function isolatedProofEnvironment(t, overrides = {}) {
+    for (const [key, value] of Object.entries({GH_TOKEN: undefined, GITHUB_TOKEN: undefined, ...overrides})) {
+        const previous = process.env[key];
+        const set = value => {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        };
+        t.after(() => set(previous));
+        set(value);
+    }
+}
+
+test("privileged validation requires a prebuilt verifier and its exact scope acknowledgement", async t => {
+    isolatedProofEnvironment(t, {GH_TOKEN: "fictional", GITHUB_TOKEN: "fictional", LUMINOVIA_PG_PROOF_VERIFIER: undefined});
+    assert.throws(() => validatePgProof({}), /isolated prebuilt/);
+    const dir = await mkdtemp(resolve(tmpdir(), "proof-scope-"));
+    t.after(() => rm(dir, {recursive: true, force: true}));
+    const verifier = resolve(dir, "verifier");
+    await writeFile(verifier, [
+        "#!/bin/sh",
+        'if [ -n "$GH_TOKEN$GITHUB_TOKEN" ]; then echo leaked >&2; exit 1; fi',
+        'echo verified:installed',
+        "",
+    ].join("\n"), {mode: 0o700});
+    process.env.LUMINOVIA_PG_PROOF_VERIFIER = verifier;
+    assert.throws(() => validatePgProof({}), /verification failed/);
+});
+
+test("storage-only promotion checks the reviewed inventory even with a recomputed digest", t => {
+    isolatedProofEnvironment(t, {PORTAL_RUST_STORAGE_ONLY: "0", PORTAL_KVM_BASELINE: "d9d0bed6"});
+    const rows = migrationInventory(ROOT);
+    assert.equal(rows.length, 784);
+    process.env.PORTAL_RUST_STORAGE_ONLY = "1";
+    const verify = migrationInventory => assertPgInventory({
+        schemaVersion: 1, postgresMajor: 17, requiresLiveDataPreflight: true,
+        sourceImage: "supabase/postgres:17.1.0.000@sha256:" + "a".repeat(64),
+        targetImage: "supabase/postgres:17.2.0.000@sha256:" + "b".repeat(64),
+        sourceCommit: "c".repeat(40),
+        migrationInventory, migrationInventorySha256: sha(JSON.stringify(migrationInventory)),
+        validation: {
+            kind: "isolated-selfhost-upgrade-fixture", passed: true,
+            migrationSourcesExact: true, existingCredentialsAndFileExact: true, roleAndMembershipExact: true,
+        },
+    }, ROOT);
+    verify(rows);
+    assert.throws(() => verify(rows.slice(1)), /sources differ/);
+    const [{path, sha256}, ...tail] = rows;
+    assert.throws(() => verify([{path, sha256: "d".repeat(64)}, ...tail]), /sources differ/);
+    assert.throws(() => verify([{sha256, path}, ...tail]), /sources differ/);
+});
+
+test("fictional PG proof unit fixture binds same-major pin, exact source inventory and baseline; missing proof cannot promote", async t => {
+    isolatedProofEnvironment(t, {PORTAL_RUST_STORAGE_ONLY: "0"});
     const context = await fixture(),
         input = context.root + "-fictional-proof.json";
     try {
@@ -350,7 +403,7 @@ test("fictional PG proof unit fixture binds same-major pin, exact source invento
             targetImage: to,
             sourceCommit: context.base,
             migrationInventory: await migrationInventory(context.root),
-            migrationInventorySha256: await migrationInventorySha256(context.root),
+            migrationInventorySha256: sha(JSON.stringify(migrationInventory(context.root))),
             requiresLiveDataPreflight: true,
             validation: {
                 kind: "isolated-selfhost-upgrade-fixture",
@@ -436,6 +489,17 @@ test("fictional PG proof unit fixture binds same-major pin, exact source invento
         await context.cleanup();
         await rm(input, {force: true});
     }
+});
+
+test("SDK update allowlist matches all remaining Supabase SDK imports", async () => {
+    const dir = resolve(ROOT, "supabase/functions");
+    const imports = [];
+    for (const name of await readdir(dir, {recursive: true})) {
+        if (!name.endsWith(".ts")) continue;
+        const text = await readFile(resolve(dir, name), "utf8");
+        if (text.includes("npm:@supabase/supabase-js@")) imports.push("supabase/functions/" + name);
+    }
+    assert.deepEqual(imports.sort(), SDK_FILES);
 });
 
 test("npm candidates keep literal SDK/file-type imports aligned and JSR candidate becomes exact", async () => {
@@ -726,7 +790,7 @@ test("promotion refuses script, source, publisher, PG and nonregistry lockfile m
         assert.throws(
             () =>
                 validateFileChange(
-                    "supabase/functions/files/index.ts",
+                    SDK_FILES[0],
                     "import 'npm:@supabase/supabase-js@2.1.0';",
                     "import 'npm:@supabase/supabase-js@2.2.0';\nconsole.log('unrelated');",
                 ),

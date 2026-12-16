@@ -134,6 +134,58 @@ pub(super) fn valid_rows(rows: &[Value], installed: bool) -> bool {
     true
 }
 
+/// A fresh PostgreSQL image promotion must cover the entire candidate.
+/// Accept the sender's JSON field order for structural checks, but bind
+/// promotions to the exact path-first bytes generated for the candidate.
+pub(super) fn validate_fresh(
+    proof: &Value,
+    wire: &str,
+    expected: Option<&[Value]>,
+    installed: bool,
+) -> std::io::Result<()> {
+    let invalid = || {
+        std::io::Error::other(
+            "PG proof requires an exact sorted migration inventory bound to its digest.",
+        )
+    };
+    let rows = proof
+        .get("migrationInventory")
+        .and_then(Value::as_array)
+        .filter(|rows| (1..=10_000).contains(&rows.len()))
+        .ok_or_else(invalid)?;
+    if !valid_rows(rows, false)
+        || proof
+            .get("migrationInventorySha256")
+            .and_then(Value::as_str)
+            != Some(migration_history::sha256(wire.as_bytes()).as_str())
+    {
+        return Err(invalid());
+    }
+
+    // Only unescaped ASCII paths and hex digests survive valid_rows.
+    // Reordering the two keys preserves length. Extra keys, duplicate
+    // occurrences, padding and escapes cannot be JSON.stringify output.
+    let canonical = serde_json::to_string(rows)?;
+    if canonical != wire
+        && (canonical.len() != wire.len()
+            || serde_json::from_str::<Vec<Value>>(wire).as_ref().ok() != Some(rows))
+    {
+        return Err(invalid());
+    }
+    let complete = match (expected, installed) {
+        (None, false) => true,
+        (None, true) => matches(proof, Some(wire)),
+        (Some(candidate), false) => candidate == rows.as_slice() && canonical == wire,
+        (Some(_), true) => false,
+    };
+    if !complete {
+        return Err(std::io::Error::other(
+            "PG proof migration sources differ from the candidate.",
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,5 +215,62 @@ mod tests {
         installed["extra"] = json!(true);
         assert!(!baseline(&installed));
         assert!(!baseline(&Value::Null));
+    }
+
+    fn fresh_proof(rows: &Value, wire: &str) -> Value {
+        json!({
+            "migrationInventory": rows,
+            "migrationInventorySha256": migration_history::sha256(wire.as_bytes())
+        })
+    }
+
+    #[test]
+    fn fresh_image_requires_every_candidate_row() {
+        let candidate = [
+            json!({"path":"supabase/migrations/20261115111133_first.sql","sha256":"a".repeat(64)}),
+            json!({"path":"supabase/migrations/20261116111133_next.sql","sha256":"b".repeat(64)}),
+        ];
+        let rows = json!([candidate[0]]);
+        let wire = rows.to_string();
+        let proof = fresh_proof(&rows, &wire);
+        validate_fresh(&proof, &wire, None, false).unwrap();
+        validate_fresh(&proof, &wire, Some(&candidate[..1]), false).unwrap();
+        assert!(prefix(&proof, Some(&wire), &candidate));
+        assert_eq!(
+            validate_fresh(&proof, &wire, Some(&candidate), false)
+                .unwrap_err()
+                .to_string(),
+            "PG proof migration sources differ from the candidate."
+        );
+        assert!(validate_fresh(&proof, &wire, None, true).is_err());
+        assert!(validate_fresh(&proof, &wire, Some(&candidate[..1]), true).is_err());
+    }
+
+    #[test]
+    fn structural_proof_hashes_original_json_and_rejects_malformed_rows() {
+        let wire = r#"[{"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","path":"supabase/migrations/20261115111133_first.sql"}]"#;
+        let rows: Value = serde_json::from_str(wire).unwrap();
+        let proof = fresh_proof(&rows, wire);
+        validate_fresh(&proof, wire, None, false).unwrap();
+        assert!(validate_fresh(&proof, &rows.to_string(), None, false).is_err());
+        assert!(validate_fresh(&proof, wire, Some(rows.as_array().unwrap()), false).is_err());
+        let altered = wire.replace("first.sql", "other.sql");
+        assert!(validate_fresh(&fresh_proof(&rows, &altered), &altered, None, false).is_err());
+        for malformed in [
+            Value::Null,
+            json!([]),
+            json!([rows[0], rows[0]]),
+            json!([{"path":"../private.sql","sha256":"a".repeat(64)}]),
+            json!([{"path":rows[0]["path"],"sha256":"A".repeat(64)}]),
+            json!([{"path":rows[0]["path"],"sha256":"a".repeat(64),"extra":true}]),
+        ] {
+            let encoded = malformed.to_string();
+            assert_eq!(
+                validate_fresh(&fresh_proof(&malformed, &encoded), &encoded, None, false)
+                    .unwrap_err()
+                    .to_string(),
+                "PG proof requires an exact sorted migration inventory bound to its digest."
+            );
+        }
     }
 }

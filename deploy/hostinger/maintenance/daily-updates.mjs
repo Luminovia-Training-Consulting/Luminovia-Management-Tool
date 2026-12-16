@@ -2,10 +2,10 @@
  * Discover stable components and construct bounded source-bound candidates. Discovery, local application, test reports and promotion are separate; discovery alone installs nothing on the server.
  */
 import assert from "node:assert/strict";
-import {execFileSync} from "node:child_process";
+import {execFileSync, spawnSync} from "node:child_process";
 import {createHash} from "node:crypto";
 import {lstatSync, readFileSync} from "node:fs";
-import {installedInventorySha256, matchesInstalledInventory, migrationSources, requireReplayMode, storageOnlyHistory, storageOnlyMode} from "../../../scripts/migration-history.mjs";
+import {migrationSources, requireReplayMode, storageOnlyHistory, storageOnlyMode} from "../../../scripts/migration-history.mjs";
 import {lstat, mkdir, readdir, readFile, writeFile} from "node:fs/promises";
 import {dirname, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -19,11 +19,21 @@ export const ROOT = resolve(
 const API = "https://api.github.com";
 const BACKEND = "deploy/hostinger/selfhost/compose.yml";
 const WEB = "deploy/hostinger/compose.yml";
+// Keep the write allowlist explicit. Only the remaining compatibility
+// adapters import this SDK, never the Rust routing entry points.
 export const SDK_FILES = [
-    "supabase/functions/accounts/index.ts",
-    "supabase/functions/files/index.ts",
-    "supabase/functions/invite-lecturer/index.ts",
+    "supabase/functions/_shared/rpc-client-legacy.ts",
+    "supabase/functions/accounts/deletion-legacy.ts",
+    "supabase/functions/calendar-feed/legacy.ts",
+    "supabase/functions/course-documents/legacy.ts",
+    "supabase/functions/files/asset-gateway-legacy.ts",
+    "supabase/functions/files/evidence-legacy.ts",
+    "supabase/functions/invite-lecturer/invitation-legacy.ts",
 ];
+
+export function hasExactImport(text, specifier) {
+    return text.includes('"' + specifier + '"') || text.includes("'" + specifier + "'");
+}
 export const FILE_TYPE_SOURCE = "supabase/functions/files/validation.ts";
 export const JOSE_SOURCE = "deploy/hostinger/selfhost/runtime/index.ts";
 export const PG_PROOF =
@@ -585,7 +595,7 @@ export async function applyPlan(plan, ids, root = ROOT, run = command) {
                     const text = await readFile(resolve(root, file), "utf8");
                     const previous = "npm:" + change.name + "@" + change.from;
                     assert(
-                        text.includes(previous),
+                        hasExactImport(text, previous) && text.split(previous).length === 2,
                         "Edge SDK pin no longer matches frontend SDK.",
                     );
                     await writeFile(
@@ -604,7 +614,7 @@ export async function applyPlan(plan, ids, root = ROOT, run = command) {
                 const file = resolve(root, JOSE_SOURCE),
                     text = await readFile(file, "utf8"),
                     from = "jsr:@panva/jose@" + change.from;
-                assert.equal(text.split(from).length, 2, "JSR source pin changed.");
+                assert(hasExactImport(text, from) && text.split(from).length === 2, "JSR source pin changed.");
                 await writeFile(
                     file,
                     text.replace(from, "jsr:@panva/jose@" + change.to),
@@ -732,71 +742,55 @@ function useInstalledInventory(root) {
     return true;
 }
 
-export async function migrationInventorySha256(root = ROOT) {
-    return useInstalledInventory(root) ? installedInventorySha256 : sha(JSON.stringify(migrationInventory(root)));
+// The signing job builds from its clean base checkout before receiving
+// candidate artifacts or a token. Never resolve a tool inside a candidate.
+let localVerifier;
+function proofVerifier() {
+    const pinned = process.env.LUMINOVIA_PG_PROOF_VERIFIER;
+    if (pinned !== undefined) {
+        assert(pinned.startsWith("/") && resolve(pinned) === pinned && lstatSync(pinned).isFile(),
+            "Invalid PostgreSQL proof verifier.");
+        return pinned;
+    }
+    assert(!process.env.GH_TOKEN && !process.env.GITHUB_TOKEN,
+        "An isolated prebuilt PostgreSQL proof verifier is required.");
+    if (!localVerifier) {
+        const env = {CARGO_PROFILE_DEV_DEBUG: "0", CARGO_INCREMENTAL: "0", CARGO_BUILD_JOBS: "1"};
+        for (const key of ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME", "TMPDIR"])
+            if (process.env[key]) env[key] = process.env[key];
+        const target = resolve(ROOT, "scripts/revamp/migration-history/target");
+        execFileSync("cargo", [
+            "+1.100.1", "build", "--locked", "--quiet", "--bin", "migration-history",
+            "--manifest-path", "scripts/revamp/migration-history/Cargo.toml", "--target-dir", target,
+        ], {cwd: ROOT, env, timeout: 300000, stdio: ["ignore", "pipe", "pipe"]});
+        localVerifier = resolve(target, "debug/migration-history");
+    }
+    return localVerifier;
+}
+
+function checkProof(proof, scope, expected) {
+    const input = JSON.stringify({
+        proof,
+        inventoryWire: JSON.stringify(proof?.migrationInventory ?? []),
+        expected,
+    });
+    assert(Buffer.byteLength(input) <= 16 * 1024 * 1024, "Oversized PostgreSQL candidate input.");
+    const result = spawnSync(proofVerifier(), ["verify-pg-proof", scope], {
+        cwd: ROOT, env: {}, input, encoding: "utf8", timeout: 30000, maxBuffer: 4096,
+    });
+    if (result.status === 1 && !result.error)
+        throw new Error(result.stderr.trim() || "PostgreSQL proof rejected.");
+    assert(!result.error && result.status === 0 && result.stdout === "verified:" + scope + "\n",
+        "PostgreSQL proof verification failed.");
 }
 
 export function assertPgInventory(proof, root = ROOT) {
-    const message = "PG proof migration sources differ from the candidate.";
-    if (useInstalledInventory(root)) {
-        assert(matchesInstalledInventory(proof.migrationInventory), message);
-        assert.equal(proof.migrationInventorySha256, installedInventorySha256, message);
-        return;
-    }
-    const inventory = migrationInventory(root);
-    assert.deepEqual(proof.migrationInventory, inventory, message);
-    assert.equal(proof.migrationInventorySha256, sha(JSON.stringify(inventory)), message);
+    if (useInstalledInventory(root)) return checkProof(proof, "installed");
+    checkProof(proof, "candidate", migrationInventory(root));
 }
 
-// Validate native PostgreSQL candidate proof, including major version, source and completed acceptance conditions.
 export function validatePgProof(proof) {
-    assert(
-        proof.schemaVersion === 1 &&
-        proof.postgresMajor === 17 &&
-        proof.requiresLiveDataPreflight === true &&
-        /^[a-f0-9]{40}$/.test(proof.sourceCommit) &&
-        /^[a-f0-9]{64}$/.test(proof.migrationInventorySha256),
-        "Invalid generated PG proof identity.",
-    );
-    const inventory = proof.migrationInventory;
-    assert(
-        Array.isArray(inventory) &&
-        inventory.length > 0 &&
-        inventory.length <= 10000 &&
-        inventory.every(
-            (entry, index) =>
-                entry !== null &&
-                typeof entry === "object" &&
-                JSON.stringify(Object.keys(entry).sort()) ===
-                JSON.stringify(["path", "sha256"]) &&
-                /^supabase\/migrations\/\d{14}_[a-z0-9_]+\.sql$/.test(entry.path) &&
-                /^[a-f0-9]{64}$/.test(entry.sha256) &&
-                (index === 0 || inventory[index - 1].path < entry.path),
-        ) &&
-        proof.migrationInventorySha256 === sha(JSON.stringify(inventory)),
-        "PG proof requires an exact sorted migration inventory bound to its digest.",
-    );
-    for (const key of ["sourceImage", "targetImage"])
-        assert(
-            /^supabase\/postgres:17\.\d+\.\d+\.\d+@sha256:[a-f0-9]{64}$/.test(
-                proof[key],
-            ),
-            "PG proof must describe same-major immutable production images.",
-        );
-    assert(
-        proof.sourceImage !== proof.targetImage &&
-        proof.validation?.kind === "isolated-selfhost-upgrade-fixture",
-    );
-    for (const key of [
-        "passed",
-        "migrationSourcesExact",
-        "existingCredentialsAndFileExact",
-        "roleAndMembershipExact",
-    ])
-        assert(
-            proof.validation[key] === true,
-            "PG proof lacks completed retained-data checks.",
-        );
+    checkProof(proof, "structure");
 }
 
 // Capture only completed source-bound PostgreSQL proof into the candidate.
@@ -810,11 +804,10 @@ export async function capturePgProof(plan, input, root = ROOT) {
     if (actual === change.from) return;
     assert.equal(actual, change.to, "Unplanned PG target.");
     const proof = JSON.parse(await readFile(input, "utf8"));
-    validatePgProof(proof);
+    assertPgInventory(proof, root);
     assert.equal(proof.sourceImage, change.from);
     assert.equal(proof.targetImage, change.to);
     assert.equal(proof.sourceCommit, plan.baseCommit);
-    assertPgInventory(proof, root);
     await save(resolve(root, PG_PROOF), proof);
 }
 
