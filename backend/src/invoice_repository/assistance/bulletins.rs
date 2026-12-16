@@ -1,5 +1,6 @@
 //! Only a current publication within its audience and window is visible to an end user.
 use super::*;
+mod ack_dao;
 fn twenty() -> i64 {
     20
 }
@@ -117,9 +118,9 @@ pub(super) async fn acknowledge(db: &mut PgConnection, p: Revision) -> Result<Va
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("insert into private.assist_ack_receipts(user_id,revision_id) values(auth.uid(),$1::text::uuid) on conflict do nothing").bind(&key).execute(&mut *db).await?;
-    let at:String=sqlx::query_scalar("select acknowledged_at::text from private.assist_ack_receipts where revision_id=$1::text::uuid").bind(&key).fetch_one(&mut *db).await?;
-    sqlx::query("update private.assist_ack_messages set read_at=$2::text::timestamptz where resource_id=$1::text::uuid and read_at is null").bind(&key).bind(action_at).execute(db).await?;
+    ack_dao::insert(&mut *db, &key).await?;
+    let at = ack_dao::timestamp(&mut *db, &key).await?;
+    ack_dao::mark_read(db, &key, &action_at).await?;
     Ok(json!(instant(&at)?))
 }
 pub(super) async fn admin(db: &mut PgConnection, p: Key) -> Result<Value> {

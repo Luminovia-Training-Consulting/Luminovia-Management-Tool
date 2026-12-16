@@ -4,15 +4,10 @@
 use super::*;
 use crate::invoice_repository::subject::Areas;
 use std::collections::{BTreeMap, BTreeSet};
+mod dao;
 
 pub(super) async fn scope(db: &mut PgConnection) -> Result<()> {
-    let facts = bounded(
-        sqlx::query_as::<_, (String, Option<String>, bool)>(
-            "select id::text,parent_id::text,selected from private.assist_topic_facts limit 50001",
-        )
-        .fetch_all(&mut *db)
-        .await?,
-    )?;
+    let facts = bounded(dao::facts(&mut *db).await?)?;
     if facts.is_empty() {
         return Ok(());
     }

@@ -1,4 +1,5 @@
 use super::*;
+mod dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Batch {
@@ -46,24 +47,23 @@ pub(super) async fn batch(db: &mut PgConnection, q: Batch) -> Result<Value> {
     if q.p_apply {
         let scope = scope.lock(db, true).await?;
         let data = format!("chat-draft-import:{}:{}", scope.id, digest(&encoded));
-        let previous:Option<String>=sqlx::query_scalar("select request_fingerprint from private.archives_draft_receipts where request_id=$1::text::uuid")
- .bind(&request).fetch_optional(&mut *db).await?;
+        let previous = dao::receipt(db, &request).await?;
         if let Some(proof) = previous {
             if chat::fingerprint(db, &scope.actor, &data, Some(version(&proof)?)).await? != proof {
                 return Err(CONFLICT);
             }
         } else {
             let client_ids: Vec<_> = (1..=5).map(|pos| client_id(&request, pos)).collect();
-            if sqlx::query("select client_id from private.archives_client_ids where client_id=any($1::text[]::uuid[]) limit 1")
- .bind(&client_ids).fetch_optional(&mut *db).await?.is_some(){return Err(CONFLICT)}
+            if dao::client_exists(db, &client_ids).await? {
+                return Err(CONFLICT);
+            }
             let mut first = None;
             for (body, client) in bodies.into_iter().zip(client_ids) {
                 let id = chat_write::send_message(db, &scope.id, body, &client, None).await?;
                 first.get_or_insert(id);
             }
             let fingerprint = chat::fingerprint(db, &scope.actor, &data, None).await?;
-            sqlx::query("insert into private.archives_write_draft(actor_id,request_id,first_message_id,request_fingerprint)
- values(auth.uid(),$1::text::uuid,$2::text::uuid,$3)").bind(request).bind(first.ok_or(INVALID)?).bind(fingerprint).execute(db).await?;
+            dao::record(db, &request, &first.ok_or(INVALID)?, &fingerprint).await?;
         }
     }
     Ok(
