@@ -73,12 +73,18 @@ comments and tests, miss aliases and generated code, and do not count
 queries executed in production. Review the reader's view definitions
 separately. A count of zero raw batch calls does not mean zero embedded SQL.
 
-After the first SeaQuery pass there are 4,581 explicit SQLx query
-prefixes in 570 source files. Of these, 123 occur in 26 files named
+After the marketplace pass there are 4,579 explicit SQLx query
+prefixes in 570 source files. Of these, 121 occur in 26 files named
 `dao.rs` or ending in `_dao.rs`. The last column tracks the SQLx
 `query*_with` family. These markers alone cannot prove use of a builder.
-The eight jobs DAOs account for 70 calls. Twenty use SeaQuery including
-all seven operations on saved searches. Fifty still use fixed statements.
+The eight jobs DAOs account for 68 calls. Forty use SeaQuery. All statements in
+`views`, `dispatch/history`, `picker` and `handoffs` use the builder.
+Shared waitlist detail loading and actor-scoped removal replace two
+pairs of nearly identical statements. The 28 remaining calls comprise
+16 in discovery, nine in matching, two in personal history and one in
+briefing. The briefing mutation writes a linked activity record and is
+fingerprinted by the installer. Preserve both properties when replacing
+it. Some adapters still return SQLx rows to existing shared decoders.
 The inventory test caps this remainder and rejects direct custom
 expressions in these adapters. It is a regression check, not a SQL parser.
 

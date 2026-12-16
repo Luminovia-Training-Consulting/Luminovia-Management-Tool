@@ -83,7 +83,8 @@ pub(super) async fn leave(db: &mut PgConnection, p: Leave) -> Result<Value> {
 pub(super) async fn substitutions(db: &mut PgConnection, p: Filter) -> Result<Value> {
     let job = p.p_job_id.as_deref().map(id).transpose()?;
     if let Some(key) = &job {
-        let allowed = dao::authorized_job(db, key).await?;
+        let (manager, owns_claim) = dao::job_access(db, key).await?;
+        let allowed = manager || owns_claim;
         if !allowed {
             return Err(DENIED);
         }

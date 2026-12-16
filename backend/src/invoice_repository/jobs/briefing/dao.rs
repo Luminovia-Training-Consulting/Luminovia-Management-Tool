@@ -1,9 +1,9 @@
 use super::super::Result;
+use crate::invoice_repository::builder::{statement, text, uuid};
+use sea_query::{Expr, ExprTrait, Func, Query};
 use sqlx::{PgConnection, Row};
 
 pub(super) async fn custom(db: &mut PgConnection, key: &str) -> Result<bool> {
-    use crate::invoice_repository::builder::statement;
-    use sea_query::{Expr, ExprTrait, Query};
     let (sql, args) = statement(
         Query::select()
             .columns([
@@ -13,9 +13,7 @@ pub(super) async fn custom(db: &mut PgConnection, key: &str) -> Result<bool> {
                 "contact_description",
             ])
             .from(("private", "dispatch_brief"))
-            .and_where(
-                Expr::col("job_id").eq(Expr::val(key.to_owned()).cast_as("text").cast_as("uuid")),
-            ),
+            .and_where(Expr::col("job_id").eq(uuid(key))),
     );
     let Some(row) = sqlx::query_with(sql, args).fetch_optional(db).await? else {
         return Ok(false);
@@ -37,33 +35,82 @@ pub(super) async fn read(
     db: &mut PgConnection,
     key: &str,
 ) -> Result<Option<sqlx::postgres::PgRow>> {
-    Ok(sqlx::query("select r.version,r.contact_visibility,b.reference_url,b.reference_label,b.reference_description,b.contact_name,b.contact_email,b.contact_phone,b.contact_description from private.dispatch_references r left join private.dispatch_brief b on b.job_id=r.job_id where r.job_id=$1::text::uuid").bind(key).fetch_optional(db).await?)
+    let (sql, args) = statement(
+        Query::select()
+            .columns([
+                ("r", "version"),
+                ("r", "contact_visibility"),
+                ("b", "reference_url"),
+                ("b", "reference_label"),
+                ("b", "reference_description"),
+                ("b", "contact_name"),
+                ("b", "contact_email"),
+                ("b", "contact_phone"),
+                ("b", "contact_description"),
+            ])
+            .from_as(("private", "dispatch_references"), "r")
+            .join_as(
+                sea_query::JoinType::LeftJoin,
+                ("private", "dispatch_brief"),
+                "b",
+                Expr::col(("b", "job_id")).equals(("r", "job_id")),
+            )
+            .and_where(Expr::col(("r", "job_id")).eq(uuid(key))),
+    );
+    Ok(sqlx::query_with(sql, args).fetch_optional(db).await?)
 }
 pub(super) async fn lock_request(db: &mut PgConnection, request: &str) -> Result<()> {
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('job-briefing-request:'||auth.uid()::text||':'||$1,0))").bind(request).execute(db).await?;
+    let actor: Expr = Func::cust("auth.uid").into();
+    let scope = Func::cust("concat")
+        .arg(Expr::val("job-briefing-request:"))
+        .arg(actor.cast_as("text"))
+        .arg(Expr::val(":"))
+        .arg(Expr::val(request.to_owned()));
+    let hash = Func::cust("hashtextextended")
+        .arg(scope)
+        .arg(Expr::val(0_i64));
+    let (sql, args) =
+        statement(Query::select().expr(Func::cust("pg_advisory_xact_lock").arg(hash)));
+    sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
 }
 pub(super) async fn request(
     db: &mut PgConnection,
     request: &str,
 ) -> Result<Option<(String, i32, String)>> {
-    Ok(sqlx::query_as("select job_id::text,expected_version,request_payload::text from private.dispatch_write_requests where request_id=$1::text::uuid").bind(request).fetch_optional(db).await?)
+    let (sql, args) = statement(
+        Query::select()
+            .expr(text("job_id"))
+            .column("expected_version")
+            .expr(text("request_payload"))
+            .from(("private", "dispatch_write_requests"))
+            .and_where(Expr::col("request_id").eq(uuid(request))),
+    );
+    Ok(sqlx::query_as_with(sql, args).fetch_optional(db).await?)
 }
 pub(super) async fn status(db: &mut PgConnection, key: &str) -> Result<Option<String>> {
-    Ok(sqlx::query_scalar(
-        "select status from private.dispatch_write_jobs where id=$1::text::uuid for update",
-    )
-    .bind(key)
-    .fetch_optional(db)
-    .await?)
+    let (sql, args) = statement(
+        Query::select()
+            .column("status")
+            .from(("private", "dispatch_write_jobs"))
+            .and_where(Expr::col("id").eq(uuid(key)))
+            .lock_exclusive(),
+    );
+    Ok(sqlx::query_scalar_with(sql, args)
+        .fetch_optional(db)
+        .await?)
 }
 pub(super) async fn version(db: &mut PgConnection, key: &str) -> Result<Option<i32>> {
-    Ok(sqlx::query_scalar(
-        "select version from private.dispatch_write_brief where job_id=$1::text::uuid for update",
-    )
-    .bind(key)
-    .fetch_optional(db)
-    .await?)
+    let (sql, args) = statement(
+        Query::select()
+            .column("version")
+            .from(("private", "dispatch_write_brief"))
+            .and_where(Expr::col("job_id").eq(uuid(key)))
+            .lock_exclusive(),
+    );
+    Ok(sqlx::query_scalar_with(sql, args)
+        .fetch_optional(db)
+        .await?)
 }
 
 pub(super) async fn write(
@@ -98,7 +145,28 @@ pub(super) async fn record_request(
     input: &serde_json::Value,
     saved: i32,
 ) -> Result<()> {
-    sqlx::query("insert into private.dispatch_write_requests(actor_id,request_id,job_id,expected_version,request_payload,saved_version) values(auth.uid(),$1::text::uuid,$2::text::uuid,$3,$4::text::jsonb,$5)")
- .bind(request).bind(key).bind(expected).bind(input.to_string()).bind(saved).execute(&mut *db).await?;
+    let mut q = Query::insert();
+    q.into_table(("private", "dispatch_write_requests"))
+        .columns([
+            "actor_id",
+            "request_id",
+            "job_id",
+            "expected_version",
+            "request_payload",
+            "saved_version",
+        ])
+        .values([
+            Func::cust("auth.uid").into(),
+            uuid(request),
+            uuid(key),
+            Expr::val(expected),
+            Expr::val(input.to_string())
+                .cast_as("text")
+                .cast_as("jsonb"),
+            Expr::val(saved),
+        ])
+        .map_err(|_| super::INVALID)?;
+    let (sql, args) = statement(&q);
+    sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
 }

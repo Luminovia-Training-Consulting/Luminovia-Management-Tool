@@ -195,13 +195,13 @@ mod tests {
             }
             let counts = markers(&source);
             let legacy = counts.queries - counts.bound_statements;
-            if name == "views" {
+            if matches!(name, "views" | "dispatch/history" | "picker" | "handoffs") {
                 assert_eq!(legacy, 0);
             }
             remaining += legacy;
         }
         assert!(
-            remaining <= 50,
+            remaining <= 28,
             "new legacy calls in jobs DAOs: {remaining}"
         );
         Ok(())

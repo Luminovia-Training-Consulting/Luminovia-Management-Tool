@@ -1,21 +1,56 @@
 //! Bound SQL for the dispatch history projection.
-use crate::invoice_repository::builder::{statement, text};
-use sea_query::{Expr, ExprTrait, Query};
+use crate::invoice_repository::builder::{statement, text, uuid};
+use sea_query::{Expr, ExprTrait, Order, Query};
 use sqlx::{PgConnection, postgres::PgRow};
 
 pub(super) async fn bookings(db: &mut PgConnection, job: &str) -> Result<Vec<PgRow>, sqlx::Error> {
-    sqlx::query("select c.id::text,lecturer_id::text,display_name,status,c.created_at::text,invoiced from private.dispatch_bookings c where job_id=$1::text::uuid order by c.created_at desc,c.id limit 50001")
-        .bind(job).fetch_all(&mut *db).await
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(text("id"), "id")
+            .expr_as(text("lecturer_id"), "lecturer_id")
+            .column("display_name")
+            .column("status")
+            .expr_as(text("created_at"), "created_at")
+            .column("invoiced")
+            .from(("private", "dispatch_bookings"))
+            .and_where(Expr::col("job_id").eq(uuid(job)))
+            .order_by("created_at", Order::Desc)
+            .order_by("id", Order::Asc)
+            .limit(50001),
+    );
+    sqlx::query_with(sql, args).fetch_all(db).await
 }
 
 pub(super) async fn sessions(db: &mut PgConnection, job: &str) -> Result<Vec<PgRow>, sqlx::Error> {
-    sqlx::query("select claim_id::text,s.starts_at::text,s.ends_at::text,released_at::text from private.dispatch_sessions s where job_id=$1::text::uuid order by s.starts_at,s.ends_at limit 50001")
-        .bind(job).fetch_all(&mut *db).await
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(text("claim_id"), "claim_id")
+            .expr_as(text("starts_at"), "starts_at")
+            .expr_as(text("ends_at"), "ends_at")
+            .expr_as(text("released_at"), "released_at")
+            .from(("private", "dispatch_sessions"))
+            .and_where(Expr::col("job_id").eq(uuid(job)))
+            .order_by("starts_at", Order::Asc)
+            .order_by("ends_at", Order::Asc)
+            .limit(50001),
+    );
+    sqlx::query_with(sql, args).fetch_all(db).await
 }
 
 pub(super) async fn events(db: &mut PgConnection, job: &str) -> Result<Vec<PgRow>, sqlx::Error> {
-    sqlx::query("select claim_id::text,event_type,e.created_at::text,reason from private.dispatch_events e where job_id=$1::text::uuid order by e.created_at,e.id limit 50001")
-        .bind(job).fetch_all(db).await
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(text("claim_id"), "claim_id")
+            .column("event_type")
+            .expr_as(text("created_at"), "created_at")
+            .column("reason")
+            .from(("private", "dispatch_events"))
+            .and_where(Expr::col("job_id").eq(uuid(job)))
+            .order_by("created_at", Order::Asc)
+            .order_by("id", Order::Asc)
+            .limit(50001),
+    );
+    sqlx::query_with(sql, args).fetch_all(db).await
 }
 
 pub(super) async fn price(db: &mut PgConnection, job: &str) -> Result<PgRow, sqlx::Error> {
@@ -25,25 +60,40 @@ pub(super) async fn price(db: &mut PgConnection, job: &str) -> Result<PgRow, sql
             .expr_as(text("gross_total_amount"), "gross_total_amount")
             .column("pricing_mode")
             .from(("private", "dispatch_prices"))
-            .and_where(
-                Expr::col("id").eq(Expr::val(job.to_owned()).cast_as("text").cast_as("uuid")),
-            ),
+            .and_where(Expr::col("id").eq(uuid(job))),
     );
     sqlx::query_with(sql, args).fetch_one(db).await
 }
 
 pub(super) async fn capacity(db: &mut PgConnection, job: &str) -> Result<Vec<String>, sqlx::Error> {
-    sqlx::query_scalar::<_, String>(
-        "select id::text from private.dispatch_capacity where job_id=$1::text::uuid limit 50001",
-    )
-    .bind(job)
-    .fetch_all(&mut *db)
-    .await
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(text("id"), "id")
+            .from(("private", "dispatch_capacity"))
+            .and_where(Expr::col("job_id").eq(uuid(job)))
+            .limit(50001),
+    );
+    sqlx::query_scalar_with(sql, args).fetch_all(db).await
 }
 
 pub(super) async fn handover(db: &mut PgConnection, id: &str) -> Result<PgRow, sqlx::Error> {
-    sqlx::query("select job_id::text,lecturer_id::text,status,invoiced,emergency,job_status,billed,occupied,block,courses,staff from private.handover_claims where id=$1::text::uuid")
-        .bind(id).fetch_one(db).await
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(text("job_id"), "job_id")
+            .expr_as(text("lecturer_id"), "lecturer_id")
+            .column("status")
+            .column("invoiced")
+            .column("emergency")
+            .column("job_status")
+            .column("billed")
+            .column("occupied")
+            .column("block")
+            .column("courses")
+            .column("staff")
+            .from(("private", "handover_claims"))
+            .and_where(Expr::col("id").eq(uuid(id))),
+    );
+    sqlx::query_with(sql, args).fetch_one(db).await
 }
 
 pub(super) async fn attached(
@@ -55,9 +105,7 @@ pub(super) async fn attached(
             .expr_as(text("class_id"), "class_id")
             .columns(["class_name", "meeting_url"])
             .from(("private", "dispatch_attached"))
-            .and_where(
-                Expr::col("job_id").eq(Expr::val(job.to_owned()).cast_as("text").cast_as("uuid")),
-            ),
+            .and_where(Expr::col("job_id").eq(uuid(job))),
     );
     sqlx::query_with(sql, args).fetch_optional(db).await
 }

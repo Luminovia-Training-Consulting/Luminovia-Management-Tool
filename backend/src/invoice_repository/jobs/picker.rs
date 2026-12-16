@@ -9,7 +9,7 @@ use super::{
 use jiff::Timestamp;
 use std::collections::{HashMap, HashSet};
 mod dao;
-const LIMIT: i64 = super::super::MAX_PAYMENTS as i64 + 1;
+const LIMIT: u64 = super::super::MAX_PAYMENTS as u64 + 1;
 pub(super) async fn navigation(db: &mut PgConnection, p: Job) -> Result<Value> {
     let job = id(&p.p_job_id)?;
     let run = dao::course_run(db, &job).await?.ok_or(DENIED)?;
