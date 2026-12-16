@@ -100,12 +100,13 @@ impl Dependents {
                 continue;
             }
             let (ids, positions): (Vec<_>, Vec<_>) = ids.into_iter().unzip();
-            let changed = sqlx::query(crate::invoice_repository::single_capacity::DEPENDENTS)
-                .bind(status)
-                .bind(&ids)
-                .bind(positions)
-                .execute(&mut *db)
-                .await?;
+            let changed = crate::invoice_repository::capacity_dao::update_many(
+                db,
+                Some(status),
+                &ids,
+                positions,
+            )
+            .await?;
             if changed.rows_affected() != ids.len() as u64 {
                 return Err(CHANGED);
             }

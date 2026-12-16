@@ -56,16 +56,7 @@ pub(super) async fn export(db: &mut PgConnection, q: Page) -> Result<Value> {
     let (questions, threshold) = dao::exam(db, q.p_revision).await?;
     let max = maximum(&parse(&questions)?)?;
     // Limit people, then choose the last review released by the cutoff for each person.
-    let mut scores=sqlx::query(
-        "select s.learner_id::text,s.display_name,s.submitted_at::text,g.revision::int,g.points::text,g.released_at::text
-         from (select learner_id,display_name,submitted_at,exam_revision from private.grading_submissions s
-               where s.exam_revision=$1 and ($2::text is null or s.learner_id>$2::text::uuid)
-               and exists(select from private.grading_scores r where r.exam_revision=s.exam_revision
-                   and r.learner_id=s.learner_id and r.released_at<=$3::text::timestamptz)
-               order by s.learner_id limit 101) s
-         join private.grading_scores g on g.learner_id=s.learner_id and g.exam_revision=s.exam_revision
-         where g.released_at<=$3::text::timestamptz ")
-        .bind(q.p_revision).bind(after).bind(&cutoff).fetch(db);
+    let mut scores = assessment_dao::scores(db, q.p_revision, after, cutoff.clone());
     let mut latest = std::collections::BTreeMap::<String, (i32, PgRow)>::new();
     while let Some(row) = std::future::poll_fn(|cx| scores.as_mut().poll_next(cx)).await {
         let row = row?;

@@ -100,11 +100,7 @@ pub(super) async fn enrol(db: &mut PgConnection, q: Enrol) -> Result<Value> {
         .ok_or(INVALID)?;
     target(db, first).await?;
     activate(db, first, &person).await?;
-    sqlx::query(crate::invoice_repository::business_activity::CREATED_PATH_ENROL_MEMBERS)
-        .bind(&pid)
-        .bind(&person)
-        .execute(&mut *db)
-        .await?;
+    super::edit::enrol_member(db, &pid, &person).await?;
     audit(
         db,
         "learning.program.enrolled",

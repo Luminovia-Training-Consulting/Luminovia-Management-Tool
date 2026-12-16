@@ -23,18 +23,9 @@ pub(super) fn pin(login: &str, socket: &str, database: &str) -> io::Result<()> {
             let mut db = sqlx::PgConnection::connect_with(&opt)
                 .await
                 .map_err(error)?;
-            let mut tx = db.begin().await.map_err(error)?;
-            for sql in [
-                "set transaction isolation level repeatable read, read only",
-                "set local search_path=''",
-                "set local statement_timeout='5s'",
-            ] {
-                sqlx::query(sql).execute(&mut *tx).await.map_err(error)?;
-            }
-            let hash = fence::fingerprint(&mut tx, login)
+            let hash = fence::inspect(&mut db, login)
                 .await
                 .map_err(|_| io::Error::other("unrecognized removal policy"))?;
-            tx.rollback().await.map_err(error)?;
             writeln!(io::stdout().lock(), "{hash}")
         })
 }

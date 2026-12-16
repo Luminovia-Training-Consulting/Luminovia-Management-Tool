@@ -122,3 +122,59 @@ pub(super) async fn jobs(db: &mut PgConnection) -> Result<Vec<PgRow>, sqlx::Erro
     );
     sqlx::query_with(sql, args).fetch_all(db).await
 }
+
+use crate::invoice_repository::{MAX_PAYMENTS, ReadError, amendments, builder::uuid_set, period};
+fn claims_query() -> SelectStatement {
+    Query::select()
+        .expr_as(text("job_id"), "job_id")
+        .expr_as(text("claim_id"), "claim_id")
+        .columns(["company_match", "actor_claim"])
+        .from(("private", "organisation_course_claims"))
+        .limit(MAX_PAYMENTS as u64 + 1)
+        .take()
+}
+fn starts_query(ids: &[&str]) -> SelectStatement {
+    Query::select()
+        .expr_as(text("claim_id"), "claim_id")
+        .expr_as(text("starts_at"), "starts_at")
+        .from(("private", "organisation_course_claim_times"))
+        .and_where(uuid_set("claim_id", ids))
+        .take()
+}
+pub(super) async fn claims(
+    db: &mut PgConnection,
+    visit: impl FnMut(PgRow) -> Result<(), ReadError>,
+) -> Result<(), ReadError> {
+    let (sql, args) = statement(&claims_query());
+    period::visit_limited(db, sqlx::query_with(sql, args), visit).await
+}
+pub(super) async fn starts(
+    db: &mut PgConnection,
+    mut ids: Vec<&str>,
+) -> Result<std::collections::HashMap<String, jiff::Timestamp>, ReadError> {
+    if ids.is_empty() {
+        return Ok(Default::default());
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    let (sql, args) = statement(&starts_query(&ids));
+    period::claim_starts(db, sqlx::query_with(sql, args)).await
+}
+pub(in crate::invoice_repository) fn signatures(view: &str) -> &'static [&'static str] {
+    use std::sync::LazyLock;
+    static SQL: LazyLock<[String; 2]> =
+        LazyLock::new(|| [claims_query(), starts_query(&[])].map(|q| statement(&q).0.0));
+    static LIST: LazyLock<[&str; 4]> = LazyLock::new(|| {
+        [
+            amendments::ORG_CLAIMS,
+            &SQL[0],
+            amendments::ORG_STARTS,
+            &SQL[1],
+        ]
+    });
+    match view {
+        "organisation_course_claims" => &LIST[..],
+        "organisation_course_claim_times" => &LIST[2..],
+        _ => &[],
+    }
+}

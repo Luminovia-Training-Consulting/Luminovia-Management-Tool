@@ -122,6 +122,7 @@ impl Bill {
 }
 #[path = "reconcile_dao.rs"]
 mod dao;
+pub(in crate::invoice_repository) use dao::signatures;
 use dao::{Projection::*, rows};
 #[derive(Default)]
 struct Facts {
@@ -231,19 +232,12 @@ pub(in crate::invoice_repository) const CLAIMS:&str="select c.currency,c.status:
 // Financial changes and lecturer terms have independent histories.
 // For equal financial timestamps the lowest UUID wins, as before.
 async fn claims(db: &mut PgConnection, ids: &[String]) -> Result<Vec<PgRow>, ReadError> {
-    let versions =
-        super::super::amendments::reduce(db, sqlx::query(VERSIONS).bind(ids), ids.len()).await?;
+    let versions = dao::versions(db, ids).await?;
     if versions.len() != ids.len() {
         return Err(ReadError::Denied);
     }
     let mut prices = HashMap::<String, (Timestamp, std::cmp::Reverse<String>)>::new();
-    for row in bounded(
-        sqlx::query(PRICES)
-            .bind(ids)
-            .bind(LIMIT)
-            .fetch_all(&mut *db)
-            .await?,
-    )? {
+    for row in dao::prices(db, ids).await? {
         let id: String = row.try_get(0)?;
         let key = (stamp(row.try_get(1)?)?, std::cmp::Reverse(row.try_get(2)?));
         let current = prices.entry(id).or_insert_with(|| key.clone());
@@ -259,15 +253,7 @@ async fn claims(db: &mut PgConnection, ids: &[String]) -> Result<Vec<PgRow>, Rea
     if !prices.is_empty() {
         return Err(ReadError::Invalid);
     }
-    bounded(
-        sqlx::query(CLAIMS)
-            .bind(keys)
-            .bind(numbers)
-            .bind(price_ids)
-            .bind(LIMIT)
-            .fetch_all(db)
-            .await?,
-    )
+    dao::claims(db, keys, numbers, price_ids).await
 }
 fn target<'a>(
     facts: &'a mut HashMap<String, Facts>,

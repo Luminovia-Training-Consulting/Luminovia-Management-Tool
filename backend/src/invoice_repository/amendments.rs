@@ -119,7 +119,7 @@ pub(super) async fn reduce<'query>(
 
 pub(super) async fn amounts(db: &mut PgConnection, scope: ScopeFor<'_>) -> Result<Vec<PgRow>> {
     let versions = latest(db, scope).await?;
-    picked(db, versions, AMOUNTS).await
+    picked(db, versions, terms_dao::Payload::Amounts).await
 }
 
 pub(super) fn total(row: &PgRow) -> Result<Value> {
@@ -133,101 +133,39 @@ pub(super) fn total(row: &PgRow) -> Result<Value> {
     Ok(json!({"total_amount":money(cents(total)?.into())?,"currency":currency}))
 }
 
-pub(super) const AMOUNTS: &str = "select a.id::text,a.job_id::text,a.title,a.company_internal,a.total_amount::text,a.currency,a.revised,a.revised_currency
-         from unnest($1::text[]::uuid[],$2::integer[]) picked(id,version)
-         join private.discovery_owned_amounts a on a.id=picked.id and a.version is not distinct from picked.version
-         order by a.job_id,a.id limit 251";
-
+mod legacy_signatures;
+mod terms_dao;
+pub(super) use super::period::Starts::{
+    Archive as ARCHIVE_STARTS, Release as RELEASE_STARTS, Reveal as REVEAL_STARTS,
+    Swap as SWAP_STARTS, Target as TARGET_STARTS,
+};
 pub(super) mod dao;
 
-// Pick the first two confirmed assignments before expanding their
-// revisions. Two amendments of one claim must never mimic two lecturers.
-const CORRECTION_VERSIONS: &str = "select id::text,version from private.correction_versions
- where id in (select c.id from private.correction_claim_index c order by c.id limit 2) limit 50001";
-const CHANGE_VERSIONS: &str = "select id::text,version from private.change_versions where id=any($1::text[]::uuid[]) limit 50001";
 pub(super) const INTAKE_DETACHMENT: &str = "select published,kind,starts_at::text,status from private.intake_detachment where id=$1::text::uuid and organisation_id=$2::text::uuid limit $3";
-pub(super) const LIBRARY_OFFER_SLOTS: &str = "select job_id::text as claim_id,starts_at::text from private.library_offer_slots where job_id=any($1::text[]::uuid[])";
 pub(super) const QUIZ_SLOTS: &str =
     "select starts_at::text from private.assessment_quiz_slots limit $1";
 
-pub(super) const ARCHIVE_STARTS: &str = "select id::text as claim_id,starts_at::text from private.academy_archive_sessions where id=any($1::text[]::uuid[])";
-pub(super) const TARGET_STARTS: &str = "select course_run_id::text as claim_id,starts_at::text from private.target_course_times where course_run_id=any($1::text[]::uuid[])";
-pub(super) const REVEAL_STARTS: &str = "select claim_id::text as claim_id,starts_at::text from private.reader_release_session_times where claim_id=any($1::text[]::uuid[])";
 pub(super) const ORG_CLAIMS: &str = "select job_id::text,claim_id::text,company_match,actor_claim from private.organisation_course_claims limit $1";
 pub(super) const ORG_STARTS: &str = "select claim_id::text,starts_at::text from private.organisation_course_claim_times where claim_id=any($1::text[]::uuid[])";
-pub(super) const RELEASE_STARTS: &str = "select claim_id::text,starts_at::text from private.release_session_times where claim_id=any($1::text[]::uuid[])";
-pub(super) const SWAP_STARTS: &str = "select job_id::text as claim_id,starts_at::text from private.swap_job_times where job_id=any($1::text[]::uuid[])";
 pub(super) const CORRECTION_STARTS: &str = "select claim_id::text,starts_at::text from private.correction_active_assignment_sessions where claim_id=$1::text::uuid";
-const CORRECTION:&str="select id::text,lecturer_id::text,own,amount::text,total_amount::text,terms,rate_unit,currency,contract_id::text,ledger,gross_amount::text,gross_total_amount::text,organisation_id::text,ledger_currency,accepted::text,version,invoiced,under_review,billed,reserved
- from private.correction_terms_v2 c
- join unnest($1::text[]::uuid[],$2::integer[]) picked(claim_key,revision_number)
- on c.id=picked.claim_key and c.version is not distinct from picked.revision_number
- order by c.id limit 2";
-const CHANGE:&str="select id::text,job_id::text,lecturer_id::text,course_run_id::text,staff,commissioned,
- claim_status::text,title,time_zone,delivery_type,location,description,lifecycle_version,job_status::text,capacity::integer,company_internal,
- amount::text,total_amount::text,currency,rate_unit,terms,display_name,version,accepted::text,effective_rate,effective_total,requires_contract,teacher,replacement,released,submitted,readiness_version,meeting_url,
- gross_amount::text,gross_total_amount::text,gross_currency,ledger_company::text,run_company::text,disclosed,sibling,invoiced,billed,under_review,reserved,requested,request_kind_matches,request_run_matches,evidence
- from private.change_source_v4 c
- join unnest($1::text[]::uuid[],$2::integer[]) picked(claim_key,revision_number)
- on c.id=picked.claim_key and c.version is not distinct from picked.revision_number limit 50001";
-
-const SERIES: &str = "select c.id::text,c.title,c.status,c.currency,c.mine,c.company_internal,c.total_amount::text,c.invoiced,
-        c.contract_id::text,c.created_at::text,c.amendment::text,c.amended,
-        exists(select from private.series_exceptions e where e.claim_id=c.id and e.revoked_at is null) as exception,
-        exists(select from private.series_corrections a where a.claim_id=c.id and a.withdrawn_at is null) as correction
-        from private.series_terms c
- join unnest($1::text[]::uuid[],$2::integer[]) picked(claim_key,revision_number)
- on c.id=picked.claim_key and c.version is not distinct from picked.revision_number limit 50001";
-const SERIES_VERSIONS: &str = "select id::text,version from private.series_versions where id=any($1::text[]::uuid[]) limit 50001";
-const SUBMISSION: &str = "select c.id::text,c.job_id::text,c.status,c.invoiced,c.company_internal,s.currency::text,
- s.amended,s.total_amount::text,s.amendment::text from private.case_claims c
- join private.series_terms s on s.id=c.id
- join unnest($1::text[]::uuid[],$2::integer[]) picked(claim_key,revision_number)
- on s.id=picked.claim_key and s.version is not distinct from picked.revision_number where c.mine order by c.id limit 50001";
-const SUBMISSION_VERSIONS: &str = "select id::text,version from private.series_versions where mine and id=any($1::text[]::uuid[]) limit 50001";
-
 pub(super) async fn selected_terms(
     db: &mut PgConnection,
     edit: TermsFor<'_>,
 ) -> Result<Vec<PgRow>> {
-    let (query, statement, limit) = match edit {
-        TermsFor::Submission(ids) => (
-            sqlx::query(SUBMISSION_VERSIONS).bind(ids),
-            SUBMISSION,
-            super::MAX_PAYMENTS,
-        ),
-        TermsFor::Series(ids) => (
-            sqlx::query(SERIES_VERSIONS).bind(ids),
-            SERIES,
-            super::MAX_PAYMENTS,
-        ),
-        TermsFor::Change(ids) => (
-            sqlx::query(CHANGE_VERSIONS).bind(ids),
-            CHANGE,
-            super::MAX_PAYMENTS,
-        ),
-        TermsFor::Correction => (sqlx::query(CORRECTION_VERSIONS), CORRECTION, 2),
-    };
-    let versions = reduce(db, query, limit).await?;
-    picked(db, versions, statement).await
+    let (payload, versions) = terms_dao::latest(db, edit).await?;
+    picked(db, versions, payload).await
 }
 
 async fn picked(
     db: &mut PgConnection,
     mut versions: Versions,
-    statement: &'static str,
+    payload: terms_dao::Payload,
 ) -> Result<Vec<PgRow>> {
     if versions.is_empty() {
         return Ok(Vec::new());
     }
-    let (keys, numbers): (Vec<_>, Vec<_>) =
-        versions.iter().map(|(key, n)| (key.as_str(), *n)).unzip();
-    let rows = sqlx::query(statement)
-        .bind(&keys)
-        .bind(numbers)
-        .fetch_all(db)
-        .await?;
-    if rows.len() != keys.len() {
+    let rows = terms_dao::read(db, payload, &versions).await?;
+    if rows.len() != versions.len() {
         return Err(STALE);
     }
     for row in &rows {
@@ -274,15 +212,15 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
             commission::allowed(view)
         }
         "earning_versions" | "earning_terms" | "earning_reviews" => earnings::allowed(view),
-        "grading_attempt_history" => &[attempt_history::GRADE_KEYS, attempt_history::GRADES],
-        "paths_attempt_history" => &[attempt_history::PATH_KEYS, attempt_history::PATHS],
+        "grading_attempt_history" => attempt_history::signatures(view),
+        "paths_attempt_history" => attempt_history::signatures(view),
         "learning_grade_history" => assessment::allowed(view),
         "learning_submission_history" => assessment::allowed(view),
-        "materials_source_versions" => &[catalogue::SOURCE_VERSIONS],
-        "materials_source_payload" => &[catalogue::SOURCE_PAYLOAD],
+        "materials_source_versions" => catalogue::signatures(view),
+        "materials_source_payload" => catalogue::signatures(view),
         "passport_versions" | "passport_attestations" => super::edge_users::dao::signatures(view),
-        "analytics_job_times" => &[super::analytics::JOBS, super::vacancies::ANALYTICS_TIMES],
-        "control_job_times" => &[super::control::JOBS, super::vacancies::CONTROL_TIMES],
+        "analytics_job_times" => super::period::starts_dao::signatures(view),
+        "control_job_times" => super::period::starts_dao::signatures(view),
         "ws_repeat_candidates" | "ws_pending_draws" | "ws_prompt_facts_v2" => {
             super::workspace::allowed(view)
         }
@@ -291,30 +229,30 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
         | "forecast_terms"
         | "staff_platform_versions"
         | "staff_platform_terms" => staff::allowed(view),
-        "reconcile_versions" => &[reconciliation::VERSIONS],
-        "reconcile_prices" => &[reconciliation::PRICES],
-        "reconcile_terms" | "reconcile_gross" => &[reconciliation::CLAIMS],
+        "reconcile_versions" => reconciliation::signatures(view),
+        "reconcile_prices" => reconciliation::signatures(view),
+        "reconcile_terms" | "reconcile_gross" => reconciliation::signatures(view),
         "analytics_revisions" => &[super::analytics::VERSIONS],
         "analytics_terms" => &[super::analytics::CLAIMS],
-        "series_versions" => &[SERIES_VERSIONS, SUBMISSION_VERSIONS],
-        "series_terms" => &[SERIES, SUBMISSION],
-        "correction_versions" => &[CORRECTION_VERSIONS],
+        "series_versions" => terms_dao::allowed(view),
+        "series_terms" => terms_dao::allowed(view),
+        "correction_versions" => terms_dao::allowed(view),
         "intake_detachment" => &[INTAKE_DETACHMENT],
         "assessment_quiz_slots" => &[QUIZ_SLOTS],
-        "library_offer_slots" => &[LIBRARY_OFFER_SLOTS],
+        "library_offer_slots" => super::period::starts_dao::signatures(view),
         "paths_run_sessions" => super::pathways::start_signatures(),
-        "academy_archive_sessions" => &[ARCHIVE_STARTS],
-        "target_course_times" => &[TARGET_STARTS],
-        "reader_release_session_times" => &[REVEAL_STARTS],
-        "organisation_course_claims" => &[ORG_CLAIMS, ORG_STARTS],
-        "organisation_course_claim_times" => &[ORG_STARTS],
-        "release_session_times" => &[RELEASE_STARTS],
-        "swap_job_times" => &[SWAP_STARTS],
+        "academy_archive_sessions" => super::period::starts_dao::signatures(view),
+        "target_course_times" => super::period::starts_dao::signatures(view),
+        "reader_release_session_times" => super::period::starts_dao::signatures(view),
+        "organisation_course_claims" => super::organisations::signatures(view),
+        "organisation_course_claim_times" => super::organisations::signatures(view),
+        "release_session_times" => super::period::starts_dao::signatures(view),
+        "swap_job_times" => super::period::starts_dao::signatures(view),
         "correction_active_assignment_sessions" => &[CORRECTION_STARTS],
-        "correction_terms_v2" => &[CORRECTION],
-        "change_versions" => &[CHANGE_VERSIONS],
-        "change_source_v4" => &[CHANGE],
-        "discovery_owned_amounts" => &[AMOUNTS],
+        "correction_terms_v2" => terms_dao::allowed(view),
+        "change_versions" => terms_dao::allowed(view),
+        "change_source_v4" => terms_dao::allowed(view),
+        "discovery_owned_amounts" => terms_dao::allowed(view),
         "discovery_revision_terms" | "discovery_revision_place" => dao::allowed(false),
         "discovery_revision_fee" => dao::allowed(true),
         _ => &[],

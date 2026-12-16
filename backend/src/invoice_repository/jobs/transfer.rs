@@ -258,13 +258,9 @@ pub(super) async fn propose(db: &mut PgConnection, p: Proposal) -> Result<Value>
     if until <= now {
         return Err(STALE);
     }
-    sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS_5,
-    )
-    .bind(&claim)
-    .bind(utc(now))
-    .execute(&mut *db)
-    .await?;
+    crate::invoice_repository::jobs::decision_dao::expire(&claim, &utc(now))
+        .apply(db)
+        .await?;
     let hash = format!("{:x}", Sha256::digest(canonical(&quote.terms).as_bytes()));
     let key = changes_dao::Transfer {
         claim: &claim,

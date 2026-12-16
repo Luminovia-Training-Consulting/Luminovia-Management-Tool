@@ -79,7 +79,9 @@ async fn read(db: &mut PgConnection, mut p: Page, limit: i64, mode: Mode) -> Res
         // An inclusive visible anchor yields the same page as an exclusive
         // cursor at the next physical row, without reading a hidden message.
         let anchor = id(p.p_before_id.as_deref().ok_or(BAD)?)?;
-        let Some(at)=sqlx::query_scalar::<_,String>("select created_at::text from private.history_messages where id=$1::text::uuid and deleted_at is null").bind(&anchor).fetch_optional(&mut *db).await? else{return Ok(Value::Null)};
+        let Some(at) = dao::anchor(db, &anchor).await? else {
+            return Ok(Value::Null);
+        };
         p.p_before_at = Some(super::super::records::instant(&at)?);
     }
     let mut cursor = Cursor::new(p.p_before_at, p.p_before_id, limit, 100)?;
@@ -99,29 +101,7 @@ async fn scan(
     // Bound each database fetch and decryption call. A search may span
     // multiple batches before enough matches have been found.
     loop {
-        // Select a fixed seek predicate in Rust, keeping the tuple index
-        // usable for later pages even after PostgreSQL caches a generic plan.
-        macro_rules! page {
-            ($predicate:literal) => {sqlx::query(concat!(
-                "select id::text, room_id::text, sender_id::text, sender_name, ciphertext,
-                 document_id::text, created_at::text, edited_at::text, deleted_at::text, content_version
-                 from private.history_messages m where (not $1 or deleted_at is null) ",
-                 $predicate," order by m.created_at desc,m.id desc limit $2"
-            )).bind(!search.is_empty()).bind(batch)};
-        }
-        let query = match (cursor.at.as_deref(), cursor.key.as_deref()) {
-            (None, None) => page!(""),
-            (Some(at), Some(key)) => {
-                let q = if inclusive {
-                    page!("and (created_at,id)<=($3::text::timestamptz,$4::text::uuid)")
-                } else {
-                    page!("and (created_at,id)<($3::text::timestamptz,$4::text::uuid)")
-                };
-                q.bind(at).bind(key)
-            }
-            _ => return Err(BAD),
-        };
-        let rows = query.fetch_all(&mut *db).await?;
+        let rows = dao::page(db, cursor, inclusive, !search.is_empty(), batch).await?;
         let rows = projection::reveal(rows, projection::message).await?;
         let Some(last) = rows.last() else { break };
         cursor.at = Some(text(&last["created_at"])?.into());
@@ -199,9 +179,7 @@ async fn decorate(
 // The projection never supplies another person's reaction identity.
 async fn reactions(db: &mut PgConnection, keys: &[String]) -> Result<BTreeMap<String, Vec<Value>>> {
     let mut result = BTreeMap::<String, Vec<Value>>::new();
-    let mut stream=sqlx::query_as::<_,(String,String,bool)>(
- "select id::text,emoji,mine from private.history_reaction_facts where id=any($1::text[]::uuid[]) order by id,emoji")
- .bind(keys).fetch(db);
+    let mut stream = dao::reactions(db, keys);
     let mut current: Option<(String, String, i64, bool)> = None;
     let mut emit = |(key, emoji, count, mine): (String, String, i64, bool)| {
         result

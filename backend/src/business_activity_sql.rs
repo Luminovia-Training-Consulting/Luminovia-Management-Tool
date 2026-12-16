@@ -168,8 +168,6 @@ commands! {
     ("private", "course_class_assignments", "course_id", "all") {
         CREATED_PLACEMENT_WRITE_ASSIGNMENT: "created",
             "insert into private.placement_write_assignment(course_id,organisation_id,class_id,version) values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4)", "course_id";
-        CREATED_CALENDAR_ASSIGNMENT: "created",
-            "insert into private.calendar_assignment(course_id,organisation_id,class_id,version) values($1::text::uuid,$2::text::uuid,$3::text::uuid,1)", "$1::text::uuid";
     }
     ("private", "course_classes", "id", "all") {
         CREATED_CLASS_WRITE_CLASSES: "created",
@@ -186,8 +184,6 @@ commands! {
     ("private", "course_exam_settings", "run_id", "all") {
         CREATED_EXAM_LOCK_SETTINGS: "created",
             "insert into private.exam_lock_settings(run_id,required,version,updated_by,updated_at) values($1::text::uuid,$2,$3,auth.uid(),$4::text::timestamptz)", "run_id";
-        CREATED_CALENDAR_EXAM: "created",
-            "insert into private.calendar_exam(run_id,required,updated_by) values($1::text::uuid,true,auth.uid())", "$1::text::uuid";
         CREATED_TIMED_SCHEDULE_SETTINGS: "created",
             "insert into private.timed_schedule_settings(run_id,required,version,updated_by)
  values($1::text::uuid,true,1,auth.uid())", "run_id";
@@ -235,20 +231,6 @@ commands! {
         CREATED_HANDOFF_WRITE_NEW: "created",
             "insert into private.handoff_write_new(original_claim_id,job_id,target_user_id,proposed_by,request_id,reason,quote,quote_hash,pricing_context,expires_at)
  values($1::text::uuid,$2::text::uuid,$3::text::uuid,auth.uid(),$4::text::uuid,$5,$6::text::jsonb,$7,$8::text::jsonb,$9::text::timestamptz) returning id::text", "id::uuid", "", "*";
-    }
-    ("private", "learning_program_courses", "program_id", "all") {
-        DELETED_PATH_WRITE_STEPS: "deleted",
-            "delete from private.path_write_steps where program_id=$1::text::uuid", "program_id";
-        CREATED_PATH_WRITE_STEPS: "created",
-            "insert into private.path_write_steps(program_id,position,course_id,title,curriculum_course_id) select $1::text::uuid,x.pos::int,x.run::uuid,x.title,x.original::uuid from unnest($2::text[],$3::text[],$4::text[]) with ordinality as x(run,title,original,pos)", "program_id";
-    }
-    ("private", "learning_program_members", "program_id", "all") {
-        CREATED_PATH_ENROL_MEMBERS: "created",
-            "insert into private.path_enrol_members(program_id,user_id) values($1::text::uuid,$2::text::uuid)", "$1::text::uuid";
-    }
-    ("private", "learning_programs", "id", "all") {
-        CREATED_PATH_WRITE_PROGRAM: "created",
-            "insert into private.path_write_program(id,organisation_id,title,description,sequential,archived_at) values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6::text::timestamptz)", "id";
     }
     ("private", "portal_announcements", "id", "all") {
         UPDATED_ASSIST_EDIT_NOTICES: "updated",

@@ -4,7 +4,15 @@ use super::business_activity::sql;
 use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 #[path = "../../single_capacity_sql.rs"]
-pub(super) mod queries;
+mod queries;
+use luminovia_backend::invoice_repository::CapacityWrite;
+// Prior installer inputs remain valid during the rolling upgrade.
+pub(crate) const ASSIGNMENT: &str = "update private.removal_assignment_capacity set status=$1,capacity=$4 where id=$2::text::uuid and status=$3";
+pub(crate) const DEPENDENTS: &str = "update private.removal_dependent_capacity j set status=$1,capacity=x.positions from unnest($2::text[],$3::integer[]) x(id,positions) where j.id=x.id::uuid";
+
+pub(crate) const COMMISSION: &str = "update private.commission_job set amount=0,total_amount=0,terms_version=$2,capacity=1 where id=$1::text::uuid and terms_version=$3";
+pub(crate) const PRICE: &str = "update private.price_job set terms_version=$3,capacity=1 where id=$1::text::uuid and terms_version=$2";
+pub(crate) const DEFAULTS: &str = "update private.price_unclaimed_jobs j set terms_version=x.revision,capacity=1 from unnest($1::text[],$2::integer[]) x(id,revision) where j.id=x.id::uuid";
 
 const FUNCTION_SHA: &str = "5c818eb290d784aba1ec3d2891ed7b3ea5e5ed04ad2fef97629e2b5a87200763";
 
@@ -30,12 +38,16 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     // Only expose occupancy for authorized historical multi-position orders.
     for &(source, name) in queries::Source::ALL {
         let lookup = source.lookup();
+        let bound =
+            luminovia_backend::invoice_repository::builder::statement(&source.retained_query(""))
+                .0
+                .0;
         writeln!(
             out,
             r#"create or replace view private.retained_{name} with(security_barrier=true) as
  select c.job_id,true as occupied from public.job_claims c join public.jobs j on j.id=c.job_id
  where session_user='{login}'::name and current_user='authenticated'::name and auth.uid() is not null
- and current_query() collate "C"='{lookup}'
+ and current_query() collate "C" in ('{lookup}', $capacity${bound}$capacity$)
  and j.capacity>1 and c.status='confirmed' and j.id in(select id from private.{name});
 revoke all on private.retained_{name} from public,anon,service_role,authenticated;
 grant select on private.retained_{name} to authenticated;"#
@@ -54,9 +66,12 @@ grant select on private.retained_{name} to authenticated;"#
         sql::REVIEWED_UPDATED_CREATE_JOB_JOBS,
         sql::REVIEWED_UPDATED_IMPORT_JOBS,
         luminovia_backend::invoice_repository::filled_job_statement(),
-        queries::COMMISSION,
-        queries::PRICE,
-        queries::DEFAULTS,
+        COMMISSION,
+        CapacityWrite::Commission.signature(),
+        PRICE,
+        CapacityWrite::Price.signature(),
+        DEFAULTS,
+        CapacityWrite::Defaults.signature(),
     ]);
     let legacy = matches(&[
         luminovia_backend::invoice_repository::AcademyWrite::Archive.signature(),
@@ -83,7 +98,12 @@ grant select on private.retained_{name} to authenticated;"#
     ]);
     // Only exact removal-view writes qualify. Their respective gates pin
     // the separately provisioned login, operation, target and permit.
-    let removal = matches(&[queries::ASSIGNMENT, queries::DEPENDENTS]);
+    let removal = matches(&[
+        ASSIGNMENT,
+        DEPENDENTS,
+        CapacityWrite::Assignment.signature(),
+        CapacityWrite::Dependents.signature(),
+    ]);
     writeln!(
         out,
         r#"lock table public.jobs in share row exclusive mode;

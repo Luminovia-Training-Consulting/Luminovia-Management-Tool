@@ -24,12 +24,13 @@ pub(super) struct Links {
     p_terms_url: Option<String>,
 }
 async fn admin(db: &mut PgConnection) -> Result<String> {
+    use crate::invoice_repository::row_dao;
     for lock in [
-        "select installation_id from private.branding_edit_installation for share",
-        "select id from private.branding_edit_actor for share",
-        "select role from private.branding_edit_roles order by role for share",
+        row_dao::branding_edit_installation(),
+        row_dao::branding_edit_actor(),
+        row_dao::branding_edit_roles(),
     ] {
-        if sqlx::query(lock).fetch_all(&mut *db).await?.is_empty() {
+        if lock.all(db).await?.is_empty() {
             return Err(DENIED);
         }
     }

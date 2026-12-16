@@ -1,7 +1,8 @@
 use super::*;
 
 mod wire_read_dao;
-pub use wire_read_dao::path_program_create_hooks;
+pub(super) use wire_read_dao::{Change, enrol_member, update_program};
+pub use wire_read_dao::{path_program_create_hooks, path_step_signature};
 
 pub(super) async fn begin(
     db: &mut PgConnection,
@@ -174,47 +175,37 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
     };
     if previous.is_some() {
         let next = version.checked_add(1).ok_or(STALE)?;
-        let changed = sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_PATH_WRITE_PROGRAM,
+        update_program(
+            db,
+            &pid,
+            version,
+            next,
+            Change::Details {
+                title,
+                description,
+                sequential: q.p_sequential,
+                archived: at,
+            },
         )
-        .bind(title)
-        .bind(description)
-        .bind(q.p_sequential)
-        .bind(at)
-        .bind(next)
-        .bind(&pid)
-        .bind(version)
-        .execute(&mut *db)
         .await?;
-        if changed.rows_affected() != 1 {
-            return Err(STALE);
-        }
     } else {
-        wire_read_dao::create_program(db, &pid, &org, title, description, q.p_sequential, at.as_deref())
-            .await?;
+        wire_read_dao::create_program(
+            db,
+            &pid,
+            &org,
+            title,
+            description,
+            q.p_sequential,
+            at.as_deref(),
+        )
+        .await?;
     }
     if !same {
-        sqlx::query(crate::invoice_repository::business_activity::DELETED_PATH_WRITE_STEPS)
-            .bind(&pid)
-            .execute(&mut *db)
-            .await?;
-        let names: Vec<_> = ids
-            .iter()
-            .map(|key| titles.remove(key).ok_or(DENIED))
-            .collect::<Result<_>>()?;
-        sqlx::query(
-            crate::invoice_repository::taxonomy::arm(
-                db,
-                crate::invoice_repository::business_activity::CREATED_PATH_WRITE_STEPS,
-            )
-            .await?,
-        )
-        .bind(&pid)
-        .bind(&ids)
-        .bind(&names)
-        .bind(&ids)
-        .execute(&mut *db)
-        .await?;
+        let items = ids
+            .into_iter()
+            .map(|key| titles.remove(&key).map(|name| (key, name)).ok_or(DENIED))
+            .collect::<Result<Vec<_>>>()?;
+        wire_read_dao::replace_steps(db, &pid, items).await?;
     }
     audit(
         db,

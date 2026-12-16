@@ -7,6 +7,7 @@ use std::io::{self, Write};
 mod queries;
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
+    let [typed_topics,typed_owner]=luminovia_backend::invoice_repository::taxonomy_lock_signatures();
     let owner = queries::OWNER_LOCK;
     let topics = queries::TOPIC_LOCK;
     let actor = format!(
@@ -19,10 +20,10 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
  select distinct 1 guard from public.topics where false;
 create or replace view private.taxonomy_selected_topics with(security_barrier=true) as
  select id,archived_at from public.topics where {actor}
- and current_query() collate "C"=$topics${topics}$topics$ with local check option;
+ and current_query() collate "C" in ($topics${topics}$topics$, $topics${typed_topics}$topics$) with local check option;
 create or replace view private.taxonomy_changed_runs with(security_barrier=true) as
  select id,template_id,organisation_id from public.course_runs r where {actor}
- and current_query() collate "C"=$owner${owner}$owner$
+ and current_query() collate "C" in ($owner${owner}$owner$, $owner${typed_owner}$owner$)
  and r.xmin in(select transactionid from pg_locks where locktype='transactionid'
  and granted and mode='ExclusiveLock' and pid=pg_backend_pid());
 create or replace view private.taxonomy_run_templates with(security_barrier=true) as
@@ -81,6 +82,7 @@ impl Hook {
         let allowed = statements
             .iter()
             .copied()
+            .chain((*table == "private.learning_program_courses").then(luminovia_backend::invoice_repository::path_step_signature))
             .chain((*table == "public.course_runs").then(|| luminovia_backend::invoice_repository::AcademyWrite::Publish.signature()))
             .map(|s| format!("'{:x}'", Sha256::digest(s.as_bytes())))
             .collect::<Vec<_>>()
@@ -224,7 +226,7 @@ const HOOKS: &[Hook] = &[
         digest: "98d143012c8a0c2d62c040e0501b13eed274ffce3c01b1bff19ed178eade06b5",
         original: "",
         guard: "current_setting('request.path',true)='/rpc/save_learning_program' and new.curriculum_course_id is not distinct from new.course_id",
-        statements: &[sql::CREATED_PATH_WRITE_STEPS],
+        statements: &[],
     },
 ];
 

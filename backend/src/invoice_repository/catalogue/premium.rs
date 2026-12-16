@@ -80,14 +80,10 @@ pub(super) async fn activation(db: &mut PgConnection, p: Activation) -> Result<V
     let current = locked(db).await?;
     let staff = current["can_delegate"] == true;
     let (field, command) = match p.p_field.as_str() {
-        "delegation" if staff => (
-            "delegated",
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_LMS_ENTITLED,
-        ),
-        "activation" if current["entitled"] == true && (staff || current["delegated"] == true) => (
-            "active",
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_LMS_SETTINGS,
-        ),
+        "delegation" if staff => ("delegated", wire_read_dao::Setting::Delegation),
+        "activation" if current["entitled"] == true && (staff || current["delegated"] == true) => {
+            ("active", wire_read_dao::Setting::Activation)
+        }
         "delegation" | "activation" => return Err(DENIED),
         _ => return Err(BAD),
     };
@@ -110,19 +106,8 @@ pub(super) async fn activation(db: &mut PgConnection, p: Activation) -> Result<V
     consent_effects::epoch(db, &key).await?;
     let next = version.checked_add(1).ok_or(STALE)?;
     let at = utc(Timestamp::now());
-    let affected = if field == "active" {
-        wire_read_dao::update_settings(db, p.p_enabled, next, at, version, epoch).await?
-    } else {
-        sqlx::query(command)
-            .bind(p.p_enabled)
-            .bind(next)
-            .bind(at)
-            .bind(version)
-            .bind(epoch)
-            .execute(&mut *db)
-            .await?
-            .rows_affected()
-    };
+    let affected =
+        wire_read_dao::update_settings(db, command, p.p_enabled, next, at, version, epoch).await?;
     if affected != 1 {
         return Err(STALE);
     }
@@ -192,17 +177,16 @@ pub(super) async fn entitle(
         let epoch =
             consent_effects::next_epoch(epoch, prior, old && activation, enabled && activation)?;
         consent_effects::epoch(db, key).await?;
-        if sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_LMS_ENTITLED_2,
+        if wire_read_dao::update_settings(
+            db,
+            wire_read_dao::Setting::Entitlement,
+            enabled,
+            next,
+            utc(Timestamp::now()),
+            prior,
+            epoch,
         )
-        .bind(enabled)
-        .bind(next)
-        .bind(utc(Timestamp::now()))
-        .bind(prior)
-        .bind(epoch)
-        .execute(&mut *db)
         .await?
-        .rows_affected()
             != 1
         {
             return Err(STALE);

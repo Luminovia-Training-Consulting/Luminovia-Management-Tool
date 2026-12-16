@@ -183,11 +183,11 @@ another. Individual files are also checked against their original baseline. Newl
 legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
-The current inventory has 2,466 explicit SQLx query prefixes in 591
-source files. Of these, 2,062 occur in 402 files named `dao.rs` or ending in
+The current inventory has 2,424 explicit SQLx query prefixes in 554
+source files. Of these, 2,161 occur in 422 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 2,042 bound statement calls,
-including 2,021 in DAOs. The remaining 424 SQLx markers form the
+markers alone cannot prove use of a builder. There are 2,146 bound statement calls,
+including 2,123 in DAOs. The remaining 278 SQLx markers form the
 upper bound checked by the regression test.
 
 Install the reader rules before enabling the new DAO statements. The installer
@@ -365,7 +365,21 @@ the installer. The three prior digests remain accepted during rollout.
 Each review writes its audit row and the journal entry for supported kinds
 in a single statement. The document selector uses the login-scoped target,
 the uploading owner and the acknowledgement check even in nested scopes.
-Other deletion adapters and the policy fingerprint still need migration.
+The policy DAO reads the worker role, storage permissions, FK definition,
+trigger bodies, role policies and view definitions. The fingerprint retains
+PostgreSQL signature order for functions and uses byte order in Rust for the
+other sections to match the previous C collation. The policy's JSON array
+serialization remains a catalogue compatibility requirement. It preserves
+the exact bytes used by installed policy digests. Reader inspection runs
+inside a read-only repeatable-read transaction. Dynamic reviewed selectors
+and some legacy activity journals still need migration.
+
+The capacity DAO shares five statement signatures with the reader.
+Commission and price edits require the previous terms version. Batched
+policy updates and retained teacher counts bind equal-length key and value
+arrays. The reader accepts the prior and current signatures during rollout.
+The query inventory still includes 23 bound call sites outside files named
+as DAOs. The unconverted marker count alone cannot certify layer isolation.
 
 The removal DAO validates the numeric view suffix and binds an array of
 reviewed keys. It breaks document version cycles, retries only foreign key
@@ -510,7 +524,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 831 files for review. Comments, documentation
+The current scan flagged 792 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

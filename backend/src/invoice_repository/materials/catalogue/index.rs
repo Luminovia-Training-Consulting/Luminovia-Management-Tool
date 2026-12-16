@@ -144,29 +144,20 @@ pub(super) async fn list(db: &mut PgConnection, search: &str, offset: i32) -> Re
         skip: offset as usize,
         ..Default::default()
     };
-    // A cursor limits transfer even when one organisation has many courses.
-    // Stop only after the complete equal-title group that fills this page.
-    sqlx::query(
-        "declare material_catalogue no scroll cursor for
-         select s.id::text from private.materials_source_scope s
-         where s.published_content order by s.title,s.id limit 50001",
-    )
-    .persistent(false)
-    .execute(&mut *db)
-    .await?;
+    // Keep pages bounded and resume on the same database-collated title and UUID.
+    let mut after = None;
     let mut scanned = 0;
     'sources: loop {
         // Keep the database title collation, then read at most eight full
         // curricula at a time in precisely that order.
-        let batch: Vec<String> = sqlx::query_scalar("fetch forward 64 from material_catalogue")
-            .persistent(false)
-            .fetch_all(&mut *db)
-            .await?;
+        let limit = (MAX_PAYMENTS + 1 - scanned).min(64);
+        let batch = dao::sources(db, after.as_ref(), limit as u64).await?;
         if batch.is_empty() {
             break;
         }
-        let last = batch.len() < 64;
-        let ids = batch.iter().map(String::as_str).collect::<Vec<_>>();
+        let last = batch.len() < limit;
+        after = batch.last().cloned();
+        let ids = batch.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>();
         let mut selected = versions(db, &ids).await?;
         for chunk in ids.chunks(8) {
             let numbers = chunk
@@ -187,10 +178,6 @@ pub(super) async fn list(db: &mut PgConnection, search: &str, offset: i32) -> Re
             break;
         }
     }
-    sqlx::query("close material_catalogue")
-        .persistent(false)
-        .execute(db)
-        .await?;
     results.finish_group();
     let next = (results.items.len() > PAGE && offset <= 9980).then_some(offset + 20);
     results.items.truncate(PAGE);

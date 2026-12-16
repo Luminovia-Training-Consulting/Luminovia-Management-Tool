@@ -145,9 +145,8 @@ pub(super) async fn read(db: &mut PgConnection, input: Course) -> Result<Value> 
         .await?
         .ok_or(DENIED)?;
     let rows = super::dao::jobs(db).await?;
-    use crate::invoice_repository::{amendments, period};
     let mut selected = HashMap::<String, (bool, bool, String)>::new();
-    period::bounded_rows(db, sqlx::query(amendments::ORG_CLAIMS), |row| {
+    super::dao::claims(db, |row| {
         let job: &str = row.try_get("job_id")?;
         let id: &str = row.try_get("claim_id")?;
         if selected
@@ -167,7 +166,7 @@ pub(super) async fn read(db: &mut PgConnection, input: Course) -> Result<Value> 
     })
     .await?;
     let claim_ids = selected.values().map(|(_, _, id)| id.as_str()).collect();
-    let first_active = period::earliest(db, amendments::ORG_STARTS, claim_ids).await?;
+    let first_active = super::dao::starts(db, claim_ids).await?;
     let observed = Timestamp::now();
     let visible = rows
         .iter()

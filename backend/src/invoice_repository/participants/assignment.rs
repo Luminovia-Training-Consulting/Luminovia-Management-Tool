@@ -23,23 +23,7 @@ pub(crate) async fn membership_state(
     room: &str,
     source: MembershipSource,
 ) -> Result<MembershipState> {
-    let sql = match source {
-        MembershipSource::ParticipantAssignment => "select m.room_id is not null member_exists,m.removed_at is null active,
-                o.manual,o.unknown,o.room_id is not null origin_exists
-         from (select 1) seed
-         left join lateral (select room_id,removed_at from private.participant_assign_members
-           where room_id=$1::text::uuid for update) m on true
-         left join lateral (select room_id,manual,unknown from private.participant_assign_origins
-           where room_id=$1::text::uuid and (m.room_id is null or m.room_id=$1::text::uuid) for update) o on true",
-        MembershipSource::PathwayEnrolment => "select m.room_id is not null member_exists,m.removed_at is null active,
-                o.manual,o.unknown,o.room_id is not null origin_exists
-         from (select 1) seed
-         left join lateral (select room_id,removed_at from private.path_enrol_chat
-           where room_id=$1::text::uuid for update) m on true
-         left join lateral (select room_id,manual,unknown from private.path_enrol_origins
-           where room_id=$1::text::uuid and (m.room_id is null or m.room_id=$1::text::uuid) for update) o on true",
-    };
-    let row = sqlx::query(sql).bind(room).fetch_one(&mut *db).await?;
+    let row = wire_read_dao::membership(db, room, source).await?;
     let member_exists: bool = row.try_get("member_exists")?;
     let active = member_exists.then(|| row.try_get("active")).transpose()?;
     let origin = if row.try_get::<bool, _>("origin_exists")? {

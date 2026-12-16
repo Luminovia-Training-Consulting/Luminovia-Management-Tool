@@ -1,7 +1,9 @@
 //! Copy only a lesson from the current revision. Never copy a source share ID
 //! into another course, even when both courses have the same organisation.
 use super::*;
+mod dao;
 mod index;
+pub(in crate::invoice_repository) use dao::signatures;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -83,18 +85,7 @@ async fn pick(
     if refs.len() > validate::MATERIALS {
         return Err(INVALID);
     }
-    let rows = super::super::ordered_rows::first(
-        db,
-        sqlx::query(
-            "select s.id::text,d.id::text from private.materials_resources s
- join private.materials_resources d on d.version_id=s.version_id and d.run_id=$1::text::uuid
- where s.run_id=$2::text::uuid and s.id=any($3::text[]::uuid[]) order by s.id,d.id",
-        )
-        .bind(run)
-        .bind(source)
-        .bind(&refs),
-    )
-    .await?;
+    let rows = dao::links(db, run, source, &refs).await?;
     let mut map = BTreeMap::<String, String>::new();
     for row in rows {
         map.insert(row.try_get(0)?, row.try_get(1)?);
@@ -120,7 +111,7 @@ async fn versions(
     db: &mut PgConnection,
     ids: &[&str],
 ) -> Result<super::super::amendments::Versions> {
-    super::super::amendments::reduce(db, sqlx::query(SOURCE_VERSIONS).bind(ids), ids.len()).await
+    dao::versions(db, ids).await
 }
 
 async fn payloads(
@@ -131,11 +122,7 @@ async fn payloads(
     if ids.len() > 8 || ids.len() != numbers.len() {
         return Err(INVALID);
     }
-    let rows = sqlx::query(SOURCE_PAYLOAD)
-        .bind(ids)
-        .bind(numbers)
-        .fetch_all(db)
-        .await?;
+    let rows = dao::payloads(db, ids, numbers).await?;
     if rows.len() != ids.len() {
         return Err(CONFLICT);
     }

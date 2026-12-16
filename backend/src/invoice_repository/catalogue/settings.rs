@@ -57,12 +57,7 @@ pub(super) async fn patch(db: &mut PgConnection, p: Patch) -> Result<Value> {
     let version = next(row.try_get("version")?)?;
     wire_read_dao::ui(db, theme, collapsed, version, utc(Timestamp::now())).await?;
     if let Some(locale) = v["language"].as_str() {
-        sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_SETTINGS_PROFILE,
-        )
-        .bind(locale)
-        .fetch_one(&mut *db)
-        .await?;
+        catalogue_activity_dao::language(db, locale).await?;
     }
     personal(db, Empty {}).await
 }
@@ -109,9 +104,16 @@ pub(super) async fn save_widgets(db: &mut PgConnection, p: Edit) -> Result<Value
     }
     let version = next(p.p_expected_version)?;
     wire_read_dao::ensure(db, wire_read_dao::Settings::Widgets).await?;
-    wire_read_dao::widgets(db, &order, &hidden, version, utc(Timestamp::now()), p.p_expected_version)
-        .await?
-        .ok_or(STALE)?;
+    wire_read_dao::widgets(
+        db,
+        &order,
+        &hidden,
+        version,
+        utc(Timestamp::now()),
+        p.p_expected_version,
+    )
+    .await?
+    .ok_or(STALE)?;
     Ok(json!({"widget_order":order,"hidden_widgets":hidden,"version":version}))
 }
 pub(super) async fn visibility(db: &mut PgConnection, _: Empty) -> Result<Value> {
@@ -138,8 +140,15 @@ pub(super) async fn save_visibility(db: &mut PgConnection, p: Edit) -> Result<Va
         return Err(DENIED);
     }
     wire_read_dao::ensure(db, wire_read_dao::Settings::Contacts).await?;
-    wire_read_dao::contacts(db, email, phone, version, utc(Timestamp::now()), p.p_expected_version)
-        .await?
-        .ok_or(STALE)?;
+    wire_read_dao::contacts(
+        db,
+        email,
+        phone,
+        version,
+        utc(Timestamp::now()),
+        p.p_expected_version,
+    )
+    .await?
+    .ok_or(STALE)?;
     visibility(db, Empty {}).await
 }

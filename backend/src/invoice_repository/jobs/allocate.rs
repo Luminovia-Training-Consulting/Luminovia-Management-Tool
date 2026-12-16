@@ -43,7 +43,7 @@ fn status(s: &str) -> Value {
     json!({"status":s})
 }
 pub(super) async fn claim(db: &mut PgConnection, p: Claim) -> Result<Value> {
-    let who:Option<String>=sqlx::query_scalar("select id::text from private.market_actor where teacher or (manager and exists(select from private.reader_roles where role='admin'))").fetch_optional(&mut *db).await?;
+    let who = crate::invoice_repository::jobs::access_dao::actor(db).await?;
     let Some(person) = who else {
         return Ok(status("not_eligible"));
     };
@@ -111,14 +111,8 @@ async fn conflict(db: &mut PgConnection, dates: &Dates) -> Result<bool> {
     let first = Timestamp::from_microsecond(dates.first).map_err(|_| INVALID)?;
     let last = Timestamp::from_microsecond(dates.last).map_err(|_| INVALID)?;
     let rows = bounded(
-        sqlx::query_as::<_, (String, String)>(
-            "select starts_at::text,ends_at::text from private.allocation_busy
- where starts_at<$1::text::timestamptz and ends_at>$2::text::timestamptz limit 50001",
-        )
-        .bind(last.to_string())
-        .bind(first.to_string())
-        .fetch_all(db)
-        .await?,
+        crate::invoice_repository::jobs::access_dao::busy(db, first.to_string(), last.to_string())
+            .await?,
     )?;
     for (start, end) in rows {
         if dates.overlaps(
@@ -174,12 +168,7 @@ impl Command {
         {
             return Ok(status("unavailable"));
         }
-        let job=sqlx::query("select status,course_run_id::text,claim_deadline::text,lifecycle_version,company_internal,capacity::int,time_zone,rate_unit,delivery_type,
- amount::text,total_amount::text,currency,terms,terms_version,archived_at is not null as archived,own_lecturers_only,customer::text,gross_currency,
- pricing_mode,gross_amount::text,gross_total_amount::text,regular_percent::text,senior_percent::text,platform_percent_override::text,
- platform_share_fixed_total::text,platform_share_per_teaching_day::text,training_components::text,training_creation_preset::text,
- audience_state,audience,selection_ends_at::text,invited,member,source,rejected,exists(select from private.allocation_restrictions) as blocked
- from private.allocation_terms").fetch_one(&mut *db).await?;
+        let job = crate::invoice_repository::jobs::access_dao::terms(db).await?;
         let now = Timestamp::now();
         let state = text(&job, "status")?;
         let draft = state == "draft"

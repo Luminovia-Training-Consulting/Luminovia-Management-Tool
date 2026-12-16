@@ -46,19 +46,7 @@ async fn internal(db: &mut PgConnection, actor: &PgRow, out: &mut Vec<Failure>) 
     let gross = flag(actor, "gross")?;
     // Keep each timestamp range indexable and in one statement snapshot; the
     // bounded merge reproduces coalesce(completed_at, created_at), then id.
-    let invitations = sqlx::query(
-        "(select i.id::text,email,created_at::text,completed_at::text,delivery_rejected,unclaimed,
-                 requested_role::text,organisation_id::text
-          from private.oversight_invites i where completed_at is not null
-          order by i.completed_at desc,i.id limit 80)
-         union all
-         (select i.id::text,email,created_at::text,completed_at::text,delivery_rejected,unclaimed,
-                 requested_role::text,organisation_id::text
-          from private.oversight_invites i where completed_at is null
-          order by i.created_at desc,i.id limit 80)",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let invitations = wire_read_dao::invitations(db).await?;
     let invitations = crate::invoice_repository::period::priority_page(invitations, 80, |row| {
         let at = row
             .try_get::<Option<&str>, _>("completed_at")?
@@ -136,14 +124,7 @@ pub(super) async fn failures(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let is_internal = text(&actor, "edition")? == "internal";
     // Limit deliveries first, then read their retry keys in the same snapshot.
     // A failed delivery can have several receipts, but occupies one list row.
-    let mut rows = sqlx::query(
-        "select f.id::text,f.state::text,f.created_at::text,f.finished_at::text,
-         f.error_code,f.active,f.confirmed,f.recipient,f.kind,f.same_occurrence,
-         r.outbox_id::text as receipt
-         from (select * from private.oversight_failures order by finished_at desc,id limit 80) f
-         left join private.oversight_retries r on r.outbox_id=f.id",
-    )
-    .fetch(db);
+    let mut rows = wire_read_dao::failures(db);
     let mut deliveries = HashMap::new();
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
         let row = row?;

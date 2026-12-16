@@ -102,16 +102,28 @@ pub(super) async fn event(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Setting {
+    Activation,
+    Delegation,
+    Entitlement,
+}
 fn update_settings_statement(
+    setting: Setting,
     enabled: bool,
     next: i32,
     at: String,
     version: i32,
     epoch: i32,
 ) -> WithQuery {
+    let (view, column) = match setting {
+        Setting::Activation => ("catalogue_lms_settings", "activation"),
+        Setting::Delegation => ("catalogue_lms_entitled", "self_service"),
+        Setting::Entitlement => ("catalogue_lms_entitled", "enabled"),
+    };
     let write = Query::update()
-        .table(("private", "catalogue_lms_settings"))
-        .value("activation", enabled)
+        .table(("private", view))
+        .value(column, enabled)
         .value("version", next)
         .value("updated_by", Func::cust("auth.uid"))
         .value(
@@ -135,6 +147,7 @@ fn update_settings_statement(
 
 pub(super) async fn update_settings(
     db: &mut PgConnection,
+    setting: Setting,
     enabled: bool,
     next: i32,
     at: String,
@@ -142,7 +155,7 @@ pub(super) async fn update_settings(
     epoch: i32,
 ) -> Result<u64, sqlx::Error> {
     let (sql, args) = statement(&update_settings_statement(
-        enabled, next, at, version, epoch,
+        setting, enabled, next, at, version, epoch,
     ));
     Ok(sqlx::query_with(sql, args)
         .execute(db)
@@ -151,9 +164,24 @@ pub(super) async fn update_settings(
 }
 
 pub fn premium_settings_hooks() -> &'static [Hook] {
-    static SQL: LazyLock<String> =
-        LazyLock::new(|| wire(update_settings_statement(false, 0, String::new(), 0, 0)));
-    static QUERIES: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
+    static SQL: LazyLock<[String; 3]> = LazyLock::new(|| {
+        [
+            Setting::Activation,
+            Setting::Delegation,
+            Setting::Entitlement,
+        ]
+        .map(|setting| {
+            wire(update_settings_statement(
+                setting,
+                false,
+                0,
+                String::new(),
+                0,
+                0,
+            ))
+        })
+    });
+    static QUERIES: LazyLock<[&str; 3]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
     static HOOKS: LazyLock<[Hook; 1]> = LazyLock::new(|| {
         [(
             "private.company_premium_settings",
@@ -163,4 +191,31 @@ pub fn premium_settings_hooks() -> &'static [Hook] {
         )]
     });
     &*HOOKS
+}
+
+#[test]
+fn premium_changes_use_distinct_permitted_fields() {
+    let commands = premium_settings_hooks()[0].3;
+    for (index, setting) in [
+        Setting::Activation,
+        Setting::Delegation,
+        Setting::Entitlement,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(
+            commands[index],
+            wire(update_settings_statement(
+                setting,
+                true,
+                12,
+                "instant".into(),
+                11,
+                9
+            ))
+        );
+    }
+    assert!(commands[1].contains("self_service"));
+    assert!(!commands[2].contains("self_service"));
 }

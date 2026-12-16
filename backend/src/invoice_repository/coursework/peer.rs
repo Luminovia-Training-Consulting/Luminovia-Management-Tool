@@ -39,8 +39,7 @@ pub(super) async fn read(db: &mut PgConnection, p: Read) -> Result<Value> {
     }
     let mut available = Vec::new();
     if s.staff && s.writable {
-        let assignments=sqlx::query("select d.id::text,d.title,d.version from private.coursework_definitions d where version=published_version order by d.title,d.id limit 100")
-            .fetch_all(&mut *db).await?;
+        let assignments = scope_dao::published(db).await?;
         for r in assignments {
             available.push(
                 json!({"id":text(&r,"id")?,"title":text(&r,"title")?,"version":n(&r,"version")?}),
@@ -50,18 +49,7 @@ pub(super) async fn read(db: &mut PgConnection, p: Read) -> Result<Value> {
     let mut result = json!({"round_number":null,"rounds":rounds,"assignment_rubric":null,"scoring_rubric":null,"available_assignments":available,
         "prompt":null,"stage":null,"can_write":s.writable,"can_moderate":s.staff&&s.writable,"entries":[],"reviews":[],
         "assignment":null,"received":null,"own_entry":null});
-    let selected = match p.p_round_number {
-        Some(n) => Some(n),
-        None => {
-            super::super::ordered_rows::number(
-                db,
-                sqlx::query("select round_number::int from private.coursework_rounds"),
-            )
-            .await?
-        }
-    };
-    let round=sqlx::query("select round_number,prompt,stage,assignment_rubric::text,scoring_rubric::text from private.coursework_rounds where round_number=$1")
-        .bind(selected).fetch_optional(&mut *db).await?;
+    let round = scope_dao::round(db, p.p_round_number).await?;
     let Some(r) = round else {
         return if p.p_round_number.is_some() {
             Err(BAD)

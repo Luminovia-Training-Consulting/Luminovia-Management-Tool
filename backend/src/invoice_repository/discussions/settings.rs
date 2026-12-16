@@ -44,23 +44,15 @@ async fn context(db: &mut PgConnection, run: Option<String>, global: bool) -> Re
     })
 }
 async fn state(db: &mut PgConnection, c: Scope) -> Result<Value> {
-    let (enabled, version): (bool, i32) =
-        sqlx::query_as("select enabled,version from private.discussion_settings where platform")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(INVALID)?;
+    let settings = dao::settings(db, c.org.is_some()).await?;
+    let (enabled, version) = settings.platform.ok_or(INVALID)?;
     let global = if c.admin {
         json!({"enabled":enabled,"version":version})
     } else {
         Value::Null
     };
     let company = if c.org.is_some() {
-        let (enabled, version): (bool, i32) = sqlx::query_as(
-            "select enabled,version from private.discussion_settings where not platform",
-        )
-        .fetch_optional(db)
-        .await?
-        .unwrap_or((false, 0));
+        let (enabled, version) = settings.company.unwrap_or((false, 0));
         json!({"enabled":enabled,"version":version})
     } else {
         Value::Null
@@ -101,7 +93,7 @@ pub(super) async fn change(db: &mut PgConnection, p: Change) -> Result<Value> {
     } else {
         Some(c.org.as_deref().ok_or(DENIED)?)
     };
-    sqlx::query("insert into private.discussion_change(organisation_id) values($1::text::uuid) on conflict do nothing").bind(target).execute(&mut *db).await?;
+    dao::ensure_setting(db, target).await?;
     let (enabled, version): (bool, i32) =
         crate::invoice_repository::projection_dao::discussion_change()
             .record_optional(&mut *db)

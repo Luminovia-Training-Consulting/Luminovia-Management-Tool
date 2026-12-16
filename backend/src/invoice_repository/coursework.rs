@@ -16,7 +16,9 @@ mod moderation;
 mod peer;
 mod review_dao;
 mod reviews;
+mod scope_dao;
 mod submissions;
+use scope_dao::subject;
 mod teams;
 
 type Result<T> = std::result::Result<T, ReadError>;
@@ -142,12 +144,7 @@ impl Scope {
         let run = id(run)?;
         setting(db, "run", &run).await?;
         if write {
-            let edition: String = sqlx::query_scalar(
-                "select edition::text from private.coursework_scope where writable",
-            )
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+            let edition = scope_dao::edition(db).await?;
             if edition != "internal" {
                 require(
                     db,
@@ -202,22 +199,6 @@ impl Scope {
         subject(db, &self.actor).await
     }
 }
-async fn subject(db: &mut PgConnection, user: &str) -> Result<()> {
-    for q in [
-        "select id from private.cw_lock_subject where id=$1::text::uuid for share",
-        "select user_id from private.cw_lock_participant where user_id=$1::text::uuid for share",
-        "select user_id from private.cw_lock_membership where user_id=$1::text::uuid for share",
-        "select user_id from private.cw_lock_enrolment where user_id=$1::text::uuid for share",
-    ] {
-        sqlx::query(q)
-            .bind(user)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
-    }
-    Ok(())
-}
-
 pub(super) async fn upload_allowed(
     db: &mut PgConnection,
     run: &str,

@@ -44,9 +44,7 @@ async fn load(
     before: Option<(String, String)>,
     limit: i64,
 ) -> Result<(Vec<Value>, Option<(String, String)>)> {
-    let mut rows=sqlx::query("select m.id::text,m.body,m.display_name,m.created_at::text,m.edited_at::text from private.archives_live m
- where ($1::text is null or (m.created_at,m.id)<($1::text::timestamptz,$2::text::uuid)) order by m.created_at desc,m.id desc limit $3")
- .bind(before.as_ref().map(|b|&b.0)).bind(before.as_ref().map(|b|&b.1)).bind(limit+1).fetch_all(&mut *db).await?;
+    let mut rows = super::dao::messages(db, before, limit as u64).await?;
     let next = if rows.len() > limit as usize {
         if limit == 2000 {
             return Err(ReadError::TooLarge);
@@ -85,13 +83,7 @@ pub(super) async fn archive(db: &mut PgConnection, q: Room) -> Result<Value> {
         .map(|v| v["id"].as_str().map(str::to_owned).ok_or(INVALID))
         .collect::<Result<Vec<_>>>()?;
     let mut files = attachments(db, &ids).await?;
-    let replies: Vec<(String, String)> = sqlx::query_as(
-        "select message_id::text,reply_to_id::text from private.archives_replies
- where message_id=any($1::text[]::uuid[]) and reply_to_id=any($1::text[]::uuid[])",
-    )
-    .bind(&ids)
-    .fetch_all(&mut *db)
-    .await?;
+    let replies = super::dao::replies(db, &ids).await?;
     let mut replies: HashMap<_, _> = replies.into_iter().collect();
     let mut reactions = HashMap::<String, BTreeMap<String, usize>>::new();
     for (id, emoji) in

@@ -120,6 +120,10 @@ fn statement_candidates(source: &str) -> usize {
     if lower.contains("query::select()") {
         lower = lower.replace("query::select()", "select_builder");
     }
+    // A bound INSERT privilege followed by Rust .into() is not an INSERT statement.
+    if lower.contains(r#".arg("insert")"#) {
+        lower = lower.replace(r#".arg("insert")"#, "insert_privilege");
+    }
     for token in lower
         .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
         .filter(|word| !word.is_empty())
@@ -253,7 +257,7 @@ mod tests {
         let mut out = Vec::new();
         worklists(&mut out)?;
         // Independent ceilings prevent progress in one area masking regressions elsewhere.
-        let ceilings = [100, 68, 68, 61, 70, 57];
+        let ceilings = [78, 44, 40, 37, 42, 37];
         let mut totals = [0usize; 6];
         let mut remaining = [0usize; 6];
         for line in std::str::from_utf8(&out).unwrap().lines().skip(1) {
@@ -282,6 +286,8 @@ mod tests {
 
     #[test]
     fn finds_multiline_operations_without_treating_builder_methods_as_sql() {
+        assert_eq!(statement_candidates(r#"q.arg("INSERT").into()"#), 0);
+        assert!(statement_candidates("INSERT INTO jobs") > 0);
         assert!(statement_candidates("CREATE OR REPLACE\nVIEW test") > 0);
         assert!(statement_candidates("DELETE\n FROM test") > 0);
         assert_eq!(
@@ -566,9 +572,9 @@ mod tests {
             ("files_admin/catalogue_dao.rs", 0),
             ("identity_worker/transition_dao.rs", 0),
             ("jobs/change_activity_dao.rs", 0),
-            ("jobs/changes/consent/apply/write_dao.rs", 4),
-            ("jobs/changes/consent/calendar/write_dao.rs", 1),
-            ("jobs/changes/consent/group/write_dao.rs", 1),
+            ("jobs/changes/consent/apply/write_dao.rs", 3),
+            ("jobs/changes/consent/calendar/write_dao.rs", 0),
+            ("jobs/changes/consent/group/write_dao.rs", 0),
             ("learning/assessment/dao.rs", 0),
             ("pathways/competency/wire_read_dao.rs", 0),
             ("pathways/report_dao.rs", 0),
@@ -576,6 +582,27 @@ mod tests {
             ("reservations/allocation_dao.rs", 0),
             ("slot_write/dao.rs", 0),
             ("staff_api/time_dao.rs", 0),
+            ("amendments/terms_dao.rs", 0),
+            ("archives/dao.rs", 0),
+            ("attempt_history/dao.rs", 0),
+            ("capacity_dao.rs", 0),
+            ("chat_history/dao.rs", 0),
+            ("course_ownership/room_dao.rs", 0),
+            ("coursework/scope_dao.rs", 0),
+            ("discussions/dao.rs", 0),
+            ("exam_write_dao.rs", 0),
+            ("grading/assessment_dao.rs", 0),
+            ("integrations/listing_dao.rs", 0),
+            ("jobs/access_dao.rs", 0),
+            ("jobs/decision_dao.rs", 0),
+            ("launches/dao.rs", 0),
+            ("materials/catalogue/dao.rs", 0),
+            ("publication/dao.rs", 0),
+            ("publication_material/dao.rs", 0),
+            ("role_admission/dao.rs", 0),
+            ("storage_usage/dao.rs", 0),
+            ("support_changes_dao.rs", 0),
+            ("taxonomy/dao.rs", 0),
             ("chat_effects/dao.rs", 0),
             ("chat_write/dao.rs", 0),
             ("deletion_review/other/dao.rs", 0),
@@ -950,8 +977,17 @@ mod tests {
                             | r#""concat""#
                             | r#""hashtextextended""#
                             | r#""pg_advisory_xact_lock""#
-                    ) || (file == "deletion_review/catalog_dao.rs"
-                        && function == r#""pg_catalog.generate_subscripts""#)
+                    ) || (file == "deletion_review/removal/policy_dao.rs"
+                        && matches!(
+                            function,
+                            r#""pg_catalog.pg_get_functiondef""#
+                                | r#""pg_catalog.pg_get_viewdef""#
+                                | r#""pg_catalog.pg_get_expr""#
+                                | r#""pg_catalog.json_build_array""#
+                                | r#""pg_catalog.cardinality""#
+                        ))
+                        || (file == "deletion_review/catalog_dao.rs"
+                            && function == r#""pg_catalog.generate_subscripts""#)
                         || (file == "deletion_review/removal/apply_dao.rs"
                             && function == r#""row""#)
                         || (file == "mail_settings/transport_dao.rs"

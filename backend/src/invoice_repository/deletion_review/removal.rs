@@ -10,16 +10,17 @@ use sqlx::{PgPool, Postgres, Transaction};
 pub(super) mod account;
 mod apply;
 mod apply_dao;
-mod scope_dao;
 mod auth;
 pub(super) mod cleanup;
 mod dao;
 mod dependents;
+mod scope_dao;
 pub use auth::configure;
 mod assignment;
 mod manifest;
 mod markers;
 mod policy_dao;
+pub use policy_dao::{check_identity, require_account_storage};
 mod preflight;
 pub(super) mod storage;
 

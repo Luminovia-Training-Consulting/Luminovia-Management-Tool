@@ -49,7 +49,7 @@ impl Snapshot {
         } else {
             None
         };
-        let sessions=bounded(sqlx::query("select id::text,starts_at::text,ends_at::text,course_session_id::text from private.correction_sessions s order by s.starts_at,s.id limit 50001").fetch_all(&mut *db).await?)?;
+        let sessions = bounded(crate::invoice_repository::jobs::access_dao::sessions(db).await?)?;
         let topics = bounded(
             crate::invoice_repository::projection_dao::correction_topics()
                 .scalar_all(db)
@@ -272,13 +272,9 @@ async fn first_correct_claim(db: &mut PgConnection) -> Result<Option<(String, St
 async fn lock(db: &mut PgConnection, key: &str, version: i32) -> Result<Snapshot> {
     let pending = first_correct_claim(db).await?;
     if let Some((_, who)) = &pending {
-        sqlx::query(
-            "select id from private.correct_people where id=$1::text::uuid and active for share",
-        )
-        .bind(who)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+        if !crate::invoice_repository::jobs::access_dao::active(db, who).await? {
+            return Err(DENIED);
+        }
         for scope in [who.clone(), format!("invoice:{who}")] {
             crate::invoice_repository::context_dao::Lock::key(scope)
                 .acquire(&mut *db)

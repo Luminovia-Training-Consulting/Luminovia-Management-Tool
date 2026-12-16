@@ -4,7 +4,7 @@
 use super::*;
 const EDGES: &str = include_str!("edges.txt");
 async fn immutable(db: &mut PgConnection) -> Result<BTreeSet<String>> {
-    let tables = dao::immutable(db).await?;
+    let tables = dao::immutable(db, false).await?;
     Ok(tables.into_iter().collect())
 }
 async fn owned(

@@ -40,9 +40,7 @@ fn delivery(s: &CompanyScope, r: &PgRow, active: bool) -> Result<Value> {
 
 pub(super) async fn list(db: &mut PgConnection, p: Company) -> Result<Value> {
     let s = CompanyScope::load(db, &p.p_organisation, true, false).await?;
-    let rows=bounded(sqlx::query("select h.id::text,destination,created_at::text,premium_events,label,accounting_events,revoked,key_revoked,
-        issuer_authorized,expires_at::text,purpose,integration_version,version,accounting_authorized
-        from private.integration_hooks h order by h.created_at desc,h.id limit $1").bind(LIMIT).fetch_all(&mut *db).await?)?;
+    let rows = bounded(listing_dao::hooks(db).await?)?;
     let mut ordered = Vec::new();
     for row in rows {
         ordered.push((s.active(&row)?, row));
@@ -65,11 +63,7 @@ pub(super) async fn list(db: &mut PgConnection, p: Company) -> Result<Value> {
         .map_err(|_| INVALID)?);
     // Select ten newest records per subscription, then apply the public
     // ascending ID tie-break to that set, as in the original API.
-    let events=sqlx::query("select d.subscription_id::text,d.id::text,d.event_id::text,d.event_type,d.occurred_at::text,d.attempts::int,
-        d.state,d.available_at::text,d.premium_version::int,d.academy_release_commit from unnest($1::text[]::uuid[]) h(id)
-        cross join lateral(select * from private.integration_deliveries e where e.subscription_id=h.id and e.occurred_at>=$2::text::timestamptz
-        order by e.occurred_at desc,e.id desc limit 10)d order by d.subscription_id,d.occurred_at desc,d.id")
-        .bind(keys).bind(since).fetch_all(db).await?;
+    let events = listing_dao::events(db, keys, since).await?;
     for r in events {
         let (active, entries) = subscriptions
             .get_mut(text(&r, "subscription_id")?)

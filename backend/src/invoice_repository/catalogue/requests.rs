@@ -375,16 +375,15 @@ pub(super) async fn publish(db: &mut PgConnection, mut p: Publish) -> Result<Val
     )
     .await?;
     orders::begin(db).await?;
-    let changed = sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_REQUEST_WRITE_PUBLICATION,
+    if !catalogue_activity_dao::publish(
+        db,
+        &job,
+        p.p_platform_percent.as_number().map(ToString::to_string),
+        encoded,
+        &request.key,
     )
-    .bind(&job)
-    .bind(p.p_platform_percent.as_number().map(ToString::to_string))
-    .bind(encoded)
-    .bind(&request.key)
-    .execute(&mut *db)
-    .await?;
-    if changed.rows_affected() != 1 {
+    .await?
+    {
         return Err(STALE);
     }
     request.job = Some(job.clone());

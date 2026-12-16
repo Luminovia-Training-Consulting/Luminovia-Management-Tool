@@ -28,11 +28,7 @@ pub(super) struct Inspect {
 pub(super) async fn rooms(db: &mut PgConnection, p: Rooms) -> Result<Value> {
     local_context!(&mut *db, "discussion_run" => id(&p.p_run_id)?).await?;
     require(db, crate::invoice_repository::row_dao::discussion_course()).await?;
-    let rooms = sqlx::query_as::<_, (String, String, bool)>(
-        "select id::text,title,can_post from private.discussion_rooms r order by r.title,r.id",
-    )
-    .fetch_all(db)
-    .await?;
+    let rooms = dao::rooms(db).await?;
     Ok(Value::Array(
         rooms
             .into_iter()
@@ -76,10 +72,7 @@ pub(super) async fn inspect(db: &mut PgConnection, p: Inspect) -> Result<Value> 
     Ok(json!({"items":items,"next_cursor":next}))
 }
 async fn page(db: &mut PgConnection, cursor: Cursor, inspection: bool) -> Result<Vec<Value>> {
-    let rows=sqlx::query("select m.id::text,m.room_id::text,m.sender_id::text,m.sender_name,m.room_title,m.body,m.created_at::text,m.deleted_at::text,
- f.version_id::text,f.name,f.size_bytes::bigint from private.discussion_messages m left join private.discussion_files f on f.message_id=m.id
- where ($1::text is null or (m.created_at,m.id)<($1::text::timestamptz,$2::text::uuid)) order by m.created_at desc,m.id desc limit $3")
- .bind(cursor.at).bind(cursor.key).bind(cursor.limit).fetch_all(&mut *db).await?;
+    let rows = dao::page(db, &cursor).await?;
     let mut inputs = vec![];
     let mut indices = vec![];
     let mut items = vec![];

@@ -43,9 +43,6 @@ pub(super) async fn completion_pdf_brand(db: &mut PgConnection) -> Result<Option
 
 pub(super) async fn readiness_task_notice(db: &mut PgConnection, key: &str) -> Result<()> {
     local_context!(&mut *db, "readiness_notice_task" => key).await?;
-    sqlx::query("insert into private.learning_readiness_notice(user_id,kind,resource_id)
-      select user_id,'readiness_task',id from private.learning_readiness_recipient
-      on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=$1::text::timestamptz")
-         .bind(jiff::Timestamp::now().to_string()).execute(db).await?;
+    super::publication::readiness(db, jiff::Timestamp::now().to_string()).await?;
     Ok(())
 }

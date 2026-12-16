@@ -8,10 +8,13 @@ use jiff::{
 use sqlx::{Postgres, Row, postgres::PgArguments, query::Query};
 use std::{collections::HashSet, sync::LazyLock};
 
+pub(super) mod starts_dao;
+pub(super) use starts_dao::Source as Starts;
+
 /// Stream one scoped batch and retain only the earliest start per key.
 pub(super) async fn earliest(
     db: &mut sqlx::PgConnection,
-    query: &'static str,
+    source: Starts,
     mut ids: Vec<&str>,
 ) -> Result<std::collections::HashMap<String, Timestamp>, ReadError> {
     if ids.is_empty() {
@@ -19,7 +22,8 @@ pub(super) async fn earliest(
     }
     ids.sort_unstable();
     ids.dedup();
-    claim_starts(db, sqlx::query(query).bind(ids)).await
+    let (sql, args) = super::builder::statement(&starts_dao::starts(source, &ids));
+    claim_starts(db, sqlx::query_with(sql, args)).await
 }
 
 pub(super) async fn future_session_start(

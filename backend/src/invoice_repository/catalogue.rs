@@ -9,6 +9,7 @@ mod account;
 mod archive;
 mod classes;
 mod catalogue_activity_dao;
+pub use catalogue_activity_dao::request_publication_signature;
 pub use catalogue_activity_dao::catalogue_hooks;
 pub use classes::class_activity_hooks;
 mod company;

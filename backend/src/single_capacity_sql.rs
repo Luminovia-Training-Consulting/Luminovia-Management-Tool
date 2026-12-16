@@ -5,6 +5,18 @@ macro_rules! sources {
         #[derive(Clone, Copy)]
         pub(crate) enum Source { $($kind),+ }
         impl Source {
+            pub(crate) fn retained_query(self, job: &str) -> sea_query::SelectStatement {
+                use sea_query::{Expr, ExprTrait, Query};
+                let table = match self {$(Self::$kind => concat!("retained_", $view)),+};
+                Query::select()
+                    .column("occupied")
+                    .from(("private", table))
+                    .and_where(Expr::col("job_id").eq(Expr::val(job.to_owned()).cast_as("text").cast_as("uuid")))
+                    .limit(50_001)
+                    .take()
+            }
+            // Exact prior wire signature for upgrading the reader view.
+            #[allow(dead_code)]
             pub(crate) const fn lookup(self)-> &'static str {
                 match self {$(Self::$kind => concat!("select occupied from private.retained_",$view," where job_id=$1::text::uuid limit 50001")),+}
             }
@@ -25,10 +37,3 @@ sources! {
     Replan => "replan_jobs",
     Training => "block_edit_jobs",
 }
-
-pub(crate) const ASSIGNMENT: &str = "update private.removal_assignment_capacity set status=$1,capacity=$4 where id=$2::text::uuid and status=$3";
-pub(crate) const DEPENDENTS: &str = "update private.removal_dependent_capacity j set status=$1,capacity=x.positions from unnest($2::text[],$3::integer[]) x(id,positions) where j.id=x.id::uuid";
-
-pub(crate) const COMMISSION: &str = "update private.commission_job set amount=0,total_amount=0,terms_version=$2,capacity=1 where id=$1::text::uuid and terms_version=$3";
-pub(crate) const PRICE: &str = "update private.price_job set terms_version=$3,capacity=1 where id=$1::text::uuid and terms_version=$2";
-pub(crate) const DEFAULTS: &str = "update private.price_unclaimed_jobs j set terms_version=x.revision,capacity=1 from unnest($1::text[],$2::integer[]) x(id,revision) where j.id=x.id::uuid";

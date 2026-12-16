@@ -47,18 +47,7 @@ pub(in crate::invoice_repository::deletion_review) async fn extend(
     bind(db, id).await?;
     // The catalogue omits this one edge because PostgreSQL preserves audit
     // events and only clears attribution. Reject a missing or changed FK.
-    sqlx::query(
-        "select 1 from pg_constraint k
-        join pg_attribute a on a.attrelid=k.conrelid and a.attnum=k.conkey[1]
-        join pg_attribute b on b.attrelid=k.confrelid and b.attnum=k.confkey[1]
-        where k.conname='audit_events_actor_id_fkey' and k.contype='f' and k.convalidated
-        and k.conrelid='public.audit_events'::regclass and k.confrelid='public.profiles'::regclass
-        and cardinality(k.conkey)=1 and a.attname='actor_id' and not a.attnotnull
-        and b.attname='id' and k.confdeltype='n'",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(CHANGED)?;
+    policy_dao::require_audit_attribution(db).await?;
     let fingerprint = creation_digest(db, id).await?.ok_or(DENIED)?;
     snapshot["hashes"]["auth.users"] = json!(fingerprint);
     // Do not disable an account if the reviewed nonempty graph includes any

@@ -254,12 +254,8 @@ async fn save(db: &mut PgConnection, id: &str, version: i32, plan: &Value) -> Re
     if changed.rows_affected() != 1 {
         return Err(ReadError::Conflict);
     }
-    let updated = sqlx::query(crate::invoice_repository::single_capacity::PRICE)
-        .bind(id)
-        .bind(version)
-        .bind(next)
-        .execute(&mut *db)
-        .await?;
+    let updated =
+        crate::invoice_repository::capacity_dao::revise(db, id, version, next, false).await?;
     if updated.rows_affected() != 1 {
         return Err(ReadError::Conflict);
     }
@@ -367,17 +363,20 @@ impl InvoiceRepository {
             request.0,
             Action::Own(_) | Action::Access | Action::Policy(_)
         ) {
+            use crate::invoice_repository::row_dao;
             let check = if matches!(request.0, Action::Commission(_)) {
-                "select allowed from private.commission_writer"
+                row_dao::commission_writer()
             } else if write {
-                "select allowed from private.pricing_writer"
+                row_dao::pricing_writer()
             } else {
-                "select allowed from private.pricing_admin"
+                row_dao::pricing_admin()
             };
-            if sqlx::query_scalar::<_, bool>(check)
-                .fetch_optional(&mut *tx)
+            if !check
+                .optional(&mut tx)
                 .await?
-                != Some(true)
+                .map(|r| r.try_get::<bool, _>(0))
+                .transpose()?
+                .unwrap_or(false)
             {
                 return Err(ReadError::Denied);
             }

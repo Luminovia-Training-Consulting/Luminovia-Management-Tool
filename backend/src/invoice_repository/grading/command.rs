@@ -114,9 +114,19 @@ async fn policy(db: &mut PgConnection, ctx: &Context, data: &Value, revision: i3
         return Err(BAD);
     }
     let next = revision.checked_add(1).ok_or(STALE)?;
-    sqlx::query("insert into private.grading_write_policy(run_id,version,threshold,missing_required,separate_reviewer,items,created_by,categories)
- values($1::text::uuid,$2,$3,$4,$5,$6::text::jsonb,auth.uid(),$7::text::jsonb)")
- .bind(&ctx.run).bind(next).bind(threshold).bind(missing).bind(separate).bind(Value::Array(items).to_string()).bind(groups.to_string()).execute(db).await?;
+    assessment_dao::save_policy(
+        db,
+        assessment_dao::Policy {
+            run: &ctx.run,
+            version: next,
+            threshold,
+            missing,
+            separate,
+            items: Value::Array(items).to_string(),
+            groups: groups.to_string(),
+        },
+    )
+    .await?;
     Ok(next)
 }
 async fn lock(db: &mut PgConnection, ctx: &Context) -> Result<()> {
@@ -186,9 +196,19 @@ impl Change<'_> {
             return Err(STALE);
         }
         let next = expected.checked_add(1).ok_or(STALE)?;
-        sqlx::query("insert into private.grading_write_exemption(run_id,user_id,policy_version,item_key,revision,excused,reason,created_by)
- values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,$7,auth.uid())")
- .bind(self.run).bind(self.user).bind(self.version).bind(key).bind(next).bind(excused).bind(note).execute(db).await?;
+        assessment_dao::exempt(
+            db,
+            assessment_dao::Change {
+                run: self.run,
+                user: self.user,
+                version: self.version,
+                revision: next,
+                reason: note,
+            },
+            key,
+            excused,
+        )
+        .await?;
         Ok(next)
     }
     async fn result(&self, db: &mut PgConnection, review: bool) -> Result<i32> {
@@ -224,9 +244,20 @@ impl Change<'_> {
                 return Err(STALE);
             }
             let next = expected.checked_add(1).ok_or(STALE)?;
-            sqlx::query("insert into private.grading_write_review(run_id,user_id,revision,policy_version,prior_release,fingerprint,snapshot,reason,reviewed_by)
- values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,$7::text::jsonb,$8,auth.uid())")
- .bind(self.run).bind(self.user).bind(next).bind(self.version).bind(released).bind(result.fingerprint).bind(result.body).bind(explanation).execute(db).await?;
+            assessment_dao::review(
+                db,
+                assessment_dao::Change {
+                    run: self.run,
+                    user: self.user,
+                    version: self.version,
+                    revision: next,
+                    reason: explanation,
+                },
+                released,
+                result.fingerprint,
+                result.body,
+            )
+            .await?;
             Ok(next)
         } else {
             keys(data, &["user_id", "expected_review", "expected_release"])?;

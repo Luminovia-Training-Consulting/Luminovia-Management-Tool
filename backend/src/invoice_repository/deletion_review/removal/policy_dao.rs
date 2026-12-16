@@ -262,3 +262,346 @@ pub(super) async fn permit(db: &mut PgConnection, key: &str, operation: &str) ->
         .ok_or(DENIED)?;
     Ok(())
 }
+
+pub async fn check_identity(db: &mut PgConnection, installation: &str) -> Result<()> {
+    let session = Expr::from(Func::cust("pg_catalog.session_user"));
+    let isolated = Query::select()
+        .column("member")
+        .from(("pg_catalog", "pg_auth_members"))
+        .and_where(
+            Expr::col("member")
+                .eq(role())
+                .or(Expr::col("roleid").eq(role())),
+        )
+        .take();
+    let mut q = Query::select();
+    q.column(("r", "oid"))
+        .from_as(("pg_catalog", "pg_roles"), "r")
+        .and_where(Expr::col("rolname").eq(session.clone()))
+        .and_where(Expr::from(Func::cust("pg_catalog.current_user")).eq(session))
+        .and_where(Expr::col("rolcanlogin"))
+        .and_where(Expr::col("rolbypassrls"))
+        .and_where(Expr::exists(isolated).not())
+        .and_where(Expr::exists(
+            super::super::confirm_dao::internal()
+                .and_where(Expr::col("installation_id").eq(uuid(installation)))
+                .take(),
+        ));
+    for flag in [
+        "rolsuper",
+        "rolinherit",
+        "rolcreatedb",
+        "rolcreaterole",
+        "rolreplication",
+    ] {
+        q.and_where(Expr::col(flag).not());
+    }
+    let (sql, args) = statement(&q);
+    sqlx::query_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .ok_or(DENIED)?;
+    Ok(())
+}
+
+pub async fn require_account_storage(db: &mut PgConnection) -> Result<()> {
+    let (sql, args) = statement(
+        Query::select()
+            .column(("a", "enabled"))
+            .from_as(("private", "removal_account_mode"), "a")
+            .from_as(("private", "removal_storage_mode"), "s")
+            .and_where(Expr::col(("a", "enabled")))
+            .and_where(Expr::col(("s", "enabled"))),
+    );
+    sqlx::query_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .ok_or(DENIED)?;
+    Ok(())
+}
+
+pub(super) async fn require_audit_attribution(db: &mut PgConnection) -> Result<()> {
+    use sea_query::{JoinType, extension::postgres::PgFunc};
+    let mut q = Query::select();
+    q.column(("k", "oid"))
+        .from_as(("pg_catalog", "pg_constraint"), "k")
+        .and_where(Expr::col("conname").eq("audit_events_actor_id_fkey"))
+        .and_where(Expr::col("contype").eq(literal("f")))
+        .and_where(Expr::col("convalidated"))
+        .and_where(Expr::col("confdeltype").eq(literal("n")))
+        .and_where(Expr::col(("a", "attnotnull")).not());
+    for (alias, relation, key, table, column) in [
+        ("a", "conrelid", "conkey", "public.audit_events", "actor_id"),
+        ("b", "confrelid", "confkey", "public.profiles", "id"),
+    ] {
+        let keys = Expr::col(("k", key));
+        q.join_as(
+            JoinType::InnerJoin,
+            ("pg_catalog", "pg_attribute"),
+            alias,
+            Expr::col((alias, "attrelid"))
+                .equals(("k", relation))
+                .and(Expr::col((alias, "attnum")).eq(PgFunc::any(keys.clone()))),
+        )
+        .and_where(Expr::col(("k", relation)).eq(literal(table).cast_as("regclass")))
+        .and_where(Expr::from(Func::cust("pg_catalog.cardinality").arg(keys)).eq(1i32))
+        .and_where(Expr::col((alias, "attname")).eq(column));
+    }
+    let (sql, args) = statement(&q);
+    sqlx::query_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .ok_or(super::CHANGED)?;
+    Ok(())
+}
+
+fn object_policies() -> SelectStatement {
+    let filter = |name| {
+        Func::cust("pg_catalog.pg_get_expr")
+            .arg(Expr::col(name))
+            .arg(Expr::col("polrelid"))
+    };
+    Query::select()
+        .expr(Expr::col("polname").cast_as("text"))
+        .expr(Expr::col("polcmd").cast_as("text"))
+        .column("polpermissive")
+        .expr(filter("polqual"))
+        .expr(filter("polwithcheck"))
+        .from(("pg_catalog", "pg_policy"))
+        .and_where(Expr::col("polrelid").eq(literal("storage.objects").cast_as("regclass")))
+        .and_where(
+            Func::cust("pg_catalog.starts_with")
+                .arg(Expr::col("polname"))
+                .arg("native_removal_")
+                .into(),
+        )
+        .take()
+}
+type Policy = (String, String, bool, Option<String>, Option<String>);
+pub(super) async fn storage_settings(db: &mut PgConnection) -> Result<Vec<Policy>> {
+    use sea_query::{JoinType, extension::postgres::PgFunc};
+    let other = Query::select()
+        .column(("o", "roleid"))
+        .from_as(("pg_catalog", "pg_auth_members"), "o")
+        .and_where(
+            Expr::col(("o", "member"))
+                .eq(role())
+                .or(Expr::col(("o", "roleid"))
+                    .eq(role())
+                    .and(Expr::col(("o", "member")).ne(Expr::col(("m", "member"))))),
+        )
+        .take();
+    let rls = Query::select()
+        .column("oid")
+        .from(("pg_catalog", "pg_class"))
+        .and_where(Expr::col("oid").eq(literal("storage.objects").cast_as("regclass")))
+        .and_where(Expr::col("relrowsecurity"))
+        .take();
+    let mut q = Query::select();
+    q.column(("r", "oid"))
+        .from_as(("pg_catalog", "pg_roles"), "r")
+        .join_as(
+            JoinType::InnerJoin,
+            ("pg_catalog", "pg_auth_members"),
+            "m",
+            Expr::col(("m", "roleid")).eq(role()),
+        )
+        .and_where(
+            Expr::col(("m", "member")).eq(literal("supabase_storage_admin").cast_as("regrole")),
+        )
+        .and_where(Expr::col("rolname").eq("luminovia_removal_storage"))
+        .and_where(Expr::col(("m", "set_option")))
+        .and_where(Expr::exists(other).not())
+        .and_where(Expr::exists(rls))
+        .and_where(
+            table_privilege(literal("storage.objects"), "INSERT,UPDATE,TRUNCATE,TRIGGER").not(),
+        )
+        .and_where(table_privilege(literal("storage.objects"), "SELECT"))
+        .and_where(table_privilege(literal("storage.objects"), "DELETE"));
+    for flag in [
+        "inherit_option",
+        "admin_option",
+        "rolcanlogin",
+        "rolinherit",
+        "rolsuper",
+        "rolcreaterole",
+        "rolcreatedb",
+        "rolreplication",
+        "rolbypassrls",
+    ] {
+        q.and_where(Expr::col(flag).not());
+    }
+    for column in ["permit_id", "bucket", "path"] {
+        q.and_where(
+            Func::cust("pg_catalog.has_column_privilege")
+                .arg(Func::cust("pg_catalog.session_user"))
+                .arg("private.native_removal_storage_permits")
+                .arg(column)
+                .arg("INSERT")
+                .into(),
+        );
+    }
+    let (sql, args) = statement(&q);
+    sqlx::query_with(sql, args)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    let (sql, args) = statement(
+        object_policies()
+            .and_where(
+                Expr::from(Func::cust("pg_catalog.cardinality").arg(Expr::col("polroles")))
+                    .eq(1i32),
+            )
+            .and_where(
+                literal("luminovia_removal_storage")
+                    .cast_as("regrole")
+                    .cast_as("oid")
+                    .eq(PgFunc::any(Expr::col("polroles"))),
+            )
+            .limit(7),
+    );
+    Ok(sqlx::query_as_with(sql, args).fetch_all(db).await?)
+}
+
+pub(super) async fn inspect(db: &mut PgConnection, login: &str) -> Result<String> {
+    use sqlx::Connection;
+    let mut tx = db
+        .begin_with("begin isolation level repeatable read, read only")
+        .await?;
+    context_dao::apply(
+        &mut tx,
+        [
+            Marker::text("search_path", ""),
+            Marker::text("statement_timeout", "5s"),
+        ],
+    )
+    .await?;
+    let hash = super::fence::fingerprint(&mut tx, login).await?;
+    tx.rollback().await?;
+    Ok(hash)
+}
+pub(super) async fn policy_body(db: &mut PgConnection) -> Result<String> {
+    let (sql, args) = statement(
+        Query::select().expr(
+            Func::cust("pg_catalog.pg_get_functiondef")
+                .arg(literal("private.deletion_row_fenced(text,jsonb)").cast_as("regprocedure")),
+        ),
+    );
+    Ok(sqlx::query_scalar_with(sql, args).fetch_one(db).await?)
+}
+
+fn triggers() -> SelectStatement {
+    Query::select()
+        .from_as(("pg_catalog", "pg_trigger"), "t")
+        .join_as(
+            sea_query::JoinType::InnerJoin,
+            ("pg_catalog", "pg_class"),
+            "c",
+            Expr::col(("c", "oid")).equals(("t", "tgrelid")),
+        )
+        .and_where(Expr::col(("t", "tgisinternal")).not())
+        .and_where(Expr::col(("c", "relnamespace")).is_in(schemas(false)))
+        .take()
+}
+
+pub(super) enum Definition {
+    Triggers,
+    Functions,
+    Views,
+    Policies,
+}
+impl Definition {
+    pub(super) async fn read(self, db: &mut PgConnection) -> Result<Vec<(String, String)>> {
+        use super::{LIMIT, checked};
+        use sea_query::Order;
+        let mut q = Query::select();
+        let limit = LIMIT as u64 + 1;
+        match self {
+            Self::Triggers => {
+                let (sql, args) = statement(
+                    triggers()
+                        .expr(Expr::col(("c", "oid")).cast_as("regclass").cast_as("text"))
+                        .expr(Expr::col(("t", "tgname")).cast_as("text"))
+                        .expr(Expr::col(("t", "tgenabled")).cast_as("text"))
+                        .expr(
+                            Func::cust("pg_catalog.pg_get_triggerdef").arg(Expr::col(("t", "oid"))),
+                        )
+                        .limit(limit),
+                );
+                let mut rows: Vec<(String, String, String, String)> =
+                    checked(sqlx::query_as_with(sql, args).fetch_all(db).await?)?;
+                // Byte order is the original C collation, independent of server locale.
+                rows.sort_unstable_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+                return Ok(rows
+                    .into_iter()
+                    .map(|(_, _, enabled, body)| (enabled, body))
+                    .collect());
+            }
+            Self::Functions => {
+                let signature = Expr::col("oid").cast_as("regprocedure").cast_as("text");
+                q.expr(signature.clone())
+                    .expr(Func::cust("pg_catalog.pg_get_functiondef").arg(Expr::col("oid")))
+                    .from(("pg_catalog", "pg_proc"))
+                    .and_where(
+                        Expr::col("oid").in_subquery(triggers().column(("t", "tgfoid")).take()),
+                    )
+                    .order_by_expr(signature, Order::Asc);
+            }
+            Self::Views => {
+                let prefix = |p: &'static str| {
+                    Expr::from(
+                        Func::cust("pg_catalog.starts_with")
+                            .arg(Expr::col("relname"))
+                            .arg(p),
+                    )
+                };
+                q.expr(Expr::col("relname").cast_as("text"))
+                    .expr(
+                        Func::cust("pg_catalog.pg_get_viewdef")
+                            .arg(Expr::col("oid"))
+                            .arg(false),
+                    )
+                    .from(("pg_catalog", "pg_class"))
+                    .and_where(
+                        Expr::col("relnamespace").eq(literal("private").cast_as("regnamespace")),
+                    )
+                    .and_where(Expr::col("relkind").eq(literal("v")))
+                    .and_where(prefix("removal_").or(prefix("deletion_")));
+            }
+            Self::Policies => {
+                let filter = |name: &'static str| {
+                    Func::cust("pg_catalog.pg_get_expr")
+                        .arg(Expr::col(name))
+                        .arg(Expr::col("polrelid"))
+                };
+                q.expr(Expr::col("polname").cast_as("text"))
+                    .expr(
+                        Func::cust("pg_catalog.json_build_array")
+                            .arg(Expr::col("polcmd").cast_as("text"))
+                            .arg(Expr::col("polpermissive"))
+                            .arg(Expr::col("polroles"))
+                            .arg(filter("polqual"))
+                            .arg(filter("polwithcheck"))
+                            .cast_as("text"),
+                    )
+                    .from(("pg_catalog", "pg_policy"))
+                    .and_where(
+                        Expr::col("polrelid").eq(literal("storage.objects").cast_as("regclass")),
+                    )
+                    .and_where(
+                        Func::cust("pg_catalog.starts_with")
+                            .arg(Expr::col("polname"))
+                            .arg("native_removal_")
+                            .into(),
+                    );
+            }
+        }
+        let (sql, args) = statement(q.limit(limit));
+        let mut rows: Vec<(String, String)> =
+            checked(sqlx::query_as_with(sql, args).fetch_all(db).await?)?;
+        if !matches!(self, Self::Functions) {
+            rows.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        }
+        Ok(rows)
+    }
+}

@@ -96,14 +96,7 @@ pub(super) async fn load(
     if need_quiz || need_timed || need_written {
         // A newly published paper with no released score must invalidate the
         // older paper's score. Select numeric keys before reading question bodies.
-        let mut keys=sqlx::query("select 'quiz' kind,g.revision::int rev,null::int review
-              from private.grading_subject s join private.grading_revisions g on g.user_id=s.user_id and s.assessor
-              join private.grading_policies p on p.version=g.policy_version where $1
-            union all select 'timed',version::int,null::int from private.grading_timed where $2
-            union all select 'written',e.revision::int,r.revision::int from private.grading_exams e
-             left join private.grading_scores r on r.exam_revision=e.revision
-              and r.learner_id in(select user_id from private.grading_subject) where $3")
-            .bind(need_quiz).bind(need_timed).bind(need_written).fetch(&mut *db);
+        let mut keys = assessment_dao::revisions(db, need_quiz, need_timed, need_written);
         let (mut quiz_key, mut timed_key, mut paper) = (None, None, None);
         while let Some(row) = std::future::poll_fn(|cx| keys.as_mut().poll_next(cx)).await {
             let row = row?;
@@ -119,24 +112,7 @@ pub(super) async fn load(
         }
         drop(keys);
         let (exam_key, review_key) = paper.map_or((None, None), |(n, r)| (Some(n), r));
-        let row=sqlx::query("select q.*,t.*,w.* from (select 1) seed
-            left join (
-                select g.source_score::int,g.grade_percent::text,g.grade_label,g.revision::int,
-                       g.attempt_id::text,g.quiz_version::int,p.scheme,p.bands::text
-                from private.grading_subject s join private.grading_revisions g on g.user_id=s.user_id and s.assessor
-                join private.grading_policies p on p.version=g.policy_version where g.revision=$1
-            ) q on true
-            left join (
-                select version::int timed_version,score::text timed_score
-                from private.grading_timed where version=$2
-            ) t on true
-            left join (
-                select e.revision::int exam_revision,e.questions::text,r.revision::int review_revision,r.points::text
-                from private.grading_exams e join private.grading_scores r on r.exam_revision=e.revision
-                join private.grading_subject s on s.user_id=r.learner_id
-                where e.revision=$3 and r.revision=$4
-            ) w on true")
-            .bind(quiz_key).bind(timed_key).bind(exam_key).bind(review_key).fetch_one(&mut *db).await?;
+        let row = assessment_dao::evidence(db, quiz_key, timed_key, exam_key, review_key).await?;
         if row.try_get::<Option<i32>, _>("revision")?.is_some() {
             out.insert("quiz".to_owned(), quiz(&row)?);
         }

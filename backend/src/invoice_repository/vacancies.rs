@@ -65,11 +65,9 @@ pub(super) async fn available(
     // Each query is scoped by the caller's own grant. A later slot in the
     // requested month cannot move an earlier job into this forecast.
     let schedule = match scope {
-        Scope::Forecast(_) => {
-            "select job_id::text as claim_id,starts_at::text from private.forecast_schedule where job_id=any($1::text[]::uuid[])"
-        }
-        Scope::Analytics(_) => ANALYTICS_TIMES,
-        Scope::Control => CONTROL_TIMES,
+        Scope::Forecast(_) => super::period::Starts::Forecast,
+        Scope::Analytics(_) => super::period::Starts::Analytics,
+        Scope::Control => super::period::Starts::Control,
     };
     let ids = candidates
         .iter()

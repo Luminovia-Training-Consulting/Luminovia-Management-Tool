@@ -1,10 +1,7 @@
 //! Schedule mutations. Preserve the installer-reviewed activity signatures
 //! for edits of live courses and offers. Evidence uses bound array columns.
+use crate::invoice_repository::builder::{statement, uuid};
 use crate::invoice_repository::jobs::change_activity_dao as changes_dao;
-use crate::invoice_repository::{
-    builder::{statement, uuid},
-    business_activity as activity,
-};
 use sea_query::{Expr, ExprTrait, Func, Query};
 use sqlx::{PgConnection, Result};
 
@@ -15,17 +12,10 @@ pub(super) async fn shift(
     end: String,
     jobs: u64,
 ) -> Result<bool> {
-    for (sql, expected) in [
-        (activity::REVIEWED_UPDATED_REPLAN_COURSES, 1),
-        (activity::REVIEWED_UPDATED_REPLAN_OFFERS, jobs),
-    ] {
-        if sqlx::query(sql)
-            .bind(&start)
-            .bind(&end)
-            .bind(key)
-            .execute(&mut *db)
+    for (course, expected) in [(true, 1), (false, jobs)] {
+        if crate::invoice_repository::jobs::decision_dao::shift(course, key, &start, &end)
+            .apply(db)
             .await?
-            .rows_affected()
             != expected
         {
             return Ok(false);

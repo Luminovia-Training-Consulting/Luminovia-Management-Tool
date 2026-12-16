@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::exam_write_dao as commands;
 
 mod wire_read_dao;
 pub use wire_read_dao::settings_activity_hooks;
@@ -67,28 +68,20 @@ pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
     {
         return Err(STALE);
     }
-    if let Some(version) = current {
-        sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_TIMED_SCHEDULE_EXAM,
-        )
-        .bind(title)
-        .bind(utc(visible))
-        .bind(utc(start))
-        .bind(utc(end))
-        .bind(input.p_pass_percent)
-        .bind(version.checked_add(1).ok_or(STALE)?)
-        .execute(&mut *db)
-        .await?;
-    } else {
-        sqlx::query(crate::invoice_repository::business_activity::CREATED_TIMED_SCHEDULE_EXAM)
-            .bind(&run)
-            .bind(title)
-            .bind(utc(visible))
-            .bind(utc(start))
-            .bind(utc(end))
-            .bind(input.p_pass_percent)
-            .execute(&mut *db)
-            .await?;
+    let next = match current {
+        Some(version) => Some(version.checked_add(1).ok_or(STALE)?),
+        None => None,
+    };
+    let schedule = commands::Schedule {
+        run: &run,
+        title,
+        visible: utc(visible),
+        start: utc(start),
+        end: utc(end),
+        pass: input.p_pass_percent,
+    };
+    if commands::execute(db, schedule.query(next)).await? != 1 {
+        return Err(STALE);
     }
     let revision: Option<(i32, bool)> =
         crate::invoice_repository::projection_dao::timed_schedule_settings()
@@ -98,13 +91,18 @@ pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
         .arm(db, revision.is_none_or(|v| !v.1))
         .await?;
     if let Some((n, _)) = revision {
-        sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_TIMED_SCHEDULE_SETTINGS,
+        if commands::execute(
+            db,
+            commands::Mode::Timed.query(
+                n.checked_add(1).ok_or(STALE)?,
+                crate::invoice_repository::period::write_time(),
+            ),
         )
-        .bind(n.checked_add(1).ok_or(STALE)?)
-        .bind(crate::invoice_repository::period::write_time())
-        .execute(&mut *db)
-        .await?;
+        .await?
+            != 1
+        {
+            return Err(STALE);
+        }
     } else {
         wire_read_dao::create_settings(db, &run).await?;
     }
@@ -171,10 +169,7 @@ pub(super) async fn without(db: &mut PgConnection, input: Without) -> Result<Val
     if crate::invoice_repository::exam_papers::timed(db, &run).await? {
         return Err(STALE);
     }
-    sqlx::query(crate::invoice_repository::business_activity::CREATED_TIMED_WITHOUT_SETTINGS)
-        .bind(&run)
-        .execute(&mut *db)
-        .await?;
+    commands::execute(db, commands::ensure(&run)).await?;
     let (version, required, prior): (i32, bool, Option<i32>) =
         crate::invoice_repository::projection_dao::timed_without_settings()
             .record_one(&mut *db)
@@ -192,13 +187,15 @@ pub(super) async fn without(db: &mut PgConnection, input: Without) -> Result<Val
         return Err(STALE);
     }
     let next = version.checked_add(1).ok_or(STALE)?;
-    sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_TIMED_WITHOUT_SETTINGS,
+    if commands::execute(
+        db,
+        commands::Mode::Without.query(next, crate::invoice_repository::period::write_time()),
     )
-    .bind(next)
-    .bind(crate::invoice_repository::period::write_time())
-    .execute(&mut *db)
-    .await?;
+    .await?
+        != 1
+    {
+        return Err(STALE);
+    }
     audit(
         db,
         &run,

@@ -4,7 +4,7 @@ use super::ReadError;
 use sqlx::PgConnection;
 #[path = "../single_capacity_sql.rs"]
 mod sql;
-pub(super) use sql::{ASSIGNMENT, COMMISSION, DEFAULTS, DEPENDENTS, PRICE, Source};
+pub(super) use sql::Source;
 
 pub(super) struct Retained(i32);
 impl Retained {
@@ -28,11 +28,17 @@ impl Source {
         db: &mut PgConnection,
         job: &str,
     ) -> Result<Retained, ReadError> {
-        let rows = sqlx::query(self.lookup()).bind(job).fetch_all(db).await?;
-        if rows.len() > 50_000 {
-            return Err(ReadError::TooLarge);
+        let (sql, args) = super::builder::statement(&self.retained_query(job));
+        let mut rows = sqlx::query_with(sql, args).fetch(db);
+        let mut count = 0;
+        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+            row?;
+            if count == 50_000 {
+                return Err(ReadError::TooLarge);
+            }
+            count += 1;
         }
-        Ok(Retained(rows.len() as i32))
+        Ok(Retained(count))
     }
     pub(super) async fn capacity(self, db: &mut PgConnection, job: &str) -> Result<i32, ReadError> {
         Ok(self.retained(db, job).await?.capacity())

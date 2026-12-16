@@ -126,9 +126,10 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
     let mut starts = if keys.is_empty() {
         HashMap::new()
     } else {
-        crate::invoice_repository::period::claim_starts(
+        crate::invoice_repository::period::earliest(
             db,
-            sqlx::query(crate::invoice_repository::amendments::LIBRARY_OFFER_SLOTS).bind(&keys),
+            crate::invoice_repository::period::Starts::LibraryOffer,
+            keys.clone(),
         )
         .await?
     };

@@ -22,15 +22,7 @@ pub(super) async fn previews(db: &mut PgConnection, p: Selection) -> Result<Valu
     }
     // Check versions and fetch visible parents from the same snapshot. A
     // missing edge and an edge whose parent was hidden are distinct results.
-    let rows = sqlx::query(
-        "select m.id::text message_id,m.content_version,p.child_id::text,p.id::text,
-             p.room_id::text,p.sender_name,p.ciphertext
-         from private.history_messages m left join private.history_parents p on p.child_id=m.id
-         where m.id=any($1::text[]::uuid[])",
-    )
-    .bind(&keys)
-    .fetch_all(db)
-    .await?;
+    let rows = dao::replies(db, &keys).await?;
     let mut versions = BTreeMap::new();
     let mut parents = Vec::new();
     for row in rows {

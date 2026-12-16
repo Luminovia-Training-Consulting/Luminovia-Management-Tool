@@ -114,10 +114,7 @@ async fn review_with(
     for name in &names {
         catalog::table(name)?;
     }
-    let privileges=sqlx::query_as::<_,(i64,bool)>(
-        "select name::regclass::oid::bigint,has_table_privilege(current_user,name::regclass,'SELECT')
-         from unnest($1::text[]) with ordinality as input(name,pos) order by pos"
-    ).bind(&names).fetch_all(&mut *db).await?;
+    let privileges = dao::privileges(db, &names).await?;
     if privileges.len() != names.len() {
         return Err(INVALID);
     }

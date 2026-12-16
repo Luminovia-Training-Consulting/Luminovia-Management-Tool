@@ -101,12 +101,22 @@ impl Command {
             .ok_or(STALE)?;
         let bp =
             i64::from(crate::platform_split::earned_share(total, platform).map_err(|_| STALE)?);
-        sqlx::query("insert into private.allocate_ledger(claim_id,job_id,organisation_id,lecturer_id,gross_amount,gross_total_amount,platform_percent,platform_total_amount,
- lecturer_net_amount,lecturer_net_total_amount,currency,training_snapshot)
- values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4::text::uuid,$5::text::numeric,$6::text::numeric,$7::text::numeric,$8::text::numeric,
- $9::text::numeric,$10::text::numeric,$11,$12::text::jsonb)")
- .bind(claim).bind(&self.key).bind(job.try_get::<Option<&str>,_>("customer")?).bind(&self.person).bind(decimal(rate)?).bind(decimal(total)?)
- .bind(decimal(bp)?).bind(decimal(platform)?).bind(decimal(net.rate)?).bind(decimal(net.total)?).bind(currency).bind(snapshot).execute(db).await?;
+        crate::invoice_repository::jobs::access_dao::Ledger {
+            claim,
+            job: &self.key,
+            customer: job.try_get("customer")?,
+            lecturer: &self.person,
+            gross: decimal(rate)?,
+            total: decimal(total)?,
+            percent: decimal(bp)?,
+            platform: decimal(platform)?,
+            net: decimal(net.rate)?,
+            net_total: decimal(net.total)?,
+            currency,
+            snapshot,
+        }
+        .save(db)
+        .await?;
         Ok(())
     }
     pub(super) async fn confirm(
@@ -173,9 +183,7 @@ impl Command {
                 .await?;
         if course {
             let active = prior == Some(true);
-            let n=sqlx::query("update private.allocate_origins set assignment=true,manual=manual and $2,unknown=unknown and $2 where room_id=$1::text::uuid")
- .bind(room).bind(active).execute(&mut *db).await?;
-            if n.rows_affected() == 0 {
+            if !crate::invoice_repository::jobs::access_dao::assign(db, room, active).await? {
                 wire_read_dao::origin(db, room, &self.person, active).await?;
             }
             if active {

@@ -230,9 +230,16 @@ pub(super) async fn upload(db: &mut PgConnection, q: Upload) -> Result<Value> {
         return Err(ReadError::RateLimited);
     }
     let fingerprint = scope.proof(db, "save", &hash, None).await?;
-    let id:String=sqlx::query_scalar("insert into private.archives_write_archive(owner_id,room_id,request_id,fingerprint,byte_count,source,source_exported_at)
- values(auth.uid(),$1::text::uuid,$2::text::uuid,$3,$4,$5,$6::text::timestamptz) returning id::text")
- .bind(&scope.id).bind(request).bind(fingerprint).bind(size as i32).bind(source).bind(&captured).fetch_one(&mut *db).await?;
+    let id = super::dao::save(
+        db,
+        &scope.id,
+        &request,
+        fingerprint,
+        size as i32,
+        source,
+        &captured,
+    )
+    .await?;
     let mut inputs = Vec::with_capacity(count);
     for (index, item) in items.iter_mut().enumerate() {
         let attachment = item.as_object_mut().ok_or(BAD)?.remove("attachment");
@@ -248,9 +255,7 @@ pub(super) async fn upload(db: &mut PgConnection, q: Upload) -> Result<Value> {
         if ciphertext.len() != count {
             return Err(INVALID);
         }
-        let inserted=sqlx::query("insert into private.archives_write_entry(archive_id,position,message_id,ciphertext)
- select $1::text::uuid,x.pos::int,x.message_id::uuid,x.cipher from unnest($2::text[],$3::text[]) with ordinality as x(message_id,cipher,pos)")
- .bind(&id).bind(&ids).bind(ciphertext).execute(&mut *db).await?.rows_affected();
+        let inserted = super::dao::entries(db, &id, ids, ciphertext).await?;
         if inserted != count as u64 {
             return Err(INVALID);
         }

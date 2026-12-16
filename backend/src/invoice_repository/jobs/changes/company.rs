@@ -156,19 +156,19 @@ pub(in crate::invoice_repository::jobs) async fn submit(
     }
     let (proposed, patch, price) = prepare(&s, &data["changes"])?;
     let encoded = s.encoded()?;
-    let key = sqlx::query_scalar::<_, String>(
-        crate::invoice_repository::business_activity::CREATED_PROPOSAL_SUBMITTED,
-    )
-    .bind(&claim)
-    .bind(text(&s.row, "lecturer_id")?)
-    .bind(reason)
-    .bind(&encoded)
-    .bind(proposed.to_string())
-    .bind(fingerprint(&encoded))
-    .bind(patch.to_string())
-    .bind(&company)
-    .bind(price.to_string())
-    .fetch_one(&mut *db)
+    let key = crate::invoice_repository::jobs::decision_dao::Proposal {
+        claim: &claim,
+        teacher: text(&s.row, "lecturer_id")?,
+        reason,
+        encoded: &encoded,
+        proposed: proposed.to_string(),
+        digest: fingerprint(&encoded),
+        patch: patch.to_string(),
+        org: &company,
+        price: price.to_string(),
+    }
+    .create()
+    .save(db)
     .await?;
     dao::submitted(db, &key, reason).await?;
     audit(
@@ -274,17 +274,15 @@ pub(in crate::invoice_repository::jobs) async fn decide(
         Value::Null
     };
     let now = utc(Timestamp::now());
-    if sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PROPOSAL_REVIEW)
-        .bind(if approve { "applied" } else { "rejected" })
-        .bind(approve.then_some(actor.id))
-        .bind(approve.then_some(&now))
-        .bind(&now)
-        .bind(version.checked_add(1).ok_or(STALE)?)
-        .bind(version)
-        .bind(&key)
-        .execute(&mut *db)
-        .await?
-        .rows_affected()
+    if crate::invoice_repository::jobs::decision_dao::review(
+        &key,
+        approve.then_some(actor.id.as_str()),
+        &now,
+        version,
+        version.checked_add(1).ok_or(STALE)?,
+    )
+    .apply(db)
+    .await?
         != 1
     {
         return Err(STALE);

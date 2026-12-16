@@ -30,3 +30,50 @@ pub(super) fn ordered<'a>(
     let (sql, args) = crate::invoice_repository::builder::statement(&select);
     sqlx::query_with(sql, args).fetch(db)
 }
+
+pub(super) async fn privileges(
+    db: &mut PgConnection,
+    names: &[&str],
+) -> super::Result<Vec<(i64, bool)>> {
+    use crate::invoice_repository::builder::statement;
+    // Deduplicate catalogue lookups while preserving every input position.
+    let mut names_by_key = names.to_vec();
+    names_by_key.sort_unstable();
+    names_by_key.dedup();
+    let input = Query::select()
+        .expr_as(
+            Func::cust("pg_catalog.unnest").arg(
+                Expr::val(
+                    names_by_key
+                        .iter()
+                        .map(|name| name.to_string())
+                        .collect::<Vec<_>>(),
+                )
+                .cast_as("text[]"),
+            ),
+            "name",
+        )
+        .take();
+    let rel = Expr::col("name").cast_as("regclass");
+    let (sql, args) = statement(
+        Query::select()
+            .column("name")
+            .expr(rel.clone().cast_as("oid").cast_as("bigint"))
+            .expr(
+                Func::cust("pg_catalog.has_table_privilege")
+                    .arg(Func::cust("pg_catalog.current_user"))
+                    .arg(rel)
+                    .arg("SELECT"),
+            )
+            .from_subquery(input, "requested"),
+    );
+    let rows: Vec<(String, i64, bool)> = sqlx::query_as_with(sql, args).fetch_all(db).await?;
+    let map = rows
+        .into_iter()
+        .map(|(name, oid, allowed)| (name, (oid, allowed)))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    names
+        .iter()
+        .map(|name| map.get(*name).copied().ok_or(super::INVALID))
+        .collect()
+}

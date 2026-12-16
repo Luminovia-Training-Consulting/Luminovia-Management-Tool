@@ -7,6 +7,8 @@ use sqlx::PgConnection;
 use std::{cell::RefCell, collections::BTreeMap, future::Future};
 
 type Result<T> = std::result::Result<T, ReadError>;
+mod dao;
+pub(super) use dao::readiness;
 type Pending = BTreeMap<String, bool>;
 tokio::task_local! { static PLAN: RefCell<Pending>; }
 
@@ -72,10 +74,8 @@ async fn emit(db: &mut PgConnection, job: &str, initial: bool) -> Result<()> {
         // Existing rows retain their identity and receive one new occurrence
         // per transaction. A concurrent insert can win the conflict.
         for page in ids.chunks(512) {
-            sqlx::query("insert into private.published_notices(user_id,kind,resource_id) select unnest($1::text[]::uuid[]),$2,$3::text::uuid on conflict (user_id,kind,resource_id) do nothing")
-                    .bind(page).bind(kind).bind(job).execute(&mut *db).await?;
-            sqlx::query("update private.published_notices set read_at=null,created_at=$4::text::timestamptz where user_id=any($1::text[]::uuid[]) and kind=$2 and resource_id=$3::text::uuid and created_at<transaction_timestamp()")
-                    .bind(page).bind(kind).bind(job).bind(utc(Timestamp::now())).execute(&mut *db).await?;
+            dao::publish(db, page, kind, job).await?;
+            dao::refresh(db, page, kind, job, utc(Timestamp::now())).await?;
         }
         notice_policy::finish(db).await?;
         if initial {

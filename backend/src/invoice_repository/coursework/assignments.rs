@@ -92,10 +92,7 @@ pub(super) async fn eligibility(
         state.rubric = r.try_get("rubric")?;
     }
     // A prior release does not apply to a newer, unreviewed submission.
-    let mut history=sqlx::query("select a.attempt_no::int,r.version::int,r.state
-        from private.coursework_attempts a left join private.coursework_reviews r on r.attempt_id=a.id and r.state<>'draft'
-        where a.team_id=$1::text::uuid or ($1::text is null and a.team_id is null and a.user_id=auth.uid())")
-        .bind(&state.team).fetch(&mut *db);
+    let mut history = scope_dao::history(db, state.team.as_deref());
     let mut best = None;
     while let Some(row) = std::future::poll_fn(|cx| history.as_mut().poll_next(cx)).await {
         let row = row?;
@@ -118,8 +115,10 @@ pub(super) async fn current_extension(
     db: &mut PgConnection,
     user: &str,
 ) -> Result<Option<(i32, Timestamp)>> {
-    let (sql, args) = crate::invoice_repository::builder::statement(&wire_read_dao::extension(user));
-    let row = super::super::ordered_rows::latest(db, sqlx::query_with(sql, args), "version").await?;
+    let (sql, args) =
+        crate::invoice_repository::builder::statement(&wire_read_dao::extension(user));
+    let row =
+        super::super::ordered_rows::latest(db, sqlx::query_with(sql, args), "version").await?;
     row.map(|r| Ok((n(&r, "version")?, stamp(text(&r, "due_at")?)?)))
         .transpose()
 }
@@ -156,12 +155,7 @@ async fn teams(db: &mut PgConnection, staff: bool) -> Result<Value> {
     Ok(Value::Array(items))
 }
 async fn attempts(db: &mut PgConnection, s: &Scope, offset: i32) -> Result<Value> {
-    let rows=sqlx::query("select a.id::text,a.user_id::text,a.display_name,a.attempt_no::int,a.file_version_id::text,a.file_name,a.submitted_at::text,
-        a.team_title,a.assignment_version,a.team_rubric::text,a.rubric::text,a.team_id::text,a.mine,a.current_member,
-        exists(select from private.coursework_members m where m.team_id=a.team_id and m.status is not null) active_team
-        from private.coursework_attempts a
-        where a.active or a.team_id is not null or a.user_id=auth.uid() order by a.attempt_no desc,a.id offset $1 limit 25")
-        .bind(offset).fetch_all(&mut *db).await?;
+    let rows = scope_dao::attempts(db, offset).await?;
     let ids = rows
         .iter()
         .map(|r| text(r, "id"))
@@ -180,9 +174,7 @@ async fn attempts(db: &mut PgConnection, s: &Scope, offset: i32) -> Result<Value
                 .iter()
                 .map(|r| r.try_get("version"))
                 .collect::<std::result::Result<_, _>>()?;
-            let payloads = sqlx::query("select attempt_id::text,version,state,scores::text,feedback,private_note from private.coursework_reviews
-                where (attempt_id,version) in (select * from unnest($1::text[]::uuid[],$2::int[]))")
-                .bind(attempts).bind(versions).fetch_all(&mut *db).await?;
+            let payloads = scope_dao::payloads(db, attempts, versions).await?;
             for review in payloads {
                 if reviews
                     .insert(review.try_get("attempt_id")?, review)

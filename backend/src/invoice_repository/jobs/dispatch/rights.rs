@@ -15,9 +15,7 @@ pub(in crate::invoice_repository::jobs) async fn load(
     if !flag(s, "manager")? {
         return Ok(Rights::default());
     }
-    let r=sqlx::query("select d.*,p.commissioned,exists(select from private.dispatch_bookings b where b.job_id=d.id) as history
- from private.dispatch_dependencies d join private.dispatch_prices p on p.id=d.id where d.id=$1::text::uuid")
- .bind(key).fetch_one(&mut *db).await?;
+    let r = crate::invoice_repository::jobs::access_dao::dependencies(db, key).await?;
     let linked = optional(s, "course_run_id")?.is_some();
     let courses = flag(s, "courses")?;
     let now = Timestamp::now();

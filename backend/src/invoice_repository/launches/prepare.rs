@@ -63,9 +63,18 @@ pub(super) async fn placement(db: &mut PgConnection, q: Placement) -> Result<Val
     let message = secret()?;
     crate::invoice_repository::mutation_dao::delete_launch_prepare_remove(&mut *db, &reg).await?;
     let expiry = expires(5)?;
-    let result=sqlx::query("insert into private.launch_prepare_hint(hint_hash,message_hash,browser_hash,registration_id,registration_version,actor,session_id,expires_at,resource_link_id,portal_origin)
- select $1,$2,$3,registration,version,auth.uid(),session_id,$4::text::timestamptz,$5::text::uuid,$6 from private.launch_scope")
- .bind(hash(&login)).bind(hash(&message)).bind(hash(&proof)).bind(expiry).bind(link).bind(q.p_portal_origin).execute(db).await?;
+    let result = dao::hint(
+        db,
+        dao::Hint {
+            login: hash(&login),
+            message: hash(&message),
+            proof: hash(&proof),
+            expires: expiry,
+            link,
+            portal: q.p_portal_origin,
+        },
+    )
+    .await?;
     if result.rows_affected() != 1 {
         return Err(DENIED);
     }
@@ -88,9 +97,19 @@ pub(super) async fn registration(db: &mut PgConnection, q: Registration) -> Resu
     let token = secret()?;
     crate::invoice_repository::mutation_dao::delete_launch_begin_remove(&mut *db, run).await?;
     let expiry = expires(15)?;
-    let result=sqlx::query("insert into private.launch_begin_grant(token_hash,run_id,actor,session_id,provider_origin,jwks_uri,verification_key,allow_roster,allow_grades,expires_at)
- select $1,id,auth.uid(),session_id,$2,$3,$4::text::jsonb,$5,$6,$7::text::timestamptz from private.launch_scope where manager and premium")
- .bind(hash(&token)).bind(issuer).bind(q.p_jwks_uri).bind(verification_key).bind(q.p_roster).bind(q.p_grades).bind(expiry).execute(db).await?;
+    let result = dao::grant(
+        db,
+        dao::Grant {
+            token: hash(&token),
+            issuer,
+            jwks: q.p_jwks_uri,
+            verification_key,
+            roster: q.p_roster,
+            grades: q.p_grades,
+            expires: expiry,
+        },
+    )
+    .await?;
     if result.rows_affected() != 1 {
         return Err(DENIED);
     }

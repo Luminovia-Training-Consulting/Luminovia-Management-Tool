@@ -320,19 +320,18 @@ pub(super) async fn exam(db: &mut PgConnection, p: Exam) -> Result<Value> {
     let milestone = crate::invoice_repository::course_hooks::Milestone::ExamSetting
         .arm(db, p.p_required && previous.is_none_or(|v| !v.1))
         .await?;
-    let sql = if previous.is_some() {
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_EXAM_LOCK_SETTINGS
-    } else {
-        crate::invoice_repository::business_activity::CREATED_EXAM_LOCK_SETTINGS
-    };
-    if sqlx::query(sql)
-        .bind(&key)
-        .bind(p.p_required)
-        .bind(next)
-        .bind(utc(Timestamp::now()))
-        .execute(&mut *db)
-        .await?
-        .rows_affected()
+    use crate::invoice_repository::exam_write_dao as commands;
+    if commands::execute(
+        db,
+        commands::requirement(
+            &key,
+            p.p_required,
+            next,
+            utc(Timestamp::now()),
+            previous.is_some(),
+        ),
+    )
+    .await?
         != 1
     {
         return Err(STALE);

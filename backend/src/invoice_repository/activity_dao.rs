@@ -85,3 +85,32 @@ fn journal(
 pub(super) fn wire(query: WithQuery) -> String {
     statement(&query).0.0
 }
+
+/// Compare a scoped update with its pre-write snapshot.
+pub(super) fn revised_by(
+    mut write: sea_query::UpdateStatement,
+    table: &'static str,
+    view: &'static str,
+    key: &'static str,
+    projection: Expr,
+) -> WithQuery {
+    use sea_query::{ExprTrait, JoinType};
+    write.returning_all();
+    let mut events = business(table, "updated", Expr::col(("c", key)));
+    // These projections have a non-null primary key. Compare the same
+    // pre-update snapshot, excluding operational timestamps.
+    let business_fields = |alias: &'static str| {
+        Expr::from(Func::cust("to_jsonb").arg(Expr::col(alias)))
+            .sub(Expr::Constant("updated_at".into()).cast_as("text"))
+            .sub(Expr::Constant("last_seen_at".into()).cast_as("text"))
+    };
+    events
+        .join_as(
+            JoinType::InnerJoin,
+            ("private", view),
+            "previous",
+            Expr::col(("c", key)).equals(("previous", key)),
+        )
+        .and_where(business_fields("c").ne(business_fields("previous")));
+    business_write(write, events, Some(Query::select().expr(projection).take()))
+}

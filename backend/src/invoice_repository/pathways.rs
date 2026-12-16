@@ -12,7 +12,7 @@ mod dao;
 mod directory;
 pub(super) use directory::start_signatures;
 mod edit;
-pub use edit::path_program_create_hooks;
+pub use edit::{path_program_create_hooks, path_step_signature};
 mod enrol;
 mod frameworks;
 mod portfolio;

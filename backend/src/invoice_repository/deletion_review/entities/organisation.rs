@@ -38,17 +38,7 @@ async fn immutable(db: &mut PgConnection) -> Result<BTreeSet<String>> {
     // even if new guards have been added to an otherwise familiar table.
     // Also reject newly introduced non-numeric, non-UUID keys. Token,
     // nonce and assertion material must never become snapshot selectors.
-    let tables=checked(sqlx::query_scalar::<_,String>("select t.tgrelid::regclass::text
- from pg_catalog.pg_trigger t join pg_catalog.pg_proc f on f.oid=t.tgfoid
- where t.tgenabled in('O','A') and (t.tgtype & 11)=11 and f.pronamespace='private'::regnamespace
- and f.proname in('immutable_delivery_evidence','immutable_assignment_amendment','immutable_accounting_record')
- union all
- select c.conrelid::regclass::text from pg_catalog.pg_constraint c
- join pg_catalog.pg_attribute a on a.attrelid=c.conrelid and a.attnum=any(c.conkey)
- where c.contype='p' and c.connamespace in ('public'::regnamespace,'private'::regnamespace)
- and a.atttypid not in ('uuid'::regtype,'smallint'::regtype,'integer'::regtype,'bigint'::regtype)
- limit 50001")
- .fetch_all(db).await?)?;
+    let tables = other::organisation_exclusions(db).await?;
     Ok(tables.into_iter().collect())
 }
 

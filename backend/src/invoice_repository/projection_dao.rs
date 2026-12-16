@@ -244,6 +244,12 @@ projections! {
     att_write_mark => "att_write_mark" [Text("session_id"), Text("user_id"), Col("state"), Col("minutes"),
         Col("version"), Text("updated_at"), Col("register_status"), Text("arrival_at"), Text("departure_at"),
         Col("staff_note")] lock Update;
+    authoring_offer => "authoring_offer" [Text("course_run_id"),Col("status"),Col("company_internal"),
+        Col("title"),Col("description"),Col("terms"),Col("amount"),Col("total_amount"),Col("rate_unit"),
+        Col("currency"),Col("urgent"),Col("creation_origin"),Col("assigned"),Col("template_description"),
+        Col("syllabus"),Col("building"),Col("claimed"),Col("detached"),Col("bound"),Col("same_job"),
+        Col("authorized_publication"),Col("provisional"),Col("reviewed_title"),Col("reviewed_description"),
+        Col("reviewed_terms"),Col("reviewed_fee")];
     authoring_staff => "authoring_staff" [Col("direct"), Col("roster")];
     authoring_template => "authoring_template" [Col("linked")];
     billing_upload_status => "billing_upload_status" [Text("id"), Col("scope"), Col("kind"), Text("owner_id"),

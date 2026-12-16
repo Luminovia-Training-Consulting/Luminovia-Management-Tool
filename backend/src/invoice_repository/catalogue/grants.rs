@@ -270,13 +270,9 @@ async fn place(
         {
             return Ok(());
         }
-        sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_GRANT_PLACE_MEMBERSHIP,
-        )
-        .bind(class)
-        .bind(next)
-        .fetch_one(&mut *db)
-        .await?;
+        if !catalogue_activity_dao::update_placement(db, next, class, None).await? {
+            return Err(STALE);
+        }
     } else {
         let expires = at.checked_add(WINDOW).map_err(|_| INVALID)?;
         let link = wire_read_dao::create_link(
@@ -289,7 +285,9 @@ async fn place(
         )
         .await?;
         if row.is_some() {
-            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_GRANT_PLACE_MEMBERSHIP_2).bind(next).bind(class).bind(link).fetch_one(&mut *db).await?;
+            if !catalogue_activity_dao::update_placement(db, next, class, Some(&link)).await? {
+                return Err(STALE);
+            }
         } else {
             catalogue_activity_dao::add_placement(db, org, user, &link, class).await?;
         }

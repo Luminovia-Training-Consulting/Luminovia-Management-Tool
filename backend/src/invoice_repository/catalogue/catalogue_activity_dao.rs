@@ -1,7 +1,7 @@
 //! Shared signed catalogue writes. The installer and runtime must generate
 //! byte-identical statement shapes for each business event.
 use crate::invoice_repository::{
-    activity_dao::{business, business_write, wire},
+    activity_dao::{business, business_write, revised_by, wire},
     builder::{statement, text, uuid},
 };
 use sea_query::{
@@ -46,32 +46,6 @@ fn revised(
     projection: Expr,
 ) -> WithQuery {
     revised_by(write, table, view, "id", projection)
-}
-fn revised_by(
-    mut write: UpdateStatement,
-    table: &'static str,
-    view: &'static str,
-    key: &'static str,
-    projection: Expr,
-) -> WithQuery {
-    write.returning_all();
-    let mut events = business(table, "updated", Expr::col(("c", key)));
-    // These projections have a non-null primary key. Compare the same
-    // pre-update snapshot, excluding operational timestamps.
-    let business_fields = |alias: &'static str| {
-        Expr::from(Func::cust("to_jsonb").arg(Expr::col(alias)))
-            .sub(Expr::Constant("updated_at".into()).cast_as("text"))
-            .sub(Expr::Constant("last_seen_at".into()).cast_as("text"))
-    };
-    events
-        .join_as(
-            JoinType::InnerJoin,
-            ("private", view),
-            "previous",
-            Expr::col(("c", key)).equals(("previous", key)),
-        )
-        .and_where(business_fields("c").ne(business_fields("previous")));
-    business_write(write, events, Some(Query::select().expr(projection).take()))
 }
 fn category_query(
     id: Option<&str>,
@@ -463,6 +437,178 @@ pub(super) async fn save_notes(
     Ok(())
 }
 
+fn activate_query(user: &str, active: bool) -> WithQuery {
+    revision(
+        Query::update()
+            .table(("private", "activation_profile"))
+            .value("active", active)
+            .and_where(Expr::col("id").eq(uuid(user)))
+            .take(),
+        "profiles",
+        "activation_profile",
+    )
+}
+pub(super) async fn activate(
+    db: &mut PgConnection,
+    user: &str,
+    active: bool,
+) -> Result<bool, sqlx::Error> {
+    let (sql, args) = statement(&activate_query(user, active));
+    Ok(sqlx::query_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .is_some())
+}
+fn language_query(locale: &str) -> WithQuery {
+    revision(
+        Query::update()
+            .table(("private", "settings_profile"))
+            .value("locale", value(locale))
+            .and_where(Expr::col("id").eq(Func::cust("auth.uid")))
+            .take(),
+        "profiles",
+        "settings_profile",
+    )
+}
+pub(super) async fn language(db: &mut PgConnection, locale: &str) -> Result<(), sqlx::Error> {
+    let (sql, args) = statement(&language_query(locale));
+    sqlx::query_with(sql, args).fetch_one(db).await?;
+    Ok(())
+}
+fn placement_update(version: i32, class: Option<&str>, link: Option<&str>) -> WithQuery {
+    let mut q = Query::update();
+    q.table(("private", "grant_place_membership"))
+        .value("version", version)
+        .value("class_id", class_id(class));
+    if let Some(link) = link {
+        q.value("invited_by", Func::cust("auth.uid"))
+            .value("status", Expr::Constant("pending".into()))
+            .value("invitation_id", Expr::null())
+            .value("joined_at", Expr::null())
+            .value("removed_at", Expr::null())
+            .value("link_request_id", uuid(link));
+    }
+    // Every matched row receives a new checked version under the membership lock.
+    q.returning_col("organisation_id");
+    business_write(
+        q,
+        business(
+            "company_participant_memberships",
+            "updated",
+            Expr::col(("c", "organisation_id")),
+        ),
+        None,
+    )
+}
+pub(super) async fn update_placement(
+    db: &mut PgConnection,
+    version: i32,
+    class: Option<&str>,
+    link: Option<&str>,
+) -> Result<bool, sqlx::Error> {
+    let (sql, args) = statement(&placement_update(version, class, link));
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected()
+        == 1)
+}
+fn publish_query(job: &str, percent: Option<String>, encoded: String, key: &str) -> WithQuery {
+    let q = Query::update()
+        .table(("private", "request_write_publication"))
+        .value("status", Expr::Constant("published".into()))
+        .value("job_id", uuid(job))
+        .value(
+            "published_platform_percent",
+            Expr::val(percent).cast_as("text").cast_as("numeric"),
+        )
+        .value(
+            "publication_options",
+            Expr::val(encoded).cast_as("text").cast_as("jsonb"),
+        )
+        .and_where(Expr::col("id").eq(uuid(key)))
+        .and_where(Expr::col("status").eq(Expr::Constant("submitted".into())))
+        .and_where(Expr::col("job_id").is_null())
+        .returning_col("id")
+        .take();
+    business_write(
+        q,
+        business("client_course_requests", "updated", Expr::col(("c", "id"))),
+        None,
+    )
+}
+pub(super) async fn publish(
+    db: &mut PgConnection,
+    job: &str,
+    percent: Option<String>,
+    encoded: String,
+    key: &str,
+) -> Result<bool, sqlx::Error> {
+    let (sql, args) = statement(&publish_query(job, percent, encoded, key));
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected()
+        == 1)
+}
+pub fn request_publication_signature() -> &'static str {
+    catalogue_hooks()[12].3[0]
+}
+fn save_contact_query(
+    key: Option<&str>,
+    company: &str,
+    fields: [&str; 5],
+    date: Option<String>,
+) -> WithQuery {
+    let [name, position, email, phone, notes] = fields.map(value);
+    let at = Expr::val(date).cast_as("text").cast_as("timestamptz");
+    let view = ("private", "catalogue_org_contacts");
+    if let Some(id) = key {
+        revision(
+            Query::update()
+                .table(view)
+                .value("name", name)
+                .value("position", position)
+                .value("email", email)
+                .value("phone", phone)
+                .value("notes", notes)
+                .value("archived_at", at)
+                .and_where(Expr::col("id").eq(uuid(id)))
+                .take(),
+            "organisation_contacts",
+            "catalogue_org_contacts",
+        )
+    } else {
+        return_id(
+            Query::insert()
+                .into_table(view)
+                .columns([
+                    "organisation_id",
+                    "name",
+                    "position",
+                    "email",
+                    "phone",
+                    "notes",
+                    "archived_at",
+                ])
+                .values_panic([uuid(company), name, position, email, phone, notes, at])
+                .returning_col("id")
+                .take(),
+            "organisation_contacts",
+        )
+    }
+}
+pub(super) async fn save_contact(
+    db: &mut PgConnection,
+    key: Option<&str>,
+    company: &str,
+    fields: [&str; 5],
+    date: Option<String>,
+) -> Result<Option<String>, sqlx::Error> {
+    let (sql, args) = statement(&save_contact_query(key, company, fields, date));
+    sqlx::query_scalar_with(sql, args).fetch_optional(db).await
+}
+
 type Hook = (
     &'static str,
     &'static str,
@@ -470,7 +616,7 @@ type Hook = (
     &'static [&'static str],
 );
 pub fn catalogue_hooks() -> &'static [Hook] {
-    static SQL: LazyLock<[String; 15]> = LazyLock::new(|| {
+    static SQL: LazyLock<[String; 22]> = LazyLock::new(|| {
         [
             wire(category_query(None, "", "", "", false, "")),
             wire(category_query(Some(""), "", "", "", false, "")),
@@ -487,10 +633,17 @@ pub fn catalogue_hooks() -> &'static [Hook] {
             wire(update_assignment("", None, 1, 2)),
             wire(add_notes("", "")),
             wire(edit_notes("")),
+            wire(activate_query("", false)),
+            wire(language_query("")),
+            wire(placement_update(1, None, None)),
+            wire(placement_update(1, None, Some(""))),
+            wire(publish_query("", None, String::new(), "")),
+            wire(save_contact_query(None, "", [""; 5], None)),
+            wire(save_contact_query(Some(""), "", [""; 5], None)),
         ]
     });
-    static TEXT: LazyLock<[&str; 15]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
-    static HOOKS: LazyLock<[Hook; 10]> = LazyLock::new(|| {
+    static TEXT: LazyLock<[&str; 22]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
+    static HOOKS: LazyLock<[Hook; 14]> = LazyLock::new(|| {
         [
             ("public.knowledge_categories", "id", "all", &TEXT[0..2]),
             ("private.course_classes", "id", "all", &TEXT[2..3]),
@@ -527,6 +680,15 @@ pub fn catalogue_hooks() -> &'static [Hook] {
                 "all",
                 &TEXT[13..15],
             ),
+            ("public.profiles", "id", "all", &TEXT[15..17]),
+            (
+                "private.company_participant_memberships",
+                "organisation_id",
+                "all",
+                &TEXT[17..19],
+            ),
+            ("private.client_course_requests", "id", "all", &TEXT[19..20]),
+            ("public.organisation_contacts", "id", "all", &TEXT[20..22]),
         ]
     });
     &*HOOKS
@@ -534,6 +696,23 @@ pub fn catalogue_hooks() -> &'static [Hook] {
 #[test]
 fn signed_shapes_bind_all_data() {
     let hooks = catalogue_hooks();
+    assert_eq!(
+        wire(publish_query("job", Some("10".into()), "{}".into(), "key")),
+        request_publication_signature()
+    );
+    assert_eq!(
+        wire(placement_update(2, Some("course"), Some("link"))),
+        hooks[11].3[1]
+    );
+    assert_eq!(
+        wire(save_contact_query(
+            Some("id"),
+            "company",
+            ["name"; 5],
+            Some("date".into())
+        )),
+        hooks[13].3[1]
+    );
     assert_eq!(wire(placement_class("org", "label")), hooks[7].3[0]);
     assert_eq!(
         wire(add_assignment("course", "org", Some("class"), 1)),

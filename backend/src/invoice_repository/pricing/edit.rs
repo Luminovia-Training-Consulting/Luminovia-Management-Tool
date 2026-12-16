@@ -179,12 +179,14 @@ pub(super) async fn save(db: &mut PgConnection, mut r: Request) -> Result<Value>
     }
     // Role-specific rates never belong on the public listing.
     super::resolved_split(db).await?;
-    let changed = sqlx::query(crate::invoice_repository::single_capacity::COMMISSION)
-        .bind(&r.id)
-        .bind(version.checked_add(1).ok_or(INVALID)?)
-        .bind(version)
-        .execute(&mut *db)
-        .await?;
+    let changed = crate::invoice_repository::capacity_dao::revise(
+        db,
+        &r.id,
+        version,
+        version.checked_add(1).ok_or(INVALID)?,
+        true,
+    )
+    .await?;
     if changed.rows_affected() != 1 {
         return Err(ReadError::Conflict);
     }

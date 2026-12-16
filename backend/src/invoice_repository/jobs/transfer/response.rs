@@ -35,15 +35,15 @@ async fn close(
         _ => return Err(INVALID),
     };
     if state != "accepted" {
-        let changed = sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS,
+        if crate::invoice_repository::jobs::decision_dao::resolve(
+            key,
+            Some(status_name),
+            &utc(Timestamp::now()),
         )
-        .bind(key)
-        .bind(status_name)
-        .bind(utc(Timestamp::now()))
-        .execute(&mut *db)
-        .await?;
-        if changed.rows_affected() != 1 {
+        .apply(db)
+        .await?
+            != 1
+        {
             return Err(STALE);
         }
     }
@@ -97,13 +97,9 @@ pub(in crate::invoice_repository::jobs) async fn respond(
         return Ok(status("unavailable"));
     }
     if current == "pending" && stamp(text(&offer, "expires_at")?)? <= Timestamp::now() {
-        sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS_2,
-        )
-        .bind(key)
-        .bind(utc(Timestamp::now()))
-        .execute(db)
-        .await?;
+        crate::invoice_repository::jobs::decision_dao::resolve(&key, None, &utc(Timestamp::now()))
+            .apply(db)
+            .await?;
         return Ok(status("expired"));
     }
     if !accept {
@@ -175,14 +171,11 @@ pub(in crate::invoice_repository::jobs) async fn respond(
     // Keep the offer scoped until all derived writes and chat access changes
     // have succeeded. A concurrent calendar exclusion rolls the savepoint back.
     let mut tx = db.begin().await?;
-    let changed = sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS_3,
-    )
-    .bind(&key)
-    .bind(utc(Timestamp::now()))
-    .execute(&mut *tx)
-    .await?;
-    if changed.rows_affected() != 1 {
+    if crate::invoice_repository::jobs::decision_dao::accepting(&key, &utc(Timestamp::now()))
+        .apply(&mut tx)
+        .await?
+        != 1
+    {
         tx.rollback().await?;
         return Ok(status("expired"));
     }
@@ -198,16 +191,16 @@ pub(in crate::invoice_repository::jobs) async fn respond(
     };
     waiting_dao::delete_for_job(&mut *tx, job).await?;
     release::offers::directed(&mut tx, &key, claim, &new).await?;
-    let n = sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS_4,
+    if crate::invoice_repository::jobs::decision_dao::accepted(
+        &key,
+        &new,
+        &req,
+        &utc(Timestamp::now()),
     )
-    .bind(&key)
-    .bind(&new)
-    .bind(req)
-    .bind(utc(Timestamp::now()))
-    .execute(&mut *tx)
-    .await?;
-    if n.rows_affected() != 1 {
+    .apply(&mut tx)
+    .await?
+        != 1
+    {
         return Err(STALE);
     }
     local_context!(&mut *tx, "reconciled_claim" => "").await?;

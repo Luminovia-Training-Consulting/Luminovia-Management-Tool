@@ -58,19 +58,7 @@ pub async fn verify_storage(db: &mut PgConnection) -> Result<()> {
     {
         return Err(DENIED);
     }
-    sqlx::query("select r.oid from pg_roles r join pg_auth_members m on m.roleid=r.oid and m.member='supabase_storage_admin'::regrole
-      where r.rolname='luminovia_removal_storage' and m.set_option and not (m.inherit_option or m.admin_option)
-        and not (r.rolcanlogin or r.rolinherit or r.rolsuper or r.rolcreaterole or r.rolcreatedb or r.rolreplication or r.rolbypassrls)
-        and not exists(select from pg_auth_members other where other.member=r.oid or (other.roleid=r.oid and other.member<>m.member))
-        and not has_table_privilege(r.oid,'storage.objects','INSERT,UPDATE,TRUNCATE,TRIGGER')
-        and has_table_privilege(r.oid,'storage.objects','SELECT') and has_table_privilege(r.oid,'storage.objects','DELETE')
-        and exists(select from pg_class where oid='storage.objects'::regclass and relrowsecurity)
-        and has_column_privilege(session_user,'private.native_removal_storage_permits','permit_id','INSERT')
-        and has_column_privilege(session_user,'private.native_removal_storage_permits','bucket','INSERT')
-        and has_column_privilege(session_user,'private.native_removal_storage_permits','path','INSERT')").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let rows=sqlx::query_as::<_,(String,String,bool,Option<String>,Option<String>)>("select polname::text,polcmd::text,polpermissive,pg_get_expr(polqual,polrelid),pg_get_expr(polwithcheck,polrelid)
-      from pg_policy where polrelid='storage.objects'::regclass and starts_with(polname,'native_removal_')
-      and polroles=array['luminovia_removal_storage'::regrole::oid] limit 7").fetch_all(db).await?;
+    let rows = policy_dao::storage_settings(db).await?;
     if rows.len() != 6 {
         return Err(DENIED);
     }

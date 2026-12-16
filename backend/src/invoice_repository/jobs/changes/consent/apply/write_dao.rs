@@ -46,10 +46,8 @@ pub(super) async fn revise(
     Ok(q.bind(capacity).execute(db).await?.rows_affected() == 1)
 }
 pub(super) async fn relocate(db: &mut PgConnection, run: &str, location: &str) -> Result<()> {
-    sqlx::query(activity::REVIEWED_UPDATED_REPLAN_RUNS)
-        .bind(location)
-        .bind(run)
-        .execute(db)
+    crate::invoice_repository::jobs::decision_dao::relocate(run, location)
+        .apply(db)
         .await?;
     Ok(())
 }

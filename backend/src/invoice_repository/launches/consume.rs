@@ -89,8 +89,7 @@ pub(super) async fn consume(db: &mut PgConnection, q: Authorization) -> Result<V
         expiry,
     )
     .await?;
-    sqlx::query("insert into private.launch_consume_subject(registration_id,user_id) values($1::text::uuid,auth.uid())
- on conflict(registration_id,user_id) do nothing").bind(reg).execute(&mut *db).await?;
+    dao::subject(db, reg).await?;
     let subject: String = crate::invoice_repository::projection_dao::launch_consume_subject()
         .scalar_optional(&mut *db)
         .await?
@@ -101,9 +100,7 @@ pub(super) async fn consume(db: &mut PgConnection, q: Authorization) -> Result<V
         crate::invoice_repository::mutation_dao::delete_launch_consume_purge(&mut *db, reg).await?;
         let data = secret()?;
         let expiry = expires(15)?;
-        let result=sqlx::query("insert into private.launch_consume_selection(data_hash,registration_id,registration_version,actor,session_id,portal_origin,expires_at)
- select $1,registration,version,auth.uid(),session_id,portal_origin,$2::text::timestamptz from private.launch_scope")
- .bind(hash(&data)).bind(expiry).execute(&mut *db).await?;
+        let result = dao::selection(db, hash(&data), expiry).await?;
         if result.rows_affected() != 1 {
             return Err(DENIED);
         }

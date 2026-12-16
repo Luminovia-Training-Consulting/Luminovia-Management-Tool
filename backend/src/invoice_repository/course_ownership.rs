@@ -1,6 +1,7 @@
 //! Scoped course writes. The actor creating a lecturer room can differ from
 //! the lecturer being assigned. Published resources retain their first owner.
 use super::ReadError;
+mod room_dao;
 use sqlx::PgConnection;
 
 /// For a new room only, give the current active staff actor first ownership.
@@ -19,13 +20,7 @@ pub(super) async fn create_room(db: &mut PgConnection, job: &str) -> Result<Stri
                 "admin" | "owner" | "management" | "senior_lecturer" | "lecturer"
             )
         });
-    Ok(sqlx::query_scalar(
-        "insert into private.course_room_insert(job_id,owner_id) values($1::text::uuid,$2::text::uuid) returning id::text",
-    )
-    .bind(job)
-    .bind(staff.then_some(actor))
-    .fetch_one(db)
-    .await?)
+    room_dao::create(db, job, staff.then_some(actor)).await
 }
 
 /// A manager can edit another person's share. Its original class and creator

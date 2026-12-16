@@ -104,8 +104,11 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
                 .iter()
                 .map(|r| text(r, "id"))
                 .collect::<Result<Vec<_>>>()?;
-            let first=crate::invoice_repository::period::earliest(db,
-                "select course_run_id::text as claim_id,starts_at::text from private.library_linked_sessions where course_run_id=any($1::text[]::uuid[])",ids).await?;
+            let first = crate::invoice_repository::period::earliest(
+                db,
+                crate::invoice_repository::period::Starts::LibraryLinked,
+                ids,
+            ).await?;
             for r in runs {
                 let sessions: Vec<_> = first
                     .get(text(&r, "id")?)

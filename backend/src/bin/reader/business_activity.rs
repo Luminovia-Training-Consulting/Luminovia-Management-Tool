@@ -29,6 +29,8 @@ fn hooks() -> impl Iterator<Item = &'static Hook> {
         .chain(luminovia_backend::invoice_repository::readiness_business_hooks())
         .chain(luminovia_backend::invoice_repository::workflow_hooks())
         .chain(luminovia_backend::invoice_repository::plan_activity_hooks())
+        .chain(luminovia_backend::invoice_repository::exam_write_hooks())
+        .chain(luminovia_backend::invoice_repository::support_change_hooks())
         .chain(luminovia_backend::invoice_repository::support_activity_hooks())
         .chain(luminovia_backend::invoice_repository::announcement_activity_hooks())
         .chain(luminovia_backend::invoice_repository::import_template_activity_hooks())
@@ -64,6 +66,7 @@ fn hooks() -> impl Iterator<Item = &'static Hook> {
         .chain(luminovia_backend::invoice_repository::swap_hooks())
         .chain(luminovia_backend::invoice_repository::job_write_hooks())
         .chain(luminovia_backend::invoice_repository::job_change_hooks())
+        .chain(luminovia_backend::invoice_repository::job_decision_hooks())
 }
 
 pub(super) fn statements_for(hooks: &[Hook], table: &str) -> io::Result<&'static [&'static str]> {

@@ -54,34 +54,59 @@ pub(super) async fn pending(db: &mut PgConnection, target: &str) -> Result<usize
     );
     Ok(checked(sqlx::query_with(sql, args).fetch_all(db).await?)?.len())
 }
-pub(super) async fn immutable(db: &mut PgConnection) -> Result<Vec<String>> {
+pub(super) async fn immutable(db: &mut PgConnection, organisation: bool) -> Result<Vec<String>> {
+    use sea_query::{UnionType, extension::postgres::PgFunc};
     let fixed = |s: &'static str| Expr::Constant(s.into());
-    let (sql, args) = statement(
-        Query::select()
+    let mut relations = Query::select()
+        .expr(
+            Expr::col(("t", "tgrelid"))
+                .cast_as("regclass")
+                .cast_as("text"),
+        )
+        .from_as(("pg_catalog", "pg_trigger"), "t")
+        .join_as(
+            JoinType::InnerJoin,
+            ("pg_catalog", "pg_proc"),
+            "f",
+            Expr::col(("f", "oid")).equals(("t", "tgfoid")),
+        )
+        .and_where(Expr::col(("t", "tgenabled")).is_in(["O", "A"].map(fixed)))
+        .and_where(Expr::col(("t", "tgtype")).bit_and(11i32).eq(11i32))
+        .and_where(Expr::col(("f", "pronamespace")).eq(fixed("private").cast_as("regnamespace")))
+        .and_where(Expr::col(("f", "proname")).is_in([
+            "immutable_delivery_evidence",
+            "immutable_assignment_amendment",
+            "immutable_accounting_record",
+        ]))
+        .take();
+    if organisation {
+        let unsupported = Query::select()
             .expr(
-                Expr::col(("t", "tgrelid"))
+                Expr::col(("c", "conrelid"))
                     .cast_as("regclass")
                     .cast_as("text"),
             )
-            .from_as(("pg_catalog", "pg_trigger"), "t")
+            .from_as(("pg_catalog", "pg_constraint"), "c")
             .join_as(
                 JoinType::InnerJoin,
-                ("pg_catalog", "pg_proc"),
-                "f",
-                Expr::col(("f", "oid")).equals(("t", "tgfoid")),
+                ("pg_catalog", "pg_attribute"),
+                "a",
+                Expr::col(("a", "attrelid"))
+                    .equals(("c", "conrelid"))
+                    .and(Expr::col(("a", "attnum")).eq(PgFunc::any(Expr::col(("c", "conkey"))))),
             )
-            .and_where(Expr::col(("t", "tgenabled")).is_in(["O", "A"].map(fixed)))
-            .and_where(Expr::col(("t", "tgtype")).bit_and(11i32).eq(11i32))
+            .and_where(Expr::col(("c", "contype")).eq(fixed("p")))
             .and_where(
-                Expr::col(("f", "pronamespace")).eq(fixed("private").cast_as("regnamespace")),
+                Expr::col(("c", "connamespace"))
+                    .is_in(["public", "private"].map(|v| fixed(v).cast_as("regnamespace"))),
             )
-            .and_where(Expr::col(("f", "proname")).is_in([
-                "immutable_delivery_evidence",
-                "immutable_assignment_amendment",
-                "immutable_accounting_record",
-            ]))
-            .limit(LIMIT as u64 + 1),
-    );
+            .and_where(Expr::col(("a", "atttypid")).is_not_in(
+                ["uuid", "smallint", "integer", "bigint"].map(|v| fixed(v).cast_as("regtype")),
+            ))
+            .take();
+        relations.union(UnionType::All, unsupported);
+    }
+    let (sql, args) = statement(relations.limit(LIMIT as u64 + 1));
     checked(sqlx::query_scalar_with(sql, args).fetch_all(db).await?)
 }
 

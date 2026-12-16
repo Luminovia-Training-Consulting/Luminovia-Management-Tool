@@ -5,6 +5,7 @@ mod dao;
 pub(crate) mod wire_read_dao;
 use super::super::period::stamp;
 use super::*;
+use crate::invoice_repository::support_changes_dao::Ticket as Change;
 
 async fn limited(
     db: &mut PgConnection,
@@ -219,30 +220,26 @@ async fn transition(
     reopen: bool,
     expired: bool,
 ) -> Result<()> {
-    let query = if reopen {
+    let change = if reopen {
         if expired || !matches!(from, "resolved" | "closed") {
             return Err(BAD);
         }
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_UPDATE_STATUS
+        Change::Reopen(to)
     } else {
         match (from, to) {
             ("open" | "waiting_for_user", "in_progress") | ("in_progress", "waiting_for_user") => {
-                crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_UPDATE_STATUS_2
+                Change::Status(to)
             }
             ("in_progress" | "waiting_for_user", "resolved") => {
-                crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_UPDATE_STATUS_3
+                Change::Resolve(crate::invoice_repository::period::write_time())
             }
             ("resolved", "closed") => {
-                crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_UPDATE_STATUS_4
+                Change::Close(crate::invoice_repository::period::write_time())
             }
             _ => return Err(BAD),
         }
     };
-    let mut write = sqlx::query(query).bind(key).bind(to);
-    if !reopen && matches!(to, "resolved" | "closed") {
-        write = write.bind(crate::invoice_repository::period::write_time());
-    }
-    write.execute(db).await?;
+    change.apply(db, key).await?;
     Ok(())
 }
 pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
@@ -343,7 +340,7 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
                     .await?
                     .ok_or(BAD)?;
             }
-            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_UPDATE_MANAGER).bind(&assignee).bind(&key).execute(&mut *db).await?;
+            Change::Assign(assignee.as_deref()).apply(db, &key).await?;
         }
         "priority" => {
             keys(v, &["priority"])?;
@@ -351,13 +348,7 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
             if !matches!(priority, "low" | "normal" | "high" | "urgent") {
                 return Err(BAD);
             }
-            sqlx::query(
-                crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_UPDATE_MANAGER_2,
-            )
-            .bind(priority)
-            .bind(&key)
-            .execute(&mut *db)
-            .await?;
+            Change::Priority(priority).apply(db, &key).await?;
         }
         "links" => {
             keys(
@@ -370,7 +361,9 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
                 [ticket.try_get(5)?, ticket.try_get(6)?, ticket.try_get(7)?],
             )
             .await?;
-            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_UPDATE_MANAGER_3).bind(course).bind(claim).bind(organisation).bind(&key).execute(&mut *db).await?;
+            Change::Links([course.as_deref(), claim.as_deref(), organisation.as_deref()])
+                .apply(db, &key)
+                .await?;
             internal = true;
         }
         "attach" => internal = attach(db, &key, v, manager).await?,

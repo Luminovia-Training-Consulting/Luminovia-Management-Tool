@@ -3,6 +3,9 @@
 use super::*;
 use authority::Actor;
 mod dao;
+pub(super) async fn organisation_exclusions(db: &mut PgConnection) -> Result<Vec<String>> {
+    dao::immutable(db, true).await
+}
 mod ownership;
 
 use crate::invoice_repository::role_authority::rank;

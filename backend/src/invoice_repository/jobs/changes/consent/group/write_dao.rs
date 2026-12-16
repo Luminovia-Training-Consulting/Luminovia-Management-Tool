@@ -1,9 +1,6 @@
 //! Shared-schedule reads, gates and consent events. The activity writes
 //! must retain the exact statement signatures installed by the reader.
-use crate::invoice_repository::{
-    builder::{statement, text, uuid},
-    business_activity as activity,
-};
+use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{Expr, ExprTrait, Func, LockType, Order, Query};
 use sqlx::{PgConnection, Result, postgres::PgRow};
 
@@ -20,13 +17,12 @@ pub(super) async fn roots(db: &mut PgConnection, run: &str) -> Result<Vec<PgRow>
     sqlx::query_with(sql, args).fetch_all(db).await
 }
 pub(super) async fn reserve(db: &mut PgConnection, key: &str, hash: String) -> Result<bool> {
-    Ok(sqlx::query(activity::REVIEWED_UPDATED_CONSENT_REQUESTS)
-        .bind(key)
-        .bind(hash)
-        .execute(db)
-        .await?
-        .rows_affected()
-        == 1)
+    Ok(
+        crate::invoice_repository::jobs::decision_dao::reserve(key, hash)
+            .apply(db)
+            .await?
+            == 1,
+    )
 }
 pub(super) async fn siblings(db: &mut PgConnection, claim: &str) -> Result<Vec<String>> {
     let (sql, args) = statement(

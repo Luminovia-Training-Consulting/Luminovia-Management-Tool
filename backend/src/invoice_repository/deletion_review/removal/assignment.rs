@@ -95,19 +95,18 @@ impl Assignment {
                 (_, "published" | "filled") => "published",
                 (_, other) => other,
             };
-            one(
-                sqlx::query(crate::invoice_repository::single_capacity::ASSIGNMENT)
-                    .bind(status)
-                    .bind(&self.job)
-                    .bind(&self.status)
-                    .bind(if self.capacity > 1 {
-                        i32::try_from(remaining.len().max(1)).map_err(|_| INVALID)?
-                    } else {
-                        1
-                    })
-                    .execute(&mut *db)
-                    .await?,
-            )?;
+            one(crate::invoice_repository::capacity_dao::reassign(
+                db,
+                status,
+                &self.job,
+                &self.status,
+                if self.capacity > 1 {
+                    i32::try_from(remaining.len().max(1)).map_err(|_| INVALID)?
+                } else {
+                    1
+                },
+            )
+            .await?)?;
             let details = json!({"operation_id":op.result.operation_id,"remaining_confirmed":remaining.len()});
             one(sqlx::query(crate::admin_activity::ASSIGNMENT)
                 .bind(&self.job)

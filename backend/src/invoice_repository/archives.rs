@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeMap, HashMap, HashSet};
+mod dao;
 mod drafts;
 mod export;
 mod import;
@@ -113,14 +114,12 @@ impl Scope {
             discussions::lock_course_poster(db, &self.id).await?;
         }
         if !drafts {
-            for sql in [
-                "select id from private.archives_lock_room for share",
-                "select user_id from private.archives_lock_member for share",
+            use crate::invoice_repository::row_dao;
+            for query in [
+                row_dao::archives_lock_room(),
+                row_dao::archives_lock_member(),
             ] {
-                sqlx::query(sql)
-                    .fetch_optional(&mut *db)
-                    .await?
-                    .ok_or(DENIED)?;
+                query.optional(&mut *db).await?.ok_or(DENIED)?;
             }
         }
         crate::invoice_repository::row_dao::archives_lock_actor()

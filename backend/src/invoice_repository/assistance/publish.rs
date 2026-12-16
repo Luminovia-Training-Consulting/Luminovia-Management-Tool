@@ -63,13 +63,14 @@ async fn save(db: &mut PgConnection, key: &str, version: i32, payload: Value) ->
         d.time_zone,
     )
     .await?;
-    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_EDIT_NOTICES)
-        .bind(revision)
-        .bind(version)
-        .bind(key)
-        .bind(crate::invoice_repository::period::write_time())
-        .execute(db)
-        .await?;
+    crate::invoice_repository::support_changes_dao::draft(
+        db,
+        key,
+        &revision,
+        version,
+        crate::invoice_repository::period::write_time(),
+    )
+    .await?;
     Ok(())
 }
 async fn publish(
@@ -89,8 +90,8 @@ async fn publish(
         return Err(BAD);
     }
     wire_read_dao::publish_revision(db, draft).await?;
-    let updated = wire_read_dao::update_publication(db, draft, key, next, version, now.to_string())
-        .await?;
+    let updated =
+        wire_read_dao::update_publication(db, draft, key, next, version, now.to_string()).await?;
     if updated.rows_affected() != 1 {
         return Err(ReadError::Conflict);
     }

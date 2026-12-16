@@ -280,22 +280,21 @@ pub(super) async fn save_contact(
         None
     };
     let date = archived.then(|| old.unwrap_or_else(|| utc(Timestamp::now())));
-    let sql = if key.is_some() {
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_ORG_CONTACTS
-    } else {
-        crate::invoice_repository::business_activity::CREATED_CATALOGUE_ORG_CONTACTS
-    };
-    let saved: String = sqlx::query_scalar(sql)
-        .bind(key.unwrap_or(company))
-        .bind(name)
-        .bind(field("position")?)
-        .bind(email)
-        .bind(field("phone")?)
-        .bind(field("notes")?)
-        .bind(date)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(STALE)?;
+    let saved = catalogue_activity_dao::save_contact(
+        db,
+        key,
+        company,
+        [
+            name,
+            field("position")?,
+            email,
+            field("phone")?,
+            field("notes")?,
+        ],
+        date,
+    )
+    .await?
+    .ok_or(STALE)?;
     audit(
         db,
         &saved,

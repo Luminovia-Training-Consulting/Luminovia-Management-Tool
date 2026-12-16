@@ -5,6 +5,7 @@ use super::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
+mod dao;
 mod messages;
 mod send;
 mod settings;

@@ -158,10 +158,9 @@ fn block(r: &PgRow, active: bool, was_active: bool, filled: bool) -> Result<bool
 
 pub(super) async fn offer(db: &mut PgConnection, job: &str, status: &str) -> Result<()> {
     local_context!(&mut *db, "author_job" => @identifier: job).await?;
-    let Some(row) =
-        sqlx::query("select *,course_run_id::text as run_key from private.authoring_offer")
-            .fetch_optional(&mut *db)
-            .await?
+    let Some(row) = crate::invoice_repository::projection_dao::authoring_offer()
+        .row_optional(&mut *db)
+        .await?
     else {
         return Ok(());
     };
@@ -192,7 +191,7 @@ pub(super) async fn offer(db: &mut PgConnection, job: &str, status: &str) -> Res
             }
         }
     }
-    if let Some(run) = text(&row, "run_key")? {
+    if let Some(run) = text(&row, "course_run_id")? {
         if opening {
             content(db, &row).await?;
         }
@@ -203,7 +202,7 @@ pub(super) async fn offer(db: &mut PgConnection, job: &str, status: &str) -> Res
     local_context!(db,
         "author_state" => status,
         "author_block" => if reviewed{"checked"}else{""},
-        "author_link" => text(&row,"run_key")?.unwrap_or_default(),
+        "author_link" => text(&row,"course_run_id")?.unwrap_or_default(),
     )
     .await?;
     Ok(())

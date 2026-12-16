@@ -193,14 +193,6 @@ more_commands! {
         REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS_5: "updated",
             "update private.handoff_write_offers set status='expired',resolved_at=$2::text::timestamptz where original_claim_id=$1::text::uuid and status='pending' and expires_at<=$2::text::timestamptz", "id";
     }
-    ("private", "learning_programs", "id", "all") {
-        REVIEWED_UPDATED_PATH_WRITE_PROGRAM: "updated",
-            "update private.path_write_program set title=$1,description=$2,sequential=$3,archived_at=$4::text::timestamptz,version=$5 where id=$6::text::uuid and version=$7", "id";
-        REVIEWED_UPDATED_PATH_WRITE_PROGRAM_2: "updated",
-            "update private.path_write_program set path_rules=$1::text::jsonb,version=$2 where id=$3::text::uuid and version=$4", "id";
-        REVIEWED_UPDATED_PATH_WRITE_PROGRAM_3: "updated",
-            "update private.path_write_program set version=$1 where id=$2::text::uuid and version=$3", "id";
-    }
     ("private", "portal_announcements", "id", "all") {
         REVIEWED_UPDATED_ASSIST_EDIT_NOTICES: "'updated'",
             "update private.assist_edit_notices set draft_revision_id=$1::text::uuid,version=$2,updated_at=$4::text::timestamptz where id=$3::text::uuid returning *", "c.id", "assist_edit_notices", "id", "1", "";

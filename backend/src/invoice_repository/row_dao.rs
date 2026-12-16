@@ -77,6 +77,14 @@ sources! {
     api_access_write_target => api_access_write_target.id lock NoKeyUpdate;
     archives_entries(id) => archives_entries.position where archive_id = (uuid(id));
     archives_lock_actor => archives_lock_actor.id lock Share;
+    archives_lock_room => archives_lock_room.id lock Share;
+    archives_lock_member => archives_lock_member.user_id lock Share;
+    branding_edit_installation => branding_edit_installation.installation_id lock Share;
+    branding_edit_actor => branding_edit_actor.id lock Share;
+    branding_edit_roles => branding_edit_roles.role order role lock Share;
+    commission_writer => commission_writer.allowed;
+    pricing_writer => pricing_writer.allowed;
+    pricing_admin => pricing_admin.allowed;
     archives_lock_role => archives_lock_role.user_id order role lock Share;
     assess_bank_head(id) => assess_bank_head.id where id = (uuid(id)) lock Update;
     assess_exam_file(id) => assess_exam_file.id where id = (uuid(id)) lock Share;

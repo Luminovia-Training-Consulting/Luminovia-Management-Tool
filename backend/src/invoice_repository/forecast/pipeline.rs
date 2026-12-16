@@ -1,26 +1,11 @@
 //! Weight totals after grouping. Submitted requests and published offers round separately.
-use super::{Date, MAX_PAYMENTS, Month, ReadError, TimeZone, Timestamp, add, cents};
+use super::{Date, Month, ReadError, TimeZone, Timestamp, add, cents};
 use crate::{
-    invoice_repository::{
-        commission::daily,
-        period::{bounded, bounded_rows},
-        vacancies,
-    },
+    invoice_repository::{commission::daily, vacancies},
     platform_split::{Budget, lecturer_share},
 };
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeMap, HashMap};
-
-const OFFERS: &str = "select job_id::text,capacity::bigint,currency,rate_unit::text,total_amount::text,
- time_zone,pricing_mode,offer_rate::text,offer_total::text,fixed::text,daily::text,
- platform_percent_override::text,regular_percent::text,claim_deadline::text from private.forecast_offer_inputs_v2
- where job_id in(select job_id from private.forecast_schedule where starts_at >= $1::text::timestamptz and starts_at < $2::text::timestamptz
- and starts_at > $3::text::timestamptz)";
-const REQUESTS: &str =
-    "select currency,amount,sessions::text from private.forecast_request_inputs limit $1";
-const SLOTS: &str =
-    "select job_id::text,starts_at::text,ends_at::text from private.forecast_schedule
- where job_id=any($1::text[]::uuid[]) limit $2";
 
 #[derive(Default)]
 pub(super) struct Pipeline {
@@ -45,19 +30,8 @@ impl Inputs {
         end: Timestamp,
         gross: bool,
     ) -> Result<Self, ReadError> {
-        let limit = MAX_PAYMENTS as i64 + 1;
         let now = Timestamp::now();
-        let offers = vacancies::available(
-            tx,
-            sqlx::query(OFFERS)
-                .bind(start.to_string())
-                .bind(end.to_string())
-                .bind(now.to_string()),
-            vacancies::Scope::Forecast(now),
-            start,
-            end,
-        )
-        .await?;
+        let offers = super::dao::offers(tx, start, end, now).await?;
         // Confirmed jobs can remain published. Ignore them before reading
         // sessions so their schedules cannot exhaust the projection limit.
         let mut schedules = HashMap::<String, Vec<(String, String)>>::new();
@@ -71,11 +45,8 @@ impl Inputs {
             }
         }
         if !schedules.is_empty() {
-            let ids = schedules.keys().map(String::as_str).collect::<Vec<_>>();
-            // SQLx encodes bind arguments immediately. Stream directly into
-            // each job's schedule rather than keeping a second list of IDs.
-            let query = sqlx::query(SLOTS).bind(ids);
-            bounded_rows(tx, query, |slot| {
+            let ids = schedules.keys().cloned().collect();
+            super::dao::schedules(tx, ids, |slot| {
                 let key: &str = slot.try_get(0)?;
                 schedules
                     .get_mut(key)
@@ -86,12 +57,7 @@ impl Inputs {
             .await?;
         }
         let requests = if gross {
-            bounded(
-                sqlx::query(REQUESTS)
-                    .bind(limit)
-                    .fetch_all(&mut *tx)
-                    .await?,
-            )?
+            super::dao::requests(tx).await?
         } else {
             vec![]
         };

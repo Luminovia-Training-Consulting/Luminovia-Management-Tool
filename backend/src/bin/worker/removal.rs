@@ -13,7 +13,7 @@ use luminovia_backend::{
 use reqwest::{Client, StatusCode, Url, header::HeaderValue};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::{PgConnection, PgPool, postgres::PgPoolOptions};
+use sqlx::{PgPool, postgres::PgPoolOptions};
 use std::{
     env, fs,
     os::unix::fs::PermissionsExt,
@@ -25,12 +25,6 @@ use zeroize::Zeroizing;
 const MISCONFIGURED: &str = "invalid removal worker configuration";
 const BAD: &str = "22023";
 const MAX_TOKEN_BYTES: usize = 16 * 1024;
-const IDENTITY: &str = "select r.rolcanlogin and r.rolbypassrls and current_user=session_user
- and not(r.rolsuper or r.rolinherit or r.rolcreatedb or r.rolcreaterole or r.rolreplication)
- and not exists(select from pg_catalog.pg_auth_members m where m.member=r.oid or m.roleid=r.oid)
- and exists(select from private.installation_identity where singleton and edition='internal'
-     and installation_id=$1::text::uuid)
- from pg_catalog.pg_roles r where r.rolname=session_user";
 
 pub(super) struct Worker {
     repository: InvoiceRepository,
@@ -154,20 +148,6 @@ fn storage_claims(token: &str) -> Option<u64> {
     Some(claims.exp)
 }
 
-async fn check_identity(
-    connection: &mut PgConnection,
-    installation: &str,
-) -> Result<(), ReadError> {
-    let allowed: Option<bool> = sqlx::query_scalar(IDENTITY)
-        .bind(installation)
-        .fetch_optional(connection)
-        .await?;
-    if allowed != Some(true) {
-        return Err(ReadError::Denied);
-    }
-    Ok(())
-}
-
 impl Worker {
     pub(super) async fn load(installation: &str) -> Result<Self, &'static str> {
         if env::var("LUMINOVIA_REMOVAL_ENABLED").as_deref() != Ok("1") {
@@ -218,7 +198,7 @@ impl Worker {
             .after_connect(move |conn, _| {
                 let installation = installation.clone();
                 Box::pin(async move {
-                    if check_identity(conn, &installation).await.is_err()
+                    if removal::check_identity(conn, &installation).await.is_err()
                         || removal::verify(conn).await.is_err()
                         || removal::verify_storage(conn).await.is_err()
                     {
@@ -237,8 +217,7 @@ impl Worker {
             Some(v) if v == "0" => {}
             Some(v) if v == "1" => {
                 let mut db = pool.acquire().await.map_err(|_| MISCONFIGURED)?;
-                sqlx::query("select 1 from private.removal_account_mode a cross join private.removal_storage_mode s where a.enabled and s.enabled")
-                    .fetch_one(&mut *db)
+                removal::require_account_storage(&mut db)
                     .await
                     .map_err(|_| MISCONFIGURED)?;
                 removal::configure(&mut db)
@@ -340,7 +319,7 @@ impl Worker {
             return Err(STORAGE);
         }
         let mut connection = self.pool.acquire().await.map_err(|_| STORAGE)?;
-        check_identity(&mut connection, installation)
+        removal::check_identity(&mut connection, installation)
             .await
             .map_err(code)?;
         removal::verify_storage(&mut connection)

@@ -7,6 +7,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 
+mod dao;
+pub(super) use dao::seek;
 mod messages;
 mod pins;
 mod projection;
@@ -118,12 +120,7 @@ async fn list(db: &mut PgConnection, previews: bool) -> Result<Value> {
     {
         // Release activation installs the reader before starting the API.
         // Consume its private ordering facts directly without a catalog probe.
-        let mut stream = sqlx::query(
-            "select room_id::text,kind,job_id::text,owner_id::text,title,physical_at::text,visible_at::text,
-             muted,marked,personal_history_cleared,id::text,ciphertext,job_title,peer_title,
-             empty_room_created_at::text from private.history_room_activity limit 50001",
-        )
-        .fetch(&mut *db);
+        let mut stream = dao::rooms(db, previews);
         loop {
             let mut batch = Vec::with_capacity(100);
             while batch.len() < 100 {
@@ -192,12 +189,7 @@ async fn list(db: &mut PgConnection, previews: bool) -> Result<Value> {
             }
         }
         let mut totals = vec![0i64; data.len()];
-        let mut stream = sqlx::query(
-            "select room_id::text from private.history_unread_facts
-             where room_id=any($1::text[]::uuid[])",
-        )
-        .bind(&room_ids)
-        .fetch(db);
+        let mut stream = dao::unread(db, &room_ids);
         while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
             let row = row?;
             if let Some(&index) = positions.get(row.try_get::<&str, _>(0)?) {

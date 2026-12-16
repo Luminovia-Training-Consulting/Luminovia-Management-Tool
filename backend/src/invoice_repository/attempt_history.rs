@@ -5,6 +5,8 @@ use super::{MAX_PAYMENTS, ReadError};
 use sqlx::{PgConnection, postgres::PgRow};
 use std::collections::BTreeMap;
 
+mod dao;
+pub(super) use dao::signatures;
 pub(super) enum Scope<'a> {
     Grade(&'a [String]),
     Path(Option<&'a str>),
@@ -22,15 +24,10 @@ pub(super) const PATHS:&str="select id::text,title,attempt_id::text,version::int
  where state='released' order by title,a.id limit 50001";
 
 pub(super) async fn load(db: &mut PgConnection, scope: Scope<'_>) -> Result<Vec<PgRow>, ReadError> {
-    type Record = (String, i32, String, Option<i32>);
     let require_all = matches!(scope, Scope::Grade(_));
-    let (keys, statement) = match scope {
-        Scope::Grade(ids) => (sqlx::query_as::<_, Record>(GRADE_KEYS).bind(ids), GRADES),
-        Scope::Path(id) => (sqlx::query_as::<_, Record>(PATH_KEYS).bind(id), PATHS),
-    };
     let mut current = BTreeMap::new();
     {
-        let mut rows = keys.fetch(&mut *db);
+        let mut rows = dao::records(db, scope);
         while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
             let (assignment, number, attempt, version) = row?;
             let next = (number, attempt, version);
@@ -48,12 +45,9 @@ pub(super) async fn load(db: &mut PgConnection, scope: Scope<'_>) -> Result<Vec<
     }
     let (attempts, versions): (Vec<_>, Vec<_>) =
         current.into_values().map(|(_, a, v)| (a, v)).unzip();
-    let rows = sqlx::query(statement)
-        .bind(&attempts)
-        .bind(versions)
-        .fetch_all(db)
-        .await?;
-    if rows.len() > attempts.len() || (require_all && rows.len() != attempts.len()) {
+    let count = attempts.len();
+    let rows = dao::details(db, require_all, attempts, versions).await?;
+    if rows.len() > count || (require_all && rows.len() != count) {
         return Err(ReadError::Invalid);
     }
     Ok(rows)

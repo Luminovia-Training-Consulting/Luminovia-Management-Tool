@@ -13,6 +13,7 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 mod hooks;
 mod keys;
 mod listing;
+mod listing_dao;
 
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;

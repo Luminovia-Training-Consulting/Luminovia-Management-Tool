@@ -1,5 +1,6 @@
 use super::*;
 mod wire_read_dao;
+pub(super) use wire_read_dao::setup_signatures;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Input {
@@ -112,11 +113,7 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
         )
         .acquire(&mut *db)
         .await?;
-        let previous:Option<(Vec<u8>,Vec<String>,Vec<String>)>=sqlx::query_as(
-            "select request_digest,run_ids::text[],array(select r.id::text from private.calendar_runs r
-              where r.id=any(q.run_ids) and r.organisation_id=$2::text::uuid)
-             from private.calendar_requests q where request_id=$1::text::uuid and actor_id=auth.uid()")
-            .bind(request).bind(&org).fetch_optional(&mut *db).await?;
+        let previous = wire_read_dao::previous(db, request, &org).await?;
         if let Some((hash, ids, available)) = previous {
             if hash != digest || available.len() != ids.len() {
                 return Err(CONFLICT);
@@ -212,10 +209,7 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
         target(db, &key).await?;
         insert_slots(db, &key, &run.slots).await?;
         if exam {
-            sqlx::query(crate::invoice_repository::business_activity::CREATED_CALENDAR_EXAM)
-                .bind(&key)
-                .execute(&mut *db)
-                .await?;
+            wire_read_dao::require_exam(db, &key).await?;
         }
         audit(
             db,
@@ -226,12 +220,7 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
         .await?;
         settings(db, &key, contact.as_deref(), &delivery, false).await?;
         if let Some(class) = run.class {
-            sqlx::query(crate::invoice_repository::business_activity::CREATED_CALENDAR_ASSIGNMENT)
-                .bind(&key)
-                .bind(&org)
-                .bind(&class)
-                .execute(&mut *db)
-                .await?;
+            wire_read_dao::assign(db, &key, &org, &class).await?;
             audit(
                 db,
                 &key,

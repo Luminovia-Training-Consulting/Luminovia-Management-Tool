@@ -1,4 +1,6 @@
-use luminovia_backend::invoice_repository::{JobWrite, answer_signature, cancellation_signature, moderation_signature};
+use luminovia_backend::invoice_repository::{
+    JobWrite, answer_signature, cancellation_signature, moderation_signature,
+};
 // Admit only the byte-identical complete CTE, retaining the old query test,
 // role, request, row, depth and transaction markers of each related effect.
 fn matching(statements: &[&str]) -> String {
@@ -22,14 +24,20 @@ pub(super) fn terms_commands() -> String {
         sql::REVIEWED_UPDATED_REPLAN_JOBS,
         sql::REVIEWED_UPDATED_REPLAN_JOBS_2,
         sql::REVIEWED_UPDATED_REPLAN_JOBS_3,
-        super::single_capacity::queries::COMMISSION,
+        super::single_capacity::COMMISSION,
+        luminovia_backend::invoice_repository::CapacityWrite::Commission.signature(),
     ])
 }
 
 pub(crate) fn activity_guard(guard: &str) -> String {
     let mut guarded = guard.to_owned();
+    let (shift, directed) = luminovia_backend::invoice_repository::job_decision_signatures();
     let (remove, add) = luminovia_backend::invoice_repository::replanned_course_signatures();
     let alternatives: &[(&str, &[&str])] = &[
+        (
+            r#"starts_with(current_query(),'with changed as (update private.replan_courses set starts_at=')"#,
+            &[shift],
+        ),
         (
             r#"starts_with(current_query(),'with changed as (delete from private.replan_courses ')"#,
             &[remove],
@@ -143,7 +151,7 @@ pub(crate) fn activity_guard(guard: &str) -> String {
         ),
         (
             r#"current_query()=$directed$update private.handoff_write_offers set status='accepted',accepted_claim_id=$2::text::uuid,accept_request_id=$3::text::uuid,resolved_at=$4::text::timestamptz where id=$1::text::uuid and status='accepting'$directed$"#,
-            &[sql::REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS_4],
+            &[sql::REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS_4, directed],
         ),
         (
             r#"current_query()=$stmt$update private.release_write_claims set status='cancelled' where status='confirmed'$stmt$"#,
@@ -158,11 +166,17 @@ pub(crate) fn activity_guard(guard: &str) -> String {
         ),
         (
             r#"starts_with(current_query(),'update private.timed_schedule_settings set required=')"#,
-            &[sql::REVIEWED_UPDATED_TIMED_SCHEDULE_SETTINGS],
+            &[
+                sql::REVIEWED_UPDATED_TIMED_SCHEDULE_SETTINGS,
+                luminovia_backend::invoice_repository::timed_setting_signature(),
+            ],
         ),
         (
             r#"starts_with(current_query(),'update private.exam_lock_settings set required=')"#,
-            &[sql::REVIEWED_UPDATED_EXAM_LOCK_SETTINGS],
+            &[
+                sql::REVIEWED_UPDATED_EXAM_LOCK_SETTINGS,
+                luminovia_backend::invoice_repository::exam_requirement_signature(),
+            ],
         ),
         (
             r#"starts_with(current_query(),'update private.create_job_requests set job_id=')"#,
@@ -173,11 +187,14 @@ pub(crate) fn activity_guard(guard: &str) -> String {
         ),
         (
             r#"starts_with(current_query(),'update private.request_write_publication set ')"#,
-            &[sql::REVIEWED_UPDATED_REQUEST_WRITE_PUBLICATION],
+            &[sql::REVIEWED_UPDATED_REQUEST_WRITE_PUBLICATION, luminovia_backend::invoice_repository::request_publication_signature()],
         ),
         (
             r#"starts_with(current_query(),'update private.request_write_requests set ')"#,
-            &[sql::REVIEWED_UPDATED_REQUEST_WRITE_REQUESTS, cancellation_signature()],
+            &[
+                sql::REVIEWED_UPDATED_REQUEST_WRITE_REQUESTS,
+                cancellation_signature(),
+            ],
         ),
         (
             r#"starts_with(current_query(),'insert into private.participant_assign_enrolments(')"#,

@@ -142,3 +142,177 @@ pub(super) async fn selected(
     );
     sqlx::query_scalar_with(sql, args).fetch_all(db).await
 }
+
+use crate::invoice_repository::amendments;
+use sea_query::{Func, SelectStatement};
+use std::sync::LazyLock;
+fn heads(ids: &[String]) -> SelectStatement {
+    Query::select()
+        .expr(text("id"))
+        .column("version")
+        .from(("private", "reconcile_versions"))
+        .and_where(uuid_set("id", ids))
+        .limit(LIMIT as u64)
+        .take()
+}
+pub(super) async fn versions(
+    db: &mut PgConnection,
+    ids: &[String],
+) -> Result<amendments::Versions, ReadError> {
+    let (sql, args) = statement(&heads(ids));
+    amendments::reduce(db, sqlx::query_with(sql, args), ids.len()).await
+}
+fn prices_query(ids: &[String]) -> SelectStatement {
+    Query::select()
+        .exprs(["id", "created_at", "amendment_id"].map(text))
+        .from(("private", "reconcile_prices"))
+        .and_where(uuid_set("id", ids))
+        .limit(LIMIT as u64)
+        .take()
+}
+pub(super) async fn prices(db: &mut PgConnection, ids: &[String]) -> Result<Vec<PgRow>, ReadError> {
+    let (sql, args) = statement(&prices_query(ids));
+    bounded(sqlx::query_with(sql, args).fetch_all(db).await?)
+}
+fn claims_query(
+    ids: Vec<String>,
+    versions: Vec<Option<i32>>,
+    prices: Vec<Option<String>>,
+) -> SelectStatement {
+    // Keep the three arrays positional even when a claim lacks one amendment.
+    // Decode the optional values after unnesting, before joining either history.
+    let raw = Query::select()
+        .expr_as(
+            Func::cust("unnest").arg(Expr::val(ids).cast_as("text[]").cast_as("uuid[]")),
+            "claim_key",
+        )
+        .expr_as(
+            Func::cust("unnest").arg(
+                Expr::val(
+                    versions
+                        .into_iter()
+                        .map(|n| n.map(|v| v.to_string()).unwrap_or_default())
+                        .collect::<Vec<_>>(),
+                )
+                .cast_as("text[]"),
+            ),
+            "number",
+        )
+        .expr_as(
+            Func::cust("unnest").arg(
+                Expr::val(
+                    prices
+                        .into_iter()
+                        .map(Option::unwrap_or_default)
+                        .collect::<Vec<_>>(),
+                )
+                .cast_as("text[]"),
+            ),
+            "price",
+        )
+        .take();
+    let picked = Query::select()
+        .column("claim_key")
+        .expr_as(
+            Expr::from(Func::cust("nullif").arg(Expr::col("number")).arg("")).cast_as("integer"),
+            "revision_number",
+        )
+        .expr_as(
+            Expr::from(Func::cust("nullif").arg(Expr::col("price")).arg("")).cast_as("uuid"),
+            "price_id",
+        )
+        .from_subquery(raw, "wire")
+        .take();
+    let base = |col: &'static str| Expr::col(("c", col)).cast_as("text");
+    Query::select()
+        .column(("c", "currency"))
+        .expr_as(base("status"), "status")
+        .expr_as(base("total_amount"), "total_amount")
+        .column(("m", "revised"))
+        .expr_as(base("gross_total_amount"), "gross_total_amount")
+        .expr_as(
+            Expr::col(("p", "gross_total_amount")).cast_as("text"),
+            "revised_gross",
+        )
+        .expr_as(base("compensation"), "compensation")
+        .column(("c", "gross"))
+        .expr_as(base("id"), "id")
+        .expr_as(base("job_id"), "job_id")
+        .columns([
+            ("c", "title"),
+            ("c", "customer_name"),
+            ("c", "display_name"),
+        ])
+        .from_as(("private", "reconcile_base"), "c")
+        .join_subquery(
+            JoinType::InnerJoin,
+            picked,
+            "k",
+            Expr::col(("c", "id")).equals(("k", "claim_key")),
+        )
+        .join_as(
+            JoinType::LeftJoin,
+            ("private", "reconcile_terms"),
+            "m",
+            Expr::col(("c", "id"))
+                .equals(("m", "id"))
+                .and(Expr::col(("m", "version")).equals(("k", "revision_number"))),
+        )
+        .join_as(
+            JoinType::LeftJoin,
+            ("private", "reconcile_gross"),
+            "p",
+            Expr::col(("c", "id"))
+                .equals(("p", "id"))
+                .and(Expr::col(("p", "amendment_id")).equals(("k", "price_id"))),
+        )
+        .and_where(
+            Expr::col(("k", "revision_number"))
+                .is_null()
+                .or(Expr::col(("m", "id")).is_not_null()),
+        )
+        .and_where(
+            Expr::col(("k", "price_id"))
+                .is_null()
+                .or(Expr::col(("p", "id")).is_not_null()),
+        )
+        .order_by(("c", "title"), Order::Asc)
+        .order_by(("c", "id"), Order::Asc)
+        .limit(LIMIT as u64)
+        .take()
+}
+pub(super) async fn claims(
+    db: &mut PgConnection,
+    ids: Vec<String>,
+    versions: Vec<Option<i32>>,
+    prices: Vec<Option<String>>,
+) -> Result<Vec<PgRow>, ReadError> {
+    let (sql, args) = statement(&claims_query(ids, versions, prices));
+    bounded(sqlx::query_with(sql, args).fetch_all(db).await?)
+}
+pub(in crate::invoice_repository) fn signatures(view: &str) -> &'static [&'static str] {
+    static SQL: LazyLock<[String; 3]> = LazyLock::new(|| {
+        [
+            heads(&[]),
+            prices_query(&[]),
+            claims_query(vec![], vec![], vec![]),
+        ]
+        .map(|q| statement(&q).0.0)
+    });
+    static LIST: LazyLock<[&str; 6]> = LazyLock::new(|| {
+        [
+            super::VERSIONS,
+            &SQL[0],
+            super::PRICES,
+            &SQL[1],
+            super::CLAIMS,
+            &SQL[2],
+        ]
+    });
+    match view {
+        "reconcile_versions" => &LIST[..2],
+        "reconcile_prices" => &LIST[2..4],
+        "reconcile_terms" | "reconcile_gross" => &LIST[4..],
+        _ => &[],
+    }
+}

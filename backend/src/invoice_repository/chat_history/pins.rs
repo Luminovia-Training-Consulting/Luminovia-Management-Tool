@@ -9,12 +9,7 @@ pub(super) async fn list(db: &mut PgConnection, p: Room) -> Result<Value> {
     if !scope(db, &p.p_room_id).await?.topic {
         return Err(DENIED);
     }
-    let rows = sqlx::query(
-        "select id::text,room_id::text,sender_name,ciphertext,created_at::text
-         from private.history_topic_pins p order by p.pinned_at desc,p.id",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let rows = dao::pins(db).await?;
     Ok(Value::Array(
         projection::reveal(rows, projection::pin).await?,
     ))
@@ -28,16 +23,7 @@ pub(super) async fn set(db: &mut PgConnection, p: Change) -> Result<Value> {
         .ok_or(DENIED)?;
     // Keep the same profile/role/room/member order as message sends, then
     // serialize room capacity and lock the visible target before changing it.
-    for lock in [
-        "select id from private.history_write_profile for share",
-        "select role from private.history_write_roles order by role for share",
-        "select id from private.history_write_room for share",
-        "select room_id from private.history_write_member for share",
-    ] {
-        if sqlx::query(lock).fetch_all(&mut *db).await?.is_empty() {
-            return Err(DENIED);
-        }
-    }
+    dao::lock_pinner(db).await?;
     crate::invoice_repository::context_dao::Lock::key(format!("topic-message-pins:{}", room))
         .acquire(&mut *db)
         .await?;
@@ -53,13 +39,7 @@ pub(super) async fn set(db: &mut PgConnection, p: Change) -> Result<Value> {
         return Ok(Value::Null);
     }
     let event = if p.p_pinned {
-        if crate::invoice_repository::quota::reached(
-            db,
-            sqlx::query("select 1 from private.history_pin_facts limit 1 offset $1"),
-            50,
-        )
-        .await?
-        {
+        if dao::pin_limit(db).await? {
             return Err(ReadError::TooLarge);
         }
         crate::invoice_repository::insert_dao::history_write_pin(&mut *db, &target).await?;

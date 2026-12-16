@@ -94,12 +94,9 @@ pub(super) async fn activate(db: &mut PgConnection, p: Activation) -> Result<Val
     if previous && operations_dao::privileged(db).await? {
         protect_admin(db).await?
     }
-    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACTIVATION_PROFILE)
-        .bind(p.p_active)
-        .bind(&user)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    if !catalogue_activity_dao::activate(db, &user, p.p_active).await? {
+        return Err(DENIED);
+    }
     audit(
         db,
         &user,

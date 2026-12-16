@@ -148,6 +148,49 @@ pub(super) async fn create_member(
     Ok(())
 }
 
+pub(super) async fn membership(
+    db: &mut PgConnection,
+    room: &str,
+    source: super::MembershipSource,
+) -> Result<PgRow, sqlx::Error> {
+    use sea_query::LockType;
+    let (members, origins) = match source {
+        super::MembershipSource::ParticipantAssignment => {
+            ("participant_assign_members", "participant_assign_origins")
+        }
+        super::MembershipSource::PathwayEnrolment => ("path_enrol_chat", "path_enrol_origins"),
+    };
+    let seed = Query::select().expr(Expr::val(1)).take();
+    let member = Query::select()
+        .columns(["room_id", "removed_at"])
+        .from(("private", members))
+        .and_where(Expr::col("room_id").eq(uuid(room)))
+        .lock(LockType::Update)
+        .take();
+    let origin = Query::select()
+        .columns(["room_id", "manual", "unknown"])
+        .from(("private", origins))
+        .and_where(Expr::col("room_id").eq(uuid(room)))
+        .and_where(
+            Expr::col(("m", "room_id"))
+                .is_null()
+                .or(Expr::col(("m", "room_id")).eq(uuid(room))),
+        )
+        .lock(LockType::Update)
+        .take();
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(Expr::col(("m", "room_id")).is_not_null(), "member_exists")
+            .expr_as(Expr::col(("m", "removed_at")).is_null(), "active")
+            .columns([("o", "manual"), ("o", "unknown")])
+            .expr_as(Expr::col(("o", "room_id")).is_not_null(), "origin_exists")
+            .from_subquery(seed, "seed")
+            .join_lateral(JoinType::LeftJoin, member, "m", Expr::val(true))
+            .join_lateral(JoinType::LeftJoin, origin, "o", Expr::val(true)),
+    );
+    sqlx::query_with(sql, args).fetch_one(db).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

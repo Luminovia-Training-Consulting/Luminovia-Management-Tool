@@ -45,7 +45,7 @@ fn add(h: &mut Sha256, field: &str) {
 }
 pub async fn fingerprint(db: &mut PgConnection, login: &str) -> Result<String> {
     let new = condition(login).ok_or(DENIED)?;
-    let policy=sqlx::query_scalar::<_,String>("select pg_catalog.pg_get_functiondef('private.deletion_row_fenced(text,jsonb)'::regprocedure)").fetch_one(&mut *db).await?;
+    let policy = policy_dao::policy_body(db).await?;
     if policy.matches(&new).count() != 1
         || format!("{:x}", Sha256::digest(policy.replace(&new, ORIGINAL))) != BASE
     {
@@ -55,27 +55,21 @@ pub async fn fingerprint(db: &mut PgConnection, login: &str) -> Result<String> {
     add(&mut hash, "luminovia-removal-v1");
     add(&mut hash, login);
     add(&mut hash, &policy);
-    for sql in [
-      "select t.tgenabled::text,pg_catalog.pg_get_triggerdef(t.oid)
- from pg_catalog.pg_trigger t join pg_catalog.pg_class c on c.oid=t.tgrelid
- where not t.tgisinternal and c.relnamespace in ('public'::regnamespace,'private'::regnamespace)
- order by c.oid::regclass::text collate \"C\",t.tgname collate \"C\" limit 50001",
-      "select p.oid::regprocedure::text,pg_get_functiondef(p.oid) from pg_proc p
- where p.oid in (select t.tgfoid from pg_trigger t join pg_class c on c.oid=t.tgrelid where not t.tgisinternal
- and c.relnamespace in ('public'::regnamespace,'private'::regnamespace))
- order by 1 limit 50001",
-      "select c.relname::text,pg_get_viewdef(c.oid,false) from pg_class c where c.relnamespace='private'::regnamespace
- and c.relkind='v' and (starts_with(c.relname,'removal_') or starts_with(c.relname,'deletion_'))
- order by c.relname collate \"C\" limit 50001",
-      "select p.polname::text,json_build_array(p.polcmd::text,p.polpermissive,p.polroles,
-      pg_get_expr(p.polqual,p.polrelid),pg_get_expr(p.polwithcheck,p.polrelid))::text
- from pg_policy p where p.polrelid='storage.objects'::regclass
- and starts_with(p.polname,'native_removal_') order by p.polname collate \"C\" limit 50001"
-    ] {
-        let rows=checked(sqlx::query_as::<_,(String,String)>(sql).fetch_all(&mut *db).await?)?;
-        if rows.is_empty(){return Err(DENIED)}
+    use policy_dao::Definition::*;
+    for part in [Triggers, Functions, Views, Policies] {
+        let rows = part.read(db).await?;
+        if rows.is_empty() {
+            return Err(DENIED);
+        }
         hash.update((rows.len() as u64).to_be_bytes());
-        for (id,body) in rows{add(&mut hash,&id);add(&mut hash,&body);}
+        for (id, body) in rows {
+            add(&mut hash, &id);
+            add(&mut hash, &body);
+        }
     }
     Ok(format!("{:x}", hash.finalize()))
+}
+
+pub async fn inspect(db: &mut PgConnection, login: &str) -> Result<String> {
+    policy_dao::inspect(db, login).await
 }

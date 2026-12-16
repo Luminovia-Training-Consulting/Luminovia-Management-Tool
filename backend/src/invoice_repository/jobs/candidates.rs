@@ -122,14 +122,9 @@ fn reasons(
 }
 
 async fn job(db: &mut PgConnection, key: &str) -> Result<PgRow> {
-    Ok(sqlx::query("select status::text,created_by::text,terms_version,course_run_id::text,company_internal,own_lecturers_only,organisation_id::text,capacity::int,
- archived_at is not null as archived,claim_deadline::text,urgent_reopened_at is not null as urgent,
- audience_state,audience,selection_ends_at::text,time_zone,rate_unit,delivery_type,amount::text,total_amount::text,currency,pricing_mode,
- gross_amount::text,gross_total_amount::text,regular_percent::text,senior_percent::text,platform_percent_override::text,
- platform_share_fixed_total::text,platform_share_per_teaching_day::text,training_components::text,
- exists(select from private.reader_grants where permission='finance.gross.read') as gross
- from private.publication_jobs where id=$1::text::uuid")
- .bind(key).fetch_optional(db).await?.ok_or(DENIED)?)
+    crate::invoice_repository::jobs::access_dao::publication(db, key)
+        .await?
+        .ok_or(DENIED)
 }
 
 pub(super) async fn people(
@@ -140,13 +135,17 @@ pub(super) async fn people(
     selected: Option<&[String]>,
 ) -> Result<Vec<PgRow>> {
     let search = crate::invoice_repository::text_case::Case::term(db, search).await?;
-    bounded(sqlx::query("select p.id::text,p.display_name,p.time_zone,p.senior,p.mode,p.percent::text,p.daily_rate::text,p.currency,p.cv,p.exempt,p.compensation_version,
- p.delivery_formats,p.teaching_days,p.teaching_start::text,p.teaching_end::text,p.urgent_cover,
- exists(select from private.publication_roster r where r.lecturer_id=p.id and r.organisation_id=$1::text::uuid) member,
- exists(select from private.publication_invited i where i.lecturer_id=p.id and i.job_id=$2::text::uuid) invited,
- exists(select from private.publication_subjects s where s.job_id=$2::text::uuid and s.user_id=p.id) subject
- from private.publication_people p where strpos(lower(p.display_name),$3)>0 and ($5::text[] is null or p.id=any($5::text[]::uuid[])) order by p.display_name,p.id limit $4")
- .bind(org).bind(key).bind(search).bind(LIMIT).bind(selected).fetch_all(db).await?)
+    bounded(
+        crate::invoice_repository::jobs::access_dao::people(
+            db,
+            key,
+            org,
+            search,
+            selected,
+            LIMIT as u64,
+        )
+        .await?,
+    )
 }
 
 pub(super) async fn validate(

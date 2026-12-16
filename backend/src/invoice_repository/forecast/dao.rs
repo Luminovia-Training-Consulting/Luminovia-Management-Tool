@@ -335,6 +335,89 @@ pub(in crate::invoice_repository) fn signature(p: Projection) -> &'static str {
     &SQL[p as usize]
 }
 
+pub(super) async fn offers(
+    db: &mut PgConnection,
+    start: Timestamp,
+    end: Timestamp,
+    now: Timestamp,
+) -> Result<Vec<crate::invoice_repository::vacancies::Offer>, ReadError> {
+    use crate::invoice_repository::vacancies;
+    use sqlx::IntoArguments;
+    let at = |s: Timestamp| {
+        Expr::val(s.to_string())
+            .cast_as("text")
+            .cast_as("timestamptz")
+    };
+    let jobs = Query::select()
+        .column("job_id")
+        .from(("private", "forecast_schedule"))
+        .and_where(Expr::col("starts_at").gte(at(start)))
+        .and_where(Expr::col("starts_at").lt(at(end)))
+        .and_where(Expr::col("starts_at").gt(at(now)))
+        .take();
+    let mut q = Query::select();
+    q.expr_as(text("job_id"), "job_id")
+        .expr_as(Expr::col("capacity").cast_as("bigint"), "capacity")
+        .column("currency")
+        .expr_as(text("rate_unit"), "rate_unit")
+        .expr_as(text("total_amount"), "total_amount")
+        .columns(["time_zone", "pricing_mode"]);
+    for field in [
+        "offer_rate",
+        "offer_total",
+        "fixed",
+        "daily",
+        "platform_percent_override",
+        "regular_percent",
+        "claim_deadline",
+    ] {
+        q.expr_as(text(field), field);
+    }
+    let (sql, args) = statement(
+        q.from(("private", "forecast_offer_inputs_v2"))
+            .and_where(Expr::col("job_id").in_subquery(jobs)),
+    );
+    vacancies::available(
+        db,
+        sqlx::query_with(sql, args.into_arguments()),
+        vacancies::Scope::Forecast(now),
+        start,
+        end,
+    )
+    .await
+}
+
+pub(super) async fn schedules(
+    db: &mut PgConnection,
+    ids: Vec<String>,
+    visit: impl FnMut(PgRow) -> Result<(), ReadError>,
+) -> Result<(), ReadError> {
+    let (sql, args) = statement(
+        Query::select()
+            .expr(text("job_id"))
+            .expr(text("starts_at"))
+            .expr(text("ends_at"))
+            .from(("private", "forecast_schedule"))
+            .and_where(
+                Expr::col("job_id").eq(sea_query::extension::postgres::PgFunc::any(
+                    Expr::val(ids).cast_as("text[]").cast_as("uuid[]"),
+                )),
+            )
+            .limit(LIMIT),
+    );
+    period::visit_limited(db, sqlx::query_with(sql, args), visit).await
+}
+pub(super) async fn requests(db: &mut PgConnection) -> Result<Vec<PgRow>, ReadError> {
+    let (sql, args) = statement(
+        Query::select()
+            .columns(["currency", "amount"])
+            .expr_as(text("sessions"), "sessions")
+            .from(("private", "forecast_request_inputs"))
+            .limit(LIMIT),
+    );
+    period::bounded(sqlx::query_with(sql, args).fetch_all(db).await?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

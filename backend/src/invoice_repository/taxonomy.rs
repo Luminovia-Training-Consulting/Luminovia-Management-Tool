@@ -1,6 +1,8 @@
 //! Topic selection, taxonomy and template ownership. Every command uses its
 //! existing permission view. A failed check aborts the caller's transaction.
+mod dao;
 use super::ReadError;
+pub use dao::taxonomy_lock_signatures;
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,10 +28,7 @@ pub(super) async fn topics(
     }
     let ids: BTreeSet<&str> = values.iter().map(AsRef::as_ref).collect();
     let ids: Vec<_> = ids.into_iter().collect();
-    let active: Vec<bool> = sqlx::query_scalar(sql::TOPIC_LOCK)
-        .bind(&ids)
-        .fetch_all(&mut *db)
-        .await?;
+    let active = dao::active(db, &ids).await?;
     if active.len() != ids.len() || active.contains(&false) {
         return Err(ReadError::BadRequest);
     }
@@ -41,10 +40,7 @@ pub(super) async fn topics(
 // FOR SHARE prevents the checked template's ownership changing before commit.
 pub(super) async fn owners(db: &mut PgConnection, runs: &[&str]) -> Result<()> {
     if !runs.is_empty() {
-        let rows: Vec<(Option<String>, Option<String>)> = sqlx::query_as(sql::OWNER_LOCK)
-            .bind(runs)
-            .fetch_all(&mut *db)
-            .await?;
+        let rows = dao::ownership(db, runs).await?;
         if rows.len() != runs.len() {
             return Err(ReadError::Conflict);
         }

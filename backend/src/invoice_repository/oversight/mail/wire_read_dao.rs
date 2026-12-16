@@ -56,3 +56,73 @@ pub(super) async fn academy(db: &mut PgConnection) -> Result<Vec<PgRow>, sqlx::E
     );
     sqlx::query_with(sql, args).fetch_all(db).await
 }
+
+fn invite_range(completed: bool) -> sea_query::SelectStatement {
+    let mut q = Query::select();
+    for field in [
+        "id",
+        "created_at",
+        "completed_at",
+        "requested_role",
+        "organisation_id",
+    ] {
+        q.expr_as(Expr::col(("i", field)).cast_as("text"), field);
+    }
+    q.columns(["email", "delivery_rejected", "unclaimed"])
+        .from_as(("private", "oversight_invites"), "i");
+    let time = if completed {
+        q.and_where(Expr::col("completed_at").is_not_null());
+        "completed_at"
+    } else {
+        q.and_where(Expr::col("completed_at").is_null());
+        "created_at"
+    };
+    q.order_by(("i", time), Order::Desc)
+        .order_by(("i", "id"), Order::Asc)
+        .limit(80);
+    Query::select()
+        .column(sea_query::Asterisk)
+        .from_subquery(q, "invites")
+        .take()
+}
+pub(super) async fn invitations(db: &mut PgConnection) -> Result<Vec<PgRow>, sqlx::Error> {
+    let (sql, args) =
+        statement(invite_range(true).union(sea_query::UnionType::All, invite_range(false)));
+    sqlx::query_with(sql, args).fetch_all(db).await
+}
+pub(super) fn failures(
+    db: &mut PgConnection,
+) -> futures_core::stream::BoxStream<'_, Result<PgRow, sqlx::Error>> {
+    let page = Query::select()
+        .column(sea_query::Asterisk)
+        .from(("private", "oversight_failures"))
+        .order_by("finished_at", Order::Desc)
+        .order_by("id", Order::Asc)
+        .limit(80)
+        .take();
+    let mut q = Query::select();
+    for field in ["id", "state", "created_at", "finished_at"] {
+        q.expr_as(Expr::col(("f", field)).cast_as("text"), field);
+    }
+    for field in [
+        "error_code",
+        "active",
+        "confirmed",
+        "recipient",
+        "kind",
+        "same_occurrence",
+    ] {
+        q.column(("f", field));
+    }
+    let (sql, args) = statement(
+        q.expr_as(Expr::col(("r", "outbox_id")).cast_as("text"), "receipt")
+            .from_subquery(page, "f")
+            .join_as(
+                sea_query::JoinType::LeftJoin,
+                ("private", "oversight_retries"),
+                "r",
+                Expr::col(("r", "outbox_id")).equals(("f", "id")),
+            ),
+    );
+    sqlx::query_with(sql, args).fetch(db)
+}

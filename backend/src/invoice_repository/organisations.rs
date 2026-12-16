@@ -8,6 +8,7 @@ mod assignments;
 mod contacts;
 mod create;
 mod dao;
+pub(super) use dao::signatures;
 mod lms;
 
 type Result<T> = std::result::Result<T, ReadError>;

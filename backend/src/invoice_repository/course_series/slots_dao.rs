@@ -123,8 +123,19 @@ pub fn course_slot_hooks() -> &'static [Hook] {
         .map(wire)
     });
     static COMMANDS: LazyLock<[&str; 4]> = LazyLock::new(|| [&SQL[0], &SQL[1], &SQL[2], &SQL[3]]);
-    static HOOKS: LazyLock<[Hook; 1]> =
-        LazyLock::new(|| [("public.course_sessions", "id", "all", &*COMMANDS)]);
+    static HOOKS: LazyLock<[Hook; 3]> = LazyLock::new(|| {
+        let setup = super::plan::setup_signatures();
+        [
+            ("public.course_sessions", "id", "all", &*COMMANDS),
+            ("private.course_exam_settings", "run_id", "all", &setup[..1]),
+            (
+                "private.course_class_assignments",
+                "course_id",
+                "all",
+                &setup[1..],
+            ),
+        ]
+    });
     &*HOOKS
 }
 

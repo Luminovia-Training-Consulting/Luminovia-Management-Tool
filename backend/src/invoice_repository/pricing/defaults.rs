@@ -66,11 +66,8 @@ pub(super) async fn save(db: &mut PgConnection, value: Defaults) -> Result<Value
     if !ids.is_empty() {
         super::resolved_split(db).await?;
         let offers = policy.offers(db, &ids, rates, totals, margins).await?;
-        let jobs = sqlx::query(crate::invoice_repository::single_capacity::DEFAULTS)
-            .bind(&ids)
-            .bind(revisions)
-            .execute(&mut *db)
-            .await?;
+        let jobs =
+            crate::invoice_repository::capacity_dao::update_many(db, None, &ids, revisions).await?;
         if offers != ids.len() as u64 || jobs.rows_affected() != ids.len() as u64 {
             return Err(ReadError::Conflict);
         }
