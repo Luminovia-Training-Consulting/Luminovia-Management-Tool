@@ -1,7 +1,7 @@
 use super::*;
 use crate::invoice_repository::consent_effects;
 mod wire_read_dao;
-pub use wire_read_dao::premium_create_hooks;
+pub use wire_read_dao::{premium_create_hooks, premium_settings_hooks};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -109,17 +109,21 @@ pub(super) async fn activation(db: &mut PgConnection, p: Activation) -> Result<V
     let epoch = consent_effects::next_epoch(epoch, prior, enabled && activation, after)?;
     consent_effects::epoch(db, &key).await?;
     let next = version.checked_add(1).ok_or(STALE)?;
-    if sqlx::query(command)
-        .bind(p.p_enabled)
-        .bind(next)
-        .bind(utc(Timestamp::now()))
-        .bind(version)
-        .bind(epoch)
-        .execute(&mut *db)
-        .await?
-        .rows_affected()
-        != 1
-    {
+    let at = utc(Timestamp::now());
+    let affected = if field == "active" {
+        wire_read_dao::update_settings(db, p.p_enabled, next, at, version, epoch).await?
+    } else {
+        sqlx::query(command)
+            .bind(p.p_enabled)
+            .bind(next)
+            .bind(at)
+            .bind(version)
+            .bind(epoch)
+            .execute(&mut *db)
+            .await?
+            .rows_affected()
+    };
+    if affected != 1 {
         return Err(STALE);
     }
     consent_effects::epoch(db, "").await?;

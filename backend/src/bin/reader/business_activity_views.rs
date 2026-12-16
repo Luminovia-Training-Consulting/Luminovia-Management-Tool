@@ -1,4 +1,4 @@
-use luminovia_backend::invoice_repository::JobWrite;
+use luminovia_backend::invoice_repository::{JobWrite, answer_signature, cancellation_signature, moderation_signature};
 // Admit only the byte-identical complete CTE, retaining the old query test,
 // role, request, row, depth and transaction markers of each related effect.
 fn matching(statements: &[&str]) -> String {
@@ -177,7 +177,7 @@ pub(crate) fn activity_guard(guard: &str) -> String {
         ),
         (
             r#"starts_with(current_query(),'update private.request_write_requests set ')"#,
-            &[sql::REVIEWED_UPDATED_REQUEST_WRITE_REQUESTS],
+            &[sql::REVIEWED_UPDATED_REQUEST_WRITE_REQUESTS, cancellation_signature()],
         ),
         (
             r#"starts_with(current_query(),'insert into private.participant_assign_enrolments(')"#,
@@ -461,7 +461,13 @@ pub(crate) fn activity_view(
     if (table, fields, permissions) != expected {
         return Err(io::Error::other("unexpected activity relation"));
     }
-    let query = matching(queries);
+    let mut queries = queries.to_vec();
+    match name {
+        "forum_moderate_thread" => queries.push(moderation_signature()),
+        "forum_select_answer" => queries.push(answer_signature()),
+        _ => {}
+    }
+    let query = matching(&queries);
     writeln!(
         out,
         r#"create or replace view private.act_{name} with(security_barrier=true) as

@@ -208,13 +208,16 @@ pub(in crate::invoice_repository) async fn apply(
                     .ok_or(DENIED)?;
             }
             wire_read_dao::create_settings(db, run).await?;
-            sqlx::query(crate::invoice_repository::business_activity::UPDATED_WS_EDIT_SETTINGS)
-                .bind(&target)
-                .bind(expected)
-                .bind(next_version(expected)?)
-                .fetch_optional(db)
-                .await?
-                .ok_or(STALE)?;
+            if !wire_read_dao::update_settings(
+                db,
+                target.as_deref(),
+                expected,
+                next_version(expected)?,
+            )
+            .await?
+            {
+                return Err(STALE);
+            }
             target
         }
         "resource_acknowledge" => {
@@ -354,6 +357,22 @@ pub fn created_ws_edit_settings_hooks() -> &'static [ActivityHook] {
     use std::sync::LazyLock;
 
     static SQL: LazyLock<String> = LazyLock::new(wire_read_dao::create_settings_sql);
+    static COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
+    static HOOKS: LazyLock<[ActivityHook; 1]> = LazyLock::new(|| {
+        [(
+            "private.course_workspace_settings",
+            "run_id",
+            "all",
+            &*COMMANDS,
+        )]
+    });
+    &*HOOKS
+}
+
+pub fn updated_ws_edit_settings_hooks() -> &'static [ActivityHook] {
+    use std::sync::LazyLock;
+
+    static SQL: LazyLock<String> = LazyLock::new(wire_read_dao::update_settings_sql);
     static COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
     static HOOKS: LazyLock<[ActivityHook; 1]> = LazyLock::new(|| {
         [(

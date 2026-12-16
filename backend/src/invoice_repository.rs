@@ -34,7 +34,9 @@ mod archives;
 mod assessments;
 mod assignment_snapshot;
 mod assistance;
-pub use assistance::{announcement_activity_hooks, support_activity_hooks};
+pub use assistance::{
+    announcement_activity_hooks, announcement_archive_activity_hooks, support_activity_hooks,
+};
 mod attempt_history;
 mod attendance;
 mod audience;
@@ -69,7 +71,10 @@ mod exams;
 pub use exams::settings_activity_hooks;
 mod files_admin;
 mod forum;
-pub use forum::{forum_creation_hooks, metadata_activity_hooks};
+pub use forum::{
+    answer_signature, forum_creation_hooks, forum_edit_hooks, metadata_activity_hooks,
+    moderation_signature,
+};
 mod grading;
 mod handover;
 mod import_orders;
@@ -103,7 +108,10 @@ mod people;
 mod plan;
 pub use plan::{plan_activity_hooks, plan_activity_signatures};
 mod planner_blocks;
-pub use planner_blocks::{block_load_template_hooks, block_load_times_hooks};
+pub use planner_blocks::{
+    block_edit_template_hooks, block_load_template_hooks,
+    block_load_times_hooks,
+};
 mod png;
 mod portal;
 mod profiles;
@@ -129,8 +137,8 @@ pub mod identity_worker;
 pub mod launch_worker;
 pub use deletion_review::{DeletionReviewRequest, deletion_audit_statements, removal};
 mod mail_settings;
-pub use mail_settings::mail_state_statements;
 pub use billing_upload::worker as billing_worker;
+pub use mail_settings::mail_state_statements;
 pub use pwa::{BrandUpload, PwaRequest};
 mod invitations_admin;
 pub use invitations_admin::invitation_state_statements;
@@ -156,14 +164,19 @@ pub use workflow_activity_dao::{closeout_statements, policy_pin_statements, work
 mod workspace;
 pub use accounting::{ACCOUNTING_ROUTES, AccountingRequest};
 pub use registry::PortalRequest;
-pub use workspace::{certificate_activity_hooks, created_ws_edit_settings_hooks};
+pub use workspace::{
+    certificate_activity_hooks, created_ws_edit_settings_hooks, updated_ws_edit_settings_hooks,
+};
 mod catalogue;
 pub use catalogue::catalogue_hooks;
 pub use catalogue::{
     CATALOGUE_ROUTES, CatalogueRequest, class_activity_hooks, company_activity_hooks,
     creator_copy_hooks,
 };
-pub use catalogue::{premium_create_hooks, profile_activity_hooks, submission_hooks};
+pub use catalogue::{
+    cancellation_hooks, cancellation_signature, premium_create_hooks, premium_settings_hooks,
+    profile_activity_hooks, submission_hooks,
+};
 mod amendments;
 mod jobs;
 mod orders;

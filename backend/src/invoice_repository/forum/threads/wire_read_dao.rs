@@ -1,6 +1,8 @@
 use crate::invoice_repository::activity_dao::{business, business_write, wire};
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, OnConflict, Order, Query, WithQuery};
+use sea_query::{
+    Expr, ExprTrait, Func, JoinType, OnConflict, Order, Query, UpdateStatement, WithQuery,
+};
 use sqlx::PgConnection;
 
 fn metadata_statement(title: &str, category: &str, next: i32, prior: i32, at: String) -> WithQuery {
@@ -29,6 +31,90 @@ fn metadata_statement(title: &str, category: &str, next: i32, prior: i32, at: St
     )
 }
 
+fn revised(mut write: UpdateStatement, view: &'static str) -> WithQuery {
+    write.returning_all();
+    let fields = |alias: &'static str| {
+        Expr::from(Func::cust("pg_catalog.to_jsonb").arg(Expr::col(alias)))
+            .sub(Expr::Constant("updated_at".into()).cast_as("text"))
+            .sub(Expr::Constant("last_seen_at".into()).cast_as("text"))
+    };
+    let mut events = business("forum_threads", "updated", Expr::col(("c", "id")));
+    events
+        .join_as(
+            JoinType::LeftJoin,
+            ("private", view),
+            "previous",
+            Expr::col(("c", "id")).equals(("previous", "id")),
+        )
+        .and_where(
+            Expr::col(("previous", "id"))
+                .is_null()
+                .or(fields("c").ne(fields("previous"))),
+        );
+    business_write(
+        write,
+        events,
+        Some(Query::select().expr(Expr::Constant(1.into())).take()),
+    )
+}
+
+fn moderate_statement(locked: bool, pinned: bool, archived: bool, at: String) -> WithQuery {
+    let write = Query::update()
+        .table(("private", "act_forum_moderate_thread"))
+        .value("locked", locked)
+        .value("pinned", pinned)
+        .value("archived", archived)
+        .value(
+            "updated_at",
+            Expr::val(at).cast_as("text").cast_as("timestamptz"),
+        )
+        .take();
+    revised(write, "act_forum_moderate_thread")
+}
+
+fn answer_statement(post: Option<&str>, at: String) -> WithQuery {
+    let write = Query::update()
+        .table(("private", "act_forum_select_answer"))
+        .value(
+            "accepted_post_id",
+            Expr::val(post.map(str::to_owned))
+                .cast_as("text")
+                .cast_as("uuid"),
+        )
+        .value(
+            "updated_at",
+            Expr::val(at).cast_as("text").cast_as("timestamptz"),
+        )
+        .take();
+    revised(write, "act_forum_select_answer")
+}
+
+pub(super) async fn moderate(
+    db: &mut PgConnection,
+    locked: bool,
+    pinned: bool,
+    archived: bool,
+    at: String,
+) -> Result<u64, sqlx::Error> {
+    let (sql, args) = statement(&moderate_statement(locked, pinned, archived, at));
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected())
+}
+
+pub(super) async fn answer(
+    db: &mut PgConnection,
+    post: Option<&str>,
+    at: String,
+) -> Result<u64, sqlx::Error> {
+    let (sql, args) = statement(&answer_statement(post, at));
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected())
+}
+
 pub(super) async fn update_metadata(
     db: &mut PgConnection,
     title: &str,
@@ -48,12 +134,25 @@ type ActivityHook = (
     &'static [&'static str],
 );
 
+pub fn moderation_signature() -> &'static str {
+    static SQL: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| wire(moderate_statement(false, false, false, String::new())));
+    SQL.as_str()
+}
+
+pub fn answer_signature() -> &'static str {
+    static SQL: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| wire(answer_statement(None, String::new())));
+    SQL.as_str()
+}
+
 pub fn metadata_activity_hooks() -> &'static [ActivityHook] {
     use std::sync::LazyLock;
 
     static SQL: LazyLock<String> =
         LazyLock::new(|| wire(metadata_statement("", "", 0, 0, String::new())));
-    static COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
+    static COMMANDS: LazyLock<[&str; 3]> =
+        LazyLock::new(|| [SQL.as_str(), moderation_signature(), answer_signature()]);
     static HOOKS: LazyLock<[ActivityHook; 1]> =
         LazyLock::new(|| [("public.forum_threads", "id", "all", &*COMMANDS)]);
     &*HOOKS
