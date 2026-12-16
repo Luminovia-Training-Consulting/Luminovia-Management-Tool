@@ -36,3 +36,25 @@ updates:
       npm-security:
         applies-to: security-updates
         patterns: ["*"]
+  # Keep the application, monitoring and migration tool lockfiles in scope.
+  # Major upgrades and security fixes stay separate from routine updates.
+  - package-ecosystem: cargo
+    directories:
+      - /backend
+      - /deploy/hostinger/monitoring
+      - /scripts/revamp/migration-history
+    schedule:
+      interval: weekly
+      day: tuesday
+      time: "04:17"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 3
+    labels:
+      - type:dependencies
+      - risk:medium
+      - area:backend
+    groups:
+      rust-compatible:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
