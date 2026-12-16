@@ -1,7 +1,7 @@
 //! Internal teaching revenue belongs to the platform. This command never
 //! generates an invoice or changes a lecturer's accepted compensation.
 use super::{
-    BAD, INVALID, LIMIT, ReadError, Result, bounded, cents, money, parse, parse_uuid_bytes, text,
+    BAD, INVALID, ReadError, Result, bounded, cents, money, parse, parse_uuid_bytes, text,
 };
 use crate::{
     invoice_repository::{commission::window, period::stamp},
@@ -255,13 +255,10 @@ pub(super) async fn save(db: &mut PgConnection, batch: Batch) -> Result<Value> {
     let mut slots = BTreeMap::<String, Vec<Slot>>::new();
     if !scheduled.is_empty() {
         let data = bounded(
-            sqlx::query(
-                "select job_id::text,starts_at::text,ends_at::text from private.pricing_slots
-            where job_id=any($1::text[]::uuid[]) order by job_id,starts_at,id limit $2",
+            crate::invoice_repository::projection_dao::pricing_slots_bounded_by_job_id_details(
+                &scheduled,
             )
-            .bind(scheduled)
-            .bind(LIMIT)
-            .fetch_all(&mut *db)
+            .row_all(&mut *db)
             .await?,
         )?;
         for r in data {

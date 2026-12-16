@@ -205,8 +205,9 @@ pub(super) async fn schedule(db: &mut PgConnection, id: &str, onsite: bool) -> R
     format_slots(&schedule_rows(db, id).await?.rows, onsite)
 }
 async fn schedule_rows(db: &mut PgConnection, id: &str) -> Result<super::scheduled::OrderedSlots> {
-    let slots=sqlx::query("select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode from private.pricing_slots where job_id=$1::text::uuid limit $2")
-        .bind(id).bind(LIMIT).fetch_all(db).await?;
+    let slots = crate::invoice_repository::projection_dao::pricing_slots_bounded_by_job_id(&id)
+        .row_all(db)
+        .await?;
     super::scheduled::OrderedSlots::new(slots)
 }
 fn format_slots(slots: &[PgRow], onsite: bool) -> Result<Vec<Value>> {
@@ -218,8 +219,11 @@ fn format_slots(slots: &[PgRow], onsite: bool) -> Result<Vec<Value>> {
     }).collect()
 }
 async fn accepted(db: &mut PgConnection, id: &str) -> Result<Vec<Value>> {
-    let data=bounded(sqlx::query("select claim_id::text,training_snapshot::text from private.pricing_accepted where job_id=$1::text::uuid order by claim_id limit $2")
-        .bind(id).bind(LIMIT).fetch_all(db).await?)?;
+    let data = bounded(
+        crate::invoice_repository::projection_dao::pricing_accepted_bounded_by_job_id(&id)
+            .row_all(db)
+            .await?,
+    )?;
     data.iter().map(|r|Ok(json!({"claim_id":text(r,"claim_id")?,"snapshot":parse(text(r,"training_snapshot")?)?}))).collect()
 }
 

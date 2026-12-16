@@ -45,9 +45,11 @@ impl Staffing {
         key: &str,
     ) -> Result<Self> {
         let mut state = Self::default();
-        let claims=bounded(sqlx::query("select lecturer_id::text,status::text,decision::text,rejection_released_at is not null as released
-            from private.publication_claims where job_id=$1::text::uuid limit $2")
-            .bind(key).bind(LIMIT).fetch_all(db).await?)?;
+        let claims = bounded(
+            crate::invoice_repository::projection_dao::publication_claims_bounded_by_job_id(&key)
+                .row_all(db)
+                .await?,
+        )?;
         for c in claims {
             let id: String = c.try_get("lecturer_id")?;
             if string(&c, "status")? == Some("confirmed") {
@@ -72,13 +74,10 @@ impl Staffing {
         let mut frontier = vec![key.to_owned()];
         while !frontier.is_empty() {
             let links = bounded(
-                sqlx::query_as::<_, (String, String, String)>(
-                    "select job_id::text,lecturer_id::text,source::text
-                from private.publication_sources where job_id=any($1::text[]::uuid[]) limit $2",
+                crate::invoice_repository::projection_dao::publication_sources_bounded_by_job_id(
+                    &frontier,
                 )
-                .bind(frontier)
-                .bind(LIMIT)
-                .fetch_all(&mut *db)
+                .record_all::<(String, String, String)>(&mut *db)
                 .await?,
             )?;
             frontier = Vec::new();
@@ -162,10 +161,7 @@ impl Dates {
     ) -> Result<BTreeMap<String, String>> {
         let mut active = BTreeMap::new();
         for chunk in ordinary.chunks(256) {
-            let rows=bounded(sqlx::query("select user_id::text,id::text,parent_contract_id::text,version as contract_version,status::text,
-                effective_from::text,expires_at::text,revoked_at is not null as revoked
-                from private.publication_contracts where user_id=any($1::text[]::uuid[]) limit $2")
-                .bind(chunk).bind(LIMIT).fetch_all(&mut *db).await?)?;
+            let rows=bounded(crate::invoice_repository::projection_dao::publication_contracts_bounded_by_user_id(&chunk).row_all(&mut *db).await?)?;
             let mut contracts = BTreeMap::<String, Vec<PgRow>>::new();
             for row in rows {
                 contracts
@@ -224,14 +220,9 @@ pub(in crate::invoice_repository) async fn schedule(
     db: &mut PgConnection,
     key: &str,
 ) -> Result<OrderedSlots> {
-    let rows = sqlx::query(
-        "select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode
-        from private.publication_slots where job_id=$1::text::uuid limit $2",
-    )
-    .bind(key)
-    .bind(LIMIT)
-    .fetch_all(db)
-    .await?;
+    let rows = crate::invoice_repository::projection_dao::publication_slots_bounded_by_job_id(&key)
+        .row_all(db)
+        .await?;
     OrderedSlots::new(rows)
 }
 

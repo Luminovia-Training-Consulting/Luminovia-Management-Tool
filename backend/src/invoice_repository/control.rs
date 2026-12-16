@@ -184,7 +184,11 @@ impl InvoiceRepository {
             actor.ok_or(ReadError::Denied)?;
         let value = match request {
             ControlRequest::Exceptions if finance => {
-                let rows:Vec<(String,String,String)>=bounded(sqlx::query_as("select request_id::text,title,display_name from private.control_exceptions order by approved_at,id limit $1").bind(LIMIT).fetch_all(&mut *tx).await?)?;
+                let rows: Vec<(String, String, String)> = bounded(
+                    crate::invoice_repository::projection_dao::control_exceptions_bounded()
+                        .record_all(&mut *tx)
+                        .await?,
+                )?;
                 Value::Array(rows.into_iter().map(|(id,title,name)|json!({"request_id":id,"title":title,"lecturer_name":name})).collect())
             }
             ControlRequest::Queues(from, until) if jobs => {

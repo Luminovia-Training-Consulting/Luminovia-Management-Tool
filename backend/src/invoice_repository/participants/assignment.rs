@@ -121,13 +121,10 @@ pub(super) async fn assign(db: &mut PgConnection, p: Selection) -> Result<Value>
         }
     }
     let slots: Vec<(String, String)> = bounded(
-        sqlx::query_as(
-            "select course_run_id::text,starts_at::text from private.participant_sessions
-        where course_run_id=any($1::text[]::uuid[]) limit $2",
+        crate::invoice_repository::projection_dao::participant_sessions_bounded_by_course_run_id(
+            &enrolled,
         )
-        .bind(&enrolled)
-        .bind(LIMIT)
-        .fetch_all(&mut *db)
+        .record_all(&mut *db)
         .await?,
     )?;
     let mut starts = BTreeMap::new();
@@ -184,8 +181,7 @@ async fn store(db: &mut PgConnection, user: &str, run: &str, action_at: &str) ->
     }
     crate::invoice_repository::journal_dao::participant_assign_audit(&mut *db,&run,&(json!({"user_id":user,"previous":prior.as_ref().map(|(status,_)|status),"status":"enrolled"}).to_string()))
     .await?;
-    let rooms:Vec<String>=bounded(sqlx::query_scalar("select id::text from private.participant_assign_rooms where course_run_id=$1::text::uuid order by id limit $2 for update")
-        .bind(run).bind(LIMIT).fetch_all(&mut *db).await?)?;
+    let rooms:Vec<String>=bounded(crate::invoice_repository::projection_dao::participant_assign_rooms_bounded_by_course_run_id(&run).scalar_all(&mut *db).await?)?;
     for room in rooms {
         grant(db, &room, user, action_at).await?;
     }

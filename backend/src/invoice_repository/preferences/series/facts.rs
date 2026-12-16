@@ -142,14 +142,9 @@ pub(in crate::invoice_repository) async fn load(
         ]));
     }
     let items = bounded(
-        sqlx::query(
-            "select claim_id::text,id::text,interim,number,status,series_approval_id::text
-        from private.series_items where claim_id=any($1::text[]::uuid[]) limit $2",
-        )
-        .bind(claims)
-        .bind(LIMIT)
-        .fetch_all(&mut *db)
-        .await?,
+        crate::invoice_repository::projection_dao::series_items_bounded_by_claim_id(&claims)
+            .row_all(&mut *db)
+            .await?,
     )?;
     for item in items {
         let f = result.get_mut(text(&item, "claim_id")?).ok_or(INVALID)?;

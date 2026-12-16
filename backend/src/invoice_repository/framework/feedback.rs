@@ -88,9 +88,7 @@ async fn scores(
             .filter_map(|(_, id, _, _)| (!finished.contains_key(id)).then_some(id))
             .collect::<BTreeSet<_>>();
         if !missing.is_empty() {
-            let dates=bounded(sqlx::query_as::<_,(String,String)>("select course_run_id::text,ends_at::text
-                from private.feedback_sessions where course_run_id=any($1::text[]::uuid[]) limit $2")
-                .bind(missing.iter().map(|s|s.as_str()).collect::<Vec<_>>()).bind(LIMIT).fetch_all(&mut *db).await?)?;
+            let dates=bounded(crate::invoice_repository::projection_dao::feedback_sessions_bounded_by_course_run_id(&missing.iter().map(|s|s.as_str()).collect::<Vec<_>>()).record_all::<(String,String)>(&mut *db).await?)?;
             for (id, end) in dates {
                 *finished.entry(id).or_insert(true) &= stamp(&end)? < now;
             }
@@ -135,14 +133,9 @@ pub(super) async fn company(db: &mut PgConnection, q: Query) -> Result<Value> {
         .ok_or(DENIED)?;
     let duration = minutes(db, &id, now).await?;
     let topics = bounded(
-        sqlx::query_as::<_, (String, String, String, Option<String>)>(
-            "select id::text,label_de,label_en,valid_until::text
-        from private.feedback_topics where user_id=$1::text::uuid order by label_de,id limit $2",
-        )
-        .bind(&id)
-        .bind(LIMIT)
-        .fetch_all(&mut *db)
-        .await?,
+        crate::invoice_repository::projection_dao::feedback_topics_bounded_by_user_id(&id)
+            .record_all::<(String, String, String, Option<String>)>(&mut *db)
+            .await?,
     )?;
     let mut qualifications = Vec::new();
     for (topic, de, en, expires) in topics {

@@ -1,3 +1,5 @@
+#[path = "profile_dao.rs"]
+mod profile_dao;
 use super::*;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -244,22 +246,11 @@ async fn deselect(
     topic: &str,
     scope: Selection,
 ) -> Result<sqlx::postgres::PgQueryResult> {
-    let (statement, native) = match scope {
-        Selection::Own => (
-            "delete from private.own_expertise_links where user_id=$1::text::uuid and topic_id=$2::text::uuid and not verified",
-            true,
-        ),
-        Selection::Managed => (
-            "delete from private.catalogue_edit_expertise where user_id=$1::text::uuid and topic_id=$2::text::uuid and not verified",
-            matches!(
-                sqlx::query_scalar::<_, Option<String>>(
-                    "select current_setting('request.path',true)"
-                )
-                .fetch_one(&mut *db)
-                .await?
-                .as_deref(),
-                Some("/rpc/course_catalogue_json_apply" | "/rpc/set_lecturer_expertise")
-            ),
+    let native = match scope {
+        Selection::Own => true,
+        Selection::Managed => matches!(
+            profile_dao::path(db).await?.as_deref(),
+            Some("/rpc/course_catalogue_json_apply" | "/rpc/set_lecturer_expertise")
         ),
     };
     if native {
@@ -269,11 +260,7 @@ async fn deselect(
         )
         .await?;
     }
-    let change = sqlx::query(statement)
-        .bind(key)
-        .bind(topic)
-        .execute(&mut *db)
-        .await?;
+    let change = profile_dao::deselect(db, scope, key, topic).await?;
     if native {
         if change.rows_affected() == 1 {
             withdraw(db, key, topic).await?;

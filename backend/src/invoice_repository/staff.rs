@@ -148,12 +148,9 @@ impl InvoiceRepository {
         let (lecturer, from, through, assignments, cursor) = match request.0 {
             Request::Accounts(term) => {
                 let names: Vec<(String, String)> = bounded(
-                    sqlx::query_as(
-                        "select id::text,display_name from private.staff_finance_subjects limit $1",
-                    )
-                    .bind(limit)
-                    .fetch_all(&mut *tx)
-                    .await?,
+                    crate::invoice_repository::projection_dao::staff_finance_subjects_bounded()
+                        .record_all(&mut *tx)
+                        .await?,
                 )?;
                 tx.commit().await?;
                 return tokio::task::spawn_blocking(move || {

@@ -161,13 +161,10 @@ async fn monthly(db: &mut PgConnection, p: Company) -> Result<Value> {
     // This is the entire accepted ledger, including historical claims. The
     // rolling twelve-month report deliberately uses a different date window.
     let rows = bounded(
-        sqlx::query(
-            "select organisation_id::text,currency,accepted_at::text,gross_total_amount::text
- from private.spend_ledger where organisation_id=any($1::text[]::uuid[]) limit $2",
+        crate::invoice_repository::projection_dao::spend_ledger_bounded_by_organisation_id(
+            &groups.keys().copied().collect::<Vec<_>>(),
         )
-        .bind(groups.keys().copied().collect::<Vec<_>>())
-        .bind(limit)
-        .fetch_all(db)
+        .row_all(db)
         .await?,
     )?;
     for row in rows {

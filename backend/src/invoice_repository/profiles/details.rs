@@ -70,7 +70,11 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
     Ok(Value::Null)
 }
 async fn minutes(db: &mut PgConnection) -> Result<i64> {
-    let rows=bounded(sqlx::query_as::<_,(String,String,Option<i32>)>("select starts_at::text,ends_at::text,break_minutes::int from private.profiles_delivery limit $1").bind(LIMIT).fetch_all(db).await?)?;
+    let rows = bounded(
+        crate::invoice_repository::projection_dao::profiles_delivery_bounded()
+            .record_all::<(String, String, Option<i32>)>(db)
+            .await?,
+    )?;
     let mut total = 0i64;
     for (start, end, pause) in rows {
         let dt = stamp(&end)?
@@ -118,13 +122,9 @@ async fn read(db: &mut PgConnection, full: bool) -> Result<Value> {
         }
         data["can_moderate"] = json!(r.try_get::<bool, _>("moderator")?);
         let mut topics = Vec::new();
-        let rows = sqlx::query(
-            "select id::text,label_de,label_en,kind::text,verified,valid_until::text
-             from private.profiles_topics order by id limit $1",
-        )
-        .bind(LIMIT)
-        .fetch_all(db)
-        .await?;
+        let rows = crate::invoice_repository::projection_dao::profiles_topics_bounded()
+            .row_all(db)
+            .await?;
         for t in bounded(rows)? {
             let current = match t.try_get::<Option<String>, _>("valid_until")?.as_deref() {
                 None | Some("infinity") => true,

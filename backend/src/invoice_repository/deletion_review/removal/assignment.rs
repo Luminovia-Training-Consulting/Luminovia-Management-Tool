@@ -1,6 +1,8 @@
 //! Reconcile only the retained job and its lecturer rooms. The generic queue
 //! still owns the claim, its sessions and every reviewed dependent row.
 use super::*;
+#[path = "assignment_dao.rs"]
+mod assignment_dao;
 
 pub(super) struct Assignment {
     job: String,
@@ -122,11 +124,6 @@ impl Assignment {
                 .execute(&mut *db)
                 .await?)?;
         }
-        one(sqlx::query(
-            "delete from private.removal_assignment_release where operation_id=$1::text::uuid",
-        )
-        .bind(&op.result.operation_id)
-        .execute(db)
-        .await?)
+        one(assignment_dao::clear_release(db, &op.result.operation_id).await?)
     }
 }

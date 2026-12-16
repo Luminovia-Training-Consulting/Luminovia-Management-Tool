@@ -107,14 +107,9 @@ pub(in crate::invoice_repository) async fn schedules(
         return Ok(BTreeMap::new());
     }
     let rows = bounded(
-        sqlx::query_as::<_, (String, String, bool, bool)>(
-            "select claim_id::text,ends_at::text,released_at is not null,superseded
-        from private.case_sessions where claim_id=any($1::text[]::uuid[]) limit $2",
-        )
-        .bind(ids)
-        .bind(LIMIT)
-        .fetch_all(db)
-        .await?,
+        crate::invoice_repository::projection_dao::case_sessions_bounded_by_claim_id(&ids)
+            .record_all::<(String, String, bool, bool)>(db)
+            .await?,
     )?;
     let mut result = BTreeMap::<String, Schedule>::new();
     for (claim, end, released, superseded) in rows {
@@ -134,8 +129,11 @@ pub(in crate::invoice_repository) async fn planned(
 ) -> Result<BTreeMap<String, usize>> {
     let mut counts = BTreeMap::new();
     if !ids.is_empty() {
-        let jobs=bounded(sqlx::query_scalar::<_,String>("select job_id::text from private.case_schedule where job_id=any($1::text[]::uuid[]) limit $2")
-            .bind(ids).bind(LIMIT).fetch_all(db).await?)?;
+        let jobs = bounded(
+            crate::invoice_repository::projection_dao::case_schedule_bounded_by_job_id(&ids)
+                .scalar_all::<String>(db)
+                .await?,
+        )?;
         for id in jobs {
             *counts.entry(id).or_default() += 1;
         }

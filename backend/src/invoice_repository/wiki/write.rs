@@ -1,4 +1,5 @@
 use super::*;
+mod links_dao;
 use crate::invoice_repository::write_limits::Rate;
 
 #[derive(Deserialize)]
@@ -171,10 +172,7 @@ pub(super) async fn attach(db: &mut PgConnection, p: Attach) -> Result<Value> {
         return Err(STALE);
     }
     if p.p_remove {
-        sqlx::query("delete from private.wiki_edit_links where version_id=$1::text::uuid")
-            .bind(version)
-            .execute(db)
-            .await?;
+        links_dao::remove(db, &version).await?;
         return Ok(Value::Null);
     }
     crate::invoice_repository::row_dao::wiki_edit_document()

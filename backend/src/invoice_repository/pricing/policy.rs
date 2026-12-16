@@ -1,5 +1,5 @@
 //! Role defaults, individual exceptions and negotiated platform shares.
-use super::{BAD, LIMIT, ReadError, Result, audit, bounded, cents, money, text};
+use super::{BAD, ReadError, Result, audit, bounded, cents, money, text};
 use crate::invoice_repository::commission::daily;
 use serde::Deserialize;
 use serde_json::{Number, Value, json};
@@ -61,8 +61,11 @@ pub(super) async fn offer(db: &mut PgConnection, id: &str) -> Result<Value> {
     }
     if let Some(rate) = optional(&row, "daily")? {
         out["platform_share_per_teaching_day"] = rate;
-        let slots=bounded(sqlx::query_as::<_,(String,String)>("select starts_at::text,ends_at::text from private.pricing_policy_slots where job_id=$1::text::uuid limit $2")
-            .bind(id).bind(LIMIT).fetch_all(db).await?)?;
+        let slots = bounded(
+            crate::invoice_repository::projection_dao::pricing_policy_slots_bounded_by_job_id(&id)
+                .record_all::<(String, String)>(db)
+                .await?,
+        )?;
         out["platform_total_amount"] = if row.try_get::<bool, _>("company_internal")? {
             Value::Null
         } else {

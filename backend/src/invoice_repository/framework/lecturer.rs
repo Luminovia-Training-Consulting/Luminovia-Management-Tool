@@ -1,5 +1,5 @@
 use super::{
-    BAD, DENIED, Deserialize, LIMIT, PgConnection, Result, Row, Timestamp, Value, bounded, json,
+    BAD, DENIED, Deserialize, PgConnection, Result, Row, Timestamp, Value, bounded, json,
     parse_uuid_bytes, stamp, utc,
 };
 #[derive(Deserialize)]
@@ -58,13 +58,10 @@ pub(super) async fn candidates(db: &mut PgConnection, input: Candidate) -> Resul
         });
     }
     let rows = bounded(
-        sqlx::query_as::<_, (String, String)>(
-            "select version_id::text,original_name from private.contract_candidates
-        where owner_id=$1::text::uuid order by created_at desc,document_id limit $2",
+        crate::invoice_repository::projection_dao::contract_candidates_bounded_by_owner_id(
+            &input.p_user_id,
         )
-        .bind(input.p_user_id)
-        .bind(LIMIT)
-        .fetch_all(db)
+        .record_all::<(String, String)>(db)
         .await?,
     )?;
     Ok(Value::Array(

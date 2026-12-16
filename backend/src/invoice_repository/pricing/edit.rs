@@ -1,7 +1,7 @@
 //! Changes to an unaccepted offer. Lock the job before resolving inherited
 //! shares and never accept calculated lecturer amounts from a browser.
 use super::{
-    BAD, DAILY, FIXED, INVALID, LIMIT, PERCENT, ReadError, Result, arguments, bounded, cents,
+    BAD, DAILY, FIXED, INVALID, PERCENT, ReadError, Result, arguments, bounded, cents,
     parse_uuid_bytes, text,
 };
 use crate::{
@@ -121,8 +121,7 @@ async fn terms(db: &mut PgConnection, r: &Request, row: &PgRow) -> Result<Terms>
     let split = if let Some(fixed) = r.fixed {
         r.budget.fixed(fixed).map_err(|_| BAD)?
     } else if let Some(daily) = r.daily {
-        let slots=bounded(sqlx::query_as::<_,(String,String)>("select starts_at::text,ends_at::text from private.pricing_policy_slots where job_id=$1::text::uuid limit $2")
-            .bind(&r.id).bind(LIMIT).fetch_all(db).await?)?;
+        let slots=bounded(crate::invoice_repository::projection_dao::pricing_policy_slots_bounded_by_job_id_details(&r.id).record_all::<(String,String)>(db).await?)?;
         daily_split(row, &slots, r.budget, daily)?.ok_or(BAD)?
     } else {
         let explicit = r.percent.map(|n| 10_000 - n);

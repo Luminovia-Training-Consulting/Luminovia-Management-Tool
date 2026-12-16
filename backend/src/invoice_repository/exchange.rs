@@ -99,14 +99,12 @@ async fn people(db: &mut PgConnection, p: People) -> Result<Value> {
             return Err(BAD);
         }
         if !roster.is_empty() {
-            for (id,org) in bounded(sqlx::query_as::<_,(String,String)>("select lecturer_id::text,organisation_id::text from private.exchange_roster where organisation_id=any($1::text[]::uuid[]) limit $2")
-                .bind(roster.iter().cloned().collect::<Vec<_>>()).bind(LIMIT).fetch_all(&mut *db).await?)?{
+            for (id,org) in bounded(crate::invoice_repository::projection_dao::exchange_roster_bounded_by_organisation_id(&roster.iter().cloned().collect::<Vec<_>>()).record_all::<(String,String)>(&mut *db).await?)?{
                 admitted.entry(id).or_default().insert(org);
             }
         }
         if !market.is_empty() {
-            blocked.extend(bounded(sqlx::query_scalar::<_,String>("select lecturer_id::text from private.exchange_blocks where organisation_id=any($1::text[]::uuid[]) limit $2")
-                .bind(market.iter().cloned().collect::<Vec<_>>()).bind(LIMIT).fetch_all(&mut *db).await?)?);
+            blocked.extend(bounded(crate::invoice_repository::projection_dao::exchange_blocks_bounded_by_organisation_id(&market.iter().cloned().collect::<Vec<_>>()).scalar_all::<String>(&mut *db).await?)?);
         }
     }
     let mut rows=bounded(sqlx::query_as::<_,(String,String)>("select id::text,display_name from private.exchange_teachers where display_name is not null limit $1")
@@ -269,9 +267,13 @@ impl Review {
         if ids.is_empty() {
             return Ok(());
         }
-        let rows=bounded(sqlx::query_as::<_,(String,Option<String>)>(
-            "select id::text,display_name from private.exchange_labels where id=any($1::text[]::uuid[]) limit $2")
-            .bind(ids.into_iter().collect::<Vec<_>>()).bind(LIMIT).fetch_all(db).await?)?;
+        let rows = bounded(
+            crate::invoice_repository::projection_dao::exchange_labels_bounded_by_id(
+                &ids.into_iter().collect::<Vec<_>>(),
+            )
+            .record_all::<(String, Option<String>)>(db)
+            .await?,
+        )?;
         let mut names = BTreeMap::new();
         for (key, name) in rows {
             names.entry(key).and_modify(|v| *v = None).or_insert(name);
@@ -461,12 +463,9 @@ impl InvoiceRepository {
             Query::People(p) if staff && jobs => people(&mut tx, p).await?,
             Query::Batch(batch) if staff || scope.try_get::<bool, _>("client")? => {
                 let companies = bounded(
-                    sqlx::query_scalar::<_, String>(
-                        "select organisation_id::text from private.dashboard_memberships limit $1",
-                    )
-                    .bind(LIMIT)
-                    .fetch_all(&mut *tx)
-                    .await?,
+                    crate::invoice_repository::projection_dao::dashboard_memberships_bounded()
+                        .scalar_all::<String>(&mut *tx)
+                        .await?,
                 )?
                 .into_iter()
                 .collect::<BTreeSet<_>>();

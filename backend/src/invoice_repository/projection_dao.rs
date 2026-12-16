@@ -134,11 +134,12 @@ fn build(
     let (sql, args) = statement(&q);
     Projection(sql.into_sql_str(), args)
 }
+const ROW_BOUND: u64 = super::MAX_PAYMENTS as u64 + 1;
 macro_rules! projections {
     ($(
         $name:ident => $table:literal [$($field:expr),+]
         $(order [$($key:literal : $dir:ident),+])?
-        $(limit $bound:literal)? $(lock $mode:ident)?;
+        $(limit $bound:tt)? $(lock $mode:ident)?;
     )+) => {
         $(
             pub(super) fn $name() -> Projection {
@@ -161,6 +162,34 @@ macro_rules! projections {
 }
 
 projections! {
+    analytics_organisations_bounded => "analytics_organisations" [Text("id"), Col("name"), Col("time_zone"),
+        Text("membership")] order ["name": Asc, "id": Asc] limit ROW_BOUND;
+    calendar_slots_bounded => "calendar_slots" [Text("id"), Text("starts_at"), Text("ends_at")] limit ROW_BOUND;
+    control_exceptions_bounded => "control_exceptions" [Text("request_id"), Col("title"), Col("display_name")] order ["approved_at": Asc, "id": Asc] limit ROW_BOUND;
+    copy_offers_bounded => "copy_offers" [Text("id"), Col("title"), Col("currency")] order ["created_at": Desc, "id": Asc] limit ROW_BOUND;
+    copy_tasks_bounded => "copy_tasks" [Col("label"), Col("client_visible")] order ["id": Asc] limit ROW_BOUND;
+    coursework_rounds_bounded => "coursework_rounds" [Col("round_number"), Col("prompt"), Col("stage")] order ["round_number": Desc] limit ROW_BOUND;
+    dashboard_memberships_bounded => "dashboard_memberships" [Text("organisation_id")] limit ROW_BOUND;
+    messaging_companies_bounded => "messaging_companies" [Text("id"), Text("company_id"), Col("name")] limit ROW_BOUND;
+    messaging_courses_bounded => "messaging_courses" [Text("id"), Text("job_id"), Col("job_title"),
+        Col("customer_name"), Text("run_id"), Col("course_title"), Text("company_id"), Col("company_name")] limit ROW_BOUND;
+    participant_roster_bounded => "participant_roster" [Text("id"), Text("luminovia_user_id"),
+        Col("display_name"), Text("joined_at"), Col("version"), Col("company_reference"), Text("class_id"),
+        Col("class_name")] order ["display_name": Asc, "luminovia_user_id": Asc] limit ROW_BOUND;
+    people_instructor_scores_bounded => "people_instructor_scores" [Text("id"), Col("display_name"),
+        Int("score")] order ["display_name": Asc, "id": Asc] limit ROW_BOUND;
+    profiles_course_topics_bounded => "profiles_course_topics" [Text("template_id"), Text("id")] limit ROW_BOUND;
+    profiles_courses_bounded => "profiles_courses" [Text("id"), Text("template_id"), Col("title"),
+        Col("time_zone"), Text("starts_at"), Text("ends_at"), Col("can_open")] limit ROW_BOUND;
+    profiles_delivery_bounded => "profiles_delivery" [Text("starts_at"), Text("ends_at"), Int("break_minutes")] limit ROW_BOUND;
+    profiles_topics_bounded => "profiles_topics" [Text("id"), Col("label_de"), Col("label_en"), Text("kind"),
+        Col("verified"), Text("valid_until")] order ["id": Asc] limit ROW_BOUND;
+    receivable_notes_bounded => "receivable_notes" [Text("amount")] limit ROW_BOUND;
+    review_dates_bounded => "review_dates" [Text("course_run_id"), Text("ends_at")] limit ROW_BOUND;
+    spend_claims_bounded => "spend_claims" [Text("organisation_id"), Col("currency"), Text("job_id"),
+        Text("gross_total_amount"), Text("teacher"), Col("display_name")] limit ROW_BOUND;
+    spend_companies_bounded => "spend_companies" [Text("id"), Col("name")] order ["name": Asc, "id": Asc] limit ROW_BOUND;
+    staff_finance_subjects_bounded => "staff_finance_subjects" [Text("id"), Col("display_name")] limit ROW_BOUND;
     account_contacts => "account_contacts" [Col("phone"), Col("email"), Col("version"), Col("phone_visible"),
         Col("email_visible"), Col("staff")];
     account_dashboard => "account_dashboard" [Col("widget_order"), Col("hidden_widgets"), Col("version")];
@@ -728,7 +757,7 @@ macro_rules! keyed {
     ($kind:ident, $ty:ty; $(
         $name:ident => $table:literal ($key:literal) [$($field:expr),+]
         $(order [$($keycol:literal : $dir:ident),+])?
-        $(limit $bound:literal)? $(lock $mode:ident)?;
+        $(limit $bound:tt)? $(lock $mode:ident)?;
     )+) => {
         $(
             pub(super) fn $name(value:$ty) -> Projection {
@@ -742,6 +771,24 @@ macro_rules! keyed {
     };
 }
 keyed! {single, &str;
+    contract_candidates_bounded_by_owner_id => "contract_candidates" ("owner_id") [Text("version_id"), Col("original_name")] order ["created_at": Desc, "document_id": Asc] limit ROW_BOUND;
+    feedback_topics_bounded_by_user_id => "feedback_topics" ("user_id") [Text("id"), Col("label_de"), Col("label_en"),
+        Text("valid_until")] order ["label_de": Asc, "id": Asc] limit ROW_BOUND;
+    materials_resources_bounded_by_run_id => "materials_resources" ("run_id") [Text("id")] limit ROW_BOUND;
+    messaging_members_bounded_by_room_id => "messaging_members" ("room_id") [Text("user_id"), Col("display_name"),
+        Text("joined_at")] order ["display_name": Asc, "user_id": Asc] limit ROW_BOUND;
+    participant_assign_rooms_bounded_by_course_run_id => "participant_assign_rooms" ("course_run_id") [Text("id")] order ["id": Asc] limit ROW_BOUND lock Update;
+    pricing_accepted_bounded_by_job_id => "pricing_accepted" ("job_id") [Text("claim_id"), Text("training_snapshot")] order ["claim_id": Asc] limit ROW_BOUND;
+    pricing_policy_slots_bounded_by_job_id => "pricing_policy_slots" ("job_id") [Text("starts_at"), Text("ends_at")] limit ROW_BOUND;
+    pricing_policy_slots_bounded_by_job_id_details => "pricing_policy_slots" ("job_id") [Text("starts_at"), Text("ends_at")] limit ROW_BOUND;
+    pricing_slots_bounded_by_job_id => "pricing_slots" ("job_id") [Text("id"), Text("starts_at"), Text("ends_at"),
+        Col("mode"), Col("overrides_enabled"), Col("override_mode")] limit ROW_BOUND;
+    publication_claims_bounded_by_job_id => "publication_claims" ("job_id") [Text("lecturer_id"), Text("status"),
+        Text("decision"), Null("rejection_released_at",true,Some("released"))] limit ROW_BOUND;
+    publication_slots_bounded_by_job_id => "publication_slots" ("job_id") [Text("id"), Text("starts_at"), Text("ends_at"),
+        Col("mode"), Col("overrides_enabled"), Col("override_mode")] limit ROW_BOUND;
+    series_contracts_bounded_by_claim_id => "series_contracts" ("claim_id") [Text("id"), Col("version"), Col("kind"),
+        Text("effective_from"), Text("expires_at"), Text("revoked_at")] order ["version": Desc, "id": Asc] limit ROW_BOUND;
     allocate_members_for_room_id => "allocate_members" ("room_id") [Null("removed_at",false,None)] lock Update;
     allocate_rooms_for_job_id => "allocate_rooms" ("job_id") [Text("id")] lock Update;
     allocation_history_for_idempotency_key => "allocation_history" ("idempotency_key") [Text("id"),
@@ -1085,6 +1132,40 @@ keyed! {single, &str;
     ws_session_facts_for_id => "ws_session_facts" ("id") [Text("starts_at"), Text("ends_at")];
 }
 keyed! {batch, &[impl AsRef<str>];
+    case_schedule_bounded_by_job_id => "case_schedule" ("job_id") [Text("job_id")] limit ROW_BOUND;
+    case_sessions_bounded_by_claim_id => "case_sessions" ("claim_id") [Text("claim_id"), Text("ends_at"),
+        Null("released_at",true,None), Col("superseded")] limit ROW_BOUND;
+    exchange_blocks_bounded_by_organisation_id => "exchange_blocks" ("organisation_id") [Text("lecturer_id")] limit ROW_BOUND;
+    exchange_labels_bounded_by_id => "exchange_labels" ("id") [Text("id"), Col("display_name")] limit ROW_BOUND;
+    exchange_roster_bounded_by_organisation_id => "exchange_roster" ("organisation_id") [Text("lecturer_id"),
+        Text("organisation_id")] limit ROW_BOUND;
+    feedback_sessions_bounded_by_course_run_id => "feedback_sessions" ("course_run_id") [Text("course_run_id"), Text("ends_at")] limit ROW_BOUND;
+    participant_sessions_bounded_by_course_run_id => "participant_sessions" ("course_run_id") [Text("course_run_id"),
+        Text("starts_at")] limit ROW_BOUND;
+    participant_sessions_bounded_by_course_run_id_details => "participant_sessions" ("course_run_id") [Text("course_run_id"),
+        Text("starts_at"), Text("ends_at"), Text("register_status"), Text("state")] limit ROW_BOUND;
+    people_scores_bounded_by_lecturer_id => "people_scores" ("lecturer_id") [Text("lecturer_id"), Int("rating")] limit ROW_BOUND;
+    people_topics_bounded_by_user_id => "people_topics" ("user_id") [Text("user_id"), Text("id"), Col("label_de"),
+        Col("label_en"), Text("kind"), Col("verified"), Text("valid_until")] order ["user_id": Asc, "id": Asc] limit ROW_BOUND;
+    pricing_slots_bounded_by_job_id_details => "pricing_slots" ("job_id") [Text("job_id"), Text("starts_at"),
+        Text("ends_at")] order ["job_id": Asc, "starts_at": Asc, "id": Asc] limit ROW_BOUND;
+    publication_contracts_bounded_by_user_id => "publication_contracts" ("user_id") [Text("user_id"), Text("id"),
+        Text("parent_contract_id"), Named("version","contract_version"), Text("status"), Text("effective_from"),
+        Text("expires_at"), Null("revoked_at",true,Some("revoked"))] limit ROW_BOUND;
+    publication_sources_bounded_by_job_id => "publication_sources" ("job_id") [Text("job_id"), Text("lecturer_id"),
+        Text("source")] limit ROW_BOUND;
+    receivable_releases_bounded_by_source_claim_id => "receivable_releases" ("source_claim_id") [Text("source_claim_id"),
+        Text("released_gross")] limit ROW_BOUND;
+    receivable_replacements_bounded_by_claim_id => "receivable_replacements" ("claim_id") [Text("claim_id"), Text("other"),
+        Text("first_at"), Text("second_at"), Text("source"), Text("starts_at"), Text("released_at")] limit ROW_BOUND;
+    series_items_bounded_by_claim_id => "series_items" ("claim_id") [Text("claim_id"), Text("id"), Col("interim"),
+        Col("number"), Col("status"), Text("series_approval_id")] limit ROW_BOUND;
+    series_repayments_bounded_by_correction_id => "series_repayments" ("correction_id") [Text("correction_id"), Text("id"),
+        Text("amount"), Text("received_on"), Col("reference"), Text("recorded_at"), Text("voided_at"),
+        Col("void_note")] order ["received_on": Asc, "id": Asc] limit ROW_BOUND;
+    spend_ledger_bounded_by_organisation_id => "spend_ledger" ("organisation_id") [Text("organisation_id"), Col("currency"),
+        Text("accepted_at"), Text("gross_total_amount")] limit ROW_BOUND;
+    spend_teachers_bounded_by_job_id => "spend_teachers" ("job_id") [Text("job_id"), Text("teacher"), Col("display_name")] order ["job_id": Asc, "created_at": Asc, "id": Asc] limit ROW_BOUND;
     archives_attachments_for_many_id => "archives_attachments" ("id") [Text("id"), Col("original_name"),
         Col("mime_type"), Big("size_bytes")];
     archives_reactions_for_many_message_id => "archives_reactions" ("message_id") [Text("message_id"),
@@ -1164,4 +1245,18 @@ fn keyed_reads_bind_values_and_preserve_scope() {
     assert_eq!(batch.1.0.0.len(), 2);
     assert!(!batch.0.as_ref().contains(key));
     assert!(batch.0.as_ref().ends_with("LIMIT $2"));
+}
+
+#[test]
+fn bounded_reads_keep_the_overflow_row_and_lock_after_the_limit() {
+    let rooms = participant_assign_rooms_bounded_by_course_run_id("opaque-key");
+    assert_eq!(rooms.1.0.0.len(), 2);
+    assert_eq!(
+        rooms.1.0.0[1],
+        sea_query::Value::from(super::MAX_PAYMENTS as u64 + 1)
+    );
+    assert!(rooms.0.as_ref().ends_with("LIMIT $2 FOR UPDATE"));
+    let scores = people_instructor_scores_bounded();
+    assert_eq!(scores.1.0.0, vec![sea_query::Value::from(ROW_BOUND)]);
+    assert!(scores.0.as_ref().ends_with("LIMIT $1"));
 }

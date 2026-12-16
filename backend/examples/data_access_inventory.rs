@@ -249,16 +249,34 @@ fn main() -> io::Result<()> {
 mod tests {
     use super::*;
     #[test]
-    fn worklists_cover_all_legacy_files_once() -> io::Result<()> {
+    fn backend_legacy_query_count_must_not_grow() -> io::Result<()> {
         let mut out = Vec::new();
         worklists(&mut out)?;
+        // Independent ceilings prevent progress in one area masking regressions elsewhere.
+        let ceilings = [306, 338, 371, 314, 384, 336];
         let mut totals = [0usize; 6];
+        let mut remaining = [0usize; 6];
         for line in std::str::from_utf8(&out).unwrap().lines().skip(1) {
             let mut fields = line.split('\t');
             let lane = fields.next().unwrap().parse::<usize>().unwrap();
-            totals[lane - 1] += fields.next().unwrap().parse::<usize>().unwrap();
+            let baseline = fields.next().unwrap().parse::<usize>().unwrap();
+            let pending = fields.next().unwrap().parse::<usize>().unwrap();
+            let path = fields.next().unwrap();
+            assert!(
+                pending <= baseline,
+                "{path} exceeded its original {baseline} markers with {pending}"
+            );
+            totals[lane - 1] += baseline;
+            remaining[lane - 1] += pending;
         }
         assert_eq!(totals, [466; 6]);
+        for (index, (count, ceiling)) in remaining.into_iter().zip(ceilings).enumerate() {
+            assert!(
+                count <= ceiling,
+                "worklist {} grew to {count} legacy SQLx markers (maximum {ceiling})",
+                index + 1
+            );
+        }
         Ok(())
     }
 
@@ -481,6 +499,12 @@ mod tests {
             ("workflow_activity_dao.rs", 0),
             ("swap_dao.rs", 0),
             ("projection_dao.rs", 0),
+            ("jobs/lifecycle/edit_dao.rs", 0),
+            ("catalogue/profile_dao.rs", 0),
+            ("deletion_review/removal/assignment_dao.rs", 0),
+            ("exchange/intake/staffing_dao.rs", 0),
+            ("wiki/write/links_dao.rs", 0),
+            ("materials/draft_dao.rs", 0),
             ("jobs/allocate/room_dao.rs", 0),
             ("catalogue/note_dao.rs", 0),
             ("workspace/action/cert_dao.rs", 0),
@@ -598,6 +622,7 @@ mod tests {
                     matches!(
                         function,
                         r#""auth.uid""#
+                            | r#""pg_current_xact_id""#
                             | r#""pg_catalog.current_user""#
                             | r#""pg_catalog.hashtextextended""#
                             | r#""pg_catalog.pg_advisory_xact_lock""#
@@ -668,19 +693,6 @@ mod tests {
             }
             Ok(())
         })
-    }
-
-    #[test]
-    fn backend_legacy_query_count_must_not_grow() -> io::Result<()> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut legacy = 0;
-        visit(&root, &root, &mut |_, source| {
-            let counts = markers(source);
-            legacy += counts.queries - counts.bound_statements;
-            Ok(())
-        })?;
-        assert!(legacy <= 2110, "legacy SQLx markers increased to {legacy}");
-        Ok(())
     }
 
     #[test]

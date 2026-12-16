@@ -128,9 +128,7 @@ async fn load(db: &mut PgConnection, p: Overview, search: Option<String>) -> Res
     if courses.is_empty() {
         return Ok(page(Vec::new(), i64::from(p.p_limit)));
     }
-    let sessions=bounded(sqlx::query("select course_run_id::text,starts_at::text,ends_at::text,register_status::text,state::text
-        from private.participant_sessions where course_run_id=any($1::text[]::uuid[]) limit $2")
-        .bind(courses.keys().cloned().collect::<Vec<_>>()).bind(LIMIT).fetch_all(db).await?)?;
+    let sessions=bounded(crate::invoice_repository::projection_dao::participant_sessions_bounded_by_course_run_id_details(&courses.keys().cloned().collect::<Vec<_>>()).row_all(db).await?)?;
     for r in sessions {
         let course = courses
             .get_mut(r.try_get::<&str, _>("course_run_id")?)

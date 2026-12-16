@@ -74,13 +74,12 @@ pub(super) async fn read(db: &mut PgConnection, p: Run) -> Result<Value> {
             }
         }
     } else {
-        let ids: Vec<String> = sqlx::query_scalar(
-            "select id::text from private.materials_resources where run_id=$1::text::uuid limit $2",
-        )
-        .bind(&a.run)
-        .bind(LIMIT)
-        .fetch_all(db)
-        .await?;
+        let ids: Vec<String> =
+            crate::invoice_repository::projection_dao::materials_resources_bounded_by_run_id(
+                &a.run,
+            )
+            .scalar_all(db)
+            .await?;
         let available: BTreeSet<_> = bounded(ids)?.into_iter().collect();
         let modules = content["modules"].as_array_mut().ok_or(INVALID)?;
         modules.retain(|m| m["archived"] != true);

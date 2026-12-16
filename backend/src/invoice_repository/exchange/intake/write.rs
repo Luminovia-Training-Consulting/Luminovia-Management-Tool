@@ -1,3 +1,5 @@
+#[path = "staffing_dao.rs"]
+mod staffing_dao;
 use super::{
     BAD, Failure, Import, MATCH, PgConnection, Result, Row, Value, eligibility::instant, json,
     package::Topic, rules::Publication, targets::Target, time,
@@ -243,14 +245,7 @@ impl Import {
     ) -> Result<()> {
         let direct = self.data.offer.assignee.account_id.is_some();
         if direct {
-            sqlx::query(
-                "insert into private.import_staffing(transaction_id,course_run_id,lecturer_id)
-                values(pg_current_xact_id(),$1::text::uuid,$2::text::uuid)",
-            )
-            .bind(&target.run)
-            .bind(teacher)
-            .execute(&mut *db)
-            .await?;
+            staffing_dao::insert(db, &target.run, teacher).await?;
         }
         let seed = Sha256::new()
             .chain_update(b"internal-assignment")
@@ -338,8 +333,7 @@ impl Import {
         )
         .await?;
         if direct {
-            sqlx::query("delete from private.import_staffing where course_run_id=$1::text::uuid and lecturer_id=$2::text::uuid")
-                .bind(&target.run).bind(teacher).execute(&mut *db).await?;
+            staffing_dao::delete(db, &target.run, teacher).await?;
         }
         Ok(())
     }

@@ -77,8 +77,11 @@ fn ids<'a>(rows: &'a [PgRow], column: &str) -> Result<Vec<&'a str>> {
     Ok(keys.into_iter().collect())
 }
 async fn agreements(db: &mut PgConnection, claim: &str, f: &Facts) -> Result<Vec<Value>> {
-    let rows=bounded(sqlx::query("select id::text,version,kind,effective_from::text,expires_at::text,revoked_at::text from private.series_contracts
-        where claim_id=$1::text::uuid order by version desc,id limit $2").bind(claim).bind(LIMIT).fetch_all(db).await?)?;
+    let rows = bounded(
+        crate::invoice_repository::projection_dao::series_contracts_bounded_by_claim_id(&claim)
+            .row_all(db)
+            .await?,
+    )?;
     let mut list = Vec::new();
     for row in rows {
         let id = text(&row, "id")?;
@@ -249,9 +252,11 @@ async fn payments(db: &mut PgConnection, ids: &[&str]) -> Result<BTreeMap<String
     if ids.is_empty() {
         return Ok(result);
     }
-    let rows=bounded(sqlx::query("select correction_id::text,id::text,amount::text,received_on::text,reference,recorded_at::text,voided_at::text,void_note
-        from private.series_repayments where correction_id=any($1::text[]::uuid[]) order by received_on,id limit $2")
-        .bind(ids).bind(LIMIT).fetch_all(db).await?)?;
+    let rows = bounded(
+        crate::invoice_repository::projection_dao::series_repayments_bounded_by_correction_id(&ids)
+            .row_all(db)
+            .await?,
+    )?;
     for row in rows {
         let group = result.entry(row.try_get("correction_id")?).or_default();
         let amount = cash(&row, "amount")?;

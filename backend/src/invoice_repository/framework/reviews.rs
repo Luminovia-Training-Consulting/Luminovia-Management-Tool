@@ -26,12 +26,9 @@ pub(super) struct Moderate {
 }
 pub(super) async fn list(db: &mut PgConnection) -> Result<Value> {
     let dates = bounded(
-        sqlx::query_as::<_, (String, String)>(
-            "select course_run_id::text,ends_at::text from private.review_dates limit $1",
-        )
-        .bind(LIMIT)
-        .fetch_all(&mut *db)
-        .await?,
+        crate::invoice_repository::projection_dao::review_dates_bounded()
+            .record_all::<(String, String)>(&mut *db)
+            .await?,
     )?;
     let now = Timestamp::now();
     let mut ends = BTreeMap::<String, Timestamp>::new();

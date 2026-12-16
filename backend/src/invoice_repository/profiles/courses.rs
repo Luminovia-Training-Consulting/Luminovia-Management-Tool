@@ -15,13 +15,9 @@ pub(super) async fn list(db: &mut PgConnection, q: Person) -> Result<Value> {
     select_person(db, q).await?;
     let mut runs = BTreeMap::new();
     let now = Timestamp::now();
-    let rows = sqlx::query(
-        "select id::text,template_id::text,title,time_zone,starts_at::text,ends_at::text,can_open
-         from private.profiles_courses limit $1",
-    )
-    .bind(LIMIT)
-    .fetch_all(&mut *db)
-    .await?;
+    let rows = crate::invoice_repository::projection_dao::profiles_courses_bounded()
+        .row_all(&mut *db)
+        .await?;
     for row in bounded(rows)? {
         let id: String = row.try_get("id")?;
         let start = stamp(row.try_get("starts_at")?)?;
@@ -40,12 +36,9 @@ pub(super) async fn list(db: &mut PgConnection, q: Person) -> Result<Value> {
     let mut topics = BTreeMap::<String, BTreeSet<String>>::new();
     if !runs.is_empty() {
         for (template, topic) in bounded(
-            sqlx::query_as::<_, (String, String)>(
-                "select template_id::text,id::text from private.profiles_course_topics limit $1",
-            )
-            .bind(LIMIT)
-            .fetch_all(db)
-            .await?,
+            crate::invoice_repository::projection_dao::profiles_course_topics_bounded()
+                .record_all::<(String, String)>(db)
+                .await?,
         )? {
             topics.entry(template).or_default().insert(topic);
         }

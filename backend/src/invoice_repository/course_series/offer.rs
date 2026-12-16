@@ -2,9 +2,13 @@ use super::*;
 use crate::invoice_repository::{jobs, learning_files, pricing};
 pub(super) async fn options(db: &mut PgConnection) -> Result<Value> {
     let mut list = vec![];
-    for r in bounded(sqlx::query("select id::text,title,currency from private.copy_offers order by created_at desc,id limit $1").bind(LIMIT).fetch_all(db).await?)?{
- list.push(json!({"id":r.try_get::<&str,_>(0)?,"title":r.try_get::<&str,_>(1)?,"currency":r.try_get::<&str,_>(2)?}));
- }
+    for r in bounded(
+        crate::invoice_repository::projection_dao::copy_offers_bounded()
+            .row_all(db)
+            .await?,
+    )? {
+        list.push(json!({"id":r.try_get::<&str,_>(0)?,"title":r.try_get::<&str,_>(1)?,"currency":r.try_get::<&str,_>(2)?}));
+    }
     Ok(Value::Array(list))
 }
 pub(super) use super::facts::offer as selected;

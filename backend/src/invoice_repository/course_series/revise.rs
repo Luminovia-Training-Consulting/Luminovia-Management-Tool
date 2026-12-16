@@ -154,10 +154,9 @@ pub(super) async fn revise(db: &mut PgConnection, p: Input) -> Result<Value> {
             .collect::<std::collections::BTreeSet<_>>();
         let mut removals = Vec::new();
         for row in bounded(
-            sqlx::query("select id::text,starts_at::text,ends_at::text from private.calendar_slots limit $1")
-                .bind(LIMIT)
-                .fetch_all(&mut *db)
-                .await?
+            crate::invoice_repository::projection_dao::calendar_slots_bounded()
+                .row_all(&mut *db)
+                .await?,
         )? {
             let slot = (stamp(row.try_get(1)?)?, stamp(row.try_get(2)?)?);
             if !additions.remove(&slot) {

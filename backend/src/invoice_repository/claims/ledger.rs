@@ -9,8 +9,7 @@ struct Staffing {
 impl Staffing {
     async fn load(db: &mut PgConnection, ids: &[String]) -> Result<Self> {
         let mut out = Self::default();
-        let releases=sqlx::query_as::<_,(String,Option<String>)>("select source_claim_id::text,released_gross::text from private.receivable_releases where source_claim_id=any($1::text[]::uuid[]) limit $2")
- .bind(ids).bind(LIMIT).fetch_all(&mut *db).await?;
+        let releases=crate::invoice_repository::projection_dao::receivable_releases_bounded_by_source_claim_id(&ids).record_all::<(String,Option<String>)>(&mut *db).await?;
         for (key, n) in bounded(releases)? {
             *out.released.entry(key).or_default() +=
                 i128::from(n.as_deref().map(cents).transpose()?.unwrap_or(0));
@@ -18,8 +17,12 @@ impl Staffing {
         // A replacement conflicts only when *every* session of the earlier
         // cancelled assignment was released before it started and by acceptance.
         let mut pairs = BTreeMap::<(String, String), bool>::new();
-        let rows=sqlx::query("select claim_id::text,other::text,first_at::text,second_at::text,source::text,starts_at::text,released_at::text
- from private.receivable_replacements where claim_id=any($1::text[]::uuid[]) limit $2").bind(ids).bind(LIMIT).fetch_all(db).await?;
+        let rows =
+            crate::invoice_repository::projection_dao::receivable_replacements_bounded_by_claim_id(
+                &ids,
+            )
+            .row_all(db)
+            .await?;
         for r in bounded(rows)? {
             let first = text(&r, "claim_id")?;
             let second = text(&r, "other")?;

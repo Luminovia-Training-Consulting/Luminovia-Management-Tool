@@ -1,6 +1,6 @@
 //! Contact visibility, private feedback and course scores are separate scopes.
 use super::{
-    InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, arguments, parse_uuid_bytes,
+    InvoiceRepository, InvoiceSession, ReadError, arguments, parse_uuid_bytes,
     period::{bounded, stamp},
 };
 use serde::Deserialize;
@@ -12,7 +12,6 @@ type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const DENIED: ReadError = ReadError::Denied;
 const BAD: ReadError = ReadError::BadRequest;
-const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 
 super::api_routes::api_routes! {
  PEOPLE_ROUTES,PeopleRequest,people;
@@ -163,7 +162,11 @@ async fn overview(db: &mut PgConnection, p: Company) -> Result<Value> {
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let rows=bounded(sqlx::query_as::<_,(String,String,Option<i32>)>("select id::text,display_name,score::int from private.people_instructor_scores order by display_name,id limit $1").bind(LIMIT).fetch_all(db).await?)?;
+    let rows = bounded(
+        crate::invoice_repository::projection_dao::people_instructor_scores_bounded()
+            .record_all::<(String, String, Option<i32>)>(db)
+            .await?,
+    )?;
     let mut groups: Vec<(String, String, Scores)> = Vec::new();
     for (id, name, score) in rows {
         if groups.last().is_none_or(|g| g.0 != id) {
@@ -209,14 +212,9 @@ async fn directory(db: &mut PgConnection, p: Directory) -> Result<Value> {
     let observed_at = jiff::Timestamp::now();
     let mut topics: HashMap<String, Vec<Value>> = HashMap::new();
     for row in bounded(
-        sqlx::query(
-            "select user_id::text,id::text,label_de,label_en,kind::text,verified,valid_until::text
- from private.people_topics where user_id=any($1::text[]::uuid[]) order by user_id,id limit $2",
-        )
-        .bind(&ids)
-        .bind(LIMIT)
-        .fetch_all(&mut *db)
-        .await?,
+        crate::invoice_repository::projection_dao::people_topics_bounded_by_user_id(&ids)
+            .row_all(&mut *db)
+            .await?,
     )? {
         let current = match row.try_get::<Option<String>, _>("valid_until")?.as_deref() {
             None | Some("infinity") => true,
@@ -231,14 +229,9 @@ async fn directory(db: &mut PgConnection, p: Directory) -> Result<Value> {
     }
     let mut reviews: HashMap<String, Scores> = HashMap::new();
     for (id, score) in bounded(
-        sqlx::query_as::<_, (String, i32)>(
-            "select lecturer_id::text,rating::int from private.people_scores
- where lecturer_id=any($1::text[]::uuid[]) limit $2",
-        )
-        .bind(&ids)
-        .bind(LIMIT)
-        .fetch_all(db)
-        .await?,
+        crate::invoice_repository::projection_dao::people_scores_bounded_by_lecturer_id(&ids)
+            .record_all::<(String, i32)>(db)
+            .await?,
     )? {
         reviews.entry(id).or_default().add(score);
     }

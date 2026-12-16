@@ -1,6 +1,8 @@
 //! Draft changes and reviews use a pair of revisions. Lock the run first,
 //! then pin the draft and compare both expected versions before writing.
 use super::*;
+#[path = "draft_dao.rs"]
+mod draft_dao;
 #[path = "review_dao.rs"]
 mod review_dao;
 
@@ -149,11 +151,19 @@ async fn save(db: &mut PgConnection, run: &str, d: &Draft, v: &Value, restore: b
         v["content"].to_string()
     };
     if d.content.is_none() {
-        sqlx::query("insert into private.materials_edit_draft(course_run_id,base_version,version,content,updated_by)
- values($1::text::uuid,$2,1,$3::text::jsonb,auth.uid())").bind(run).bind(d.published).bind(text).execute(db).await?;
+        draft_dao::insert(db, run, d.published, &text).await?;
     } else {
-        sqlx::query("update private.materials_edit_draft set base_version=$1,version=$2,content=$3::text::jsonb,updated_by=auth.uid(),updated_at=$5::text::timestamptz where version=$4 returning version")
- .bind(d.published).bind(d.version.checked_add(1).ok_or(CONFLICT)?).bind(text).bind(d.version).bind(jiff::Timestamp::now().to_string()).fetch_optional(db).await?.ok_or(CONFLICT)?;
+        let next = d.version.checked_add(1).ok_or(CONFLICT)?;
+        draft_dao::update(
+            db,
+            d.published,
+            next,
+            &text,
+            d.version,
+            &jiff::Timestamp::now().to_string(),
+        )
+        .await?
+        .ok_or(CONFLICT)?;
     }
     Ok(())
 }
@@ -177,11 +187,7 @@ async fn publish(db: &mut PgConnection, run: &str, d: &Draft) -> Result<()> {
     .bind(content)
     .execute(&mut *db)
     .await?;
-    sqlx::query("delete from private.materials_edit_draft where version=$1 returning version")
-        .bind(d.version)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(CONFLICT)?;
+    draft_dao::delete(db, d.version).await?.ok_or(CONFLICT)?;
     sqlx::query(
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_MATERIALS_EDIT_ENROLLED_2,
     )

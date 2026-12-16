@@ -116,7 +116,11 @@ async fn roster(db: &mut PgConnection, p: Company) -> Result<Value> {
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let rows=bounded(sqlx::query("select id::text,luminovia_user_id::text,display_name,joined_at::text,version,company_reference,class_id::text,class_name from private.participant_roster order by display_name,luminovia_user_id limit $1").bind(LIMIT).fetch_all(db).await?)?;
+    let rows = bounded(
+        crate::invoice_repository::projection_dao::participant_roster_bounded()
+            .row_all(db)
+            .await?,
+    )?;
     let mut items = Vec::with_capacity(rows.len());
     for r in rows {
         items.push(json!({"user_id":r.try_get::<&str,_>("id")?,"luminovia_user_id":r.try_get::<&str,_>("luminovia_user_id")?,

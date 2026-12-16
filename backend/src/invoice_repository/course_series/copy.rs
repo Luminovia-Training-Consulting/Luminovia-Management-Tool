@@ -309,9 +309,8 @@ pub(super) async fn copy(db: &mut PgConnection, p: Input) -> Result<Value> {
     let mut tasks = vec![];
     if o.preparation {
         for r in bounded(
-            sqlx::query("select label,client_visible from private.copy_tasks order by id limit $1")
-                .bind(LIMIT)
-                .fetch_all(&mut *db)
+            crate::invoice_repository::projection_dao::copy_tasks_bounded()
+                .row_all(&mut *db)
                 .await?,
         )? {
             tasks.push(

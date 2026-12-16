@@ -5,13 +5,9 @@ use std::collections::BTreeMap;
 
 pub(super) async fn filters(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let mut facets = BTreeMap::new();
-    let contexts = sqlx::query(
-        "select id::text,job_id::text,job_title,customer_name,run_id::text,
-         course_title,company_id::text,company_name from private.messaging_courses limit $1",
-    )
-    .bind(LIMIT)
-    .fetch_all(&mut *db)
-    .await?;
+    let contexts = crate::invoice_repository::projection_dao::messaging_courses_bounded()
+        .row_all(&mut *db)
+        .await?;
     for row in bounded(contexts)? {
         let room: String = row.try_get("id")?;
         if let Some(key) = row
@@ -38,12 +34,10 @@ pub(super) async fn filters(db: &mut PgConnection, _: Empty) -> Result<Value> {
             facets.insert((room, "company", key), label);
         }
     }
-    let companies: Vec<(String, String, String)> = sqlx::query_as(
-        "select id::text,company_id::text,name from private.messaging_companies limit $1",
-    )
-    .bind(LIMIT)
-    .fetch_all(&mut *db)
-    .await?;
+    let companies: Vec<(String, String, String)> =
+        crate::invoice_repository::projection_dao::messaging_companies_bounded()
+            .record_all(&mut *db)
+            .await?;
     for (room, key, label) in bounded(companies)? {
         facets.insert((room, "company", key), Some(label));
     }

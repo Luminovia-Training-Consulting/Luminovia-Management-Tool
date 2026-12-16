@@ -119,14 +119,10 @@ async fn contacts(db: &mut PgConnection, _: Empty) -> Result<Value> {
 async fn members(db: &mut PgConnection, p: Room) -> Result<Value> {
     let room = id(&p.p_room_id)?;
     kind(db, &room).await?;
-    let rows: Vec<(String, String, String)> = sqlx::query_as(
-        "select user_id::text,display_name,joined_at::text from private.messaging_members
-         where room_id=$1::text::uuid order by display_name,user_id limit $2",
-    )
-    .bind(room)
-    .bind(LIMIT)
-    .fetch_all(db)
-    .await?;
+    let rows: Vec<(String, String, String)> =
+        crate::invoice_repository::projection_dao::messaging_members_bounded_by_room_id(&room)
+            .record_all(db)
+            .await?;
     let mut result = Vec::new();
     for (user, name, joined_at) in bounded(rows)? {
         result.push(json!({"user_id":user,"display_name":name,"joined_at":instant(&joined_at)?}));

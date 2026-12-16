@@ -28,8 +28,11 @@ pub(super) async fn read(db: &mut PgConnection, p: Read) -> Result<Value> {
     if !(s.staff || s.learner) {
         return Err(DENIED);
     }
-    let rows=bounded(sqlx::query("select round_number,prompt,stage from private.coursework_rounds order by round_number desc limit $1")
-        .bind(LIMIT).fetch_all(&mut *db).await?)?;
+    let rows = bounded(
+        crate::invoice_repository::projection_dao::coursework_rounds_bounded()
+            .row_all(&mut *db)
+            .await?,
+    )?;
     let mut rounds = Vec::new();
     for r in rows {
         rounds.push(json!({"number":n(&r,"round_number")?,"prompt":text(&r,"prompt")?,"stage":text(&r,"stage")?}));

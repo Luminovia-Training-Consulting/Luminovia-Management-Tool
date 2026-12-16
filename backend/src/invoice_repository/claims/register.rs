@@ -204,12 +204,9 @@ pub(super) async fn credit(db: &mut PgConnection, p: Credit) -> Result<Value> {
         return Err(BAD);
     }
     let mut total = amount;
-    let existing = sqlx::query_scalar::<_, String>(
-        "select amount::text from private.receivable_notes limit $1",
-    )
-    .bind(LIMIT)
-    .fetch_all(&mut *db)
-    .await?;
+    let existing = crate::invoice_repository::projection_dao::receivable_notes_bounded()
+        .scalar_all::<String>(&mut *db)
+        .await?;
     for n in bounded(existing)? {
         total += i128::from(cents(&n)?)
     }

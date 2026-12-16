@@ -40,15 +40,15 @@ fn price(row: &PgRow) -> Result<Option<i128>> {
 }
 pub(super) async fn summary(db: &mut PgConnection) -> Result<Value> {
     let companies = bounded(
-        sqlx::query_as::<_, (String, String)>(
-            "select id::text,name from private.spend_companies order by name,id limit $1",
-        )
-        .bind(LIMIT)
-        .fetch_all(&mut *db)
-        .await?,
+        crate::invoice_repository::projection_dao::spend_companies_bounded()
+            .record_all::<(String, String)>(&mut *db)
+            .await?,
     )?;
-    let claims=bounded(sqlx::query("select organisation_id::text,currency,job_id::text,gross_total_amount::text,teacher::text,display_name
-        from private.spend_claims limit $1").bind(LIMIT).fetch_all(&mut *db).await?)?;
+    let claims = bounded(
+        crate::invoice_repository::projection_dao::spend_claims_bounded()
+            .row_all(&mut *db)
+            .await?,
+    )?;
     let mut accepted = BTreeMap::<(&str, &str, &str), i128>::new();
     let mut groups = BTreeMap::<&str, BTreeMap<&str, Totals>>::new();
     for claim in &claims {
@@ -240,14 +240,9 @@ pub(super) async fn requests(db: &mut PgConnection, filter: Filter) -> Result<Va
     let mut teachers = BTreeMap::<String, Vec<(String, String)>>::new();
     if !jobs.is_empty() {
         let people = bounded(
-            sqlx::query_as::<_, (String, String, String)>(
-                "select job_id::text,teacher::text,display_name from private.spend_teachers
-            where job_id=any($1::text[]::uuid[]) order by job_id,created_at,id limit $2",
-            )
-            .bind(jobs)
-            .bind(LIMIT)
-            .fetch_all(db)
-            .await?,
+            crate::invoice_repository::projection_dao::spend_teachers_bounded_by_job_id(&jobs)
+                .record_all::<(String, String, String)>(db)
+                .await?,
         )?;
         for (job, id, name) in people {
             teachers.entry(job).or_default().push((name, id));

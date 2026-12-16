@@ -1,4 +1,6 @@
 use super::*;
+#[path = "edit_dao.rs"]
+mod edit_dao;
 mod wire_read_dao;
 use crate::invoice_repository::schedule_webhooks as webhooks;
 async fn topics(db: &mut PgConnection, key: &str, raw: &Value) -> Result<()> {
@@ -20,7 +22,7 @@ async fn topics(db: &mut PgConnection, key: &str, raw: &Value) -> Result<()> {
     let additions: Vec<_> = desired.difference(&existing).collect();
     let removals: Vec<_> = existing.difference(&desired).collect();
     if !removals.is_empty() {
-        sqlx::query("delete from private.lifecycle_subjects where job_id=$1::text::uuid and topic_id=any($2::text[]::uuid[])").bind(key).bind(removals).execute(&mut *db).await?;
+        edit_dao::remove_subjects(db, key, &removals).await?;
     }
     if !additions.is_empty() {
         let n = sqlx::query(

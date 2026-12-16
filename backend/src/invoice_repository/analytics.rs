@@ -155,8 +155,9 @@ impl InvoiceRepository {
         };
         let Some(period) = request.0 else {
             let rows: Vec<(String, String, String, Option<String>)> = bounded(
-                sqlx::query_as("select id::text,name,time_zone,membership::text from private.analytics_organisations order by name,id limit $1")
-                    .bind(limit).fetch_all(&mut *tx).await?,
+                crate::invoice_repository::projection_dao::analytics_organisations_bounded()
+                    .record_all(&mut *tx)
+                    .await?,
             )?;
             tx.commit().await?;
             let organisations: Vec<_> = rows.into_iter().map(|(id,name,zone,member)| {
