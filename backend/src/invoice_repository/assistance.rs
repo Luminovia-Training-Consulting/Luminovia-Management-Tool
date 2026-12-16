@@ -11,6 +11,7 @@ mod bulletins;
 mod changes;
 pub use changes::wire_read_dao::support_activity_hooks;
 mod publish;
+pub use publish::announcement_activity_hooks;
 mod rows;
 pub(super) mod tickets;
 mod topics;

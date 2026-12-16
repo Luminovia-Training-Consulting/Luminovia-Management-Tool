@@ -1,6 +1,6 @@
 //! Bound coursework assignment reads.
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Order, Query};
+use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement};
 use sqlx::{PgConnection, postgres::PgRow};
 
 pub(super) async fn definitions(
@@ -54,4 +54,44 @@ pub(super) async fn published(
         .to_owned();
     let (sql, args) = statement(&q);
     sqlx::query_with(sql, args).fetch_optional(db).await
+}
+
+pub(super) fn extension(user: &str) -> SelectStatement {
+    Query::select()
+        .expr_as(Expr::col("version").cast_as("int"), "version")
+        .expr_as(text("due_at"), "due_at")
+        .from(("private", "coursework_extensions"))
+        .and_where(Expr::col("user_id").eq(uuid(user)))
+        .to_owned()
+}
+
+pub(super) fn extensions() -> SelectStatement {
+    Query::select()
+        .expr_as(
+            Expr::col(("coursework_extensions", "user_id")).cast_as("text"),
+            "user_id",
+        )
+        .column(("coursework_extensions", "version"))
+        .expr_as(
+            Expr::col(("coursework_extensions", "due_at")).cast_as("text"),
+            "due_at",
+        )
+        .from(("private", "coursework_extensions"))
+        .order_by(("coursework_extensions", "user_id"), Order::Asc)
+        .order_by(("coursework_extensions", "version"), Order::Desc)
+        .to_owned()
+}
+
+pub(super) fn review_versions(ids: &[impl AsRef<str>]) -> SelectStatement {
+    Query::select()
+        .expr_as(text("attempt_id"), "attempt_id")
+        .column("version")
+        .from(("private", "coursework_reviews"))
+        .and_where(crate::invoice_repository::builder::uuid_set(
+            "attempt_id",
+            ids,
+        ))
+        .order_by("attempt_id", Order::Asc)
+        .order_by("version", Order::Desc)
+        .to_owned()
 }

@@ -25,6 +25,7 @@ fn hooks() -> impl Iterator<Item = &'static Hook> {
         .chain(luminovia_backend::invoice_repository::readiness_business_hooks())
         .chain(luminovia_backend::invoice_repository::workflow_hooks())
         .chain(luminovia_backend::invoice_repository::support_activity_hooks())
+        .chain(luminovia_backend::invoice_repository::announcement_activity_hooks())
         .chain(luminovia_backend::invoice_repository::swap_hooks())
 }
 
@@ -134,4 +135,30 @@ fn installer_accepts_previous_and_typed_support_message_statements() {
         hashes[0], hashes[1]
     );
     assert!(output.contains(&gate));
+}
+
+#[test]
+fn installer_accepts_previous_and_typed_announcement_creates() {
+    let mut output = Vec::new();
+    install(&mut output, "announcement_fixture_login").unwrap();
+    let output = String::from_utf8(output).unwrap();
+    let [(table, key, filter, [current])] =
+        luminovia_backend::invoice_repository::announcement_activity_hooks()
+    else {
+        panic!("one announcement activity signature");
+    };
+    assert_eq!(
+        (*table, *key, *filter),
+        ("private.portal_announcements", "id", "all")
+    );
+    let previous = sql::CREATED_ASSIST_EDIT_NOTICES;
+    let [previous, current] =
+        [previous, *current].map(|query| format!("'{:x}'", Sha256::digest(query.as_bytes())));
+    assert_ne!(previous, current);
+    let allowed = output
+        .lines()
+        .find(|line| line.contains("resource_kind='portal_announcements' and"))
+        .unwrap();
+    assert!(allowed.contains(&previous));
+    assert!(allowed.contains(&current));
 }

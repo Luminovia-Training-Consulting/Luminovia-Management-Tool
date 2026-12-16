@@ -3,6 +3,7 @@ use crate::invoice_repository::training::receipts::fingerprint;
 mod apply;
 mod calendar;
 mod group;
+mod wire_read_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::invoice_repository::jobs) struct Action {
@@ -186,9 +187,7 @@ async fn target(db: &mut PgConnection, claim: &str) -> Result<()> {
     Ok(())
 }
 async fn cases(db: &mut PgConnection) -> Result<Vec<Case>> {
-    let rows=sqlx::query("select id::text,claim_id::text,lecturer_id::text,requester_id::text,reason,status,version,original::text,proposed::text,source_hash,
- manager_approved_by::text,manager_approved_at::text,lecturer_approved_at::text,shared_schedule_group_id::text group_id,shared_schedule_offer_hash,
- requires_coordination,requested_by_customer,staff_direct from private.consent_requests r order by r.id limit 21 for update").fetch_all(db).await?;
+    let rows = wire_read_dao::cases(db).await?;
     if rows.is_empty() {
         return Err(DENIED);
     }
@@ -222,8 +221,7 @@ pub(in crate::invoice_repository::jobs) async fn act(
     {
         return Err(BAD);
     }
-    let row=sqlx::query("select claim_id::text,run_id,group_id::text,requires_coordination,lecturer_id::text,staff_direct,original::text,proposed::text from private.change_details where id=$1::text::uuid and not review")
- .bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let row = wire_read_dao::detail(db, &key).await?.ok_or(DENIED)?;
     let claim = text(&row, "claim_id")?;
     let run = optional(&row, "run_id")?;
     let group = optional(&row, "group_id")?;
@@ -316,8 +314,9 @@ pub(in crate::invoice_repository::jobs) async fn act(
                 None
             };
             let pending = action == "submit" && case.pending;
-            if pending&&sqlx::query("select id from private.change_details where id<>$1::text::uuid and requester_id=auth.uid() and status='submitted' and run_id=$2 and requires_coordination and group_id is null limit 1")
- .bind(&key).bind(run).fetch_optional(&mut *db).await?.is_some(){return Err(STALE)}
+            if pending && wire_read_dao::pending(db, &key, run).await? {
+                return Err(STALE);
+            }
             validation::validate(db, &s, &case.proposed, course.as_ref(), pending).await?;
             if !pending && let Some(c) = course.as_ref().filter(|c| c.group()) {
                 if !a.manager {

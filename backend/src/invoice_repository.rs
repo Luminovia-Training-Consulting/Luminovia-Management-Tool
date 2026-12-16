@@ -26,7 +26,7 @@ mod archives;
 mod assessments;
 mod assignment_snapshot;
 mod assistance;
-pub use assistance::support_activity_hooks;
+pub use assistance::{announcement_activity_hooks, support_activity_hooks};
 mod attempt_history;
 mod attendance;
 mod audience;

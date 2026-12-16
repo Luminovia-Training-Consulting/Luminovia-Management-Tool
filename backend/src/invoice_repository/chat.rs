@@ -10,6 +10,7 @@ use std::{sync::Arc, time::Duration};
 use tokio::sync::OnceCell;
 use zeroize::ZeroizeOnDrop;
 mod envelope;
+mod wire_read_dao;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const UNAVAILABLE: ReadError = ReadError::Unavailable;
@@ -63,7 +64,8 @@ async fn keys() -> Result<Arc<Vec<Key>>> {
         .try_with(|s| s.pool.clone())
         .map_err(|_| UNAVAILABLE)?
         .ok_or(UNAVAILABLE)?;
-    let rows=sqlx::query("select version,active,encryption,authentication,retry from private.chat_backend_keys order by version desc limit 257").fetch_all(&pool).await?;
+    let (sql, args) = wire_read_dao::key_query();
+    let rows = sqlx::query_with(sql, args).fetch_all(&pool).await?;
     if rows.is_empty() || rows.len() > 256 {
         return Err(UNAVAILABLE);
     }
@@ -167,8 +169,8 @@ pub(super) async fn search_messages(
     // Reject oversized searches before fetching bodies or doing any costly
     // OpenPGP work. Both reads use the same actor-bound transaction snapshot.
     let cap = usize::try_from(limit).map_err(|_| INVALID)?;
-    if sqlx::query("select 1 from private.chat_search_rows offset $1 limit 1")
-        .bind(limit)
+    let (sql, args) = wire_read_dao::overflow_query(limit as u64);
+    if sqlx::query_with(sql, args)
         .fetch_optional(&mut *db)
         .await?
         .is_some()
@@ -176,12 +178,9 @@ pub(super) async fn search_messages(
         return Err(ReadError::TooLarge);
     }
 
-    let mut stream = sqlx::query(
-        "select id::text,room_id::text,body,course_run_id::text,operational
-         from private.chat_search_rows order by created_at desc,id desc limit $1",
-    )
-    .bind(limit.checked_add(1).ok_or(INVALID)?)
-    .fetch(db);
+    let (sql, args) =
+        wire_read_dao::search_query(limit.checked_add(1).ok_or(INVALID)? as u64);
+    let mut stream = sqlx::query_with(sql, args).fetch(db);
     let mut seen = 0;
     loop {
         let mut batch = Vec::with_capacity(100);

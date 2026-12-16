@@ -1,6 +1,7 @@
 //! Draft versions, immutable publications and replay-safe management receipts.
 use super::*;
 mod wire_read_dao;
+pub use wire_read_dao::announcement_activity_hooks;
 fn empty() -> Value {
     json!({})
 }
@@ -150,11 +151,7 @@ pub(super) async fn manage(db: &mut PgConnection, p: Input) -> Result<Value> {
         if action != "save" || version != 0 {
             return Err(BAD);
         }
-        let key: String = sqlx::query_scalar(
-            crate::invoice_repository::business_activity::CREATED_ASSIST_EDIT_NOTICES,
-        )
-        .fetch_one(&mut *db)
-        .await?;
+        let key = wire_read_dao::create(db).await?;
         (key, false, None, None)
     };
     let next = version.checked_add(1).ok_or(ReadError::TooLarge)?;
