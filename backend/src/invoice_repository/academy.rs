@@ -19,6 +19,10 @@ mod course_write;
 mod courses;
 mod instructors;
 mod member_roles;
+pub use member_roles::{
+    academy_assignment_signatures, academy_enrolment_signature, academy_removal_signature,
+    academy_role_hooks,
+};
 mod reporting;
 pub(super) mod seat_revision;
 pub(super) mod seats;

@@ -6,13 +6,7 @@ pub(super) async fn operation(
 ) -> Result<Operation> {
     // The operation view also requires the authenticated actor and path.
     local_context!(&mut *db, "removal_operation" => id).await?;
-    let row=sqlx::query("select o.id::text,o.status::text,o.kind,o.target_id::text,o.plan_id::text,o.objects::text,o.applied,
- o.authority,o.authorization_context::text,o.organisation_id::text,p.snapshot::text,o.scope::text
- from private.removal_operations o left join private.deletion_plans p on p.id=o.plan_id and p.actor_id=o.actor_id and p.kind=o.kind and p.target_id=o.target_id
- where o.id=$1::text::uuid and o.actor_id=auth.uid()
- and ($2::text is null or exists(select from private.deletion_permits d where d.operation_id=o.id and d.actor_id=auth.uid()
- and d.id=$2::text::uuid and d.expires_at>clock_timestamp())) for update of o")
- .bind(id).bind(permit).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let row = dao::operation(db, id, permit).await?;
     let kind: &str = row.try_get("kind")?;
     let table = root(kind)?;
     validate_context(&row, kind)?;
@@ -196,14 +190,7 @@ pub(super) async fn snapshot(
     // A non-owner can only review an unmarked job material. A matching
     // already-marked digest would bypass that prerequisite. Force a fresh
     // comparison with the pre-confirmation null marker in that case.
-    let job_material = op.result.kind == "document"
-        && sqlx::query(
-            "select id from public.documents where id=$1::text::uuid and owner_id is distinct from auth.uid()",
-        )
-        .bind(&op.result.id)
-        .fetch_optional(&mut *db)
-        .await?
-        .is_some();
+    let job_material = op.result.kind == "document" && dao::non_owner(db, &op.result.id).await?;
     // Confirmation marks eligible documents deleted. Reconcile only that one
     // field, and only if the resulting fingerprint exactly matches the review.
     if job_material || now["hashes"]["public.documents"] != expected["hashes"]["public.documents"] {
@@ -240,15 +227,7 @@ pub(super) async fn objects(
     let paths = paired_paths(&op.objects)?;
     let keys: Vec<_> = paths.iter().copied().collect();
     if !keys.is_empty() {
-        let fences = checked(
-            sqlx::query_as::<_, (String, String)>(
-                "select bucket,path from private.deletion_storage_fences
- where path=any($1::text[]) and bucket in ('portal-clean','portal-quarantine') limit 50001",
-            )
-            .bind(&keys)
-            .fetch_all(&mut *db)
-            .await?,
-        )?;
+        let fences = checked(dao::fences(db, &keys).await?)?;
         let mut expected = op
             .objects
             .iter()
@@ -289,14 +268,7 @@ pub(super) async fn objects(
     // Scoped membership was checked above. A single additional matching
     // version is enough to reject an object shared outside the review.
     let expected = if op.applied { 0 } else { paths.len() };
-    let versions = sqlx::query(
-        "select 1 from public.document_versions where object_path=any($1::text[]) limit $2",
-    )
-    .bind(&keys)
-    .bind((expected + 1) as i64)
-    .fetch_all(db)
-    .await?;
-    if versions.len() != expected {
+    if dao::version_count(db, &keys, expected).await? != expected {
         return Err(CHANGED);
     }
     Ok(())
@@ -318,9 +290,7 @@ pub(super) async fn storage_absent(db: &mut PgConnection, op: &Operation) -> Res
         return Ok(());
     }
     let paths = paired_paths(&op.objects)?.into_iter().collect::<Vec<_>>();
-    let present=sqlx::query("select 1 from storage.objects where bucket_id in ('portal-clean','portal-quarantine') and name=any($1::text[]) limit 1")
- .bind(paths).fetch_optional(db).await?;
-    if present.is_some() {
+    if dao::storage_present(db, &paths).await? {
         return Err(CHANGED);
     }
     Ok(())

@@ -1,4 +1,5 @@
 //! Course start clock. This login cannot execute the earlier background RPC.
+mod dao;
 mod provision;
 pub(crate) use provision::emit;
 
@@ -7,6 +8,7 @@ use super::{
     refused, timestamp,
 };
 
+const BATCH: usize = 50;
 const LOGIN: &str = "luminovia_alerts";
 const LOOKBACK: i64 = 24;
 const HORIZON: i64 = 168;
@@ -90,81 +92,35 @@ async fn cycle(options: &PgConnectOptions, installation: &str) -> Result<Option<
     super::TransactionProfile::Delivery
         .prepare(db, LOGIN)
         .await?;
-    sqlx::query("select set_config('luminovia.alert_installation',$1,true)")
-        .bind(installation)
-        .execute(&mut *db)
-        .await?;
-    sqlx::query("lock table portal_alerts.legacy in share mode nowait")
-        .execute(&mut *db)
-        .await?;
-    // The alert write policy evaluates the deadline at this snapshot.
-    // Keep the Rust classification aligned across a deadline boundary.
-    let (clock, last): (String, Option<i64>) = sqlx::query_as(
-        "select transaction_timestamp()::text, (select last_slot from portal_alerts.cursor
-            for update skip locked) from portal_alerts.identity where ready",
-    )
-    .fetch_one(&mut *db)
-    .await?;
+    // Keep the Rust classification and database write policy on one clock.
+    let (clock, last) = dao::acquire(db, installation).await?;
     let window = Window::new(timestamp(&clock)?)?;
     if last.is_none_or(|v| v >= slot) {
         return Ok(None);
     }
     // Acquire the course row before creating missing default responsibilities.
-    sqlx::query(
-        "insert into portal_alerts.policies(course_run_id)
-        select r.id from portal_alerts.runs r join portal_alerts.windowed w on w.id=r.id
-        where w.starts_at between $1::text::timestamptz and $2::text::timestamptz
-        and (w.starts_at <= $3::text::timestamptz or w.preparation_deadline <= $4::text::timestamptz)
-        and not exists(select from portal_alerts.policies p where p.course_run_id=r.id)
-        order by w.starts_at,r.id limit 50 for share of r skip locked on conflict do nothing",
-    )
-    .bind(window.earliest.to_string()).bind(window.latest.to_string())
-    .bind(window.start_by.to_string()).bind(window.prepare_by.to_string())
-    .execute(&mut *db)
-    .await?;
+    dao::ensure_policies(db, &window).await?;
     // Keep the 50 oldest checks, breaking ties by deadline and run ID.
     // Avoid buffering all rows and sorting the entire seven-day window.
-    const BATCH: usize = 50;
     let mut candidates = std::collections::BinaryHeap::with_capacity(BATCH + 1);
-    {
-        let mut rows = sqlx::query_as::<_, (String, String, Option<String>, Option<String>, i32)>(
-            "select w.id::text,w.starts_at::text,w.preparation_deadline::text,
-            p.checked_at::text,p.version from portal_alerts.windowed w join portal_alerts.policies p
-            on p.course_run_id=w.id limit 50001",
-        )
-        .fetch(&mut *db);
-        let mut count = 0;
-        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-            count += 1;
-            if count > 50000 {
-                return Err(refused());
-            }
-            let (run, start, preparation, checked, version) = row?;
-            let Some(deadline) = window.deadline(&start, preparation.as_deref())? else {
-                continue;
-            };
+    dao::scan(db, |(run, start, preparation, checked, version)| {
+        if let Some(deadline) = window.deadline(&start, preparation.as_deref())? {
             let checked = checked.as_deref().map(timestamp).transpose()?;
             candidates.push((checked, deadline, run, version));
             if candidates.len() > BATCH {
                 candidates.pop();
             }
         }
-    }
+        Ok(())
+    })
+    .await?;
     let mut sent = 0;
     for (_, deadline, run, version) in candidates.into_sorted_vec() {
         if send(db, &run, version, deadline, &window).await? {
             sent += 1;
         }
     }
-    if sqlx::query("update portal_alerts.cursor set last_slot=$1")
-        .bind(slot)
-        .execute(db)
-        .await?
-        .rows_affected()
-        != 1
-    {
-        return Err(refused());
-    }
+    dao::advance(db, slot).await?;
     tx.commit().await?;
     Ok(Some(sent))
 }
@@ -177,65 +133,30 @@ async fn send(
     window: &Window,
 ) -> Result<bool> {
     let now = window.now;
-    if sqlx::query(
-        "select id from portal_alerts.runs where id=$1::text::uuid for share skip locked",
-    )
-    .bind(run)
-    .fetch_optional(&mut *db)
-    .await?
-    .is_none()
-    {
-        return Ok(false);
-    }
-    let Some((owner, backup)) = sqlx::query_as::<_, (Option<String>, Option<String>)>(
-        "select responsible_user_id::text,backup_user_id::text from portal_alerts.policies
-         where course_run_id=$1::text::uuid and version=$2 for update skip locked",
-    )
-    .bind(run)
-    .bind(version)
-    .fetch_optional(&mut *db)
-    .await?
-    else {
+    let Some((owner, backup)) = dao::lock_policy(db, run, version).await? else {
         return Ok(false);
     };
     // The scan runs at READ COMMITTED. A schedule or preparation setting
     // may have changed before we acquired both locks. Defer stale work
     // without advancing checked_at or rolling back unrelated deliveries.
-    let Some((start, preparation, _)) = sqlx::query_as::<_, (String, Option<String>, String)>(
-        "select starts_at::text, preparation_deadline::text,
-                set_config('luminovia.alert_target',$1,true)
-         from portal_alerts.windowed where id=$1::text::uuid",
-    )
-    .bind(run)
-    .fetch_optional(&mut *db)
-    .await?
-    else {
+    let Some((start, preparation, _)) = dao::target(db, run).await? else {
         return Ok(false);
     };
     if window.deadline(&start, preparation.as_deref())? != Some(deadline) {
         return Ok(false);
     }
-    if sqlx::query(
-        "update portal_alerts.policies set checked_at=$2::text::timestamptz where course_run_id=$1::text::uuid",
-    )
-    .bind(run).bind(now.to_string())
-    .execute(&mut *db)
-    .await?
-    .rows_affected()
-        != 1
-    {
-        return Err(refused());
-    }
+    dao::mark_checked(db, run, now).await?;
     let overdue = deadline <= now;
     let stage = if overdue {
         "course_start_escalated"
     } else {
         "course_start_due"
     };
-    let due = deadline.to_string();
-    if sqlx::query("select id from portal_alerts.alerts where course_run_id=$1::text::uuid and deadline=$2::text::timestamptz and stage=$3")
-        .bind(run).bind(&due).bind(stage).fetch_optional(&mut *db).await?.is_some()
-        || luminovia_backend::invoice_repository::course_start_ready(db,run,now).await.map_err(|_|refused())? {
+    if dao::alerted(db, run, deadline, stage).await?
+        || luminovia_backend::invoice_repository::course_start_ready(db, run, now)
+            .await
+            .map_err(|_| refused())?
+    {
         return Ok(false);
     }
     let preferred = if overdue {
@@ -245,13 +166,7 @@ async fn send(
     };
     // Two ordered candidates suffice to find a substitute distinct from
     // the owner. Include a preferred recipient outside that pair as well.
-    let staff = sqlx::query_scalar::<_, String>(
-        "select id::text from ((select id from portal_alerts.staff order by id limit 2)
-           union select id from portal_alerts.staff where id=$1::text::uuid) s order by s.id",
-    )
-    .bind(preferred)
-    .fetch_all(&mut *db)
-    .await?;
+    let staff = dao::staff(db, preferred).await?;
     let Some(recipient) = preferred
         .filter(|id| staff.iter().any(|v| v == id))
         .or_else(|| {
@@ -264,26 +179,5 @@ async fn send(
     else {
         return Ok(false);
     };
-    let alert = sqlx::query_scalar::<_, String>(
-        "insert into portal_alerts.alerts(course_run_id,deadline,stage)
-        values($1::text::uuid,$2::text::timestamptz,$3) on conflict do nothing returning id::text",
-    )
-    .bind(run)
-    .bind(due)
-    .bind(stage)
-    .fetch_optional(&mut *db)
-    .await?;
-    let Some(alert) = alert else {
-        return Ok(false);
-    };
-    sqlx::query(
-        "insert into portal_alerts.notices(user_id,kind,resource_id)
-        values($1::text::uuid,$2,$3::text::uuid) on conflict do nothing",
-    )
-    .bind(recipient)
-    .bind(stage)
-    .bind(alert)
-    .execute(db)
-    .await?;
-    Ok(true)
+    dao::notify(db, run, deadline, stage, recipient).await
 }

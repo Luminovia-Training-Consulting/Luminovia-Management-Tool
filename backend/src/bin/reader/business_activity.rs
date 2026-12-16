@@ -21,6 +21,7 @@ fn hooks() -> impl Iterator<Item = &'static Hook> {
         .iter()
         .chain(sql::ADDITIONAL)
         .chain(sql::COMPOUND)
+        .chain(luminovia_backend::invoice_repository::academy_role_hooks())
         .chain(luminovia_backend::invoice_repository::accounting_hooks())
         .chain(luminovia_backend::invoice_repository::readiness_business_hooks())
         .chain(luminovia_backend::invoice_repository::workflow_hooks())

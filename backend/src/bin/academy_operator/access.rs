@@ -16,10 +16,7 @@ pub(super) async fn pin_brand(db: &mut PgConnection, t: &Terms, b: &Brand) -> Re
             && color.bytes().skip(1).all(|c| c.is_ascii_hexdigit()),
     )?;
     licence::stored_active(db, t).await?;
-    sqlx::query("insert into private.academy_pdf_release_brand(installation_id,release_commit,name,short_name,theme_color) values($1::text::uuid,$2,$3,$4,$5) on conflict (installation_id,release_commit) do nothing")
- .bind(&t.installation_id).bind(&t.release_commit).bind(name_full).bind(short).bind(&color).execute(&mut *db).await?;
-    let r=sqlx::query("select name,short_name,theme_color from private.academy_pdf_release_brand where installation_id=$1::text::uuid and release_commit=$2 for share")
- .bind(&t.installation_id).bind(&t.release_commit).fetch_one(db).await?;
+    let r = access_dao::brand(db, t, name_full, short, &color).await?;
     require(
         r.try_get::<&str, _>("name")? == name_full
             && r.try_get::<&str, _>("short_name")? == short
@@ -27,14 +24,7 @@ pub(super) async fn pin_brand(db: &mut PgConnection, t: &Terms, b: &Brand) -> Re
     )
 }
 async fn fences(db: &mut PgConnection) -> Result<()> {
-    let relations=sqlx::query("select n.nspname::text as ns,c.relname::text as name,c.relrowsecurity,
- p.polpermissive,p.polcmd::text,t.tgenabled::text
- from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace
- left join pg_catalog.pg_policy p on p.polrelid=c.oid and p.polname='portal_internal_transport'
- left join pg_catalog.pg_trigger t on t.tgrelid=c.oid and t.tgname='keep_installation_storage_private'
- where (n.nspname='public' and c.relname in ('messages','message_reactions','chat_members','course_chat_activity'))
- or (n.nspname='realtime' and c.relname='messages') or (n.nspname='storage' and c.relname in ('buckets','objects'))")
- .fetch_all(db).await?;
+    let relations = access_dao::fences(db).await?;
     for r in relations {
         require(
             r.try_get::<bool, _>("relrowsecurity")?
@@ -67,16 +57,10 @@ pub(super) async fn configure(
         // Recheck the signed time window after taking the database locks and
         // immediately before making the release available.
         licence::active(t)?;
-        sqlx::query("insert into private.academy_course_access(installation_id,release_commit) values($1::text::uuid,$2)
- on conflict (installation_id) do update set release_commit=excluded.release_commit")
- .bind(&t.installation_id).bind(&t.release_commit).execute(&mut *db).await?;
-    } else {
-        // An expired envelope may close only the exact release it names.
-        sqlx::query("delete from private.academy_course_access where installation_id=$1::text::uuid and release_commit=$2")
- .bind(&t.installation_id).bind(&t.release_commit).execute(&mut *db).await?;
     }
-    let active:Option<String>=sqlx::query_scalar("select release_commit from private.academy_course_access where installation_id=$1::text::uuid")
- .bind(&t.installation_id).fetch_optional(db).await?;
+    // An expired envelope may close only the exact release it names.
+    access_dao::set(db, t, enabled).await?;
+    let active = access_dao::release(db, t).await?;
     let current = active.as_deref() == Some(t.release_commit.as_str());
     require(current == enabled)?;
     Ok(

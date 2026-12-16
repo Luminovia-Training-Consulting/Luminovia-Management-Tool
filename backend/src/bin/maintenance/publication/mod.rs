@@ -64,18 +64,7 @@ async fn cycle(
     super::TransactionProfile::Delivery
         .prepare(db, LOGIN)
         .await?;
-    sqlx::query("select set_config('luminovia.publication_installation',$1,true),set_config('luminovia.publication_family',$2,true)")
-        .bind(installation).bind(kind).execute(&mut *db).await?;
-    sqlx::query("lock table portal_publication.legacy in share mode nowait")
-        .execute(&mut *db)
-        .await?;
-    let (ready, internal, last): (bool, bool, Option<i64>) = sqlx::query_as(
-        "select ready, internal, (select last_slot from portal_publication.cursor
-            where family=$1 for update skip locked) from portal_publication.identity",
-    )
-    .bind(kind)
-    .fetch_one(&mut *db)
-    .await?;
+    let (ready, internal, last) = dao::begin(db, installation, kind).await?;
     if !ready {
         return Err(refused());
     }
@@ -88,13 +77,7 @@ async fn cycle(
         "job" => 0,
         _ => return Err(refused()),
     };
-    one(
-        sqlx::query("update portal_publication.cursor set last_slot=$2 where family=$1")
-            .bind(kind)
-            .bind(slot)
-            .execute(db)
-            .await?,
-    )?;
+    dao::finish(db, kind, slot).await?;
     tx.commit().await?;
     Ok(Some(count))
 }
@@ -135,49 +118,11 @@ impl Failure {
         }
     }
 }
-async fn lock(db: &mut PgConnection, query: &'static str) -> Attempt<()> {
-    if sqlx::query(query).fetch_all(db).await?.is_empty() {
-        return Err(Failure::Blocked("42501"));
+mod dao;
+use dao::{Gate, audit, require, target};
+async fn reviewer(db: &mut PgConnection) -> Attempt<()> {
+    for gate in [Gate::Reviewer, Gate::Roles, Gate::Permissions] {
+        require(db, gate).await?;
     }
     Ok(())
-}
-async fn reviewer(db: &mut PgConnection) -> Attempt<()> {
-    lock(db, "select id from portal_publication.reviewer for share").await?;
-    lock(
-        db,
-        "select role from portal_publication.roles order by role for share",
-    )
-    .await?;
-    lock(
-        db,
-        "select role from portal_publication.permissions order by role for share",
-    )
-    .await
-}
-async fn target(
-    db: &mut PgConnection,
-    id: &str,
-    published: i32,
-    draft: i32,
-    stage: &str,
-) -> Result<()> {
-    sqlx::query("select set_config('luminovia.publication_target',$1,true),set_config('luminovia.publication_published',$2,true),
-        set_config('luminovia.publication_draft',$3,true),set_config('luminovia.publication_stage',$4,true)")
-        .bind(id).bind(published.to_string()).bind(draft.to_string()).bind(stage).execute(db).await?;
-    Ok(())
-}
-async fn audit(
-    db: &mut PgConnection,
-    actor: Option<&str>,
-    action: &str,
-    id: &str,
-    details: Value,
-) -> Result<()> {
-    one(sqlx::query(luminovia_backend::admin_activity::PUBLICATION)
-        .bind(actor)
-        .bind(action)
-        .bind(id)
-        .bind(details.to_string())
-        .execute(db)
-        .await?)
 }

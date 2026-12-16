@@ -37,19 +37,7 @@ pub(super) async fn provision(
     )?;
     let created = OffsetDateTime::parse(&handover.created_at, &Rfc3339)?;
     // Only GoTrue-owned columns. Never read passwords, factors or user metadata.
-    let row = sqlx::query(
-        "select u.email,u.created_at::text,u.email_confirmed_at::text,
-        u.last_sign_in_at::text,u.banned_until::text,u.deleted_at::text,
-        u.is_anonymous,u.is_sso_user,u.aud,u.role,i.pinned_at::text
-        from auth.users u cross join private.installation_identity i
-        where u.id=$1::text::uuid and i.singleton and i.installation_id=$2::text::uuid
-        and i.edition=$3 for update of u",
-    )
-    .bind(id)
-    .bind(&terms.installation_id)
-    .bind(&terms.edition)
-    .fetch_one(&mut *db)
-    .await?;
+    let row = profile_dao::handover(db, terms, id).await?;
     let pinned = licence::instant(row.try_get("pinned_at")?)?;
     let confirmed = licence::instant(row.try_get("email_confirmed_at")?)?;
     let now = licence::now()?;
@@ -75,80 +63,27 @@ pub(super) async fn provision(
     }
 
     require(row.try_get::<Option<&str>, _>("last_sign_in_at")?.is_none())?;
-    let conflict = sqlx::query(
-        "select 1 from auth.users where id<>$1::text::uuid
-         union all select 1 from private.deletion_operations where kind='account' and target_id=$1::text::uuid
-         union all select 1 from private.deletion_plans where kind='account' and target_id=$1::text::uuid
-         union all select 1 from public.user_roles
-         union all select 1 from private.academy_course_access
-         union all select 1 from private.academy_account_requests
-         union all select 1 from private.academy_first_administrator limit 1",
-    )
-    .bind(id)
-    .fetch_optional(&mut *db)
-    .await?;
-    require(conflict.is_none())?;
+    require(!profile_dao::handover_conflict(db, id).await?)?;
     // An existing profile (including a disabled one) is never replaced.
     // If synchronous provision already succeeded, resume ordinary admission.
-    if sqlx::query("select id from public.profiles where id=$1::text::uuid for update")
-        .bind(id)
-        .fetch_optional(&mut *db)
-        .await?
-        .is_some()
-    {
+    if profile_dao::existing(db, id).await? {
         return Ok(());
     }
-    let defaults = sqlx::query(
-        "select 1 from public.profiles union all select 1 from private.delivery_preferences
-         union all select 1 from private.notification_preferences limit 1",
-    )
-    .fetch_optional(&mut *db)
-    .await?;
-    require(defaults.is_none())?;
+    require(!profile_dao::defaults_exist(db).await?)?;
     let reference = reference::generate().map_err(|_| "profile_reference_unavailable")?;
 
     // Only this newly inserted profile can receive defaults. An old
     // installation may already have populated them during the insert.
-    let zone:String=sqlx::query_scalar(
-        "insert into public.profiles(id,luminovia_user_id) values($1::text::uuid,$2) returning time_zone"
-    ).bind(id).bind(&reference).fetch_one(&mut *db).await?;
-    let preferences = sqlx::query(
-        "select d.user_id::text delivery,n.user_id::text inbox
-        from public.profiles p
-        left join private.delivery_preferences d on d.user_id=p.id
-        left join private.notification_preferences n on n.user_id=p.id
-        where p.id=$1::text::uuid",
-    )
-    .bind(id)
-    .fetch_one(&mut *db)
-    .await?;
+    let zone = profile_dao::create(db, id, &reference).await?;
+    let preferences = profile_dao::preferences(db, id).await?;
     if preferences
         .try_get::<Option<&str>, _>("delivery")?
         .is_none()
     {
-        sqlx::query(
-            "insert into private.delivery_preferences(user_id,time_zone) values($1::text::uuid,$2)",
-        )
-        .bind(id)
-        .bind(zone)
-        .execute(&mut *db)
-        .await?;
+        profile_dao::delivery(db, id, zone).await?;
     }
     if preferences.try_get::<Option<&str>, _>("inbox")?.is_none() {
-        sqlx::query("insert into private.notification_preferences(user_id) values($1::text::uuid)")
-            .bind(id)
-            .execute(&mut *db)
-            .await?;
+        profile_dao::inbox(db, id).await?;
     }
-    sqlx::query(
-        "select p.id from public.profiles p
-        join private.delivery_preferences d on d.user_id=p.id and d.time_zone=p.time_zone
-        join private.notification_preferences n on n.user_id=p.id
-        where p.id=$1::text::uuid and p.luminovia_user_id=$2 and p.active",
-    )
-    .bind(id)
-    .bind(reference)
-    .fetch_one(db)
-    .await?;
-    Ok(())
+    profile_dao::verify(db, id, &reference).await
 }

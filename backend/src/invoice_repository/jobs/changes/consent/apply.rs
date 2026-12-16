@@ -1,3 +1,4 @@
+mod write_dao;
 use super::*;
 use crate::invoice_repository::records::cents;
 mod wire_read_dao;
@@ -54,22 +55,19 @@ async fn record(
         .and_then(|i| i.checked_add(1))
         .ok_or(INVALID)?;
     local_context!(&mut *db, "financial_amendment" => "rust-v1").await?;
-    let key = sqlx::query_scalar::<_, String>(
-        crate::invoice_repository::business_activity::CREATED_REPLAN_AMENDMENTS,
+    let key = write_dao::amend(
+        db,
+        write_dao::Amendment {
+            claim: &c.claim,
+            change: &c.key,
+            version,
+            original: s.encoded()?,
+            proposed: c.proposed.to_string(),
+            manager,
+            teacher: &c.teacher,
+            direct,
+        },
     )
-    .bind(&c.claim)
-    .bind(&c.key)
-    .bind(version)
-    .bind(s.encoded()?)
-    .bind(c.proposed.to_string())
-    .bind(manager)
-    .bind(&c.teacher)
-    .bind(if direct {
-        "staff_correction"
-    } else {
-        "consented"
-    })
-    .fetch_one(&mut *db)
     .await?;
     local_context!(&mut *db, "financial_amendment" => "").await?;
     if s.commissioned && amounts::changed(&c.original, &c.proposed)? {
@@ -113,62 +111,33 @@ async fn update(db: &mut PgConnection, c: &Case, shared: bool, commissioned: boo
     if rows.is_empty() || !shared && rows.len() != 1 {
         return Err(STALE);
     }
+    let details = if shared {
+        None
+    } else {
+        Some(write_dao::Details {
+            location: field("location")?,
+            scope: field("scope")?,
+            terms: field("terms")?,
+            price: if commissioned {
+                None
+            } else {
+                Some(write_dao::Price {
+                    unit: field("rate_unit")?,
+                    amount: numeric(amounts::amount(&p["amount"])?),
+                    total: numeric(amounts::amount(&p["total_amount"])?),
+                })
+            },
+        })
+    };
     for r in rows {
         let next = |k: &str| r.try_get::<i32, _>(k)?.checked_add(1).ok_or(STALE);
         let life = next("lifecycle_version")?;
         let terms = next("terms_version")?;
         let job = text(&r, "id")?;
-        let result = if shared {
-            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_REPLAN_JOBS)
-                .bind(job)
-                .bind(life)
-                .bind(terms)
-                .bind(
-                    crate::invoice_repository::single_capacity::Source::Replan
-                        .capacity(db, job)
-                        .await?,
-                )
-                .execute(&mut *db)
-                .await?
-        } else if commissioned {
-            sqlx::query(
-                crate::invoice_repository::business_activity::REVIEWED_UPDATED_REPLAN_JOBS_2,
-            )
-            .bind(job)
-            .bind(life)
-            .bind(terms)
-            .bind(field("location")?)
-            .bind(field("scope")?)
-            .bind(field("terms")?)
-            .bind(
-                crate::invoice_repository::single_capacity::Source::Replan
-                    .capacity(db, job)
-                    .await?,
-            )
-            .execute(&mut *db)
-            .await?
-        } else {
-            sqlx::query(
-                crate::invoice_repository::business_activity::REVIEWED_UPDATED_REPLAN_JOBS_3,
-            )
-            .bind(job)
-            .bind(life)
-            .bind(terms)
-            .bind(field("location")?)
-            .bind(field("scope")?)
-            .bind(field("terms")?)
-            .bind(field("rate_unit")?)
-            .bind(numeric(amounts::amount(&p["amount"])?))
-            .bind(numeric(amounts::amount(&p["total_amount"])?))
-            .bind(
-                crate::invoice_repository::single_capacity::Source::Replan
-                    .capacity(db, job)
-                    .await?,
-            )
-            .execute(&mut *db)
-            .await?
-        };
-        if result.rows_affected() != 1 {
+        let capacity = crate::invoice_repository::single_capacity::Source::Replan
+            .capacity(db, job)
+            .await?;
+        if !write_dao::revise(db, job, life, terms, capacity, details.as_ref()).await? {
             return Err(STALE);
         }
     }
@@ -177,30 +146,23 @@ async fn update(db: &mut PgConnection, c: &Case, shared: bool, commissioned: boo
         return Ok(());
     }
     if let Some(run) = c.original["course_run_id"].as_str() {
-        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_REPLAN_RUNS)
-            .bind(field("location")?)
-            .bind(run)
-            .execute(&mut *db)
-            .await?;
+        write_dao::relocate(db, run, field("location")?).await?;
         if c.original["delivery_type"] == "online" && p["location"] != c.original["location"] {
             let old = crate::invoice_repository::projection_dao::replan_readiness()
                 .scalar_optional::<i32>(&mut *db)
                 .await?;
-            if let Some(n) = old {
-                sqlx::query(crate::activity_facts_sql::REPLAN_UPDATE)
-                    .bind(field("location")?)
-                    .bind(n.checked_add(1).ok_or(STALE)?)
-                    .bind(utc(Timestamp::now()))
-                    .execute(&mut *db)
-                    .await?;
-            } else {
-                sqlx::query(crate::activity_facts_sql::REPLAN_INSERT)
-                    .bind(run)
-                    .bind(field("location")?)
-                    .execute(&mut *db)
-                    .await?;
-            }
-            sqlx::query("insert into private.replan_ready_events(course_run_id,actor_id,action,details) values($1::text::uuid,auth.uid(),'assignment_amendment',$2::text::jsonb)").bind(run).bind(json!({"change_id":c.key}).to_string()).execute(db).await?;
+            let revision = match old {
+                Some(n) => Some((n.checked_add(1).ok_or(STALE)?, utc(Timestamp::now()))),
+                None => None,
+            };
+            write_dao::readiness(
+                db,
+                run,
+                field("location")?,
+                revision,
+                json!({"change_id":c.key}).to_string(),
+            )
+            .await?;
         }
     }
     Ok(())

@@ -35,15 +35,7 @@ impl Cleanup {
         let receipts = keys(db, s, RECEIPTS, "notification_id").await?;
         let mut notices = receipts.iter().cloned().collect::<BTreeSet<_>>();
         if !jobs.is_empty() {
-            let rows = checked(
-                sqlx::query_as::<_, (String, String)>(
-                    "select id::text,kind::text from public.notifications
-                 where resource_id=any($1::text[]::uuid[]) limit 50001",
-                )
-                .bind(&jobs)
-                .fetch_all(&mut *db)
-                .await?,
-            )?;
+            let rows = checked(dao::notices(db, &jobs).await?)?;
             for (id, kind) in rows {
                 if matches!(
                     kind.as_str(),
@@ -153,14 +145,7 @@ impl Cleanup {
             "cleanup_receipts" => "",
         )
         .await?;
-        if sqlx::query(
-            "select 1 from public.notifications where id=any($1::text[]::uuid[]) limit 1",
-        )
-        .bind(self.notices)
-        .fetch_optional(db)
-        .await?
-        .is_some()
-        {
+        if dao::notices_remain(db, &self.notices).await? {
             return Err(CHANGED);
         }
         Ok(())
@@ -182,18 +167,7 @@ pub(super) async fn complete(db: &mut PgConnection, op: &Operation, p: &Permit<'
         "removal_cleanup" => format!("complete:{}:{}",p.operation_id(),p.permit()),
     )
     .await?;
-    let changed = sqlx::query(
-        "update private.removal_completion set status='completed',completed_at=$5::text::timestamptz,
-          objects='[]'::jsonb,scope='[]'::jsonb
-         where id=$1::text::uuid and actor_id=auth.uid() and plan_id=$2::text::uuid
-         and kind=$3 and target_id=$4::text::uuid and applied and status in ('pending','failed')",
-    )
-    .bind(p.operation_id())
-    .bind(&plan)
-    .bind(&op.result.kind)
-    .bind(&op.result.id)
-    .bind(jiff::Timestamp::now().to_string()).execute(&mut *db)
-    .await?;
+    let changed = dao::completion(db, op, &plan).await?;
     if changed.rows_affected() != 1 {
         return Err(CHANGED);
     }
@@ -215,15 +189,7 @@ pub(super) async fn complete(db: &mut PgConnection, op: &Operation, p: &Permit<'
         &op.result.id,
     )
     .await?;
-    if sqlx::query(
-        "select 1 from private.deletion_plans where kind=$1 and target_id=$2::text::uuid limit 1",
-    )
-    .bind(&op.result.kind)
-    .bind(&op.result.id)
-    .fetch_optional(&mut *db)
-    .await?
-    .is_some()
-    {
+    if dao::plans_remain(db, op).await? {
         return Err(CHANGED);
     }
     preflight::permit(db, p).await?;

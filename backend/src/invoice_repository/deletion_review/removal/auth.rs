@@ -54,12 +54,9 @@ pub async fn configure(db: &mut PgConnection) -> Result<()> {
         return Err(DENIED);
     }
     let installation = uuid(&env::var("LUMINOVIA_INSTALLATION_ID").map_err(|_| DENIED)?)?;
-    sqlx::query("select 1 from private.installation_identity where singleton and edition='internal'
-     and installation_id=$1::text::uuid and has_table_privilege(session_user,'private.removal_account_identity','SELECT')
-     and not exists(select from pg_catalog.pg_roles where rolname='luminovia_removal_auth')
-     and not has_any_column_privilege(session_user,'auth.users','SELECT,INSERT,UPDATE')
-     and not has_table_privilege(session_user,'auth.users','DELETE,TRUNCATE')")
-        .bind(&installation).fetch_optional(db).await?.ok_or(DENIED)?;
+    if !dao::installation_allowed(db, &installation).await? {
+        return Err(DENIED);
+    }
     let value = env::var_os("LUMINOVIA_REMOVAL_AUTH_KEY_FILE").ok_or(DENIED)?;
     let path = Path::new(&value);
     let meta = fs::symlink_metadata(path).map_err(|_| DOWN)?;
@@ -187,28 +184,15 @@ pub(super) async fn invoke(
     // Hold the verified operation and permit through the bounded exchange.
     // The handoff expires even if the original permit lasts much longer.
     let installation = &CLIENT.get().ok_or(DENIED)?.installation;
-    let (observed, expires): (String, String) = sqlx::query_as(
-        "select clock_timestamp()::text,p.expires_at::text
-         from private.deletion_permits p
-         join private.removal_operations o on o.id=p.operation_id and o.actor_id=p.actor_id
-         join private.deletion_plans d on d.id=o.plan_id and d.actor_id=o.actor_id
-              and d.kind=o.kind and d.target_id=o.target_id and d.snapshot->'scope'=o.scope
-         where p.id=$1::text::uuid and p.actor_id=auth.uid() and p.operation_id=$2::text::uuid
-         and o.kind='account' and o.applied and o.status in ('pending','failed')
-         and o.target_id=$3::text::uuid and o.target_id<>auth.uid() and o.authority='admin'
-         and d.snapshot->'hashes'->>'auth.users'=$4 and d.snapshot->'blockers'='[]'::jsonb
-         and not exists(select from pg_catalog.pg_roles where rolname='luminovia_removal_auth')
-         and exists(select from private.installation_identity where singleton
-              and edition='internal' and installation_id=$5::text::uuid)",
+    let (observed, expires) = dao::handoff(
+        db,
+        p.permit(),
+        p.operation_id(),
+        user_id,
+        expected,
+        installation,
     )
-    .bind(p.permit())
-    .bind(p.operation_id())
-    .bind(user_id)
-    .bind(expected)
-    .bind(installation)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    .await?;
     let at = clock::stamp(&observed)?;
     if clock::stamp(&expires)? <= clock::shift(at, 11)? {
         return Err(DENIED);

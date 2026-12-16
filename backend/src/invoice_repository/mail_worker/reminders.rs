@@ -3,18 +3,8 @@
 use super::super::InvoiceRepository;
 use super::*;
 
-const MAIL: &str = "select user_id::text from private.relay_reminder_email
- where last_reminder_scan_at is null or last_reminder_scan_at<=$2::text::timestamptz
- order by last_reminder_scan_at nulls first,user_id limit $1 for update skip locked";
-const PUSH:&str="select p.user_id::text from private.relay_reminder_push p
- cross join lateral (select d.last_reminder_scan_at from private.relay_reminder_devices d where d.user_id=p.user_id
- and (d.last_reminder_scan_at is null or d.last_reminder_scan_at<=$2::text::timestamptz)
- order by d.last_reminder_scan_at nulls first,d.id limit 1) oldest
- order by oldest.last_reminder_scan_at nulls first,p.user_id limit $1 for update of p skip locked";
-const CLAIM:&str="with locked as (select id from private.relay_reminder_devices where user_id=any($1::text[]::uuid[])
- and (last_reminder_scan_at is null or last_reminder_scan_at<=$2::text::timestamptz)
- order by user_id,id for update skip locked)
- update private.relay_reminder_devices set last_reminder_scan_at=$3::text::timestamptz where id in(select id from locked) returning user_id::text";
+mod dao;
+mod signed_dao;
 
 /// Keep the authorization snapshot per recipient, but batch writes on the
 /// scoped worker connection. All three columns advance together.
@@ -29,12 +19,7 @@ impl PendingReminders {
         if self.users.is_empty() {
             return Ok(0);
         }
-        let ids = sqlx::query_scalar::<_, String>(crate::reminder_sql::INSERT)
-            .bind(&self.users)
-            .bind(&self.kinds)
-            .bind(&self.resources)
-            .fetch_all(&mut *db)
-            .await?;
+        let ids = signed_dao::insert(db, self).await?;
         let count = ids.len() as u64;
         super::reminder_delivery::enqueue(db, &ids).await?;
         self.users.clear();
@@ -72,18 +57,9 @@ pub(super) async fn refresh(
     let reference = super::super::period::calendar_precision(jiff::Timestamp::now())?;
     let at = super::super::period::utc(reference);
     let stale = after(reference, -900)?;
-    let mut users: Vec<String> = sqlx::query_scalar(if push { PUSH } else { MAIL })
-        .bind(limit)
-        .bind(&stale)
-        .fetch_all(&mut *db)
-        .await?;
+    let mut users = dao::users(db, push, limit, &stale).await?;
     if push && !users.is_empty() {
-        users = sqlx::query_scalar(CLAIM)
-            .bind(&users)
-            .bind(&stale)
-            .bind(&at)
-            .fetch_all(&mut *db)
-            .await?;
+        users = dao::claim_devices(db, &users, &stale, &at).await?;
         users.sort_unstable();
         users.dedup();
     }

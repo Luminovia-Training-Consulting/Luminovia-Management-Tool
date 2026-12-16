@@ -85,6 +85,7 @@ fn trigger(out: &mut impl Write, login: &str, command: bool) -> io::Result<()> {
     let cancel = digest(sql::REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION_2);
     let remove = digest(sql::REVIEWED_UPDATED_PARTICIPANT_CHANGE_ENROLMENTS);
     let revoke = digest(sql::REVIEWED_UPDATED_ACADEMY_ROLE_ENROLMENTS);
+    let typed_revoke = digest(luminovia_backend::invoice_repository::academy_enrolment_signature());
     let integration = digest(enrolment_sql::INTEGRATION_ENROL);
     let hash = "encode(sha256(convert_to(current_query(),'UTF8')),'hex')";
     let route = "current_setting('request.path',true)";
@@ -122,7 +123,7 @@ create or replace trigger {name} {event} on {table} for each row
     ({route}='/rpc/manage_course_enrolment' and {hash} in ('{manage}','{update}'))
     or ({route}='/rpc/cancel_own_course_enrolment' and {hash}='{cancel}')
     or ({route}='/rpc/remove_company_participant' and {hash}='{remove}')
-    or ({route}='/rpc/academy_set_member_role' and {hash}='{revoke}')))
+    or ({route}='/rpc/academy_set_member_role' and {hash} in ('{revoke}','{typed_revoke}'))))
   or (new.status in ('enrolled','completed')
    and current_setting('luminovia.capacity_checked',true)='v1/'||new.course_run_id::text||'/'||new.user_id::text||'/'||new.status::text
    and ((session_user=:'cap_api'::name and current_user='authenticated'::name and (

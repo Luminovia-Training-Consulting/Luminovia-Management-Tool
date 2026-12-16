@@ -9,18 +9,18 @@ pub(super) struct Claims {
 }
 
 pub(super) async fn claims(db: &mut PgConnection) -> Result<Claims> {
-    let mut rows =
-        sqlx::query("select status from portal_publication.claims limit 50001").fetch(db);
     let mut counts = Claims::default();
-    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+    dao::statuses(db, |status| {
         counts.total += 1;
         if counts.total > 50000 {
             return Err(refused());
         }
-        if row?.try_get::<&str, _>(0)? == "confirmed" {
+        if status == "confirmed" {
             counts.confirmed += 1;
         }
-    }
+        Ok(())
+    })
+    .await?;
     Ok(counts)
 }
 
@@ -28,18 +28,10 @@ pub(super) async fn claims(db: &mut PgConnection) -> Result<Claims> {
 // stream all eligible recipients in deterministic pages and keep notice
 // preferences and downstream outbox triggers intact.
 pub(super) async fn recipients(db: &mut PgConnection, id: &str, opening: bool) -> Result<bool> {
-    let Some(offer) = sqlx::query("select * from portal_publication.offer")
-        .fetch_optional(&mut *db)
-        .await?
-    else {
+    let Some(offer) = job::dao::offer(db).await? else {
         return Ok(false);
     };
-    let slots = sqlx::query(
-        "select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode
-        from portal_publication.slots limit 50001",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let slots = dao::slots(db).await?;
     let slots = OrderedSlots::new(slots).map_err(|_| refused())?;
     let Some((start, _)) = slots.period() else {
         return Ok(false);
@@ -60,8 +52,7 @@ pub(super) async fn recipients(db: &mut PgConnection, id: &str, opening: bool) -
     let topics = if opening {
         Vec::new()
     } else {
-        sqlx::query_as("select id::text,parent_id::text,active,required from portal_publication.topics limit 50001")
-        .fetch_all(&mut *db).await?
+        dao::topics(db).await?
     };
     if topics.len() > 50000 {
         return Err(refused());
@@ -69,9 +60,7 @@ pub(super) async fn recipients(db: &mut PgConnection, id: &str, opening: bool) -
     let audience = Audience::new(&offer, &slots, topics).map_err(|_| refused())?;
     let mut cursor: Option<String> = None;
     loop {
-        let people=sqlx::query("select id::text,senior,mode,percent::text,daily_rate::text,currency,exempt,cv,
-          languages,required,qualifications,evidence,teaching_language from portal_publication.candidates p
-          where ($1::text is null or p.id>$1::text::uuid) order by p.id limit 100").bind(&cursor).fetch_all(&mut *db).await?;
+        let people = dao::people(db, cursor.as_deref()).await?;
         if people.is_empty() {
             break;
         }
@@ -87,14 +76,7 @@ pub(super) async fn recipients(db: &mut PgConnection, id: &str, opening: bool) -
             }
         }
         if !needs_contract.is_empty() {
-            let facts = sqlx::query(
-                "select user_id::text,id::text,parent_contract_id::text,version as contract_version,status::text,
-             effective_from::text,expires_at::text,revoked from portal_publication.contract_facts
-             where user_id=any($1::text[]::uuid[]) limit 50001",
-            )
-            .bind(&needs_contract)
-            .fetch_all(&mut *db)
-            .await?;
+            let facts = dao::contracts(db, &needs_contract).await?;
             if facts.len() > 50000 {
                 return Err(refused());
             }
@@ -124,8 +106,7 @@ pub(super) async fn recipients(db: &mut PgConnection, id: &str, opening: bool) -
                 .map(|(_, key)| key.as_str())
                 .collect::<Vec<_>>();
             let mut credentials = HashMap::<String, Vec<_>>::with_capacity(keys.len());
-            let data=sqlx::query("select user_id::text,topic_id::text,verified,valid_until::text,evidence from portal_publication.credentials
-              where user_id=any($1::text[]::uuid[]) limit 50001").bind(&keys).fetch_all(&mut *db).await?;
+            let data = dao::credentials(db, &keys).await?;
             if data.len() > 50000 {
                 return Err(refused());
             }
@@ -142,9 +123,7 @@ pub(super) async fn recipients(db: &mut PgConnection, id: &str, opening: bool) -
             }
         }
         if !notify.is_empty() {
-            sqlx::query("insert into portal_publication.notices(user_id,kind,resource_id)
-               select recipient,'job_matching',$1::text::uuid from unnest($2::text[]::uuid[]) recipient on conflict do nothing")
-               .bind(id).bind(notify).execute(&mut *db).await?;
+            dao::notify(db, id, notify).await?;
         }
         if ids.len() < 100 {
             break;

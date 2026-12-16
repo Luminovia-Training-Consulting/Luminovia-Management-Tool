@@ -19,14 +19,7 @@ pub(super) async fn bind(db: &mut PgConnection, id: &str) -> Result<()> {
 /// operation, and only returns a row for this specific ID. Zero rows is denial.
 pub(super) async fn creation_digest(db: &mut PgConnection, id: &str) -> Result<Option<String>> {
     let target = uuid(id)?;
-    let observed = sqlx::query_scalar::<_, Option<String>>(
-        "select identity_created_at::text from private.removal_account_identity
-         where current_setting('luminovia.removal_account',true)=$1",
-    )
-    .bind(&target)
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)?;
+    let observed = dao::identity(db, &target).await?;
     observed
         .map(|raw| {
             let at = crate::invoice_repository::period::stamp(&raw)?;
@@ -48,10 +41,9 @@ pub(in crate::invoice_repository::deletion_review) async fn extend(
     if !supports("account") {
         return Err(DENIED);
     }
-    sqlx::query("select 1 from private.removal_account_mode where enabled")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    if !dao::account_enabled(db).await? {
+        return Err(DENIED);
+    }
     bind(db, id).await?;
     // The catalogue omits this one edge because PostgreSQL preserves audit
     // events and only clears attribution. Reject a missing or changed FK.
@@ -128,14 +120,7 @@ pub(super) async fn reconcile(
     expected: &Value,
 ) -> Result<()> {
     use super::super::snapshot::digest;
-    let original = sqlx::query_scalar::<_, String>(
-        "select to_jsonb(p)::text
-         from public.profiles p where p.id=$1::text::uuid and p.id<>auth.uid() and not p.active",
-    )
-    .bind(id)
-    .fetch_optional(db)
-    .await?
-    .ok_or(CHANGED)?;
+    let original = dao::original_profile(db, id).await?;
     if now["hashes"]["public.profiles"] != expected["hashes"]["public.profiles"] {
         now["hashes"]["public.profiles"] =
             json!(digest(markers::original_profile(&original)?.as_bytes()));
@@ -150,17 +135,9 @@ async fn uncovered_auth_references(
     id: &str,
     review: Option<(&Catalog, &Scope)>,
 ) -> Result<usize> {
-    let mut constraints = checked(
-        sqlx::query_as::<_, (i64, String)>(
-            "select k.oid::bigint,k.conrelid::regclass::text from pg_constraint k
-         where k.contype='f' and k.confrelid='auth.users'::regclass
-         and k.connamespace in ('public'::regnamespace,'private'::regnamespace) limit 50001",
-        )
-        .fetch_all(&mut *db)
-        .await?,
-    )?
-    .into_iter()
-    .collect::<BTreeMap<_, _>>();
+    let mut constraints = checked(dao::constraints(db).await?)?
+        .into_iter()
+        .collect::<BTreeMap<_, _>>();
     if !constraints.values().any(|t| t == "public.profiles") {
         return Err(CHANGED);
     }

@@ -8,12 +8,15 @@ use std::io::{self, Write};
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     use super::business_activity::sql;
     use sha2::{Digest as _, Sha256};
+    let [grant, revoke] = luminovia_backend::invoice_repository::academy_assignment_signatures();
     let allowed = [
         ("set_account_roles_checked", sql::REVIEWED_REPLACE_ROLES),
         ("academy_set_management", sql::CREATED_ACADEMY_MANAGE_MANAGEMENT_ROLE),
         ("academy_set_management", sql::DELETED_ACADEMY_MANAGE_MANAGEMENT_ROLE),
         ("academy_set_member_role", sql::CREATED_ACADEMY_ROLE_ASSIGNMENT),
         ("academy_set_member_role", sql::DELETED_ACADEMY_ROLE_ASSIGNMENT),
+        ("academy_set_member_role", grant),
+        ("academy_set_member_role", revoke),
     ].into_iter().map(|(route, statement)| {
         let digest = Sha256::digest(statement.as_bytes());
         format!("(current_setting('request.path',true)='/rpc/{route}' and encode(sha256(convert_to(current_query(),'UTF8')),'hex')='{digest:x}')")

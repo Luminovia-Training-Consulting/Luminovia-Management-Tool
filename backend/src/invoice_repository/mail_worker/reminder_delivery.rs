@@ -4,6 +4,7 @@ use super::super::ReadError;
 use sqlx::{PgConnection, Row};
 use std::collections::HashSet;
 
+mod signed_dao;
 type Result<T> = std::result::Result<T, ReadError>;
 
 pub(super) async fn enqueue(db: &mut PgConnection, ids: &[String]) -> Result<()> {
@@ -53,17 +54,5 @@ pub(super) async fn enqueue(db: &mut PgConnection, ids: &[String]) -> Result<()>
     if !requested.is_empty() {
         return Err(ReadError::Invalid);
     }
-    if !emails.is_empty() {
-        sqlx::query(crate::reminder_sql::EMAIL)
-            .bind(&emails)
-            .execute(&mut *db)
-            .await?;
-    }
-    if !devices.is_empty() {
-        sqlx::query(crate::reminder_sql::PUSH)
-            .bind(&devices)
-            .execute(db)
-            .await?;
-    }
-    Ok(())
+    signed_dao::enqueue(db, &emails, &devices).await
 }

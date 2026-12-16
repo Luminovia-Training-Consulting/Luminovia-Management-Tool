@@ -253,7 +253,7 @@ mod tests {
         let mut out = Vec::new();
         worklists(&mut out)?;
         // Independent ceilings prevent progress in one area masking regressions elsewhere.
-        let ceilings = [216, 220, 255, 241, 286, 237];
+        let ceilings = [206, 209, 232, 231, 236, 199];
         let mut totals = [0usize; 6];
         let mut remaining = [0usize; 6];
         for line in std::str::from_utf8(&out).unwrap().lines().skip(1) {
@@ -378,6 +378,13 @@ mod tests {
             "claims/intake",
             "assessments/bank",
             "mail_worker/recipient",
+            "mail_worker/outbox",
+            "mail_worker/prepare",
+            "mail_worker/reminders",
+            "mail_worker/reminder_delivery",
+            "jobs/changes/consent/apply",
+            "jobs/changes/consent/calendar",
+            "jobs/changes/consent/group",
             "pathways/portfolio_write",
             "claims/commerce",
             "submission",
@@ -409,6 +416,22 @@ mod tests {
             {
                 visit(&root.join(module), &root, &mut inspect)?;
             }
+        }
+        let binaries = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin");
+        for name in [
+            "academy_operator/mod.rs",
+            "academy_operator/access.rs",
+            "academy_operator/licence.rs",
+            "academy_operator/first_profile.rs",
+            "academy_operator/administrator.rs",
+            "academy_operator/status.rs",
+            "maintenance/alerts/mod.rs",
+            "maintenance/publication/mod.rs",
+            "maintenance/publication/course.rs",
+            "maintenance/publication/matching.rs",
+            "maintenance/publication/job.rs",
+        ] {
+            inspect(Path::new(name), &fs::read_to_string(binaries.join(name))?)?;
         }
         inspect(
             Path::new("exam_papers.rs"),
@@ -589,6 +612,8 @@ mod tests {
             ("deletion_review/confirm_dao.rs", 0),
             ("files_admin/index_dao.rs", 0),
             ("offer_mail/dao.rs", 0),
+            ("mail_worker/outbox/dao.rs", 0),
+            ("mail_worker/reminders/dao.rs", 0),
             ("pricing/internal/dao.rs", 0),
             ("preferences/inbox/schedule_dao.rs", 0),
             ("jobs/transfer/waiting_dao.rs", 0),
@@ -643,7 +668,7 @@ mod tests {
             ("academy/chat/dao.rs", 3),
             ("academy/course_write/dao.rs", 5),
             ("academy/courses/dao.rs", 0),
-            ("academy/member_roles/dao.rs", 11),
+            ("academy/member_roles/dao.rs", 0),
             ("academy/reporting/dao.rs", 0),
             ("academy/seat_revision/dao.rs", 0),
             ("academy/seats/dao.rs", 0),
@@ -727,6 +752,7 @@ mod tests {
                             | r#""pg_catalog.pg_current_xact_id_if_assigned""#
                             | r#""current_setting""#
                             | r#""pg_catalog.clock_timestamp""#
+                            | r#""clock_timestamp""#
                             | r#""pg_catalog.current_database""#
                             | r#""pg_catalog.current_setting""#
                             | r#""pg_catalog.has_any_column_privilege""#

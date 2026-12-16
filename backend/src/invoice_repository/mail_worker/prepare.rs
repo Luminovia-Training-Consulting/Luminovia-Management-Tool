@@ -1,3 +1,4 @@
+mod signed_dao;
 use super::super::InvoiceRepository;
 use super::*;
 use jiff::civil::Time;
@@ -231,31 +232,12 @@ async fn prepare(
         || !recipient::target(db, reader, &n, &mut out, push).await?
         || push && !device(db, &mut out).await?
     {
-        let suppress = if push {
-            crate::invoice_repository::delivery_activity::SUPPRESSED
-        } else {
-            crate::worker_transitions::SUPPRESSED
-        };
-        let mut write = sqlx::query(suppress).bind(super::super::period::utc(now));
-        if push {
-            write = write.bind(super::super::request_keys::fresh()?);
-        }
-        if write.execute(db).await?.rows_affected() != 1 {
-            return Err(INVALID);
-        }
+        let event = push.then(super::super::request_keys::fresh).transpose()?;
+        signed_dao::suppress(db, super::super::period::utc(now), event).await?;
         return Ok(None);
     }
     if let Some(until) = quiet(now, &n)? {
-        let defer = if push {
-            "update private.relay_push set state='pending',available_at=$1::text::timestamptz,lease_until=null,attempts=$2"
-        } else {
-            "update private.relay_email set state='pending',available_at=$1::text::timestamptz,lease_until=null,attempts=$2,error_code='quiet_hours'"
-        };
-        sqlx::query(defer)
-            .bind(until)
-            .bind(attempts.saturating_sub(1).max(0))
-            .execute(db)
-            .await?;
+        super::outbox::dao::defer(db, push, until, attempts.saturating_sub(1).max(0)).await?;
         return Ok(None);
     }
     out["locale"] = json!(n["locale"].as_str().ok_or(INVALID)?.split('-').next());
@@ -268,20 +250,7 @@ async fn prepare(
         ));
         heading(db, &n, &mut out).await?;
     }
-    let send = if push {
-        "update private.relay_push set state='sending',lease_until=$1::text::timestamptz where state='leased'"
-    } else {
-        "update private.relay_email set state='sending',lease_until=$1::text::timestamptz,error_code=null where state='leased'"
-    };
-    if sqlx::query(send)
-        .bind(after(now, 300)?)
-        .execute(db)
-        .await?
-        .rows_affected()
-        != 1
-    {
-        return Err(INVALID);
-    }
+    super::outbox::dao::send(db, push, after(now, 300)?).await?;
     Ok(Some(out))
 }
 

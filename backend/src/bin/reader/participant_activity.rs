@@ -15,6 +15,7 @@ pub(super) fn install(
     let removal = fingerprint(&[
         sql::REVIEWED_UPDATED_PARTICIPANT_CHANGE_MEMBERSHIP_2,
         sql::UPDATED_ACADEMY_ROLE_PARTICIPANT_2,
+        luminovia_backend::invoice_repository::academy_removal_signature(),
     ]);
     let enrolment = fingerprint(&[
         sql::CREATED_ENROL_WRITE_REGISTRATION,
@@ -23,6 +24,7 @@ pub(super) fn install(
         sql::REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION,
         sql::REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION_2,
         sql::REVIEWED_UPDATED_ACADEMY_ROLE_ENROLMENTS,
+        luminovia_backend::invoice_repository::academy_enrolment_signature(),
         sql::REVIEWED_UPDATED_PARTICIPANT_CHANGE_ENROLMENTS,
         sql::REVIEWED_UPDATED_PARTICIPANT_ASSIGN_ENROLMENTS,
     ]);

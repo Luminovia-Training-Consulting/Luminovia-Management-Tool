@@ -5,10 +5,10 @@ lane	baseline	file
 1	15	invoice_repository/jobs/release.rs
 1	15	invoice_repository/jobs/correction/calendar.rs
 1	14	invoice_repository/jobs/lifecycle/edit.rs
-1	14	invoice_repository/jobs/changes/consent/apply.rs
+1	14	invoice_repository/jobs/changes/consent/apply/write_dao.rs
 1	14	invoice_repository/jobs/allocate/save.rs
 1	13	invoice_repository/jobs/lifecycle.rs
-1	13	invoice_repository/jobs/changes/consent/calendar.rs
+1	13	invoice_repository/jobs/changes/consent/calendar/write_dao.rs
 1	12	invoice_repository/jobs/creation/standalone.rs
 1	12	invoice_repository/jobs/correction/accepted.rs
 1	12	invoice_repository/jobs/correction.rs
@@ -17,7 +17,7 @@ lane	baseline	file
 1	11	invoice_repository/jobs/creation/write.rs
 1	10	invoice_repository/jobs/transfer/response.rs
 1	10	invoice_repository/jobs/lifecycle/copy.rs
-1	10	invoice_repository/jobs/changes/consent/group.rs
+1	10	invoice_repository/jobs/changes/consent/group/write_dao.rs
 1	10	invoice_repository/chat_write/send.rs
 1	9	invoice_repository/jobs/changes/consent.rs
 1	9	invoice_repository/jobs/allocate.rs
@@ -235,8 +235,8 @@ lane	baseline	file
 4	9	invoice_repository/exchange/publication.rs
 4	8	invoice_repository/preferences/series.rs
 4	8	invoice_repository/preferences/planner/global.rs
-4	8	invoice_repository/mail_worker/prepare.rs
-4	8	invoice_repository/mail_worker/outbox.rs
+4	8	invoice_repository/mail_worker/prepare/signed_dao.rs
+4	8	invoice_repository/mail_worker/outbox/signed_dao.rs
 4	8	invoice_repository/grading/weighted.rs
 4	8	invoice_repository/grading/marks.rs
 4	7	invoice_repository/reservations/routes.rs
@@ -270,7 +270,7 @@ lane	baseline	file
 4	4	invoice_repository/preferences/inbox/learning.rs
 4	4	invoice_repository/preferences/attention.rs
 4	4	invoice_repository/packages.rs
-4	4	invoice_repository/mail_worker/reminders.rs
+4	4	invoice_repository/mail_worker/reminders/signed_dao.rs
 4	4	invoice_repository/branding/changes.rs
 4	4	invoice_repository/billing_upload.rs
 4	3	invoice_repository/reservations/eligibility.rs
@@ -279,7 +279,7 @@ lane	baseline	file
 4	3	invoice_repository/preferences/inbox.rs
 4	3	invoice_repository/preferences/channels.rs
 4	3	invoice_repository/preferences/calendar_effects.rs
-4	3	invoice_repository/mail_worker/reminder_delivery.rs
+4	3	invoice_repository/mail_worker/reminder_delivery/signed_dao.rs
 4	3	invoice_repository/forecast/pipeline.rs
 4	3	invoice_repository/exchange/intake/materials.rs
 4	3	invoice_repository/exchange/intake.rs
@@ -301,8 +301,8 @@ lane	baseline	file
 4	1	invoice_repository/exchange/intake/delivery.rs
 4	1	invoice_repository/enrolment_pins.rs
 5	17	invoice_repository/workspace/action.rs
-5	17	bin/maintenance/publication/job.rs
-5	14	bin/maintenance/alerts/mod.rs
+5	17	bin/maintenance/publication/job/dao.rs
+5	14	bin/maintenance/alerts/dao.rs
 5	13	invoice_repository/course_series/copy.rs
 5	12	invoice_repository/workspace/action/attendance.rs
 5	11	invoice_repository/wiki/write.rs
@@ -332,7 +332,7 @@ lane	baseline	file
 5	7	invoice_repository/course_series/plan.rs
 5	7	invoice_repository/assessments/written.rs
 5	7	invoice_repository/assessments/exam.rs
-5	7	bin/maintenance/publication/mod.rs
+5	7	bin/maintenance/publication/dao.rs
 5	7	bin/maintenance/chat.rs
 5	7	bin/calendar/direct.rs
 5	6	invoice_repository/workspace/action/resources.rs
@@ -382,7 +382,7 @@ lane	baseline	file
 6	11	invoice_repository/staff.rs
 6	11	invoice_repository/participants/assignment.rs
 6	11	invoice_repository/framework/invoice_cases.rs
-6	11	bin/academy_operator/licence.rs
+6	11	bin/academy_operator/session_dao.rs
 6	10	invoice_repository/framework/evaluation.rs
 6	10	invoice_repository/files_admin/course.rs
 6	9	invoice_repository/plan/operations.rs

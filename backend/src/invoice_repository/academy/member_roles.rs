@@ -7,6 +7,10 @@ use serde_json::{Value, json};
 use sqlx::PgConnection;
 #[path = "member_roles/dao.rs"]
 mod dao;
+pub use dao::{
+    academy_assignment_signatures, academy_enrolment_signature, academy_removal_signature,
+    academy_role_hooks,
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

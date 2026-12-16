@@ -16,14 +16,7 @@ pub(super) async fn read(
     inventory: bool,
 ) -> Result<Value> {
     require(!inventory || exact.is_some())?;
-    let r=sqlx::query(
-        "select l.starts_at::text,l.expires_at::text,
-            l.grace_until::text,l.terms::text,a.release_commit access_release
-        from private.installation_identity i join private.installation_verified_licence l using(installation_id)
-        left join private.academy_course_access a using(installation_id)
-        where i.singleton and i.installation_id=$1::text::uuid and i.edition=$2",
-    )
-    .bind(&t.installation_id).bind(&t.edition).fetch_one(&mut *db).await?;
+    let r = status_dao::licence(db, t).await?;
     let stored: Value = serde_json::from_str(r.try_get("terms")?)?;
     require(stored["release_commit"] == t.release_commit)?;
     if let Some(raw) = exact {
@@ -61,22 +54,17 @@ pub(super) async fn read(
 // Ordinary status works with a version-only ledger. During a health check
 // reduce each source to its fingerprint inside the operator. Never emit SQL.
 async fn ledger(db: &mut PgConnection, inventory: bool) -> Result<(Value, Option<&'static str>)> {
-    let present: Option<String> =
-        sqlx::query_scalar("select to_regclass('supabase_migrations.schema_migrations')::text")
-            .fetch_one(&mut *db)
-            .await?;
-    if present.is_none() {
+    if !status_dao::ledger_present(db).await? {
         return Ok((Value::Null, inventory.then_some("missing_ledger")));
     }
     // Stream the ordered rows in one query. Cursor batches needed a separate
     // database exchange for every FETCH, which was especially costly for a
     // long migration ledger on ordinary status requests.
-    let query = if inventory {
-        "select version,statements[1] as source from supabase_migrations.schema_migrations order by version"
+    let mut rows = if inventory {
+        session_dao::inventory(db)
     } else {
-        "select version from supabase_migrations.schema_migrations order by version"
+        status_dao::versions(db)
     };
-    let mut rows = sqlx::query(query).fetch(&mut *db);
     let mut ledger = inventory::ledger::Ledger::default();
     let mut baseline = inventory.then(storage_baseline::Baseline::default);
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
@@ -113,8 +101,7 @@ async fn ledger(db: &mut PgConnection, inventory: bool) -> Result<(Value, Option
 }
 
 async fn storage(db: &mut PgConnection) -> Result<i64> {
-    let mut sizes = sqlx::query_scalar::<_, i64>("select size_bytes from public.document_versions")
-        .fetch(&mut *db);
+    let mut sizes = status_dao::sizes(db);
     let mut bytes = 0i64;
     while let Some(size) = std::future::poll_fn(|cx| sizes.as_mut().poll_next(cx)).await {
         let size = size?;

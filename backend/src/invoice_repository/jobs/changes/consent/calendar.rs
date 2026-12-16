@@ -1,4 +1,5 @@
 mod wire_read_dao;
+mod write_dao;
 
 use super::*;
 use crate::invoice_repository::{exchange::schedule as spans, schedule_webhooks as webhooks};
@@ -53,27 +54,8 @@ async fn shift(
             .ok_or(STALE)?
             .0;
         let (_, t) = pending.remove(key).ok_or(STALE)?;
-        for (sql, n) in [
-            (
-                crate::invoice_repository::business_activity::REVIEWED_UPDATED_REPLAN_COURSES,
-                1,
-            ),
-            (
-                crate::invoice_repository::business_activity::REVIEWED_UPDATED_REPLAN_OFFERS,
-                jobs,
-            ),
-        ] {
-            if sqlx::query(sql)
-                .bind(time(t.0)?)
-                .bind(time(t.1)?)
-                .bind(key)
-                .execute(&mut *db)
-                .await?
-                .rows_affected()
-                != n
-            {
-                return Err(STALE);
-            }
+        if !write_dao::shift(db, key, time(t.0)?, time(t.1)?, jobs).await? {
+            return Err(STALE);
         }
     }
     webhooks::finish_one(db, run, Some(webhooks::Notice::Schedule)).await
@@ -91,10 +73,6 @@ pub(super) async fn plan(db: &mut PgConnection, c: &Case) -> Result<()> {
         if jobs.len() != 1 {
             return Err(STALE);
         }
-        sqlx::query(crate::invoice_repository::business_activity::DELETED_REPLAN_OFFERS)
-            .bind(&jobs[0])
-            .execute(&mut *db)
-            .await?;
         let starts = next
             .iter()
             .map(|(start, _)| time(*start))
@@ -103,14 +81,7 @@ pub(super) async fn plan(db: &mut PgConnection, c: &Case) -> Result<()> {
             .iter()
             .map(|(_, end)| time(*end))
             .collect::<Result<Vec<_>>>()?;
-        let inserted =
-            sqlx::query(crate::invoice_repository::business_activity::CREATED_REPLAN_OFFERS)
-                .bind(&jobs[0])
-                .bind(starts)
-                .bind(ends)
-                .execute(&mut *db)
-                .await?
-                .rows_affected();
+        let inserted = write_dao::replace_offers(db, &jobs[0], starts, ends).await?;
         if inserted != next.len() as u64 {
             return Err(STALE);
         }
@@ -165,53 +136,19 @@ pub(super) async fn plan(db: &mut PgConnection, c: &Case) -> Result<()> {
     // One statement for the complete group. All per-row scope checks remain
     // on the same restricted view as the original individual inserts.
     if !remove.is_empty() {
-        let written=sqlx::query("insert into private.replan_retired(course_session_id,group_id,course_session,offer_sessions)
-            select s.id,$2::text::uuid,s.course::jsonb,s.offers::jsonb
-            from unnest($1::text[]::uuid[],$3::text[],$4::text[]) s(id,course,offers)")
-            .bind(&remove).bind(group).bind(courses).bind(snapshots)
-            .execute(&mut *db).await?.rows_affected();
+        let written = write_dao::retire(db, &remove, group, courses, snapshots).await?;
         if written != remove.len() as u64 {
             return Err(STALE);
         }
     }
     webhooks::arm(db, webhooks::Write::Sessions).await?;
-    if !remove.is_empty() {
-        for (sql, n) in [
-            (
-                crate::invoice_repository::business_activity::DELETED_REPLAN_OFFERS_2,
-                jobs.len(),
-            ),
-            (
-                crate::invoice_repository::business_activity::DELETED_REPLAN_COURSES,
-                1,
-            ),
-        ] {
-            if sqlx::query(sql)
-                .bind(&remove)
-                .execute(&mut *db)
-                .await?
-                .rows_affected()
-                != (n * remove.len()) as u64
-            {
-                return Err(STALE);
-            }
-        }
+    if !remove.is_empty() && !write_dao::delete_sessions(db, &remove, jobs.len()).await? {
+        return Err(STALE);
     }
     for t in next.into_iter().filter(|s| !retained.contains(s)) {
-        let id = sqlx::query_scalar::<_, String>(
-            crate::invoice_repository::business_activity::CREATED_REPLAN_COURSES,
-        )
-        .bind(run)
-        .bind(time(t.0)?)
-        .bind(time(t.1)?)
-        .fetch_one(&mut *db)
-        .await?;
-        sqlx::query(crate::invoice_repository::business_activity::CREATED_REPLAN_OFFERS_2)
-            .bind(id)
-            .bind(time(t.0)?)
-            .bind(time(t.1)?)
-            .execute(&mut *db)
-            .await?;
+        if write_dao::append(db, run, time(t.0)?, time(t.1)?).await? != jobs.len() as u64 {
+            return Err(STALE);
+        }
     }
     webhooks::finish_one(db, run, Some(webhooks::Notice::Schedule)).await
 }
@@ -237,7 +174,9 @@ pub(super) async fn assign(db: &mut PgConnection, c: &Case, amendment: &str) -> 
         if n != release.len() as u64 {
             return Err(STALE);
         }
-        sqlx::query("insert into private.replan_outdated(session_id,amendment_id) select uid,$1::text::uuid from unnest($2::text[]::uuid[]) as input(uid)").bind(amendment).bind(release).execute(&mut *db).await?;
+        if write_dao::supersede(db, amendment, release).await? != n {
+            return Err(STALE);
+        }
     }
     let slots = desired
         .into_iter()

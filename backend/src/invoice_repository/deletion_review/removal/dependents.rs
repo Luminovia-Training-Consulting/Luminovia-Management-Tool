@@ -24,14 +24,7 @@ pub(super) async fn capture(db: &mut PgConnection, op: &Operation) -> Result<Opt
     // The mapping is admissible only while the matching claim still exists.
     // Bind all statuses, including historical cancelled allocations.
     if !jobs.is_empty() {
-        let saved = sqlx::query(
-            "insert into private.removal_dependent_capture(operation_id,job_id)
-              select $1::text::uuid,unnest($2::text[]::uuid[])",
-        )
-        .bind(&op.result.operation_id)
-        .bind(&jobs)
-        .execute(&mut *db)
-        .await?;
+        let saved = dao::capture(db, &op.result.operation_id, &jobs).await?;
         if saved.rows_affected() != jobs.len() as u64 {
             return Err(CHANGED);
         }
@@ -59,26 +52,12 @@ pub(super) async fn capture(db: &mut PgConnection, op: &Operation) -> Result<Opt
             next.entry(room).or_insert(user);
         }
         let owners = rooms.iter().map(|key| next.remove(key)).collect::<Vec<_>>();
-        let changed = sqlx::query(
-            "update private.removal_dependent_owners r set owner_id=v.successor
-            from unnest($1::text[]::uuid[],$2::text[]::uuid[]) v(room,successor)
-            where r.id=v.room and r.owner_id=$3::text::uuid",
-        )
-        .bind(&rooms)
-        .bind(owners)
-        .bind(id)
-        .execute(&mut *db)
-        .await?;
+        let changed = dao::successors(db, &rooms, owners, id).await?;
         if changed.rows_affected() != rooms.len() as u64 {
             return Err(CHANGED);
         }
     }
-    if sqlx::query("select id from public.chat_rooms where owner_id=$1::text::uuid limit 1")
-        .bind(id)
-        .fetch_optional(db)
-        .await?
-        .is_some()
-    {
+    if dao::rooms_remain(db, id).await? {
         return Err(CHANGED);
     }
     Ok(Some(Dependents { jobs }))
@@ -89,28 +68,12 @@ impl Dependents {
         if self.jobs.is_empty() {
             return Ok(());
         }
-        let current = checked(
-            sqlx::query_as::<_, (String, String, i32)>(
-                "select j.id::text,j.status,j.capacity from public.jobs j
-             where j.id=any($1::text[]::uuid[]) order by j.id limit 50001",
-            )
-            .bind(&self.jobs)
-            .fetch_all(&mut *db)
-            .await?,
-        )?;
+        let current = checked(dao::jobs(db, &self.jobs).await?)?;
         if !current.iter().map(|(id, _, _)| id).eq(self.jobs.iter()) {
             return Err(CHANGED);
         }
         let mut confirmed = BTreeMap::new();
-        for job in checked(
-            sqlx::query_scalar::<_, String>(
-                "select job_id::text from public.job_claims where job_id=any($1::text[]::uuid[])
-             and status='confirmed' limit 50001",
-            )
-            .bind(&self.jobs)
-            .fetch_all(&mut *db)
-            .await?,
-        )? {
+        for job in checked(dao::confirmed(db, &self.jobs).await?)? {
             *confirmed.entry(job).or_insert(0_i32) += 1;
         }
         let mut published = Vec::new();

@@ -75,16 +75,14 @@ impl Assignment {
             if removed.rows_affected() > rooms.len() as u64 {
                 return Err(CHANGED);
             }
-            if sqlx::query("select 1 from public.chat_members m join public.chat_rooms r on r.id=m.room_id
-                where r.job_id=$1::text::uuid and r.kind='lecturer_course' and m.user_id=$2::text::uuid and m.removed_at is null limit 1")
-                .bind(&self.job).bind(&self.lecturer).fetch_optional(&mut *db).await?.is_some(){return Err(CHANGED);}
+            if assignment_dao::active_member(db, &self.job, &self.lecturer).await? {
+                return Err(CHANGED);
+            }
             for (room, owner) in rooms {
                 if owner.as_ref() != Some(&self.lecturer) {
                     continue;
                 }
-                let next = crate::invoice_repository::ordered_rows::successor(db,sqlx::query(
-                    "select lecturer_id::text,created_at::text,id::text from private.removal_assignment_successors where room_id=$1::text::uuid",
-                ).bind(&room)).await?;
+                let next = assignment_dao::successor(db, &room).await?;
                 one(
                     wire_read_dao::change_owner(db, next.as_deref(), &room, &self.lecturer).await?,
                 )?;

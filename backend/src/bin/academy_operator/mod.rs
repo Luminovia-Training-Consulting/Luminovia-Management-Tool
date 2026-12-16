@@ -4,11 +4,16 @@ use sqlx::{Connection, PgConnection, Row, postgres::PgConnectOptions};
 use std::io::Read;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 mod access;
+mod access_dao;
 mod administrator;
 mod first_profile;
 pub(super) mod inventory;
 mod licence;
+mod licence_dao;
+mod profile_dao;
+mod session_dao;
 mod status;
+mod status_dao;
 mod verify;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -182,32 +187,15 @@ pub(super) async fn run() -> Result<Value> {
     let mut connection = PgConnection::connect_with(&options).await?;
     let mut tx = connection.begin().await?;
     let read_only = matches!(cmd.action.as_str(), "status" | "exact_status" | "inventory");
-    if read_only {
-        sqlx::query("set transaction isolation level repeatable read, read only")
-            .execute(&mut *tx)
-            .await?;
-    }
-    for sql in [
-        "set local search_path=''",
-        "set local time zone 'UTC'",
-        "set local datestyle='ISO, YMD'",
-        "set local lock_timeout='5s'",
-        "set local statement_timeout='15s'",
-        "set local idle_in_transaction_session_timeout='15s'",
-        "set local row_security=off",
-    ] {
-        sqlx::query(sql).execute(&mut *tx).await?;
-    }
     let db = &mut *tx;
-    sqlx::query("select 1 where current_database()=$1 and session_user::text=$2 and current_user=session_user and inet_server_addr() is null and current_setting('session_replication_role')='origin'")
- .bind(&name).bind(&user).fetch_optional(&mut *db).await?.ok_or("target")?;
+    session_dao::configure(db, read_only, &name, &user).await?;
     if read_only {
         let exact = (cmd.action != "status").then_some(raw.as_str());
         let receipt = status::read(db, &terms, exact, cmd.action == "inventory").await?;
         tx.commit().await?;
         return Ok(receipt);
     }
-    let pin=sqlx::query("select installation_id::text,edition from private.installation_identity where singleton for update").fetch_one(&mut *db).await?;
+    let pin = session_dao::identity(db).await?;
     if pin.try_get::<&str, _>("edition")? == "internal" {
         require(cmd.action == "prepare")?;
         licence::pin(db, &terms).await?;

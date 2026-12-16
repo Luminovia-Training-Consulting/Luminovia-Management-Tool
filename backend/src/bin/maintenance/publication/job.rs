@@ -1,15 +1,11 @@
+pub(super) mod dao;
 use super::*;
 use Failure::Blocked;
+use dao::Transition;
 use sqlx::postgres::PgRow;
 pub(super) async fn run(db: &mut PgConnection) -> Result<u32> {
     let mut completed = 0;
-    let due = sqlx::query_as::<_, (String, Option<String>)>(
-        "select j.id::text,p.reviewed_by::text
-      from portal_publication.jobs j join portal_publication.due_jobs p on p.job_id=j.id
-      where p.state='scheduled' order by p.opens_at,p.job_id limit 20 for update of j skip locked",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let due = dao::due(db).await?;
     for (id, reviewer) in due {
         target(db, &id, 0, 0, "open").await?;
         let mut save = db.begin().await?;
@@ -21,11 +17,7 @@ pub(super) async fn run(db: &mut PgConnection) -> Result<u32> {
             Err(error) => {
                 save.rollback().await?;
                 let code = error.resolve(true)?;
-                sqlx::query(
-                    "update portal_publication.plan set state='blocked' where state='scheduled'",
-                )
-                .execute(&mut *db)
-                .await?;
+                dao::advance(db, Transition::Block).await?;
                 audit(
                     db,
                     None,
@@ -37,15 +29,11 @@ pub(super) async fn run(db: &mut PgConnection) -> Result<u32> {
             }
         }
     }
-    let ending=sqlx::query_as::<_,(String,String,String)>("select j.id::text,p.audience,j.status
-      from portal_publication.jobs j join portal_publication.due_jobs p on p.job_id=j.id
-      where p.state='active' order by p.selection_ends_at,p.job_id limit 20 for update of j skip locked")
-        .fetch_all(&mut *db).await?;
+    let ending = dao::ending(db).await?;
     for (id, audience, status) in ending {
         target(db, &id, 0, 0, "close").await?;
         let priority = audience == "priority";
-        let changed=sqlx::query("update portal_publication.plan set state=$1 where state='active' and selection_ends_at<=clock_timestamp()")
-            .bind(if priority{"released"}else{"expired"}).execute(&mut *db).await?;
+        let changed = dao::advance(db, Transition::Close(priority)).await?;
         if changed.rows_affected() == 0 {
             continue;
         }
@@ -60,9 +48,7 @@ pub(super) async fn run(db: &mut PgConnection) -> Result<u32> {
 async fn publish(db: &mut PgConnection, id: &str, actor: Option<&str>) -> Attempt<()> {
     let actor = actor.ok_or(Blocked("42501"))?;
     reviewer(db).await?;
-    let plan=sqlx::query("select reviewed_by::text,worker_request_id::text,job_version,audience,selection_ends_at::text
-       from portal_publication.plan where state='scheduled' and opens_at<=clock_timestamp() for update")
-        .fetch_optional(&mut *db).await?.ok_or(Blocked("P0002"))?;
+    let plan = dao::plan(db).await?.ok_or(Blocked("P0002"))?;
     if plan.try_get::<Option<&str>, _>(0)? != Some(actor) {
         return Err(Blocked("42501"));
     }
@@ -79,48 +65,31 @@ async fn publish(db: &mut PgConnection, id: &str, actor: Option<&str>) -> Attemp
     }
     // Scheduled publications have only AAL1. Do not invent a session, grant
     // extra roles or bypass a privileged reviewer's current MFA requirement.
-    lock(db, "select id from portal_publication.permitted").await?;
-    let prior: Option<String> =
-        sqlx::query_scalar("select current_setting('request.jwt.claims',true)")
-            .fetch_one(&mut *db)
-            .await?;
-    sqlx::query("select set_config('request.jwt.claims',$1,true),pg_advisory_xact_lock(hashtextextended('job-request:'||$2||$3,0))")
-        .bind(json!({"sub":actor,"role":"authenticated","aal":"aal1"}).to_string()).bind(actor).bind(request).execute(&mut *db).await?;
-    one(
-        sqlx::query("update portal_publication.plan set state=$1 where state='scheduled'")
-            .bind(if market { "released" } else { "active" })
-            .execute(&mut *db)
-            .await?,
-    )?;
+    if !dao::permitted(db).await? {
+        return Err(Blocked("42501"));
+    }
+    let prior = dao::prior(db).await?;
+    dao::claims(
+        db,
+        json!({"sub":actor,"role":"authenticated","aal":"aal1"}).to_string(),
+        Some((actor, request)),
+    )
+    .await?;
+    one(dao::advance(db, Transition::Open(market)).await?)?;
     let payload =
         json!({"job_id":id,"action":"published","version":version,"values":{}}).to_string();
-    let replay = sqlx::query_scalar::<_, bool>(
-        "select payload=$1::text::jsonb from portal_publication.receipts",
-    )
-    .bind(&payload)
-    .fetch_optional(&mut *db)
-    .await?;
+    let replay = dao::replay(db, &payload).await?;
     match replay {
         Some(false) => return Err(Blocked("22023")),
         Some(true) => {}
         None => {
-            let job = sqlx::query("select * from portal_publication.offer")
-                .fetch_optional(&mut *db)
-                .await?
-                .ok_or(Blocked("22023"))?;
+            let job = dao::offer(db).await?.ok_or(Blocked("22023"))?;
             if job.try_get::<i32, _>("lifecycle_version")? != version {
                 return Err(Blocked("40001"));
             }
             let state = validate(db, id, &job).await?;
             let revision = version.checked_add(1).ok_or(Blocked("22003"))?;
-            one(
-                sqlx::query(luminovia_backend::admin_activity::SCHEDULED_OFFER_UPDATE)
-                    .bind(state)
-                    .bind(version)
-                    .bind(revision)
-                    .execute(&mut *db)
-                    .await?,
-            )?;
+            one(dao::publish(db, state, version, revision).await?)?;
             audit(
                 db,
                 Some(actor),
@@ -129,22 +98,10 @@ async fn publish(db: &mut PgConnection, id: &str, actor: Option<&str>) -> Attemp
                 json!({"source_job_id":id,"reason":"","prior_version":version}),
             )
             .await?;
-            one(sqlx::query(
-                "insert into portal_publication.receipts(actor_id,request_id,payload,result)
-              values($1::text::uuid,$2::text::uuid,$3::text::jsonb,$4::text::uuid)",
-            )
-            .bind(actor)
-            .bind(request)
-            .bind(payload)
-            .bind(id)
-            .execute(&mut *db)
-            .await?)?;
+            one(dao::record(db, actor, request, &payload, id).await?)?;
         }
     }
-    sqlx::query("select set_config('request.jwt.claims',$1,true)")
-        .bind(prior.unwrap_or_default())
-        .execute(db)
-        .await?;
+    dao::claims(db, prior.unwrap_or_default(), None).await?;
     Ok(())
 }
 
@@ -166,15 +123,10 @@ async fn content(db: &mut PgConnection, id: &str, job: &PgRow) -> Attempt<bool> 
             return Ok(true);
         }
     }
-    sqlx::query("select set_config('luminovia.publication_materials',$1,true)")
-        .bind(id)
-        .execute(&mut *db)
-        .await?;
+    dao::materials(db, id).await?;
     let found = luminovia_backend::invoice_repository::scheduled::material_evidence(db).await?;
     // A database error aborts the enclosing savepoint, including its scope.
-    sqlx::query("select set_config('luminovia.publication_materials','',true)")
-        .execute(db)
-        .await?;
+    dao::materials(db, "").await?;
     found.ok_or(Blocked("22023"))
 }
 
@@ -202,28 +154,14 @@ async fn validate(db: &mut PgConnection, id: &str, job: &PgRow) -> Attempt<&'sta
             return Err(Blocked("22023"));
         }
         if job.try_get::<bool, _>("company_internal")? {
-            if sqlx::query("select id from portal_publication.company for share")
-                .fetch_optional(&mut *db)
-                .await?
-                .is_none()
-                || !job.try_get::<bool, _>("roster")?
-            {
+            if !dao::company(db).await? || !job.try_get::<bool, _>("roster")? {
                 return Err(Blocked("22023"));
             }
         }
     }
     // Refresh after binding the publishing actor and locking the request.
     // The earlier audience check ran under the scheduler's identity.
-    let mut slots =
-        sqlx::query_scalar::<_, String>("select starts_at::text from portal_publication.slots")
-            .fetch(db);
-    let mut first: Option<jiff::Timestamp> = None;
-    while let Some(row) = std::future::poll_fn(|cx| slots.as_mut().poll_next(cx)).await {
-        let start = timestamp(&row?)?;
-        first = Some(first.map_or(start, |old| old.min(start)));
-    }
-    drop(slots);
-    let start = first.ok_or(Blocked("22023"))?;
+    let start = timestamp(&dao::first(db).await?.ok_or(Blocked("22023"))?)?;
     let now = jiff::Timestamp::now();
     if start <= now {
         return Err(Blocked("22023"));

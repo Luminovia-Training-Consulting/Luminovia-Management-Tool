@@ -1,3 +1,4 @@
+mod write_dao;
 use super::*;
 pub(super) async fn submit(
     db: &mut PgConnection,
@@ -5,7 +6,7 @@ pub(super) async fn submit(
     course: &schedule::Course,
 ) -> Result<()> {
     let run = root.original["course_run_id"].as_str().ok_or(STALE)?;
-    let existing=bounded(sqlx::query("select group_id::text,run_id from private.change_details where run_id=$1 and group_id=id limit 50001").bind(run).fetch_all(&mut *db).await?)?;
+    let existing = bounded(write_dao::roots(db, run).await?)?;
     if !existing.is_empty()
         && Context::load(db, &existing)
             .await?
@@ -23,23 +24,11 @@ pub(super) async fn submit(
         .await?
         .ok_or(STALE)?;
     let hash = course.token().ok_or(STALE)?;
-    if sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_CONSENT_REQUESTS)
-        .bind(&root.key)
-        .bind(hash)
-        .execute(&mut *db)
-        .await?
-        .rows_affected()
-        != 1
-    {
+    if !write_dao::reserve(db, &root.key, hash).await? {
         return Err(STALE);
     }
     local_context!(&mut *db, "amend_group" => &root.key).await?;
-    let keys = sqlx::query_scalar::<_, String>(
-        "select id::text from private.replan_claims where id<>$1::text::uuid order by id limit 21",
-    )
-    .bind(&root.claim)
-    .fetch_all(&mut *db)
-    .await?;
+    let keys = write_dao::siblings(db, &root.claim).await?;
     if keys.len() >= 20 {
         return Err(STALE);
     }
@@ -52,20 +41,25 @@ pub(super) async fn submit(
         validation::validate(db, s, &proposed, Some(course), false).await?;
         let encoded = s.encoded()?;
         let teacher = text(&s.row, "lecturer_id")?;
-        let id = sqlx::query_scalar::<_, String>(
-            crate::invoice_repository::business_activity::CREATED_REPLAN_SIBLINGS,
+        let id = write_dao::insert(
+            db,
+            write_dao::Sibling {
+                claim: &key,
+                teacher,
+                reason: &root.reason,
+                original: &encoded,
+                proposed: proposed.to_string(),
+                fingerprint: fingerprint(&encoded),
+                group: &root.key,
+            },
         )
-        .bind(&key)
-        .bind(teacher)
-        .bind(&root.reason)
-        .bind(&encoded)
-        .bind(proposed.to_string())
-        .bind(fingerprint(&encoded))
-        .bind(&root.key)
-        .fetch_one(&mut *db)
         .await?;
-        sqlx::query("insert into private.consent_events(change_id,actor_id,action,previous_version,snapshot) values($1::text::uuid,auth.uid(),'submit',0,$2::text::jsonb)")
- .bind(&id).bind(json!({"reason":root.reason,"proposed":proposed}).to_string()).execute(&mut *db).await?;
+        write_dao::submitted(
+            db,
+            &id,
+            json!({"reason":root.reason,"proposed":proposed}).to_string(),
+        )
+        .await?;
         notify(db, &id, BTreeSet::from([teacher.to_owned()]), false).await?;
     }
     target(db, &root.claim).await
@@ -91,11 +85,7 @@ pub(super) async fn validate(
         if course.token().as_ref() != Some(hash) {
             return Err(STALE);
         }
-    } else if sqlx::query("select id from private.replan_jobs where status<>'filled' limit 1")
-        .fetch_optional(&mut *db)
-        .await?
-        .is_some()
-    {
+    } else if write_dao::unfilled(db).await? {
         return Err(STALE);
     }
     let ids = crate::invoice_repository::projection_dao::replan_claims()
@@ -111,17 +101,9 @@ pub(super) async fn validate(
     )
     .scalar_one::<bool>(&mut *db)
     .await?
+        && !write_dao::lock_lms(db).await?
     {
-        for sql in [
-            "select enabled from private.catalogue_lms_platform for share",
-            "select id from private.replan_company for share",
-            "select organisation_id from private.replan_premium for share",
-        ] {
-            sqlx::query(sql)
-                .fetch_optional(&mut *db)
-                .await?
-                .ok_or(DENIED)?;
-        }
+        return Err(DENIED);
     }
     Ok(())
 }

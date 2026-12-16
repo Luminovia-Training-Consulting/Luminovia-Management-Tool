@@ -4,12 +4,12 @@ use sea_query::{Expr, ExprTrait, PostgresQueryBuilder};
 use sea_query_sqlx::{SqlxBinder, SqlxValues};
 use sqlx::AssertSqlSafe;
 
-pub(super) fn statement(query: &impl SqlxBinder) -> (AssertSqlSafe<String>, SqlxValues) {
+pub fn statement(query: &impl SqlxBinder) -> (AssertSqlSafe<String>, SqlxValues) {
     let (sql, args) = query.build_sqlx(PostgresQueryBuilder);
     (AssertSqlSafe(sql), args)
 }
 
-pub(super) fn text(column: &'static str) -> Expr {
+pub fn text(column: &'static str) -> Expr {
     Expr::col(column).cast_as("text")
 }
 
@@ -32,12 +32,12 @@ mod tests {
     }
 }
 
-pub(super) fn uuid(value: &str) -> Expr {
+pub fn uuid(value: &str) -> Expr {
     Expr::val(value.to_owned()).cast_as("text").cast_as("uuid")
 }
 
 /// Bind one array even for large batches. Keep the indexed UUID column uncast.
-pub(super) fn uuid_set(column: &'static str, keys: &[impl AsRef<str>]) -> Expr {
+pub fn uuid_set(column: &'static str, keys: &[impl AsRef<str>]) -> Expr {
     let ids: Vec<String> = keys.iter().map(|s| s.as_ref().to_owned()).collect();
     Expr::col(column).eq(sea_query::extension::postgres::PgFunc::any(
         Expr::val(ids).cast_as("text[]").cast_as("uuid[]"),

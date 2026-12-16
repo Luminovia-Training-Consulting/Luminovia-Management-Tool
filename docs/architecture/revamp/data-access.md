@@ -129,6 +129,33 @@ Outside these areas the boundaries cover individual operations. Other operations
 same domains still issue queries directly. In particular the change page
 and webhook adapters still expose PostgreSQL rows to their consumers.
 
+## Scheduler, operator and signed writes
+
+The maintenance and Academy binaries share the Rust SQLx binder with the
+API. The scheduler locks up to 20 due jobs or course runs in due-time and
+identifier order. It skips work held by other transactions and checks the
+current plan again under the lock. The earliest session lookup orders by
+the timestamp column before casting for transport. The comparison with
+the deadline stays in Rust. Candidate reads use a UUID cursor with at most
+100 people per page. Notification inserts keep conflict suppression.
+
+The access guard covers publication, maintenance alerts, Academy operator
+commands, mail delivery and three consent modules. The following native
+statements are still isolated for compatibility.
+
+- Maintenance keeps two fixed table-level SHARE NOWAIT locks. SeaQuery's
+  row locks do not provide the required table-level exclusion.
+- The Academy session DAO keeps fixed transaction setup, SHARE ROW EXCLUSIVE
+  locks and the first-element lookup in the migration ledger. These statements
+  contain no user-supplied SQL. Deployment and database identity are checked
+  before allowing administrative operations.
+- The publication audit and offer status update, six mail delivery calls and
+  thirteen consent writes retain exact statement identities checked by the
+  installer. Replacing them requires changing the matching installer gates.
+  Academy membership now shares generated statement signatures with the
+  installer. Refresh reader permissions before switching the API. Existing
+  signatures remain valid during the rollout.
+
 ## Review a checkout without Node
 
 From the repository root run
@@ -156,11 +183,11 @@ another. Individual files are also checked against their original baseline. Newl
 legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
-The current inventory has 2,643 explicit SQLx query prefixes in 658
-source files. Of these, 1,227 occur in 256 files named `dao.rs` or ending in
+The current inventory has 2,618 explicit SQLx query prefixes in 656
+source files. Of these, 1,361 occur in 273 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 1,188 bound statement calls,
-including 1,177 in reviewed DAOs. The remaining 1,455 SQLx markers form the
+markers alone cannot prove use of a builder. There are 1,305 bound statement calls,
+including 1,294 in DAOs. The remaining 1,313 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
@@ -375,7 +402,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,088 files for review. Comments, documentation
+The current scan flagged 1,070 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

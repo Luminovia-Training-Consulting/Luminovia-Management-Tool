@@ -201,8 +201,7 @@ pub(super) async fn run(mut state: Verified, p: &Permit<'_>) -> Result<()> {
     }
     manifest::storage_absent(db, op).await?;
     preflight::permit(db, p).await?;
-    let result=sqlx::query("update private.removal_operations set applied=true where id=$1::text::uuid and actor_id=auth.uid() and not applied and status in ('pending','failed')")
- .bind(p.operation_id()).execute(db).await?;
+    let result = dao::mark_applied(db, p.operation_id()).await?;
     if result.rows_affected() != 1 {
         return Err(CHANGED);
     }
