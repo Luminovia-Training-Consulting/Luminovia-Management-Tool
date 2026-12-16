@@ -1,5 +1,20 @@
 # Rust data access
 
+## Review criteria for changes
+
+- Keep persistence in typed DAOs. Build queries with SeaQuery and bind
+  request values through SQLx. Keep access rules and transaction boundaries
+  explicit when changing a query or a framework.
+- Check the supported Rust toolchain, maintained dependency versions, feature
+  flags, build cost and upgrade path before adding or replacing a library.
+  Prefer existing workspace components when they meet the requirements.
+- Check empty inputs, query count per request, bounded memory use, batch
+  ordering and index-friendly filters. Measure representative workloads
+  before claiming a performance improvement.
+- Compare behavior against the previous release, including missing rows,
+  stale versions, mixed permissions and rollback on failure. Run the
+  affected Rust tests and exercise the real DAO on disposable storage.
+
 ## Shared read projections
 
 The closed projection DAO shares 399 fixed statement shapes across 406
@@ -603,7 +618,10 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 723 files for review. Comments, documentation
+The current scan flagged 723 files for review. The previous amendment
+signature file has been removed. The new test-only `fixture_dao.rs` is
+flagged because its variable name and SeaQuery table builder form a pair
+of tokens recognized by the scanner. No DDL text is embedded there. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.
@@ -649,6 +667,23 @@ isolated `postgres` database to verify direct and pooled connections.
 Run these five checks with the Rust backend feature set above and
 `--lib -- --ignored --test-threads=1` on that disposable cluster.
 
+### Isolated DAO contracts
+
+Use a separate local database named `lum_dao_contracts` with an empty
+`private` schema owned by the test login. Set `LUMINOVIA_DAO_FIXTURE_SOCKET`
+to its absolute Unix socket directory. In `backend/` run
+`cargo test --locked --features finance-db --lib -- --ignored --test-threads=1`
+when both disposable databases described above are present. For the new
+contracts alone, add the test name filters `payload_dao_reads`,
+`pending_path_attempt`, `grading_keeps`, `selected_financial`,
+`removal_details_preserve` and `slot_dao_locks` after the test options.
+
+The test-only fixture builds tables with SeaQuery and binds row values
+through the regular SQLx adapter. A collision with an existing table fails
+setup. Each transaction rolls back on drop. These cases check runtime
+bindings, row decoding and selection against minimal relations. They do
+not install production views, policies or triggers.
+
 ## Release boundaries
 
 The native storage-only profile serves application requests through Rust.
@@ -673,23 +708,22 @@ An older price without a fee retains a zero cost. No historic payments are
 created. Internal earnings remain outside the portal invoice workflow.
 
 
-The revision guard in the reader installer recognizes 36 distinct retired
-statements across 31 views by their exact UTF-8 SHA-256 digests. Two
+The revision guard in the reader installer recognizes 45 distinct retired
+statements across 38 views by their exact UTF-8 SHA-256 digests. Two
 statements each require two projections. The organisation start-time
 query also needs the claims projection, and the reconciliation query
 needs both terms and gross amounts. All other pins belong to a single
 projection. The current allowlists use the same builders as the DAOs. The authorized-reader predicate still applies to every match. These pins protect older callers during rollout. Retire them only after all such readers are gone. The period DAO has no inline signature allowance.
 
-For the 21 additional views the previous 24 statements were compared
+For 28 views the previous 33 statements were compared
 byte for byte between revisions `5fd07786` and `af8a555`. A local
 PostgreSQL 17.12 check substituted candidate text for `current_query()`
-in the actual installer output. Each of the 21 views was checked against
-27 current statements, 24 previous statements, all 51 with appended
+in the actual installer output. Each of the 28 views was checked against
+36 current statements, 33 previous statements, all 69 with appended
 whitespace and an unknown statement, with and without authorization.
-All 4,326 comparisons matched. Another 705 checks covered the two claim
+All 7,784 comparisons matched. Another 705 checks covered the two claim
 guards, the six source-specific assignment inserts, the profile lock,
 occupied times and Academy boundaries. These checks isolate the guards.
-Installed
-roles, callers and actual application traffic still require verification.
+Installed roles, callers and actual application traffic still require verification.
 
 Academy offboarding now builds all 17 projections with SeaQuery. The offline psql transport uses fixed transaction directives and literal constants from the DAO only. Rust checks the complete stream before writing the terminal marker.

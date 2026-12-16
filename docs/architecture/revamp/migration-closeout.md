@@ -20,6 +20,16 @@ Die zehn Aufgaben stehen im [Aufgabenregister](control/tasks.json). Der lokale P
 | MIG-09 · Übergangspfade | Worker 2 und 6 | Alle Ausweichpfade für alte Aufrufer, Paketformate und Worker inventarisieren. Umschaltung und kontrollierte Ablehnung veralteter Aufrufe prüfen, dann Kompatibilitätscode entfernen. |
 | [MIG-10 · KVM 1](retained-data.md) | Integration und Datenbetrieb | Datenübernahme einschließlich Storage und fachlicher Zuordnung vollständig abgleichen. Installiertes Release, effektive Rechte und laufende Dienste auf der einzigen Produktionsinstanz bestätigen. |
 
+## Technische Prüfkriterien
+
+Für jedes Arbeitspaket gelten die [Kriterien zur Framework- und DAO-Auswahl](data-access.md#review-criteria-for-changes). Die Prüfung umfasst die Wartung der Abhängigkeiten, typisierte Datenzugriffe, die Anzahl der Datenbankaufrufe und das Verhalten bei leeren, unvollständigen oder veralteten Daten. Bei geänderten Zugriffsrechten müssen auch Ablehnungen geprüft werden.
+
+### Nächste Prüfung der Löschvorschau
+
+- Einfache Zuordnungen über Auftrags-ID, gespeicherte ID-Mengen und die Kombination aus Auftrag und Honoraranspruch in typisierte SeaQuery-Ausdrücke überführen. Bestehende Prüfsummen der Löschpläne müssen identisch bleiben.
+- Für Administration und eingeschränkte Rollen die Schlüssel in Vorschau und Ausführung vergleichen. Leere Mengen, fremde Aufträge, fehlende Werte und blockierende Fremdschlüssel mitprüfen. Die Schlüsselauswahl muss vor dem ersten Löschvorgang feststehen.
+- Komplexe Zuordnungen für Organisationen, Kursdaten, Benachrichtigungen und Finanzbelege separat prüfen. Gespeicherte Plandaten dürfen keine ausführbaren Anweisungen liefern.
+
 ## Was bis zur Abnahme fehlt
 
 - [ ] **Datenbetrieb · Bestand vollständig abgleichen.** Vor und nach der Umstellung denselben konsistenten Datenstand vergleichen. Bei laufenden Schreibzugriffen die Differenz bis zum Umschaltzeitpunkt nachführen. Pro Tabelle und Mandant Anzahl, fehlende und zusätzliche Schlüssel, normalisierte Zeilenprüfsummen, Fremdschlüssel und Sequenzen abgleichen. Auth-IDs, Rollen, Verträge, Kurszuweisungen, Termine, Belege und offene Versandaufträge einbeziehen. Storage-Metadaten gegen die tatsächlichen Objektschlüssel, Größen und Inhaltsprüfsummen prüfen. Übernommene Daten im selben Cluster ebenfalls prüfen. Jede gewollte Transformation mit Quell- und Zielregel dokumentieren. Keine ungeklärten Abweichungen, Dubletten oder verwaisten Objekte zulassen.
@@ -74,7 +84,7 @@ Für jeden Punkt einen datierten Beleg mit Commit, Umgebung, Prüfbefehl, Ergebn
 - Die Exporte für Objekte, Rechte und Abhängigkeiten laufen jetzt über Rust. Die beiden bisherigen SQL-Dateien wurden nach [lokalen Vergleichen](closeout-database.md) entfernt. Damit verblieben 12 SQL-Dateien und 741 Dateien mit Treffern im Textscan.
 - Nach dem Vergleich der 17 Academy-Abschnitte verblieben 11 SQL-Dateien und 739 Dateien mit Texttreffern. Zu diesem Zeitpunkt schützte die Kurs-Testdatei beide historischen Installationsreihenfolgen.
 - Die Supabase-Demodaten und die leere Initialisierungsdatei wurden mit dem ungenutzten Entwicklungsprofil und seinem Reset-Skript entfernt. Danach verblieben acht SQL-Dateien. Die sieben eingebundenen Upstream-Skripte bleiben bis zum geprüften Ersatz erhalten.
-- Der Rust-Ersatz für die private Dokumentregistrierung bestand 22 Prüfgruppen auf PostgreSQL 17. Die SQL-Testdatei ist entfernt. Der repositoryweite Textscan markiert nach dem Entfernen früherer Abfragetexte 723 Dateien zur Prüfung. Darunter sind auch Kommentare und Tests. Die 24 früheren Signaturen für 21 Ansichten sind als Prüfsummen erfasst. Auf PostgreSQL 17.12 bestanden 4.326 Vergleiche der erzeugten Zugriffsbedingungen und 705 weitere Prüfungen für Aufträge, Terminbuchungen und Academy. Der Test der installierten Rollen und Schreibvorgänge steht noch aus.
+- Der Rust-Ersatz für die private Dokumentregistrierung bestand 22 Prüfgruppen auf PostgreSQL 17. Die SQL-Testdatei ist entfernt. Der repositoryweite Textscan markiert nach dem Entfernen früherer Abfragetexte 723 Dateien zur Prüfung. Darunter sind auch Kommentare und Tests. Die 33 früheren Signaturen für 28 Ansichten sind als Prüfsummen erfasst. Auf PostgreSQL 17.12 bestanden 7.784 Vergleiche der erzeugten Zugriffsbedingungen und 705 weitere Prüfungen für Aufträge, Terminbuchungen und Academy. Die sechs neuen [DAO-Integrationstests](data-access.md#isolated-dao-contracts) bestanden mit isolierten Tabellen auf PostgreSQL 17.12. Geprüft wurden sechs Schreibziele für Termine, Lernmaterialien, Lernpfade, Bewertung, Honorarabrechnung und Benachrichtigungsdetails. Die produktiven Rollen, Views und Trigger sind separat zu prüfen.
 
 
 ### Transaktionen und geplante Veröffentlichungen

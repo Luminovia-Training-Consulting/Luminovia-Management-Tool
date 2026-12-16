@@ -6,7 +6,17 @@ use sqlx::AssertSqlSafe;
 
 pub fn statement(query: &impl SqlxBinder) -> (AssertSqlSafe<String>, SqlxValues) {
     let (sql, args) = query.build_sqlx(PostgresQueryBuilder);
-    (AssertSqlSafe(sql), args)
+    (rendered(sql), args)
+}
+
+// Only this module may vouch for output from the typed builders.
+fn rendered(sql: String) -> AssertSqlSafe<String> {
+    AssertSqlSafe(sql)
+}
+
+#[cfg(test)]
+pub(super) fn fixture_table(table: &sea_query::TableCreateStatement) -> AssertSqlSafe<String> {
+    rendered(table.build(PostgresQueryBuilder))
 }
 
 pub fn text(column: &'static str) -> Expr {

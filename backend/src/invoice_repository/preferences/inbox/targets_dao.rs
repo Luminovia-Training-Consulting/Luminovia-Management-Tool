@@ -197,3 +197,7 @@ fn removal_reader_only_accepts_the_bound_pair_lookup() {
         sea_query::Value::from(vec!["event-a".to_owned(), "event-b".to_owned()])
     );
 }
+
+#[cfg(test)]
+#[path = "targets_dao_pg_test.rs"]
+mod isolated_pg_test;

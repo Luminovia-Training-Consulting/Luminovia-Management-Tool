@@ -6,6 +6,10 @@ use super::{
 use crate::invoice_repository::period::{elapsed, stamp};
 use sqlx::PgConnection;
 use std::collections::{BTreeMap, HashMap, HashSet};
+
+#[cfg(test)]
+#[path = "reconciliation/dao_postgres_tests.rs"]
+mod dao_postgres_tests;
 const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

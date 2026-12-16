@@ -289,37 +289,15 @@ pub(super) fn allowed(view: &str) -> &'static [&'static str] {
         ]
         .map(|q| statement(&q).0.0)
     });
-    use super::legacy_signatures as old;
-    static LIST: LazyLock<[&str; 18]> = LazyLock::new(|| {
-        [
-            old::SERIES_VERSIONS,
-            &SQL[0],
-            old::SUBMISSION_VERSIONS,
-            &SQL[1],
-            old::SERIES,
-            &SQL[2],
-            old::SUBMISSION,
-            &SQL[3],
-            old::CORRECTION_VERSIONS,
-            &SQL[4],
-            old::CORRECTION,
-            &SQL[5],
-            old::CHANGE_VERSIONS,
-            &SQL[6],
-            old::CHANGE,
-            &SQL[7],
-            old::AMOUNTS,
-            &SQL[8],
-        ]
-    });
+    static LIST: LazyLock<[&str; 9]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
     match view {
-        "series_versions" => &LIST[..4],
-        "series_terms" => &LIST[4..8],
-        "correction_versions" => &LIST[8..10],
-        "correction_terms_v2" => &LIST[10..12],
-        "change_versions" => &LIST[12..14],
-        "change_source_v4" => &LIST[14..16],
-        "discovery_owned_amounts" => &LIST[16..],
+        "series_versions" => &LIST[..2],
+        "series_terms" => &LIST[2..4],
+        "correction_versions" => &LIST[4..5],
+        "correction_terms_v2" => &LIST[5..6],
+        "change_versions" => &LIST[6..7],
+        "change_source_v4" => &LIST[7..8],
+        "discovery_owned_amounts" => &LIST[8..],
         _ => &[],
     }
 }

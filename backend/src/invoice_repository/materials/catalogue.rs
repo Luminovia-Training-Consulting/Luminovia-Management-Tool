@@ -3,6 +3,9 @@
 use super::*;
 mod dao;
 mod index;
+#[cfg(test)]
+#[path = "catalogue_payload_dao_test.rs"]
+mod payload_dao_test;
 pub(in crate::invoice_repository) use dao::signatures;
 
 #[derive(Deserialize)]

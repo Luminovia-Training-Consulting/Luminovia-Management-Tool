@@ -169,3 +169,6 @@ pub(super) async fn academy_check(db: &mut PgConnection) -> Result<Option<Academ
     }
     Ok(check)
 }
+
+#[cfg(test)]
+mod test_dao;

@@ -17,6 +17,9 @@ pub use academy::{
     academy_role_hooks,
 };
 pub mod builder;
+#[cfg(test)]
+#[path = "invoice_repository/fixture_dao.rs"]
+mod dao_fixture;
 pub mod scoped_worker_dao;
 pub mod worker_receipts_dao;
 pub(crate) mod journal_dao;

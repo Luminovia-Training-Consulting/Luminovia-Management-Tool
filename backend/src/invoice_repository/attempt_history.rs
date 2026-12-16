@@ -28,6 +28,9 @@ fn retain_latest(current: &mut BTreeMap<String, Attempt>, assignment: String, ne
 }
 
 pub(super) async fn load(db: &mut PgConnection, scope: Scope<'_>) -> Result<Vec<PgRow>, ReadError> {
+    if matches!(scope, Scope::Grade([])) {
+        return Ok(Vec::new());
+    }
     let require_all = matches!(scope, Scope::Grade(_));
     let mut current = BTreeMap::new();
     {
@@ -40,12 +43,17 @@ pub(super) async fn load(db: &mut PgConnection, scope: Scope<'_>) -> Result<Vec<
             }
         }
     }
-    if current.is_empty() {
-        return Ok(vec![]);
+    // A pending path attempt hides older releases. Only discard it after
+    // reduction. Grading still needs the row even without a review.
+    let count = current.len();
+    let (attempts, versions): (Vec<_>, Vec<_>) = current
+        .into_values()
+        .filter(|(_, _, version)| require_all || version.is_some())
+        .map(|(_, attempt, version)| (attempt, version))
+        .unzip();
+    if attempts.is_empty() {
+        return Ok(Vec::new());
     }
-    let (attempts, versions): (Vec<_>, Vec<_>) =
-        current.into_values().map(|(_, a, v)| (a, v)).unzip();
-    let count = attempts.len();
     let rows = dao::details(db, require_all, attempts, versions).await?;
     if rows.len() > count || (require_all && rows.len() != count) {
         return Err(ReadError::Invalid);
@@ -77,3 +85,7 @@ fn pending_attempt_supersedes_released_reviews_regardless_of_fetch_order() {
         assert_eq!(current["two"], (1, "other".into(), Some(2)));
     }
 }
+
+#[cfg(test)]
+#[path = "attempt_history/dao_test.rs"]
+mod dao_test;

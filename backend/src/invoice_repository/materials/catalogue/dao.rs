@@ -120,6 +120,9 @@ pub(super) async fn payloads(
     if ids.len() > BATCH || ids.len() != versions.len() {
         return Err(INVALID);
     }
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
     let (sql, args) = statement(&payload_query(ids, versions));
     let mut rows = sqlx::query_with(sql, args).fetch(db);
     let mut payloads = Vec::with_capacity(ids.len());

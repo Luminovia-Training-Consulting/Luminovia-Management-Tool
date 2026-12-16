@@ -149,6 +149,40 @@ const PREVIOUS: &[(&str, &[&str])] = &[
         "earning_terms",
         &["76d204f9bbf17aabd2b89b4b5af49d98cca6702c6ba4aa112d57d1b1db2d5929"],
     ),
+    (
+        "series_versions",
+        &[
+            "1233bc546fcfa1e9e807e487ceb16848d5bd8db0614cdcdd7fd1be0db35889f2",
+            "ae22dbf7f0e7364ae22b66a9ad688250f46c6ce6c9e62c648296c59e635a2e73",
+        ],
+    ),
+    (
+        "series_terms",
+        &[
+            "7f59a60e6fbd5c1f19d181dacfa9d07ffe764d2cf71c8d71335ed9c245b06c3f",
+            "a2855e4bae062e4f4fdd71599b649f8c46515baa47107c1d6737c65e48768779",
+        ],
+    ),
+    (
+        "correction_versions",
+        &["7952386704bb1e19b3de4a36d1b84ebbb9f86a48994f67f45c26b33ad6dd9f5f"],
+    ),
+    (
+        "correction_terms_v2",
+        &["c1b7dfaceae4a672b5b519170c17cb04aac02db8c7fd1d253d0650fda3214981"],
+    ),
+    (
+        "change_versions",
+        &["5873eb768c9464aeb368337a49701812317af6226ee16c23dd92c391f24f3327"],
+    ),
+    (
+        "change_source_v4",
+        &["543a9dde9ff6d88887a137f41d2056b427ebf41cb71080eb4d677506e2c09fb5"],
+    ),
+    (
+        "discovery_owned_amounts",
+        &["aa090447cacb59005e815b943c30704259670dbab5ecdf08b39ae97f5ccecc47"],
+    ),
 ];
 
 pub(super) fn predicate(view: &str, current: &[&str]) -> io::Result<Option<String>> {
@@ -244,7 +278,7 @@ mod tests {
             ])
         );
         assert_eq!(seen.values().filter(|names| names.len() > 1).count(), 2);
-        assert_eq!(seen.len(), 36);
+        assert_eq!(seen.len(), 45);
     }
     #[test]
     fn ordinary_guards_are_unchanged_and_reject_delimiter_collisions() {

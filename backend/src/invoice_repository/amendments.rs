@@ -43,7 +43,6 @@ pub(super) fn total(row: &PgRow) -> Result<Value> {
     Ok(json!({"total_amount":money(cents(total)?.into())?,"currency":currency}))
 }
 
-mod legacy_signatures;
 mod terms_dao;
 pub(super) use super::period::Starts::{
     Archive as ARCHIVE_STARTS, Release as RELEASE_STARTS, Reveal as REVEAL_STARTS,
