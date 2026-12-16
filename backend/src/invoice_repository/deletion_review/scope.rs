@@ -1,6 +1,7 @@
 use super::*;
 mod links_dao;
 use authority::Actor;
+use key_filter::Key;
 mod course;
 mod job;
 #[derive(Default)]
@@ -131,21 +132,15 @@ impl Scope {
             "chat_room" => "public.chat_rooms",
             _ => remaining::root(kind).map_or_else(|| root(kind), Ok)?,
         };
-        s.add(table, format!("x.id='{id}'::uuid"));
+        s.add(table, Key::Id.one(&id));
         match kind {
             "document" => {
-                s.add(
-                    "public.document_versions",
-                    format!("x.document_id='{id}'::uuid"),
-                );
+                s.add("public.document_versions", Key::Document.one(&id));
                 s.add("public.profile_avatars",format!("x.document_version_id in(select id from public.document_versions where document_id='{id}'::uuid)"));
             }
             "assignment" => {
-                s.add(
-                    "public.assignment_sessions",
-                    format!("x.claim_id='{id}'::uuid"),
-                );
-                s.add("public.claim_events", format!("x.claim_id='{id}'::uuid"));
+                s.add("public.assignment_sessions", Key::Claim.one(&id));
+                s.add("public.claim_events", Key::Claim.one(&id));
                 s.add("public.notifications",format!("(x.resource_id='{id}'::uuid and x.kind in('claim_confirmed','claim_cancelled')) or (x.kind='session_reminder' and x.resource_id in(select id from public.assignment_sessions where claim_id='{id}'::uuid))"));
                 s.add(
                     "private.job_lifecycle_requests",
@@ -154,18 +149,9 @@ impl Scope {
             }
             "job" => {
                 s.add("public.notifications",format!("x.resource_id='{id}'::uuid and x.kind in('job_matching','job_reopened','job_waitlist_available')"));
-                s.add(
-                    "private.client_course_requests",
-                    format!("x.job_id='{id}'::uuid"),
-                );
-                s.add(
-                    "private.job_commission_offers",
-                    format!("x.job_id='{id}'::uuid"),
-                );
-                s.add(
-                    "private.course_run_job_requests",
-                    format!("x.job_id='{id}'::uuid"),
-                );
+                s.add("private.client_course_requests", Key::Job.one(&id));
+                s.add("private.job_commission_offers", Key::Job.one(&id));
+                s.add("private.course_run_job_requests", Key::Job.one(&id));
                 s.add(
                     "private.job_lifecycle_requests",
                     format!("x.result='{id}'::uuid or x.payload->>'job_id'='{id}'"),
@@ -383,7 +369,7 @@ impl Scope {
 mod edges;
 mod relations;
 
-fn array(ids: &[String]) -> String {
+pub(super) fn array(ids: &[String]) -> String {
     format!("'{{{}}}'::uuid[]", ids.join(","))
 }
 

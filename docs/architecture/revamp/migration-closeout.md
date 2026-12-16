@@ -24,11 +24,11 @@ Die zehn Aufgaben stehen im [Aufgabenregister](control/tasks.json). Der lokale P
 
 Für jedes Arbeitspaket gelten die [Kriterien zur Framework- und DAO-Auswahl](data-access.md#review-criteria-for-changes). Die Prüfung umfasst die Wartung der Abhängigkeiten, typisierte Datenzugriffe, die Anzahl der Datenbankaufrufe und das Verhalten bei leeren, unvollständigen oder veralteten Daten. Bei geänderten Zugriffsrechten müssen auch Ablehnungen geprüft werden.
 
-### Nächste Prüfung der Löschvorschau
+### Löschvorschau und Bestätigung
 
-- Einfache Zuordnungen über Auftrags-ID, gespeicherte ID-Mengen und die Kombination aus Auftrag und Honoraranspruch in typisierte SeaQuery-Ausdrücke überführen. Bestehende Prüfsummen der Löschpläne müssen identisch bleiben.
-- Für Administration und eingeschränkte Rollen die Schlüssel in Vorschau und Ausführung vergleichen. Leere Mengen, fremde Aufträge, fehlende Werte und blockierende Fremdschlüssel mitprüfen. Die Schlüsselauswahl muss vor dem ersten Löschvorgang feststehen.
-- Komplexe Zuordnungen für Organisationen, Kursdaten, Benachrichtigungen und Finanzbelege separat prüfen. Gespeicherte Plandaten dürfen keine ausführbaren Anweisungen liefern.
+- Rust erstellt typisierte Abfragen für UUID-Vergleiche, gespeicherte ID-Mengen und die gemeinsame Prüfung von Auftrag und Honoraranspruch. Die Schreibweise für die Prüfsumme bleibt erhalten. Zusammengefasste Alternativen auf derselben Spalte verwenden einen gebundenen Parameter.
+- Die historischen Tests liefen mit simulierten Auth-Rollen über einen lokalen PostgreSQL-17.12-Socket und Supabase Vault 0.3.2. Acht Gruppen aus `company-job-deletion-db-tests.mjs`, die Prüfung aus `deletion-review-db-tests.mjs` und alle 44 Gruppen aus `permanent-deletion-db-tests.mjs` bestanden. Diese Tests prüfen die bisherigen Datenbankregeln. Der Rust-Test `deletion_key_filters_match_compatibility_and_preserve_scope` vergleicht die ausgewählten Schlüssel separat.
+- Offen bleiben der vollständige Vergleich von Vorschau und physischer Löschung über die native API sowie komplexe Regeln für Organisationen, Kursdaten, Benachrichtigungen und Finanzbelege. Schlüssel müssen vor dem ersten Löschvorgang feststehen. Gespeicherte Plandaten dürfen keine ausführbaren Anweisungen liefern.
 
 ## Was bis zur Abnahme fehlt
 

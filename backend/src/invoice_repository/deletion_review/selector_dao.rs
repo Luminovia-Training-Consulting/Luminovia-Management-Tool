@@ -33,12 +33,6 @@ fn parameter(sql: &mut String, args: &mut Vec<Expr>, expr: Expr) -> Result<()> {
     args.push(expr);
     write!(sql, "${}", args.len()).map_err(|_| INVALID)
 }
-fn uuid_values(value: &str) -> Result<Vec<String>> {
-    if value.is_empty() {
-        return Ok(vec![]);
-    }
-    value.split(',').map(uuid).collect()
-}
 fn list(mut input: &str) -> Result<(Vec<String>, &str)> {
     let mut items = Vec::new();
     loop {
@@ -59,10 +53,18 @@ fn list(mut input: &str) -> Result<(Vec<String>, &str)> {
 /// Emit a parenthesized predicate so scope disjunctions can never escape
 /// a subsequent permission, retention or FK condition. Preserve array binds
 /// for large frozen key sets instead of spending one parameter per row.
-pub(super) fn predicate(mut input: &str) -> Result<Expr> {
+pub(super) fn predicate(input: &str) -> Result<Expr> {
     if input.trim().is_empty() || input.len() > BYTES {
         return Err(INVALID);
     }
+    if let Some(keys) = key_filter::lower(input)? {
+        return Ok(keys);
+    }
+    compatibility(input)
+}
+
+// Nested joins and policy expressions still use the legacy notation.
+fn compatibility(mut input: &str) -> Result<Expr> {
     let mut sql = String::with_capacity(input.len().min(4096));
     let mut args = Vec::new();
     sql.push('(');
@@ -122,7 +124,7 @@ pub(super) fn predicate(mut input: &str) -> Result<Expr> {
         let (value, tail) = literal(token)?;
         input = tail;
         if let Some(inner) = value.strip_prefix('{').and_then(|v| v.strip_suffix('}')) {
-            let values = uuid_values(inner)?;
+            let values = key_filter::uuid_values(inner)?;
             parameter(&mut sql, &mut args, Expr::val(values).cast_as("text[]"))?;
         } else if parse_uuid_bytes(&value).is_ok() {
             parameter(&mut sql, &mut args, Expr::val(value).cast_as("text"))?;
@@ -179,3 +181,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod key_test_dao;

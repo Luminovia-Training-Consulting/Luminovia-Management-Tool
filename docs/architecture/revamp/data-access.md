@@ -467,7 +467,17 @@ nullable condition cannot establish ownership in a confirmed removal.
 Independent query arms keep their own overflow sentinels. An existing
 invoice or contract protects the document even with a matching scope.
 
-One transitional selector adapter remains in `deletion_review/selector_dao.rs`.
+Deletion key filters retain the canonical review text, including duplicate
+entries and their original order. `deletion_review/key_filter.rs` recognizes
+complete UUID equalities and UUID sets on a closed list of columns.
+The same representation covers the child alias and the parent alias used
+in foreign-key checks. Repeated alternatives on one column use one bound
+array. The revenue ledger requires both job identity and membership of
+the claim in the reviewed set. Empty sets match no rows. The caller still
+applies its own role, retention and coverage conditions.
+
+One transitional selector adapter remains in `deletion_review/selector_dao.rs`
+for mixed columns, nested queries, JSON and other complex rules.
 It consumes only scope predicates reconstructed by Rust. Previously saved
 plan text must never be executed. The adapter binds UUIDs and key arrays,
 including PostgreSQL composite keys with quoted punctuation. It retains
@@ -676,7 +686,7 @@ to its absolute Unix socket directory. In `backend/` run
 when both disposable databases described above are present. For the new
 contracts alone, add the test name filters `payload_dao_reads`,
 `pending_path_attempt`, `grading_keeps`, `selected_financial`,
-`removal_details_preserve` and `slot_dao_locks` after the test options.
+`removal_details_preserve` `slot_dao_locks` and `deletion_key_filters` after the test options.
 
 The test-only fixture builds tables with SeaQuery and binds row values
 through the regular SQLx adapter. A collision with an existing table fails

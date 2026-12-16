@@ -1,3 +1,4 @@
+use super::super::key_filter::Keys;
 use super::*;
 pub(super) async fn children(
     db: &mut PgConnection,
@@ -66,7 +67,7 @@ fn notify(s: &mut Scope, p: &str) {
 pub(super) async fn run(db: &mut PgConnection, c: &Catalog, a: &Actor, id: &str) -> Result<Scope> {
     let id = uuid(id)?;
     let mut s = Scope::base(c, "job", &id)?;
-    let by_job = format!("x.job_id='{id}'::uuid");
+    let by_job = Key::Job.one(&id);
     s.add("private.course_offer_mail_publications", &by_job);
     let mut notice = format!("x.kind='course_offer_published' and x.resource_id='{id}'::uuid");
     let mut claims = vec![];
@@ -87,27 +88,21 @@ pub(super) async fn run(db: &mut PgConnection, c: &Catalog, a: &Actor, id: &str)
             links_dao::job_links(db, &id, &claims, &rooms).await?;
         let sessions = array(&sessions);
         let messages = array(&messages);
-        let w = array(&w);
-        let subs = array(&subs);
-        let repl = array(&repl);
-        let cl = array(&claims);
-        s.add(
-            "private.claim_revenue_ledger",
-            format!("{by_job} and x.claim_id=any({cl})"),
-        );
-        s.add(
-            "private.company_lecturer_decisions",
-            format!("x.claim_id=any({cl})"),
-        );
+        let w = Keys::new(&w);
+        let subs = Keys::new(&subs);
+        let repl = Keys::new(&repl);
+        let cl = Keys::new(&claims);
+        s.add("private.claim_revenue_ledger", key_filter::ledger(&id, &cl));
+        s.add("private.company_lecturer_decisions", Key::Claim.many(&cl));
         s.add("private.emergency_assignment_days", &by_job);
-        s.add("private.assignment_withdrawals", format!("x.id=any({w})"));
+        s.add("private.assignment_withdrawals", Key::Id.many(&w));
         s.add(
             "private.assignment_withdrawal_commands",
-            format!("x.withdrawal_id=any({w})"),
+            Key::Withdrawal.many(&w),
         );
-        s.add("private.job_substitutions", format!("x.id=any({subs})"));
-        s.add("private.replacement_offers", format!("x.id=any({repl})"));
-        let r = repl.replace("::uuid[]", "::text[]");
+        s.add("private.job_substitutions", Key::Id.many(&subs));
+        s.add("private.replacement_offers", Key::Id.many(&repl));
+        let r = repl.to_string().replace("::uuid[]", "::text[]");
         s.add(
             "private.replacement_requests",
             format!("x.result->>'id'=any({r}) or x.payload->>'offer'=any({r})"),
@@ -151,11 +146,8 @@ pub(super) async fn run(db: &mut PgConnection, c: &Catalog, a: &Actor, id: &str)
         s.add(t, &by_job);
     }
     if a.admin {
-        let cl = array(&claims);
-        s.add(
-            "private.training_assignment_delivery",
-            format!("x.claim_id=any({cl})"),
-        );
+        let cl = Keys::new(&claims);
+        s.add("private.training_assignment_delivery", Key::Claim.many(&cl));
         s.add(
             "private.partial_teaching_replacements",
             format!("x.source_claim_id=any({cl}) and x.replacement_claim_id=any({cl})"),
@@ -201,12 +193,13 @@ async fn invoices(db: &mut PgConnection, s: &mut Scope, claims: &[String]) -> Re
         return Ok(());
     }
     let docs = links_dao::invoice_docs(db, &invoices).await?;
-    let inv = array(&invoices);
-    s.add("public.invoices", format!("x.id=any({inv})"));
-    s.add("public.invoice_items", format!("x.invoice_id=any({inv})"));
-    s.add("public.documents", format!("x.id=any({})", array(&docs)));
+    let inv = Keys::new(&invoices);
+    let docs = Keys::new(&docs);
+    s.add("public.invoices", Key::Id.many(&inv));
+    s.add("public.invoice_items", Key::Invoice.many(&inv));
+    s.add("public.documents", Key::Id.many(&docs));
     for t in ["public.document_versions", "private.document_organisation"] {
-        s.add(t, format!("x.document_id=any({})", array(&docs)));
+        s.add(t, Key::Document.many(&docs));
     }
     notify(
         s,
