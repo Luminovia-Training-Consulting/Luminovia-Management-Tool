@@ -4,12 +4,15 @@
 mod delivery_inputs;
 use std::collections::BTreeSet;
 
-// The mixed Compose source has seven mounts. Native Compose omits the
-// upstream pg_net initializer. Historical inventories may still include it.
-// A change to a mount requires review with its upstream source.
+// New standalone releases have no pg_net, Logflare or Supavisor service.
+// Installed inventories can still carry either complete historical set.
+// Keep the system database itself for backups and PostgreSQL upgrades.
 const CATALOGUE: &str = "deploy/hostinger/backups/database-summary.sql";
 const DB: &str = "deploy/hostinger/supabase/upstream/volumes/db/";
-pub(super) const WEBHOOK: &str = "webhooks.sql";
+const WEBHOOK: &str = "webhooks.sql";
+const ANALYTICS: &str = "logs.sql";
+const POOLER: &str = "pooler.sql";
+pub(super) const MIXED_ONLY: [&str; 3] = [WEBHOOK, ANALYTICS, POOLER];
 pub(super) const BOOTSTRAP: &[(&str, &str)] = &[
     (
         "_supabase.sql",
@@ -20,11 +23,11 @@ pub(super) const BOOTSTRAP: &[(&str, &str)] = &[
         "c1d3f5c01e44646c2e533c5a1c111821cc49cb5a4c2534e08cddad61d8fb0339",
     ),
     (
-        "logs.sql",
+        ANALYTICS,
         "f0463ce5030907acef49326d2bffd36002df0718035071be7c99bd7fc897c63d",
     ),
     (
-        "pooler.sql",
+        POOLER,
         "df97ebe148d94cfb92a5e37ebf972dfd496be195f0915ecf14396b2cf50efecb",
     ),
     (
@@ -153,19 +156,21 @@ pub(super) fn inventory<'a>(
             return Err("unexpected backend input in native package");
         }
     }
-    if BOOTSTRAP.iter().any(|(file, _)| {
-        let present = files.contains(format!("{DB}{file}").as_str());
-        if *file == WEBHOOK {
-            // Older standalone manifests are still valid upgrade sources.
-            // New build inputs are checked against the exact hash set.
-            !present
-                && (standalone == Some(false)
-                    || files.contains("deploy/hostinger/finance/native-compose.yml"))
-        } else {
-            !present
-        }
-    }) {
+    let has = |file: &str| files.contains(format!("{DB}{file}").as_str());
+    if BOOTSTRAP
+        .iter()
+        .any(|(file, _)| !MIXED_ONLY.contains(file) && !has(file))
+    {
         return Err("missing Supabase initialization script");
+    }
+    // A previous standalone release mounted six scripts, and its predecessor
+    // mounted all seven. A partial pair is never a valid upgrade source.
+    let mixed =
+        standalone == Some(false) || files.contains("deploy/hostinger/finance/native-compose.yml");
+    match MIXED_ONLY.map(has) {
+        [true, true, true] => {}
+        [false, true, true] | [false, false, false] if !mixed => {}
+        _ => return Err("inconsistent Supabase initialization scripts"),
     }
     for required in [
         CATALOGUE,
@@ -184,11 +189,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_complete_historical_and_current_bootstraps_are_installable() {
+        for mask in 0..8 {
+            let scripts: Vec<_> = BOOTSTRAP
+                .iter()
+                .filter(|(file, _)| {
+                    MIXED_ONLY
+                        .iter()
+                        .position(|f| f == file)
+                        .is_none_or(|i| mask & (1 << i) != 0)
+                })
+                .map(|(file, _)| format!("{DB}{file}"))
+                .collect();
+            let paths = scripts.iter().map(String::as_str).chain([
+                CATALOGUE,
+                "deploy/hostinger/Caddyfile",
+                "deploy/hostinger/compose.yml",
+            ]);
+            for profile in [None, Some(true), Some(false)] {
+                let allowed = mask == 7 || (profile != Some(false) && matches!(mask, 0 | 6));
+                assert_eq!(
+                    inventory(paths.clone(), profile).is_ok(),
+                    allowed,
+                    "{mask} {profile:?}"
+                );
+                assert!(
+                    inventory(
+                        paths
+                            .clone()
+                            .filter(|name| !name.ends_with("/_supabase.sql")),
+                        profile
+                    )
+                    .is_err()
+                );
+            }
+        }
+    }
+
+    #[test]
     fn native_profiles_reject_dev_overlays_and_compressed_initializers() {
         for standalone in [true, false] {
             let scripts: Vec<_> = BOOTSTRAP
                 .iter()
-                .filter(|(file, _)| !standalone || *file != WEBHOOK)
+                .filter(|(file, _)| !standalone || !MIXED_ONLY.contains(file))
                 .map(|(file, _)| format!("{DB}{file}"))
                 .collect();
             let paths = scripts.iter().map(String::as_str).chain([

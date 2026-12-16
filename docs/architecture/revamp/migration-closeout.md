@@ -39,10 +39,10 @@ Gezählt mit `git ls-files` und Endung `.sql`. Die ersten sieben Pfade sind rela
 
 | Datei | Zuständigkeit | Ersatz und Nachweis vor Entfernung |
 | --- | --- | --- |
-| `volumes/db/_supabase.sql` | Supabase-Betrieb | Bereitstellung der Systemdatenbank und ihres Eigentümers im unterstützten Bootstrap nachweisen. |
+| `volumes/db/_supabase.sql` | Supabase-Betrieb | Die Sicherungsprüfung und das PostgreSQL-Upgrade benötigen die Systemdatenbank. Bereitstellung und Eigentümer im unterstützten Bootstrap nachweisen. |
 | `volumes/db/jwt.sql` | Auth-Betrieb | JWT-Laufzeit über unterstützte Konfiguration setzen und Tokenablauf prüfen. |
-| `volumes/db/logs.sql` | Supabase-Betrieb | Eigentümer und Bereitstellung von `_analytics` prüfen oder die Abhängigkeit vom Logdienst ablösen. |
-| `volumes/db/pooler.sql` | Supabase-Betrieb | Bereitstellung von `_supavisor` und Verbindungen des Poolers prüfen. |
+| `volumes/db/logs.sql` | Supabase-Betrieb | Profil 5 läuft laut Compose ohne Logflare und dieses Skript. Vor Entfernung die Nutzung von `_analytics` in anderen Profilen prüfen. |
+| `volumes/db/pooler.sql` | Supabase-Betrieb | Profil 5 enthält weder Supavisor noch dieses Skript. Externe Pooler und die Nutzung von `_supavisor` in anderen Profilen prüfen. |
 | `volumes/db/realtime.sql` | Supabase-Betrieb | Schema `_realtime` und Zustellung an berechtigte Abonnenten nachweisen. |
 | `volumes/db/roles.sql` | Sicherheitsbetrieb | Rollen und Geheimnisse über unterstützte Provisionierung setzen, effektive Rechte und Anmeldung prüfen. |
 | `volumes/db/webhooks.sql` | Backend und Betrieb | Profil 5 lässt den Initialisierer aus. Vor Entfernung alle installierten `pg_net`-Aufrufer und Zustellpfade mit dem Rust-Webhook-Worker abgleichen. |

@@ -10,6 +10,8 @@ use std::{
 #[path = "sync_routes.rs"]
 pub(crate) mod sync_routes;
 
+#[path = "../common/database_mounts.rs"]
+mod database_mounts;
 #[path = "../common/native_compose.rs"]
 mod native_compose;
 #[path = "../common/storage_gateway.rs"]
@@ -106,8 +108,20 @@ fn verify_relay_text(raw: &str) -> Result<(), &'static str> {
 /// Verify the schema-5 no-Edge selfhost compose file from bounded stdin.
 pub(crate) fn verify_native_compose() -> Result<(), &'static str> {
     let raw = input()?;
-    verify_relay_text(&raw)?;
-    if !native_compose::reviewed_layout(&raw) {
+    validate_native_compose(&raw)?;
+    use sha2::{Digest, Sha256};
+    println!(
+        "native-compose-v1 {:x} {:x}",
+        Sha256::digest(include_bytes!("native-gateway.yml")),
+        Sha256::digest(include_bytes!("native-mail-admin.yml"))
+    );
+    Ok(())
+}
+
+fn validate_native_compose(raw: &str) -> Result<(), &'static str> {
+    verify_relay_text(raw)?;
+    database_mounts::check_database_mounts(raw, true).map_err(|_| BAD)?;
+    if !native_compose::reviewed_layout(raw) {
         return Err(BAD);
     }
     let (_, body) = raw.split_once("\nservices:\n").ok_or(BAD)?;
@@ -120,11 +134,13 @@ pub(crate) fn verify_native_compose() -> Result<(), &'static str> {
         || db.contains("psql")
         || db.contains("private.ensure_")
         || db.contains("maintenance.schedule")
-        || raw.contains("webhooks.sql")
     {
         return Err(BAD);
     }
     for forbidden in [
+        "webhooks.sql",
+        "logs.sql",
+        "pooler.sql",
         "supabase/edge-runtime",
         "deno-cache",
         "/home/deno/",
@@ -136,12 +152,6 @@ pub(crate) fn verify_native_compose() -> Result<(), &'static str> {
             return Err(BAD);
         }
     }
-    use sha2::{Digest, Sha256};
-    println!(
-        "native-compose-v1 {:x} {:x}",
-        Sha256::digest(include_bytes!("native-gateway.yml")),
-        Sha256::digest(include_bytes!("native-mail-admin.yml"))
-    );
     Ok(())
 }
 
@@ -299,6 +309,32 @@ mod tests {
     use super::{BAD, validate};
 
     const TEMPLATE: &str = include_str!("../../../../deploy/hostinger/Caddyfile");
+
+    #[test]
+    fn native_activation_requires_only_the_four_reviewed_initializers() {
+        let base = include_str!("../../../../deploy/hostinger/selfhost/compose.yml");
+        let (_, db) = base.split_once("\n  db:\n").unwrap();
+        let (db, _) = db.split_once("    healthcheck:\n").unwrap();
+        let db = db
+            .lines()
+            .filter(|line| {
+                !["webhooks.sql", "logs.sql", "pooler.sql"]
+                    .iter()
+                    .any(|name| line.contains(name))
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let native = format!(
+            "name: luminovia-supabase\nservices:\n{}  # Transactional source\n  db:\n{db}\n{}      interval: 5s\n  auth:\n  rest:\n  realtime:\n  storage:\n  api-gw:\n  mailpit:\nnetworks:\n  backend:\nvolumes:\n  db-config: null\n",
+            include_str!("native-relay.yml"),
+            include_str!("native-health.yml")
+        );
+        assert_eq!(super::validate_native_compose(&native), Ok(()));
+        for file in ["webhooks.sql", "logs.sql", "pooler.sql", "extra.sql"] {
+            let changed = native.replace("/db/_supabase.sql:", &format!("/db/{file}:"));
+            assert_eq!(super::validate_native_compose(&changed), Err(BAD));
+        }
+    }
 
     #[test]
     fn recovery_ingress_requires_the_exact_guard_and_header_policy() {

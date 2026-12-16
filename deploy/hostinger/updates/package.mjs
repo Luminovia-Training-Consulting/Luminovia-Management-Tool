@@ -74,9 +74,11 @@ export function collectBootstrapFiles(sourceRoot, collected, nativeCompose) {
     const placeholder = root + "/init/data.sql";
     if (files.has(placeholder) && plainFile(files.get(placeholder), sourceRoot).size === 0)
         files.delete(placeholder);
-    if (nativeCompose) files.delete(root + "/webhooks.sql");
-    const required = ["_supabase.sql", "jwt.sql", "logs.sql", "pooler.sql", "realtime.sql", "roles.sql"];
-    if (!nativeCompose) required.push("webhooks.sql");
+    const required = ["_supabase.sql", "jwt.sql", "realtime.sql", "roles.sql"];
+    const compatibility = ["logs.sql", "pooler.sql", "webhooks.sql"];
+    if (nativeCompose) {
+        for (const name of compatibility) files.delete(root + "/" + name);
+    } else required.push(...compatibility);
     if (files.size !== required.length ||
         required.some(name => !files.has(root + "/" + name)) ||
         [...collected.keys()].some(path => path.startsWith(root + "/")))

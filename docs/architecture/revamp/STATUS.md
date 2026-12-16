@@ -676,10 +676,12 @@ accepts the older combined name column.
 
 The Rust package verifier pins each mounted Supabase initialization script
 and the read-only database inventory used by host maintenance. Profile 4
-retains seven initializers. Profile 5 ships six. It removes the upstream
-webhooks.sql mount that installs pg_net and the HTTP trigger function.
-Company webhook delivery uses the native worker. Older inventories remain
-readable during upgrades. The host updater removes a previous initializer
+retains seven initializers. Profile 5 ships four. It omits logs.sql and pooler.sql because
+the native stack runs neither Logflare nor Supavisor. It also omits
+webhooks.sql, which installs pg_net and the HTTP trigger function.
+The system database is still required by host maintenance.
+Company webhook delivery uses the native worker. Complete older sets of six or seven
+initializers remain readable during upgrades. The host updater removes a previous initializer
 only when the installation recorded its path, the incoming native profile
 omits it and its bytes match the pinned upstream script. A local edit is
 preserved. The package verifier rejects additional backend SQL scripts. The builder omits the empty upstream development seed and

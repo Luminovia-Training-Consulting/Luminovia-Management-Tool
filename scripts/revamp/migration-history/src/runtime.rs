@@ -2,7 +2,7 @@
 //! Compose text. Neither the migration archive nor a database is opened.
 pub(super) mod candidate;
 mod gateway;
-mod images;
+pub(crate) mod images;
 mod inventory;
 pub(super) mod journal;
 pub(super) use inventory::release_prefix;

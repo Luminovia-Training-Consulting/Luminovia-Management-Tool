@@ -79,6 +79,10 @@ MIGRATION_TRANSACTION_TIMEOUT_MS = 240_000
 MIGRATION_BATCH_TIMEOUT_SECONDS = 900
 NATIVE_COMPOSE_RETIREMENTS = {
     "deploy/hostinger/finance/native-compose.yml": "c733fa40d88cbfa56b33d2d847d592ac08d57f2ead098750a418bf05e3bcbd9e",
+    # Schema 5 does not run Logflare or Supavisor. These are source mounts,
+    # never the databases or schemas already present in an installation.
+    "deploy/hostinger/supabase/upstream/volumes/db/logs.sql": "f0463ce5030907acef49326d2bffd36002df0718035071be7c99bd7fc897c63d",
+    "deploy/hostinger/supabase/upstream/volumes/db/pooler.sql": "df97ebe148d94cfb92a5e37ebf972dfd496be195f0915ecf14396b2cf50efecb",
     "deploy/hostinger/supabase/upstream/volumes/db/webhooks.sql": "05a61316b899374253891cbba66ce073d9273f33983c3f47961eda3aa26c2823",
 }
 

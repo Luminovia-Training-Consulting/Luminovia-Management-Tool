@@ -9,10 +9,10 @@ fn invalid() -> io::Error {
     )
 }
 
-const WEBHOOK_MOUNT: &str = "      - ../supabase/upstream/volumes/db/webhooks.sql:/docker-entrypoint-initdb.d/init-scripts/98-webhooks.sql:Z\n";
+const RETIRED: [&str; 3] = ["webhooks.sql", "logs.sql", "pooler.sql"];
 
-/// Remove the reviewed webhook initializer and scheduler healthcheck. The
-/// replacement preserves the Compose readiness intervals supplied by caller.
+/// The caller checks the complete ordered database mounts before removal and
+/// again after rendering. Only strip reviewed database initializers.
 pub(super) fn render(source: &str, health: &str) -> io::Result<String> {
     let db = source.find("\n  db:\n").ok_or_else(invalid)?;
     let first = source[db..]
@@ -37,29 +37,26 @@ pub(super) fn render(source: &str, health: &str) -> io::Result<String> {
         return Err(invalid());
     }
     let mut result = String::with_capacity(source.len() - command.len() + health.len());
-    let (before, after) = source[db..first]
-        .split_once(WEBHOOK_MOUNT)
-        .ok_or_else(invalid)?;
-    if !before.ends_with('\n') {
-        return Err(invalid());
-    }
     result.push_str(&source[..db]);
-    result.push_str(before);
-    result.push_str(after);
+    for line in source[db..first].split_inclusive('\n') {
+        let retired = line
+            .strip_prefix("      - ../supabase/upstream/volumes/db/")
+            .and_then(|mount| mount.split_once(':'))
+            .is_some_and(|(file, _)| RETIRED.contains(&file));
+        if !retired {
+            result.push_str(line);
+        }
+    }
     result.push_str(health);
     result.push_str(&source[end..]);
-    if [
-        "private.ensure_",
-        "maintenance.schedule",
-        "psql",
-        "webhooks.sql",
-    ]
-    .iter()
-    .any(|needle| result.contains(needle))
+    if ["private.ensure_", "maintenance.schedule", "psql"]
+        .into_iter()
+        .chain(RETIRED)
+        .any(|needle| result.contains(needle))
     {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "Legacy scheduler healthcheck code remains.",
+            "Legacy scheduler or database initializer remains.",
         ));
     }
     Ok(result)

@@ -12,7 +12,7 @@ const LICENSE: &str = "7a083b136e64d064794c3419751e5c7dd10d2f64c108fe5ba161eae5e
 mod native_inputs;
 #[path = "../../../../../backend/src/bin/common/release_paths.rs"]
 mod release_paths;
-use native_inputs::BOOTSTRAP;
+use native_inputs::{BOOTSTRAP, MIXED_ONLY};
 const CATALOGUE_HASH: &str = "88bb1d6cbd246c476ba1ad0406a9fe6d9636a4cdf98b5047c81cb497674fc099";
 
 // Use the very same Git inputs as the installed verifier. The surrounding
@@ -72,7 +72,12 @@ pub(super) fn render(
         .ok_or_else(invalid)?;
     if paths.iter().any(|value| {
         !value.as_str().is_some_and(|path| {
-            release_paths::allowed::<true>(path) && !(standalone && path.ends_with("/webhooks.sql"))
+            release_paths::allowed::<true>(path)
+                && !(standalone
+                    && path
+                        .rsplit('/')
+                        .next()
+                        .is_some_and(|file| MIXED_ONLY.contains(&file)))
         })
     }) {
         return Err(invalid());
@@ -114,10 +119,10 @@ pub(super) fn database(input: &serde_json::Map<String, Value>, standalone: bool)
         .and_then(Value::as_object)
         .ok_or_else(invalid)?;
     if input.get("catalogueSha256").and_then(Value::as_str) != Some(CATALOGUE_HASH)
-        || bootstrap.len() != BOOTSTRAP.len() - usize::from(standalone)
+        || bootstrap.len() != BOOTSTRAP.len() - if standalone { MIXED_ONLY.len() } else { 0 }
         || BOOTSTRAP
             .iter()
-            .filter(|(file, _)| !standalone || *file != native_inputs::WEBHOOK)
+            .filter(|(file, _)| !standalone || !MIXED_ONLY.contains(file))
             .any(|(file, pin)| bootstrap.get(*file).and_then(Value::as_str) != Some(*pin))
     {
         return Err(io::Error::other(
@@ -149,7 +154,7 @@ mod tests {
     }
 
     #[test]
-    fn native_database_inventory_excludes_only_legacy_webhooks() {
+    fn new_standalone_inventory_requires_exactly_four_pinned_inputs() {
         let pins: serde_json::Map<_, _> = BOOTSTRAP
             .iter()
             .map(|(name, hash)| (name.to_string(), json!(hash)))
@@ -159,14 +164,22 @@ mod tests {
             |input: &Value, standalone| database(input.as_object().unwrap(), standalone).is_ok();
         assert!(valid(&input, false));
         assert!(!valid(&input, true));
-        input["bootstrap"]
-            .as_object_mut()
-            .unwrap()
-            .remove("webhooks.sql");
+        for name in MIXED_ONLY {
+            assert!(!valid(&input, true));
+            input["bootstrap"].as_object_mut().unwrap().remove(name);
+        }
         assert!(valid(&input, true));
         assert!(!valid(&input, false));
-        input["bootstrap"]["roles.sql"] = json!("changed");
-        assert!(!valid(&input, true));
+        for file in ["roles.sql", "jwt.sql", "_supabase.sql", "realtime.sql"] {
+            let mut changed = input.clone();
+            changed["bootstrap"][file] = json!("changed");
+            assert!(!valid(&changed, true));
+        }
+        for file in MIXED_ONLY {
+            let mut changed = input.clone();
+            changed["bootstrap"][file] = json!("extra");
+            assert!(!valid(&changed, true));
+        }
     }
 
     #[test]

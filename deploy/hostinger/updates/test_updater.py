@@ -691,29 +691,66 @@ class InstallationTests(unittest.TestCase):
         disk.start()
 
     def test_native_compose_retires_only_recorded_unmodified_initializer(self):
-        name = "deploy/hostinger/supabase/upstream/volumes/db/webhooks.sql"
-        source = Path(__file__).resolve().parents[3] / name
-        self.assertEqual(u.digest(source), u.NATIVE_COMPOSE_RETIREMENTS[name])
-        for native, installed, edited in [(True, True, False), (False, True, False),
-                                           (True, False, False), (True, True, True)]:
-            with self.subTest(native=native, installed=installed, edited=edited), tempfile.TemporaryDirectory() as directory:
+        db = "deploy/hostinger/supabase/upstream/volumes/db/"
+        names = [db + file for file in ("webhooks.sql", "logs.sql", "pooler.sql")]
+        root = Path(__file__).resolve().parents[3]
+        for name in names:
+            self.assertEqual(u.digest(root / name), u.NATIVE_COMPOSE_RETIREMENTS[name])
+        for schema, installed, edited in [(5, True, False), (4, True, False),
+                                           (5, False, False), (5, True, True)]:
+            with self.subTest(schema=schema, installed=installed, edited=edited), tempfile.TemporaryDirectory() as directory:
                 host = FakeUpdater(instance(directory))
                 host.native_only = SimpleNamespace(storage_only=True, no_edge=True)
-                host.state["installedRuntimeFiles"] = [name] if installed else []
-                target = host.source / name
-                target.parent.mkdir(parents=True, exist_ok=True)
-                data = source.read_bytes() + (b"-- local change" if edited else b"")
-                target.write_bytes(data)
+                release = Path(directory) / "release"
+                build = release / u.NativeRelease.PREFIX / "build.json"
+                build.parent.mkdir(parents=True)
+                profile = {"schemaVersion": schema}
+                if schema == 5:
+                    profile["composeOwner"] = "native-compose-v1"
+                build.write_text(json.dumps(profile))
+                # _supabase must still be retained even if absent from the incoming set.
+                retained = db + "_supabase.sql"
+                host.state["installedRuntimeFiles"] = [retained] + (names if installed else [])
+                (host.source / db).mkdir(parents=True, exist_ok=True)
+                for name in names + [retained]:
+                    data = (root / name).read_bytes() + (b"-- local change" if edited and name != retained else b"")
+                    (host.source / name).write_bytes(data)
                 original = {}
-                with patch.object(host, "native_compose_tree", return_value=native):
-                    host.copy_runtime(Path(directory), {"files": []}, Path(directory) / "old",
-                                      original, omitted=set(), deferred={})
-                if native and installed and not edited:
-                    self.assertFalse(target.exists())
-                    self.assertEqual(original, {name: True})
+                host.copy_runtime(release, {"files": []}, Path(directory) / "old",
+                                  original, omitted=set(), deferred={})
+                self.assertEqual((host.source / retained).read_bytes(), (root / retained).read_bytes())
+                if schema == 5 and installed and not edited:
+                    self.assertEqual(original, dict.fromkeys(names, True))
+                    for name in names:
+                        self.assertFalse((host.source / name).exists())
+                        self.assertEqual((Path(directory) / "old" / name).read_bytes(), (root / name).read_bytes())
                 else:
-                    self.assertEqual(target.read_bytes(), data)
                     self.assertEqual(original, {})
+                    for name in names:
+                        self.assertEqual((host.source / name).read_bytes(),
+                                         (root / name).read_bytes() + (b"-- local change" if edited else b""))
+
+    def test_older_native_compose_manifest_can_still_ship_its_initializers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            host = FakeUpdater(instance(directory))
+            host.native_only = SimpleNamespace(storage_only=True, no_edge=True)
+            tree = Path(directory) / "incoming"
+            files = []
+            for file in ("logs.sql", "pooler.sql"):
+                name = "deploy/hostinger/supabase/upstream/volumes/db/" + file
+                source = Path(__file__).resolve().parents[3] / name
+                for folder in (tree, host.source):
+                    (folder / name).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(source, folder / name)
+                files.append({"path": name})
+            host.state["installedRuntimeFiles"] = [item["path"] for item in files]
+            with patch.object(host, "native_compose_tree", return_value=True), \
+                    patch.object(host, "retirement_target", wraps=host.retirement_target) as retire:
+                host.copy_runtime(tree, {"files": files}, Path(directory) / "old",
+                                  {}, omitted=set(), deferred={})
+                retire.assert_not_called()
+            for item in files:
+                self.assertEqual(u.digest(host.source / item["path"]), u.NATIVE_COMPOSE_RETIREMENTS[item["path"]])
 
     def test_registry_pull_outage_backs_off_before_mutation_then_installs_after_deadline(self):
         for failed_kind in ("backend", "web"):

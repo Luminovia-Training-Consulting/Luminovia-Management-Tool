@@ -1,5 +1,6 @@
 //! Render only reviewed service boundaries. No YAML evaluation or variable
 //! expansion. The caller supplies verified fragments through bounded stdin.
+use crate::runtime::images::check_database_mounts;
 use std::{
     ffi::OsStr,
     io::{self, Read, Write},
@@ -34,8 +35,12 @@ pub(super) fn render(profile: &OsStr, input: &[String]) -> io::Result<String> {
     let plan = match (profile.to_str(), input) {
         (Some("4"), [source, service]) => relay::render(source, service)?,
         (Some("5"), [source, service, check]) => {
+            // Check before replacing services so a duplicate initializer on
+            // a retired service cannot disappear from the evidence.
+            check_database_mounts(source, false)?;
             let rendered = relay::render(source, service)?;
             let native = health::render(&edge::remove(&rendered)?, check)?;
+            check_database_mounts(&native, true)?;
             if !native_compose::reviewed_layout(&native) {
                 return Err(io::Error::other("unexpected native Compose layout"));
             }
@@ -102,6 +107,8 @@ mod tests {
         assert!(native.contains("pg_isready"));
         for legacy in [
             "webhooks.sql",
+            "logs.sql",
+            "pooler.sql",
             "  functions:",
             "supabase/edge-runtime",
             "psql",
@@ -111,8 +118,16 @@ mod tests {
         ] {
             assert!(!native.contains(legacy), "{legacy}");
         }
-        assert!(native.contains("/db/roles.sql:"));
-        assert!(native.contains("/db/realtime.sql:"));
+        for retained in [
+            "/db/roles.sql:",
+            "/db/realtime.sql:",
+            "/db/jwt.sql:",
+            "/db/_supabase.sql:",
+            "/postgres:/var/lib/postgresql/data",
+            "db-config:/etc/postgresql-custom",
+        ] {
+            assert_eq!(native.matches(retained).count(), 1, "{retained}");
+        }
         for changed in [
             BASE.replace("98-webhooks.sql", "other.sql"),
             BASE.replace(
@@ -136,5 +151,52 @@ mod tests {
             );
             assert!(render(OsStr::new("5"), &altered).is_err(), "{command}");
         }
+    }
+
+    #[test]
+    fn only_schema_five_filters_optional_database_initializers() {
+        let old = render(OsStr::new("4"), &[BASE.into(), RELAY.into()]).unwrap();
+        assert_eq!(
+            old.split_once("\n  db:\n").unwrap().1,
+            BASE.split_once("\n  db:\n").unwrap().1
+        );
+    }
+
+    #[test]
+    fn native_profile_rejects_changed_or_misplaced_initializers_before_filtering() {
+        let reject = |source: String| {
+            assert!(render(OsStr::new("5"), &[source, RELAY.into(), HEALTH.into()]).is_err());
+        };
+        for file in [
+            "webhooks.sql",
+            "logs.sql",
+            "pooler.sql",
+            "_supabase.sql",
+            "roles.sql",
+            "jwt.sql",
+            "realtime.sql",
+        ] {
+            let mount = BASE
+                .split_inclusive('\n')
+                .find(|line| line.contains(&format!("/db/{file}:")))
+                .unwrap();
+            reject(BASE.replace(mount, ""));
+            reject(BASE.replace(mount, &mount.repeat(2)));
+            reject(BASE.replace(mount, &mount.replace(":Z", ":ro")));
+            reject(BASE.replace(mount, &mount.replace(file, "unknown.sql")));
+            reject(BASE.replace(
+                "  functions:\n",
+                &format!("  functions:\n    volumes:\n{mount}"),
+            ));
+            let removed = BASE.replace(mount, "");
+            reject(removed.replace(
+                "  storage:\n",
+                &format!("  storage:\n    volumes:\n{mount}"),
+            ));
+        }
+        reject(BASE.replace(
+            "      - db-config:",
+            "      - ./other.sql:/docker-entrypoint-initdb.d/new.sql:Z\n      - db-config:",
+        ));
     }
 }

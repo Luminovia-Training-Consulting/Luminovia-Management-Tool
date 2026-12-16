@@ -34,6 +34,8 @@ const upstreamRoot = "deploy/hostinger/supabase/upstream/";
 const databaseRoot = upstreamRoot + "volumes/db/";
 const databaseFiles = ["_supabase.sql", "jwt.sql", "logs.sql", "pooler.sql", "realtime.sql", "roles.sql", "webhooks.sql"]
     .map(name => databaseRoot + name);
+const nativeDatabaseFiles = ["_supabase.sql", "jwt.sql", "realtime.sql", "roles.sql"]
+    .map(name => databaseRoot + name);
 const deploymentMonitorFiles = [
     "deploy/hostinger/maintenance/deployment_monitor.py",
     "deploy/hostinger/maintenance/luminovia-deployment-monitor.service",
@@ -283,7 +285,7 @@ test("database bootstrap inventory matches the checked-in mounts and excludes de
     for (const nativeCompose of [false, true]) {
         const files = new Map();
         collectBootstrapFiles(repositoryRoot, files, nativeCompose);
-        const expected = databaseFiles.filter(name => !nativeCompose || name !== databaseRoot + "webhooks.sql");
+        const expected = nativeCompose ? nativeDatabaseFiles : databaseFiles;
         assert.deepEqual([...files.keys()].sort(), expected);
         for (const name of expected) assert.equal(files.get(name), join(repositoryRoot, name));
     }
@@ -308,19 +310,29 @@ test("database bootstrap rejects missing mounts, unreviewed sources and nonempty
         put(unexpected, "-- unreviewed initializer");
         assert.throws(collect, /Unreviewed database bootstrap inventory/);
         rmSync(join(root, unexpected));
-        rmSync(join(root, roles));
-        assert.throws(collect, /Unreviewed database bootstrap inventory/);
-        put(roles, readFileSync(join(repositoryRoot, roles)));
+        for (const name of nativeDatabaseFiles) {
+            rmSync(join(root, name));
+            assert.throws(collect, /Unreviewed database bootstrap inventory/);
+            put(name, readFileSync(join(repositoryRoot, name)));
+        }
         assert(collect().has(roles));
         const collision = new Map([[roles, "existing"]]);
         assert.throws(() => collectBootstrapFiles(root, collision, nativeCompose), /Unreviewed database bootstrap inventory/);
         assert.deepEqual([...collision], [[roles, "existing"]]);
     }
-    rmSync(join(root, databaseRoot, "webhooks.sql"));
-    assert.throws(() => collectBootstrapFiles(root, new Map(), false), /Unreviewed database bootstrap inventory/);
+    const compatibility = databaseFiles.filter(name => !nativeDatabaseFiles.includes(name));
+    for (const name of compatibility) {
+        rmSync(join(root, name));
+        assert.throws(() => collectBootstrapFiles(root, new Map(), false), /Unreviewed database bootstrap inventory/);
+        const native = new Map();
+        collectBootstrapFiles(root, native, true);
+        assert.deepEqual([...native.keys()].sort(), nativeDatabaseFiles);
+        put(name, readFileSync(join(repositoryRoot, name)));
+    }
+    for (const name of compatibility) rmSync(join(root, name));
     const native = new Map();
     collectBootstrapFiles(root, native, true);
-    assert.equal(native.size, 6);
+    assert.deepEqual([...native.keys()].sort(), nativeDatabaseFiles);
 });
 
 test("real archive and manifest contain only runtime files with exact byte hashes", (t) => {
