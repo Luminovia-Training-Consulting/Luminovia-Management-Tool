@@ -164,18 +164,10 @@ impl Import {
             .iter()
             .map(|s| instant(s.1))
             .collect::<Result<Vec<_>>>()?;
-        sqlx::query(crate::invoice_repository::business_activity::CREATED_IMPORT_SESSIONS)
-            .bind(&run_id)
-            .bind(starts)
-            .bind(ends)
-            .execute(&mut *db)
-            .await?;
+        wire_read_dao::create_sessions(db, &run_id, starts, ends).await?;
         self.delivery(db, &run_id).await?;
         if run.exam_required.unwrap_or(course.exam_required) {
-            sqlx::query(crate::invoice_repository::business_activity::CREATED_IMPORT_EXAMS)
-                .bind(&run_id)
-                .execute(&mut *db)
-                .await?;
+            wire_read_dao::require_exam(db, &run_id).await?;
         }
         audit(
             db,

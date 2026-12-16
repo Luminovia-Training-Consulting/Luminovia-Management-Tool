@@ -102,22 +102,16 @@ pub(super) async fn authorize(
 async fn scoped(db: &mut PgConnection, a: &Actor, kind: &str, id: &str) -> Result<Option<Value>> {
     match kind {
         "contract" if a.has("contracts.manage") => {
-            let Some(own)=sqlx::query_scalar::<_,bool>("select user_id is not distinct from auth.uid() from public.contracts where id=$1::text::uuid")
-                .bind(id).fetch_optional(db).await? else{return Ok(None)};
+            let Some(own) = roots_dao::contract_owner(db, id).await? else {
+                return Ok(None);
+            };
             Ok((own || a.has("contracts.read"))
                 .then(|| json!({"permission":"contracts.manage","read_contracts":!own})))
         }
         "invoice" | "payment" if a.has("finance.manage") => {
-            let q = if kind == "invoice" {
-                "select id from public.invoices where id=$1::text::uuid"
-            } else {
-                "select p.id from public.payment_records p join public.invoices i on i.id=p.invoice_id where p.id=$1::text::uuid"
-            };
-            Ok(sqlx::query(q)
-                .bind(id)
-                .fetch_optional(db)
+            Ok(roots_dao::finance_visible(db, kind, id)
                 .await?
-                .map(|_| json!({"permission":"finance.manage"})))
+                .then(|| json!({"permission":"finance.manage"})))
         }
         "chat_room" | "message" => {
             let Some((room, room_kind, owner, author)) = room_access(db).await? else {
@@ -185,17 +179,13 @@ pub(super) async fn replay(
             // A removed room no longer has members. A removed message still
             // requires visibility of its original room and any moderation role.
             if kind == "chat_room" {
-                let role = match ctx["room_kind"].as_str() {
-                    Some("general") => {
-                        "select 1 from public.user_roles where user_id=auth.uid() and role in ('owner','admin','lecturer','senior_lecturer')"
-                    }
-                    Some("topic" | "lecturer_course") => {
-                        "select 1 from public.user_roles where user_id=auth.uid() and role in ('owner','admin','management','lecturer','senior_lecturer')"
-                    }
+                let include_management = match ctx["room_kind"].as_str() {
+                    Some("general") => false,
+                    Some("topic" | "lecturer_course") => true,
                     Some(_) => return Ok(()),
                     None => return Err(DENIED),
                 };
-                sqlx::query(role).fetch_optional(db).await?.is_some()
+                roots_dao::can_replay_room(db, include_management).await?
             } else {
                 target(db, "chat_room", ctx["room_id"].as_str().ok_or(DENIED)?).await?;
                 let (_, k, owner, _) = room_access(db).await?.ok_or(DENIED)?;

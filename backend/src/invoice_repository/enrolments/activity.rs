@@ -7,11 +7,10 @@ pub(super) async fn timeline(db: &mut PgConnection, q: Run) -> Result<Value> {
         return Err(DENIED);
     }
     let mut events = Vec::new();
-    let mut offset = 0i64;
+    let mut offset = 0u64;
     while events.len() < 100 {
-        let page=sqlx::query("select id::text,created_at::text,action,created::text,milestone::text from private.enrol_events e order by e.created_at desc,e.id desc limit 128 offset $1")
- .bind(offset).fetch_all(&mut *db).await?;
-        let more = page.len() == 128;
+        let page = dao::events(db, offset).await?;
+        let more = page.len() == dao::PAGE;
         for r in page {
             let kind = match text(&r, "action")?.as_str() {
                 "course.run.saved" if r.try_get::<Option<&str>, _>("created")? != Some("true") => {
@@ -45,7 +44,7 @@ pub(super) async fn timeline(db: &mut PgConnection, q: Run) -> Result<Value> {
         if !more {
             break;
         }
-        offset += 128;
+        offset += dao::PAGE as u64;
     }
     events.reverse();
     Ok(Value::Array(events))
@@ -61,19 +60,9 @@ pub(super) async fn destinations(db: &mut PgConnection, q: Run) -> Result<Value>
             .record_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-    let teachers: Vec<(String, String)> = sqlx::query_as(
-        "select id::text,display_name from private.enrol_instructors t order by display_name,t.id",
-    )
-    .fetch_all(&mut *db)
-    .await?;
-    let jobs: Vec<(String, String)> =
-        sqlx::query_as("select id::text,title from private.enrol_jobs j order by title,j.id")
-            .fetch_all(&mut *db)
-            .await?;
-    let rooms: Vec<(String, Option<String>)> =
-        sqlx::query_as("select id::text,title from private.enrol_rooms r order by title,r.id")
-            .fetch_all(db)
-            .await?;
+    let teachers = dao::destinations(db, dao::Destination::Teachers).await?;
+    let jobs = dao::destinations(db, dao::Destination::Jobs).await?;
+    let rooms = dao::rooms(db).await?;
     Ok(json!({"organisation":{"id":company,"name":name},
  "lecturers":teachers.into_iter().map(|(id,name)|json!({"id":id,"name":name})).collect::<Vec<_>>(),
  "jobs":jobs.into_iter().map(|(id,title)|json!({"id":id,"title":title})).collect::<Vec<_>>(),

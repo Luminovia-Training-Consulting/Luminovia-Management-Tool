@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 mod commerce;
 mod intake;
+mod ledger_dao;
 mod ledger;
 mod movements;
 mod register;

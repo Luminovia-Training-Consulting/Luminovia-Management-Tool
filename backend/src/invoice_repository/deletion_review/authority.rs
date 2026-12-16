@@ -48,7 +48,9 @@ pub(super) async fn authorize(
             }
         }
         "course_run" => {
-            let Some((title, org)) = wire_read_dao::course_run(db, id).await? else { return Ok(None) };
+            let Some((title, org)) = wire_read_dao::course_run(db, id).await? else {
+                return Ok(None);
+            };
             actor.label = Some(title);
             if !actor.admin {
                 if actor.has("courses.manage") {
@@ -56,12 +58,8 @@ pub(super) async fn authorize(
                 } else {
                     let Some(org) = org else { return Ok(None) };
                     if !member(db, &org).await?
-                        || sqlx::query(DRAFT)
-                            .bind(id)
-                            .bind(jiff::Timestamp::now().to_string())
-                            .fetch_optional(db)
+                        || !wire_read_dao::unused_draft(db, id, jiff::Timestamp::now().to_string())
                             .await?
-                            .is_none()
                     {
                         return Ok(None);
                     }
@@ -71,8 +69,7 @@ pub(super) async fn authorize(
             }
         }
         "job" => {
-            let rows=sqlx::query("select j.title,r.organisation_id::text run_org,q.organisation_id::text request_org,o.organisation_id::text fee_org
- from public.jobs j left join public.course_runs r on r.id=j.course_run_id left join private.client_course_requests q on q.job_id=j.id left join private.job_commission_offers o on o.job_id=j.id where j.id=$1::text::uuid").bind(id).fetch_all(&mut *db).await?;
+            let rows = wire_read_dao::job_organisations(db, id).await?;
             let Some(row) = rows.first() else {
                 return Ok(None);
             };
@@ -103,14 +100,15 @@ pub(super) async fn authorize(
             }
         }
         "personal_event" | "availability" => {
-            if !wire_read_dao::owned(db, kind, id).await?
-            {
+            if !wire_read_dao::owned(db, kind, id).await? {
                 return Ok(None);
             }
             actor.mode = "owner";
         }
         "global_event" | "topic" | "announcement" if actor.admin => {
-            let Some(label) = wire_read_dao::label(db, kind, id).await? else { return Ok(None) };
+            let Some(label) = wire_read_dao::label(db, kind, id).await? else {
+                return Ok(None);
+            };
             actor.label = label;
         }
         _ => return Err(DENIED),
@@ -193,47 +191,3 @@ async fn replay_kind(db: &mut PgConnection, r: &sqlx::postgres::PgRow, a: Actor)
         _ => Err(DENIED),
     }
 }
-const DRAFT: &str = r#"select r.id from public.course_runs r join public.course_templates t on t.id=r.template_id
- where r.id=$1::text::uuid and r.creation_origin='company' and r.archived_at is null and not r.published
- and t.owner_organisation_id=r.organisation_id and t.building_block_id is null and t.building_block_source_id is null
- and exists(select from private.installation_identity where edition='internal')
- and not exists(select from public.jobs where course_run_id=r.id)
- and not exists(select from private.course_readiness_settings where course_run_id=r.id)
- and not exists(select from private.course_readiness_tasks where course_run_id=r.id)
- and not exists(select from private.course_preparation_items where run_id=r.id)
- and not exists(select from private.course_workspace_settings where run_id=r.id)
-    and not exists (
-      select 1 from public.course_sessions session
-      where session.course_run_id = r.id and session.starts_at <= $2::text::timestamptz
-    )
-    and not exists (
-      select 1 from public.course_enrolments where course_run_id = r.id
-      union all select 1 from public.chat_rooms where course_run_id = r.id and kind = 'participant_course'
-      union all select 1 from public.course_reviews where course_run_id = r.id
-      union all select 1 from public.course_sessions session
-        join private.course_attendance attendance on attendance.session_id = session.id
-        where session.course_run_id = r.id
-      union all select 1 from private.course_class_assignments where course_id = r.id
-      union all select 1 from private.learning_program_courses where course_id = r.id or curriculum_course_id = r.id
-      union all select 1 from private.course_completion_records where run_id = r.id
-      union all select 1 from private.course_evaluations where run_id = r.id
-      union all select 1 from private.course_feedback where run_id = r.id
-      union all select 1 from private.course_submissions where run_id = r.id
-      union all select 1 from private.course_resources where run_id = r.id
-      union all select 1 from private.course_exam_documents where run_id = r.id
-      union all select 1 from private.course_timed_exams where run_id = r.id
-      union all select 1 from private.course_text_exam_versions where run_id = r.id
-      union all select 1 from private.course_assignments where run_id = r.id
-      union all select 1 from private.course_quizzes where run_id = r.id
-      union all select 1 from private.course_h5p_packages where run_id = r.id
-      union all select 1 from private.course_scorm_packages where run_id = r.id
-      union all select 1 from private.lti_course_registrations where run_id = r.id
-      union all select 1 from private.course_content_drafts where course_run_id = r.id
-      union all select 1 from private.course_content_revisions where course_run_id = r.id
-      union all select 1 from private.course_welcome_revisions where course_run_id = r.id
-      union all select 1 from private.training_course_delivery where course_run_id = r.id
-      union all select 1 from private.course_meeting_links
-        where course_run_id = r.id and (url <> '' or company_platform)
-      union all select 1 from private.course_readiness_settings
-        where course_run_id = r.id and (instructions <> '' or meeting_url <> '' or confirmed_at is not null)
-    )"#;

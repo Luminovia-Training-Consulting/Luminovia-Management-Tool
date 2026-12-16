@@ -142,3 +142,46 @@ pub(super) async fn calendar(
     );
     sqlx::query_with(s, a).fetch_all(db).await
 }
+
+fn busy(confirmed_only: bool, start: String, end: String) -> sea_query::SelectStatement {
+    let source = if confirmed_only {
+        "calendar_confirmed"
+    } else {
+        "planner_reserved"
+    };
+    Query::select()
+        .from(("private", source))
+        .and_where(Expr::col("starts_at").lt(time(end)))
+        .and_where(Expr::col("ends_at").gt(time(start)))
+        .take()
+}
+pub(super) async fn busy_periods(
+    db: &mut PgConnection,
+    confirmed_only: bool,
+    start: String,
+    end: String,
+) -> Result<Vec<(String, String)>, Error> {
+    let (sql, args) = statement(
+        busy(confirmed_only, start, end)
+            .expr(text("starts_at"))
+            .expr(text("ends_at"))
+            .limit(50001),
+    );
+    sqlx::query_as_with(sql, args).fetch_all(db).await
+}
+pub(super) async fn has_conflict(
+    db: &mut PgConnection,
+    confirmed_only: bool,
+    start: String,
+    end: String,
+) -> Result<bool, Error> {
+    let (sql, args) = statement(
+        busy(confirmed_only, start, end)
+            .expr(Expr::Constant(1.into()))
+            .limit(1),
+    );
+    Ok(sqlx::query_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .is_some())
+}

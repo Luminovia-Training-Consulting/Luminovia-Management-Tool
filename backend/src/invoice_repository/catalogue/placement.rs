@@ -143,48 +143,14 @@ pub(super) async fn set(db: &mut PgConnection, p: Set) -> Result<Value> {
     if let Some(label) = name
         && target.is_none()
     {
-        if crate::invoice_repository::quota::reached(
-            db,
-            sqlx::query("select 1 from private.placement_write_classes limit 1 offset $1"),
-            100,
-        )
-        .await?
-        {
+        if operations_dao::placement_full(db).await? {
             return Err(STALE);
         }
-        target = Some(
-            sqlx::query_scalar(
-                crate::invoice_repository::business_activity::CREATED_PLACEMENT_WRITE_CLASSES,
-            )
-            .bind(&s.org)
-            .bind(label)
-            .fetch_one(&mut *db)
-            .await?,
-        );
+        target = Some(catalogue_activity_dao::insert_class(db, &s.org, label).await?);
     }
-    if sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_PLACEMENT_WRITE_ASSIGNMENT,
-    )
-    .bind(&key)
-    .bind(&target)
-    .bind(next)
-    .bind(s.version)
-    .fetch_optional(&mut *db)
-    .await?
-    .is_none()
+    if !catalogue_activity_dao::assign(db, &key, &s.org, target.as_deref(), s.version, next).await?
     {
-        if s.version != 0 {
-            return Err(STALE);
-        }
-        sqlx::query(
-            crate::invoice_repository::business_activity::CREATED_PLACEMENT_WRITE_ASSIGNMENT,
-        )
-        .bind(&key)
-        .bind(&s.org)
-        .bind(&target)
-        .bind(next)
-        .execute(&mut *db)
-        .await?;
+        return Err(STALE);
     }
     let details = json!({"previous_class_id":s.current,"class_id":target});
     crate::invoice_repository::journal_dao::placement_write_audit(

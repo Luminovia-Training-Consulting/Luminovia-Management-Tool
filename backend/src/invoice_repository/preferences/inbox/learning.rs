@@ -94,10 +94,7 @@ pub(super) async fn resolve(
         return Ok(());
     }
     let mut access = HashMap::<String, PgRow>::new();
-    let mut releases=sqlx::query("select r.id::text,r.title,r.manager,r.teacher,r.learner,r.client,r.enrolled,r.premium,r.standard_only,
- g.weighted,g.revision from private.notice_runs r left join private.notice_grade_releases g on g.id=r.id where r.id=any($1::text[]::uuid[])
- order by r.id,g.released_at desc,g.revision desc,g.review_revision desc")
- .bind(runs.into_iter().collect::<Vec<_>>()).fetch(db);
+    let mut releases = super::targets_dao::releases(db, runs.into_iter().collect());
     // Only the newest released review can supply a link for each course.
     while let Some(row) = std::future::poll_fn(|cx| releases.as_mut().poll_next(cx)).await {
         let r = row?;

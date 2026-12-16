@@ -133,13 +133,8 @@ impl InvoiceRepository {
                 Action::Preview(target) => target.p_kind == "account",
                 Action::Confirm(input) => {
                     let mut lookup = self.deletion_transaction(&session, path).await?;
-                    let found = sqlx::query("select 1 from private.deletion_plans
-                        where id=$1::text::uuid and actor_id=auth.uid() and kind='account'
-                        and not exists(select from private.deletion_operations o where o.plan_id=$1::text::uuid)")
-                        .bind(uuid(&input.p_plan_id)?)
-                        .fetch_optional(&mut *lookup)
-                        .await?
-                        .is_some();
+                    let found =
+                        confirm_dao::pending_account(&mut lookup, &uuid(&input.p_plan_id)?).await?;
                     lookup.commit().await?;
                     found
                 }
@@ -155,13 +150,7 @@ impl InvoiceRepository {
             self.deletion_transaction(&session, path).await?
         };
         if let Some(installation) = &request.1 {
-            let pinned: bool = sqlx::query_scalar(
-                "select exists(select from private.installation_identity
-                where singleton and edition='internal' and installation_id=$1::text::uuid)",
-            )
-            .bind(installation)
-            .fetch_one(&mut *db)
-            .await?;
+            let pinned = confirm_dao::installed(&mut db, installation).await?;
             if !pinned {
                 return Err(DENIED);
             }
@@ -222,15 +211,7 @@ async fn preview(
     let scope = Scope::build(db, cat, &actor, kind, id).await?;
     let snapshot = review(db, cat, &scope, kind, id, &actor).await?;
     let blockers = snapshot["blockers"].as_array().ok_or(INVALID)?;
-    let (plan, expires) = sqlx::query_as::<_, (String, String)>(
-        "insert into private.deletion_plans(actor_id,kind,target_id,snapshot)
- values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb) returning id::text,expires_at::text",
-    )
-    .bind(kind)
-    .bind(id)
-    .bind(snapshot.to_string())
-    .fetch_one(&mut *db)
-    .await?;
+    let (plan, expires) = confirm_dao::create(db, kind, id, snapshot.to_string()).await?;
     let label = actor
         .label
         .clone()

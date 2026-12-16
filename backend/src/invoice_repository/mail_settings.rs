@@ -10,6 +10,8 @@ use sqlx::{PgConnection, Row};
 mod dao;
 mod retry;
 mod transport;
+mod transport_dao;
+pub use transport_dao::mail_state_statements;
 
 // Both the failure list and the locked write use the same course-mail policy.
 // The write additionally checks live preferences, visibility and the release.

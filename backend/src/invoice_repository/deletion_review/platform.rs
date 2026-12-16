@@ -92,17 +92,14 @@ pub(in crate::invoice_repository) async fn execute(
         .await?;
         confirm::lock_actor(&mut tx).await?;
     }
-    sqlx::query("select p.id from public.profiles p where p.active and p.id=auth.uid() and p.id=$1::text::uuid
- and exists(select from private.installation_identity where singleton and edition='internal')
- and exists(select from public.user_roles where user_id=p.id and role in ('owner','admin','management'))").bind(&actor)
- .fetch_optional(&mut *tx).await?.ok_or(DENIED)?;
+    confirm_dao::active_manager(&mut tx, &actor).await?;
     let prior = if p.apply {
         local_context!(&mut *tx,
             "delete_plan_request" => p.request,
             "delete_plan_operation" => &subrequest,
         )
         .await?;
-        sqlx::query_as::<_,(Vec<u8>,String)>("select request_digest,operation_receipts::text from private.deletion_plan_receipts where actor_id=auth.uid() and request_id=$1::text::uuid").bind(p.request).fetch_optional(&mut *tx).await?
+        confirm_dao::prior(&mut tx, p.request).await?
     } else {
         None
     };
@@ -119,10 +116,7 @@ pub(in crate::invoice_repository) async fn execute(
             return Err(DENIED);
         }
         let operation = uuid(receipt["operation_id"].as_str().ok_or(DENIED)?)?;
-        let row=sqlx::query("select id::text,status::text,kind,target_id::text,authority,authorization_context::text,applied,organisation_id::text,
- scope::text
- from private.deletion_operations where id=$1::text::uuid and actor_id=auth.uid() and request_id=$2::text::uuid and kind=$3 and target_id=$4::text::uuid")
- .bind(operation).bind(&subrequest).bind(kind).bind(p.target).fetch_optional(&mut *tx).await?.ok_or(DENIED)?;
+        let row = confirm_dao::replay(&mut tx, &subrequest, &operation, kind, p.target).await?;
         authority::replay(&mut tx, &row).await?;
         (revision.to_owned(), confirm::operation(&row)?)
     } else {
@@ -131,7 +125,7 @@ pub(in crate::invoice_repository) async fn execute(
             .await?
             .ok_or(DENIED)?;
         let plan = uuid(review["plan_id"].as_str().ok_or(INVALID)?)?;
-        let snapshot:String=sqlx::query_scalar("select snapshot::text from private.deletion_plans where actor_id=auth.uid() and id=$1::text::uuid and kind=$2 and target_id=$3::text::uuid").bind(&plan).bind(kind).bind(p.target).fetch_one(&mut *tx).await?;
+        let snapshot = confirm_dao::snapshot(&mut tx, &plan, kind, p.target).await?;
         let revision = format!("{:x}", Sha256::digest(snapshot.as_bytes()));
         if p.revision.is_some_and(|given| given != revision) {
             return Err(CHANGED);

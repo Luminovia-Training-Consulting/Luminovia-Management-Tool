@@ -40,13 +40,22 @@ fn revision(write: UpdateStatement, table: &'static str, view: &'static str) -> 
     revised(write, table, view, text("id"))
 }
 fn revised(
-    mut write: UpdateStatement,
+    write: UpdateStatement,
     table: &'static str,
     view: &'static str,
     projection: Expr,
 ) -> WithQuery {
+    revised_by(write, table, view, "id", projection)
+}
+fn revised_by(
+    mut write: UpdateStatement,
+    table: &'static str,
+    view: &'static str,
+    key: &'static str,
+    projection: Expr,
+) -> WithQuery {
     write.returning_all();
-    let mut events = business(table, "updated", Expr::col(("c", "id")));
+    let mut events = business(table, "updated", Expr::col(("c", key)));
     // These projections have a non-null primary key. Compare the same
     // pre-update snapshot, excluding operational timestamps.
     let business_fields = |alias: &'static str| {
@@ -59,7 +68,7 @@ fn revised(
             JoinType::InnerJoin,
             ("private", view),
             "previous",
-            Expr::col(("c", "id")).equals(("previous", "id")),
+            Expr::col(("c", key)).equals(("previous", key)),
         )
         .and_where(business_fields("c").ne(business_fields("previous")));
     business_write(write, events, Some(Query::select().expr(projection).take()))
@@ -329,6 +338,148 @@ pub(super) async fn withdraw_proof(
     sqlx::query_with(sql, args).fetch_one(db).await?;
     Ok(())
 }
+fn placement_class(org: &str, label: &str) -> WithQuery {
+    return_id(
+        Query::insert()
+            .into_table(("private", "placement_write_classes"))
+            .columns(["organisation_id", "name"])
+            .values_panic([uuid(org), value(label)])
+            .returning_col("id")
+            .take(),
+        "course_classes",
+    )
+}
+pub(super) async fn insert_class(
+    db: &mut PgConnection,
+    org: &str,
+    label: &str,
+) -> Result<String, sqlx::Error> {
+    let (sql, args) = statement(&placement_class(org, label));
+    sqlx::query_scalar_with(sql, args).fetch_one(db).await
+}
+fn add_assignment(course: &str, org: &str, target: Option<&str>, version: i32) -> WithQuery {
+    create(
+        Query::insert()
+            .into_table(("private", "placement_write_assignment"))
+            .columns(["course_id", "organisation_id", "class_id", "version"])
+            .values_panic([
+                uuid(course),
+                uuid(org),
+                class_id(target),
+                Expr::val(version),
+            ])
+            .returning_col("course_id")
+            .take(),
+        "course_class_assignments",
+        "course_id",
+    )
+}
+fn update_assignment(course: &str, target: Option<&str>, version: i32, next: i32) -> WithQuery {
+    // A checked version increment changes every matched row. No snapshot
+    // comparison or extra join is needed to emit exactly one event.
+    business_write(
+        Query::update()
+            .table(("private", "placement_write_assignment"))
+            .value("class_id", class_id(target))
+            .value("version", next)
+            .and_where(Expr::col("course_id").eq(uuid(course)))
+            .and_where(Expr::col("version").eq(version))
+            .returning_col("course_id")
+            .take(),
+        business(
+            "course_class_assignments",
+            "updated",
+            Expr::col(("c", "course_id")),
+        ),
+        None,
+    )
+}
+pub(super) async fn assign(
+    db: &mut PgConnection,
+    course: &str,
+    org: &str,
+    target: Option<&str>,
+    prior: i32,
+    next: i32,
+) -> Result<bool, sqlx::Error> {
+    let (sql, args) = statement(&update_assignment(course, target, prior, next));
+    if sqlx::query_with(sql, args)
+        .execute(&mut *db)
+        .await?
+        .rows_affected()
+        == 1
+    {
+        return Ok(true);
+    }
+    if prior != 0 {
+        return Ok(false);
+    }
+    let (sql, args) = statement(&add_assignment(course, org, target, next));
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected()
+        == 1)
+}
+fn add_notes(key: &str, notes: &str) -> WithQuery {
+    create(
+        Query::insert()
+            .into_table(("private", "catalogue_org_notes"))
+            .columns(["organisation_id", "private_notes"])
+            .values_panic([uuid(key), value(notes)])
+            .returning_col("organisation_id")
+            .take(),
+        "organisation_private_details",
+        "organisation_id",
+    )
+}
+fn edit_notes(notes: &str) -> WithQuery {
+    revised_by(
+        Query::update()
+            .table(("private", "catalogue_org_notes"))
+            .value("private_notes", value(notes))
+            .take(),
+        "organisation_private_details",
+        "catalogue_org_notes",
+        "organisation_id",
+        Expr::val(1),
+    )
+}
+pub(super) async fn save_notes(
+    db: &mut PgConnection,
+    key: &str,
+    notes: &str,
+) -> Result<(), sqlx::Error> {
+    let (sql, args) = statement(&edit_notes(notes));
+    if sqlx::query_with(sql, args)
+        .execute(&mut *db)
+        .await?
+        .rows_affected()
+        == 0
+    {
+        let (sql, args) = statement(&add_notes(key, notes));
+        sqlx::query_with(sql, args).execute(db).await?;
+    }
+    Ok(())
+}
+fn lms_query(key: &str) -> WithQuery {
+    create(
+        Query::insert()
+            .into_table(("private", "catalogue_lms_settings"))
+            .columns(["organisation_id"])
+            .values_panic([uuid(key)])
+            .returning_col("organisation_id")
+            .take(),
+        "company_premium_settings",
+        "organisation_id",
+    )
+}
+pub(super) async fn create_settings(db: &mut PgConnection, key: &str) -> Result<(), sqlx::Error> {
+    let (sql, args) = statement(&lms_query(key));
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}
+
 type Hook = (
     &'static str,
     &'static str,
@@ -336,7 +487,7 @@ type Hook = (
     &'static [&'static str],
 );
 pub fn catalogue_hooks() -> &'static [Hook] {
-    static SQL: LazyLock<[String; 10]> = LazyLock::new(|| {
+    static SQL: LazyLock<[String; 16]> = LazyLock::new(|| {
         [
             wire(category_query(None, "", "", "", false, "")),
             wire(category_query(Some(""), "", "", "", false, "")),
@@ -348,10 +499,16 @@ pub fn catalogue_hooks() -> &'static [Hook] {
             wire(placement_query("", "", "", None)),
             wire(account_name_query("")),
             wire(deselect_query("", "", 0, 1)),
+            wire(placement_class("", "")),
+            wire(add_assignment("", "", None, 1)),
+            wire(update_assignment("", None, 1, 2)),
+            wire(add_notes("", "")),
+            wire(edit_notes("")),
+            wire(lms_query("")),
         ]
     });
-    static TEXT: LazyLock<[&str; 10]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
-    static HOOKS: LazyLock<[Hook; 7]> = LazyLock::new(|| {
+    static TEXT: LazyLock<[&str; 16]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
+    static HOOKS: LazyLock<[Hook; 11]> = LazyLock::new(|| {
         [
             ("public.knowledge_categories", "id", "all", &TEXT[0..2]),
             ("private.course_classes", "id", "all", &TEXT[2..3]),
@@ -375,6 +532,25 @@ pub fn catalogue_hooks() -> &'static [Hook] {
                 "all",
                 &TEXT[9..10],
             ),
+            ("private.course_classes", "id", "all", &TEXT[10..11]),
+            (
+                "private.course_class_assignments",
+                "course_id",
+                "all",
+                &TEXT[11..13],
+            ),
+            (
+                "public.organisation_private_details",
+                "organisation_id",
+                "all",
+                &TEXT[13..15],
+            ),
+            (
+                "private.company_premium_settings",
+                "organisation_id",
+                "all",
+                &TEXT[15..16],
+            ),
         ]
     });
     &*HOOKS
@@ -382,6 +558,17 @@ pub fn catalogue_hooks() -> &'static [Hook] {
 #[test]
 fn signed_shapes_bind_all_data() {
     let hooks = catalogue_hooks();
+    assert_eq!(wire(placement_class("org", "label")), hooks[7].3[0]);
+    assert_eq!(
+        wire(add_assignment("course", "org", Some("class"), 1)),
+        hooks[8].3[0]
+    );
+    assert_eq!(
+        wire(update_assignment("course", Some("class"), 6, 7)),
+        hooks[8].3[1]
+    );
+    assert_eq!(wire(edit_notes("private")), hooks[9].3[1]);
+    assert_eq!(wire(lms_query("org")), hooks[10].3[0]);
     assert_eq!(wire(account_name_query("Müller")), hooks[5].3[0]);
     assert_eq!(wire(deselect_query("user", "topic", 18, 19)), hooks[6].3[0]);
     assert_eq!(

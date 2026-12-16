@@ -142,44 +142,6 @@ impl Transport {
     }
 }
 
-// The role change lasts only for the single parameterized create call.
-// Neither the old Vault ID nor the payload leaves this transaction.
-async fn rotate(db: &mut PgConnection, smtp: bool, credentials: Zeroizing<String>) -> Result<()> {
-    let description = if smtp {
-        "Luminovia SMTP transport credentials"
-    } else {
-        "Luminovia IMAP transport credentials"
-    };
-    sqlx::query("set local role none").execute(&mut *db).await?;
-    let id: String = sqlx::query_scalar(
-        "select vault.create_secret($1::text,null::text,$2::text,null::uuid)::text",
-    )
-    .bind(credentials.as_str())
-    .bind(description)
-    .fetch_one(&mut *db)
-    .await?;
-    drop(credentials);
-    sqlx::query("set local role authenticated")
-        .execute(&mut *db)
-        .await?;
-    // A modifying CTE shares a snapshot. The delete view still selects only
-    // the old reference and FK checks see the replacement at statement end.
-    let replace = if smtp {
-        "with changed as (update private.mail_save_smtp set smtp_secret_id=$1::text::uuid returning version),
- retired as (delete from private.mail_save_old_smtp where exists(select from changed))
- select version from changed"
-    } else {
-        "with changed as (update private.mail_save_imap set imap_secret_id=$1::text::uuid returning version),
- retired as (delete from private.mail_save_old_imap where exists(select from changed))
- select version from changed"
-    };
-    sqlx::query(replace)
-        .bind(id)
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
-    Ok(())
-}
 pub(super) async fn save(db: &mut PgConnection, p: Input) -> Result<Value> {
     let internal = admin(db).await?;
     if !internal && p.p_imap != json!({"enabled":false}) {
@@ -200,20 +162,16 @@ pub(super) async fn save(db: &mut PgConnection, p: Input) -> Result<Value> {
     let mut smtp = Transport::parse(&p.p_smtp, &old["smtp"], true)?;
     let mut imap = Transport::parse(&p.p_imap, &old["imap"], false)?;
     if let Some(secret) = smtp.credentials.take() {
-        rotate(db, true, secret).await?
+        transport_dao::rotate(db, transport_dao::Transport::Smtp, secret).await?
     }
     if let Some(secret) = imap.credentials.take() {
-        rotate(db, false, secret).await?
+        transport_dao::rotate(db, transport_dao::Transport::Imap, secret).await?
     }
     let changed = wire_read_dao::update(db, &smtp, &imap, version, next).await?;
     if changed != 1 {
         return Err(CONFLICT);
     }
     let details = json!({"smtp_enabled":smtp.enabled,"smtp_host":smtp.host,"smtp_sender_email":smtp.sender_email,"imap_enabled":imap.enabled,"imap_host":imap.host});
-    sqlx::query(crate::activity_facts_sql::SAVE_MAIL)
-        .bind(next)
-        .bind(details.to_string())
-        .execute(&mut *db)
-        .await?;
+    transport_dao::audit(db, next, details.to_string()).await?;
     oversight::configuration(db).await
 }

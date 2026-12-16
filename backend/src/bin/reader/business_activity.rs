@@ -40,6 +40,7 @@ fn hooks() -> impl Iterator<Item = &'static Hook> {
         .chain(luminovia_backend::invoice_repository::academy_customer_settings_hooks())
         .chain(luminovia_backend::invoice_repository::settings_activity_hooks())
         .chain(luminovia_backend::invoice_repository::swap_hooks())
+        .chain(luminovia_backend::invoice_repository::job_write_hooks())
 }
 
 pub(super) fn statement_for(hooks: &[Hook], table: &str) -> io::Result<&'static str> {
@@ -183,29 +184,37 @@ fn installer_accepts_previous_and_typed_announcement_creates() {
 }
 
 #[test]
-fn installer_accepts_previous_and_typed_import_template_creates() {
+fn installer_accepts_previous_and_typed_import_creates() {
     let mut output = Vec::new();
     install(&mut output, "import_template_fixture_login").unwrap();
     let output = String::from_utf8(output).unwrap();
-    let [(table, key, filter, [current])] =
-        luminovia_backend::invoice_repository::import_template_activity_hooks()
-    else {
-        panic!("one import template activity signature");
-    };
-    assert_eq!(
-        (*table, *key, *filter),
-        ("public.course_templates", "id", "all")
-    );
-    let previous = sql::CREATED_IMPORT_TEMPLATES;
-    let [previous, current] =
-        [previous, *current].map(|query| format!("'{:x}'", Sha256::digest(query.as_bytes())));
-    assert_ne!(previous, current);
-    let allowed = output
-        .lines()
-        .find(|line| line.contains("resource_kind='course_templates' and"))
-        .unwrap();
-    assert!(allowed.contains(&previous));
-    assert!(allowed.contains(&current));
+    let hooks = luminovia_backend::invoice_repository::import_template_activity_hooks();
+    for (table, key, previous) in [
+        (
+            "public.course_templates",
+            "id",
+            sql::CREATED_IMPORT_TEMPLATES,
+        ),
+        ("public.course_sessions", "id", sql::CREATED_IMPORT_SESSIONS),
+        (
+            "private.course_exam_settings",
+            "run_id",
+            sql::CREATED_IMPORT_EXAMS,
+        ),
+    ] {
+        let current = statement_for(hooks, table).unwrap();
+        assert!(hooks.iter().any(|h| (h.0, h.1, h.2) == (table, key, "all")));
+        let [previous, current] =
+            [previous, current].map(|query| format!("'{:x}'", Sha256::digest(query.as_bytes())));
+        assert_ne!(previous, current);
+        let kind = table.split_once('.').unwrap().1;
+        let allowed = output
+            .lines()
+            .find(|line| line.contains(&format!("resource_kind='{kind}' and")))
+            .unwrap();
+        assert!(allowed.contains(&previous));
+        assert!(allowed.contains(&current));
+    }
 }
 
 #[test]

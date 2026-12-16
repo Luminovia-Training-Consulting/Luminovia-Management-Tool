@@ -6,8 +6,7 @@ fn decode_rules(raw: &str) -> Result<Rules> {
     serde_json::from_str(raw).map_err(|_| INVALID)
 }
 pub(super) async fn snapshot(db: &mut PgConnection) -> Result<(String, Value)> {
-    let r=sqlx::query("select organisation_id::text,title,description,sequential,version::text,archived_at is not null as archived,path_rules::text
- from private.paths_selected where manager").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let r = dao::snapshot(db).await?.ok_or(DENIED)?;
     let rules = decode_rules(r.try_get("path_rules")?)?
         .into_iter()
         .map(|(position, rule)| {
@@ -54,10 +53,7 @@ pub(super) async fn snapshot(db: &mut PgConnection) -> Result<(String, Value)> {
 }
 
 async fn version(db: &mut PgConnection) -> Result<i32> {
-    sqlx::query_scalar("select version::int from private.paths_selected where manager")
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)
+    dao::version(db).await?.ok_or(DENIED)
 }
 pub(super) async fn save(
     db: &mut PgConnection,
@@ -181,11 +177,7 @@ fn encode_rules(paths: &Value) -> Result<Rules> {
     Ok(out)
 }
 async fn update_rules(db: &mut PgConnection, target: &str, rules: Rules) -> Result<()> {
-    let raw: String =
-        sqlx::query_scalar("select path_rules::text from private.paths_selected where manager")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let raw = dao::rules(db).await?.ok_or(DENIED)?;
     let old = decode_rules(&raw)?;
     let positions: BTreeSet<_> = old.keys().chain(rules.keys()).copied().collect();
     for pos in positions {

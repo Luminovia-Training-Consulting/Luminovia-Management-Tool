@@ -72,11 +72,7 @@ async fn complete(
         .scalar_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let profiles =
-        sqlx::query("select p.id from private.billing_worker_profile p order by p.id for share")
-            .fetch_all(&mut *db)
-            .await?;
-    if profiles.len() != if owner == actor { 1 } else { 2 } {
+    if super::dao::lock_profiles(db).await? != if owner == actor { 1 } else { 2 } {
         return Err(DENIED);
     }
     crate::invoice_repository::row_dao::billing_worker_lease(&lease)
@@ -87,8 +83,9 @@ async fn complete(
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let doc:String=sqlx::query_scalar("select status::text from private.billing_worker_document where id=$1::text::uuid and owner_id=$2::text::uuid for update")
- .bind(&document).bind(&owner).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+    let doc = super::dao::lock_document(db, &document, &owner)
+        .await?
+        .ok_or(STALE)?;
     let state: Option<String> =
         crate::invoice_repository::projection_dao::billing_worker_version_for_id(&version)
             .scalar_optional(&mut *db)

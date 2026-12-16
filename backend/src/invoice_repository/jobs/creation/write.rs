@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::jobs::activity_dao as writes;
 
 mod wire_read_dao;
 use crate::invoice_repository::{orders, publication};
@@ -61,14 +62,7 @@ impl Plan {
         .bind(self.model == Model::Internal)
         .fetch_one(&mut *db)
         .await?;
-        let n = sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_CREATED_CREATE_JOB_SESSIONS,
-        )
-        .bind(&key)
-        .bind(run)
-        .execute(&mut *db)
-        .await?;
-        if n.rows_affected() != self.sessions.len() as u64 {
+        if writes::sessions(&key, run).apply(db).await? != self.sessions.len() as u64 {
             return Err(STALE);
         }
         if !self.topics.is_empty() {
@@ -171,28 +165,27 @@ impl Plan {
             Some(format!(r#"{encoded},"claim_deadline_epoch":{token}}}"#))
         };
         orders::begin(db).await?;
-        let key: String = sqlx::query_scalar(
-            crate::invoice_repository::business_activity::CREATED_CREATE_JOB_REQUESTS,
+        let key = writes::request(
+            client,
+            f["organisation_id"].as_str().ok_or(BAD)?,
+            &payload.to_string(),
+            &options.to_string(),
         )
-        .bind(client)
-        .bind(f["organisation_id"].as_str().ok_or(BAD)?)
-        .bind(payload.to_string())
-        .bind(options.to_string())
-        .fetch_one(&mut *db)
+        .save(db)
         .await?;
         orders::revision(db, &key, &payload, None).await?;
         orders::begin(db).await?;
         audit(db, &key, "client.request_submitted", json!({})).await?;
-        let changed = sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_CREATE_JOB_REQUESTS,
+        if writes::publish(
+            &key,
+            job,
+            self.percent.as_number().map(ToString::to_string).as_deref(),
+            publication.as_deref(),
         )
-        .bind(&key)
-        .bind(job)
-        .bind(self.percent.as_number().map(ToString::to_string))
-        .bind(publication)
-        .execute(&mut *db)
-        .await?;
-        if changed.rows_affected() != 1 {
+        .apply(db)
+        .await?
+            != 1
+        {
             return Err(STALE);
         }
         orders::revision(db, &key, &payload, Some(job)).await?;

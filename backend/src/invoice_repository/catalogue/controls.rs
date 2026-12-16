@@ -91,14 +91,7 @@ pub(super) async fn activate(db: &mut PgConnection, p: Activation) -> Result<Val
     if previous == p.p_active {
         return Ok(Value::Null);
     }
-    if previous
-        && sqlx::query(
-            "select role from private.catalogue_roles where role in ('admin','owner') limit 1",
-        )
-        .fetch_optional(&mut *db)
-        .await?
-        .is_some()
-    {
+    if previous && operations_dao::privileged(db).await? {
         protect_admin(db).await?
     }
     sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACTIVATION_PROFILE)

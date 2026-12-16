@@ -332,13 +332,15 @@ async fn save_template(
         }
     }
     if shared {
-        sqlx::query("select id from private.plan_ops_actor where jobs")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+        super::dao::operations(db).await?.ok_or(DENIED)?;
     }
-    let raw = payload["items"].to_string();
-    if let Some(key) = key {
+    let template = crate::invoice_repository::workflow_activity_dao::Template {
+        title: name.to_owned(),
+        shared,
+        archived,
+        items: payload["items"].to_string(),
+    };
+    let update = if let Some(key) = key {
         let current: i32 =
             crate::invoice_repository::projection_dao::plan_ops_workflow_for_id(&key)
                 .scalar_optional(&mut *db)
@@ -347,17 +349,7 @@ async fn save_template(
         if current != version {
             return Err(STALE);
         }
-        sqlx::query_scalar(crate::invoice_repository::business_activity::UPDATED_PLAN_OPS_WORKFLOW)
-            .bind(name)
-            .bind(shared)
-            .bind(archived)
-            .bind(raw)
-            .bind(key)
-            .bind(version)
-            .bind(current.checked_add(1).ok_or(STALE)?)
-            .fetch_optional(db)
-            .await?
-            .ok_or(STALE)
+        Some((key, current.checked_add(1).ok_or(STALE)?))
     } else {
         if version != 0 {
             return Err(STALE);
@@ -368,16 +360,9 @@ async fn save_template(
         if Capacity::PlanTemplates.full(db).await? {
             return Err(ReadError::TooLarge);
         }
-        Ok(sqlx::query_scalar(
-            crate::invoice_repository::business_activity::CREATED_PLAN_OPS_WORKFLOW,
-        )
-        .bind(name)
-        .bind(shared)
-        .bind(archived)
-        .bind(raw)
-        .fetch_one(db)
-        .await?)
-    }
+        None
+    };
+    crate::invoice_repository::workflow_activity_dao::save_plan(db, template, update).await
 }
 async fn write(
     db: &mut PgConnection,

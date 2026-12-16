@@ -86,7 +86,7 @@ pub(super) async fn save(db: &mut PgConnection, input: Offer<'_>) -> Result<Stri
         return Err(BAD);
     }
     wire_read_dao::actor(db).await?.ok_or(DENIED)?;
-    let r=sqlx::query("select r.delivery_type,r.time_zone,r.venue,r.published,t.title,t.description,c.name from private.plan_cat_runs r join private.plan_cat_templates t on t.id=r.template_id cross join private.plan_cat_company c where r.id=$1::text::uuid for update of r for share of t,c").bind(run).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    let r = dao::recorded_run(db, run).await?.ok_or(BAD)?;
     let person = finish::assignee(db, v, true).await?.ok_or(BAD)?;
     let direct = v["assignee"].get("account_id").is_some();
     {

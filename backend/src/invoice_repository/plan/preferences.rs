@@ -104,15 +104,7 @@ async fn snapshot(
 }
 
 async fn lock(db: &mut PgConnection, ui: bool) -> Result<()> {
-    let profile = if ui {
-        "select id from private.plan_preferences_profile for update"
-    } else {
-        "select id from private.plan_preferences_profile for share"
-    };
-    sqlx::query(profile)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    super::dao::preferences(db, ui).await?.ok_or(DENIED)?;
     crate::invoice_repository::row_dao::plan_preferences_roles()
         .drain(db)
         .await?;

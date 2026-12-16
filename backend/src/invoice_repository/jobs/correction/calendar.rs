@@ -1,3 +1,4 @@
+use crate::invoice_repository::jobs::activity_dao as writes;
 mod wire_read_dao;
 
 use super::*;
@@ -220,25 +221,15 @@ impl Calendar {
                 )
                 .await?;
             }
-            let n =
-                sqlx::query(crate::invoice_repository::business_activity::DELETED_LIFECYCLE_SLOTS)
-                    .bind(job)
-                    .bind(offer["id"].as_str().ok_or(INVALID)?)
-                    .execute(&mut *db)
-                    .await?;
-            if n.rows_affected() != 1 {
+            if writes::remove_offer(job, offer["id"].as_str().ok_or(INVALID)?)
+                .apply(db)
+                .await?
+                != 1
+            {
                 return Err(STALE);
             }
             if let Some(key) = course["id"].as_str() {
-                if sqlx::query(
-                    crate::invoice_repository::business_activity::DELETED_CORRECT_COURSES,
-                )
-                .bind(key)
-                .execute(&mut *db)
-                .await?
-                .rows_affected()
-                    != 1
-                {
+                if writes::remove_course(key).apply(db).await? != 1 {
                     return Err(STALE);
                 }
                 schedule_changed = true;
@@ -253,25 +244,12 @@ impl Calendar {
             let (start, end) = (time(a)?, time(b)?);
             let course: Option<String> = if let Some(run) = run {
                 schedule_changed = true;
-                Some(
-                    sqlx::query_scalar(
-                        crate::invoice_repository::business_activity::CREATED_CORRECT_COURSES,
-                    )
-                    .bind(run)
-                    .bind(&start)
-                    .bind(&end)
-                    .fetch_one(&mut *db)
-                    .await?,
-                )
+                Some(writes::course(run, &start, &end).save(db).await?)
             } else {
                 None
             };
-            sqlx::query(crate::invoice_repository::business_activity::CREATED_LIFECYCLE_SLOTS)
-                .bind(job)
-                .bind(course)
-                .bind(&start)
-                .bind(&end)
-                .execute(&mut *db)
+            writes::slot(job, course.as_deref(), &start, &end)
+                .apply(db)
                 .await?;
         }
         if !self.new.is_empty() {

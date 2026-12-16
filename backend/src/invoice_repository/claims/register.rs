@@ -159,8 +159,7 @@ pub(super) async fn register(
         .fetch_one(&mut *db)
         .await?;
     event.enqueue(db, &entry).await?;
-    let n=sqlx::query("insert into private.receivable_items(claim_id,invoice_id) select x,$1::text::uuid from unnest($2::text[]::uuid[]) x")
- .bind(&entry).bind(&bill.ids).execute(&mut *db).await?.rows_affected();
+    let n = ledger_dao::invoice_items(db, &entry, &bill.ids).await?;
     if n != bill.ids.len() as u64 {
         return Err(STALE);
     }
@@ -219,9 +218,16 @@ pub(super) async fn credit(db: &mut PgConnection, p: Credit) -> Result<Value> {
         return Err(BAD);
     }
     classify(db).await?;
-    let entry:String=sqlx::query_scalar("insert into private.receivable_credit(invoice_id,organisation_id,registered_by,reference,issued_on,currency,amount,reason,document_id,document_version_id,document_sha256)
- values($1::text::uuid,$2::text::uuid,auth.uid(),$3,$4::text::date,$5,$6::text::numeric,$7,$8::text::uuid,$9::text::uuid,$10) returning id::text")
- .bind(&key).bind(text(&row,"organisation_id")?).bind(f.reference.trim_matches(' ')).bind(f.issued_on).bind(f.currency).bind(f.amount).bind(f.reason.trim_matches(' ')).bind(doc).bind(version).bind(hash).fetch_one(&mut *db).await?;
+    let entry = wire_read_dao::credit(
+        db,
+        &key,
+        text(&row, "organisation_id")?,
+        f,
+        &doc,
+        &version,
+        hash,
+    )
+    .await?;
     finish(
         db,
         &request,

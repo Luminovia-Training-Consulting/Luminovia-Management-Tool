@@ -257,7 +257,9 @@ async fn submit(db: &mut PgConnection, args: Input, brief: Option<Brief>) -> Res
     let since = Timestamp::now()
         .checked_sub(SignedDuration::from_secs(3600))
         .map_err(|_| INVALID)?;
-    if crate::invoice_repository::quota::reached(db, sqlx::query("select 1 from private.request_write_recent where created_at>$1::text::timestamptz limit 1 offset $2").bind(utc(since)), limit).await?{return Err(ReadError::TooLarge);}
+    if operations_dao::requests_full(db, utc(since), limit).await? {
+        return Err(ReadError::TooLarge);
+    }
     orders::begin(db).await?;
     let key: String = sqlx::query_scalar(
         crate::invoice_repository::business_activity::CREATED_REQUEST_WRITE_SUBMISSIONS,
@@ -307,11 +309,9 @@ pub(in crate::invoice_repository::catalogue) async fn repeat(
 ) -> Result<Value> {
     let source = Request::select(db, &a.p_request_id, false).await?;
     let company = wire_read_dao::company(&mut *db).await?.ok_or(DENIED)?;
-    let last = crate::invoice_repository::period::final_end(
-        db,
-        sqlx::query("select ends_at::text from private.request_write_slots"),
-    )
-    .await?;
+    let (sql, args) = crate::invoice_repository::builder::statement(&operations_dao::slots());
+    let last =
+        crate::invoice_repository::period::final_end(db, sqlx::query_with(sql, args)).await?;
     if last.ok_or(DENIED)? > Timestamp::now() {
         return Err(DENIED);
     }

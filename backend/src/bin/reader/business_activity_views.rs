@@ -1,3 +1,4 @@
+use luminovia_backend::invoice_repository::JobWrite;
 // Admit only the byte-identical complete CTE, retaining the old query test,
 // role, request, row, depth and transaction markers of each related effect.
 fn matching(statements: &[&str]) -> String {
@@ -28,6 +29,22 @@ pub(super) fn terms_commands() -> String {
 pub(crate) fn activity_guard(guard: &str) -> String {
     let mut guarded = guard.to_owned();
     let alternatives: &[(&str, &[&str])] = &[
+        (
+            r#"starts_with(current_query(),'with changed as (delete from private.correct_courses ')"#,
+            &[JobWrite::RemoveCourse.signature()],
+        ),
+        (
+            r#"starts_with(current_query(),'with changed as (insert into private.correct_courses(')"#,
+            &[JobWrite::Course.signature()],
+        ),
+        (
+            r#"starts_with(current_query(),'with changed as (delete from private.lifecycle_course_slots ')"#,
+            &[JobWrite::Unplan.signature()],
+        ),
+        (
+            r#"starts_with(current_query(),'with changed as (insert into private.create_job_requests(')"#,
+            &[JobWrite::Request.signature()],
+        ),
         (
             r#"starts_with(current_query(),'insert into private.edit_run(')"#,
             &[sql::REVIEWED_CREATED_EDIT_RUN],
@@ -140,7 +157,10 @@ pub(crate) fn activity_guard(guard: &str) -> String {
         ),
         (
             r#"starts_with(current_query(),'update private.create_job_requests set job_id=')"#,
-            &[sql::REVIEWED_UPDATED_CREATE_JOB_REQUESTS],
+            &[
+                sql::REVIEWED_UPDATED_CREATE_JOB_REQUESTS,
+                JobWrite::PublishRequest.signature(),
+            ],
         ),
         (
             r#"starts_with(current_query(),'update private.request_write_publication set ')"#,
@@ -228,7 +248,10 @@ pub(crate) fn activity_view(
             ),
             "id",
             "insert(job_id,course_session_id,starts_at,ends_at),select(id)",
-            &[sql::REVIEWED_CREATED_CREATE_JOB_SESSIONS],
+            &[
+                sql::REVIEWED_CREATED_CREATE_JOB_SESSIONS,
+                JobWrite::Sessions.signature(),
+            ],
         ),
         "cw_remove_file" => (
             (
@@ -248,7 +271,10 @@ pub(crate) fn activity_view(
             ),
             "id",
             "insert(course_run_id,starts_at,ends_at),select(id)",
-            &[sql::REVIEWED_CREATED_DUPLICATE_TIMES],
+            &[
+                sql::REVIEWED_CREATED_DUPLICATE_TIMES,
+                JobWrite::DuplicateTimes.signature(),
+            ],
         ),
         "filing_archive" => (
             (
@@ -430,4 +456,38 @@ revoke all on private.act_{name} from public,anon,authenticated,service_role;"#
         writeln!(out, "grant {grant} on private.act_{name} to authenticated;")?;
     }
     Ok(())
+}
+
+#[test]
+fn guarded_job_effects_keep_legacy_paths_and_match_each_typed_writer() {
+    for (prefix, writer) in [
+        (
+            "with changed as (delete from private.correct_courses ",
+            JobWrite::RemoveCourse,
+        ),
+        (
+            "with changed as (insert into private.correct_courses(",
+            JobWrite::Course,
+        ),
+        (
+            "with changed as (delete from private.lifecycle_course_slots ",
+            JobWrite::Unplan,
+        ),
+        (
+            "with changed as (insert into private.create_job_requests(",
+            JobWrite::Request,
+        ),
+        (
+            "update private.create_job_requests set job_id=",
+            JobWrite::PublishRequest,
+        ),
+    ] {
+        let old = format!("starts_with(current_query(),'{prefix}')");
+        let guarded = activity_guard(&old);
+        assert!(guarded.contains(&old));
+        assert!(guarded.contains(&format!(
+            "{:x}",
+            Sha256::digest(writer.signature().as_bytes())
+        )));
+    }
 }

@@ -84,12 +84,7 @@ pub(super) async fn attach(
             .or_insert_with(Vec::new)
             .push((index + 1, m));
     }
-    let rows=sqlx::query("select d.id::text,d.current_version_id::text,d.client_id::text as document_key,d.uploaded_by=auth.uid() as own,
-            v.client_id::text,v.original_name,v.mime_type,v.sha256,v.size_bytes,s.id is not null as staged
-            from private.plan_cat_uploads d join private.plan_cat_versions v on v.id=d.current_version_id and v.document_id=d.id
-            left join private.plan_cat_staged s on s.id=v.id
-            where d.scope='personal' and d.current_version_id=any($1::text[]::uuid[]) order by d.id for update of d for share of v")
-            .bind(selected.keys().cloned().collect::<Vec<_>>()).fetch_all(&mut *db).await?;
+    let rows = dao::uploads(db, &selected.keys().cloned().collect::<Vec<_>>()).await?;
     if rows.len() != selected.len() {
         return Err(DENIED);
     }

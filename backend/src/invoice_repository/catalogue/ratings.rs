@@ -77,10 +77,7 @@ pub(super) async fn read(db: &mut PgConnection, p: Query) -> Result<Value> {
         }
     }
     let avg = (count > 0).then(|| ((sum * 100 + count / 2) / count) as f64 / 100.0);
-    let rows=sqlx::query("select id::text,comment,score from (
- select id,comment,score::int from private.class_ratings where class_id=$1::text::uuid and (available_via_dispatch or premium)
- union all select id,comment,null::int from private.class_comments where class_id=$1::text::uuid
- ) entries where $2::text is null or entries.id>$2::text::uuid order by entries.id limit 26").bind(class).bind(after).fetch_all(db).await?;
+    let rows = operations_dao::ratings(db, &class, after.as_deref()).await?;
     let mut items = Vec::with_capacity(rows.len());
     for r in rows.iter().take(25) {
         let score = r.try_get::<Option<i32>, _>("score")?;

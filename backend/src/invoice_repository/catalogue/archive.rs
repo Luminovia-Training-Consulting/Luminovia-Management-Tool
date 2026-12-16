@@ -98,10 +98,9 @@ async fn apply(
     crate::invoice_repository::row_dao::exam_lock_roles()
         .drain(&mut *db)
         .await?;
-    sqlx::query("select permission from private.reader_grants where permission='courses.manage'")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    if !operations_dao::courses_manage(db).await? {
+        return Err(DENIED);
+    }
     local_context!(&mut *db, "archive_ids" => format!("{{{}}}", keys.join(","))).await?;
     let jobs = crate::invoice_repository::projection_dao::archive_write_offers()
         .scalar_all::<String>(&mut *db)
@@ -113,7 +112,7 @@ async fn apply(
     {
         return Err(STALE);
     }
-    let rows=sqlx::query("select r.id::text,r.published,r.archived_at::text,r.organisation_id::text from private.archive_write_runs r order by r.id for update").fetch_all(&mut *db).await?;
+    let rows = operations_dao::archive_runs(db).await?;
     if rows.len() != keys.len() {
         return Err(STALE);
     }
@@ -128,13 +127,10 @@ async fn apply(
     } else {
         None
     };
-    let scheduled = sqlx::query_scalar::<_, String>(
-        "select distinct course_run_id::text from private.archive_write_slots",
-    )
-    .fetch_all(&mut *db)
-    .await?
-    .into_iter()
-    .collect::<BTreeSet<_>>();
+    let scheduled = operations_dao::scheduled(db)
+        .await?
+        .into_iter()
+        .collect::<BTreeSet<_>>();
     let now = Timestamp::now();
     let mut dates = Vec::with_capacity(keys.len());
     let mut visible = Vec::with_capacity(keys.len());

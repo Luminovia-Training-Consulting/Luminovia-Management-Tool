@@ -1,6 +1,7 @@
 //! Narrow, revision-checked patches on the native course editors.
 use super::*;
 use crate::invoice_repository::{assessments, materials, records::instant};
+mod dao;
 mod drafts;
 mod exam;
 mod preparation;

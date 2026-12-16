@@ -408,6 +408,9 @@ mod tests {
             "forecast",
             "summary",
             "chat_effects",
+            "deletion_review/authority",
+            "deletion_review/entities",
+            "deletion_review/platform",
         ] {
             let file = Path::new(module).with_extension("rs");
             inspect(&file, &fs::read_to_string(root.join(&file))?)?;
@@ -532,6 +535,22 @@ mod tests {
             ("academy_upload/status/dao.rs", 0),
             ("access/dao.rs", 0),
             ("catalogue/qualifications/dao.rs", 0),
+            ("billing_upload/dao.rs", 0),
+            ("catalogue/operations_dao.rs", 0),
+            ("claims/ledger_dao.rs", 0),
+            ("deletion_review/authority/wire_read_dao.rs", 0),
+            ("deletion_review/roots_dao.rs", 0),
+            ("editor/dao.rs", 0),
+            ("enrolments/dao.rs", 0),
+            ("invitations_admin/reservation_dao.rs", 0),
+            ("jobs/activity_dao.rs", 0),
+            ("mail_settings/transport_dao.rs", 0),
+            ("plan/calendar/dao.rs", 0),
+            ("plan/catalogue/dao.rs", 0),
+            ("plan/course_tools/dao.rs", 0),
+            ("plan/dao.rs", 0),
+            ("plan/learning/dao.rs", 0),
+            ("preferences/planner/batch/batch_dao.rs", 0),
             ("chat_effects/dao.rs", 0),
             ("chat_write/dao.rs", 0),
             ("deletion_review/other/dao.rs", 0),
@@ -905,7 +924,8 @@ mod tests {
                             | r#""concat""#
                             | r#""hashtextextended""#
                             | r#""pg_advisory_xact_lock""#
-                    ),
+                    ) || (file == "mail_settings/transport_dao.rs"
+                        && function == r#""vault.create_secret""#),
                     "unreviewed function in {}",
                     path.display()
                 );

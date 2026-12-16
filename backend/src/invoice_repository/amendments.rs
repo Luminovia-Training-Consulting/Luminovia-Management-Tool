@@ -257,7 +257,7 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
         "evidence_invoice_items" => super::accounting::evidence::invoice_signatures(),
         "block_offer_slots" => &[super::planner_blocks::assignment::OFFER],
         "block_prior_windows" => &[super::planner_blocks::assignment::PRIOR],
-        "notice_removal_details" => &[super::preferences::inbox::REMOVALS],
+        "notice_removal_details" => super::preferences::inbox::removal_signatures(),
         "learning_file_pin_versions"
         | "learning_file_pinned_framework"
         | "learning_file_revisions"
@@ -283,9 +283,7 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
         "passport_attestations" => &[super::edge_users::PASSPORT_EVENTS],
         "analytics_job_times" => &[super::analytics::JOBS, super::vacancies::ANALYTICS_TIMES],
         "control_job_times" => &[super::control::JOBS, super::vacancies::CONTROL_TIMES],
-        "ws_repeat_candidates" => &[super::workspace::REPEAT_QUERY],
-        "ws_pending_draws" => &[super::workspace::DRAW_QUERY, super::workspace::PROMPT_QUERY],
-        "ws_prompt_facts_v2" => &[super::workspace::PROMPT_QUERY],
+        "ws_repeat_candidates" | "ws_pending_draws" | "ws_prompt_facts_v2" => super::workspace::allowed(view),
         "forecast_active_sessions" => forecast::dao::session_signatures(),
         "forecast_versions_v2"
         | "forecast_terms"

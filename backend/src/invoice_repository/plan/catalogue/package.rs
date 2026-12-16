@@ -194,13 +194,7 @@ pub(in crate::invoice_repository) async fn exchange_item(
     crate::invoice_repository::row_dao::plan_cat_roles()
         .drain(&mut *db)
         .await?;
-    sqlx::query(
-        "select actor from private.plan_cat_actor where management and courses and ($1 or jobs)",
-    )
-    .bind(offer.is_null())
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    dao::importer(db, !offer.is_null()).await?.ok_or(DENIED)?;
     let review = if copy.is_some() {
         Some(exchange::lock_candidates(db, dest, p).await?)
     } else {
@@ -263,20 +257,18 @@ pub(in crate::invoice_repository) async fn exchange_item(
         )
     };
     let count = materials::attach(db, key, run_id.as_deref(), job.as_deref(), p).await?;
-    let insert = if job.is_some() {
-        "insert into private.plan_cat_receipts(actor_id,request_id,request_digest,template_id,course_run_id,job_id,published) values(auth.uid(),$1::text::uuid,$2,$3::text::uuid,$4::text::uuid,$5::text::uuid,$6)"
-    } else {
-        "insert into private.plan_cat_draft_receipts(actor_id,request_id,request_digest,template_id,course_run_id,job_id,published) values(auth.uid(),$1::text::uuid,$2,$3::text::uuid,$4::text::uuid,$5::text::uuid,$6)"
-    };
-    sqlx::query(insert)
-        .bind(key)
-        .bind(digest.bytes())
-        .bind(&template_id)
-        .bind(&run_id)
-        .bind(&job)
-        .bind(publish)
-        .execute(&mut *db)
-        .await?;
+    dao::receipt(
+        db,
+        dao::Receipt {
+            request: key,
+            digest: digest.bytes(),
+            template: template_id.as_deref(),
+            run: run_id.as_deref(),
+            job: job.as_deref(),
+            published: publish,
+        },
+    )
+    .await?;
     let receipt =
         json!({"template_id":template_id,"course_run_id":run_id,"job_id":job,"published":publish});
     let mut detail = receipt.clone();

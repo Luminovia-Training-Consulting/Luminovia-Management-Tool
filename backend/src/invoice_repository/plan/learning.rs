@@ -2,6 +2,7 @@
 //! original Rust handlers in the plan's transaction.
 use super::*;
 use sha2::{Digest, Sha256};
+mod dao;
 mod programme;
 
 pub(super) async fn apply(db: &mut PgConnection, op: Operation<'_>) -> Result<Value> {
@@ -165,13 +166,9 @@ async fn lock(
 ) -> Result<Option<String>> {
     match kind {
         "company_class" => {
-            sqlx::query(
-                "select id from private.class_directory where id=$1::text::uuid and enabled",
-            )
-            .bind(org)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+            dao::allowed(db, dao::Access::Class(org))
+                .await?
+                .ok_or(DENIED)?;
             crate::invoice_repository::context_dao::Lock::key(format!("course-class:{}", org))
                 .acquire(&mut *db)
                 .await?;
@@ -184,8 +181,7 @@ async fn lock(
                 .optional(&mut *db)
                 .await?
                 .ok_or(DENIED)?;
-            sqlx::query("select id from private.plan_learning_scope where contacts")
-                .fetch_optional(&mut *db)
+            dao::allowed(db, dao::Access::Contacts)
                 .await?
                 .ok_or(DENIED)?;
             if key.is_some() {
@@ -193,9 +189,7 @@ async fn lock(
             }
         }
         "learning_program" => {
-            sqlx::query("select id from private.paths_orgs where manager and id=$1::text::uuid")
-                .bind(org)
-                .fetch_optional(&mut *db)
+            dao::allowed(db, dao::Access::Programme(org))
                 .await?
                 .ok_or(DENIED)?;
             if let Some(key) = key {

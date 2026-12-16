@@ -64,12 +64,12 @@ pub(super) async fn lock_scope(db: &mut PgConnection, participant: bool) -> Resu
             .optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        sqlx::query("select user_id from private.paths_members where user_id=(select person from private.paths_actor) and active").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        wire_read_dao::member(db).await?.ok_or(DENIED)?;
     }
     crate::invoice_repository::row_dao::path_lock_client()
         .drain(&mut *db)
         .await?;
-    sqlx::query("select id from private.paths_orgs where manager and id=(select org from private.paths_actor where writable)").fetch_optional(db).await?.ok_or(DENIED)?;
+    wire_read_dao::manager(db).await?.ok_or(DENIED)?;
     Ok(())
 }
 pub(super) async fn audit(

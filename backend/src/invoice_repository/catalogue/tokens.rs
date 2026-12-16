@@ -113,23 +113,7 @@ pub(super) async fn read(db: &mut PgConnection, p: Target) -> Result<Value> {
     // retains the historical created_at/id ordering for the public list.
     let now = Timestamp::from_microsecond(Timestamp::now().as_microsecond())
         .map_err(|_| ReadError::Invalid)?;
-    let rows = sqlx::query(
-        "with active as (
-            select id::text,label,scopes,created_at::text,expires_at::text,last_used_at::text,revoked_at::text
-            from private.api_token_metadata t
-            where t.revoked_at is null and t.expires_at>$1::text::timestamptz
-            order by t.created_at desc,t.id limit 100
-         ), inactive as (
-            select id::text,label,scopes,created_at::text,expires_at::text,last_used_at::text,revoked_at::text
-            from private.api_token_metadata t
-            where t.revoked_at is not null or t.expires_at<=$1::text::timestamptz
-            order by t.created_at desc,t.id limit 100
-         )
-         select * from active union all select * from inactive",
-    )
-    .bind(utc(now))
-    .fetch_all(&mut *db)
-    .await?;
+    let rows = operations_dao::tokens(db, utc(now)).await?;
     let tokens = crate::invoice_repository::period::priority_page(rows, 100, |row| {
         let active = row.try_get::<Option<&str>, _>("revoked_at")?.is_none()
             && stamp(text(row, "expires_at")?)? > now;
@@ -165,7 +149,7 @@ pub(super) async fn grant(db: &mut PgConnection, p: Grant) -> Result<Value> {
             )
             .await?;
         }
-        let tokens=sqlx::query_as::<_,(String,Vec<String>)>("select id::text,scopes from private.api_access_write_revoke where revoked_at is null for update").fetch_all(&mut *db).await?;
+        let tokens = operations_dao::lock_tokens(db).await?;
         let revoked = tokens
             .into_iter()
             .filter(|(_, requested)| requested.iter().any(|name| !approved.contains(name)))
@@ -212,16 +196,14 @@ pub(super) async fn issue(db: &mut PgConnection, p: Issue) -> Result<Value> {
         .checked_add(SignedDuration::from_hours(i64::from(p.p_days) * 24))
         .map_err(|_| BAD)?;
     let secret = super::super::request_keys::secret()?;
-    let token = sqlx::query_scalar::<_, String>(
-        "insert into private.api_access_write_token(user_id,label,scopes,secret_hash,expires_at)
- values($1::text::uuid,$2,$3,$4,$5::text::timestamptz) returning id::text",
+    let token = operations_dao::issue(
+        db,
+        &key,
+        label,
+        &requested,
+        Sha256::digest(secret.as_bytes()).to_vec(),
+        utc(expires),
     )
-    .bind(&key)
-    .bind(label)
-    .bind(&requested)
-    .bind(Sha256::digest(secret.as_bytes()).to_vec())
-    .bind(utc(expires))
-    .fetch_one(&mut *db)
     .await?;
     audit(
         db,

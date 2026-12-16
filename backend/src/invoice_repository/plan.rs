@@ -12,6 +12,7 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeMap, BTreeSet};
 mod calendar;
 mod catalogue;
+mod dao;
 pub(super) use catalogue::package::exchange_item;
 mod course_tools;
 mod learning;
@@ -272,11 +273,15 @@ impl InvoiceRepository {
     }
 }
 async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
-    let commit = p.p_apply;
-    let (result, pending) = super::publication::collect(execute_steps(db, p)).await?;
-    if commit {
-        super::publication::flush(db, pending).await?;
+    if !p.p_apply {
+        use sqlx::Connection;
+        let mut preview = db.begin().await?;
+        let outcome = super::publication::collect(execute_steps(&mut preview, p)).await;
+        preview.rollback().await?;
+        return outcome.map(|(result, _)| result);
     }
+    let (result, pending) = super::publication::collect(execute_steps(db, p)).await?;
+    super::publication::flush(db, pending).await?;
     Ok(result)
 }
 async fn execute_steps(db: &mut PgConnection, p: Input) -> Result<Value> {
@@ -342,10 +347,6 @@ async fn execute_steps(db: &mut PgConnection, p: Input) -> Result<Value> {
             }
             prior = Some(records);
         }
-    } else {
-        sqlx::query("savepoint platform_json_preview")
-            .execute(&mut *db)
-            .await?;
     }
     let mut created = BTreeMap::new();
     let mut revisions = BTreeMap::<String, Value>::new();
@@ -376,7 +377,9 @@ async fn execute_steps(db: &mut PgConnection, p: Input) -> Result<Value> {
             && kind == "job"
             && values.get("platform_share_per_teaching_day").is_some()
         {
-            let row=sqlx::query("select a.gross,a.priced,a.pricing,a.company_internal,p.courses from private.plan_price_authority a cross join private.plan_cat_actor p where a.id=$1::text::uuid").bind(target.as_deref().ok_or(BAD)?).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+            let row = dao::price_authority(db, target.as_deref().ok_or(BAD)?)
+                .await?
+                .ok_or(DENIED)?;
             if row.try_get::<bool, _>("company_internal")?
                 || !row.try_get::<bool, _>("gross")?
                     && (!row.try_get::<bool, _>("courses")?
@@ -457,14 +460,7 @@ async fn execute_steps(db: &mut PgConnection, p: Input) -> Result<Value> {
         result["action"] = json!(action);
         results.push(result);
     }
-    if !p.p_apply {
-        sqlx::query("rollback to savepoint platform_json_preview")
-            .execute(&mut *db)
-            .await?;
-        sqlx::query("release savepoint platform_json_preview")
-            .execute(db)
-            .await?;
-    } else if writes && prior.is_none() {
+    if p.p_apply && writes && prior.is_none() {
         super::orders::recorded::flush(db).await?;
         crate::invoice_repository::insert_dao::plan_batch_receipts(
             db,

@@ -114,8 +114,7 @@ async fn course_index(
         Access::Limited => return Ok(status("rate_limited")),
         Access::Granted { .. } => {}
     }
-    let rows=sqlx::query("select id::text,title,time_zone from private.ciw_index c where ($1::text is null or c.id>$1::text::uuid) order by c.id limit $2")
-        .bind(after).bind(i32::from(limit)+1).fetch_all(&mut **tx).await?;
+    let rows = wire_read_dao::index(tx, after.as_deref(), limit).await?;
     if !lock(tx, crate::invoice_repository::row_dao::ciw_scope()).await? {
         return Ok(status("denied"));
     }
@@ -173,8 +172,7 @@ async fn course_operation(
 }
 async fn report(db: &mut PgConnection, course: &str) -> Result<Value> {
     // Read one snapshot and count in Rust without fetching participant IDs.
-    let rows:Vec<String>=sqlx::query_scalar("select 'session'::text from private.ciw_sessions union all select status::text from private.ciw_report")
-        .fetch_all(&mut *db).await?;
+    let rows = wire_read_dao::report(db).await?;
     if !lock(db, crate::invoice_repository::row_dao::ciw_access()).await? {
         return Ok(status("denied"));
     }

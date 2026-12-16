@@ -1,5 +1,5 @@
+use super::reservation_dao::{self as dao, Quota};
 use super::*;
-use crate::invoice_repository::period as clock;
 use sqlx::Connection;
 mod wire_read_dao;
 
@@ -99,30 +99,10 @@ async fn creation(
             json!({"status":status,"creation_id":r.try_get::<&str,_>("id")?,"user_id":r.try_get::<Option<&str>,_>("auth_user_id")?}),
         );
     }
-    if crate::invoice_repository::quota::reached(
-        db,
-        sqlx::query(
-            "select 1
-      from private.invite_creation
-      where created_at>$1::text::timestamptz limit 1 offset $2",
-        )
-        .bind(clock::deadline(jiff::Timestamp::now(), -3600)?),
-        30,
-    )
-    .await?
-    {
+    if dao::reached(db, Quota::Creation).await? {
         return Err(ReadError::RateLimited);
     }
-    let id: String = sqlx::query_scalar(crate::activity_facts_sql::CREATE_ACCOUNT)
-        .bind(&req.key)
-        .bind(&req.email)
-        .bind(&t.name)
-        .bind(&t.role)
-        .bind(&t.org)
-        .bind(org)
-        .bind(class)
-        .fetch_one(db)
-        .await?;
+    let id = dao::create(db, &req, &t, org.as_deref(), class.as_deref()).await?;
     Ok(json!({"status":"reserved","creation_id":id}))
 }
 pub(super) async fn invite(db: &mut PgConnection, p: Invitation) -> Result<Value> {
@@ -149,12 +129,7 @@ pub(super) async fn insert(
     req: &Request,
     t: &Target,
 ) -> Result<Option<String>> {
-    Ok(sqlx::query_scalar(
-"insert into private.invite_reservation(actor_id,idempotency_key,email,display_name,requested_role,organisation_id,retry_of)
-      values(auth.uid(),$1::text::uuid,$2,$3,$4,$5::text::uuid,$6::text::uuid)
-      on conflict do nothing
-      returning id::text",
-).bind(&req.key).bind(&req.email).bind(&t.name).bind(&t.role).bind(&t.org).bind(&req.source).fetch_optional(db).await?)
+    dao::insert(db, req, t).await
 }
 async fn reserve(db: &mut PgConnection, req: &Request, t: &Target) -> Result<Value> {
     if let Some(r) = wire_read_dao::previous_key(&mut *db).await? {
@@ -170,11 +145,7 @@ async fn reserve(db: &mut PgConnection, req: &Request, t: &Target) -> Result<Val
                 || r.try_get::<Option<String>, _>("organisation_id")? != t.org,
         );
     }
-    if crate::invoice_repository::quota::reached(db, sqlx::query(
-        "select 1 from private.invite_recent where created_at>$1::text::timestamptz limit 1 offset $2",
-    )
-    .bind(clock::deadline(jiff::Timestamp::now(), -900)?), 5).await?
-    {
+    if dao::reached(db, Quota::Recent).await? {
         return Ok(json!({"status":"throttled"}));
     }
     let Some(id) = insert(db, req, t).await? else {

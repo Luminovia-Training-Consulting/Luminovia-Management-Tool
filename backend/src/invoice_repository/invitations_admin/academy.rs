@@ -125,28 +125,23 @@ async fn reserve(
         } else {
             None
         };
-        return Ok(json!({"status":status,"creation_id":r.try_get::<&str,_>("id")?,"user_id":user}));
+        return Ok(
+            json!({"status":status,"creation_id":r.try_get::<&str,_>("id")?,"user_id":user}),
+        );
     }
     if let Some(org) = t.org.as_deref() {
         organisation(db, org).await?;
     }
     limits(db, mode).await?;
-    let id: String = sqlx::query_scalar(if mode == "invite" {
-        crate::activity_facts_sql::INVITE
-    } else {
-        crate::activity_facts_sql::PASSWORD
-    })
-    .bind(&req.key)
-    .bind(&req.email)
-    .bind(&t.name)
-    .bind(&t.role)
-    .bind(&t.org)
-    .bind(course.bound)
-    .bind(course.id)
-    .bind(&req.source)
-    .fetch_optional(db)
-    .await?
-    .ok_or(CONFLICT)?;
+    let id = reservation_dao::academy(
+        db,
+        req,
+        t,
+        mode == "invite",
+        course.bound,
+        course.id.as_deref(),
+    )
+    .await?;
     Ok(json!({"status":"reserved","creation_id":id}))
 }
 async fn limits(db: &mut PgConnection, mode: &str) -> Result<()> {

@@ -222,21 +222,7 @@ pub(super) async fn store(db: &mut PgConnection, key: &str, v: &Value, create: b
     if affected != 1 {
         return Err(STALE);
     }
-    if sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_ORG_NOTES,
-    )
-    .bind(notes)
-    .execute(&mut *db)
-    .await?
-    .rows_affected()
-        == 0
-    {
-        sqlx::query(crate::invoice_repository::business_activity::CREATED_CATALOGUE_ORG_NOTES)
-            .bind(key)
-            .bind(notes)
-            .execute(&mut *db)
-            .await?;
-    }
+    catalogue_activity_dao::save_notes(db, key, notes).await?;
     audit(db, key, "organisation.saved", json!({"created":create})).await
 }
 #[derive(Deserialize)]

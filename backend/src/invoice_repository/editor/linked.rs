@@ -34,8 +34,9 @@ pub(super) async fn save_if_linked(
     let next = optional(&p.organisation_id)?;
     if jobs.is_empty() {
         if current != next.as_deref() {
-            if sqlx::query("select id from private.catalogue_times where starts_at<=$1::text::timestamptz limit 1")
- .bind(utc(Timestamp::now())).fetch_optional(&mut *db).await?.is_some(){return Err(EditError::Locked)}
+            if dao::started(db, utc(Timestamp::now())).await? {
+                return Err(EditError::Locked);
+            }
             if sqlx::query(crate::invoice_repository::taxonomy::arm(db, crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_COURSE_MOVE).await?).bind(key).bind(next).execute(&mut *db).await?.rows_affected()!=1{return Err(EditError::Locked)}
             crate::invoice_repository::taxonomy::owners(db, &[key]).await?;
         }
@@ -65,9 +66,9 @@ pub(super) async fn save_if_linked(
         }
     }
     let mut old = Vec::new();
-    for (a,b) in sqlx::query_as::<_,(String,String)>("select starts_at::text,ends_at::text from private.catalogue_times s order by s.starts_at,s.ends_at limit 61").fetch_all(&mut *db).await?{
- old.push((stamp(&a)?.as_microsecond(),stamp(&b)?.as_microsecond()));
- }
+    for (a, b) in dao::times(db).await? {
+        old.push((stamp(&a)?.as_microsecond(), stamp(&b)?.as_microsecond()));
+    }
     if old != slots {
         patch["sessions"] = p.sessions.clone();
     }

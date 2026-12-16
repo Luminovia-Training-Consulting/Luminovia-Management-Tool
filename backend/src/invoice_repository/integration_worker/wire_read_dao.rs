@@ -106,3 +106,38 @@ pub(super) async fn member_update(
     );
     sqlx::query_with(sql, args).execute(db).await
 }
+
+pub(super) async fn index(
+    db: &mut PgConnection,
+    after: Option<&str>,
+    limit: u8,
+) -> Result<Vec<sqlx::postgres::PgRow>, sqlx::Error> {
+    let mut q = Query::select();
+    q.expr_as(text("id"), "id")
+        .columns(["title", "time_zone"])
+        .from(("private", "ciw_index"));
+    if let Some(cursor) = after {
+        q.and_where(Expr::col("id").gt(uuid(cursor)));
+    }
+    let (sql, args) = statement(
+        q.order_by(("ciw_index", "id"), sea_query::Order::Asc)
+            .limit(u64::from(limit) + 1),
+    );
+    sqlx::query_with(sql, args).fetch_all(db).await
+}
+
+pub(super) async fn report(db: &mut PgConnection) -> Result<Vec<String>, sqlx::Error> {
+    let (sql, args) = statement(
+        Query::select()
+            .expr(Expr::val("session").cast_as("text"))
+            .from(("private", "ciw_sessions"))
+            .union(
+                sea_query::UnionType::All,
+                Query::select()
+                    .expr(text("status"))
+                    .from(("private", "ciw_report"))
+                    .take(),
+            ),
+    );
+    sqlx::query_scalar_with(sql, args).fetch_all(db).await
+}

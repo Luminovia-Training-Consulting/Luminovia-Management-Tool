@@ -18,15 +18,11 @@ pub(super) async fn outline(db: &mut PgConnection, run: &str) -> Result<Value> {
     let version: Option<i32> = course.try_get("outline_revision")?;
     let observed = Timestamp::now();
     let mut last_end = None;
-    crate::invoice_repository::period::bounded_rows(
-        db,
-        sqlx::query("select ends_at from private.plan_tool_sessions limit $1"),
-        |row| {
-            let end = crate::invoice_repository::period::stamp(row.try_get("ends_at")?)?;
-            last_end = last_end.max(Some(end));
-            Ok(())
-        },
-    )
+    dao::sessions(db, |row| {
+        let end = crate::invoice_repository::period::stamp(row.try_get("ends_at")?)?;
+        last_end = last_end.max(Some(end));
+        Ok(())
+    })
     .await?;
     let future = last_end.is_some_and(|end| end > observed);
     let mut people = vec![];

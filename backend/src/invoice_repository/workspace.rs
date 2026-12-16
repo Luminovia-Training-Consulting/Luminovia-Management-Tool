@@ -15,10 +15,7 @@ type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;
 const DENIED: ReadError = ReadError::Denied;
-pub(super) const REPEAT_QUERY: &str =
-    "select id::text,created_at::text,sessions::text from private.ws_repeat_candidates";
-pub(super) const DRAW_QUERY: &str = "select request_id::text,positions::int[] from private.ws_pending_draws where attempt_number=$1 limit 2";
-pub(super) const PROMPT_QUERY: &str = projection::PROMPTS.query;
+pub(super) use projection::allowed;
 
 // The same attempt must drive the visible questions, draft and scoring.
 // Never fall back to an older or future unconsumed pool draw.
@@ -34,10 +31,7 @@ async fn active_draw(db: &mut PgConnection, quiz: &Value) -> Result<Option<(Stri
     if attempts >= max {
         return Ok(None);
     }
-    let mut draws = sqlx::query_as::<_, (String, Vec<i32>)>(DRAW_QUERY)
-        .bind((attempts + 1) as i32)
-        .fetch_all(db)
-        .await?;
+    let mut draws = projection::draws(db, (attempts + 1) as i32).await?;
     if draws.len() > 1 {
         return Err(INVALID);
     }
@@ -178,12 +172,14 @@ async fn catalogue(db: &mut PgConnection, p: Catalogue) -> Result<Value> {
         crate::invoice_repository::text_case::Case::term(db, search.trim_matches(' ')).await?;
     let projection = facts::catalogue(compact);
     let observed = jiff::Timestamp::now();
-    let rows = sqlx::query(projection.query)
-        .bind(at)
-        .bind(key)
-        .bind(search.trim_matches(' '))
-        .bind(if compact { 41_i64 } else { 200 })
-        .fetch_all(&mut *db)
+    let rows = projection
+        .page(
+            db,
+            at,
+            key.as_deref(),
+            search.trim_matches(' '),
+            if compact { 41 } else { 200 },
+        )
         .await?;
     let more = compact && rows.len() > 40;
     let courses = rows
@@ -260,12 +256,7 @@ async fn course_schedules(
     // Only fetch names for this page. Filtering uses the same projection
     // before pagination, and a matching name never hides co-instructors.
     {
-        let mut names = sqlx::query_as::<_, (String, String)>(
-            "select course_id::text,display_name from private.ws_catalogue_teachers
-             where course_id=any($1::text[]::uuid[]) order by course_id,display_name",
-        )
-        .bind(ids)
-        .fetch(&mut *db);
+        let mut names = dao::names(db, ids);
         while let Some(row) = std::future::poll_fn(|cx| names.as_mut().poll_next(cx)).await {
             let (course, name) = row?;
             schedules
@@ -277,16 +268,7 @@ async fn course_schedules(
     }
     // Reduce page-local sessions in one pass, independent of row order.
     // The course start remains the catalogue pagination key.
-    let query = if full {
-        "select course_id::text,ends_at::text,starts_at::text
-         from private.ws_catalogue_sessions where course_id=any($1::text[]::uuid[])"
-    } else {
-        "select course_id::text,ends_at::text,null::text from private.ws_catalogue_sessions
-         where course_id=any($1::text[]::uuid[])"
-    };
-    let mut slots = sqlx::query_as::<_, (String, String, Option<String>)>(query)
-        .bind(ids)
-        .fetch(db);
+    let mut slots = dao::slots(db, ids, full);
     while let Some(row) = std::future::poll_fn(|cx| slots.as_mut().poll_next(cx)).await {
         let (course, end, start) = row?;
         let schedule = schedules.entry(course).or_default();

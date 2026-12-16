@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row};
 
+mod dao;
 mod linked;
 mod run;
 mod template;
@@ -95,21 +96,12 @@ async fn manager(db: &mut PgConnection, company: Option<&str>) -> Result<bool> {
 }
 
 async fn snapshot(db: &mut PgConnection, org: &str, run: &str, only_access: bool) -> Result<Value> {
-    let row=sqlx::query("select r.template_id::text,r.time_zone,r.delivery_type,r.venue,r.teaching_language,r.archived_at::text
-        from private.editor_runs r join private.editor_client_drafts c on c.id=r.id
-        where r.id=$1::text::uuid and r.organisation_id=$2::text::uuid")
-        .bind(run).bind(org).fetch_optional(&mut *db).await?;
+    let row = dao::snapshot(db, org, run).await?;
     if only_access {
         return Ok(json!(row.is_some()));
     }
     let row = row.ok_or(DENIED)?;
-    let slots = sqlx::query_as::<_, (String, String, String)>(
-        "select id::text,starts_at::text,ends_at::text from private.editor_slots s
-        where course_run_id=$1::text::uuid order by s.starts_at,s.id limit 61",
-    )
-    .bind(run)
-    .fetch_all(db)
-    .await?;
+    let slots = dao::slots(db, run).await?;
     if slots.len() > 60 {
         return Err(BAD);
     }

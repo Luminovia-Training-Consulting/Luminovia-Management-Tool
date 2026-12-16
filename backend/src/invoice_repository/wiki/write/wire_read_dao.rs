@@ -64,3 +64,46 @@ pub(super) async fn links(
     let (sql, args) = statement(&combined);
     Ok(sqlx::query_scalar_with(sql, args).fetch_all(db).await?)
 }
+
+// Both copies execute while the page remains locked. Preserve original attribution.
+pub(super) async fn copy_revision_links(
+    db: &mut PgConnection,
+    next: i32,
+) -> super::super::Result<()> {
+    for (source, target, link, author) in [
+        (
+            "learning_effect_previous_attachments",
+            "learning_effect_wiki_attachments",
+            "version_id",
+            true,
+        ),
+        (
+            "learning_effect_previous_templates",
+            "learning_effect_wiki_templates",
+            "template_id",
+            false,
+        ),
+    ] {
+        let mut select = Query::select();
+        select
+            .column("page_id")
+            .expr(Expr::val(next))
+            .column(link)
+            .from(("private", source));
+        let mut columns = vec!["page_id", "revision", link];
+        if author {
+            select.column("added_by");
+            columns.push("added_by");
+        }
+        let (sql, args) = statement(
+            Query::insert()
+                .into_table(("private", target))
+                .columns(columns)
+                .select_from(select)
+                .expect("revision links retain their source columns")
+                .on_conflict(OnConflict::new().do_nothing().to_owned()),
+        );
+        sqlx::query_with(sql, args).execute(&mut *db).await?;
+    }
+    Ok(())
+}

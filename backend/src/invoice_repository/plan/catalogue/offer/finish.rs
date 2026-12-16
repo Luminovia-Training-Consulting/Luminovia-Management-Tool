@@ -13,7 +13,7 @@ pub(super) async fn assignee(
         return Err(BAD);
     }
     let account = a.get("account_id").map(uuid).transpose()?;
-    let ids=sqlx::query_scalar::<_,String>("select id::text from private.plan_cat_lecturers where btrim(display_name)=$1 and ($2::text is null or id=$2::text::uuid) order by id limit 2 for share").bind(name).bind(account).fetch_all(db).await?;
+    let ids = dao::lecturers(db, name, account.as_deref()).await?;
     if ids.len() != 1 {
         return Err(BAD);
     }

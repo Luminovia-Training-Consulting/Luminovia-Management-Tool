@@ -1,5 +1,6 @@
 //! Versioned calendar packages. Validate the whole command list before
 //! acquiring event locks. Receipts and the actual writes commit together.
+mod batch_dao;
 use super::super::calendar_effects;
 use super::*;
 
@@ -62,19 +63,7 @@ pub(in super::super) async fn snapshot(db: &mut PgConnection, p: Snapshot) -> Re
     if b.as_microsecond() - a.as_microsecond() > (93 * 24 + 2) * 3600000000i64 {
         return Err(BAD);
     }
-    let sql=match scope{
- Scope::Personal=>"select id::text,title,description,meeting_url,starts_at::text,ends_at::text,time_zone,edit_version as version
- from private.planner_personal e where starts_at<$2::text::timestamptz and ends_at>$1::text::timestamptz order by e.starts_at,e.id limit 501",
- Scope::Availability=>"select id::text,kind,notes,share_with_management,starts_at::text,ends_at::text,time_zone,version
- from private.personal_availability e where starts_at<$2::text::timestamptz and ends_at>$1::text::timestamptz order by e.starts_at,e.id limit 501",
- Scope::Global=>"select id::text,title,description,link_url,starts_at::text,ends_at::text,time_zone,version,published,archived_at is not null as archived
- from private.planner_global e where starts_at<$2::text::timestamptz and ends_at>$1::text::timestamptz order by e.starts_at,e.id limit 501"
- };
-    let rows = sqlx::query(sql)
-        .bind(utc(a))
-        .bind(utc(b))
-        .fetch_all(db)
-        .await?;
+    let rows = batch_dao::read(db, scope, utc(a), utc(b)).await?;
     if rows.len() > 500 {
         return Err(BAD);
     }
@@ -390,18 +379,7 @@ pub(in super::super) async fn apply(db: &mut PgConnection, p: Request) -> Result
         .filter_map(|op| op.id.as_deref())
         .collect::<Vec<_>>();
     if !ids.is_empty() {
-        let lock = match scope {
-            Scope::Personal => {
-                "select id::text from private.planner_write_events e where id=any($1::text[]::uuid[]) order by e.id for update"
-            }
-            Scope::Availability => {
-                "select id::text from private.personal_write_availability e where id=any($1::text[]::uuid[]) order by e.id for update"
-            }
-            Scope::Global => {
-                "select id::text from private.planner_write_global e where id=any($1::text[]::uuid[]) order by e.id for update"
-            }
-        };
-        sqlx::query(lock).bind(ids).fetch_all(&mut *db).await?;
+        batch_dao::lock(db, scope, &ids).await?;
     }
     let mut calendar = calendar_effects::Validation::default();
     if scope == Scope::Personal {

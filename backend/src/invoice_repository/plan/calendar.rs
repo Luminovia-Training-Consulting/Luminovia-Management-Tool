@@ -1,6 +1,7 @@
 //! Map the portable calendar plan to the versioned calendar batch command.
 //! Single-entry and window reads expose the same editable fields.
 use super::*;
+mod dao;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scope {
@@ -40,19 +41,7 @@ impl Scope {
     }
 
     async fn entry(self, db: &mut PgConnection, key: &str) -> Result<Value> {
-        let query = match self {
-            Self::Personal => "select edit_version version,starts_at::text,ends_at::text,time_zone,title,description,meeting_url
-                from private.planner_personal where id=$1::text::uuid",
-            Self::Availability => "select version,starts_at::text,ends_at::text,time_zone,kind::text,notes,share_with_management
-                from private.personal_availability where id=$1::text::uuid",
-            Self::Global => "select version,starts_at::text,ends_at::text,time_zone,title,description,link_url,published,
-                archived_at::text from private.planner_global where id=$1::text::uuid",
-        };
-        let row = sqlx::query(query)
-            .bind(key)
-            .fetch_optional(db)
-            .await?
-            .ok_or(DENIED)?;
+        let row = dao::entry(db, self, key).await?.ok_or(DENIED)?;
         let version: i32 = row.try_get("version")?;
         // Match the window snapshot's UTC offset and fractional precision.
         let instant = |field: &str| -> Result<Option<String>> {

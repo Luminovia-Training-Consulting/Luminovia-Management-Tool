@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::jobs::activity_dao as writes;
 #[path = "edit_dao.rs"]
 mod edit_dao;
 mod wire_read_dao;
@@ -65,11 +66,7 @@ async fn slots(db: &mut PgConnection, key: &str, run: Option<&str>, times: &Valu
         }
     }
     if !removed.is_empty() {
-        sqlx::query(crate::invoice_repository::business_activity::DELETED_LIFECYCLE_SLOTS_2)
-            .bind(key)
-            .bind(removed)
-            .execute(&mut *db)
-            .await?;
+        writes::unlink(key, &removed).apply(db).await?;
     }
     let mut schedule_changed = false;
     let mut marked = false;
@@ -78,15 +75,7 @@ async fn slots(db: &mut PgConnection, key: &str, run: Option<&str>, times: &Valu
     {
         webhooks::arm(db, webhooks::Write::Sessions).await?;
         marked = true;
-        schedule_changed = sqlx::query(
-            crate::invoice_repository::business_activity::DELETED_LIFECYCLE_COURSE_SLOTS,
-        )
-        .bind(course)
-        .bind(unlinked)
-        .execute(&mut *db)
-        .await?
-        .rows_affected()
-            > 0;
+        schedule_changed = writes::unplan(course, &unlinked).apply(db).await? > 0;
     }
     if desired.is_empty() {
         if let Some(course) = run.filter(|_| marked) {

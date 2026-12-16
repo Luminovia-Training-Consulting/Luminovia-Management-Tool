@@ -1,5 +1,6 @@
 use super::*;
 use crate::invoice_repository::{editor, exchange, import_orders};
+mod dao;
 mod offer;
 pub(super) mod package;
 fn keys(v: &Value, fields: &str) -> Result<()> {
@@ -36,10 +37,7 @@ async fn create(db: &mut PgConnection, mut v: Value, kind: &str, key: &str) -> R
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let a = sqlx::query("select * from private.plan_cat_actor")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    let a = dao::actor(db).await?.ok_or(DENIED)?;
     let (permit, allowed, required) = match kind {
         "company" => (
             "companies",

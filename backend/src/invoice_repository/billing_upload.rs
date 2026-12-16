@@ -7,6 +7,7 @@ use super::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
+mod dao;
 pub mod worker;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
@@ -95,10 +96,9 @@ async fn status(db: &mut PgConnection, v: Version) -> Result<Value> {
     Ok(json!({"document":doc,"sha256":r.try_get::<String,_>("expected_sha256")?}))
 }
 async fn reserve(db: &mut PgConnection, q: Reserve) -> Result<Value> {
-    sqlx::query("select id from private.case_actor where lecturer")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    if !dao::lecturer(db).await? {
+        return Err(DENIED);
+    }
     if !valid_receipt(&q.p_mime, q.p_size, &q.p_sha256) {
         return Err(BAD);
     }
@@ -114,15 +114,7 @@ async fn reserve(db: &mut PgConnection, q: Reserve) -> Result<Value> {
     select(db, result["document_id"].as_str().ok_or(INVALID)?, version).await?;
     // A successful insert returns the persisted digest. Only idempotent
     // retries need another snapshot to read a concurrently inserted receipt.
-    let inserted: Option<String> = sqlx::query_scalar(
-        "insert into private.billing_upload_write_receipt(version_id,owner_id,expected_sha256)
-         values($1::text::uuid,auth.uid(),$2) on conflict(version_id) do nothing
-         returning expected_sha256",
-    )
-    .bind(version)
-    .bind(&q.p_sha256)
-    .fetch_optional(&mut *db)
-    .await?;
+    let inserted = dao::receipt(db, version, &q.p_sha256).await?;
     let digest = match inserted {
         Some(value) => value,
         None => {

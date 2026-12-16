@@ -295,8 +295,7 @@ fn percent(v: &Value) -> Result<Option<i64>> {
 pub(super) async fn publish(db: &mut PgConnection, mut p: Publish) -> Result<Value> {
     use crate::invoice_repository::{jobs::creation::publish_request, training::receipts::epoch};
     let mut request = Request::select(db, &p.p_request_id, true).await?;
-    let r=sqlx::query("select q.organisation_id::text,q.creation_options::text,q.publication_options::text,q.published_platform_percent::text,
- (select gross from private.pricing_capabilities) from private.request_write_publication q").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let r = operations_dao::publication(db).await?.ok_or(DENIED)?;
     let gross: bool = r.try_get(4)?;
     let creation = r.try_get::<Option<&str>, _>(1)?.map(parse).transpose()?;
     if !gross {

@@ -41,8 +41,7 @@ async fn inbox(db: &mut PgConnection, course: String, offset: i32) -> Result<Val
     if !wire_read_dao::teacher(db, &course).await? {
         return Err(DENIED);
     }
-    let mut rows=sqlx::query("select id::text,entry_id::text,revision::int,title,body,reflection::text,shared_at::text,display_name from private.paths_shared s order by s.shared_at desc,s.id offset $1 limit 21")
- .bind(offset).fetch_all(&mut *db).await?;
+    let mut rows = wire_read_dao::inbox(db, offset as u64).await?;
     let more = rows.len() > 20;
     rows.truncate(20);
     let ids = rows
@@ -75,9 +74,7 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
     let full = q.p_export || entry.is_some();
     // Pick each entry's head by revision, then sort the entries by that
     // revision's timestamp. A backdated edit still supersedes an older revision.
-    let selected=super::super::ordered_rows::first(db,sqlx::query("select e.id::text,e.archived_at::text,e.state_revision::int,v.revision::int,v.created_at::text
-        from private.paths_entries e join private.paths_history v on v.entry_id=e.id
-        where ($1::text is null or e.id=$1::text::uuid) order by e.id,v.revision desc").bind(&entry)).await?;
+    let selected = wire_read_dao::headers(db, entry.as_deref()).await?;
     let mut headers = Vec::with_capacity(selected.len());
     for row in selected {
         let at = super::super::period::stamp(row.try_get("created_at")?)?;
@@ -97,14 +94,14 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
         .collect::<std::result::Result<Vec<_>, _>>()?;
     let files = evidence(db, &ids).await?;
     let mut history: HashMap<String, Vec<Value>> = HashMap::new();
-    for r in sqlx::query("select h.entry_id::text,h.revision::int,h.title,h.body,h.reflection::text,h.created_at::text from private.paths_history h
- join unnest($1::text[]::uuid[],$3::int[]) chosen(entry_id,revision) on chosen.entry_id=h.entry_id
- where ($2 or h.revision=chosen.revision)
- order by h.revision desc").bind(&ids).bind(full).bind(heads).fetch_all(&mut *db).await?{
- let mut version=item(&r,&files)?;
- version["created_at"]=json!(instant(&text(&r,"created_at")?)?);
- history.entry(text(&r,"entry_id")?).or_default().push(version);
- }
+    for r in wire_read_dao::history(db, &ids, full, heads).await? {
+        let mut version = item(&r, &files)?;
+        version["created_at"] = json!(instant(&text(&r, "created_at")?)?);
+        history
+            .entry(text(&r, "entry_id")?)
+            .or_default()
+            .push(version);
+    }
     let mut shares: HashMap<String, Vec<Value>> = HashMap::new();
     for r in wire_read_dao::shares(db, &ids).await? {
         shares.entry(text(&r,"entry_id")?).or_default().push(json!({

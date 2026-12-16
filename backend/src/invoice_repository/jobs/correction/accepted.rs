@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::jobs::activity_dao as writes;
 use calendar::Calendar;
 mod wire_read_dao;
 
@@ -201,30 +202,18 @@ impl Amendment {
         let teacher = text(c, "lecturer_id")?;
         let source = self.original.to_string();
         let proposal = self.accepted.to_string();
-        let key: String = sqlx::query_scalar(
-            crate::invoice_repository::business_activity::CREATED_CORRECT_CHANGES,
-        )
-        .bind(claim)
-        .bind(teacher)
-        .bind(reason)
-        .bind(&source)
-        .bind(&proposal)
-        .bind(&self.hash)
-        .bind(utc(Timestamp::now()))
-        .fetch_one(&mut *db)
-        .await?;
+        let change = writes::Change {
+            claim,
+            teacher,
+            source: &source,
+            proposal: &proposal,
+        };
+        let key = change
+            .draft(reason, &self.hash, &utc(Timestamp::now()))
+            .save(db)
+            .await?;
         local_context!(&mut *db, "financial_amendment" => "rust-v1").await?;
-        let amendment: String = sqlx::query_scalar(
-            crate::invoice_repository::business_activity::CREATED_CORRECT_AMENDMENTS,
-        )
-        .bind(claim)
-        .bind(&key)
-        .bind(self.version)
-        .bind(source)
-        .bind(proposal)
-        .bind(teacher)
-        .fetch_one(&mut *db)
-        .await?;
+        let amendment = change.amendment(&key, self.version).save(db).await?;
         local_context!(&mut *db, "financial_amendment" => "").await?;
         if self.scope.is_some() && flag(c, "ledger")? {
             let gross = cents(text(c, "gross_amount")?)?;
@@ -307,12 +296,7 @@ impl Amendment {
         }
         local_context!(&mut *db, "offer_revision" => "").await?;
         if let Some(run) = target["course_run_id"].as_str() {
-            sqlx::query(
-                crate::invoice_repository::business_activity::REVIEWED_UPDATED_CORRECT_RUNS,
-            )
-            .bind(s("location")?)
-            .execute(&mut *db)
-            .await?;
+            writes::venue(s("location")?).apply(db).await?;
             if target["delivery_type"] == "online"
                 && target["location"] != self.original["location"]
             {
@@ -352,13 +336,11 @@ impl Amendment {
     }
 }
 async fn finish(db: &mut PgConnection, key: &str, reason: &str, change: &Amendment) -> Result<()> {
-    let n =
-        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_CORRECT_CHANGES)
-            .bind(key)
-            .bind(utc(Timestamp::now()))
-            .execute(&mut *db)
-            .await?;
-    if n.rows_affected() != 1 {
+    if writes::finish(key, &utc(Timestamp::now()))
+        .apply(db)
+        .await?
+        != 1
+    {
         return Err(STALE);
     }
     wire_read_dao::event(db, key, reason).await?;

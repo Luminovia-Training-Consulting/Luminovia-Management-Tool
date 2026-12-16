@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::jobs::activity_dao as writes;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::invoice_repository::jobs) struct Plain {
@@ -217,13 +218,7 @@ async fn create(
         if name.is_empty() {
             return Err(BAD);
         }
-        let org: String = sqlx::query_scalar(
-            crate::invoice_repository::business_activity::CREATED_CREATE_JOB_COMPANIES,
-        )
-        .bind(name)
-        .bind(&zone)
-        .fetch_one(&mut *db)
-        .await?;
+        let org = writes::company(name, &zone).save(db).await?;
         (org, name.to_owned())
     };
     if internal
@@ -258,13 +253,12 @@ async fn save_course(
     company: bool,
     own: bool,
 ) -> Result<String> {
-    let template: String = sqlx::query_scalar(
-        crate::invoice_repository::business_activity::CREATED_CREATE_JOB_TEMPLATES,
+    let template = writes::template(
+        plan.source["title"].as_str().ok_or(BAD)?,
+        plan.source["description"].as_str().ok_or(BAD)?,
+        company.then_some(org),
     )
-    .bind(plan.source["title"].as_str().ok_or(BAD)?)
-    .bind(plan.source["description"].as_str().ok_or(BAD)?)
-    .bind(company.then_some(org))
-    .fetch_one(&mut *db)
+    .save(db)
     .await?;
     let origin = crate::invoice_repository::job_effects::origin(db, None).await?;
     let run: String = sqlx::query_scalar(

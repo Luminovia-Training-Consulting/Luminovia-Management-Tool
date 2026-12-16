@@ -5,20 +5,7 @@ use authority::Actor;
 mod organisation;
 
 async fn template_company(db: &mut PgConnection, id: &str) -> Result<Option<String>> {
-    let row=sqlx::query("select t.owner_organisation_id::text org,t.building_block_id is not null linked,
- t.building_block_source_id is not null sourced,exists(select from public.course_runs r where r.template_id=t.id) used
- from public.course_templates t where t.id=$1::text::uuid
- and exists(select from private.installation_identity where singleton and edition='internal')
- and exists(select from public.profiles where id=auth.uid() and active)")
- .bind(id).fetch_optional(&mut *db).await?;
-    let Some(r) = row else { return Ok(None) };
-    if r.try_get::<bool, _>("linked")?
-        || r.try_get::<bool, _>("sourced")?
-        || r.try_get::<bool, _>("used")?
-    {
-        return Ok(None);
-    }
-    let org = r.try_get::<Option<String>, _>("org")?;
+    let org = roots_dao::template_company(db, id).await?;
     if let Some(org) = org
         && authority::member(db, &org).await?
     {
@@ -33,9 +20,7 @@ pub(super) async fn authorize(
     id: &str,
 ) -> Result<bool> {
     let query = match kind {
-        "organisation" if actor.admin => {
-            "select name from public.organisations where id=$1::text::uuid"
-        }
+        "organisation" if actor.admin => roots_dao::Label::Company,
         "organisation_contact" => {
             if !actor.admin {
                 if !actor.has("organisations.manage") {
@@ -43,7 +28,7 @@ pub(super) async fn authorize(
                 }
                 actor.mode = "scoped";
             }
-            "select name from public.organisation_contacts where id=$1::text::uuid"
+            roots_dao::Label::Contact
         }
         "course_template" => {
             if !actor.admin {
@@ -53,15 +38,11 @@ pub(super) async fn authorize(
                 actor.mode = "company";
                 actor.organisation = Some(org);
             }
-            "select title from public.course_templates where id=$1::text::uuid"
+            roots_dao::Label::Template
         }
         _ => return Ok(false),
     };
-    let Some(label) = sqlx::query_scalar::<_, Option<String>>(query)
-        .bind(id)
-        .fetch_optional(db)
-        .await?
-    else {
+    let Some(label) = roots_dao::label(db, query, id).await? else {
         return Ok(false);
     };
     actor.label = label;
@@ -137,13 +118,7 @@ pub(super) async fn build(
 // Keep the stored digest identical to the handoff checker. Candidate names
 // are transient presentation data, never part of a deletion capability.
 pub(super) async fn extend(db: &mut PgConnection, id: &str, snapshot: &mut Value) -> Result<()> {
-    let org: String = sqlx::query_scalar(
-        "select organisation_id::text from public.organisation_contacts where id=$1::text::uuid",
-    )
-    .bind(id)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(CHANGED)?;
+    let org = roots_dao::contact_org(db, id).await?.ok_or(CHANGED)?;
     snapshot["contact_reassignment"] = handoff::assignments(db, id, &org).await?;
     Ok(())
 }
@@ -154,10 +129,7 @@ pub(super) async fn preview(db: &mut PgConnection, id: &str, snapshot: &Value) -
     if review["compatible"] != true || (courses == 0 && defaults == 0) {
         return Ok(json!({}));
     }
-    let choices=sqlx::query_as::<_,(String,String)>("select c.id::text,c.name from public.organisation_contacts c
- join public.organisation_contacts source on source.organisation_id=c.organisation_id and source.id=$1::text::uuid
- where c.id<>source.id and c.archived_at is null order by lower(c.name),c.id limit 101")
- .bind(id).fetch_all(db).await?;
+    let choices = roots_dao::replacements(db, id).await?;
     let more = choices.len() > 100;
     let replacements = choices
         .into_iter()

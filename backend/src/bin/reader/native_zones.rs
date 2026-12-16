@@ -64,6 +64,10 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
             .iter()
             .copied()
             .chain((table == "organisations").then_some(company))
+            .chain(
+                (table == "organisations")
+                    .then(|| luminovia_backend::invoice_repository::JobWrite::Company.signature()),
+            )
             .map(|sql| format!("'{:x}'", Sha256::digest(sql.as_bytes())))
             .collect::<Vec<_>>()
             .join(",");

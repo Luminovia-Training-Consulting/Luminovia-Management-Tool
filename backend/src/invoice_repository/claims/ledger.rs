@@ -102,12 +102,7 @@ pub(super) async fn group(
         if !(1..1_000_000_000_000i128).contains(&accepted) {
             return Err(BAD);
         }
-        if sqlx::query("select 1 from private.receivable_numbers where number=$1")
-            .bind(&bill.number)
-            .fetch_optional(db)
-            .await?
-            .is_some()
-        {
+        if ledger_dao::number_exists(db, &bill.number).await? {
             return Err(STALE);
         }
     }
@@ -150,8 +145,7 @@ pub(super) fn optional(s: Value) -> Result<Option<String>> {
 }
 pub(super) async fn all(db: &mut PgConnection, _: Empty) -> Result<Value> {
     scope(db, None, None, false).await?;
-    let rows=sqlx::query("select claim_id::text,job_id::text,title,organisation_id::text,organisation_name,currency,gross_total_amount::text,accepted_at::text
- from private.receivable_ledger l where not billed order by l.accepted_at desc,l.claim_id limit $1").bind(LIMIT).fetch_all(&mut *db).await?;
+    let rows = ledger_dao::Scope::Finance.load(db).await?;
     Ok(Value::Array(eligible(db, &bounded(rows)?, true).await?))
 }
 async fn eligible(db: &mut PgConnection, rows: &[PgRow], finance: bool) -> Result<Vec<Value>> {
@@ -205,8 +199,7 @@ pub(super) async fn page(db: &mut PgConnection, p: Page) -> Result<Value> {
     let mut selected = if selected.is_empty() {
         Vec::new()
     } else {
-        let rows=sqlx::query("select claim_id::text,job_id::text,title,currency,gross_total_amount::text,accepted_at::text from private.receivable_ledger l
- where not billed and reserved is null and claim_id=any($1::text[]::uuid[]) order by l.accepted_at desc,l.claim_id limit 50").bind(selected).fetch_all(&mut *db).await?;
+        let rows = ledger_dao::Scope::Selection(&selected).load(db).await?;
         eligible(db, &rows, false).await?
     };
     for item in items.iter_mut().chain(&mut selected) {
@@ -224,15 +217,18 @@ async fn candidates(
     mut cursor: Cursor,
     requested: usize,
 ) -> Result<Vec<Value>> {
-    let batch = if requested > 100 { 200_i64 } else { 100 };
+    let batch = if requested > 100 { 200_u64 } else { 100 };
     let search = crate::invoice_repository::text_case::Case::term(db, search).await?;
     let mut items = vec![];
     let mut seen = 0;
     while items.len() < requested {
-        let rows=sqlx::query("select claim_id::text,job_id::text,title,currency,gross_total_amount::text,accepted_at::text from private.receivable_ledger l
- where not billed and reserved is null and strpos(lower(title),$1)>0
- and ($2::text is null or accepted_at<$2::text::timestamptz or (accepted_at=$2::text::timestamptz and claim_id>$3::text::uuid))
- order by l.accepted_at desc,l.claim_id limit $4").bind(&search).bind(&cursor.at).bind(&cursor.key).bind(batch).fetch_all(&mut *db).await?;
+        let rows = ledger_dao::Scope::Page {
+            search: &search,
+            cursor: &cursor,
+            batch,
+        }
+        .load(db)
+        .await?;
         seen += rows.len();
         if seen > MAX_PAYMENTS {
             return Err(ReadError::TooLarge);

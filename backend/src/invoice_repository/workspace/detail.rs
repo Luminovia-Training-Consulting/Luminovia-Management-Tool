@@ -254,7 +254,7 @@ async fn feedback_summary(db: &mut PgConnection) -> Result<Value> {
 pub(super) async fn quiz_state(db: &mut PgConnection) -> Result<Value> {
     // One snapshot for the current quiz and all of this actor's attempts.
     // Do not re-read or expose question bodies when validating a submission.
-    let rows = sqlx::query(projection::QUIZ.query).fetch_all(db).await?;
+    let rows = projection::attempts(db).await?;
     let Some(first) = rows.first() else {
         return Ok(Value::Null);
     };
@@ -328,9 +328,7 @@ async fn quiz(db: &mut PgConnection, c: &Value) -> Result<Value> {
         out["questions"] = json!([]);
         return Ok(out);
     }
-    let prompts = sqlx::query(super::PROMPT_QUERY)
-        .bind(request.as_deref())
-        .fetch_all(db)
+    let prompts = projection::prompts(db, request)
         .await?
         .iter()
         .map(|row| projection::PROMPTS.build(row))

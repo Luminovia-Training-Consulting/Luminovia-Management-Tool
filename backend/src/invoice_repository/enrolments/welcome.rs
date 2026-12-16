@@ -31,14 +31,7 @@ struct Revision {
 }
 impl Revision {
     async fn current(db: &mut PgConnection) -> Result<Self> {
-        let current = super::super::ordered_rows::number(
-            db,
-            sqlx::query("select version::int from private.enrol_welcome"),
-        )
-        .await?;
-        let row=sqlx::query("select version::int,description,objectives,joining_instructions,heading,welcome_message,schedule_information,contact_instructions,protect_instructions,attachment_ids::text[],published_at::text
- from private.enrol_welcome where version=$1")
- .bind(current).fetch_optional(db).await?;
+        let row = dao::latest(db).await?;
         let mut content = json!({});
         for key in BASIC.into_iter().chain(EXTRA) {
             content[key] = if let Some(r) = &row {
@@ -160,11 +153,23 @@ impl Revision {
     async fn insert(self, db: &mut PgConnection, run: &str) -> Result<()> {
         let next = self.version.checked_add(1).ok_or(STALE)?;
         let field = |key: &str| self.content[key].as_str().ok_or(INVALID);
-        sqlx::query("insert into private.enrol_publish_welcome(course_run_id,version,description,objectives,joining_instructions,heading,welcome_message,schedule_information,contact_instructions,protect_instructions,attachment_ids,published_by)
- values($1::text::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::text[]::uuid[],auth.uid())")
- .bind(run).bind(next).bind(field("description")?).bind(field("objectives")?).bind(field("joining_instructions")?)
- .bind(field("heading")?).bind(field("welcome_message")?).bind(field("schedule_information")?).bind(field("contact_instructions")?)
- .bind(self.protected).bind(self.attachments).execute(db).await?;
+        dao::publish(
+            db,
+            run,
+            next,
+            [
+                field("description")?,
+                field("objectives")?,
+                field("joining_instructions")?,
+                field("heading")?,
+                field("welcome_message")?,
+                field("schedule_information")?,
+                field("contact_instructions")?,
+            ],
+            self.protected,
+            self.attachments,
+        )
+        .await?;
         Ok(())
     }
 }
@@ -175,12 +180,11 @@ async fn access(db: &mut PgConnection, keys: &[String]) -> Result<HashMap<String
     if keys.is_empty() {
         return Ok(allowed);
     }
-    for r in sqlx::query("select f.id::text,f.audience::text,f.staff,f.learner,x.id is not null as fenced
- from private.enrol_welcome_files f left join private.enrol_resource_fences x using(id) where f.id=any($1::text[]::uuid[])")
- .bind(keys).fetch_all(db).await?{
- let visible=!flag(&r,"fenced")?&&(flag(&r,"staff")?||flag(&r,"learner")?||text(&r,"audience")?=="all");
- allowed.insert(text(&r,"id")?,visible);
- }
+    for r in dao::files(db, keys).await? {
+        let visible = !flag(&r, "fenced")?
+            && (flag(&r, "staff")? || flag(&r, "learner")? || text(&r, "audience")? == "all");
+        allowed.insert(text(&r, "id")?, visible);
+    }
     Ok(allowed)
 }
 pub(super) async fn read(db: &mut PgConnection, q: Run) -> Result<Value> {

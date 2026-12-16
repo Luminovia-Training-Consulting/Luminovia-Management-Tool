@@ -57,3 +57,94 @@ pub(super) async fn targets(db: &mut PgConnection) -> Result<Vec<PgRow>> {
     );
     Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
 }
+
+pub(super) async fn inbox(db: &mut PgConnection, offset: u64) -> Result<Vec<PgRow>> {
+    use crate::invoice_repository::builder::text;
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(text("id"), "id")
+            .expr_as(text("entry_id"), "entry_id")
+            .expr_as(Expr::col("revision").cast_as("int"), "revision")
+            .columns(["title", "body", "display_name"])
+            .expr_as(text("reflection"), "reflection")
+            .expr_as(text("shared_at"), "shared_at")
+            .from_as(("private", "paths_shared"), "s")
+            .order_by(("s", "shared_at"), Order::Desc)
+            .order_by(("s", "id"), Order::Asc)
+            .offset(offset)
+            .limit(21),
+    );
+    Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
+}
+
+pub(super) async fn headers(db: &mut PgConnection, entry: Option<&str>) -> Result<Vec<PgRow>> {
+    let mut q = Query::select();
+    for (alias, name, ty) in [
+        ("e", "id", "text"),
+        ("e", "archived_at", "text"),
+        ("e", "state_revision", "int"),
+        ("v", "revision", "int"),
+        ("v", "created_at", "text"),
+    ] {
+        q.expr_as(Expr::col((alias, name)).cast_as(ty), name);
+    }
+    q.from_as(("private", "paths_entries"), "e").join_as(
+        JoinType::InnerJoin,
+        ("private", "paths_history"),
+        "v",
+        Expr::col(("v", "entry_id")).equals(("e", "id")),
+    );
+    if let Some(id) = entry {
+        q.and_where(Expr::col(("e", "id")).eq(uuid(id)));
+    }
+    let (sql, args) = statement(
+        q.order_by(("e", "id"), Order::Asc)
+            .order_by(("v", "revision"), Order::Desc),
+    );
+    crate::invoice_repository::ordered_rows::first(db, sqlx::query_with(sql, args)).await
+}
+
+pub(super) async fn history(
+    db: &mut PgConnection,
+    ids: &[String],
+    full: bool,
+    heads: Vec<i32>,
+) -> Result<Vec<PgRow>> {
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    let mut q = Query::select();
+    for name in ["entry_id", "reflection", "created_at"] {
+        q.expr_as(Expr::col(("h", name)).cast_as("text"), name);
+    }
+    q.expr_as(Expr::col(("h", "revision")).cast_as("int"), "revision")
+        .columns([("h", "title"), ("h", "body")])
+        .from_as(("private", "paths_history"), "h");
+    if full {
+        q.and_where(crate::invoice_repository::builder::uuid_set(
+            "entry_id", ids,
+        ));
+    } else {
+        let selected = Query::select()
+            .expr_as(
+                Func::cust("unnest")
+                    .arg(Expr::val(ids.to_vec()).cast_as("text[]").cast_as("uuid[]")),
+                "entry_id",
+            )
+            .expr_as(
+                Func::cust("unnest").arg(Expr::val(heads).cast_as("int[]")),
+                "revision",
+            )
+            .take();
+        q.join_subquery(
+            JoinType::InnerJoin,
+            selected,
+            "chosen",
+            Expr::col(("chosen", "entry_id"))
+                .equals(("h", "entry_id"))
+                .and(Expr::col(("chosen", "revision")).equals(("h", "revision"))),
+        );
+    }
+    let (sql, args) = statement(q.order_by(("h", "revision"), Order::Desc));
+    Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
+}

@@ -148,6 +148,19 @@ pub(super) struct Template {
     pub items: String,
 }
 fn template(key: &str, t: Template, next: Option<i32>) -> WithQuery {
+    template_query(
+        ("private", "workflow_template_write_row"),
+        Some(key),
+        t,
+        next,
+    )
+}
+fn template_query(
+    table: (&'static str, &'static str),
+    key: Option<&str>,
+    t: Template,
+    next: Option<i32>,
+) -> WithQuery {
     let mut events = business(
         "work_task_templates",
         if next.is_some() { "updated" } else { "created" },
@@ -158,30 +171,35 @@ fn template(key: &str, t: Template, next: Option<i32>) -> WithQuery {
     if let Some(version) = next {
         // A successful compare-and-set always changes the version.
         let write = Query::update()
-            .table(("private", "workflow_template_write_row"))
+            .table(table)
             .value("title", t.title)
             .value("shared", t.shared)
             .value("archived", t.archived)
             .value("items", json(t.items))
             .value("version", version)
-            .and_where(Expr::col("id").eq(uuid(key)))
+            .and_where(Expr::col("id").eq(uuid(key.expect("template update id"))))
             .and_where(Expr::col("version").eq(version - 1))
             .returning(Query::returning().columns(["id", "version", "shared"]))
             .take();
         business_write(write, events, result)
     } else {
         let mut write = Query::insert();
+        let mut columns = vec!["creator_id", "title", "shared", "archived", "items"];
+        let mut values = vec![
+            Expr::from(Func::cust("auth.uid")),
+            Expr::val(t.title),
+            Expr::val(t.shared),
+            Expr::val(t.archived),
+            json(t.items),
+        ];
+        if let Some(key) = key {
+            columns.insert(0, "id");
+            values.insert(0, uuid(key));
+        }
         write
-            .into_table(("private", "workflow_template_write_row"))
-            .columns(["id", "creator_id", "title", "shared", "archived", "items"])
-            .values_panic([
-                uuid(key),
-                Func::cust("auth.uid").into(),
-                Expr::val(t.title),
-                Expr::val(t.shared),
-                Expr::val(t.archived),
-                json(t.items),
-            ])
+            .into_table(table)
+            .columns(columns)
+            .values_panic(values)
             .returning(Query::returning().columns(["id", "version", "shared"]));
         business_write(write, events, result)
     }
@@ -198,22 +216,39 @@ pub(super) async fn save(
         .await?
         .ok_or(ReadError::Conflict)
 }
-static SQL: LazyLock<[String; 5]> = LazyLock::new(|| {
+fn plan_query(t: Template, update: Option<(&str, i32)>) -> WithQuery {
+    let (key, next) = update.unzip();
+    template_query(("private", "plan_ops_workflow"), key, t, next)
+}
+pub(super) async fn save_plan(
+    db: &mut PgConnection,
+    t: Template,
+    update: Option<(&str, i32)>,
+) -> Result<String> {
+    let (sql, args) = statement(&plan_query(t, update));
+    sqlx::query_scalar_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .ok_or(ReadError::Conflict)
+}
+static SQL: LazyLock<[String; 7]> = LazyLock::new(|| {
     [
         pin_query(0),
         followup(Followup::default(), ""),
         template("", Template::default(), None),
         template("", Template::default(), Some(1)),
         review_query("", "".into(), "".into(), "".into()),
+        plan_query(Template::default(), None),
+        plan_query(Template::default(), Some(("", 1))),
     ]
     .map(wire)
 });
-static QUERIES: LazyLock<[&str; 5]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
+static QUERIES: LazyLock<[&str; 7]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
 pub fn policy_pin_statements() -> &'static [&'static str] {
     &QUERIES[..1]
 }
 pub fn closeout_statements() -> &'static [&'static str] {
-    &QUERIES[4..]
+    &QUERIES[4..5]
 }
 type Hook = (
     &'static str,
@@ -222,7 +257,7 @@ type Hook = (
     &'static [&'static str],
 );
 pub fn workflow_hooks() -> &'static [Hook] {
-    static LIST: LazyLock<[Hook; 3]> = LazyLock::new(|| {
+    static LIST: LazyLock<[Hook; 4]> = LazyLock::new(|| {
         [
             (
                 "public.course_enrolments",
@@ -242,6 +277,12 @@ pub fn workflow_hooks() -> &'static [Hook] {
                 "shared_template",
                 &QUERIES[2..4],
             ),
+            (
+                "private.work_task_templates",
+                "id",
+                "shared_template",
+                &QUERIES[5..7],
+            ),
         ]
     });
     &*LIST
@@ -255,6 +296,10 @@ fn signed_projections_are_independent_of_input() {
         shared: true,
         archived: true,
     };
+    assert_eq!(
+        wire(plan_query(Template::default(), Some(("hidden", 12)))),
+        QUERIES[6]
+    );
     assert_eq!(wire(template("hidden", value, Some(12))), QUERIES[3]);
     assert_eq!(wire(pin_query(8)), policy_pin_statements()[0]);
     assert_eq!(

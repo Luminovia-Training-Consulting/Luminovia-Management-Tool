@@ -41,29 +41,36 @@ pub(super) fn paired(out: &mut impl Write, login: &str, h: &Hook) -> io::Result<
         statements,
     } = h;
     let original_gate = gate(statements.iter().copied());
-    let api = fingerprint(statements);
+    let active = super::active(h).collect::<Vec<_>>();
+    let api = fingerprint(&active);
     let worker_queries = fingerprint(queries);
-    let handler=format!("after {event} on private.{table} for each row when ((pg_trigger_depth()=0 and case
+    let render = |api: String| {
+        format!("after {event} on private.{table} for each row when ((pg_trigger_depth()=0 and case
  when current_user='authenticated'::name and {api} then
  obj_description(to_regclass('private.journal_event'),'pg_class') collate \"C\"='Luminovia Rust audit producer v1 '||session_user::text
  when {role} and {worker_queries} then
  obj_description(to_regclass('{worker}'),'pg_class') collate \"C\"='Luminovia Rust audit producer v1 '||session_user::text
- else false end) is not true) execute function private.{routine}()");
+ else false end) is not true) execute function private.{routine}()")
+    };
+    let handler = render(api);
+    let prior = render(fingerprint(statements));
     writeln!(
         out,
         r#"select coalesce(substring(obj_description(to_regclass('private.journal_event'),'pg_class')
  from '^Luminovia Rust audit producer v1 ([a-z_][a-z0-9_]{{0,62}})$'),'{login}') as state_api \gset
 create trigger luminovia_state_v1 after {event} on private.{table} for each row
  when ((session_user=:'state_api'::name and {original_gate}) is not true) execute function private.{routine}();
+create trigger luminovia_state_prior {prior};
 create trigger luminovia_state_next {handler};
 select (case when exists(select from pg_trigger t where t.tgrelid='private.{table}'::regclass and t.tgname='{name}'
  and t.tgenabled='O' and not t.tgisinternal and t.tgfoid='private.{routine}()'::regprocedure
  and encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex')='{digest}'
  and (pg_get_triggerdef(t.oid)=$original$CREATE TRIGGER {name} AFTER {event} ON private.{table} FOR EACH ROW EXECUTE FUNCTION private.{routine}()$original$
- or exists(select from pg_trigger p where p.tgrelid=t.tgrelid and p.tgname in('luminovia_state_v1','luminovia_state_next')
+ or exists(select from pg_trigger p where p.tgrelid=t.tgrelid and p.tgname in('luminovia_state_v1','luminovia_state_prior','luminovia_state_next')
  and pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(p.oid),'CREATE TRIGGER '||p.tgname||' ','CREATE TRIGGER {name} '))))
  then '{login}' else '' end)::regrole;
 drop trigger luminovia_state_v1 on private.{table};
+drop trigger luminovia_state_prior on private.{table};
 drop trigger luminovia_state_next on private.{table};
 create or replace trigger {name} {handler};
 comment on trigger {name} on private.{table} is 'Luminovia Rust scoped administration activity v2';"#

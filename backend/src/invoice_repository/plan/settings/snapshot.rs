@@ -58,10 +58,7 @@ pub(super) async fn read(
             )
         }
         "chat_retention" => {
-            sqlx::query("select version from private.messaging_retention where administrator")
-                .fetch_optional(&mut *db)
-                .await?
-                .ok_or(DENIED)?;
+            super::super::dao::retention(db).await?.ok_or(DENIED)?;
             let n = call(db, "chat_retention_policy", json!({"p_room_id":target})).await?;
             (version(&n, "version")?, select(&n, &["hours"])?)
         }
@@ -108,9 +105,7 @@ pub(super) async fn read(
             (version(&n, "version")?, publication(&n)?)
         }
         "taxonomy_topic" => {
-            let r=sqlx::query("select t.label_de,t.label_en,t.kind::text,t.parent_id::text,t.aliases,t.description_de,t.description_en,t.archived_at is not null as archived,t.version
- from private.knowledge_topics t where t.id=$1::text::uuid and exists(select from private.reader_grants where permission='taxonomy.manage')")
- .bind(target).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+            let r = super::super::dao::topic(db, target).await?.ok_or(DENIED)?;
             (
                 r.try_get("version")?,
                 json!({

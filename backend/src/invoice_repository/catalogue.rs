@@ -23,6 +23,7 @@ mod grants;
 mod knowledge;
 mod library;
 mod operational;
+mod operations_dao;
 mod placement;
 mod premium;
 mod profile;

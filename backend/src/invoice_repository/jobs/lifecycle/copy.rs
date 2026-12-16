@@ -1,3 +1,4 @@
+use crate::invoice_repository::jobs::activity_dao as writes;
 mod wire_read_dao;
 use super::*;
 #[derive(Deserialize)]
@@ -39,11 +40,7 @@ async fn duplicate(db: &mut PgConnection, source: &str, internal: bool) -> Resul
     crate::invoice_repository::authoring::clear(db).await?;
     crate::invoice_repository::job_effects::inserted(db).await?;
 
-    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_CREATED_DUPLICATE_TIMES)
-        .bind(source)
-        .bind(&target)
-        .execute(&mut *db)
-        .await?;
+    writes::duplicate(source, &target).apply(db).await?;
     crate::invoice_repository::journal_dao::duplicate_events(
         db,
         &target,
@@ -85,14 +82,8 @@ pub(super) async fn job(
             .scalar_all::<String>(&mut *db)
             .await?,
     )?;
-    let copied =
-        sqlx::query(crate::invoice_repository::business_activity::CREATED_LIFECYCLE_SLOTS_2)
-            .bind(key)
-            .bind(&target)
-            .bind(run)
-            .execute(&mut *db)
-            .await?;
-    if slots.is_empty() || copied.rows_affected() != slots.len() as u64 {
+    let copied = writes::copy_slots(key, &target, &run).apply(db).await?;
+    if slots.is_empty() || copied != slots.len() as u64 {
         return Err(STALE);
     }
     let selected: Vec<String> =

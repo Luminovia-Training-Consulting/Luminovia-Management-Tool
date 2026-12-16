@@ -100,8 +100,7 @@ pub(super) async fn apply(db: &mut PgConnection, op: Operation<'_>) -> Result<Va
         _ => return Err(BAD),
     }
     // The plan coordinator locks the active profile and roles for writes.
-    let actor=sqlx::query_scalar::<_,String>("select a.id::text from private.reader_identity a cross join private.reader_installation i where a.operational and i.edition='internal'")
- .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let actor = super::dao::settings_actor(db).await?.ok_or(DENIED)?;
     let key = if op.action == "create" {
         Some(create(db, &op).await?)
     } else {

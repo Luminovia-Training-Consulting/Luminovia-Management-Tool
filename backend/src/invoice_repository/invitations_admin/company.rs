@@ -1,5 +1,5 @@
+use super::reservation_dao::{self as dao, Quota};
 use super::*;
-use crate::invoice_repository::period as clock;
 
 pub(super) async fn check(db: &mut PgConnection, org: &str, class: Option<&str>) -> Result<()> {
     scope(db, org).await?;
@@ -86,17 +86,7 @@ async fn dispatch(
         }
         return Ok(json!({"status":"requested","request_id":r.try_get::<&str,_>("id")?}));
     }
-    let limited = crate::invoice_repository::quota::reached(
-        db,
-        sqlx::query(
-            "select 1
-      from private.invite_dispatch
-      where created_at>$1::text::timestamptz limit 1 offset $2",
-        )
-        .bind(clock::deadline(jiff::Timestamp::now(), -900)?),
-        5,
-    )
-    .await?;
+    let limited = dao::reached(db, Quota::Dispatch).await?;
     let invitation = if limited || taken(db).await? {
         None
     } else {
@@ -105,20 +95,7 @@ async fn dispatch(
     if req.source.is_some() && invitation.is_none() {
         return Ok(json!({"status":"idempotency_conflict"}));
     }
-    let id: String = sqlx::query_scalar(if invitation.is_some() {
-        crate::activity_facts_sql::DISPATCH
-    } else {
-        crate::activity_facts_sql::DUPLICATE
-    })
-    .bind(&req.key)
-    .bind(&req.email)
-    .bind(&t.name)
-    .bind(org)
-    .bind(invitation.as_deref())
-    .bind(class)
-    .bind(class.is_some())
-    .fetch_one(&mut *db)
-    .await?;
+    let id = dao::dispatch(db, req, t, org, invitation.as_deref(), class).await?;
     if invitation.is_some() {
         crate::invoice_repository::journal_dao::invite_audit_company_participant_invitation_reserved(db,&id,&(json!({"organisation_id":org}).to_string()))
             .await?;

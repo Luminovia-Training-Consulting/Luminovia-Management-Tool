@@ -96,12 +96,8 @@ pub(super) async fn save(db: &mut PgConnection, job: &str, plan: &Value) -> Resu
     {
         return Err(DENIED);
     }
-    let (version, onsite): (i32, bool) = sqlx::query_as(
-        "select terms_version,delivery_type='onsite' from private.plan_cat_job where commissioned",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(BAD)?;
+    let (version, delivery) = dao::commissioned(db).await?.ok_or(BAD)?;
+    let onsite = delivery == "onsite";
     let slots = pricing::schedule(db, job, onsite).await?;
     keys(plan, "configuration unpaid_breaks physical_sessions")?;
     let mut cfg = plan["configuration"].clone();

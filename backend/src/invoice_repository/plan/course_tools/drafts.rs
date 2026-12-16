@@ -61,12 +61,7 @@ pub(super) async fn quiz_change(
 }
 
 pub(super) async fn curriculum(db: &mut PgConnection, run: &str) -> Result<Value> {
-    let version=crate::invoice_repository::ordered_rows::number(db,sqlx::query(
-        "select version::int from private.materials_revisions where exists(select from private.plan_tool_editors)"
-    )).await?;
-    let r=sqlx::query("select p.version published,p.content::text active,d.version draft,d.content::text proposed,d.state
-        from private.plan_tool_editors a left join private.materials_revisions p on p.version=$1
-        left join private.materials_draft d on true").bind(version).fetch_optional(db).await?.ok_or(DENIED)?;
+    let r = dao::curriculum(db).await?.ok_or(DENIED)?;
     let posted = r
         .try_get::<Option<i32>, _>("published")?
         .unwrap_or_default();
@@ -123,13 +118,7 @@ pub(super) async fn curriculum_change(
         .map(|key| id(key))
         .collect::<Result<_>>()?;
     if !added.is_empty() {
-        let available = sqlx::query_scalar::<_, String>(
-            "select requested.id::text from unnest($1::text[]::uuid[]) requested(id)
-            where exists(select from private.plan_tool_shares s where s.id=requested.id)",
-        )
-        .bind(&added)
-        .fetch_all(&mut *db)
-        .await?;
+        let available = dao::available(db, &added).await?;
         if available
             .into_iter()
             .collect::<std::collections::BTreeSet<_>>()

@@ -252,7 +252,8 @@ pub(super) async fn mark(db: &mut PgConnection, p: Mark) -> Result<Value> {
     Ok(json!(seen))
 }
 mod general;
-pub(in crate::invoice_repository) use general::REMOVALS;
+mod targets_dao;
+pub(in crate::invoice_repository) use targets_dao::signatures as removal_signatures;
 mod learning;
 mod offers;
 pub(in crate::invoice_repository) mod replacement;

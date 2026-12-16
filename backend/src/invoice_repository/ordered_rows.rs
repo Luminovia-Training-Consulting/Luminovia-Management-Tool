@@ -80,9 +80,9 @@ pub(super) async fn newest_id<A: sqlx::IntoArguments<Postgres>>(
 }
 
 /// Keep one candidate and break equal timestamps by stable UUID.
-pub(super) async fn earliest_row(
+pub(super) async fn earliest_row<A: sqlx::IntoArguments<Postgres>>(
     db: &mut PgConnection,
-    query: Query<'_, Postgres, PgArguments>,
+    query: Query<'_, Postgres, A>,
 ) -> Result<Option<PgRow>, ReadError> {
     let mut rows = query.fetch(db);
     let mut first: Option<((i128, String), PgRow)> = None;

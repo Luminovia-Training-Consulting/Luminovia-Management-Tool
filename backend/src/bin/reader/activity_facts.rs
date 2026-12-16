@@ -153,6 +153,14 @@ fn gate(statements: impl Iterator<Item = &'static str>) -> String {
 
 fn replacements(table: &str) -> &'static [&'static str] {
     match table {
+        "account_creation_requests"
+        | "academy_account_requests"
+        | "company_participant_invitation_dispatches" => {
+            luminovia_backend::invoice_repository::invitation_state_statements(table)
+        }
+        "mail_configuration_audit" => {
+            luminovia_backend::invoice_repository::mail_state_statements()
+        }
         "course_closeout_reviews" => luminovia_backend::invoice_repository::closeout_statements(),
         _ => luminovia_backend::invoice_repository::readiness_state_statements(table),
     }
@@ -164,7 +172,15 @@ fn active(hook: &Hook) -> impl Iterator<Item = &'static str> + '_ {
         .filter(|stmt| {
             !matches!(
                 *stmt,
-                REVIEW | START_POLICY | SETTINGS_INSERT | SETTINGS_UPDATE
+                REVIEW
+                    | START_POLICY
+                    | SETTINGS_INSERT
+                    | SETTINGS_UPDATE
+                    | CREATE_ACCOUNT
+                    | INVITE
+                    | DISPATCH
+                    | DUPLICATE
+                    | SAVE_MAIL
             )
         })
         .chain(replacements(hook.table).iter().copied())

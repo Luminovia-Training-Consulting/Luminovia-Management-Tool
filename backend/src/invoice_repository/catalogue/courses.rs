@@ -201,7 +201,7 @@ pub(in crate::invoice_repository) async fn set_visibility(
     published: bool,
     archived: bool,
 ) -> Result<()> {
-    let r=sqlx::query("select published,archived_at::text,exists(select from private.catalogue_times) as scheduled from private.catalogue_course_runs where id=$1::text::uuid for update").bind(key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let r = operations_dao::course(db, key).await?.ok_or(DENIED)?;
     if archived
         && offers(db)
             .await?

@@ -54,20 +54,12 @@ fn release(mode: Mode, owner: bool, origins: Option<Origins>) -> Result<bool> {
     }
 }
 pub(super) async fn sync(db: &mut PgConnection, user: &str, mode: Mode) -> Result<()> {
-    let rooms: Vec<(String, Option<String>)> = sqlx::query_as(
-        "select id::text,owner_id::text from private.enrol_write_rooms r order by r.id for update",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let rooms = dao::lock_rooms(db).await?;
     if rooms.is_empty() {
         return Ok(());
     }
     let at = jiff::Timestamp::now().to_string();
-    if !matches!(mode, Mode::Active)
-        && sqlx::query_scalar::<_, bool>("select exists(select from private.enrol_claims)")
-            .fetch_one(&mut *db)
-            .await?
-    {
+    if !matches!(mode, Mode::Active) && dao::claimed(db).await? {
         return Ok(());
     }
     for (room, owner) in rooms {

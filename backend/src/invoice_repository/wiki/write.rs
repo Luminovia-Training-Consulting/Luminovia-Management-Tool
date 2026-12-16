@@ -115,7 +115,7 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     .execute(&mut *db)
     .await?;
     if next > 1 {
-        copy_revision_links(db, next).await?;
+        wire_read_dao::copy_revision_links(db, next).await?;
     }
     let published_version = if published { Some(next) } else { previous };
     let updated = sqlx::query(
@@ -135,28 +135,6 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     crate::invoice_repository::journal_dao::wiki_author_audit(db, &key, &(details.to_string()))
         .await?;
     Ok(json!({"page_id":key,"version":next,"published_version":published_version}))
-}
-
-async fn copy_revision_links(db: &mut PgConnection, next: i32) -> Result<()> {
-    // The page stays locked until both copies and the head change commit.
-    // Prior attachment attribution is intentionally retained.
-    sqlx::query(
-        "insert into private.learning_effect_wiki_attachments(page_id,revision,version_id,added_by)
-     select page_id,$1,version_id,added_by from private.learning_effect_previous_attachments
-     on conflict do nothing",
-    )
-    .bind(next)
-    .execute(&mut *db)
-    .await?;
-    sqlx::query(
-        "insert into private.learning_effect_wiki_templates(page_id,revision,template_id)
-     select page_id,$1,template_id from private.learning_effect_previous_templates
-     on conflict do nothing",
-    )
-    .bind(next)
-    .execute(db)
-    .await?;
-    Ok(())
 }
 
 pub(super) async fn attach(db: &mut PgConnection, p: Attach) -> Result<Value> {

@@ -21,7 +21,7 @@ pub(super) async fn import(db: &mut PgConnection, p: RowInput) -> Result<Value> 
     if !p.p_payload.is_object() || canonical(&p.p_payload).len() > 65536 {
         return Err(BAD);
     }
-    let (actor,edition):(String,String)=sqlx::query_as("select a.id::text,i.edition from private.reader_identity a cross join private.reader_installation i").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let (actor, edition) = operations_dao::identity(db).await?.ok_or(DENIED)?;
     if edition != "internal" && p.p_kind != "enrolment" {
         return Err(DENIED);
     }

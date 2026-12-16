@@ -46,18 +46,7 @@ impl Validation {
         start: Timestamp,
         end: Timestamp,
     ) -> Result<()> {
-        let query = if confirmed_only {
-            "select starts_at::text,ends_at::text from private.calendar_confirmed c
-           where c.starts_at<$2::text::timestamptz and c.ends_at>$1::text::timestamptz limit 50001"
-        } else {
-            "select starts_at::text,ends_at::text from private.planner_reserved r
-           where r.starts_at<$2::text::timestamptz and r.ends_at>$1::text::timestamptz limit 50001"
-        };
-        let rows = sqlx::query_as::<_, (String, String)>(query)
-            .bind(utc(start))
-            .bind(utc(end))
-            .fetch_all(db)
-            .await?;
+        let rows = dao::busy_periods(db, confirmed_only, utc(start), utc(end)).await?;
         if rows.len() > 50000 {
             return Ok(());
         } // Fall back to an indexed probe for each span.
@@ -101,17 +90,7 @@ impl Validation {
             let i = b.spans.partition_point(|(a, _)| *a < end);
             i > 0 && b.spans[i - 1].1 > start
         } else {
-            let query = if confirmed_only {
-                "select 1 from private.calendar_confirmed where starts_at<$2::text::timestamptz and ends_at>$1::text::timestamptz limit 1"
-            } else {
-                "select 1 from private.planner_reserved where starts_at<$2::text::timestamptz and ends_at>$1::text::timestamptz limit 1"
-            };
-            sqlx::query(query)
-                .bind(utc(start))
-                .bind(utc(end))
-                .fetch_optional(db)
-                .await?
-                .is_some()
+            dao::has_conflict(db, confirmed_only, utc(start), utc(end)).await?
         };
         if conflict { Err(STALE) } else { Ok(()) }
     }
