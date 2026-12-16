@@ -65,6 +65,14 @@ pub(super) fn run(profile: &OsStr) -> io::Result<()> {
         return Err(io::Error::other("unverified installed migration baseline"));
     }
     owners::database(&input, profile == "5")?;
+    if profile == "5" {
+        retirement::verify_native(
+            input
+                .get("nativeController")
+                .and_then(Value::as_str)
+                .ok_or_else(missing)?,
+        )?;
+    }
     gateway::verify(
         input
             .get("gateway")

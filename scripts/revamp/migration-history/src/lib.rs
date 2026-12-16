@@ -42,7 +42,7 @@ const MAX_FILES: usize = 4096;
 // with different gzip metadata preserves the reviewed release identity.
 const CHECKOUT_PAYLOAD_SHA256: &str =
     "d4d4ad2f3864f30503f37fcf3b2bb615d13424711d578f2344da18103c4fdea3";
-const CHECKOUT_PREFIX_COUNT: usize = 784;
+pub const CHECKOUT_PREFIX_COUNT: usize = 784;
 const CHECKOUT_PREFIX_LAST: &str = "20261213161000";
 const CHECKOUT_MAX_GZIP: usize = 4 << 20;
 const CHECKOUT_MAX_PAYLOAD: usize = 10 << 20;

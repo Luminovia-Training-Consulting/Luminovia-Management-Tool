@@ -96,3 +96,76 @@ pub(super) fn plan(input: &Value) -> io::Result<Value> {
     let owners = super::owners::declarations(if delivery { 2 } else { 1 })?;
     Ok(json!({"omit":omit,"owners":owners}))
 }
+
+/// Check the exact updater bytes that enter the standalone archive. Only
+/// recognize the fixed data block, without loading or executing Python.
+pub(super) fn verify_native(controller: &str) -> io::Result<()> {
+    verify_controller(
+        controller,
+        &retired_inputs::HISTORICAL.iter().copied().collect(),
+    )?;
+    let marker = "NATIVE_COMPOSE_RETIREMENTS = {";
+    let mut definitions = controller.match_indices(marker);
+    let (position, _) = definitions.next().ok_or_else(invalid)?;
+    if definitions.next().is_some() || !controller[..position].ends_with('\n') {
+        return Err(invalid());
+    }
+    let (entries, _) = controller[position + marker.len()..]
+        .split_once("\n}\n")
+        .ok_or_else(invalid)?;
+    let mut pending = retired_inputs::COMPOSE
+        .iter()
+        .copied()
+        .collect::<BTreeSet<_>>();
+    for line in entries
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.starts_with('#'))
+    {
+        let (path, hash) = line
+            .strip_suffix(',')
+            .and_then(|s| s.split_once(": "))
+            .ok_or_else(invalid)?;
+        let path: &str = serde_json::from_str(path)?;
+        let hash: &str = serde_json::from_str(hash)?;
+        let expected = match path {
+            "deploy/hostinger/finance/native-compose.yml" => {
+                "c733fa40d88cbfa56b33d2d847d592ac08d57f2ead098750a418bf05e3bcbd9e"
+            }
+            _ => super::owners::retired_bootstrap_pin(path).ok_or_else(invalid)?,
+        };
+        if !pending.remove(path) || hash != expected {
+            return Err(invalid());
+        }
+    }
+    if !pending.is_empty() {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+#[test]
+fn standalone_controller_matches_exact_retirement_inventory() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(3)
+        .unwrap();
+    let controller =
+        std::fs::read_to_string(root.join("deploy/hostinger/updates/updater.py")).unwrap();
+    verify_native(&controller).unwrap();
+    for path in retired_inputs::COMPOSE {
+        let pin = migration_history::sha256(&std::fs::read(root.join(path)).unwrap());
+        let line = format!("    \"{path}\": \"{pin}\",\n");
+        assert!(controller.contains(&line));
+        for replacement in [
+            String::new(),
+            line.repeat(2),
+            line.replace(&pin, &"0".repeat(64)),
+            line.replace(path, "deploy/hostinger/unknown"),
+        ] {
+            assert!(verify_native(&controller.replacen(&line, &replacement, 1)).is_err());
+        }
+    }
+    assert!(verify_native(&controller.replace("RETIRED_EDGE_MODULES =", "OTHER =")).is_err());
+    assert!(verify_native(&controller.repeat(2)).is_err());
+}

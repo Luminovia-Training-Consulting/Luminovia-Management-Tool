@@ -8,12 +8,24 @@ use std::io;
 const FONT: &str = "6038a160b491e121c1f12c7bccb4a9c8730296e3adc1086a059404ed84b7451c";
 const LICENSE: &str = "7a083b136e64d064794c3419751e5c7dd10d2f64c108fe5ba161eae5e5958a93";
 
+#[path = "inputs.rs"]
+pub(crate) mod inputs;
 #[path = "../../../../../backend/src/bin/common/native_inputs.rs"]
 mod native_inputs;
 #[path = "../../../../../backend/src/bin/common/release_paths.rs"]
 mod release_paths;
 use native_inputs::{BOOTSTRAP, MIXED_ONLY};
 const CATALOGUE_HASH: &str = "88bb1d6cbd246c476ba1ad0406a9fe6d9636a4cdf98b5047c81cb497674fc099";
+
+pub(super) fn retired_bootstrap_pin(path: &str) -> Option<&'static str> {
+    let file = path.strip_prefix("deploy/hostinger/supabase/upstream/volumes/db/")?;
+    if !MIXED_ONLY.contains(&file) {
+        return None;
+    }
+    BOOTSTRAP
+        .iter()
+        .find_map(|&(name, pin)| (name == file).then_some(pin))
+}
 
 pub(super) fn delivery_workers() -> Option<&'static [&'static str]> {
     native_inputs::DELIVERY_GROUPS

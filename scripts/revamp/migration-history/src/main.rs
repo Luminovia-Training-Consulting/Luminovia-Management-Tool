@@ -12,6 +12,7 @@ mod journal_dao;
 mod local_workspace;
 mod optional_services;
 mod optional_services_dao;
+mod package_history;
 mod preview_delta;
 mod preview_policy;
 mod readiness_dao;
@@ -64,6 +65,15 @@ fn publish_zip(directory: &Path, output: &Path) -> io::Result<()> {
         "path":output.join(filename).to_string_lossy()})
     );
     Ok(())
+}
+
+fn tracking_state(value: &OsStr) -> io::Result<Option<bool>> {
+    match value.to_str() {
+        Some("tracked") => Ok(Some(true)),
+        Some("absent") => Ok(Some(false)),
+        Some("fixture") => Ok(None),
+        _ => Err(io::Error::other("invalid archive tracking state")),
+    }
 }
 
 fn main() -> io::Result<()> {
@@ -190,13 +200,23 @@ fn main() -> io::Result<()> {
             print!("{}", summary::render());
             return Ok(());
         }
+        [cmd, root, dest, tracking] if cmd == "package-history" => {
+            let manifest = package_history::stage(
+                Path::new(root),
+                Path::new(dest),
+                tracking_state(tracking)?,
+            )?;
+            println!("{manifest}");
+            return Ok(());
+        }
+        [cmd, profile] if cmd == "release-inputs" || cmd == "release-bootstrap" => {
+            return runtime::owners::inputs::run(
+                profile.to_str().unwrap_or_default(),
+                cmd == "release-bootstrap",
+            );
+        }
         [cmd, root, build, tracking, mode] if cmd == "installed-sources" => {
-            let tracked = match tracking.to_str() {
-                Some("tracked") => Some(true),
-                Some("absent") => Some(false),
-                Some("fixture") => None,
-                _ => return Err(io::Error::other("invalid archive tracking state")),
-            };
+            let tracked = tracking_state(tracking)?;
             let storage_only = match mode.to_str() {
                 Some("storage") => true,
                 Some("incremental") => false,
@@ -284,7 +304,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             return Err(io::Error::other(
-                "usage: academy-inventory ROOT | academy-release-inventory COMMIT | academy-upgrade ROOT ID EDITION RUNTIME COMMIT LICENCE PUBLIC_KEY | academy-fixture ROOT ID EDITION CONTAINER DATABASE | preview-delta COMMIT [PREVIOUS] | stage-workspace ROOT DEST | stage-migrations ROOT DEST | bootstrap-inventory OWNER JWT_SECONDS | optional-service-inventory | maintenance-queries | maintenance-replay FILENAME TIMEOUT_MS | verify-journal prefix|complete | installed-sources ROOT BUILD tracked|absent|fixture storage|incremental | verify-installed-proof ROOT BUILD | verify-pg-proof structure|installed|candidate | database-summary | release-summary | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
+                "usage: academy-inventory ROOT | academy-release-inventory COMMIT | academy-upgrade ROOT ID EDITION RUNTIME COMMIT LICENCE PUBLIC_KEY | academy-fixture ROOT ID EDITION CONTAINER DATABASE | preview-delta COMMIT [PREVIOUS] | stage-workspace ROOT DEST | stage-migrations ROOT DEST | bootstrap-inventory OWNER JWT_SECONDS | optional-service-inventory | maintenance-queries | maintenance-replay FILENAME TIMEOUT_MS | verify-journal prefix|complete | package-history ROOT DEST tracked|absent|fixture | release-inputs mixed|storage-edge|native | release-bootstrap mixed|5 | installed-sources ROOT BUILD tracked|absent|fixture storage|incremental | verify-installed-proof ROOT BUILD | verify-pg-proof structure|installed|candidate | database-summary | release-summary | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
             ));
         }
     };

@@ -24,6 +24,16 @@ rustc +1.100.1 --edition 2024 --test backend/src/bin/common/release_paths.rs -o 
 
 Dieser Nachweis umfasst keine Paketinstallation, Wiederherstellung, Dienstumschaltung oder Liveprüfung auf KVM 1.
 
+## Paketquellen und Kompatibilität
+
+Der Rust-Planer liefert mit `release-inputs` die Zuordnung von Quelldateien zu Paketpfaden für die Profile `mixed`, `storage-edge` und `native`. Nur das gemischte Profil erlaubt den früheren Reset. Die nativen Profile verlangen den Rust-Monitor mit dem bisherigen Startpfad und übernehmen vom früheren Envoy nur Einstiegsskript und Hauptkonfiguration. Node prüft die Quelldateien vor dem Einfügen und erstellt weiterhin das Archiv.
+
+`release-bootstrap` prüft Pfade und Größen gegen das gemeinsame Rust-Verzeichnis der Datenbankstarts. Die Profile 1 bis 4 verwenden sieben Startskripte, Profil 5 verwendet vier. Ein leerer früherer Platzhalter wird ausgelassen. Unbekannte Dateien, doppelte Pfade und fehlende Pflichtdateien führen zum Abbruch. Für Profil 5 gleicht Rust außerdem die Entfernungslisten des tatsächlich verpackten Updaters mit den bekannten Edge-Pfaden und den vier Prüfsummen der auslaufenden Compose-Eingaben ab. Diese Prüfung entfernt selbst keine Datei.
+
+Für neue Installationen und Teilnachweise prüft `package-history` das Archiv und die anschließenden Einzeldateien in Rust. Der Paketbau liest die historischen Dateien aus einem privaten temporären Verzeichnis und räumt es auch bei Fehlern auf. Für einzelne Migrationen verwendet er die geprüften Namen. Ein erneuter Verzeichnisdurchlauf entfällt. Beim lokalen Abgleich mit dem früheren Leser waren Namen, Reihenfolge und Bytes aller 784 Archiveinträge identisch.
+
+Lokal bestanden 109 Rust-Tests des Migrationswerkzeugs einschließlich des isolierten PostgreSQL-Tests sowie 39 Pakettests. Die Installation und der Abgleich der laufenden Dienste auf KVM 1 bleiben separat nachzuweisen.
+
 ## Dienstdateien im Paketbau
 
 Der Rust-Planer prüft mit `release-services` die vollständige Ausgabe von `git ls-tree -r -z` gegen die Dienstliste des gewählten Compose-Profils. Er akzeptiert jede erwartete Datei genau einmal als regulären, nicht ausführbaren Blob mit vollständiger Objekt-ID. Bei fehlenden, doppelten oder fremden Einträgen sowie abgeschnittenen Antworten verwirft er die Liste bereits vor dem Einlesen der Dateiinhalte. Die Anfrage ist einschließlich JSON-Escapes auf 64 KiB begrenzt. Node prüft die freigegebenen Pfade nochmals vor dem Zugriff und vergleicht die gelesenen Bytes mit den Git-Objekt-IDs.
@@ -50,7 +60,7 @@ Der tägliche Workflow baut den Prüfer aus dem festgelegten Basis-Commit vor de
 
 Für isolierte Probeläufe schreibt `migration-history stage-migrations ROOT ZIEL` die geprüften Quellen in ein neues Verzeichnis. `stage-workspace ROOT ZIEL` legt zusätzlich die Supabase-Konfiguration und Vorlagen ab und verlangt das geprüfte Archiv. Verschwindet das Archiv, bricht der Aufruf ab. Bestehende Ziele und Ziele im Supabase-Quellbaum sind ausgeschlossen. Unter Unix erhalten Verzeichnisse den Modus `0700` und Dateien `0600`. Konfiguration und einzelne Vorlagen sind auf jeweils 1 MiB begrenzt, alle Vorlagen zusammen auf 128 Dateien und 8 MiB.
 
-Der lokale Launcher benötigt den Rust-Planer mit dem vorab gefüllten Cargo-Cache (`cargo +1.100.1 fetch --locked --manifest-path scripts/revamp/migration-history/Cargo.toml`). Er baut ihn offline aus dem Werkzeug-Checkout und entfernt den temporären Arbeitsbereich auch bei Abbruch des CLI-Aufrufs. Lose lokale Installationen ohne Archiv laufen weiterhin direkt im vorhandenen Verzeichnis. Storage-only bleibt vom Replay ausgeschlossen. JavaScript liest das Archiv weiterhin für vollständige Paketlisten und einzelne lokale Werkzeuge.
+Der lokale Launcher benötigt den Rust-Planer mit dem vorab gefüllten Cargo-Cache (`cargo +1.100.1 fetch --locked --manifest-path scripts/revamp/migration-history/Cargo.toml`). Er baut ihn offline aus dem Werkzeug-Checkout und entfernt den temporären Arbeitsbereich auch bei Abbruch des CLI-Aufrufs. Lose lokale Installationen ohne Archiv laufen weiterhin direkt im vorhandenen Verzeichnis. Storage-only bleibt vom Replay ausgeschlossen. Einzelne Werkzeuge wie der Wiederherstellungsvergleich und lokale Testhelfer verwenden weiterhin den JavaScript-Archivleser.
 
 Die lokale GitHub-Vorschau verwendet `migration-history preview-delta COMMIT [VORHER]` aus dem vertrauenswürdigen Launcher. Rust liest die Git-Objekte gebündelt aus dem Vorschau-Repository, prüft die Blob-IDs und den Archivinhalt und vergleicht Namen und Bytes der bestehenden Versionen. Änderungen, Löschungen und rückdatierte Ergänzungen brechen den Vergleich ab. Die Erstinstallation liefert Pfade und Prüfsummen. Für neue Migrationen einer bestehenden Vorschau kommen bei Bedarf Prüfgründe hinzu. Der Prozess gibt keinen SQL-Quelltext aus und schreibt keine neue `migration-sources.json`. Der Rust-Test bindet die Einstufung aller 784 historischen Quellen an die Referenzergebnisse der bisherigen Python-Prüfung. Das betrifft die Vorschau. Der produktive Python-Updater bleibt gesondert abzulösen.
 

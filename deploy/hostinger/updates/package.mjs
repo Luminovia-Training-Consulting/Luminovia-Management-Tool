@@ -4,13 +4,14 @@
  * images; worker artifacts retain locked dependencies and license evidence.
  */
 import {compatibilityContracts} from "../../../scripts/revamp/generate-portal-registry.mjs";
-import {archivePath, migrationSources, storageOnlyMode} from "../../../scripts/migration-history.mjs";
+import {archivePath, storageOnlyMode} from "../../../scripts/migration-history.mjs";
 import {execFileSync} from "node:child_process";
 import {createHash} from "node:crypto";
 import {closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync,} from "node:fs";
 import {dirname, join, relative, resolve, sep} from "node:path";
 import {fileURLToPath} from "node:url";
 import {isBuiltin} from "node:module";
+import {tmpdir} from "node:os";
 
 export const REPOSITORY =
     "Luminovia-Training-Consulting/Luminovia-Management-Tool";
@@ -21,96 +22,42 @@ const MAX_TOTAL_BYTES = 512 * 1024 * 1024;
 const PG_PROOF = "deploy/hostinger/selfhost/postgres-candidate-proof.json";
 const SKIP_SOURCE =
     /(?:^|\/)(?:tests?|__tests__|fixtures|node_modules|\.git|\.local|private)(?:\/|$)|(?:_test\.ts|\.test\.[cm]?[jt]sx?)$/;
-const LEGACY_RUNTIME_INPUTS = new Set([
-    "scripts/mail-relay.py",
-    "deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc",
-]);
-const REQUIRED_FILES = [
-    "deploy/hostinger/Caddyfile",
-    "deploy/hostinger/compose.yml",
-    "deploy/hostinger/instance.json",
-    "deploy/hostinger/selfhost/compose.yml",
-    "deploy/hostinger/selfhost/compose.native.yml",
-    "deploy/hostinger/selfhost/postgres-upgrade-provenance.json",
-    "deploy/hostinger/supabase/images.lock.json",
-    "deploy/hostinger/supabase/upstream-provenance.json",
-    "deploy/hostinger/supabase/UPSTREAM_LICENSE",
-    "deploy/hostinger/updates/updater.py",
-    "deploy/hostinger/updates/luminovia-update.service",
-    "deploy/hostinger/updates/luminovia-update.timer",
-    "deploy/hostinger/maintenance/pg_preflight.py",
-    "deploy/hostinger/maintenance/atomic_recovery.py",
-    "deploy/hostinger/maintenance/configure-os-daily.sh",
-    "deploy/hostinger/backups/complete_backup.py",
-    "deploy/hostinger/backups/extension-recovery.json",
-];
-const LEGACY_RESET = [
-    "deploy/hostinger/reset-live.py",
-    "deploy/hostinger/luminovia-web-reset.socket",
-    "deploy/hostinger/luminovia-web-reset@.service",
-];
-const OPTIONAL_FILES = [
-    PG_PROOF,
-    "deploy/hostinger/backups/luminovia-complete-backup.service",
-    "deploy/hostinger/backups/luminovia-complete-backup.timer",
-    "deploy/hostinger/maintenance/deployment_monitor.py",
-    "deploy/hostinger/maintenance/luminovia-deployment-monitor.service",
-    "deploy/hostinger/maintenance/luminovia-deployment-monitor.timer",
-];
-// Keep installed paths stable for the update service. An older systemd
-// unit can still enter the launcher, which execs the native monitor.
-const NATIVE_MONITOR = new Map([
-    ["deploy/hostinger/maintenance/deployment_monitor.py", "deploy/hostinger/maintenance/native-monitor-launcher.py"],
-    ["deploy/hostinger/maintenance/luminovia-deployment-monitor.service", "deploy/hostinger/maintenance/luminovia-deployment-monitor-native.service"],
-    ["deploy/hostinger/maintenance/luminovia-deployment-monitor.timer", "deploy/hostinger/maintenance/luminovia-deployment-monitor.timer"],
-]);
+// The Rust planner owns the profile-specific path and bootstrap inventories.
+// Revalidate all sources before modifying the caller's archive map.
+function addRuntimeInputs(sourceRoot, collected, entries) {
+    const pending = new Map();
+    for (const [file, input, optional] of entries) {
+        safePath(file);
+        safePath(input);
+        const source = join(sourceRoot, input);
+        if (optional && !existsSync(source)) continue;
+        plainFile(source, sourceRoot);
+        if (collected.has(file) || pending.has(file)) throw new Error("Duplicate release path.");
+        pending.set(file, source);
+    }
+    for (const [file, source] of pending) collected.set(file, source);
+}
 
-// A stale checkout may retain the upstream zero-byte placeholder. It is
-// never mounted. Validate the entire input set before adding any paths.
 export function collectBootstrapFiles(sourceRoot, collected, nativeCompose) {
     const root = "deploy/hostinger/supabase/upstream/volumes/db";
+    if ([...collected.keys()].some(path => path.startsWith(root + "/")))
+        throw new Error("Unreviewed database bootstrap inventory.");
     const files = new Map();
     collectTree(sourceRoot, root, root, files);
-    const placeholder = root + "/init/data.sql";
-    if (files.has(placeholder) && plainFile(files.get(placeholder), sourceRoot).size === 0)
-        files.delete(placeholder);
-    const required = ["_supabase.sql", "jwt.sql", "realtime.sql", "roles.sql"];
-    const compatibility = ["logs.sql", "pooler.sql", "webhooks.sql"];
-    if (nativeCompose) {
-        for (const name of compatibility) files.delete(root + "/" + name);
-    } else required.push(...compatibility);
-    if (files.size !== required.length ||
-        required.some(name => !files.has(root + "/" + name)) ||
-        [...collected.keys()].some(path => path.startsWith(root + "/")))
-        throw new Error("Unreviewed database bootstrap inventory.");
-    for (const [path, source] of files) collected.set(path, source);
+    const inventory = [...files].map(([path, source]) => [path, plainFile(source, sourceRoot).size]);
+    const selected = checkoutPlanner("release-bootstrap", inventory, nativeCompose ? "5" : "mixed");
+    addRuntimeInputs(sourceRoot, collected, selected.map(file => [file, file, false]));
 }
 
 export function collectRuntimeFiles(sourceRoot, collected, noEdge, storageOnly = noEdge) {
-    const upstreamGateway = "deploy/hostinger/supabase/upstream/volumes/api/envoy";
-    if (noEdge) {
-        // The listener and cluster definitions come from selfhost/envoy.
-        // Never ship the unused upstream bindings to the functions service.
-        for (const name of ["docker-entrypoint.sh", "envoy.yaml"]) {
-            const file = upstreamGateway + "/" + name;
-            const source = join(sourceRoot, file);
-            plainFile(source, sourceRoot);
-            collected.set(file, source);
-        }
-    } else {
-        collectTree(sourceRoot, upstreamGateway, upstreamGateway, collected);
-    }
-    const required = noEdge ? REQUIRED_FILES : [...REQUIRED_FILES, ...LEGACY_RUNTIME_INPUTS];
-    // The full reset can only recreate a legacy database from migrations.
-    const optional = storageOnly ? OPTIONAL_FILES : [...OPTIONAL_FILES, ...LEGACY_RESET];
-    for (const file of [...required, ...optional]) {
-        const replacement = noEdge && NATIVE_MONITOR.get(file);
-        const source = join(sourceRoot, replacement || file);
-        if (!replacement && optional.includes(file) && !existsSync(source)) continue;
-        plainFile(source, sourceRoot);
-        safePath(file);
-        collected.set(file, source);
-    }
+    const profile = noEdge ? "native" : storageOnly ? "storage-edge" : "mixed";
+    const {gateway, files} = checkoutPlanner("release-inputs", {}, profile);
+    const pending = new Map();
+    if (gateway) collectTree(sourceRoot, gateway, gateway, pending);
+    addRuntimeInputs(sourceRoot, pending, files);
+    for (const file of pending.keys())
+        if (collected.has(file)) throw new Error("Duplicate release path.");
+    for (const [file, source] of pending) collected.set(file, source);
 }
 
 const WORKER_FILES = [
@@ -505,12 +452,20 @@ function checkoutPlanner(command, input, ...args) {
             COMPOSE_TOOL + "/Cargo.toml", "--bin", "migration-history", "--", command, ...args,
         ], {
             cwd: fileURLToPath(new URL("../../../", import.meta.url)), env,
-            timeout: 300000, maxBuffer: command === "installed-sources" ? 4 * 1024 * 1024 : 131072, stdio: ["pipe", "pipe", "pipe"],
+            timeout: 300000, maxBuffer: ["installed-sources", "package-history"].includes(command) ? 4 * 1024 * 1024 : 131072, stdio: ["pipe", "pipe", "pipe"],
             input: JSON.stringify(input ?? {}),
         }).toString("utf8"));
     } catch (error) {
         // Never forward arbitrary compiler diagnostics or staged file contents.
         const reason = error.stderr?.toString("utf8") ?? "";
+        if (command === "release-bootstrap") throw new Error("Unreviewed database bootstrap inventory.");
+        if (command === "package-history") {
+            for (const message of ["Missing tracked migration history", "Invalid or untracked migration history",
+                "Invalid migration source directory", "Migration overlaps or predates the archived history",
+                "Migration history does not match the reviewed release"])
+                if (reason.includes(message)) throw new Error(message);
+            throw new Error("Invalid migration inventory.");
+        }
         if (command === "installed-sources") {
             for (const message of ["Storage-only releases cannot include SQL migrations.",
                 "Invalid migration source directory", "Migration overlaps or predates the archived history"])
@@ -735,15 +690,35 @@ function collectTree(
 // A proof of the exact installed inventory can use the pinned metadata.
 function releaseHistory(root, tracked, baseline, storageOnly) {
     if (storageOnly) return installedSources(root, tracked, baseline, "storage");
-    if (baseline === undefined) return migrationSources(root, tracked);
+    if (baseline === undefined) return packageHistory(root, tracked);
     const file = join(root, PG_PROOF);
     if (existsSync(file)) {
         plainFile(file, root);
         const proof = JSON.parse(readWorkerInput(file).toString("utf8"));
         if (!checkoutPlanner("release-prefix", proof.migrationInventory).installed)
-            return migrationSources(root, tracked);
+            return packageHistory(root, tracked);
     }
     return installedSources(root, tracked, baseline, "incremental");
+}
+
+function packageHistory(root, tracked) {
+    const work = mkdtempSync(join(tmpdir(), "luminovia-package-history-"));
+    try {
+        const staged = join(work, "migrations");
+        const mode = tracked === null ? "fixture" : tracked.has(archivePath) ? "tracked" : "absent";
+        const {archived, loose} = checkoutPlanner("package-history", {}, resolve(root), staged, mode);
+        return {
+            archived: new Map(archived.map(name => {
+                safePath("supabase/migrations/" + name);
+                const file = join(staged, name);
+                plainFile(file, work);
+                return [name, readWorkerInput(file)];
+            })),
+            loose,
+        };
+    } finally {
+        rmSync(work, {recursive: true, force: true});
+    }
 }
 
 function installedSources(root, tracked, build, mode) {
@@ -937,8 +912,13 @@ export function createRelease(options) {
         if (options.installedBaseline !== "d9d0bed6" || !installedMigrationPrefix)
             throw new Error("Unverified installed migration baseline.");
     }
-    if (history.loose.length) {
-        collectTree(sourceRoot, "supabase/migrations", "supabase/migrations", collected);
+    for (const name of history.loose) {
+        const path = "supabase/migrations/" + name;
+        safePath(path);
+        const source = join(sourceRoot, path);
+        plainFile(source, sourceRoot);
+        if (collected.has(path)) throw new Error("Duplicate release path.");
+        collected.set(path, source);
     }
     if (!noEdge) collectTree(
         sourceRoot,
@@ -1091,6 +1071,7 @@ export function createRelease(options) {
                     checkedInputs.delete(COMPOSE_FILE);
                     collected.delete(COMPOSE_FILE);
                     if (nativeCompose) {
+                        runtimeInputs.nativeController = reviewed("deploy/hostinger/updates/updater.py");
                         // Replaced below with the exact bytes compiled into the verifier.
                         collected.delete("deploy/hostinger/selfhost/compose.native.yml");
                     }
