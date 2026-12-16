@@ -1,4 +1,5 @@
 use super::*;
+mod dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Delete {
@@ -19,38 +20,32 @@ pub(super) async fn remove(db: &mut PgConnection, q: Delete) -> Result<Value> {
     crate::invoice_repository::context_dao::Lock::key(format!("chat-archive:{}", scope.actor))
         .acquire(&mut *db)
         .await?;
-    let deleted = sqlx::query("delete from private.archives_write_remove where id=$1::text::uuid")
-        .bind(&id)
-        .execute(&mut *db)
-        .await?
-        .rows_affected()
-        == 1;
+    let deleted = dao::remove(db, &id).await? == 1;
     if deleted {
         audit(db, "chat.archive.removed", &id).await?;
     }
     Ok(json!({"deleted":deleted}))
 }
 
-fn summary(row: &PgRow, count: usize) -> Result<Value> {
-    Ok(
-        json!({"id":text(row,"id")?,"source":text(row,"source")?,"source_exported_at":time(row,"source_exported_at")?,
- "imported_at":time(row,"imported_at")?,"message_count":count}),
-    )
+fn summary(row: &dao::Summary, count: usize) -> Result<Value> {
+    Ok(json!({
+        "id": row.0,
+        "source": row.1,
+        "source_exported_at": instant(&row.2)?,
+        "imported_at": instant(&row.3)?,
+        "message_count": count
+    }))
 }
 pub(super) async fn list(db: &mut PgConnection, q: Room) -> Result<Value> {
     Scope::load(db, &q.p_room_id).await?;
     let mut counts = HashMap::<String, usize>::new();
-    for id in
-        sqlx::query_scalar::<_, String>("select archive_id::text from private.archives_entries")
-            .fetch_all(&mut *db)
-            .await?
-    {
+    for id in dao::counts(db).await? {
         *counts.entry(id).or_default() += 1;
     }
     let mut items = Vec::new();
-    for r in sqlx::query("select a.id::text,a.source,a.source_exported_at::text,a.imported_at::text from private.archives_owned a order by a.imported_at desc,a.id").fetch_all(db).await?{
- items.push(summary(&r,counts.remove(&text(&r,"id")?).unwrap_or_default())?);
- }
+    for r in dao::list(db).await? {
+        items.push(summary(&r, counts.remove(&r.0).unwrap_or_default())?);
+    }
     Ok(json!({"items":items}))
 }
 pub(super) async fn read(db: &mut PgConnection, q: Read) -> Result<Value> {
@@ -61,24 +56,9 @@ pub(super) async fn read(db: &mut PgConnection, q: Read) -> Result<Value> {
     {
         return Err(BAD);
     }
-    let saved=sqlx::query("select id::text,source,source_exported_at::text,imported_at::text from private.archives_owned where id=$1::text::uuid")
- .bind(&id).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let visible: HashSet<String> = sqlx::query_scalar(
-        "select message_id::text from private.archives_entries where archive_id=$1::text::uuid",
-    )
-    .bind(&id)
-    .fetch_all(&mut *db)
-    .await?
-    .into_iter()
-    .collect();
-    let mut rows: Vec<(i32, String, String)> = sqlx::query_as(
-        "select position::int,message_id::text,ciphertext from private.archives_entries
- where archive_id=$1::text::uuid and position<$2 order by position desc limit 101",
-    )
-    .bind(&id)
-    .bind(q.p_before_position.unwrap_or(2001))
-    .fetch_all(&mut *db)
-    .await?;
+    let saved = dao::get(db, &id).await?.ok_or(DENIED)?;
+    let visible: HashSet<String> = dao::visible(db, &id).await?.into_iter().collect();
+    let mut rows = dao::messages(db, &id, q.p_before_position.unwrap_or(2001)).await?;
     let more = rows.len() > 100;
     rows.truncate(100);
     rows.reverse();

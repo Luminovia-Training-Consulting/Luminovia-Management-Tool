@@ -285,6 +285,9 @@ mod tests {
             "submission",
             "nested",
             "notification_create",
+            "archives/saved",
+            "archives/drafts",
+            "assistance/topics",
         ] {
             let file = Path::new(module).with_extension("rs");
             inspect(&file, &fs::read_to_string(root.join(&file))?)?;
@@ -368,6 +371,10 @@ mod tests {
             ("academy_upload/status/dao.rs", 0),
             ("access/dao.rs", 0),
             ("access_files/dao.rs", 0),
+            ("archives/saved/dao.rs", 0),
+            ("archives/drafts/dao.rs", 0),
+            ("assistance/topics/dao.rs", 0),
+            ("assistance/bulletins/ack_dao.rs", 0),
             ("accounting/dao.rs", 0),
             ("accounting/activity_dao.rs", 0),
             ("commission/dao.rs", 0),
@@ -548,7 +555,7 @@ mod tests {
             legacy += counts.queries - counts.bound_statements;
             Ok(())
         })?;
-        assert!(legacy <= 3026, "legacy SQLx markers increased to {legacy}");
+        assert!(legacy <= 3013, "legacy SQLx markers increased to {legacy}");
         Ok(())
     }
 
