@@ -61,7 +61,7 @@ async fn ledger(db: &mut PgConnection, inventory: bool) -> Result<(Value, Option
     // database exchange for every FETCH, which was especially costly for a
     // long migration ledger on ordinary status requests.
     let mut rows = if inventory {
-        session_dao::inventory(db)
+        status_dao::inventory(db)
     } else {
         status_dao::versions(db)
     };

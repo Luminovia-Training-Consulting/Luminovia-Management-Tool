@@ -258,7 +258,7 @@ mod tests {
         let mut out = Vec::new();
         worklists(&mut out)?;
         // Independent ceilings prevent progress in one area masking regressions elsewhere.
-        let ceilings = [0, 0, 1, 1, 1, 1];
+        let ceilings = [0, 0, 1, 1, 1, 0];
         let mut totals = [0usize; 6];
         let mut remaining = [0usize; 6];
         for line in std::str::from_utf8(&out).unwrap().lines().skip(1) {
@@ -559,7 +559,6 @@ mod tests {
             }
             let ceiling = match name.as_str() {
                 "transaction_dao.rs" => 1,
-                "bin/academy_operator/session_dao.rs" => 1,
                 "invoice_repository/deletion_review/graph_dao.rs" => 1,
                 "invoice_repository/mail_worker/recipient/snapshot_dao.rs" => 1,
                 _ => 0,
@@ -601,11 +600,11 @@ mod tests {
     #[test]
     fn binary_dao_exceptions_are_bounded() -> io::Result<()> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin");
-        // Only the historical statement subscript remains here.
         for (file, ceiling) in [
             ("calendar/dao.rs", 0),
             ("worker/dispatch/role_dao.rs", 0),
-            ("academy_operator/session_dao.rs", 1),
+            ("academy_operator/session_dao.rs", 0),
+            ("academy_operator/status_dao.rs", 0),
             ("maintenance/dao.rs", 0),
             ("maintenance/auth_events/dao.rs", 0),
             ("maintenance/alerts/dao.rs", 0),

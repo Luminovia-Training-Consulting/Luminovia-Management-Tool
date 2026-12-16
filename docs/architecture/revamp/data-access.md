@@ -185,23 +185,27 @@ legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
 The inventory excludes Rust type references to `sqlx::query::Query`.
-All 2,315 explicit SQLx query prefixes occur in 470 files named `dao.rs`
+All 2,316 explicit SQLx query prefixes occur in 470 files named `dao.rs`
 or ending in `_dao.rs`. The last column tracks the SQLx `query*_with`
-family (2,311 calls). The regression test rejects new sites outside DAOs,
+family (2,313 calls including the new PostgreSQL fixture test). The regression test rejects new sites outside DAOs,
 direct executor batches, forwarded SQLx fetches in services, and increases above per-file exception limits.
-The six historical worklists have ceilings of 0, 0, 1, 1, 1 and 1.
+The six historical worklists have ceilings of 0, 0, 1, 1, 1 and 0.
 
-Four SQLx execution sites still require special handling. One in
+Three SQLx execution sites still require special handling. One in
 `transaction_dao.rs` accepts a closed Rust enum for eight fixed table locks
 and immediate constraint checking. This consolidates the nine statements at
 one call site and preserves their PostgreSQL semantics. One baseline marker
 from maintenance moved to the shared DAO in worklist 5. The remaining sites
 are the dynamic deletion graph lock (validated numeric identifiers with a
-second name/OID check after waiting), mail snapshot import and a fixed
-Academy history projection. The latter reads
-only the first statement per version. SeaQuery lacks PostgreSQL array
-subscripting and fetching entire historical arrays would transfer unnecessary
-data. Transaction openers use closed isolation profiles via `begin_with`
+second name/OID check after waiting) and mail snapshot import.
+
+The Academy status DAO pairs each statement with its true PostgreSQL
+subscript through SeaQuery and projects at most one element per version.
+PostgreSQL 17 produced the same results as the former projection for all
+nine comparison cases, including nonstandard lower bounds, NULLs, a
+multidimensional array and a ledger entry with 10,000 statements.
+
+Transaction openers use closed isolation profiles via `begin_with`
 and are checked separately. Worker role, search path, and timeout settings
 are transaction-local bound values. The learning scanner locks 19 relations
 sequentially to preserve permission checks after lock waits.
@@ -585,7 +589,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 737 files for review. Comments, documentation
+The current scan flagged 736 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

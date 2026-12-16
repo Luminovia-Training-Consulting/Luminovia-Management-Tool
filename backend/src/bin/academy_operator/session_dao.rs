@@ -92,12 +92,3 @@ pub(super) async fn lock_users(db: &mut PgConnection) -> Result<()> {
         .await?;
     Ok(())
 }
-
-// SeaQuery does not expose a PostgreSQL array-subscript expression.
-// Read index 1 exactly, even for migration ledgers with other array bounds.
-// Streaming only this element avoids loading every statement of a baseline.
-pub(super) fn inventory(
-    db: &mut PgConnection,
-) -> futures_core::stream::BoxStream<'_, std::result::Result<PgRow, sqlx::Error>> {
-    sqlx::query("select version,statements[1] as source from supabase_migrations.schema_migrations order by version").fetch(db)
-}
