@@ -80,12 +80,8 @@ pub(super) async fn publish(db: &mut PgConnection, input: Publish) -> Result<Val
         }
         return Err(CONFLICT);
     }
-    let [has_session, has_instructor] = super::related_rows(
-        db,
-        "select kind from private.academy_publication_rows",
-        ["session", "instructor"],
-    )
-    .await?;
+    let [has_session, has_instructor] =
+        super::related_rows(db, super::Relation::Publication).await?;
     if !(has_session && has_instructor) {
         return Err(CONFLICT);
     }

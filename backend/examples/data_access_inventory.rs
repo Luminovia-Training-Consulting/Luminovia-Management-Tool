@@ -256,6 +256,18 @@ mod tests {
             &fs::read_to_string(root.join("readiness.rs"))?,
         )?;
         visit(&root.join("readiness"), &root, &mut inspect)?;
+        for module in [
+            "academy",
+            "academy/administration",
+            "academy/instructors",
+            "notification_create",
+        ] {
+            let file = Path::new(module).with_extension("rs");
+            inspect(&file, &fs::read_to_string(root.join(&file))?)?;
+            if module != "academy" {
+                visit(&root.join(module), &root, &mut inspect)?;
+            }
+        }
         inspect(
             Path::new("exam_papers.rs"),
             &fs::read_to_string(root.join("exam_papers.rs"))?,
@@ -299,6 +311,15 @@ mod tests {
             ("jobs/handoffs/dao.rs", 0),
             ("jobs/views/dao.rs", 0),
             ("jobs/publish/dao.rs", 2),
+            ("academy/dao.rs", 0),
+            ("academy/administration/manage_dao.rs", 5),
+            ("academy/administration/setup_dao.rs", 2),
+            ("academy/instructors/assignment_dao.rs", 4),
+            ("academy/instructors/chat_dao.rs", 1),
+            ("academy/instructors/dao.rs", 0),
+            ("academy/instructors/release_dao.rs", 3),
+            ("notification_create/dao.rs", 0),
+            ("notification_create/batch_dao.rs", 0),
             ("journal_dao.rs", 0),
             ("readiness/read_dao.rs", 0),
             ("readiness/confirmations/dao.rs", 0),
@@ -341,6 +362,9 @@ mod tests {
                     matches!(
                         function,
                         r#""auth.uid""#
+                            | r#""pg_catalog.current_user""#
+                            | r#""pg_catalog.hashtextextended""#
+                            | r#""pg_catalog.pg_advisory_xact_lock""#
                             | r#""current_setting""#
                             | r#""set_config""#
                             | r#""unnest""#
@@ -371,7 +395,7 @@ mod tests {
             legacy += counts.queries - counts.bound_statements;
             Ok(())
         })?;
-        assert!(legacy <= 4348, "legacy SQLx markers increased to {legacy}");
+        assert!(legacy <= 4265, "legacy SQLx markers increased to {legacy}");
         Ok(())
     }
 

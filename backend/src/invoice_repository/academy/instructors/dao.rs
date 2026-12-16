@@ -1,5 +1,7 @@
 //! Typed reads for instructor assignment and release state.
-use sqlx::{PgConnection, Row};
+use crate::invoice_repository::builder::{statement, text};
+use sea_query::{Expr, Query};
+use sqlx::PgConnection;
 
 pub(super) struct PreviousAssignment {
     pub course_id: String,
@@ -9,31 +11,49 @@ pub(super) struct PreviousAssignment {
 }
 
 pub(super) async fn teacher_eligible(db: &mut PgConnection) -> Result<bool, sqlx::Error> {
-    let locked =
-        sqlx::query("select id from private.academy_staff_teacher_lock where active for share")
-            .fetch_optional(&mut *db)
-            .await?
-            .is_some();
-    if !locked {
+    let (sql, args) = statement(
+        Query::select()
+            .column("id")
+            .from(("private", "academy_staff_teacher_lock"))
+            .and_where(Expr::col("active"))
+            .lock_shared(),
+    );
+    if sqlx::query_with(sql, args)
+        .fetch_optional(&mut *db)
+        .await?
+        .is_none()
+    {
         return Ok(false);
     }
-    Ok(
-        sqlx::query_scalar("select teacher from private.academy_staff_profile")
-            .fetch_optional(&mut *db)
-            .await?
-            .unwrap_or(false),
-    )
+    let (sql, args) = statement(
+        Query::select()
+            .column("teacher")
+            .from(("private", "academy_staff_profile")),
+    );
+    Ok(sqlx::query_scalar_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .unwrap_or(false))
 }
 
 pub(super) async fn previous_assignment(
     db: &mut PgConnection,
 ) -> Result<Option<PreviousAssignment>, sqlx::Error> {
-    let Some(row) = sqlx::query("select course_id::text,instructor_id::text,claim_id::text,status from private.academy_assignment_previous")
-        .fetch_optional(&mut *db).await? else { return Ok(None); };
-    Ok(Some(PreviousAssignment {
-        course_id: row.try_get("course_id")?,
-        instructor_id: row.try_get("instructor_id")?,
-        claim_id: row.try_get("claim_id")?,
-        status: row.try_get("status")?,
-    }))
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(text("course_id"), "course_id")
+            .expr_as(text("instructor_id"), "instructor_id")
+            .expr_as(text("claim_id"), "claim_id")
+            .column("status")
+            .from(("private", "academy_assignment_previous")),
+    );
+    let row = sqlx::query_as_with(sql, args).fetch_optional(db).await?;
+    Ok(row.map(
+        |(course_id, instructor_id, claim_id, status)| PreviousAssignment {
+            course_id,
+            instructor_id,
+            claim_id,
+            status,
+        },
+    ))
 }

@@ -360,11 +360,7 @@ async fn read(
                 .fetch_optional(&mut *db)
                 .await?
                 .ok_or(DENIED)?;
-            let session_count = crate::invoice_repository::academy::session_count(
-                db,
-                "select 1 from private.academy_support_sessions",
-            )
-            .await?;
+            let session_count = crate::invoice_repository::academy::session_count(db).await?;
             json!({"scope":"course","course_id":course,"published":row.try_get::<bool,_>("published")?,
                 "session_count":session_count})
         }

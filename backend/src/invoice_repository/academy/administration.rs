@@ -2,26 +2,28 @@
 use super::{Actor, BAD, CONFLICT, DENIED, Empty, INVALID, Result, target, uuid};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::{PgConnection, Row, postgres::PgRow};
+use sqlx::PgConnection;
+mod manage_dao;
+mod setup_dao;
 
-fn organisation(row: &PgRow) -> Result<Value> {
-    Ok(json!({
-        "id": row.try_get::<&str, _>("id")?,
-        "name": row.try_get::<&str, _>("name")?,
-        "time_zone": row.try_get::<&str, _>("time_zone")?,
-    }))
+fn organisation((id, name, time_zone): setup_dao::Organisation) -> Value {
+    json!({"id":id,"name":name,"time_zone":time_zone})
 }
 
-fn member(row: PgRow, actor: &Actor) -> Result<Value> {
-    let id: &str = row.try_get("id")?;
-    let roles: Vec<String> = row.try_get("roles")?;
+fn member(row: setup_dao::Member, actor: &Actor) -> Result<Value> {
+    let setup_dao::Member {
+        id,
+        display_name,
+        active,
+        confirmed,
+        delegated,
+        version,
+        roles,
+    } = row;
     let role = ["management", "client", "lecturer", "participant"]
         .into_iter()
         .find(|candidate| roles.iter().any(|role| role.as_str() == *candidate))
         .ok_or(INVALID)?;
-    let active: bool = row.try_get("active")?;
-    let confirmed: bool = row.try_get("confirmed")?;
-    let delegated: bool = row.try_get("delegated")?;
     let delegated_roles: &[&str] = if delegated {
         &["lecturer", "management"]
     } else {
@@ -37,12 +39,12 @@ fn member(row: PgRow, actor: &Actor) -> Result<Value> {
         && (delegated || (role == "lecturer" && active && confirmed));
     Ok(json!({
         "id": id,
-        "display_name": row.try_get::<&str, _>("display_name")?,
+        "display_name": display_name,
         "active": active,
         "role": role,
         "confirmed": confirmed,
         "management_delegated": delegated,
-        "management_version": row.try_get::<Option<i32>, _>("version")?.unwrap_or_default(),
+        "management_version": version.unwrap_or_default(),
         "can_set_active": can_set_active,
         "can_set_management": can_set_management,
     }))
@@ -53,23 +55,16 @@ pub(super) async fn read(db: &mut PgConnection, _: Empty) -> Result<Value> {
     if !actor.administrator {
         return Ok(Value::Null);
     }
-    let companies = sqlx::query(
-        "select id::text,name,time_zone from private.academy_organisations order by name,id limit 200",
-    )
-    .fetch_all(&mut *db)
-    .await?
-    .iter()
-    .map(organisation)
-    .collect::<Result<Vec<_>>>()?;
-    let accounts = sqlx::query(
-        "select id::text,display_name,active,confirmed,delegated,version,roles
-         from private.academy_members order by display_name,id limit 200",
-    )
-    .fetch_all(db)
-    .await?
-    .into_iter()
-    .map(|row| member(row, &actor))
-    .collect::<Result<Vec<_>>>()?;
+    let companies: Vec<_> = setup_dao::organisations(db)
+        .await?
+        .into_iter()
+        .map(organisation)
+        .collect();
+    let accounts = setup_dao::members(db)
+        .await?
+        .into_iter()
+        .map(|row| member(row, &actor))
+        .collect::<Result<Vec<_>>>()?;
     Ok(json!({
         "can_write": actor.active_licence,
         "can_create_management": actor.active_licence && actor.admin,
@@ -97,26 +92,12 @@ pub(super) async fn roles(db: &mut PgConnection, input: Member) -> Result<Value>
 }
 
 pub(super) async fn role_state(db: &mut PgConnection, writable: bool) -> Result<Value> {
-    let person = sqlx::query("select active,confirmed from private.academy_members")
-        .fetch_optional(&mut *db)
+    let (active, confirmed) = setup_dao::person(db).await?.ok_or(DENIED)?;
+    let assignments = setup_dao::assignments(db)
         .await?
-        .ok_or(DENIED)?;
-    let active: bool = person.try_get("active")?;
-    let confirmed: bool = person.try_get("confirmed")?;
-    let assignments = sqlx::query(
-        "select role,id::text,name from private.academy_member_assignments order by role,name,id",
-    )
-    .fetch_all(&mut *db)
-    .await?
-    .iter()
-    .map(|row| {
-        Ok(json!({
-            "role": row.try_get::<&str, _>("role")?,
-            "organisation_id": row.try_get::<Option<&str>, _>("id")?,
-            "organisation_name": row.try_get::<Option<&str>, _>("name")?,
-        }))
-    })
-    .collect::<Result<Vec<_>>>()?;
+        .into_iter()
+        .map(|(role, id, name)| json!({"role":role,"organisation_id":id,"organisation_name":name}))
+        .collect();
     // The existing revision hashes PostgreSQL's canonical jsonb text. Both
     // old and new clients can continue using it when saving role changes.
     let assignments = Value::Array(assignments);
@@ -139,22 +120,13 @@ pub(super) struct Organisation {
 }
 
 pub(super) async fn lock_administration(db: &mut PgConnection, seats: bool) -> Result<Actor> {
-    sqlx::query("select installation_id from private.academy_admin_lock_installation for share")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    setup_dao::lock_installation(db).await?;
     if seats {
         super::seat_revision::SeatWriter::Activation
             .advance(db)
             .await?;
     }
-    sqlx::query("select id from private.academy_admin_lock_actor for share")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
-    sqlx::query("select role from private.academy_admin_lock_roles order by role for share")
-        .fetch_all(&mut *db)
-        .await?;
+    setup_dao::lock_actor(db).await?;
     Actor::read(db)
         .await?
         .require(|a| a.active_licence && a.administrator)
@@ -174,67 +146,22 @@ pub(super) async fn create_organisation(
     {
         return Err(BAD);
     }
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('academy-local-organisation',0))")
-        .execute(&mut *db)
-        .await?;
-    let previous = sqlx::query(
-        "select organisation_id::text,name,time_zone from private.academy_create_requests
-         where request_id=$1::text::uuid",
-    )
-    .bind(&request_id)
-    .fetch_optional(&mut *db)
-    .await?;
-    if let Some(previous) = previous {
-        if previous.try_get::<&str, _>("name")? != name
-            || previous.try_get::<&str, _>("time_zone")? != zone
-        {
+    setup_dao::lock_create(db).await?;
+    if let Some((id, prior_name, prior_zone)) = setup_dao::prior(db, &request_id).await? {
+        if prior_name != name || prior_zone != zone {
             return Err(CONFLICT);
         }
-        let company = sqlx::query(
-            "select id::text,name,time_zone from private.academy_create_organisation
-             where id=$1::text::uuid",
-        )
-        .bind(previous.try_get::<&str, _>("organisation_id")?)
-        .fetch_optional(db)
-        .await?
-        .ok_or(CONFLICT)?;
-        return organisation(&company);
+        let company = setup_dao::organisation(db, &id).await?.ok_or(CONFLICT)?;
+        return Ok(organisation(company));
     }
-    let duplicate: bool = sqlx::query_scalar(
-        "select exists(select from private.academy_create_organisation where lower(name)=lower($1))",
-    )
-    .bind(name)
-    .fetch_one(&mut *db)
-    .await?;
-    if duplicate {
+    if setup_dao::duplicate(db, name).await? {
         return Err(CONFLICT);
     }
     crate::invoice_repository::period::arm_stored_zone(db, zone).await?;
-    let company = sqlx::query(
-        crate::invoice_repository::business_activity::CREATED_ACADEMY_CREATE_ORGANISATION,
-    )
-    .bind(name)
-    .bind(zone)
-    .fetch_one(&mut *db)
-    .await?;
-    let id: &str = company.try_get("id")?;
-    sqlx::query(
-        "insert into private.academy_create_requests(actor_id,request_id,name,time_zone,organisation_id)
-         values($1::text::uuid,$2::text::uuid,$3,$4,$5::text::uuid)",
-    )
-    .bind(&actor.id)
-    .bind(&request_id)
-    .bind(name)
-    .bind(zone)
-    .bind(id)
-    .execute(&mut *db)
-    .await?;
-    sqlx::query(crate::admin_activity::ACADEMY_CREATE_AUDIT)
-        .bind(&actor.id)
-        .bind(id)
-        .execute(db)
-        .await?;
-    organisation(&company)
+    let company = setup_dao::create(db, name, zone).await?;
+    setup_dao::record_request(db, &actor.id, &request_id, name, zone, &company.0).await?;
+    setup_dao::audit(db, &actor.id, &company.0).await?;
+    Ok(organisation(company))
 }
 
 #[derive(Deserialize)]
@@ -254,29 +181,10 @@ pub(super) async fn set_management(db: &mut PgConnection, input: Delegation) -> 
         return Err(DENIED);
     }
     target(db, "luminovia.academy_member", &member_id).await?;
-    sqlx::query("select id from private.academy_manage_member_lock for update")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
-    sqlx::query("select role from private.academy_manage_role_lock order by role for share")
-        .fetch_all(&mut *db)
-        .await?;
-    let previous =
-        sqlx::query("select enabled,version from private.academy_manage_delegation for update")
-            .fetch_optional(&mut *db)
-            .await?;
-    let current = previous
-        .as_ref()
-        .map(|row| row.try_get("enabled"))
-        .transpose()?
-        .unwrap_or(false);
-    let version: i32 = previous
-        .as_ref()
-        .map(|row| row.try_get("version"))
-        .transpose()?
-        .unwrap_or(0);
-    let person = managed_member(db).await?;
-    let roles: Vec<String> = person.try_get("roles")?;
+    let previous = manage_dao::lock_management(db).await?;
+    let (current, version) = previous.unwrap_or_default();
+    let person = setup_dao::member(db).await?;
+    let roles = &person.roles;
     let expected_roles: &[&str] = if current {
         &["lecturer", "management"]
     } else {
@@ -286,8 +194,7 @@ pub(super) async fn set_management(db: &mut PgConnection, input: Delegation) -> 
         .iter()
         .map(String::as_str)
         .eq(expected_roles.iter().copied())
-        || (enable
-            && !(person.try_get::<bool, _>("active")? && person.try_get::<bool, _>("confirmed")?))
+        || (enable && !(person.active && person.confirmed))
     {
         return Err(DENIED);
     }
@@ -298,74 +205,35 @@ pub(super) async fn set_management(db: &mut PgConnection, input: Delegation) -> 
         return member(person, &actor);
     }
 
+    if !manage_dao::change_role(db, &member_id, enable).await? {
+        return Err(CONFLICT);
+    }
     let action = if enable {
-        sqlx::query(
-            crate::invoice_repository::business_activity::CREATED_ACADEMY_MANAGE_MANAGEMENT_ROLE,
-        )
-        .bind(&member_id)
-        .execute(&mut *db)
-        .await?;
         "academy.management.delegated"
     } else {
-        let deleted = sqlx::query(
-            crate::invoice_repository::business_activity::DELETED_ACADEMY_MANAGE_MANAGEMENT_ROLE,
-        )
-        .bind(&member_id)
-        .execute(&mut *db)
-        .await?;
-        if deleted.rows_affected() != 1 {
-            return Err(CONFLICT);
-        }
         "academy.management.revoked"
     };
     let revision = version.checked_add(1).ok_or(CONFLICT)?;
     if previous.is_some() {
-        let action_at = jiff::Timestamp::now().to_string();
-        let changed = sqlx::query(
-            "update private.academy_manage_delegation
-             set enabled=$1,version=$2,updated_by=$3::text::uuid,updated_at=$4::text::timestamptz
-             where user_id=$5::text::uuid and version=$6",
+        if !manage_dao::update_delegation(
+            db,
+            &member_id,
+            enable,
+            revision,
+            version,
+            &actor.id,
+            jiff::Timestamp::now().to_string(),
         )
-        .bind(enable)
-        .bind(revision)
-        .bind(&actor.id)
-        .bind(action_at)
-        .bind(&member_id)
-        .bind(version)
-        .execute(&mut *db)
-        .await?;
-        if changed.rows_affected() != 1 {
+        .await?
+        {
             return Err(CONFLICT);
         }
     } else {
-        sqlx::query(
-            crate::invoice_repository::business_activity::CREATED_ACADEMY_MANAGE_DELEGATION,
-        )
-        .bind(&member_id)
-        .bind(enable)
-        .bind(revision)
-        .bind(&actor.id)
-        .execute(&mut *db)
-        .await?;
+        manage_dao::insert_delegation(db, &member_id, enable, revision, &actor.id).await?;
     }
-    sqlx::query(crate::admin_activity::ACADEMY_MANAGE_AUDIT)
-        .bind(&actor.id)
-        .bind(action)
-        .bind(&member_id)
-        .bind(json!({"enabled":enable}).to_string())
-        .execute(&mut *db)
+    manage_dao::audit_management(db, &actor.id, action, &member_id, json!({"enabled":enable}))
         .await?;
-    member(managed_member(db).await?, &actor)
-}
-
-async fn managed_member(db: &mut PgConnection) -> Result<PgRow> {
-    sqlx::query(
-        "select id::text,display_name,active,confirmed,delegated,version,roles
-        from private.academy_members",
-    )
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)
+    member(setup_dao::member(db).await?, &actor)
 }
 
 #[derive(Deserialize)]
@@ -385,15 +253,8 @@ pub(super) async fn set_active(db: &mut PgConnection, input: Activation) -> Resu
         return Err(DENIED);
     }
     target(db, "luminovia.academy_member", &member_id).await?;
-    let previous: bool =
-        sqlx::query_scalar("select active from private.academy_activation_member for update")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
-    sqlx::query("select role from private.academy_activation_member_roles order by role for share")
-        .fetch_all(&mut *db)
-        .await?;
-    let person = managed_member(db).await?;
+    let previous = manage_dao::lock_activation(db).await?;
+    let person = setup_dao::member(db).await?;
     if desired == previous {
         return member(person, &actor);
     }
@@ -406,49 +267,42 @@ pub(super) async fn set_active(db: &mut PgConnection, input: Activation) -> Resu
             return Err(CONFLICT);
         }
     }
-    sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_ACTIVATION_MEMBER,
-    )
-    .bind(desired)
-    .execute(&mut *db)
-    .await?;
+    manage_dao::set_active(db, desired).await?;
     let action = if desired {
         "academy.account.reactivated"
     } else {
         "academy.account.suspended"
     };
-    sqlx::query(crate::admin_activity::ACADEMY_ACTIVATION_AUDIT)
-        .bind(&actor.id)
-        .bind(action)
-        .bind(&member_id)
-        .bind(json!({"previous_active":previous,"active":desired}).to_string())
-        .execute(&mut *db)
-        .await?;
-    member(managed_member(db).await?, &actor)
+    manage_dao::audit_activation(
+        db,
+        &actor.id,
+        action,
+        &member_id,
+        json!({"previous_active":previous,"active":desired}),
+    )
+    .await?;
+    member(setup_dao::member(db).await?, &actor)
 }
 
 pub(super) async fn licence_receipt(db: &mut PgConnection, _: Empty) -> Result<Value> {
     use crate::invoice_repository::records::instant;
 
     let actor = Actor::read(db).await?.require(|a| a.admin)?;
-    let limits = sqlx::query(
-        "select issued_at::text,starts_at::text,expires_at::text,grace_until::text,storage_limit,api_requests_per_minute
-         from private.academy_licence_limits",
-    ).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let limits = manage_dao::licence(db).await?;
     let seat = super::seats::signed(db).await?;
     let seat_limit = seat.limit;
     let occupied = seat.occupied;
-    let storage_limit: i64 = limits.try_get("storage_limit")?;
+    let storage_limit = limits.storage;
     use crate::invoice_repository::storage_usage::{self, Scope};
     let used = storage_usage::bytes(db, Scope::Academy).await?;
     Ok(json!({
         "state":if actor.active_licence {"active"} else {"grace"},
-        "issued_at":instant(limits.try_get("issued_at")?)?,
-        "starts_at":instant(limits.try_get("starts_at")?)?,
-        "expires_at":instant(limits.try_get("expires_at")?)?,
-        "grace_until":instant(limits.try_get("grace_until")?)?,
+        "issued_at":instant(&limits.issued)?,
+        "starts_at":instant(&limits.starts)?,
+        "expires_at":instant(&limits.expires)?,
+        "grace_until":instant(&limits.grace)?,
         "seats":{"limit":seat_limit,"occupied":occupied,"available":seat_limit.saturating_sub(occupied).max(0)},
         "storage":{"limit_bytes":storage_limit,"used_bytes":used,"available_bytes":storage_limit.saturating_sub(used).max(0)},
-        "api_requests_per_minute":limits.try_get::<i64,_>("api_requests_per_minute")?,
+        "api_requests_per_minute":limits.api_requests,
     }))
 }

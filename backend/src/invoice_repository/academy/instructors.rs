@@ -3,10 +3,14 @@
 use super::{Actor, BAD, CONFLICT, DENIED, Result, course_write, target, uuid};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::{Connection, PgConnection, Row};
+use sqlx::{Connection, PgConnection};
 
+#[path = "instructors/assignment_dao.rs"]
+mod assignment_dao;
+mod chat_dao;
 #[path = "instructors/dao.rs"]
 mod dao;
+mod release_dao;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -34,32 +38,19 @@ fn response(name: &str, claim: &str) -> Value {
 }
 
 async fn advisory(db: &mut PgConnection, key: &str) -> Result<()> {
-    sqlx::query("select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1,0))")
-        .bind(key)
-        .execute(db)
-        .await?;
+    assignment_dao::advisory(db, key).await?;
     Ok(())
 }
 
 async fn course(db: &mut PgConnection, key: &str) -> Result<Actor> {
     target(db, "luminovia.academy_course", key).await?;
     let actor = course_write::lock_actor(db).await?.require(|a| a.jobs)?;
-    sqlx::query("select id from private.academy_staff_target")
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+    assignment_dao::staff_target(db).await?;
     Ok(actor)
 }
 
 async fn lock_course(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select id from private.academy_course_lock_run for no key update")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
-    sqlx::query("select id from private.academy_staff_target")
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+    assignment_dao::lock_course(db).await?;
     Ok(())
 }
 
@@ -114,7 +105,7 @@ pub(super) async fn assign(db: &mut PgConnection, input: Assign) -> Result<Value
     match create_position(&mut savepoint, &position, &claim).await {
         Ok(()) => {
             crate::invoice_repository::assignment_snapshot::capture(&mut savepoint, &claim).await?;
-            let slots=sqlx::query_as("select s.starts_at::text,s.ends_at::text from private.academy_staff_target t join private.academy_assign_job_sessions s on s.job_id=t.position_id limit 50001").fetch_all(&mut *savepoint).await?;
+            let slots = assignment_dao::slots(&mut savepoint).await?;
             match crate::invoice_repository::slot_write::Target::Academy
                 .write(&mut savepoint, &claim, &teacher, slots)
                 .await
@@ -138,9 +129,7 @@ pub(super) async fn assign(db: &mut PgConnection, input: Assign) -> Result<Value
         Err(error) => return Err(error.into()),
     }
 
-    sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_STAFF_ALLOCATION)
-        .execute(&mut *db)
-        .await?;
+    assignment_dao::create_allocation(db).await?;
     let action_at = observed.to_string();
     if let Some(room) = participant_room(db).await? {
         grant_chat(db, &room, &teacher, &action_at).await?;
@@ -154,20 +143,7 @@ async fn create_position(
     position: &str,
     claim: &str,
 ) -> std::result::Result<(), sqlx::Error> {
-    sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_STAFF_POSITION)
-        .bind(position)
-        .execute(&mut *db)
-        .await?;
-    sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_CREATED_ACADEMY_ASSIGN_JOB_SESSIONS,
-    )
-    .bind(position)
-    .execute(&mut *db)
-    .await?;
-    sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_STAFF_CLAIM)
-        .bind(claim)
-        .execute(&mut *db)
-        .await?;
+    assignment_dao::create_position(db, position, claim).await?;
     Ok(())
 }
 
@@ -178,116 +154,52 @@ pub(super) async fn release(db: &mut PgConnection, input: Release) -> Result<Val
     let actor = course(db, &course_id).await?;
     target(db, "luminovia.academy_claim", &claim).await?;
     target(db, "luminovia.academy_request", &request).await?;
-    let allocation =
-        sqlx::query("select instructor_id::text,job_id::text from private.academy_staff_link")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
-    let teacher: &str = allocation.try_get("instructor_id")?;
-    let position: &str = allocation.try_get("job_id")?;
-    target(db, "luminovia.academy_member", teacher).await?;
-    target(db, "luminovia.academy_position", position).await?;
-    sqlx::query("select id from private.academy_staff_teacher_lock for share")
-        .fetch_optional(&mut *db)
-        .await?;
+    let (teacher, position) = release_dao::allocation(db).await?.ok_or(DENIED)?;
+    target(db, "luminovia.academy_member", &teacher).await?;
+    target(db, "luminovia.academy_position", &position).await?;
+    release_dao::lock_teacher(db).await?;
     advisory(db, &format!("academy-release:{}:{request}", actor.id)).await?;
-    advisory(db, teacher).await?;
+    advisory(db, &teacher).await?;
     lock_course(db).await?;
     let reason = input.p_reason.as_deref().unwrap_or("").trim_matches(' ');
     if !(5..=1000).contains(&reason.chars().count()) {
         return Err(BAD);
     }
-    let previous =
-        sqlx::query("select claim_id::text,reason from private.academy_release_requests")
-            .fetch_optional(&mut *db)
-            .await?;
-    if let Some(previous) = previous {
-        if previous.try_get::<&str, _>("claim_id")? != claim
-            || previous.try_get::<&str, _>("reason")? != reason
-        {
+    if let Some((prior_claim, prior_reason)) = release_dao::previous(db).await? {
+        if prior_claim != claim || prior_reason != reason {
             return Err(BAD);
         }
         return Ok(response("cancelled", &claim));
     }
-    let position: String =
-        sqlx::query_scalar("select id::text from private.academy_staff_position for update")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
-    let current: String =
-        sqlx::query_scalar("select status from private.academy_staff_claim for update")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let position = release_dao::position(db).await?.ok_or(DENIED)?;
+    let current = release_dao::claim_status(db).await?.ok_or(DENIED)?;
     if current != "confirmed" {
         return Err(BAD);
     }
     let released = jiff::Timestamp::now();
-    crate::invoice_repository::period::future_session_start(
-        &mut *db,
-        sqlx::query("select starts_at::text from private.academy_staff_sessions s where starts_at is not null"),
-    ).await?;
+    release_dao::check_future(db).await?;
     let released = released.to_string();
-    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_STAFF_CLAIM)
-        .execute(&mut *db)
+    release_dao::release_claim(db).await?;
+    release_dao::release_sessions(db, &released).await?;
+    let capacity = crate::invoice_repository::single_capacity::Source::Academy
+        .capacity(db, &position)
         .await?;
-    sqlx::query("update private.academy_staff_sessions set released_at=$1::text::timestamptz where released_at is null")
-        .bind(&released).execute(&mut *db).await?;
-    sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_STAFF_POSITION,
-    )
-    .bind(
-        crate::invoice_repository::single_capacity::Source::Academy
-            .capacity(db, &position)
-            .await?,
-    )
-    .execute(&mut *db)
-    .await?;
-    sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_STAFF_ALLOCATION,
-    )
-    .bind(&released)
-    .execute(&mut *db)
-    .await?;
-    let legacy: Option<String> = sqlx::query_scalar(
-        "select id::text from private.academy_staff_room where kind='lecturer_course' for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?;
-    if let Some(room) = legacy {
-        sqlx::query(
-            "update private.academy_staff_chat_members set removed_at=$1::text::timestamptz
-            where room_id=$2::text::uuid and removed_at is null",
-        )
-        .bind(&released)
-        .bind(&room)
-        .execute(&mut *db)
-        .await?;
-        sqlx::query("update private.academy_staff_room set owner_id=null where id=$1::text::uuid and owner_id=$2::text::uuid")
-            .bind(&room).bind(teacher).execute(&mut *db).await?;
+    release_dao::release_position(db, capacity).await?;
+    release_dao::release_allocation(db, &released).await?;
+    if let Some(room) = chat_dao::room(db, "lecturer_course").await? {
+        chat_dao::remove_member(db, &room, &released).await?;
+        release_dao::clear_legacy_owner(db, &room, &teacher).await?;
     }
     if let Some(room) = participant_room(db).await? {
-        release_chat(db, &room, teacher, &released).await?;
+        release_chat(db, &room, &teacher, &released).await?;
     }
-    sqlx::query(
-        "insert into private.academy_release_requests(actor_id,request_id,claim_id,reason)
-        select actor_id,request_id,claim_id,$1 from private.academy_staff_target",
-    )
-    .bind(reason)
-    .execute(&mut *db)
-    .await?;
-    audit(db, "academy.instructor.released", &course_id, teacher).await?;
+    release_dao::record_request(db, reason).await?;
+    audit(db, "academy.instructor.released", &course_id, &teacher).await?;
     Ok(response("cancelled", &claim))
 }
 
 async fn participant_room(db: &mut PgConnection) -> Result<Option<String>> {
-    Ok(sqlx::query_scalar("select id::text from private.academy_staff_room where kind='participant_course' for update")
-        .fetch_optional(db).await?)
-}
-
-async fn chat_member(db: &mut PgConnection, room: &str) -> Result<Option<bool>> {
-    Ok(sqlx::query_scalar("select removed_at is null from private.academy_staff_chat_members where room_id=$1::text::uuid")
-        .bind(room).fetch_optional(db).await?)
+    chat_dao::room(db, "participant_course").await
 }
 
 async fn grant_chat(
@@ -296,35 +208,12 @@ async fn grant_chat(
     teacher: &str,
     action_at: &str,
 ) -> Result<()> {
-    let member = chat_member(db, room).await?;
+    let member = chat_dao::active_member(db, room).await?;
     // Preserve independent origins only while the previous membership is live.
-    let update = if member == Some(true) {
-        "update private.academy_staff_chat_origins set assignment=true where room_id=$1::text::uuid"
-    } else {
-        "update private.academy_staff_chat_origins set assignment=true,manual=false,unknown=false where room_id=$1::text::uuid"
-    };
-    let updated = sqlx::query(update).bind(room).execute(&mut *db).await?;
-    if updated.rows_affected() == 0 {
-        sqlx::query(
-            "insert into private.academy_staff_chat_origins(room_id,user_id,assignment,unknown)
-            values($1::text::uuid,$2::text::uuid,true,$3)",
-        )
-        .bind(room)
-        .bind(teacher)
-        .bind(member == Some(true))
-        .execute(&mut *db)
-        .await?;
-    }
+    chat_dao::assign_origin(db, room, teacher, member == Some(true)).await?;
     match member {
-        None => {
-            sqlx::query("insert into private.academy_staff_chat_members(room_id,user_id) values($1::text::uuid,$2::text::uuid)")
-                .bind(room).bind(teacher).execute(db).await?;
-        }
-        Some(false) => {
-            sqlx::query("update private.academy_staff_chat_members set removed_at=null,joined_at=$2::text::timestamptz
-                where room_id=$1::text::uuid and removed_at is not null")
-                .bind(room).bind(action_at).execute(db).await?;
-        }
+        None => chat_dao::add_member(db, room, teacher).await?,
+        Some(false) => chat_dao::restore_member(db, room, action_at).await?,
         Some(true) => {}
     }
     Ok(())
@@ -336,55 +225,32 @@ async fn release_chat(
     teacher: &str,
     action_at: &str,
 ) -> Result<()> {
-    if chat_member(db, room).await? != Some(true) {
+    if chat_dao::active_member(db, room).await? != Some(true) {
         return Ok(());
     }
-    let origin = sqlx::query(
-        "select manual,assignment,unknown from private.academy_staff_chat_origins where room_id=$1::text::uuid for update",
-    ).bind(room).fetch_optional(&mut *db).await?;
-    let [assignment, enrolment] = super::related_rows(
-        db,
-        "select kind from private.academy_staff_chat_facts",
-        ["assignment", "enrolment"],
-    )
-    .await?;
+    let origin = chat_dao::lock_origin(db, room).await?;
+    let [assignment, enrolment] = super::related_rows(db, super::Relation::StaffChat).await?;
     if assignment || enrolment {
         return Ok(());
     }
-    let origin = origin.ok_or(CONFLICT)?;
-    if origin.try_get::<bool, _>("manual")? {
+    let (manual, origin_assignment, unknown) = origin.ok_or(CONFLICT)?;
+    if manual {
         return Ok(());
     }
-    let owner: Option<String> = sqlx::query_scalar(
-        "select owner_id::text from private.academy_staff_room where id=$1::text::uuid",
-    )
-    .bind(room)
-    .fetch_one(&mut *db)
-    .await?;
-    if origin.try_get::<bool, _>("unknown")?
-        || !origin.try_get::<bool, _>("assignment")?
-        || owner.as_deref() == Some(teacher)
-    {
+    let owner = chat_dao::owner(db, room).await?;
+    if unknown || !origin_assignment || owner.as_deref() == Some(teacher) {
         return Err(CONFLICT);
     }
-    sqlx::query(
-        "update private.academy_staff_chat_members set removed_at=$2::text::timestamptz
-        where room_id=$1::text::uuid and removed_at is null",
-    )
-    .bind(room)
-    .bind(action_at)
-    .execute(&mut *db)
-    .await?;
-    sqlx::query("update private.academy_staff_chat_origins set assignment=false where room_id=$1::text::uuid")
-        .bind(room).execute(db).await?;
+    chat_dao::remove_member(db, room, action_at).await?;
+    chat_dao::clear_origin(db, room).await?;
     Ok(())
 }
 
 async fn audit(db: &mut PgConnection, action: &str, course: &str, instructor: &str) -> Result<()> {
-    sqlx::query(crate::admin_activity::ACADEMY_STAFF_AUDIT)
-        .bind(action)
-        .bind(json!({"course_id":course,"instructor_id":instructor}).to_string())
-        .execute(db)
-        .await?;
-    Ok(())
+    chat_dao::audit(
+        db,
+        action,
+        json!({"course_id":course,"instructor_id":instructor}).to_string(),
+    )
+    .await
 }

@@ -3,7 +3,15 @@
 use super::{InvoiceRepository, InvoiceSession, ReadError, arguments};
 use crate::identifiers::parse_uuid_bytes;
 use serde::Deserialize;
-use sqlx::{PgConnection, Row};
+use sqlx::PgConnection;
+mod dao;
+pub(super) use dao::session_count;
+use dao::target;
+#[derive(Clone, Copy)]
+enum Relation {
+    Publication,
+    StaffChat,
+}
 
 mod administration;
 mod chat;
@@ -24,16 +32,13 @@ const CONFLICT: ReadError = ReadError::Conflict;
 
 /// Both projections return a target marker even when neither related row
 /// exists. Losing permission mid-command must never look like an empty course.
-async fn related_rows(
-    db: &mut PgConnection,
-    query: &'static str,
-    names: [&str; 2],
-) -> Result<[bool; 2]> {
-    let mut rows = sqlx::query(query).fetch(db);
+async fn related_rows(db: &mut PgConnection, relation: Relation) -> Result<[bool; 2]> {
+    let names = match relation {
+        Relation::Publication => ["session", "instructor"],
+        Relation::StaffChat => ["assignment", "enrolment"],
+    };
     let mut seen = [false; 3];
-    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        let row = row?;
-        let name: &str = row.try_get("kind")?;
+    for name in dao::kinds(db, relation).await? {
         let index = ["target", names[0], names[1]]
             .iter()
             .position(|&s| s == name)
@@ -46,17 +51,6 @@ async fn related_rows(
         return Err(DENIED);
     }
     Ok([seen[1], seen[2]])
-}
-
-/// Stream a constant per authorized session. Diagnostics never need session IDs.
-pub(super) async fn session_count(db: &mut PgConnection, query: &'static str) -> Result<u64> {
-    let mut rows = sqlx::query(query).fetch(db);
-    let mut count = 0;
-    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        row?;
-        count += 1;
-    }
-    Ok(count)
 }
 
 super::api_routes::api_routes! {
@@ -107,23 +101,16 @@ struct Actor {
 
 impl Actor {
     async fn read(db: &mut PgConnection) -> Result<Self> {
-        let row = sqlx::query(
-            "select id::text,expires_at::text,
-             operational,participant,courses,jobs,administrator,admin from private.academy_actor",
-        )
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+        let row = dao::identity(db).await?;
         Ok(Self {
-            id: row.try_get("id")?,
-            active_licence: jiff::Timestamp::now()
-                < super::period::stamp(row.try_get("expires_at")?)?,
-            operational: row.try_get("operational")?,
-            participant: row.try_get("participant")?,
-            courses: row.try_get("courses")?,
-            jobs: row.try_get("jobs")?,
-            administrator: row.try_get("administrator")?,
-            admin: row.try_get("admin")?,
+            id: row.id,
+            active_licence: jiff::Timestamp::now() < super::period::stamp(&row.expires_at)?,
+            operational: row.operational,
+            participant: row.participant,
+            courses: row.courses,
+            jobs: row.jobs,
+            administrator: row.administrator,
+            admin: row.admin,
         })
     }
 
@@ -135,15 +122,6 @@ impl Actor {
 fn uuid(value: &str) -> Result<String> {
     parse_uuid_bytes(value).map_err(|_| BAD)?;
     Ok(value.to_ascii_lowercase())
-}
-
-async fn target(db: &mut PgConnection, key: &'static str, id: &str) -> Result<()> {
-    sqlx::query("select set_config($1,$2,true)")
-        .bind(key)
-        .bind(id)
-        .execute(db)
-        .await?;
-    Ok(())
 }
 
 fn empty_search() -> Option<String> {

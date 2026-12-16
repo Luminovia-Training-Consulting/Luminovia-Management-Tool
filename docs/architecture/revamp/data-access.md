@@ -31,7 +31,7 @@ custom functions, identifiers and expressions before expanding its use.
 | Topic groups | `topics/groups_dao.rs` | Select the allowed candidate set for the course type |
 | Changes | `jobs/changes/dao.rs` | Validate cursor inputs, check approvals and shape event history |
 | Publication | `jobs/publish/dao.rs` | Validate publication windows, resolve guest status and compare replay receipts |
-| Notifications | `notification_create/dao.rs` | Establish transaction-local insert context before fan-out |
+| Notifications | `notification_create/dao.rs` | Apply recipient policy and dispatch only inserted occurrences |
 | Webhooks | `webhook_worker/dao.rs` | Recheck revocation and licence facts before signing |
 | Preparation | `training/overview/dao.rs` and `training/readiness/dao.rs` | Rank the bounded page and evaluate checks |
 | Scheduling | `training/operations/dao.rs` and `training/receipts/dao.rs` | Match slots and claims, aggregate coverage, compare acknowledgements |
@@ -75,11 +75,11 @@ comments and tests, miss aliases and generated code, and do not count
 queries executed in production. Review the reader's view definitions
 separately. A count of zero raw batch calls does not mean zero embedded SQL.
 
-The current inventory has 4,526 explicit SQLx query prefixes in 565
-source files. Of these, 210 occur in 35 files named `dao.rs` or ending in
+The current inventory has 4,502 explicit SQLx query prefixes in 567
+source files. Of these, 280 occur in 42 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 178 builder call
-sites in the reviewed DAOs. The remaining 4,348 SQLx markers form the
+markers alone cannot prove use of a builder. There are 237 builder call
+sites in the reviewed DAOs. The remaining 4,265 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
@@ -89,6 +89,21 @@ upper bound checked by the regression test.
 | Shared exam paper DAO | 3 | 0 |
 | Seven course readiness DAOs | 59 | 10 |
 | Shared journal DAO | 1 | 0 |
+| Academy actor, administration and instructors | 49 | 15 |
+| Notification creation and outbox batch | 10 | 0 |
+
+The two notification DAOs cover 23 producer variants and queue email
+and push from the same materialized occurrence set. A refresh uses
+the prior statement snapshot so existing rows stay with their update
+hook. The native insert context still checks the installation edition
+and authenticated role before any trigger exception is enabled. Separate
+preference, consent and delivery modules still contain direct calls.
+
+Academy member management, setup and instructor workflows keep 15
+execution sites for signed activity statements. Their exact text is
+part of the existing installer permissions. The shared Academy DAO uses
+a closed set of relations for publication and instructor chat. A missing
+target denies access even if the remaining markers are empty.
 
 The remaining five jobs calls write matching, briefing and publication
 changes and audit events. The installer fingerprints the activity statements.
@@ -126,7 +141,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,250 files for review. Comments, documentation
+The current scan flagged 1,243 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.
@@ -151,9 +166,10 @@ Set `LUMINOVIA_DAO_FIXTURE_SOCKET` to an isolated local PostgreSQL socket
 with a disposable `lum_saved_dao` database. The saved filter test expects
 the market views and a fixed authenticated actor. The confirmation test
 needs the same actor and writable day and access relations for the
-fixture run ending in `0001`. Both tests roll back their transactions.
-Run the two ignored tests explicitly with the Rust backend feature set
-above and `--lib -- --ignored saved_filter_round_trip confirmation_retries_preserve_newer_access`.
+fixture run ending in `0001`. These tests roll back their transactions.
+The notice test needs writable chat notices, one device per recipient
+and both outbox relations with unique occurrence keys. Run the three ignored tests explicitly with the Rust backend feature set
+above and `--lib -- --ignored saved_filter_round_trip confirmation_retries_preserve_newer_access notice_refresh_does_not_duplicate_delivery`.
 
 ## Release boundaries
 
