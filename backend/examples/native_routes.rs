@@ -1,0 +1,337 @@
+//! Offline source and ingress parity check. Run from the repository root or backend.
+//! Reuse the release parser and the package planner's real retirement lists.
+#[path = "../src/bin/common/edge_inputs.rs"]
+mod edge;
+#[path = "../src/bin/common/storage_gateway.rs"]
+mod gateway;
+#[path = "../src/bin/common/native_inputs.rs"]
+#[allow(dead_code)]
+mod native;
+#[path = "../src/bin/common/retired_inputs.rs"]
+#[allow(dead_code)]
+mod retired;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
+};
+
+// Independent expectations prevent simultaneous changes to a template and its
+// parser from silently changing the destination of a service.
+const ROUTES: &[(&str, &str, &str, &str)] = &[
+    (
+        "accounts",
+        "nativeAccountCreate",
+        "invite-lecturer",
+        "bin/worker/invite_http.rs",
+    ),
+    (
+        "accounts",
+        "nativeAccountCreatePreflight",
+        "invite-lecturer",
+        "bin/worker/invite_http.rs",
+    ),
+    (
+        "accounts",
+        "nativeAccountInvites",
+        "invite-lecturer",
+        "bin/worker/invite_http.rs",
+    ),
+    (
+        "accounts",
+        "nativeAccountOpenApi",
+        "platform-finance",
+        "bin/finance/portal/mod.rs",
+    ),
+    (
+        "accounts",
+        "nativeAccountUser",
+        "platform-finance",
+        "bin/finance/portal/accounts/mod.rs",
+    ),
+    (
+        "accounts",
+        "nativeDeletions",
+        "deletions",
+        "bin/worker/deletion_http.rs",
+    ),
+    (
+        "calendar-feed",
+        "rustCalendar",
+        "platform-finance",
+        "bin/calendar/mod.rs",
+    ),
+    (
+        "company-integration",
+        "nativeIntegration",
+        "company-integration",
+        "bin/worker/company_http.rs",
+    ),
+    (
+        "course-documents",
+        "nativeDocuments",
+        "documents",
+        "bin/worker/document_http.rs",
+    ),
+    (
+        "files",
+        "nativeAcademyRead",
+        "platform-finance",
+        "bin/finance/mod.rs",
+    ),
+    (
+        "files",
+        "nativeBranding",
+        "branding",
+        "bin/worker/branding_http.rs",
+    ),
+    (
+        "files",
+        "nativeDocumentsDownload",
+        "documents",
+        "bin/worker/document_http.rs",
+    ),
+    (
+        "files",
+        "nativeFilesPreflight",
+        "documents",
+        "bin/worker/document_http.rs",
+    ),
+    (
+        "files",
+        "nativeUploads",
+        "documents",
+        "bin/worker/document_http.rs",
+    ),
+    (
+        "human-login",
+        "nativeLogin",
+        "human-login",
+        "bin/worker/login_http.rs",
+    ),
+    (
+        "invite-lecturer",
+        "nativeInvite",
+        "invite-lecturer",
+        "bin/worker/invite_http.rs",
+    ),
+    (
+        "learning-lti",
+        "nativeLti",
+        "learning-lti",
+        "bin/worker/lti_http.rs",
+    ),
+    (
+        "learning-lti",
+        "nativeLtiFull",
+        "learning-lti",
+        "bin/worker/lti_http.rs",
+    ),
+    (
+        "mail-admin",
+        "nativeMailAdmin",
+        "platform-finance",
+        "bin/finance/mail_admin/mod.rs",
+    ),
+    (
+        "portal-api",
+        "nativePortal",
+        "platform-finance",
+        "bin/finance/portal/mod.rs",
+    ),
+    (
+        "website-enquiries",
+        "nativeWebsite",
+        "website-enquiry",
+        "website_enquiry_http.rs",
+    ),
+];
+const LEGACY: [&str; 2] = ["calendar-feed", "company-integration"];
+fn root() -> PathBuf {
+    if Path::new("backend/src").is_dir() {
+        PathBuf::from(".")
+    } else {
+        PathBuf::from("..")
+    }
+}
+fn read(root: &Path, path: &str) -> String {
+    fs::read_to_string(root.join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+fn scan(root: &Path, dir: &Path, found: &mut BTreeSet<String>) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        let ty = entry.file_type().unwrap();
+        if ty.is_dir() {
+            scan(root, &path, found);
+        } else if ty.is_file()
+            && matches!(
+                path.extension().and_then(|ext| ext.to_str()),
+                Some("ts" | "js" | "mjs" | "mts")
+            )
+        {
+            let file = path.strip_prefix(root).unwrap().to_str().unwrap();
+            let source = read(root, file);
+            for _ in source.match_indices("Deno.serve(") {
+                assert!(
+                    found.insert(file.to_owned()),
+                    "additional listener in {file}"
+                );
+            }
+        }
+    }
+}
+fn check_entries(root: &Path, families: &BTreeSet<&str>) {
+    let mut found = BTreeSet::new();
+    scan(root, &root.join("supabase/functions"), &mut found);
+    let mut expected = BTreeSet::new();
+    for family in families {
+        expected.insert(format!("supabase/functions/{family}/index.ts"));
+    }
+    for name in LEGACY {
+        let path = format!("supabase/functions/{name}/legacy.ts");
+        assert!(
+            retired::HISTORICAL.contains(&path.as_str()),
+            "no retirement entry for {path}"
+        );
+        expected.insert(path);
+    }
+    assert_eq!(found, expected, "Deno listener inventory changed");
+    let mut baseline: Vec<_> = native::BOOTSTRAP
+        .iter()
+        .map(|(name, _)| format!("deploy/hostinger/supabase/upstream/volumes/db/{name}"))
+        .collect();
+    baseline.extend(
+        ["backups/database-summary.sql", "Caddyfile", "compose.yml"]
+            .map(|p| format!("deploy/hostinger/{p}")),
+    );
+    let inputs = baseline.iter().map(String::as_str);
+    native::inventory(inputs.clone(), None).expect("positive package control");
+    for file in found {
+        assert!(
+            retired::HISTORICAL.contains(&file.as_str())
+                || edge::GROUPS
+                    .iter()
+                    .any(|(_, paths)| paths.contains(&file.as_str())),
+            "unclassified {file}"
+        );
+        assert!(
+            native::inventory(inputs.clone().chain([file.as_str()]), None).is_err(),
+            "native package accepted {file}"
+        );
+    }
+    let calendar = read(root, "supabase/functions/calendar-feed/index.ts");
+    assert!(
+        calendar.contains("if (storageOnly) {")
+            && calendar.contains("status: 503,")
+            && calendar.contains(
+                "} else {\n    const {serveLegacyCalendarFeed} = await import(\"./legacy.ts\");"
+            )
+    );
+    let company = read(root, "supabase/functions/company-integration/index.ts");
+    assert!(company.contains("if (!nativeWorkerEnabled(\"integration\")) {\n  await import(\"./legacy.ts\");\n} else {") && company.contains("\"company_integration_http\""));
+}
+fn verify(root: &Path) {
+    let caddy = read(root, "deploy/hostinger/Caddyfile");
+    let groups = gateway::parse(&caddy).expect("managed gateway changed");
+    let routes = gateway::function_routes(&groups).unwrap();
+    let mut expected = BTreeMap::<_, BTreeSet<_>>::new();
+    for &(family, matcher, socket, source) in ROUTES {
+        assert!(expected.entry(family).or_default().insert(matcher));
+        let destination = format!("reverse_proxy @{matcher} unix//srv/.{socket}.sock {{");
+        assert_eq!(
+            caddy.lines().filter(|l| l.trim() == destination).count(),
+            1,
+            "{matcher}"
+        );
+        let handler = read(root, &format!("backend/src/{source}"));
+        assert!(
+            handler.contains(&format!("/functions/v1/{family}")),
+            "missing {family} in {source}"
+        );
+    }
+    let families = expected.keys().copied().collect::<BTreeSet<_>>();
+    assert_eq!(families.len(), 11);
+    expected.insert("human-recovery", BTreeSet::from(["storageRecovery"]));
+    assert_eq!(routes, expected);
+    check_entries(root, &families);
+    let compose = read(root, "deploy/hostinger/compose.yml");
+    for flag in caddy
+        .split("{$PORTAL_RUST_")
+        .skip(1)
+        .filter_map(|s| s.split_once(":0}").map(|p| p.0))
+    {
+        let key = format!("PORTAL_RUST_{flag}");
+        assert!(
+            compose
+                .lines()
+                .any(|l| l.trim() == format!("{key}: ${{{key}:-0}}")
+                    || l.trim() == format!("{key}: ${{{key}-0}}")),
+            "missing {key}"
+        );
+    }
+    let overlay = read(root, "deploy/hostinger/selfhost/compose.native.yml");
+    assert!(
+        overlay.contains("  functions:\n    profiles:\n      - deno\n")
+            && overlay.contains("./envoy/cds.native.yaml:/etc/envoy/cds.yaml:ro")
+    );
+    let clusters = read(root, "deploy/hostinger/selfhost/envoy/cds.native.yaml");
+    assert!(clusters.ends_with("    name: functions\n    connect_timeout: 5s\n    type: STATIC\n    load_assignment:\n      cluster_name: functions\n      endpoints: []\n"));
+    let reference = read(root, "docs/architecture/revamp/native-api.md");
+    for (family, matchers) in routes {
+        let list = matchers
+            .iter()
+            .map(|m| format!("\x60{m}\x60"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        assert!(
+            reference
+                .lines()
+                .any(|l| l == format!("| \x60{family}\x60 | {list} |")),
+            "reference mismatch: {family}"
+        );
+    }
+    println!(
+        "11 native families, {} socket matchers, 13 excluded Deno listeners, recovery 410, NO_EDGE 404, {} unversioned POST paths",
+        ROUTES.len(),
+        gateway::posts(&groups).len()
+    );
+}
+fn main() {
+    verify(&root());
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn checkout_matches_native_route_contract() {
+        verify(&root());
+    }
+    #[test]
+    fn every_socket_handoff_is_required() {
+        let caddy = read(&root(), "deploy/hostinger/Caddyfile");
+        for &(_, matcher, socket, _) in ROUTES {
+            let line = format!("reverse_proxy @{matcher} unix//srv/.{socket}.sock");
+            assert!(
+                gateway::parse(&caddy.replacen(&line, "reverse_proxy @fallback api:8000", 1))
+                    .is_err(),
+                "{matcher}"
+            );
+        }
+    }
+    #[test]
+    fn missing_denials_and_relaxed_recovery_are_rejected() {
+        let caddy = read(&root(), "deploy/hostinger/Caddyfile");
+        for rule in [
+            "respond @noEdgeFunctions 404",
+            "respond @strictUnavailable 404",
+            "respond @storageMutation 405",
+            "respond @storageRecovery",
+            "header_up -Authorization",
+        ] {
+            let changed = caddy.replace(rule, "# removed");
+            assert_ne!(changed, caddy);
+            assert!(gateway::parse(&changed).is_err(), "{rule}");
+        }
+    }
+}

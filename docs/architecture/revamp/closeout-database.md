@@ -1,0 +1,39 @@
+# Datenbank und ältere Supabase-Schnittstellen
+
+Stand der Quellenprüfung ist `f06ef63d1867644e9b604d98ca9149ae5b05c62a`. Die lokale Prüfung hat keine Verbindung zu KVM 1 oder einer Datenbank aufgebaut. Die Stilllegung installierter Routinen und externer Aufrufer bleibt offen.
+
+## Reproduzierbare Prüfung
+
+Im Git-Checkout vom Projektstamm aus ausführen.
+
+```sh
+cargo test --locked --manifest-path scripts/revamp/migration-history/Cargo.toml --test database_closeout
+scripts/revamp/migration-history/target/debug/migration-history check-sources
+scripts/revamp/migration-history/target/debug/migration-history checkout .
+```
+
+Der [Rust-Test](../../../scripts/revamp/migration-history/tests/database_closeout.rs) lief lokal mit `rustc --test` und den zuvor gebauten Bibliotheken. Alle drei Prüfungen bestanden. Die beiden Befehle des vorhandenen Werkzeugs liefen separat. `check-sources` prüft den Commit, `checkout` zusätzlich den lokalen Archivinhalt. Vor einer Freigabe auf dem endgültigen Commit wiederholen.
+
+| Gruppe | Dateien | Zweck und verbleibende Abhängigkeit |
+| --- | ---: | --- |
+| `deploy/hostinger/supabase/upstream/` | 9 | Supabase-Initialisierung und Entwicklungsdaten. Darunter sind Rollen, Realtime, Pooler, JWT und Webhooks. Änderungen mit der eingesetzten Upstream-Version abgleichen. |
+| `deploy/hostinger/backups/database-summary.sql` | 1 | Lesender Betriebsbericht mit Tabellenzahlen und Berechtigungen. Vor Entfernung den aufrufenden Betriebsablauf ablösen. |
+| `scripts/revamp/catalogue*.sql` | 3 | Lesende Katalog-, Abhängigkeits- und Berechtigungsabfragen für die Prüfung der verbleibenden Routinen. |
+| `scripts/testing/fixtures/` | 2 | Testdaten für die historische Kursregistrierung und das Offboarding. Die erste Datei enthält eine PL/pgSQL-Testfunktion. Verwendung auf isolierte Tests beschränken. |
+
+Der Test vergleicht alle 15 in Git erfassten SQL-Pfade und ihre Inhalte. Die Prüfsumme basiert auf sortierten Pfaden mit Tabulator, SHA-256 des auf LF normalisierten Inhalts und Zeilenende. Neue oder veränderte Dateien vor Anpassung der Prüfsumme einzeln einordnen. In Rust eingebettete SQL-Texte und installierte Datenbankobjekte erfasst diese Dateiprüfung nicht.
+
+## Archiv und Versionsgrenze
+
+* `supabase/migration-history.gz` enthält ausführbare historische SQL-Quellen. Der Abgleich von Pfaden, Git-Blob-IDs und SHA-256 ergab 784 Versionen in acht Manifesten bis `20261213161000` für den Stand `d9d0bed6`. Der pfadabhängige SHA-256-Wert lautet `0fb36a6501960888456504782d5cae634b06ce7127e0a1099ab7e91bbe2c3f3b`.
+* Die zusätzlichen Manifeste [e3d94c5a](main-e3d94c5a-migration-additions.tsv) und [0ce87acd](main-0ce87acd-migration-additions.tsv) dokumentieren `20261213170000` und `20261213180000` des historischen Vergleichs mit 786 Versionen. Der Test prüft hier die dokumentierten Versionen und Prüfsummen. Beide SQL-Quellen fehlen im 784er Archiv. Den produktiven Stand aus dem jeweiligen installierten Ledger feststellen.
+* Vor Entfernung des Archivs müssen alle Verbraucher einschließlich Releasepaketierung und Installationsprüfung auf eine separat geprüfte Datenstruktur umgestellt sein. Die Übernahme vorhandener Daten und die Installation in einer isolierten leeren Instanz getrennt belegen. Ein Entfernen des Archivs löscht keine installierte Funktion.
+
+## Wann dürfen alte Aufrufer und RPCs entfallen?
+
+1. Im untersuchten Commit sind 11 Edge-Einstiege und 26 TypeScript-Dateien mit `legacy` im Namen vorhanden. Direkte Verweise auf `rpc-client-legacy` bestehen in `_shared/service-rpc.ts` und den Einstiegen für Accounts, Kursdokumente, Dateien, Dozenteneinladungen, LTI und Mailverwaltung. Der Test sperrt zusätzliche direkte Verweise in TypeScript-Quelldateien unter `supabase/functions`. Umbenannte Adapter, dynamische Aufrufe und externe Clients erfordern eine eigene Prüfung.
+2. Für jede Signatur dieselbe Installation, Releaseversion und Rollenverteilung verwenden. Katalog, effektive Rechte und Abhängigkeiten gemeinsam erfassen. Mit `reconcile_inventory`, `routine_access` und `routine_classification` gegen die geprüften Quellen abgleichen. Aktive Trigger, Policies, Zeitaufträge, externe Integrationen, alte Browserclients und direkte PostgREST-Verbindungen gesondert nachweisen. Fehlende statische Treffer reichen für eine Freigabe nicht aus.
+3. Pro Route Authentifizierung, Rechte, Antwortformat und Nebenwirkungen mit dem Rust-Handler vergleichen. Bei Ausfall des Rust-Dienstes einen zweiten Schreibversuch über Edge oder PostgREST ausschließen. Alte Schreibsignaturen bis zum belegten Wechsel aller beteiligten Worker und Clients erhalten. Für Änderungen an den signierten Auth- und Veröffentlichungsansichten die Ausgabe von `--refresh-auth-events-views` und `--refresh-publication-views` vor dem Wechsel prüfen. Letzterer setzt einen pausierten Scheduler voraus.
+4. Die [öffentliche Fassade](rpc-retirement.md) und danach die [private Implementierung](private-rpc-retirement.md) getrennt freigeben. Die 236 Einträge in `backend/src/bin/reader/retirement_private.pins` belegen bekannte Identitäten. Die lokale Ausgabe der lesenden Katalogabfrage für `account_me` öffentlich und `academy_administration` privat gelang. Der private Modus lehnte `account_me` ab. Keine Ausgabe wurde an PostgreSQL übergeben. Für jede ungeklärte Abhängigkeit bleibt die Entfernung gesperrt. Nach genehmigten Änderungen den Katalog und die Aufrufer erneut prüfen.
+
+Weitere Nachweise stehen in der [Verbraucherprüfung](rpc-consumer-evidence.md) und im [Migrationsabschluss](migration-closeout.md).

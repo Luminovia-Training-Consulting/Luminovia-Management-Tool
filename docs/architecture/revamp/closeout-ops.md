@@ -1,0 +1,38 @@
+# Betriebswerkzeuge und Freigabeprüfung
+
+## Pfade im Release
+
+Die Pfadprüfung in `backend/src/bin/common/release_paths.rs` wird von drei Rust-Einstiegspunkten genutzt.
+
+| Einstieg | Geprüfte Eingabe |
+| --- | --- |
+| `luminovia-release-check` | Dateien im Manifest und zurückgestellte Installationspfade nach den Regeln von `deploy/hostinger/updates/updater.py` |
+| `luminovia-maintenance --plan-activation` | Aktuelle und vorherige Backenddateien ohne den getrennt veröffentlichten Ordner `site/` |
+| `scripts/revamp/migration-history/src/runtime/owners.rs` | Neue native und gemischte Storage-Pakete nach den strengeren Erzeugungsregeln von `deploy/hostinger/updates/package.mjs`, zusätzlich zum bestehenden Komponentenverzeichnis |
+
+Die gemeinsame Prüfung begrenzt Namen auf 250 UTF-16-Codeeinheiten und schließt Verzeichniswechsel, leere Pfadteile und private Checkout-Verzeichnisse aus. Für ältere Backend-Manifeste bleibt die Ausnahme für `.env.example` erhalten. Beim Paketbau sind alle mit `.env` beginnenden Pfadteile sowie ASCII-Leerzeichen und Steuerzeichen ausgeschlossen. Das Verfahren prüft Dateinamen. Die Überprüfung von Symlinks, Dateityp, Größe, Inhalt und Prüfsumme bleibt beim jeweiligen Leser.
+
+## Lokaler Nachweis
+
+Drei eigenständige Rust-Tests bestanden. Sie prüfen erlaubte Wurzeln, Altbestand, verbotene Pfadteile und die Längengrenze mit Zeichen, die eine oder zwei UTF-16-Codeeinheiten belegen. In einem separaten lokalen Vergleich entsprachen 1.317 Pfade sowohl den Entscheidungen von Python `allowed_path` im Bestandsmodus als auch denen von Node `safePath` im Paketmodus. Der Vergleich verwendete die beiden isolierten Funktionen ohne Installationszugriff. Er ist eine Stichprobe.
+
+```sh
+workdir=$(mktemp -d)
+rustc +1.100.1 --edition 2024 --test backend/src/bin/common/release_paths.rs -o "$workdir/release-paths"
+"$workdir/release-paths"
+```
+
+Dieser Nachweis umfasst keine Paketinstallation, Wiederherstellung, Dienstumschaltung oder Liveprüfung auf KVM 1.
+
+## Verbleibende Betriebspfade
+
+| Aufgabe | Iststand und Bedingung für die Ablösung |
+| --- | --- |
+| Releasebau | `deploy/hostinger/updates/package.mjs` sammelt Git-Dateien, prüft Hashes, startet den Rust-Planer und erstellt das Archiv. Node bleibt hierfür erforderlich. Vor der Entfernung die vollständigen Dateilisten, Rechte, Manifestwerte und Ablehnungsfälle der unterstützten Paketprofile vergleichen. |
+| Aktualisierung | `deploy/hostinger/updates/updater.py` übernimmt Download, Prüfung, Sperren, Dateiaustausch und Dienstwechsel. Die native Aktivierungsplanung ersetzt einen Teil der Entscheidungen. Vor der Umschaltung auf einen neuen Controller auch unterbrochene Aktualisierungen und das Verhalten bei laufenden Schreibzugriffen prüfen. |
+| Sicherung und Wiederherstellung | `deploy/hostinger/backups/complete_backup.py`, `recovery_reader.py`, `unpack_complete.py` und `restore_complete.mjs` bleiben eigene Werkzeuge. Das Kataloginventar verwendet `database-summary.sql`. Die installierten Units und ihre Prüfsummenabhängigkeiten vor einer Entfernung abgleichen. |
+| Überwachung | In den nativen Profilen 4 und 5 startet die native Unit `luminovia-maintenance --deployment-monitor`. Alte Units verwenden `native-monitor-launcher.py` unter dem bisherigen Pfad. Mischprofile enthalten weiterhin `deployment_monitor.py`. Der installierte Dienst auf KVM 1 wurde hier nicht abgefragt. |
+| Zurücksetzen | `deploy/hostinger/reset-live.py` und die zugehörigen Systemd-Dateien sind für ältere Profile vorgesehen. Storage-Pakete schließen diese drei Pfade aus. Die bisherige Funktion benötigt den alten Migrationsablauf. |
+| Academy-Export | `luminovia-academy --offboard-read` und `--offboard-filter` liefern und prüfen Exportdaten. `deploy/academy/offboard.py` steuert Container, Dateiprüfung, Archiv und Verschlüsselung. Der Download verwendet einen eingebetteten Node-Client im Storage-Container. Ein Ersatz muss die Zugangsdaten dort belassen und die Bytefolge einschließlich komprimierter Objekte unverändert übertragen. |
+
+Die genannten Programme sind Teil des Betriebs oder der Paketierung. Welche davon auf einem konkreten Host aktiv sind, ergibt sich aus den installierten Units und dem freigegebenen Manifest.

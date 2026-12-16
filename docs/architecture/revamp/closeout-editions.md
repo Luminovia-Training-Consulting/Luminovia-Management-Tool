@@ -1,0 +1,24 @@
+# Lokale Profilprüfung für CMS, LMS und Academy
+
+**16.12.2026 · Linux · Quellbasis `f06ef63` plus lokale Compose-Korrektur**
+
+Die Prüfung verwendet vorhandene Debug-Binärdateien und synthetische Eingaben. Die geänderten Rust-Module wurden mit `rustc` und vorhandenen Bibliotheken separat geprüft. Es gab keinen Docker-Start, Datenbankzugriff, Versand oder Zugriff auf KVM 1. Die Ergebnisse belegen keine laufende Installation und keinen vollständigen Release-Build.
+
+| Bereich | Lokal beobachtet | Offener Nachweis |
+| --- | --- | --- |
+| CMS, interne Installation | `luminovia-maintenance --verify-storage-routes` akzeptierte den eingecheckten Caddyfile mit `native-ingress-v1`. `--render-native-clusters` erzeugte aus `cds.yaml` bytegleich `cds.native.yaml`. Der Rust-Paketplaner bestand alle vier Tests für `gateway` und `compose`, einschließlich der zwölf Funktionsgruppen. | Den aktivierten Paketstand, die aufgelösten Compose- und Gateway-Regeln sowie authentifizierte Lese- und Schreibzugriffe prüfen. Für ausgefallene Rust-Dienste ausschließen, dass ein Auftrag über einen zweiten Schreibweg erneut angelegt wird. |
+| LMS als Modul | Drei H5P-Tests bestanden für Pfaddekodierung, Hostbindung und Trennung der Inhalte. Die Bibliothek prüfte u. a. Lernkursarchiv, Quizabfragen, Dateireihenfolge, Scan-Sperren und xAPI-Berechtigungen. | Mit und ohne Modulfreigabe je Rolle Kursbeitritt, Lernfortschritt, Klausurpflicht, Abgabe, Bewertung, H5P, SCORM und xAPI einschließlich Wiederholung und Widerruf prüfen. |
+| Academy, `customer-managed` | `--describe-academy-runtime` lieferte das erwartete Projekt, Netzwerk und die API unter `/backend`. `luminovia-academy --health-topology` erkannte zehn synthetische Dienste. Bei abweichendem DB-Projekt meldete die Prüfung `ownership_mismatch`. | Betreiberinstallation, Mandantentrennung, Supportfreigabe und Widerruf sowie Aktualisierung mit vorhandenen Konten und Kursen prüfen. |
+| Academy, `customer-self-hosted` | Gleiche Prüfungen mit eigener Installations-ID und entsprechend getrenntem Projekt und Netzwerk bestanden. Beide Academy-Profile meldeten ohne den Dienst `functions` ausdrücklich `missing`. | Kundeninstallation, Rollen, Lizenzgrenzen, Einladungen und eigenen Mailtransport prüfen. Vor Abschaltung des Edge-Dienstes brauchen beide Varianten eine kompatible Topologie und geprüfte Rust-Routen. |
+
+Der Academy-Planer lehnte die Edition `internal` mit `academy_runtime_identity` ab. `--academy-ingress` erkannte synthetische Wildcard-Listener auf 80 und 443 als belegt. Der separate Academy-Testprozess enthielt keine passenden Tests. Die Topologieergebnisse stammen aus direkten CLI-Aufrufen. Der gefilterte Bibliothekslauf mit `academy edition lms entitlement h5p scorm xapi timed_exam learning course_import gateway ingress` bestand 17 Fälle, 470 blieben außerhalb des Filters.
+
+## Compose vor und nach der Korrektur
+
+1. `migration-history compose 4` erhielt als JSON-Array den Inhalt von `deploy/hostinger/selfhost/compose.yml` und `backend/src/bin/maintenance/native-relay.yml`. Der Relay-Prüfer bestätigte `native-relay-v1`. Der strengere Schema-5-Prüfer lehnte dieses Profil sowie die unveränderte Basis erwartungsgemäß ab.
+2. Für `migration-history compose 5` kam `native-health.yml` als drittes Element hinzu. Die Ausgabe hatte 16.389 Bytes und SHA-256 `005b8f3534ca9be5623642ab66503b323256f3aa123f2869ea8112735734c2b4`. Die beiden von `--verify-native-compose` gemeldeten Prüfsummen stimmten mit `native-gateway.yml` und `native-mail-admin.yml` aus dem Rust-Paketplaner überein. Diese Dateien ersetzen im Schema-5-Paket die Kompatibilitäts-Overlays.
+3. Der vorherige Prüfer übersah zusätzliche Dienste mit Inline-Definition, Anführungszeichen, Unterstrich oder Großbuchstaben. Der [gemeinsame Rust-Prüfer](../../../backend/src/bin/common/native_compose.rs) gleicht nun bei Paketierung und Aktivierung die obersten beiden Ebenen der festen Vorlage ab. Die unveränderte Schema-5-Ausgabe bestand. Alle fünf Varianten mit zusätzlichen Diensten wurden abgelehnt. Im separaten Rust-Testlauf bestanden vier Fälle, darunter derselbe Strukturtest in beiden Modulen. Die Prüfung deckt keine aufgelösten Umgebungswerte, Laufzeit-Overrides oder Mount-Inhalte ab.
+
+## Noch ausstehende fachliche Abnahme
+
+Für jede betroffene Edition denselben anonymisierten Bestand vor und nach der Aktualisierung verwenden. Den vollständigen Ablauf vom Kursimport über Dublettenentscheidung, Entwurf, Veröffentlichung, Zuweisung und Terminänderung bis zur Abrechnung und Löschung durchspielen. Pro Kurs und Währung Preis, Honorar und Plattformanteil vergleichen. Bei Wiederholungen nach Verbindungsabbruch genau einen Auftrag und eine Benachrichtigung je berechtigtem Empfänger nachweisen. Unterschiede zwischen administrativer Sicht und Dozierendensicht separat erfassen. Die [Abschlussliste](migration-closeout.md) bleibt bis zu diesen Nachweisen offen.

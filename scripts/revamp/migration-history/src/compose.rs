@@ -7,6 +7,8 @@ use std::{
 
 mod edge;
 mod health;
+#[path = "../../../../backend/src/bin/common/native_compose.rs"]
+mod native_compose;
 mod relay;
 
 pub(super) fn run(profile: &OsStr) -> io::Result<()> {
@@ -34,6 +36,9 @@ pub(super) fn render(profile: &OsStr, input: &[String]) -> io::Result<String> {
         (Some("5"), [source, service, check]) => {
             let rendered = relay::render(source, service)?;
             let native = health::render(&edge::remove(&rendered)?, check)?;
+            if !native_compose::reviewed_layout(&native) {
+                return Err(io::Error::other("unexpected native Compose layout"));
+            }
             // Inspect the final plan as well as the removed service blocks.
             // A stray mount or command on another service can reintroduce
             // an adapter despite a correct native service inventory.
@@ -110,6 +115,11 @@ mod tests {
         assert!(native.contains("/db/realtime.sql:"));
         for changed in [
             BASE.replace("98-webhooks.sql", "other.sql"),
+            BASE.replace(
+                "\n  storage:\n",
+                "\n  hidden: {image: auxiliary}\n  storage:\n",
+            ),
+            BASE.replace("\n  storage:\n", "\n  'hidden':\n  storage:\n"),
             BASE.replace("  api-gw:\n", "  api-gw:\n    command: webhooks.sql\n"),
         ] {
             assert!(render(OsStr::new("5"), &[changed, RELAY.into(), HEALTH.into()]).is_err());

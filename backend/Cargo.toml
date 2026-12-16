@@ -163,3 +163,12 @@ required-features = ["finance-db"]
 name = "luminovia-push"
 path = "src/bin/luminovia-push.rs"
 required-features = ["finance-db"]
+
+[[example]]
+name = "retained_data"
+required-features = ["finance-db"]
+test = true
+
+[[example]]
+name = "native_routes"
+test = true

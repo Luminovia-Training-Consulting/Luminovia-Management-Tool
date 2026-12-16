@@ -2,6 +2,8 @@
 
 ## Native backend on main
 
+Track the remaining work and acceptance evidence in [MIG-CLOSEOUT](migration-closeout.md).
+
 See [Rust data access](data-access.md) for the DAO inventory, remaining SQL boundaries and Node dependencies.
 
 The Rust request registry now supplies the HTTP routes, generated gateway

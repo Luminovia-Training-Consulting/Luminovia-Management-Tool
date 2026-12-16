@@ -2,6 +2,8 @@
 //! maintenance lock. This process gets no file descriptors for the installation.
 #[path = "../common/native_inputs.rs"]
 mod native_inputs;
+#[path = "../common/release_paths.rs"]
+mod release_paths;
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
@@ -26,22 +28,7 @@ struct Facts {
 }
 
 fn path_ok(path: &str) -> bool {
-    (path == "scripts/mail-relay.py"
-        || [
-            "supabase/functions/",
-            "supabase/migrations/",
-            "deploy/hostinger/",
-        ]
-        .iter()
-        .any(|prefix| path.starts_with(prefix)))
-        && path.encode_utf16().count() <= 250
-        && !path.contains(['\\', '\0'])
-        && path.split('/').all(|part| {
-            !matches!(
-                part,
-                "" | "." | ".." | "private" | ".local" | ".git" | "node_modules"
-            ) && (!part.starts_with(".env") || part == ".env.example")
-        })
+    !path.starts_with("site/") && release_paths::allowed::<false>(path)
 }
 
 pub(crate) fn run() -> Result<(), &'static str> {

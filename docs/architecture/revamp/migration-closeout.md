@@ -3,6 +3,23 @@
 **Backlog MIG-CLOSEOUT · offen**
 Verantwortlich sind Backend, Datenbetrieb, Qualitätssicherung und Releasebetrieb gemeinsam. Der Quellstand für diese Bestandsaufnahme ist `9154851`. Im [Phasenplan](tasks.json) stehen alle 20 Pakete auf `planned`, G0 und G1 auf `open`, G2 auf `waiting_for_G1`. Diese Aufgabe bündelt die Abschlussprüfung über alle Pakete hinweg. Für KVM 1 fehlen hier aktuelle Betriebs- und Datenbelege.
 
+## Aktive Arbeitspakete
+
+Die zehn Aufgaben stehen im [Aufgabenregister](control/tasks.json). Der lokale Prüflauf und die Abnahme auf KVM 1 werden getrennt geführt. Ein Eintrag bleibt offen, bis die zugehörigen Belege für das laufende System vorliegen.
+
+| Arbeitspaket | Zuständig | Noch nachzuweisen |
+| --- | --- | --- |
+| [MIG-01 · Anwendungsrouten](closeout-routes.md) | Worker 1 | Alle 11 Familien und 13 Einstiege mit echten Rollen, Erfolgsfällen und Ablehnungen ohne Deno prüfen. |
+| [MIG-02 · Zustellung](closeout-delivery.md) | Worker 2 | Pro Profil genau ein aktiver Dienst je Queue und Zeitplan, einschließlich Relay, Veröffentlichung, Hinweise, Auth-Ereignisse und Wartung. Offene Zustellungen ohne Verlust oder Doppelversand übernehmen. |
+| [MIG-03 · CMS, LMS und Academy](closeout-editions.md) | Worker 3 | Gateway, Compose und vollständige Nutzerabläufe je Edition ohne Edge abnehmen. |
+| [MIG-04 · Installation und Update](closeout-install.md) | Worker 4 | Neuinstallation sowie Update eines unterstützten Releases mit Testdaten. Konten, Rechte, Dateien, Finanzen, Journale und ausstehende Jobs abgleichen. Schema 5 mit geprüftem Bootstrap belegen. |
+| [MIG-05 · Datenbank](closeout-database.md) | Worker 5 | Installierten Katalog, effektive Rechte und externe oder dynamische Aufrufer prüfen. Alte Routinen und Adapter erst nach Ersatz und Nutzungsnachweis entfernen. |
+| [MIG-06 · Betriebswerkzeuge](closeout-ops.md) | Worker 6 | Updater, Paketbau, Monitoring, Reset, Backup, Recovery und Academy-Offboarding auf native Werkzeuge umstellen. Den H5P-Player und Browsercode im Frontend erhalten. |
+| MIG-07 · 15 SQL-Dateien | Worker 5 | Die unten aufgeführten Dateien ersetzen und aus allen Verbrauchern entfernen. Neuinstallation und Update erneut prüfen. |
+| MIG-08 · Ältere Supabase-Komponenten | Worker 1 und 3 | Edge-Dienste, alte Auth-, Storage- und RPC-Adapter in allen Paketen und Installationsprofilen ablösen. |
+| MIG-09 · Übergangspfade | Worker 2 und 6 | Alle Ausweichpfade für alte Aufrufer, Paketformate und Worker inventarisieren. Umschaltung und kontrollierte Ablehnung veralteter Aufrufe prüfen, dann Kompatibilitätscode entfernen. |
+| [MIG-10 · KVM 1](retained-data.md) | Integration und Datenbetrieb | Datenübernahme einschließlich Storage und fachlicher Zuordnung vollständig abgleichen. Installiertes Release, effektive Rechte und laufende Dienste auf der einzigen Produktionsinstanz bestätigen. |
+
 ## Was bis zur Abnahme fehlt
 
 - [ ] **Datenbetrieb · Bestand vollständig abgleichen.** Vor und nach der Umstellung denselben konsistenten Datenstand vergleichen. Bei laufenden Schreibzugriffen die Differenz bis zum Umschaltzeitpunkt nachführen. Pro Tabelle und Mandant Anzahl, fehlende und zusätzliche Schlüssel, normalisierte Zeilenprüfsummen, Fremdschlüssel und Sequenzen abgleichen. Auth-IDs, Rollen, Verträge, Kurszuweisungen, Termine, Belege und offene Versandaufträge einbeziehen. Storage-Metadaten gegen die tatsächlichen Objektschlüssel, Größen und Inhaltsprüfsummen prüfen. Übernommene Daten im selben Cluster ebenfalls prüfen. Jede gewollte Transformation mit Quell- und Zielregel dokumentieren. Keine ungeklärten Abweichungen, Dubletten oder verwaisten Objekte zulassen.

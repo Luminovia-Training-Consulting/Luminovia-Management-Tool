@@ -10,6 +10,8 @@ use std::{
 #[path = "sync_routes.rs"]
 pub(crate) mod sync_routes;
 
+#[path = "../common/native_compose.rs"]
+mod native_compose;
 #[path = "../common/storage_gateway.rs"]
 mod storage_gateway;
 use storage_gateway::{BAD, prefix, switches};
@@ -105,6 +107,9 @@ fn verify_relay_text(raw: &str) -> Result<(), &'static str> {
 pub(crate) fn verify_native_compose() -> Result<(), &'static str> {
     let raw = input()?;
     verify_relay_text(&raw)?;
+    if !native_compose::reviewed_layout(&raw) {
+        return Err(BAD);
+    }
     let (_, body) = raw.split_once("\nservices:\n").ok_or(BAD)?;
     let (services, _) = body.split_once("\nnetworks:\n").ok_or(BAD)?;
     let (_, db_tail) = services.split_once("\n  db:\n").ok_or(BAD)?;
@@ -116,31 +121,6 @@ pub(crate) fn verify_native_compose() -> Result<(), &'static str> {
         || db.contains("private.ensure_")
         || db.contains("maintenance.schedule")
         || raw.contains("webhooks.sql")
-    {
-        return Err(BAD);
-    }
-    let services: Vec<_> = services
-        .lines()
-        .filter_map(|line| {
-            let name = line.strip_prefix("  ")?.strip_suffix(':')?;
-            (!name.is_empty()
-                && name
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
-            .then_some(name)
-        })
-        .collect();
-    if services
-        != [
-            "mail-relay",
-            "db",
-            "auth",
-            "rest",
-            "realtime",
-            "storage",
-            "api-gw",
-            "mailpit",
-        ]
     {
         return Err(BAD);
     }

@@ -18,7 +18,10 @@ const MAX_INPUT: usize = 8 * 1024 * 1024;
 const MAX_ARCHIVE: u64 = 64 * 1024 * 1024;
 const MAX_FILE: u64 = 64 * 1024 * 1024;
 const MAX_TOTAL: u64 = 512 * 1024 * 1024;
-const MAX_PATH: usize = 250;
+#[path = "common/release_paths.rs"]
+mod release_paths;
+#[cfg(test)]
+use release_paths::MAX_PATH;
 const REPOSITORY: &str = "Luminovia-Training-Consulting/Luminovia-Management-Tool";
 const BRANCH: &str = "main";
 #[path = "common/release_image.rs"]
@@ -50,37 +53,7 @@ fn is_sha(v: Option<&Value>) -> bool {
     v.and_then(Value::as_str).is_some_and(|s| is_hex(s, 40))
 }
 fn allowed_path(name: &str) -> bool {
-    // UTF-16 length is always at least the Unicode scalar count, so it
-    // enforces both path-length bounds in one traversal.
-    if name.is_empty() || name.encode_utf16().count() > MAX_PATH || name.contains(['\\', '\0']) {
-        return false;
-    }
-    if name.starts_with('/') || name.split('/').any(|p| matches!(p, "" | "." | "..")) {
-        return false;
-    }
-    let parts: Vec<&str> = name.split('/').collect();
-    if parts
-        .iter()
-        .any(|p| matches!(*p, "private" | ".local" | ".git" | "node_modules"))
-    {
-        return false;
-    }
-    if name.starts_with("site/") {
-        if parts.iter().any(|p| p.starts_with(".env")) {
-            return false;
-        }
-        return true;
-    }
-    if parts
-        .iter()
-        .any(|p| p.starts_with(".env") && *p != ".env.example")
-    {
-        return false;
-    }
-    name == "scripts/mail-relay.py"
-        || name.starts_with("supabase/functions/")
-        || name.starts_with("supabase/migrations/")
-        || name.starts_with("deploy/hostinger/")
+    release_paths::allowed::<false>(name)
 }
 fn err<T>(reason: &'static str) -> Check<T> {
     Err(reason)

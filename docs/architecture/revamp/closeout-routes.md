@@ -1,0 +1,62 @@
+# Native function route verification
+
+The standalone Rust check passed locally against the working tree based on
+`f06ef63`. All three tests passed from both the repository root and `backend/`.
+Run these commands from the repository root to reproduce the check.
+
+```sh
+rustc +1.100.1 --edition 2024 --test backend/examples/native_routes.rs -o /tmp/luminovia-native-routes
+/tmp/luminovia-native-routes --nocapture
+```
+
+The check reuses the release gateway parser and native package inventory rules.
+It compares 21 Unix socket matchers with the Caddy template, Rust handler path
+literals and the [generated route reference](native-api.md). It checks Compose
+switch forwarding, the optional Deno profile, the empty native Envoy functions
+cluster and denial of unmatched functions under `PORTAL_RUST_NO_EDGE=1`.
+Changing any of the 21 socket targets to the generic upstream fails the check.
+Regression cases also remove route denials, recovery handling and authorization
+header stripping. The parser counted 790 distinct unversioned POST paths in the
+template. That count measures gateway coverage only.
+
+| Former function family | Rust target sockets under /srv | Matchers |
+| --- | --- | ---: |
+| accounts | .invite-lecturer.sock, .deletions.sock, .platform-finance.sock | 6 |
+| calendar-feed | .platform-finance.sock | 1 |
+| company-integration | .company-integration.sock | 1 |
+| course-documents | .documents.sock | 1 |
+| files | .platform-finance.sock, .documents.sock, .branding.sock | 5 |
+| human-login | .human-login.sock | 1 |
+| invite-lecturer | .invite-lecturer.sock | 1 |
+| learning-lti | .learning-lti.sock | 2 |
+| mail-admin | .platform-finance.sock | 1 |
+| portal-api | .platform-finance.sock | 1 |
+| website-enquiries | .website-enquiry.sock | 1 |
+
+The source scan finds **13 Deno listeners across 11 families**. Each family
+has an `index.ts`. Two also have a `legacy.ts` listener. Calendar loads its
+legacy listener outside storage-only mode. Its storage-only Edge stub returns
+503. Company integration loads its legacy listener when its native worker
+switch is off. Both secondary listeners must appear in the historical
+retirement list. Each of the 13 listener files independently fails admission
+to a positive-control native package inventory. The recovery URL is a
+separate 410 response in storage-only mode. It adds no listener.
+
+## Evidence still needed on the installed host
+
+This check reads repository sources and mutates template copies in memory.
+It neither evaluates live Caddy configuration nor sends requests. The source
+scan recognizes literal `Deno.serve(` calls and cannot identify arbitrary
+dynamic equivalents. Handler path literals establish a destination without
+proving behavior. Before retiring compatibility sources, record the installed
+build, effective switches, active services and sockets, rendered Compose
+profile and Envoy endpoints. Verify that unmatched requests return 404 and
+a stopped target cannot replay writes through Edge or PostgREST.
+
+Use isolated accounts and test data for the remaining checks. Exercise
+authentication and role denial, response bodies, retries and single-write
+effects for each family. Include both account and lecturer invitation flows,
+calendar capability expiry, integration enrolments, signed downloads,
+LTI protocol callbacks and internal callers. Check mail and storage effects
+against isolated providers. No production result or authorization to remove
+the mixed profile follows from this offline check.

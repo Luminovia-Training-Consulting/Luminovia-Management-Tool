@@ -10,6 +10,8 @@ const LICENSE: &str = "7a083b136e64d064794c3419751e5c7dd10d2f64c108fe5ba161eae5e
 
 #[path = "../../../../../backend/src/bin/common/native_inputs.rs"]
 mod native_inputs;
+#[path = "../../../../../backend/src/bin/common/release_paths.rs"]
+mod release_paths;
 use native_inputs::BOOTSTRAP;
 const CATALOGUE_HASH: &str = "3c79fc6127c23a54554265a4fc993d6bd97d2bc2e837988f609e38b6e2f72478";
 
@@ -68,11 +70,11 @@ pub(super) fn render(
         .get("paths")
         .and_then(Value::as_array)
         .ok_or_else(invalid)?;
-    if standalone
-        && paths
-            .iter()
-            .any(|path| path.as_str().is_some_and(|p| p.ends_with("/webhooks.sql")))
-    {
+    if paths.iter().any(|value| {
+        !value.as_str().is_some_and(|path| {
+            release_paths::allowed::<true>(path) && !(standalone && path.ends_with("/webhooks.sql"))
+        })
+    }) {
         return Err(invalid());
     }
     native_inputs::validate(
@@ -125,9 +127,14 @@ pub(super) fn database(input: &serde_json::Map<String, Value>, standalone: bool)
     Ok(())
 }
 pub(super) fn storage_paths<'a>(paths: impl Iterator<Item = &'a str>) -> io::Result<()> {
-    native_inputs::inventory(paths, Some(false))
-        .map(|_| ())
-        .map_err(io::Error::other)
+    let files = native_inputs::inventory(paths, Some(false)).map_err(io::Error::other)?;
+    if files
+        .into_iter()
+        .any(|path| !release_paths::allowed::<true>(path))
+    {
+        return Err(io::Error::other("unsafe native package path"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -200,6 +207,10 @@ mod tests {
             "deploy/hostinger/legacy/worker.PYC",
             "deploy/hostinger/legacy/worker.mjs",
             "deploy/hostinger/legacy/worker.sql",
+            "deploy/hostinger/legacy/.env.example",
+            "deploy/hostinger/private/token",
+            "deploy/hostinger/build logs",
+            "deploy/hostinger/.git/config",
             "deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc",
         ] {
             assert!(
