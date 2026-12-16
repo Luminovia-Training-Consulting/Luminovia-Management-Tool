@@ -3,6 +3,7 @@
 mod gateway;
 mod images;
 mod inventory;
+pub(super) use inventory::release_prefix;
 pub(crate) mod owners;
 mod proof;
 mod retirement;

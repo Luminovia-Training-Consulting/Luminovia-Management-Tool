@@ -22,6 +22,14 @@ const postgres = image("supabase/postgres:17.12.0.000");
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const pgProofPath = "deploy/hostinger/selfhost/postgres-candidate-proof.json";
 const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));
+const backendCompose = "deploy/hostinger/selfhost/compose.yml";
+// Reuse the deployment mount list, including data and configuration. Image
+// pins stay synthetic so a fixture cannot approve a real registry digest.
+const deploymentCompose = readFileSync(join(repositoryRoot, backendCompose), "utf8");
+const databaseVolumes = deploymentCompose.match(
+    /^  db:\n(?:    [^\n]*\n)*?(    volumes:\n(?:      - [^\n]+\n)+)/m,
+)?.[1];
+assert.ok(databaseVolumes, "The deployment database volume block is required.");
 const upstreamRoot = "deploy/hostinger/supabase/upstream/";
 const databaseRoot = upstreamRoot + "volumes/db/";
 const databaseFiles = ["_supabase.sql", "jwt.sql", "logs.sql", "pooler.sql", "realtime.sql", "roles.sql", "webhooks.sql"]
@@ -101,12 +109,12 @@ function fixture(t) {
         mailpit: image("public.ecr.aws/supabase/mailpit:v1.31.3"),
     };
     put(
-        "deploy/hostinger/selfhost/compose.yml",
+        backendCompose,
         "services:\n" +
         Object.entries(services)
-            .map(
-                ([service, value]) =>
-                    "  " + service + ":\n    image: " + value + "\n",
+            .map(([service, value]) =>
+                `  ${service}:\n    image: ${value}\n` +
+                (service === "db" ? databaseVolumes : ""),
             )
             .join(""),
     );
@@ -268,8 +276,7 @@ test("Edge-free releases require the Rust monitor even when legacy monitor input
 });
 
 test("database bootstrap inventory matches the checked-in mounts and excludes development files", () => {
-    const compose = readFileSync(join(repositoryRoot, "deploy/hostinger/selfhost/compose.yml"), "utf8");
-    const mounted = [...compose.matchAll(/\.\.\/supabase\/upstream\/volumes\/db\/([^:\s]+):\/docker-entrypoint-initdb\.d\//g)]
+    const mounted = [...deploymentCompose.matchAll(/\.\.\/supabase\/upstream\/volumes\/db\/([^:\s]+):\/docker-entrypoint-initdb\.d\//g)]
         .map(match => databaseRoot + match[1]);
     assert.deepEqual(mounted.sort(), databaseFiles);
     // Schemas 1–4 use the original Compose mounts. Only schema 5 has native Compose.
@@ -955,10 +962,26 @@ test("the real self-host router source passes the release credential scan", (t) 
     assert.equal(existsSync(join(root, "out/cms-release.tar.gz")), true);
 });
 
+test("legacy packaging rejects a changed database initializer mount even with approved files", (t) => {
+    const {root, put, release} = fixture(t);
+    const original = readFileSync(join(root, backendCompose), "utf8");
+    const altered = original.replace("/99-roles.sql:Z", "/98-roles.sql:Z");
+    assert.notEqual(altered, original);
+    put(backendCompose, altered);
+    assert.throws(() => release(), /database initialization mounts/);
+    assert(!existsSync(join(root, "out/cms-release.tar.gz")));
+    assert(!existsSync(join(root, "out/cms-release.json")));
+});
+
 test("mutable image tags, different major versions and untested provenance block packaging", (t) => {
-    for (const change of ["mutable", "major", "unreviewed", "digest-mismatch"]) {
+    for (const [change, reason] of [
+        ["mutable", /invalid image pin|immutable/],
+        ["major", /major upgrades/],
+        ["unreviewed", /compatibility evidence/],
+        ["digest-mismatch", /compatibility evidence/],
+    ]) {
         const child = fixture(t);
-        const path = join(child.root, "deploy/hostinger/selfhost/compose.yml");
+        const path = join(child.root, backendCompose);
         if (change === "mutable")
             writeFileSync(
                 path,
@@ -992,10 +1015,7 @@ test("mutable image tags, different major versions and untested provenance block
                 JSON.stringify(provenance),
             );
         }
-        assert.throws(
-            () => child.release(),
-            /immutable|major upgrades|compatibility evidence/,
-        );
+        assert.throws(() => child.release(), reason);
     }
 });
 
@@ -1029,10 +1049,9 @@ function generatedProof(
 function withGeneratedProof(t) {
     const context = fixture(t);
     const proof = generatedProof(context.root);
-    const compose = "deploy/hostinger/selfhost/compose.yml";
     context.put(
-        compose,
-        readFileSync(join(context.root, compose), "utf8").replace(
+        backendCompose,
+        readFileSync(join(context.root, backendCompose), "utf8").replace(
             postgres,
             proof.targetImage,
         ),
@@ -1512,6 +1531,37 @@ test("known short mailbox secrets are excluded from mapped worker artifacts", (t
         /private credential/,
     );
     assert.equal(existsSync(join(child.root, "out/cms-release.tar.gz")), false);
+});
+
+test("incremental release binds complete and partial image proofs to the archived prefix", async (t) => {
+    const {archivePath, migrationSources} = await import("../../../scripts/migration-history.mjs");
+    const {root, proof, put, release} = withGeneratedProof(t);
+    const archive = readFileSync(join(repositoryRoot, archivePath));
+    const rows = [...migrationSources(repositoryRoot).archived]
+        .map(([name, bytes]) => ({path: "supabase/migrations/" + name, sha256: digest(bytes)}));
+    assert.equal(rows.length, 784);
+    rmSync(join(root, "supabase/migrations"), {recursive: true});
+    put(archivePath, archive);
+    function attempt(name, inventory) {
+        put(pgProofPath, JSON.stringify({
+            ...proof,
+            migrationInventory: inventory,
+            migrationInventorySha256: digest(JSON.stringify(inventory)),
+        }));
+        return release({installedBaseline: "d9d0bed6", outputDirectory: join(root, name)}).manifest;
+    }
+    const full = attempt("full", rows);
+    const partial = attempt("partial", rows.slice(0, 3));
+    assert.deepEqual(full.installedMigrationPrefix, partial.installedMigrationPrefix);
+    assert.equal(full.installedMigrationPrefix.count, 784);
+    assert.deepEqual(full.migrations, []);
+    assert.deepEqual(partial.migrations, []);
+    assert.equal(full.runtime.requiresLiveDataPreflight, true);
+    assert.deepEqual(partial.runtime, full.runtime);
+    assert.throws(() => attempt("reordered", [rows[1], rows[0]]), /compatibility evidence/);
+    rmSync(join(root, archivePath));
+    assert.deepEqual(attempt("metadata", rows).installedMigrationPrefix, full.installedMigrationPrefix);
+    assert.throws(() => attempt("missing", rows.slice(0, 3)), /Unverified|migration/i);
 });
 
 test("the pinned compact history reaches the updater and Academy as the same original sources", async (t) => {

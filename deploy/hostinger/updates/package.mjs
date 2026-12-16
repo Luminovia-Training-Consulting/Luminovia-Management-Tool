@@ -4,7 +4,7 @@
  * images; worker artifacts retain locked dependencies and license evidence.
  */
 import {compatibilityContracts} from "../../../scripts/revamp/generate-portal-registry.mjs";
-import {installedHistory, matchesInstalledInventory, migrationSources, storageOnlyHistory, storageOnlyMode} from "../../../scripts/migration-history.mjs";
+import {installedHistory, migrationSources, storageOnlyHistory, storageOnlyMode} from "../../../scripts/migration-history.mjs";
 import {execFileSync} from "node:child_process";
 import {createHash} from "node:crypto";
 import {closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync,} from "node:fs";
@@ -16,11 +16,9 @@ export const REPOSITORY =
     "Luminovia-Training-Consulting/Luminovia-Management-Tool";
 export const API_URL = "https://cms.luminovia.org/backend";
 const SHA = /^[0-9a-f]{40}$/;
-const IMMUTABLE_IMAGE = /^[a-z0-9][a-z0-9._/:+-]*@sha256:[0-9a-f]{64}$/;
 const MAX_FILE_BYTES = 64 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 512 * 1024 * 1024;
 const PG_PROOF = "deploy/hostinger/selfhost/postgres-candidate-proof.json";
-const PG_IMAGE = /^supabase\/postgres:17\.\d+\.\d+\.\d+@sha256:[a-f0-9]{64}$/;
 const SKIP_SOURCE =
     /(?:^|\/)(?:tests?|__tests__|fixtures|node_modules|\.git|\.local|private)(?:\/|$)|(?:_test\.ts|\.test\.[cm]?[jt]sx?)$/;
 const LEGACY_RUNTIME_INPUTS = new Set([
@@ -495,19 +493,39 @@ function reviewedSummary(bytes) {
 
 // Non-native releases have no isolated Rust service build. Use the planner
 // belonging to this packager, never one taken from a fixture or the archive.
+function checkoutPlanner(command, input, ...args) {
+    const env = {CARGO_PROFILE_DEV_DEBUG: "0", CARGO_INCREMENTAL: "0"};
+    for (const key of ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME", "TMPDIR"])
+        if (process.env[key]) env[key] = process.env[key];
+    try {
+        return JSON.parse(execFileSync("cargo", [
+            "+" + RUST_TOOLCHAIN, "run", "--quiet", "--locked", "--manifest-path",
+            COMPOSE_TOOL + "/Cargo.toml", "--bin", "migration-history", "--", command, ...args,
+        ], {
+            cwd: fileURLToPath(new URL("../../../", import.meta.url)), env,
+            timeout: 300000, maxBuffer: 131072, stdio: ["pipe", "pipe", "pipe"],
+            input: JSON.stringify(input ?? {}),
+        }).toString("utf8"));
+    } catch (error) {
+        // Never forward arbitrary compiler diagnostics or staged file contents.
+        const reason = error.stderr?.toString("utf8") ?? "";
+        if (reason.includes("unreviewed database initialization mounts"))
+            throw new Error("Unreviewed database initialization mounts.");
+        if (reason.includes("major upgrades"))
+            throw new Error("PostgreSQL major upgrades require a separate reviewed procedure.");
+        if (reason.includes("image pin"))
+            throw new Error("Runtime images require immutable digest pins.");
+        if (reason.includes("compatibility evidence"))
+            throw new Error("Database image lacks matching completed compatibility evidence.");
+        throw new Error("Rust release planner rejected " + command + ".");
+    }
+}
+
 let summaryBytes;
 function legacySummary() {
     if (!summaryBytes) {
-        const env = {CARGO_PROFILE_DEV_DEBUG: "0", CARGO_INCREMENTAL: "0"};
-        for (const key of ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME", "TMPDIR"])
-            if (process.env[key]) env[key] = process.env[key];
-        summaryBytes = reviewedSummary(execFileSync("cargo", [
-            "+" + RUST_TOOLCHAIN, "run", "--quiet", "--locked", "--manifest-path",
-            COMPOSE_TOOL + "/Cargo.toml", "--bin", "migration-history", "--", "database-summary",
-        ], {
-            cwd: fileURLToPath(new URL("../../../", import.meta.url)), env,
-            timeout: 300000, maxBuffer: 65536, stdio: ["ignore", "pipe", "pipe"],
-        }));
+        const {query} = checkoutPlanner("release-summary");
+        summaryBytes = reviewedSummary(Buffer.from(query, "utf8"));
     }
     return Buffer.from(summaryBytes);
 }
@@ -705,24 +723,6 @@ function collectTree(
     visit(directory, "");
 }
 
-// Read each Compose service's immutable digest pin from actual source.
-function serviceImages(text) {
-    const result = [];
-    let service;
-    for (const line of text.split("\n")) {
-        const key = /^ {2}([a-z][a-z0-9-]*):\s*$/.exec(line);
-        if (key) service = key[1];
-        const image = /^ {4}image:\s*([^#]+?)\s*$/.exec(line);
-        if (image) {
-            const value = image[1].replace(/^["']|["']$/g, "");
-            if (!service || !IMMUTABLE_IMAGE.test(value))
-                throw new Error("Runtime images require immutable digest pins.");
-            result.push({service, image: value});
-        }
-    }
-    return result;
-}
-
 // Only older, partial compatibility proofs require the original SQL bytes.
 // A proof of the exact installed inventory can use the pinned metadata.
 function releaseHistory(root, tracked, baseline, storageOnly) {
@@ -732,130 +732,32 @@ function releaseHistory(root, tracked, baseline, storageOnly) {
     if (existsSync(file)) {
         plainFile(file, root);
         const proof = JSON.parse(readWorkerInput(file).toString("utf8"));
-        if (!matchesInstalledInventory(proof.migrationInventory))
+        if (!checkoutPlanner("release-prefix", proof.migrationInventory).installed)
             return migrationSources(root, tracked);
     }
     return installedHistory(root, tracked, baseline);
 }
 
 // Bind the expected service inventory and PostgreSQL proof to exact release migrations.
-function legacyRuntimeMetadata(sourceRoot, migrations, installedInventory) {
-    const images = [
-        ...serviceImages(
-            readFileSync(
-                join(sourceRoot, "deploy/hostinger/selfhost/compose.yml"),
-                "utf8",
-            ),
-        ),
-        ...serviceImages(
-            readFileSync(join(sourceRoot, "deploy/hostinger/compose.yml"), "utf8"),
-        ),
-    ].sort((a, b) => a.service.localeCompare(b.service));
-    const expected = [
-        "api-gw",
-        "auth",
-        "db",
-        "functions",
-        "mail-relay",
-        "mailpit",
-        "realtime",
-        "rest",
-        "storage",
-        "web",
-    ].sort();
-    if (
-        JSON.stringify(images.map((item) => item.service).sort()) !==
-        JSON.stringify(expected)
-    ) {
-        throw new Error("The reviewed runtime service set changed.");
-    }
-    const database = images.find((item) => item.service === "db").image;
-    const major = /^supabase\/postgres:(\d+)\./.exec(database)?.[1];
-    if (major !== "17")
-        throw new Error(
-            "PostgreSQL major upgrades require a separate reviewed procedure.",
-        );
-    const provenance = JSON.parse(
-        readFileSync(
-            join(
-                sourceRoot,
-                "deploy/hostinger/selfhost/postgres-upgrade-provenance.json",
-            ),
-            "utf8",
-        ),
-    );
-    const required = [
-        "candidateRestorePassed",
-        "migrationSourcesExact",
-        "roleAndMembershipExact",
-        "persistentFilesExact",
-    ];
-    const manual =
-        provenance.schemaVersion === 1 &&
-        provenance.reviewed === true &&
-        provenance.targetImage === database &&
-        provenance.validation?.helperSelfTestPassed === true &&
-        required.every((field) => provenance[field] === true);
-    let generated = false;
-    if (existsSync(join(sourceRoot, PG_PROOF))) {
-        const proof = JSON.parse(readFileSync(join(sourceRoot, PG_PROOF), "utf8"));
-        const inventory = migrations
-            .map(({path, sha256}) => ({path, sha256}))
-            .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-        // A completed image-upgrade proof remains valid when later application
-        // migrations append to its byte-exact history. Fresh image promotion still
-        // requires a proof of the complete candidate inventory.
-        const proven = proof.migrationInventory;
-        const unchangedPrefix = installedInventory
-            ? matchesInstalledInventory(proven)
-            : Array.isArray(proven) &&
-            proven.length > 0 &&
-            proven.length <= inventory.length &&
-            proven.every(
-                (entry, index) =>
-                    entry !== null &&
-                    typeof entry === "object" &&
-                    JSON.stringify(Object.keys(entry).sort()) ===
-                    JSON.stringify(["path", "sha256"]) &&
-                    entry.path === inventory[index].path &&
-                    entry.sha256 === inventory[index].sha256,
-            );
-        generated =
-            proof.schemaVersion === 1 &&
-            proof.postgresMajor === 17 &&
-            proof.requiresLiveDataPreflight === true &&
-            typeof proof.sourceCommit === "string" &&
-            SHA.test(proof.sourceCommit) &&
-            PG_IMAGE.test(proof.sourceImage ?? "") &&
-            PG_IMAGE.test(proof.targetImage ?? "") &&
-            proof.sourceImage !== proof.targetImage &&
-            proof.targetImage === database &&
-            unchangedPrefix &&
-            proof.migrationInventorySha256 === hash(JSON.stringify(proven)) &&
-            proof.validation?.kind === "isolated-selfhost-upgrade-fixture" &&
-            [
-                "passed",
-                "migrationSourcesExact",
-                "existingCredentialsAndFileExact",
-                "roleAndMembershipExact",
-            ].every((field) => proof.validation[field] === true);
-        if (!generated)
-            throw new Error(
-                "PostgreSQL candidate proof lacks exact completed compatibility evidence.",
-            );
-    }
-    if (!manual && !generated)
-        throw new Error(
-            "Database image lacks matching completed compatibility evidence.",
-        );
-    return {
-        postgresMajor: 17,
-        reviewed: true,
-        images,
-        ...(generated
-            ? {requiresLiveDataPreflight: true, postgresCandidateProof: PG_PROOF}
-            : {}),
+// The mixed profile uses the same Rust admission checks with or without
+// packaged Rust services. Read the actual staged inputs through the pinned
+// directory, preserving proof field order for the inventory digest.
+function stagedRuntime(stage, migrations, installed, switches) {
+    const decode = new TextDecoder("utf-8", {fatal: true});
+    const read = path => decode.decode(readFileSync(join(stage, path)));
+    const inputs = {
+        backend: read(COMPOSE_FILE),
+        web: read(WEB_COMPOSE),
+        provenance: JSON.parse(read("deploy/hostinger/selfhost/postgres-upgrade-provenance.json")),
+        installed,
+        switches,
+        migrations: migrations.map(({path, sha256}) => ({path, sha256})),
     };
+    if (existsSync(join(stage, PG_PROOF))) {
+        inputs.proof = JSON.parse(read(PG_PROOF));
+        inputs.inventoryWire = JSON.stringify(inputs.proof.migrationInventory);
+    }
+    return renderRuntime(checkoutPlanner, inputs, false).runtime;
 }
 
 // Reject known server-secret patterns before including content in a distributable release.
@@ -1013,14 +915,10 @@ export function createRelease(options) {
         for (const [file, bytes] of history.archived) {
             prefix.push({path: "supabase/migrations/" + file, version: file.slice(0, 14), sha256: hash(bytes)});
         }
-        // Match the updater's canonical, key-sorted inventory of applied sources.
-        const sha256 = hash(JSON.stringify(prefix.map(({version, sha256}) => ({sha256, version}))));
-        if (options.installedBaseline !== "d9d0bed6" || prefix.length !== 784 ||
-            prefix.at(-1).version !== "20261213161000" ||
-            sha256 !== "c2024add8f4ad4d00782487dba8aa62aadd6a9ec53df74dedc50f05004b71110") {
+        installedMigrationPrefix = checkoutPlanner("release-prefix",
+            prefix.map(({path, sha256}) => ({path, sha256}))).installed;
+        if (options.installedBaseline !== "d9d0bed6" || !installedMigrationPrefix)
             throw new Error("Unverified installed migration baseline.");
-        }
-        installedMigrationPrefix = {count: prefix.length, through: prefix.at(-1).version, sha256};
     }
     if (history.loose.length) {
         collectTree(sourceRoot, "supabase/migrations", "supabase/migrations", collected);
@@ -1283,7 +1181,7 @@ export function createRelease(options) {
                 throw new Error("Migration inventory changed during native release assembly.");
         }
         const runtime = rust ? nativeRuntime :
-            legacyRuntimeMetadata(stage, [...prefix, ...migrations], history.installed !== undefined);
+            stagedRuntime(stage, [...prefix, ...migrations], history.installed, switches);
         const list = join(stage, "release-files.list");
         writeFileSync(list, files.map((file) => file.path).join("\0") + "\0", {
             mode: 0o600,

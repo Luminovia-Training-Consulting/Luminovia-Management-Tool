@@ -5,27 +5,34 @@ const PREFIX_THROUGH: &str = "20261213161000";
 const PREFIX_SHA256: &str = "c2024add8f4ad4d00782487dba8aa62aadd6a9ec53df74dedc50f05004b71110";
 const INVENTORY_SHA256: &str = "0fb36a6501960888456504782d5cae634b06ce7127e0a1099ab7e91bbe2c3f3b";
 
+fn receipt() -> Value {
+    serde_json::json!({"count": PREFIX_COUNT, "through": PREFIX_THROUGH, "sha256": PREFIX_SHA256})
+}
+
 pub(super) fn baseline(input: &Value) -> bool {
-    input
-        == &serde_json::json!({"count": PREFIX_COUNT, "through": PREFIX_THROUGH, "sha256": PREFIX_SHA256})
+    input == &receipt()
 }
 
 pub(super) fn matches(proof: &Value, wire: Option<&str>) -> bool {
-    let Some(entries) = proof.get("migrationInventory").and_then(Value::as_array) else {
-        return false;
-    };
-    if entries.len() != PREFIX_COUNT {
-        return false;
-    }
-    let Some(encoded) = serde_json::to_vec(entries).ok() else {
-        return false;
-    };
-    if wire.map(str::as_bytes) != Some(encoded.as_slice())
-        || migration_history::sha256(&encoded) != INVENTORY_SHA256
-    {
-        return false;
-    }
+    proof
+        .get("migrationInventorySha256")
+        .and_then(Value::as_str)
+        == Some(INVENTORY_SHA256)
+        && wire.is_some_and(|text| reviewed(&proof["migrationInventory"], text.as_bytes()))
+}
 
+// Authenticate the original order of fields as well as the ordered path/hash
+// pairs. The controller's version-only digest uses a different key order.
+fn reviewed(inventory: &Value, wire: &[u8]) -> bool {
+    if migration_history::sha256(wire) != INVENTORY_SHA256 {
+        return false;
+    }
+    let Some(entries) = inventory.as_array() else {
+        return false;
+    };
+    if entries.len() != PREFIX_COUNT || serde_json::to_vec(entries).ok().as_deref() != Some(wire) {
+        return false;
+    }
     let mut rows = Vec::with_capacity(entries.len());
     let mut previous = "";
     for entry in entries {
@@ -56,13 +63,26 @@ pub(super) fn matches(proof: &Value, wire: Option<&str>) -> bool {
     let Ok(encoded_rows) = serde_json::to_vec(&rows) else {
         return false;
     };
-    if migration_history::sha256(&encoded_rows) != PREFIX_SHA256 {
-        return false;
+    migration_history::sha256(&encoded_rows) == PREFIX_SHA256
+}
+
+/// A partial proof is a valid reason to require the original archive. It
+/// cannot authorize the metadata-only path. Invalid transport is an error.
+pub(crate) fn release_prefix() -> std::io::Result<()> {
+    use std::io::{self, Read};
+    const LIMIT: u64 = 4 * 1024 * 1024;
+    let mut bytes = Vec::new();
+    io::stdin().lock().take(LIMIT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > LIMIT {
+        return Err(io::Error::other("oversized release inventory"));
     }
-    proof
-        .get("migrationInventorySha256")
-        .and_then(Value::as_str)
-        == Some(INVENTORY_SHA256)
+    let entries: Value = serde_json::from_slice(&bytes)?;
+    let installed = reviewed(&entries, &bytes).then(receipt);
+    serde_json::to_writer(
+        io::stdout().lock(),
+        &serde_json::json!({"installed":installed}),
+    )?;
+    Ok(())
 }
 
 /// Older image evidence may precede later application migrations. Compare
@@ -112,4 +132,36 @@ pub(super) fn valid_rows(rows: &[Value], installed: bool) -> bool {
         previous = version;
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn partial_wire_cannot_be_used_as_installed_evidence() {
+        let wire = r#"[{"path":"supabase/migrations/20261115111133_fixture.sql","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]"#;
+        let entries: Value = serde_json::from_str(wire).unwrap();
+        let proof = json!({
+            "migrationInventory": entries,
+            "migrationInventorySha256": migration_history::sha256(wire.as_bytes())
+        });
+        let staged = entries.as_array().unwrap();
+        assert!(valid_rows(staged, false));
+        assert!(prefix(&proof, Some(wire), staged));
+        assert!(!matches(&proof, Some(wire)));
+        assert!(!reviewed(&entries, wire.as_bytes()));
+        assert!(!valid_rows(staged, true));
+        assert!(!prefix(&proof, Some("[]"), staged));
+    }
+
+    #[test]
+    fn installed_receipt_requires_the_exact_pinned_shape() {
+        let mut installed = receipt();
+        assert!(baseline(&installed));
+        installed["extra"] = json!(true);
+        assert!(!baseline(&installed));
+        assert!(!baseline(&Value::Null));
+    }
 }

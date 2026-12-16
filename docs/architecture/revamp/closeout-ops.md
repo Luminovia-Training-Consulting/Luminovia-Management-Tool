@@ -30,6 +30,14 @@ Der Rust-Planer prüft mit `release-services` die vollständige Ausgabe von `git
 
 Die beiden Rust-Tests im Modul `artifacts/services.rs` bestanden. Im lokalen Abgleich mit Git und der Node-Aufrufstelle stimmten alle 58 Dateien im eigenständigen und alle 60 Dateien im Übergangsprofil überein. Für beide Profile wurde zusätzlich eine unvollständige Liste abgelehnt. Drei ausgewählte Node-Pakettests für Überwachung, Dateipfade und Symlinks bestanden ebenfalls.
 
+## Releaseprüfung für gemischte Pakete
+
+Auch Pakete ohne mitgelieferte Rust-Dienste durchlaufen `release-runtime mixed`. Der Rust-Planer des Paketbaus prüft die Compose-Dateien aus dem vorbereiteten Paket, die Dienstliste, feste Image-Digests, die neun Datenbank-Mounts und die Freigabe des PostgreSQL-17-Images. Ein ungültiger Kandidatennachweis blockiert die Veröffentlichung auch bei vorhandener manueller Freigabe.
+
+Bei älteren Imagenachweisen prüft `release-prefix` die exakten, geordneten Pfade und SHA-256-Werte der 784 Migrationen sowie die Prüfsumme über Versionen und Inhalte. Ein Teilnachweis erfordert das authentifizierte Archiv. Die Prüfung gleicht ihn mit dem Anfang der Paketliste ab. Nur bei vollständigem Nachweis kann der Paketbau für diesen Vergleich die freigegebenen Metadaten verwenden. Der installierte Datenbankstand ist davon unabhängig auf dem Zielhost zu prüfen.
+
+Im lokalen Test mit den Compose-Dateien des Repositories ergaben vollständiges Archiv und freigegebene Metadaten dieselben zehn Image-Einträge. Die Pakettests decken außerdem abweichende Startskripte, fehlende Archive, geänderte Reihenfolgen und die Ablehnung vor der Veröffentlichung ab.
+
 ## Academy-Export
 
 Der Rust-Operator `luminovia-academy --offboard` prüft die Installation und die privaten Container, liest den Datenbestand und verifiziert Größe und SHA-256 jeder Datei. Er übergibt den ZIP-Datenstrom direkt an `age` und veröffentlicht das verschlüsselte Archiv nach erfolgreicher Abschlussprüfung. Die Schritte `--offboard-read` und `--offboard-filter` sind intern. Der Export benötigt auf dem Linux-Host Root-Rechte, die Docker-CLI mit Compose und `age`. Python und Node sind für den Export entfallen.
