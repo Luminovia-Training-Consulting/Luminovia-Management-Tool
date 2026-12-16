@@ -200,6 +200,13 @@ and are checked separately. Worker role, search path, and timeout settings
 are transaction-local bound values. The learning scanner locks 19 relations
 sequentially to preserve permission checks after lock waits.
 
+A PostgreSQL 17.12 fixture compared the original operational workspace write
+with the bound DAO. The same role could insert through the workspace view
+without a read grant. The workspace row, business activity and
+`course.contact_changed` transition matched the original statement. The
+published DAO uses the same query builder. The rollback fixture also checked
+the original and bound enquiry projections under `FOR SHARE` and `FOR UPDATE`.
+
 Install the reader rules before enabling the new DAO statements. Refresh
 the forecast offer inputs, confirmed claims, active sessions, base and
 staff session views together. Open internal prices require gross access.

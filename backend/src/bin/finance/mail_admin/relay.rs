@@ -1,8 +1,11 @@
 use hmac::{Hmac, Mac};
-use reqwest::{Client, redirect::Policy};
+use reqwest::Client;
+#[cfg(unix)]
+use reqwest::redirect::Policy;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::Sha256;
+#[cfg(unix)]
 use std::{
     fs::{self, OpenOptions},
     io::Read,
@@ -12,6 +15,7 @@ use std::{
 };
 use zeroize::Zeroizing;
 
+#[cfg(unix)]
 const TOKEN_FILE: &str = "/run/credentials/luminovia-finance.service/mail-control.token";
 const ENDPOINT: &str = "http://127.0.0.1:18768/connection-test";
 const MAX_RESPONSE: usize = 16 * 1024;
@@ -31,6 +35,7 @@ pub(super) struct Relay {
 }
 
 impl Relay {
+    #[cfg(unix)]
     pub(super) fn load() -> Result<Self, &'static str> {
         let path = Path::new(TOKEN_FILE);
         let before = fs::symlink_metadata(path).map_err(|_| "mail relay unavailable")?;
@@ -86,6 +91,12 @@ impl Relay {
             token: bytes,
             client,
         })
+    }
+
+    // Systemd credential validation is available on Unix only.
+    #[cfg(not(unix))]
+    pub(super) fn load() -> Result<Self, &'static str> {
+        Err("mail relay unavailable")
     }
 
     pub(super) async fn execute(&self, id: &str, recipient: Option<&str>) -> Result<Value, ()> {
