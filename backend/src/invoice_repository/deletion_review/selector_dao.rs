@@ -2,6 +2,9 @@
 //! review fingerprints. Only rebuilt Scope expressions reach this module.
 //! Never pass plan JSON, SQL supplied by a caller or database row data here.
 use super::*;
+pub(super) mod appeal;
+#[cfg(test)]
+mod appeal_test_dao;
 pub(super) mod chat;
 #[cfg(test)]
 mod chat_test_dao;
@@ -12,6 +15,9 @@ pub(super) mod document;
 #[cfg(test)]
 mod document_test_dao;
 mod frozen;
+pub(super) mod request;
+#[cfg(test)]
+mod request_test_dao;
 use sea_query::{Expr, ExprTrait};
 use std::fmt::Write as _;
 
@@ -80,6 +86,12 @@ pub(super) fn predicate(input: &str) -> Result<Expr> {
         return Ok(condition);
     }
     if let Some(condition) = document::lower(input)? {
+        return Ok(condition);
+    }
+    if let Some(condition) = request::lower(input)? {
+        return Ok(condition);
+    }
+    if let Some(condition) = appeal::lower(input)? {
         return Ok(condition);
     }
     compatibility(input)

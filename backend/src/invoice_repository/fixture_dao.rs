@@ -69,7 +69,9 @@ pub(super) async fn begin() -> Fixture {
 // Use identical schema mappings for creation and insertion.
 fn relation(name: Name) -> (Name, Name) {
     match name {
-        "course_sessions" | "messages" | "document_versions" => ("public", name),
+        "course_sessions" | "messages" | "document_versions" | "job_claims" | "notifications" => {
+            ("public", name)
+        }
         _ => ("private", name),
     }
 }

@@ -90,6 +90,7 @@ pub(super) async fn run(db: &mut PgConnection, c: &Catalog, a: &Actor, id: &str)
         let messages = array(&messages);
         let w = Keys::new(&w);
         let subs = Keys::new(&subs);
+        let replacement_requests = selector_dao::request::replacements(&repl);
         let repl = Keys::new(&repl);
         let cl = Keys::new(&claims);
         s.add("private.claim_revenue_ledger", key_filter::ledger(&id, &cl));
@@ -102,11 +103,7 @@ pub(super) async fn run(db: &mut PgConnection, c: &Catalog, a: &Actor, id: &str)
         );
         s.add("private.job_substitutions", Key::Id.many(&subs));
         s.add("private.replacement_offers", Key::Id.many(&repl));
-        let r = repl.to_string().replace("::uuid[]", "::text[]");
-        s.add(
-            "private.replacement_requests",
-            format!("x.result->>'id'=any({r}) or x.payload->>'offer'=any({r})"),
-        );
+        s.add("private.replacement_requests", replacement_requests);
         notice+=&format!(" or (x.kind='chat_message' and x.resource_id=any({messages}))
         or (x.kind in ('claim_confirmed', 'claim_cancelled') and x.resource_id=any({cl}))
         or (x.kind='session_reminder' and x.resource_id=any({sessions}))
@@ -119,21 +116,18 @@ pub(super) async fn run(db: &mut PgConnection, c: &Catalog, a: &Actor, id: &str)
     s.merge();
     s.drafts();
     if a.admin {
-        let select = format!(" in(select id from public.job_claims where job_id='{id}'::uuid)");
+        use selector_dao::appeal::Link;
         s.add(
             "private.assignment_removal_appeals",
-            format!("x.claim_id{select}"),
+            Link::Appeal.fingerprint(&id),
         );
-        let n = format!("kind='course_assignment_removal_appeal' and resource_id{select}");
-        s.add("public.notifications", &n);
+        s.add("public.notifications", Link::Notice.fingerprint(&id));
+        let outbox = Link::Outbox.fingerprint(&id);
         for t in [
             "private.notification_email_outbox",
             "private.notification_push_outbox",
         ] {
-            s.add(
-                t,
-                format!("x.notification_id in(select id from public.notifications where {n})"),
-            );
+            s.add(t, &outbox);
         }
     }
     for t in [

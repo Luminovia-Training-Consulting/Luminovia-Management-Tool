@@ -504,6 +504,15 @@ referenced columns. This avoids rewriting quoted key values like `x.notes`
 when joining parent and child. Every column pair must match. Child coverage
 and the existing treatment of unknown values remain specific to each mode.
 
+Lifecycle requests use separate JSON key sets for jobs and claims. Only the
+UUID result column can match either set. A merged selection still uses at
+most three bound arrays. Replacement requests check the result ID or the
+offer recorded in the payload. JSON values remain case-sensitive text.
+The appeal selector checks the job through its claims. The notice and
+delivery selectors additionally require the assignment removal appeal
+kind. Mixed notification selectors that include receipts still pass
+through the compatibility adapter.
+
 One transitional selector adapter remains in `deletion_review/selector_dao.rs`
 for mixed columns, nested queries, JSON and other complex rules.
 It consumes only scope predicates reconstructed by Rust. Previously saved
@@ -656,8 +665,8 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 729 files for review. Six of these files contain
-course, chat and document ownership fingerprints and their comparison tests. The previous amendment
+The current scan flagged 731 files for review. Eight of these files contain
+course, chat, appeal and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
 flagged because its variable name and SeaQuery table builder form a pair
 of tokens recognized by the scanner. No DDL text is embedded there. Comments, documentation
@@ -710,8 +719,8 @@ Run these five checks with the Rust backend feature set above and
 
 Use a separate local database named `lum_dao_contracts` with an empty
 `private` schema owned by the test login. The ownership tests also require permission
-to create `public.course_sessions`, `public.messages` and
-`public.document_versions` in that disposable database.
+to create `public.course_sessions`, `public.messages`, `public.document_versions`,
+`public.job_claims` and `public.notifications` in that disposable database.
 An existing table aborts the test before any rows are inserted. Set `LUMINOVIA_DAO_FIXTURE_SOCKET`
 to its absolute Unix socket directory. In `backend/` run
 `cargo test --locked --features finance-db --lib -- --ignored --test-threads=1`
@@ -720,7 +729,8 @@ contracts alone, add the test name filters `payload_dao_reads`,
 `pending_path_attempt`, `grading_keeps`, `selected_financial`,
 `removal_details_preserve`, `slot_dao_locks`, `deletion_key_filters`,
 `endpoint_arrays_keep`, `course_owned_selectors`, `chat_message_selectors`,
-`document_links_resolve` and `reference_checks_preserve` after the test options.
+`document_links_resolve`, `reference_checks_preserve`,
+`lifecycle_and_replacement_request_keys` and `job_appeal_selectors` after the test options.
 
 The test-only fixture builds tables with SeaQuery and binds row values
 through the regular SQLx adapter. A collision with an existing table fails
