@@ -4,7 +4,7 @@
  * images; worker artifacts retain locked dependencies and license evidence.
  */
 import {compatibilityContracts} from "../../../scripts/revamp/generate-portal-registry.mjs";
-import {installedHistory, migrationSources, storageOnlyHistory, storageOnlyMode} from "../../../scripts/migration-history.mjs";
+import {archivePath, migrationSources, storageOnlyMode} from "../../../scripts/migration-history.mjs";
 import {execFileSync} from "node:child_process";
 import {createHash} from "node:crypto";
 import {closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync,} from "node:fs";
@@ -505,12 +505,18 @@ function checkoutPlanner(command, input, ...args) {
             COMPOSE_TOOL + "/Cargo.toml", "--bin", "migration-history", "--", command, ...args,
         ], {
             cwd: fileURLToPath(new URL("../../../", import.meta.url)), env,
-            timeout: 300000, maxBuffer: 131072, stdio: ["pipe", "pipe", "pipe"],
+            timeout: 300000, maxBuffer: command === "installed-sources" ? 4 * 1024 * 1024 : 131072, stdio: ["pipe", "pipe", "pipe"],
             input: JSON.stringify(input ?? {}),
         }).toString("utf8"));
     } catch (error) {
         // Never forward arbitrary compiler diagnostics or staged file contents.
         const reason = error.stderr?.toString("utf8") ?? "";
+        if (command === "installed-sources") {
+            for (const message of ["Storage-only releases cannot include SQL migrations.",
+                "Invalid migration source directory", "Migration overlaps or predates the archived history"])
+                if (reason.includes(message)) throw new Error(message);
+            throw new Error("Unverified installed migration baseline.");
+        }
         if (reason.includes("unreviewed database initialization mounts"))
             throw new Error("Unreviewed database initialization mounts.");
         if (reason.includes("major upgrades"))
@@ -728,7 +734,7 @@ function collectTree(
 // Only older, partial compatibility proofs require the original SQL bytes.
 // A proof of the exact installed inventory can use the pinned metadata.
 function releaseHistory(root, tracked, baseline, storageOnly) {
-    if (storageOnly) return storageOnlyHistory(root, tracked, baseline);
+    if (storageOnly) return installedSources(root, tracked, baseline, "storage");
     if (baseline === undefined) return migrationSources(root, tracked);
     const file = join(root, PG_PROOF);
     if (existsSync(file)) {
@@ -737,7 +743,16 @@ function releaseHistory(root, tracked, baseline, storageOnly) {
         if (!checkoutPlanner("release-prefix", proof.migrationInventory).installed)
             return migrationSources(root, tracked);
     }
-    return installedHistory(root, tracked, baseline);
+    return installedSources(root, tracked, baseline, "incremental");
+}
+
+function installedSources(root, tracked, build, mode) {
+    if (typeof build !== "string") throw new Error("Unverified installed migration baseline.");
+    const {loose, installed} = checkoutPlanner("installed-sources", {}, resolve(root), build,
+        tracked === null ? "fixture" : tracked.has(archivePath) ? "tracked" : "absent", mode);
+    // Keep signed manifest field order stable across the JSON transport.
+    const {count, through, sha256} = installed;
+    return {archived: new Map(), loose, installed: {count, through, sha256}};
 }
 
 // Bind the expected service inventory and PostgreSQL proof to exact release migrations.

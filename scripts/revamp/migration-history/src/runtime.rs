@@ -1,8 +1,9 @@
 //! Build the release runtime contract from the exact rendered
-//! Compose text. Neither the migration archive nor a database is opened.
+//! Compose text. Only installed-source inspection reads the archive.
 pub(super) mod candidate;
 mod gateway;
 pub(crate) mod images;
+pub(crate) mod installed;
 mod inventory;
 pub(super) mod journal;
 pub(super) use inventory::release_prefix;

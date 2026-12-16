@@ -104,14 +104,6 @@ function migrationTail(root, hasBaseline) {
   return loose;
 }
 
-// The controller verifies the version and content inventory against installed
-// rows. Image proofs additionally bind the exact reviewed filenames.
-const installedPrefix = Object.freeze({
-  count: 784,
-  through: lastPrefixVersion,
-  sha256: "c2024add8f4ad4d00782487dba8aa62aadd6a9ec53df74dedc50f05004b71110",
-});
-
 export function storageOnlyMode() {
   const mode = process.env.PORTAL_RUST_STORAGE_ONLY ?? "0";
   if (mode !== "0" && mode !== "1")
@@ -122,31 +114,6 @@ export function storageOnlyMode() {
 export function requireReplayMode() {
   if (storageOnlyMode())
     throw new Error("Storage-only mode forbids SQL replay. Use a separate isolated rehearsal.");
-}
-
-export function storageOnlyHistory(root, tracked, build) {
-  const history = installedHistory(root, tracked, build);
-  if (history.loose.length)
-    throw new Error("Storage-only releases cannot include SQL migrations.");
-  return history;
-}
-
-export function installedHistory(root, tracked, build) {
-  if (build !== "d9d0bed6")
-    throw new Error("Unverified installed migration baseline.");
-  const info = lstatSync(join(root, archivePath), { throwIfNoEntry: false });
-  if (info || tracked?.has(archivePath)) {
-    if (!info?.isFile() || info.size > 4 * 1024 * 1024 ||
-        (tracked && !tracked.has(archivePath)) ||
-        digest(readFileSync(join(root, archivePath))) !==
-          "afdb96f29ec8011e1768913fc642983dc3828f56da44d0c51ce3254e98f48e3f")
-      throw new Error("Unverified installed migration baseline.");
-  }
-  return {
-    archived: new Map(),
-    loose: migrationTail(root, true),
-    installed: { ...installedPrefix },
-  };
 }
 
 /** Git identity for comparing packed bytes with the original tracked files. */

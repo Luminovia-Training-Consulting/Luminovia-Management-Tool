@@ -1,11 +1,11 @@
 use serde_json::Value;
 
 const PREFIX_COUNT: usize = 784;
-const PREFIX_THROUGH: &str = "20261213161000";
+pub(super) const PREFIX_THROUGH: &str = "20261213161000";
 const PREFIX_SHA256: &str = "c2024add8f4ad4d00782487dba8aa62aadd6a9ec53df74dedc50f05004b71110";
 const INVENTORY_SHA256: &str = "0fb36a6501960888456504782d5cae634b06ce7127e0a1099ab7e91bbe2c3f3b";
 
-fn receipt() -> Value {
+pub(super) fn receipt() -> Value {
     serde_json::json!({"count": PREFIX_COUNT, "through": PREFIX_THROUGH, "sha256": PREFIX_SHA256})
 }
 

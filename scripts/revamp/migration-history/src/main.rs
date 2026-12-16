@@ -136,6 +136,42 @@ fn main() -> io::Result<()> {
             print!("{}", summary::render());
             return Ok(());
         }
+        [cmd, root, build, tracking, mode] if cmd == "installed-sources" => {
+            let tracked = match tracking.to_str() {
+                Some("tracked") => Some(true),
+                Some("absent") => Some(false),
+                Some("fixture") => None,
+                _ => return Err(io::Error::other("invalid archive tracking state")),
+            };
+            let storage_only = match mode.to_str() {
+                Some("storage") => true,
+                Some("incremental") => false,
+                _ => return Err(io::Error::other("invalid installed source mode")),
+            };
+            let receipt = runtime::installed::inspect(
+                Path::new(root),
+                build.to_str().unwrap_or_default(),
+                tracked,
+                storage_only,
+            )?;
+            println!("{receipt}");
+            return Ok(());
+        }
+        [cmd, root, build] if cmd == "verify-installed-proof" => {
+            // Validate both the local source boundary and the proof on the
+            // prebuilt verifier, with no second process or SQL replay.
+            if runtime::installed::inspect(
+                Path::new(root),
+                build.to_str().unwrap_or_default(),
+                None,
+                true,
+            )
+            .is_err()
+            {
+                return Err(io::Error::other("Unverified installed migration baseline."));
+            }
+            return runtime::candidate::check("installed");
+        }
         [cmd, scope] if cmd == "verify-pg-proof" => {
             if let Err(error) = runtime::candidate::check(scope.to_str().unwrap_or_default()) {
                 eprintln!("{error}");
@@ -194,7 +230,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             return Err(io::Error::other(
-                "usage: academy-inventory ROOT | academy-release-inventory COMMIT | academy-upgrade ROOT ID EDITION RUNTIME COMMIT LICENCE PUBLIC_KEY | academy-fixture ROOT ID EDITION CONTAINER DATABASE | optional-service-inventory | maintenance-queries | maintenance-replay FILENAME TIMEOUT_MS | verify-journal prefix|complete | verify-pg-proof structure|installed|candidate | database-summary | release-summary | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
+                "usage: academy-inventory ROOT | academy-release-inventory COMMIT | academy-upgrade ROOT ID EDITION RUNTIME COMMIT LICENCE PUBLIC_KEY | academy-fixture ROOT ID EDITION CONTAINER DATABASE | optional-service-inventory | maintenance-queries | maintenance-replay FILENAME TIMEOUT_MS | verify-journal prefix|complete | installed-sources ROOT BUILD tracked|absent|fixture storage|incremental | verify-installed-proof ROOT BUILD | verify-pg-proof structure|installed|candidate | database-summary | release-summary | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
             ));
         }
     };

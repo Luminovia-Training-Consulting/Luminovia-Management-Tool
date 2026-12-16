@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import {execFileSync, spawnSync} from "node:child_process";
 import {createHash} from "node:crypto";
 import {lstatSync} from "node:fs";
-import {requireReplayMode, storageOnlyHistory, storageOnlyMode} from "../../../scripts/migration-history.mjs";
+import {requireReplayMode, storageOnlyMode} from "../../../scripts/migration-history.mjs";
 import {lstat, mkdir, readdir, readFile, writeFile} from "node:fs/promises";
 import {dirname, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -734,14 +734,6 @@ export function migrationInventory(root = ROOT) {
     return maintenanceInventory(root).migrationInventory;
 }
 
-// Validate the installed baseline before using its compact proof identity.
-// Only an isolated compatibility runner needs to read the original SQL.
-function useInstalledInventory(root) {
-    if (!storageOnlyMode()) return false;
-    storageOnlyHistory(root, undefined, process.env.PORTAL_KVM_BASELINE ?? "d9d0bed6");
-    return true;
-}
-
 // The signing job builds from its clean base checkout before receiving
 // candidate artifacts or a token. Never resolve a tool inside a candidate.
 let localVerifier;
@@ -812,14 +804,17 @@ export function verifiedJournalCount(expected, records, complete) {
     return records.length;
 }
 
-function checkProof(proof, scope, expected) {
+function checkProof(proof, scope, expected, root) {
     const input = JSON.stringify({
         proof,
         inventoryWire: JSON.stringify(proof?.migrationInventory ?? []),
         expected,
     });
     assert(Buffer.byteLength(input) <= 16 * 1024 * 1024, "Oversized PostgreSQL candidate input.");
-    const result = spawnSync(proofVerifier(), ["verify-pg-proof", scope], {
+    const args = scope === "installed"
+        ? ["verify-installed-proof", resolve(root), process.env.PORTAL_KVM_BASELINE ?? "d9d0bed6"]
+        : ["verify-pg-proof", scope];
+    const result = spawnSync(proofVerifier(), args, {
         cwd: ROOT, env: {}, input, encoding: "utf8", timeout: 30000, maxBuffer: 4096,
     });
     if (result.status === 1 && !result.error)
@@ -829,7 +824,7 @@ function checkProof(proof, scope, expected) {
 }
 
 export function assertPgInventory(proof, root = ROOT) {
-    if (useInstalledInventory(root)) return checkProof(proof, "installed");
+    if (storageOnlyMode()) return checkProof(proof, "installed", undefined, root);
     checkProof(proof, "candidate", migrationInventory(root));
 }
 
