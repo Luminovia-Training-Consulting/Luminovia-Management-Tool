@@ -6,21 +6,22 @@ use sea_query::{Asterisk, Query};
 use sha2::{Digest, Sha256};
 use sqlx::{Column, Connection, PgConnection, Row, TypeInfo, ValueRef, postgres::PgConnectOptions};
 use std::path::Path;
-pub(super) async fn scan(socket: &Path, database: &str) -> Result<Tables> {
+pub(super) async fn scan(socket: &Path, database: &str) -> Result<super::Snapshot> {
     let options = PgConnectOptions::new()
         .socket(socket)
         .database(database)
         .application_name("luminovia-retained-data")
         .options([
             ("row_security", "off"),
+            ("default_transaction_read_only", "on"),
+            ("default_transaction_isolation", "repeatable read"),
+            ("timezone", "UTC"),
             ("search_path", "pg_catalog"),
             ("lock_timeout", "3s"),
             ("statement_timeout", "5min"),
         ]);
     let mut conn = PgConnection::connect_with(&options).await?;
-    let mut tx = conn
-        .begin_with("begin isolation level repeatable read, read only")
-        .await?;
+    let mut tx = conn.begin().await?;
     let (sql, args) = statement(
         Query::select()
             .columns(["schemaname", "tablename"])
@@ -69,6 +70,14 @@ pub(super) async fn scan(socket: &Path, database: &str) -> Result<Tables> {
         fingerprints.sort_unstable();
         tables.insert((schema, table), fingerprints);
     }
+    let metadata = [
+        ("schemas", schemas(&mut tx).await?),
+        ("columns", super::columns::scan(&mut tx).await?),
+        ("sequences", super::sequences::scan(&mut tx).await?),
+        ("roles", super::roles::scan(&mut tx).await?),
+        ("policies", super::policies::scan(&mut tx).await?),
+        ("routines", super::routines::scan(&mut tx).await?),
+    ];
     tx.rollback().await?;
     for (schema, table) in [
         ("auth", "users"),
@@ -81,6 +90,44 @@ pub(super) async fn scan(socket: &Path, database: &str) -> Result<Tables> {
         if !tables.contains_key(&(schema.to_owned(), table.to_owned())) {
             return Err("missing required table".into());
         }
+    }
+    Ok(super::Snapshot {
+        rows: tables,
+        metadata,
+    })
+}
+
+async fn schemas(conn: &mut PgConnection) -> Result<Tables> {
+    use sea_query::{Expr, ExprTrait, Func};
+    let (sql, args) = statement(
+        Query::select()
+            .column("nspname")
+            .expr(Func::cust("pg_catalog.pg_get_userbyid").arg(Expr::col("nspowner")))
+            .expr(Expr::col("nspacl").cast_as("text[]"))
+            .from(("pg_catalog", "pg_namespace")),
+    );
+    let mut tables = Tables::new();
+    for row in sqlx::query_with(sql, args).fetch_all(conn).await? {
+        let name: String = row.try_get(0)?;
+        if name.starts_with("pg_") || name == "information_schema" {
+            continue;
+        }
+        let owner: String = row.try_get(1)?;
+        let acl: Option<Vec<String>> = row.try_get(2)?;
+        let mut hashes = vec![super::digest(&[
+            Some(b"owner"),
+            Some(owner.as_bytes()),
+            Some(&[u8::from(acl.is_some())]),
+        ])];
+        if let Some(grants) = acl {
+            hashes.extend(
+                grants
+                    .iter()
+                    .map(|g| super::digest(&[Some(b"grant"), Some(g.as_bytes())])),
+            );
+        }
+        hashes.sort_unstable();
+        tables.insert((name, "schema".into()), hashes);
     }
     Ok(tables)
 }

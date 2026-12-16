@@ -1,9 +1,22 @@
 //! Offline equality check on two quiescent installations, never a migration.
 //! Reports differences without logging credentials, filenames or row values.
+#[path = "retained_data/columns_dao.rs"]
+mod columns;
 #[path = "retained_data/dao.rs"]
 mod dao;
+#[path = "retained_data/policies_dao.rs"]
+mod policies;
+#[path = "retained_data/roles_dao.rs"]
+mod roles;
+#[path = "retained_data/routines_dao.rs"]
+mod routines;
+#[path = "retained_data/sequences_dao.rs"]
+mod sequences;
+#[path = "retained_data/storage.rs"]
+mod storage;
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, fs, io::Read, path::Path, process::ExitCode};
+use std::{collections::BTreeMap, fs, path::Path, process::ExitCode};
+use storage::storage;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 type Fingerprint = [u8; 32];
@@ -20,55 +33,37 @@ fn field(h: &mut Sha256, value: Option<&[u8]>) {
     }
 }
 
-fn storage(root: &Path) -> Result<Vec<Fingerprint>> {
-    let mut files = vec![];
-    let mut pending = vec![root.to_owned()];
-    let mut buffer = vec![0; 128 * 1024];
-    let mut seen = 0;
-    while let Some(dir) = pending.pop() {
-        for item in fs::read_dir(dir)? {
-            let entry = item?;
-            seen += 1;
-            if seen > MAX_ITEMS {
-                return Err("storage limit exceeded".into());
-            }
-            let path = entry.path();
-            let kind = entry.file_type()?;
-            if kind.is_dir() {
-                pending.push(path);
-                continue;
-            }
-            if !kind.is_file() {
-                return Err("unexpected storage entry".into());
-            }
-            let mut hash = Sha256::new();
-            field(
-                &mut hash,
-                Some(path.strip_prefix(root)?.as_os_str().as_encoded_bytes()),
-            );
-            let mut file = fs::File::open(&path)?;
-            let before = file.metadata()?;
-            let mut bytes = 0;
-            loop {
-                let n = file.read(&mut buffer)?;
-                if n == 0 {
-                    break;
-                }
-                hash.update(&buffer[..n]);
-                bytes += n as u64;
-            }
-            let after = file.metadata()?;
-            if before.len() != bytes
-                || after.len() != bytes
-                || before.modified()? != after.modified()?
-            {
-                return Err("storage changed during scan".into());
-            }
-            files.push(hash.finalize().into());
+fn digest(fields: &[Option<&[u8]>]) -> Fingerprint {
+    let mut hash = Sha256::new();
+    for &value in fields {
+        field(&mut hash, value);
+    }
+    hash.finalize().into()
+}
+
+struct Snapshot {
+    rows: Tables,
+    metadata: [(&'static str, Tables); 6],
+}
+
+fn differences(label: &str, left: Tables, mut right: Tables) -> usize {
+    let mut changed = 0;
+    for (key, data) in left {
+        let Some(other) = right.remove(&key) else {
+            changed += 1;
+            eprintln!("missing {label} {key:?}");
+            continue;
+        };
+        let (removed, added) = difference(&data, &other);
+        if removed + added > 0 {
+            changed += 1;
+            eprintln!("{label} {key:?} unmatched source={removed} target={added}");
         }
     }
-    files.sort_unstable();
-    Ok(files)
+    for key in right.keys() {
+        eprintln!("additional {label} {key:?}");
+    }
+    changed + right.len()
 }
 
 // Inputs sorted by fingerprint. Equal rows with different multiplicity matter.
@@ -115,47 +110,42 @@ async fn run() -> Result<bool> {
         eprintln!("retained_data SOCKET_A DATABASE_A STORAGE_A SOCKET_B DATABASE_B STORAGE_B");
         return Err("invalid arguments".into());
     };
-    let (a, c, first, second) = (
+    let (a, c, first_path, second_path) = (
         fs::canonicalize(a)?,
         fs::canonicalize(c)?,
         fs::canonicalize(first)?,
         fs::canonicalize(second)?,
     );
-    if (a == c && before == after) || first.starts_with(&second) || second.starts_with(&first) {
+    if (a == c && before == after)
+        || first_path.starts_with(&second_path)
+        || second_path.starts_with(&first_path)
+    {
         return Err("separate snapshots required".into());
     }
     let left = dao::scan(&a, before.to_str().ok_or("database name")?).await?;
-    let mut right = dao::scan(&c, after.to_str().ok_or("database name")?).await?;
-    let x = storage(&first)?;
-    let y = storage(&second)?;
-    check_coverage(&left, &x)?;
-    check_coverage(&right, &y)?;
-    let mut changed = 0;
-    let count = left.len();
-    let mut rows = 0;
-    for (key, data) in left {
-        rows += data.len();
-        let Some(other) = right.remove(&key) else {
-            changed += 1;
-            eprintln!("missing table {key:?}");
-            continue;
-        };
-        let (removed, added) = difference(&data, &other);
-        if removed + added > 0 {
-            changed += 1;
-            eprintln!("table {key:?} unmatched source={removed} target={added}");
+    let right = dao::scan(&c, after.to_str().ok_or("database name")?).await?;
+    let x = storage(Path::new(first))?;
+    let y = storage(Path::new(second))?;
+    check_coverage(&left.rows, &x)?;
+    check_coverage(&right.rows, &y)?;
+    let count = left.rows.len();
+    let rows = left.rows.values().map(Vec::len).sum::<usize>();
+    let changed = differences("table", left.rows, right.rows);
+    let mut metadata_changes = 0;
+    for ((label, source), (other, target)) in left.metadata.into_iter().zip(right.metadata) {
+        if label != other {
+            return Err("metadata categories differ".into());
         }
-    }
-    changed += right.len();
-    for key in right.keys() {
-        eprintln!("additional table {key:?}");
+        let n = differences(label, source, target);
+        println!("differing_{label}={n}");
+        metadata_changes += n;
     }
     let (lost, new) = difference(&x, &y);
     println!(
         "source_tables={count} source_rows={rows} differing_tables={changed} source_files={} storage_source_only={lost} storage_target_only={new}",
         x.len()
     );
-    Ok(changed == 0 && lost == 0 && new == 0)
+    Ok(metadata_changes == 0 && changed == 0 && lost == 0 && new == 0)
 }
 
 #[tokio::main(flavor = "current_thread")]
