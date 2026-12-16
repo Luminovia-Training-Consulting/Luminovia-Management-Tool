@@ -57,8 +57,8 @@ pub(super) async fn payments(
 /// PostgreSQL's table-wide SHARE ROW EXCLUSIVE mode has no SeaQuery
 /// equivalent. Serialize journal clearing against concurrent relay writes.
 pub(super) async fn lock_journal(db: &mut PgConnection) -> Result<(), sqlx::Error> {
-    sqlx::query("lock table private.oversight_write_activity in share row exclusive mode")
-        .execute(db)
+    crate::transaction_dao::Operation::Oversight
+        .apply(db)
         .await?;
     Ok(())
 }

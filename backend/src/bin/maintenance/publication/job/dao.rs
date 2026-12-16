@@ -12,10 +12,8 @@ const NS: &str = "portal_publication";
 fn queue(open: bool) -> SelectStatement {
     let mut q = Query::select();
     q.expr(Expr::col(("j", "id")).cast_as("text"));
-    if open {
-        q.expr(Expr::col(("p", "reviewed_by")).cast_as("text"));
-    } else {
-        q.column(("p", "audience")).column(("j", "status"));
+    if !open {
+        q.column(("j", "status"));
     }
     q.from_as((NS, "jobs"), "j")
         .join_as(
@@ -41,11 +39,11 @@ fn queue(open: bool) -> SelectStatement {
         .lock_with_tables_behavior(LockType::Update, ["j"], LockBehavior::SkipLocked);
     q
 }
-pub(super) async fn due(db: &mut PgConnection) -> Result<Vec<(String, Option<String>)>> {
+pub(super) async fn due(db: &mut PgConnection) -> Result<Vec<String>> {
     let (s, v) = statement(&queue(true));
-    sqlx::query_as_with(s, v).fetch_all(db).await
+    sqlx::query_scalar_with(s, v).fetch_all(db).await
 }
-pub(super) async fn ending(db: &mut PgConnection) -> Result<Vec<(String, String, String)>> {
+pub(super) async fn ending(db: &mut PgConnection) -> Result<Vec<(String, String)>> {
     let (s, v) = statement(&queue(false));
     sqlx::query_as_with(s, v).fetch_all(db).await
 }
@@ -70,20 +68,37 @@ pub(super) async fn advance(db: &mut PgConnection, step: Transition) -> Result<P
     let (s, v) = statement(&q);
     sqlx::query_with(s, v).execute(db).await
 }
-pub(super) async fn plan(db: &mut PgConnection) -> Result<Option<PgRow>> {
-    let (s, v) = statement(
-        Query::select()
-            .expr(text("reviewed_by"))
-            .expr(text("worker_request_id"))
+// The queue locks only the job. Fetch the current reviewer and audience
+// from the due plan under its own lock, outside the publication savepoint.
+fn lock_plan(open: bool) -> SelectStatement {
+    let (state, deadline) = if open {
+        ("scheduled", "opens_at")
+    } else {
+        ("active", "selection_ends_at")
+    };
+    let mut query = Query::select();
+    if open {
+        query
+            .expr_as(text("reviewed_by"), "reviewer")
+            .expr_as(text("worker_request_id"), "request")
             .column("job_version")
-            .column("audience")
-            .expr(text("selection_ends_at"))
-            .from((NS, "plan"))
-            .and_where(Expr::col("state").eq("scheduled"))
-            .and_where(Expr::col("opens_at").lte(Func::cust("clock_timestamp")))
-            .lock(LockType::Update),
-    );
+            .expr_as(text("selection_ends_at"), "deadline");
+    }
+    query
+        .column("audience")
+        .from((NS, "plan"))
+        .and_where(Expr::col("state").eq(state))
+        .and_where(Expr::col(deadline).lte(Func::cust("clock_timestamp")))
+        .lock_with_behavior(LockType::Update, LockBehavior::SkipLocked)
+        .take()
+}
+pub(super) async fn plan(db: &mut PgConnection) -> Result<Option<PgRow>> {
+    let (s, v) = statement(&lock_plan(true));
     sqlx::query_with(s, v).fetch_optional(db).await
+}
+pub(super) async fn closing_audience(db: &mut PgConnection) -> Result<Option<String>> {
+    let (s, v) = statement(&lock_plan(false));
+    sqlx::query_scalar_with(s, v).fetch_optional(db).await
 }
 pub(super) async fn permitted(db: &mut PgConnection) -> Result<bool> {
     let (s, v) = statement(
@@ -224,6 +239,17 @@ mod tests {
                 "selection_ends_at"
             }));
             assert!(sql.0.contains("LIMIT $"));
+            assert!(!sql.0.contains("reviewed_by") && !sql.0.contains("audience"));
+            let (locked, _) = statement(&lock_plan(open));
+            assert!(locked.0.contains("FOR UPDATE SKIP LOCKED"));
+            assert!(locked.0.contains("audience"));
+            assert_eq!(locked.0.contains("reviewed_by"), open);
+            assert!(locked.0.contains(if open {
+                "opens_at"
+            } else {
+                "selection_ends_at"
+            }));
+            assert!(locked.0.contains("clock_timestamp()"));
         }
     }
 }

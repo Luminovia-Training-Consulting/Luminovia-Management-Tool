@@ -6,10 +6,15 @@ use sqlx::postgres::PgRow;
 pub(super) async fn run(db: &mut PgConnection) -> Result<u32> {
     let mut completed = 0;
     let due = dao::due(db).await?;
-    for (id, reviewer) in due {
+    for id in due {
         target(db, &id, 0, 0, "open").await?;
+        // A cancelled, rescheduled or busy plan is not a failed publication.
+        // Keep this lock if publishing rolls back to its savepoint.
+        let Some(plan) = dao::plan(db).await? else {
+            continue;
+        };
         let mut save = db.begin().await?;
-        match publish(&mut save, &id, reviewer.as_deref()).await {
+        match publish(&mut save, &id, &plan).await {
             Ok(()) => {
                 save.commit().await?;
                 completed += 1;
@@ -17,7 +22,10 @@ pub(super) async fn run(db: &mut PgConnection) -> Result<u32> {
             Err(error) => {
                 save.rollback().await?;
                 let code = error.resolve(true)?;
-                dao::advance(db, Transition::Block).await?;
+                let changed = dao::advance(db, Transition::Block).await?;
+                if !transitioned(changed.rows_affected())? {
+                    continue;
+                }
                 audit(
                     db,
                     None,
@@ -30,11 +38,14 @@ pub(super) async fn run(db: &mut PgConnection) -> Result<u32> {
         }
     }
     let ending = dao::ending(db).await?;
-    for (id, audience, status) in ending {
+    for (id, status) in ending {
         target(db, &id, 0, 0, "close").await?;
+        let Some(audience) = dao::closing_audience(db).await? else {
+            continue;
+        };
         let priority = audience == "priority";
         let changed = dao::advance(db, Transition::Close(priority)).await?;
-        if changed.rows_affected() == 0 {
+        if !transitioned(changed.rows_affected())? {
             continue;
         }
         if priority && status == "published" {
@@ -45,17 +56,23 @@ pub(super) async fn run(db: &mut PgConnection) -> Result<u32> {
     Ok(completed)
 }
 
-async fn publish(db: &mut PgConnection, id: &str, actor: Option<&str>) -> Attempt<()> {
-    let actor = actor.ok_or(Blocked("42501"))?;
-    reviewer(db).await?;
-    let plan = dao::plan(db).await?.ok_or(Blocked("P0002"))?;
-    if plan.try_get::<Option<&str>, _>(0)? != Some(actor) {
-        return Err(Blocked("42501"));
+fn transitioned(count: u64) -> Result<bool> {
+    match count {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(refused()),
     }
-    let request: &str = plan.try_get(1)?;
-    let version: i32 = plan.try_get(2)?;
-    let market = plan.try_get::<&str, _>(3)? == "marketplace";
-    if let Some(end) = plan.try_get::<Option<&str>, _>(4)?
+}
+
+async fn publish(db: &mut PgConnection, id: &str, plan: &PgRow) -> Attempt<()> {
+    let actor = plan
+        .try_get::<Option<&str>, _>("reviewer")?
+        .ok_or(Blocked("42501"))?;
+    reviewer(db).await?;
+    let request: &str = plan.try_get("request")?;
+    let version: i32 = plan.try_get("job_version")?;
+    let market = plan.try_get::<&str, _>("audience")? == "marketplace";
+    if let Some(end) = plan.try_get::<Option<&str>, _>("deadline")?
         && timestamp(end)? <= jiff::Timestamp::now()
     {
         return Err(Blocked("22023"));
@@ -177,4 +194,11 @@ async fn validate(db: &mut PgConnection, id: &str, job: &PgRow) -> Attempt<&'sta
     } else {
         "published"
     })
+}
+
+#[test]
+fn only_a_single_plan_transition_can_emit_audit_or_notifications() {
+    assert!(!transitioned(0).unwrap());
+    assert!(transitioned(1).unwrap());
+    assert!(transitioned(2).is_err());
 }

@@ -38,6 +38,8 @@ pub mod invoice_overview;
 #[cfg(feature = "finance-db")]
 pub mod invoice_repository;
 #[cfg(feature = "finance-db")]
+pub mod transaction_dao;
+#[cfg(feature = "finance-db")]
 pub mod invoice_snapshot;
 pub mod invoice_submission;
 pub mod job_source;

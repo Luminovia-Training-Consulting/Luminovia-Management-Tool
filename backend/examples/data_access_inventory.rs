@@ -258,7 +258,7 @@ mod tests {
         let mut out = Vec::new();
         worklists(&mut out)?;
         // Independent ceilings prevent progress in one area masking regressions elsewhere.
-        let ceilings = [0, 2, 2, 1, 4, 3];
+        let ceilings = [0, 0, 1, 1, 1, 1];
         let mut totals = [0usize; 6];
         let mut remaining = [0usize; 6];
         for line in std::str::from_utf8(&out).unwrap().lines().skip(1) {
@@ -558,16 +558,10 @@ mod tests {
                 assert!(!source.contains(token), "{token} in {name}");
             }
             let ceiling = match name.as_str() {
-                "bin/academy_operator/session_dao.rs" => 3,
-                "bin/maintenance/alerts/dao.rs" => 1,
-                "bin/maintenance/auth_events/dao.rs" => 1,
-                "bin/maintenance/dao.rs" => 1,
-                "bin/maintenance/publication/dao.rs" => 1,
-                "invoice_repository/catalogue/knowledge/dao.rs" => 1,
+                "transaction_dao.rs" => 1,
+                "bin/academy_operator/session_dao.rs" => 1,
                 "invoice_repository/deletion_review/graph_dao.rs" => 1,
-                "invoice_repository/deletion_review/removal/policy_dao.rs" => 1,
                 "invoice_repository/mail_worker/recipient/snapshot_dao.rs" => 1,
-                "invoice_repository/oversight/audit/wire_read_dao.rs" => 1,
                 _ => 0,
             };
             assert!(counts.queries - counts.bound_statements <= ceiling, "{name}");
@@ -576,17 +570,46 @@ mod tests {
     }
 
     #[test]
+    fn fixed_transaction_operations_stay_closed_and_scoped() -> io::Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let source = fs::read_to_string(root.join("transaction_dao.rs"))?;
+        let implementation = source.split("#[cfg(test)]").next().unwrap();
+        assert_eq!(implementation.matches("Self::").count(), 9);
+        assert_eq!(implementation.matches("lock table ").count(), 8);
+        assert_eq!(implementation.matches("set constraints all immediate").count(), 1);
+        assert_eq!(implementation.matches("sqlx::query(self.statement())").count(), 1);
+        for literal in implementation.split('"').skip(1).step_by(2) {
+            assert_eq!(statement_candidates(literal), 0, "{literal}");
+        }
+        for token in ["AssertSqlSafe", "format!", "Box::leak", "include_str!"] {
+            assert!(!implementation.contains(token), "{token}");
+        }
+        for (file, operation) in [
+            ("bin/academy_operator/session_dao.rs", "AcademyInstallation"),
+            ("bin/academy_operator/session_dao.rs", "AcademyUsers"),
+            ("bin/maintenance/alerts/dao.rs", "CourseAlerts"),
+            ("bin/maintenance/dao.rs", "Maintenance"),
+            ("bin/maintenance/publication/dao.rs", "Publication"),
+            ("bin/maintenance/auth_events/dao.rs", "AuthEvents"),
+        ] {
+            let code = fs::read_to_string(root.join(file))?;
+            assert_eq!(code.matches(&format!("transaction_dao::Operation::{operation}")).count(), 1, "{file}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn binary_dao_exceptions_are_bounded() -> io::Result<()> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin");
-        // Table locks and one historical statement subscript.
+        // Only the historical statement subscript remains here.
         for (file, ceiling) in [
             ("calendar/dao.rs", 0),
             ("worker/dispatch/role_dao.rs", 0),
-            ("academy_operator/session_dao.rs", 3),
-            ("maintenance/dao.rs", 1),
-            ("maintenance/auth_events/dao.rs", 1),
-            ("maintenance/alerts/dao.rs", 1),
-            ("maintenance/publication/dao.rs", 1),
+            ("academy_operator/session_dao.rs", 1),
+            ("maintenance/dao.rs", 0),
+            ("maintenance/auth_events/dao.rs", 0),
+            ("maintenance/alerts/dao.rs", 0),
+            ("maintenance/publication/dao.rs", 0),
             ("maintenance/push/dao.rs", 0),
         ] {
             let source = fs::read_to_string(root.join(file))?;
@@ -784,7 +807,7 @@ mod tests {
             ("grading/weighted/wire_read_dao.rs", 0),
             ("integrations/hooks/wire_read_dao.rs", 0),
             ("jobs/transfer/response/wire_read_dao.rs", 0),
-            ("oversight/audit/wire_read_dao.rs", 1),
+            ("oversight/audit/wire_read_dao.rs", 0),
             ("pathways/edit/wire_read_dao.rs", 0),
             ("portal/wire_read_dao.rs", 0),
             ("assessments/written/wire_read_dao.rs", 0),
@@ -924,7 +947,7 @@ mod tests {
             ("coursework/moderation/dao.rs", 0),
             ("pathways/portfolio_write/dao.rs", 0),
             ("assistance/changes/dao.rs", 0),
-            ("catalogue/knowledge/dao.rs", 1),
+            ("catalogue/knowledge/dao.rs", 0),
             ("preferences/series/write/dao.rs", 0),
             ("preferences/series/write/corrections_dao.rs", 0),
             ("progress/dao.rs", 0),
@@ -934,7 +957,7 @@ mod tests {
             ("progress/policy/dao.rs", 0),
             ("records/dao.rs", 0),
             ("deletion_review/removal/dao.rs", 0),
-            ("deletion_review/removal/policy_dao.rs", 1),
+            ("deletion_review/removal/policy_dao.rs", 0),
             ("activity_dao.rs", 0),
             ("context_dao.rs", 0),
             ("academy/chat/dao.rs", 0),
@@ -1069,14 +1092,14 @@ mod tests {
             } else {
                 0
             };
-            let table_lock = match file {
-                "catalogue/knowledge/dao.rs" => Some("taxonomy_change_lock"),
-                "oversight/audit/wire_read_dao.rs" => Some("oversight_write_activity"),
+            let operation = match file {
+                "catalogue/knowledge/dao.rs" => Some("Taxonomy"),
+                "oversight/audit/wire_read_dao.rs" => Some("Oversight"),
+                "deletion_review/removal/policy_dao.rs" => Some("CheckConstraints"),
                 _ => None,
             };
-            if let Some(table) = table_lock {
-                let lock = format!(r#"sqlx::query("lock table private.{table} in share row exclusive mode")"#);
-                assert_eq!(source.matches(&lock).count(), 1);
+            if let Some(operation) = operation {
+                assert_eq!(source.matches(&format!("transaction_dao::Operation::{operation}")).count(), 1);
             }
             assert!(
                 statement_candidates(&source) <= inline_budget,

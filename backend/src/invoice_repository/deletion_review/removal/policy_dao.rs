@@ -192,8 +192,8 @@ pub(super) async fn hooks(
         ],
     )
     .await?;
-    sqlx::query("set constraints all immediate")
-        .execute(&mut *db)
+    crate::transaction_dao::Operation::CheckConstraints
+        .apply(db)
         .await?;
     let (sql, args) = statement(&hooks_query(login));
     Ok(sqlx::query_as_with(sql, args).fetch_all(db).await?)

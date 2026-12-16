@@ -59,7 +59,9 @@ async fn cycle(
     slot: i64,
 ) -> Result<Option<u32>> {
     let mut conn = PgConnection::connect_with(options).await?;
-    let mut tx = super::TransactionProfile::Delivery.start(&mut conn, LOGIN).await?;
+    let mut tx = super::TransactionProfile::Delivery
+        .start(&mut conn, LOGIN)
+        .await?;
     let db = &mut *tx;
     let (ready, internal, last) = dao::begin(db, installation, kind).await?;
     if !ready {
@@ -100,20 +102,35 @@ impl Failure {
     fn resolve(self, job: bool) -> Result<&'static str> {
         match self {
             Self::Blocked(reason) => Ok(reason),
-            Self::Storage(e) => match e
-                .as_database_error()
-                .and_then(|d| d.code())
-                .map(|v| v.into_owned())
-                .as_deref()
-            {
-                Some("42501") => Ok("42501"),
-                Some("P0002") => Ok("P0002"),
-                Some("22023") if job => Ok("22023"),
-                Some("40001") if job => Ok("40001"),
-                _ => Err(e),
-            },
+            Self::Storage(e) => {
+                let code = e.as_database_error().and_then(|d| d.code());
+                storage_block(code.as_deref(), job).ok_or(e)
+            }
         }
     }
+}
+
+// SQLSTATE 40001 is retryable. Only a version mismatch checked in Rust
+// explicitly creates a permanent Blocked("40001") decision.
+fn storage_block(code: Option<&str>, job: bool) -> Option<&'static str> {
+    match code {
+        Some("42501") => Some("42501"),
+        Some("P0002") => Some("P0002"),
+        Some("22023") if job => Some("22023"),
+        _ => None,
+    }
+}
+
+#[test]
+fn serialization_failures_retry_but_stale_reviewed_versions_block() {
+    for job in [true, false] {
+        assert_eq!(storage_block(Some("40001"), job), None);
+        assert_eq!(storage_block(Some("40P01"), job), None);
+        assert_eq!(storage_block(Some("42501"), job), Some("42501"));
+    }
+    assert_eq!(Failure::Blocked("40001").resolve(true).unwrap(), "40001");
+    assert_eq!(storage_block(Some("22023"), true), Some("22023"));
+    assert_eq!(storage_block(Some("22023"), false), None);
 }
 mod dao;
 use dao::{Gate, audit, require, target};

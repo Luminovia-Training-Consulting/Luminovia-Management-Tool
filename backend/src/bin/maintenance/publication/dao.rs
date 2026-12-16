@@ -22,8 +22,8 @@ pub(super) async fn begin(
             .expr(setting("luminovia.publication_family", kind)),
     );
     sqlx::query_with(s, v).execute(&mut *db).await?;
-    sqlx::query("lock table portal_publication.legacy in share mode nowait")
-        .execute(&mut *db)
+    luminovia_backend::transaction_dao::Operation::Publication
+        .apply(db)
         .await?;
     let slot = Query::select()
         .column("last_slot")

@@ -154,8 +154,8 @@ pub(super) async fn begin(
     );
     sqlx::query_with(s, a).execute(&mut *db).await?;
     // Prevent legacy jobs being re-scheduled until this transaction ends.
-    sqlx::query("lock table maintenance.legacy in share mode nowait")
-        .execute(&mut *db)
+    luminovia_backend::transaction_dao::Operation::Maintenance
+        .apply(db)
         .await?;
     let cursor = Query::select()
         .column("last_slot")

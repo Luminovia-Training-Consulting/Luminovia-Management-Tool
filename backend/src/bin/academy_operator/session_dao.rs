@@ -16,7 +16,11 @@ pub(super) async fn begin<'a>(
     let mut tx = if read_only {
         connection.begin_with("begin isolation level repeatable read, read only").await?
     } else {
-        connection.begin().await?
+        // A writer may wait for another transaction during admission. The
+        // subsequent checks must see commits made while it waited.
+        connection
+            .begin_with("begin isolation level read committed, read write")
+            .await?
     };
     let db = &mut *tx;
     // Configure the transaction locally in one round trip. Keep admission in a
@@ -77,15 +81,15 @@ pub(super) async fn identity(db: &mut PgConnection) -> Result<PgRow> {
     Ok(sqlx::query_with(sql, args).fetch_one(db).await?)
 }
 pub(super) async fn lock_installation(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("lock table auth.users,public.profiles,public.organisations,public.course_runs,public.jobs,public.contracts,public.invoices,public.documents,public.messages in share row exclusive mode").execute(db).await?;
+    luminovia_backend::transaction_dao::Operation::AcademyInstallation
+        .apply(db)
+        .await?;
     Ok(())
 }
 pub(super) async fn lock_users(db: &mut PgConnection) -> Result<()> {
-    sqlx::query(
-        "lock table auth.users,public.profiles,public.user_roles in share row exclusive mode",
-    )
-    .execute(db)
-    .await?;
+    luminovia_backend::transaction_dao::Operation::AcademyUsers
+        .apply(db)
+        .await?;
     Ok(())
 }
 

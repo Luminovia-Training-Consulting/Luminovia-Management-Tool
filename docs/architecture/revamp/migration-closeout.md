@@ -73,4 +73,11 @@ Für jeden Punkt einen datierten Beleg mit Commit, Umgebung, Prüfbefehl, Ergebn
 - Nach dem Rust-Ersatz der Routinenrechte verblieben 14 SQL-Dateien. Der damalige Textscan erfasste 743 Dateien. Die elf DAO-Prüfungen und 28 Tests des Migrationswerkzeugs bestanden. Der lokale Nachweis für Routinenrechte steht im [Datenbankprotokoll](closeout-database.md).
 - Die Exporte für Objekte, Rechte und Abhängigkeiten laufen jetzt über Rust. Die beiden bisherigen SQL-Dateien wurden nach [lokalen Vergleichen](closeout-database.md) entfernt. Damit verblieben 12 SQL-Dateien und 741 Dateien mit Treffern im Textscan.
 - Nach dem Vergleich der 17 Academy-Abschnitte verblieben 11 SQL-Dateien und 739 Dateien mit Texttreffern. Die verbleibende Kurs-Testdatei schützt beide historischen Installationsreihenfolgen.
-- Die Supabase-Demodaten und die leere Initialisierungsdatei wurden mit dem ungenutzten Entwicklungsprofil und seinem Reset-Skript entfernt. Es verbleiben acht SQL-Dateien und 736 Treffer im repositoryweiten Dateiscan. Die sieben eingebundenen Upstream-Skripte bleiben bis zum geprüften Ersatz erhalten.
+- Die Supabase-Demodaten und die leere Initialisierungsdatei wurden mit dem ungenutzten Entwicklungsprofil und seinem Reset-Skript entfernt. Es verbleiben acht SQL-Dateien und 737 Treffer im repositoryweiten Dateiscan. Die sieben eingebundenen Upstream-Skripte bleiben bis zum geprüften Ersatz erhalten.
+
+
+### Transaktionen und geplante Veröffentlichungen
+
+- Acht feste Tabellensperren und die sofortige Integritätsprüfung verwenden einen gemeinsamen typisierten Rust-DAO. Die PostgreSQL-Befehle bleiben technische Ausnahmen. Der Scan zählt jetzt vier Aufrufstellen ohne gebundene Argumente.
+- Zwei Verbindungen auf lokalem PostgreSQL 17 bestätigten das Überspringen gesperrter Aufträge und Pläne, eine Terminverschiebung und geänderte Prüferdaten sowie Öffnen und Schließen. Der Versuch verwendete vereinfachte Testansichten. Ein echter Serialisierungskonflikt bleibt wiederholbar. Eine veraltete Auftragsversion blockiert die Veröffentlichung.
+- Im lokalen Test mit voreingestelltem REPEATABLE READ sah die Academy-Schreibtransaktion den zwischenzeitlich gespeicherten Nutzer. Die Löschprüfung bestätigte die Zuordnung von Tabellenname und Objekt-ID nach der Sperre. Ein kollidierender Schreibzugriff löste bei der Wartung wie vorgesehen SQLSTATE 55P03 aus. Der Abgleich mit den installierten Ansichten und Rollen auf KVM 1 ist offen.

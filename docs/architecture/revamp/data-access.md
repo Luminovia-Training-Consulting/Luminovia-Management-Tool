@@ -143,10 +143,11 @@ The access guard covers publication, maintenance alerts, chat retention, Academy
 commands, mail delivery and three consent modules. The following native
 statements are still isolated for compatibility.
 
-- Maintenance keeps two fixed table-level SHARE NOWAIT locks. SeaQuery's
-  row locks do not provide the required table-level exclusion.
-- The Academy session DAO keeps fixed transaction setup, SHARE ROW EXCLUSIVE
-  locks and the first-element lookup in the migration ledger. These statements
+- The shared transaction DAO owns fixed table locks. Worker operations fail
+  fast on conflicting writers. SeaQuery row locks cannot enforce this table-level exclusion.
+- Academy uses an explicit READ COMMITTED write transaction so checks after
+  lock waits observe concurrent commits. Read-only operations keep their
+  repeatable snapshot. The session DAO reads the first entry in the ledger. These statements
   contain no user-supplied SQL. Deployment and database identity are checked
   before allowing administrative operations.
 - The push key rotation, publication audit and offer status update, six mail delivery calls and
@@ -184,15 +185,20 @@ legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
 The inventory excludes Rust type references to `sqlx::query::Query`.
-All 2,322 explicit SQLx query prefixes occur in 469 files named `dao.rs`
+All 2,315 explicit SQLx query prefixes occur in 470 files named `dao.rs`
 or ending in `_dao.rs`. The last column tracks the SQLx `query*_with`
-family (2,310 calls). The regression test rejects new sites outside DAOs,
+family (2,311 calls). The regression test rejects new sites outside DAOs,
 direct executor batches, forwarded SQLx fetches in services, and increases above per-file exception limits.
-The six historical worklists have ceilings of 0, 2, 2, 1, 4 and 3.
+The six historical worklists have ceilings of 0, 0, 1, 1, 1 and 1.
 
-The twelve exceptions are nine table locks (including the deletion graph
-with validated numeric identifiers), immediate constraint checking, mail
-snapshot import and a fixed Academy history projection. The latter reads
+Four SQLx execution sites still require special handling. One in
+`transaction_dao.rs` accepts a closed Rust enum for eight fixed table locks
+and immediate constraint checking. This consolidates the nine statements at
+one call site and preserves their PostgreSQL semantics. One baseline marker
+from maintenance moved to the shared DAO in worklist 5. The remaining sites
+are the dynamic deletion graph lock (validated numeric identifiers with a
+second name/OID check after waiting), mail snapshot import and a fixed
+Academy history projection. The latter reads
 only the first statement per version. SeaQuery lacks PostgreSQL array
 subscripting and fetching entire historical arrays would transfer unnecessary
 data. Transaction openers use closed isolation profiles via `begin_with`
@@ -579,7 +585,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 736 files for review. Comments, documentation
+The current scan flagged 737 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

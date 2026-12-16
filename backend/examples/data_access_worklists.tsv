@@ -344,7 +344,8 @@ lane	baseline	file
 5	6	invoice_repository/lti.rs
 5	6	invoice_repository/entry_worker.rs
 5	6	invoice_repository/editor/linked.rs
-5	6	bin/maintenance/dao.rs
+5	5	bin/maintenance/dao.rs
+5	1	transaction_dao.rs
 5	5	invoice_repository/workspace/action/grades.rs
 5	5	invoice_repository/workspace.rs
 5	5	invoice_repository/pathways/reports.rs

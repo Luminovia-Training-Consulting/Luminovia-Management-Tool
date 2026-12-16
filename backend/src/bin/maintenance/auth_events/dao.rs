@@ -90,8 +90,8 @@ pub(super) async fn begin(db: &mut PgConnection, installation: &str) -> Result<S
     );
     sqlx::query_with(s, a).execute(&mut *db).await?;
     // Keep trigger DDL and a second tick out without blocking GoTrue writes.
-    sqlx::query("lock table portal_auth_events.source_lock in share update exclusive mode nowait")
-        .execute(&mut *db)
+    luminovia_backend::transaction_dao::Operation::AuthEvents
+        .apply(db)
         .await?;
     // An empty signed insert locks only the journal, before pending is read.
     write(db, &[], &[], &[]).await?;

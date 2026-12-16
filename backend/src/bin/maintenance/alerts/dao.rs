@@ -30,8 +30,8 @@ pub(super) async fn acquire(
     sqlx::query_with(sql, args).execute(&mut *db).await?;
     // SeaQuery exposes row locks only. A table-level SHARE lock also
     // excludes changes to the legacy scheduler when there are no rows.
-    sqlx::query("lock table portal_alerts.legacy in share mode nowait")
-        .execute(&mut *db)
+    luminovia_backend::transaction_dao::Operation::CourseAlerts
+        .apply(db)
         .await?;
     let cursor = Query::select()
         .column("last_slot")
