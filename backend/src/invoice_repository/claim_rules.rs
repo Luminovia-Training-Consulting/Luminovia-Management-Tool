@@ -4,6 +4,7 @@
 use super::{
     ReadError,
     period::{stamp, utc},
+    projection_dao,
 };
 use jiff::Timestamp;
 use sqlx::{PgConnection, Row, postgres::PgRow};
@@ -82,10 +83,18 @@ fn admission(
     Ok(until)
 }
 
-pub const CLAIM_WINDOWS:&str = "select occupied,rejected,blocked,accepted,internal_course,own_lecturers_only,direct_staffing,roster,
+pub const CLAIM_WINDOWS: &str = "select occupied,rejected,blocked,accepted,internal_course,own_lecturers_only,direct_staffing,roster,
         status,state,audience,selection_ends_at::text,invited,training,authorized_publication,provisional,
         claim_deadline::text,qualification,self_teacher,manager,approved,
         commissioned,starts_at::text,prior_end::text from private.claim_rule_windows";
+
+pub fn windows_statement() -> String {
+    projection_dao::claim_rule_windows().sql().to_owned()
+}
+
+pub fn job_lock_statement() -> String {
+    projection_dao::claim_rule_locked_job().sql().to_owned()
+}
 
 pub(super) async fn check(
     db: &mut PgConnection,
@@ -109,11 +118,11 @@ pub(super) async fn check(
     }
     // Take the job mutex before the membership read, including for recorded
     // courses. A released or cancelled claim does not occupy a position.
-    crate::invoice_repository::projection_dao::claim_rule_locked_job()
+    projection_dao::claim_rule_locked_job()
         .row_optional(&mut *db)
         .await?
         .ok_or(ReadError::Denied)?;
-    let mut windows = sqlx::query(CLAIM_WINDOWS).fetch(&mut *db);
+    let mut windows = projection_dao::claim_rule_windows().row_stream(&mut *db);
     let mut facts = None;
     let mut first: Option<Timestamp> = None;
     let mut last: Option<Timestamp> = None;

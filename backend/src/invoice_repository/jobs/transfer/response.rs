@@ -51,8 +51,7 @@ async fn close(
     audit(db, key, action, details).await?;
     Ok(status(status_name))
 }
-const PARTIES:&str="select p.original_claim_id::text,p.lecturer_id::text,p.target_user_id::text,p.job_id::text,p.proposed_by::text,p.proposer_can_manage,h.original,h.recipient,h.proposer,h.manager
- from private.handoff_parties p join private.handoff_history h using(id) where p.id=$1::text::uuid";
+mod wire_read_dao;
 pub(in crate::invoice_repository::jobs) async fn respond(
     db: &mut PgConnection,
     p: Response,
@@ -64,9 +63,7 @@ pub(in crate::invoice_repository::jobs) async fn respond(
         "withdraw" => true,
         _ => return Err(BAD),
     };
-    let before = sqlx::query(PARTIES)
-        .bind(&key)
-        .fetch_optional(&mut *db)
+    let before = wire_read_dao::parties(&mut *db, &key)
         .await?
         .ok_or(DENIED)?;
     if !allowed(&before, withdraw)? {
@@ -78,9 +75,7 @@ pub(in crate::invoice_repository::jobs) async fn respond(
     let proposer = text(&before, "proposed_by")?;
     let job = text(&before, "job_id")?;
     locks(db, old, target, proposer, job, claim).await?;
-    let parties = sqlx::query(PARTIES)
-        .bind(&key)
-        .fetch_optional(&mut *db)
+    let parties = wire_read_dao::parties(&mut *db, &key)
         .await?
         .ok_or(DENIED)?;
     if !allowed(&parties, withdraw)? {
@@ -125,8 +120,7 @@ pub(in crate::invoice_repository::jobs) async fn respond(
     }
     if current == "accepted" {
         let accepted = text(&offer, "accepted_claim_id")?;
-        let state=sqlx::query_scalar::<_,String>("select status from private.handoff_write_claims where id=$1::text::uuid and job_id=$2::text::uuid and lecturer_id=auth.uid()")
- .bind(accepted).bind(job).fetch_optional(db).await?;
+        let state = wire_read_dao::accepted_state(&mut *db, accepted, job).await?;
         return Ok(state.map_or_else(
             || status("unavailable"),
             |s| json!({"status":s,"claim_id":accepted}),

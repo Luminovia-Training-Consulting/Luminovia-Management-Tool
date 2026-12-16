@@ -1,5 +1,6 @@
 use super::*;
 use crate::invoice_repository::consent_effects;
+mod wire_read_dao;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -58,15 +59,14 @@ async fn locked(db: &mut PgConnection) -> Result<Value> {
     state(db).await
 }
 async fn ensure(db: &mut PgConnection, key: &str) -> Result<(bool, bool, i32, Option<i32>)> {
-    let read = "select enabled,activation,version,webhook_access_epoch from private.catalogue_lms_settings for update";
-    if let Some(row) = sqlx::query_as(read).fetch_optional(&mut *db).await? {
+    if let Some(row) = wire_read_dao::settings(&mut *db).await? {
         return Ok(row);
     }
     sqlx::query(crate::invoice_repository::business_activity::CREATED_CATALOGUE_LMS_SETTINGS)
         .bind(key)
         .execute(&mut *db)
         .await?;
-    Ok(sqlx::query_as(read).fetch_one(db).await?)
+    wire_read_dao::settings(db).await?.ok_or_else(|| sqlx::Error::RowNotFound.into())
 }
 
 pub(super) async fn activation(db: &mut PgConnection, p: Activation) -> Result<Value> {
@@ -210,7 +210,7 @@ pub(super) async fn entitle(
     if created {
         result["organisation_created"] = json!(true);
     }
-    sqlx::query("insert into private.catalogue_org_events(actor_id,organisation_id,request_id,previous_enabled,requested_enabled,previous_version,expected_version,result) values(auth.uid(),$1::text::uuid,$2::text::uuid,$3,$4,$5,$6,$7)").bind(key).bind(req).bind(old).bind(enabled).bind(prior).bind(version).bind(status).execute(&mut *db).await?;
+    wire_read_dao::event(db, key, req, old, enabled, prior, version, status).await?;
     audit(db,key,&format!("company.premium.{status}"),json!({"requested_enabled":enabled,"previous_enabled":old,"expected_version":version,"actual_version":actual,"request_id":req})).await?;
     crate::invoice_repository::insert_dao::catalogue_org_history(
         db,

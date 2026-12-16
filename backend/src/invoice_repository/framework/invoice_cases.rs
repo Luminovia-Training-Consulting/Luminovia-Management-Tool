@@ -7,6 +7,7 @@ use super::{
     },
     *,
 };
+mod wire_read_dao;
 pub(super) const MINE: &str = "/rest/v1/rpc/my_invoice_review_candidates";
 pub(super) const QUEUE: &str = "/rest/v1/rpc/invoice_review_cases";
 pub(super) const ASK: &str = "/rest/v1/rpc/request_invoice_review";
@@ -210,8 +211,7 @@ async fn ask(db: &mut PgConnection, q: Ask) -> Result<Value> {
         }
         return Ok(Value::String(id));
     }
-    let (job,status,invoiced):(String,String,bool)=sqlx::query_as("select job_id::text,status::text,invoiced from private.case_claims where id=$1::text::uuid and mine and not company_internal")
-        .bind(&claim).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let (job, status, invoiced) = wire_read_dao::claim(db, &claim).await?.ok_or(DENIED)?;
     if invoiced {
         return Err(BAD);
     }
@@ -221,17 +221,10 @@ async fn ask(db: &mut PgConnection, q: Ask) -> Result<Value> {
         .unwrap_or_default();
     let count = planned(db, &[&job]).await?.remove(&job).unwrap_or_default();
     let reason = dates.reason(&status, count).ok_or(BAD)?;
-    if let Some(id)=sqlx::query_scalar("select id::text from private.case_submit where claim_id=$1::text::uuid and status='pending' for update")
-        .bind(&claim).fetch_optional(&mut *db).await?{return Ok(Value::String(id))}
-    let id: String = sqlx::query_scalar(
-        "insert into private.case_submit(claim_id,requested_by,request_id,reason)
-        values($1::text::uuid,auth.uid(),$2::text::uuid,$3) returning id::text",
-    )
-    .bind(&claim)
-    .bind(q.p_request_id)
-    .bind(reason)
-    .fetch_one(&mut *db)
-    .await?;
+    if let Some(id) = wire_read_dao::pending(db, &claim).await? {
+        return Ok(Value::String(id));
+    }
+    let id = wire_read_dao::submit(db, &claim, &q.p_request_id, reason).await?;
     record(
         db,
         &id,
@@ -249,8 +242,7 @@ async fn close(db: &mut PgConnection, q: Close) -> Result<Value> {
     if !(10..=1000).contains(&note.chars().count()) {
         return Err(BAD);
     }
-    let row=sqlx::query("select claim_id::text,reason,status,resolved_by=auth.uid() as mine,resolution_note from private.case_resolve where id=$1::text::uuid for update")
-        .bind(&id).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    let row = wire_read_dao::resolution(db, &id).await?.ok_or(BAD)?;
     if row.try_get::<&str, _>("status")? == "resolved" {
         if row.try_get::<Option<bool>, _>("mine")? == Some(true)
             && row.try_get::<Option<&str>, _>("resolution_note")? == Some(note)
@@ -259,14 +251,8 @@ async fn close(db: &mut PgConnection, q: Close) -> Result<Value> {
         }
         return Err(ReadError::Conflict);
     }
-    let result = crate::invoice_repository::mutation_dao::update_case_resolve(
-        &mut *db,
-        &id,
-        utc(Timestamp::now()),
-        note,
-    )
-    .await?;
-    if result.rows_affected() != 1 {
+    let affected = wire_read_dao::resolve(db, &id, utc(Timestamp::now()), note).await?;
+    if affected != 1 {
         return Err(ReadError::Conflict);
     }
     record(db,&id,"invoice.review_resolved",json!({"claim_id":row.try_get::<&str,_>("claim_id")?,"reason":row.try_get::<&str,_>("reason")?,"note":note})).await?;

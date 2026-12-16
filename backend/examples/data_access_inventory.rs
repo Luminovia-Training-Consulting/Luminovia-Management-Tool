@@ -253,7 +253,7 @@ mod tests {
         let mut out = Vec::new();
         worklists(&mut out)?;
         // Independent ceilings prevent progress in one area masking regressions elsewhere.
-        let ceilings = [236, 253, 284, 254, 314, 271];
+        let ceilings = [233, 242, 278, 243, 311, 262];
         let mut totals = [0usize; 6];
         let mut remaining = [0usize; 6];
         for line in std::str::from_utf8(&out).unwrap().lines().skip(1) {
@@ -469,6 +469,18 @@ mod tests {
             ("academy_upload/status/dao.rs", 0),
             ("access/dao.rs", 0),
             ("access_files/dao.rs", 0),
+            ("catalogue/premium/wire_read_dao.rs", 0),
+            ("catalogue/settings/wire_read_dao.rs", 0),
+            ("exams/schedule/wire_read_dao.rs", 0),
+            ("files_admin/course/wire_read_dao.rs", 0),
+            ("files_admin/personal/wire_read_dao.rs", 0),
+            ("framework/invoice_cases/wire_read_dao.rs", 0),
+            ("grading/weighted/wire_read_dao.rs", 0),
+            ("integrations/hooks/wire_read_dao.rs", 0),
+            ("jobs/transfer/response/wire_read_dao.rs", 0),
+            ("oversight/audit/wire_read_dao.rs", 0),
+            ("pathways/edit/wire_read_dao.rs", 0),
+            ("portal/wire_read_dao.rs", 0),
             ("assessments/written/wire_read_dao.rs", 0),
             ("assessments/quiz/wire_read_dao.rs", 0),
             ("catalogue/operational/wire_read_dao.rs", 0),
@@ -559,8 +571,6 @@ mod tests {
             ("insert_dao.rs", 0),
             ("framework/vote_dao.rs", 0),
             ("jobs/release/ownership_dao.rs", 0),
-            ("oversight/cleanup_dao.rs", 0),
-            ("preferences/seen_dao.rs", 0),
             ("workspace/question_dao.rs", 0),
             ("mutation_dao.rs", 0),
             ("jobs/transfer/waiting_dao.rs", 0),

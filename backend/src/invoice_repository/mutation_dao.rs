@@ -110,35 +110,6 @@ changes! {
             .and_where(Expr::col("user_id").eq(Expr::from(Func::cust("auth.uid"))))
             .returning_col("user_id");
 
-    update_settings_ui(theme: &str, sidebar_collapsed: bool, version: i32, updated_at: String) -> PgRow, fetch_one,
-        Query::update().table(("private", "settings_ui"))
-            .value("theme", Expr::val(theme.to_owned()))
-            .value("sidebar_collapsed", Expr::val(sidebar_collapsed))
-            .value("version", Expr::val(version))
-            .value("updated_at", Expr::val(updated_at).cast_as("text").cast_as("timestamptz"))
-            .and_where(Expr::col("user_id").eq(Expr::from(Func::cust("auth.uid"))))
-            .returning_col("version");
-
-    update_settings_widgets(widget_order: &[&str], hidden_widgets: &[&str], version: i32, updated_at: String, expected_version: i32) -> Option<PgRow>, fetch_optional,
-        Query::update().table(("private", "settings_widgets"))
-            .value("widget_order", Expr::val(widget_order.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>()))
-            .value("hidden_widgets", Expr::val(hidden_widgets.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>()))
-            .value("version", Expr::val(version))
-            .value("updated_at", Expr::val(updated_at).cast_as("text").cast_as("timestamptz"))
-            .and_where(Expr::col("user_id").eq(Expr::from(Func::cust("auth.uid"))))
-            .and_where(Expr::col("version").eq(Expr::val(expected_version)))
-            .returning_col("version");
-
-    update_settings_contacts(email_visible: bool, phone_visible: bool, version: i32, updated_at: String, expected_version: i32) -> Option<PgRow>, fetch_optional,
-        Query::update().table(("private", "settings_contacts"))
-            .value("email_visible", Expr::val(email_visible))
-            .value("phone_visible", Expr::val(phone_visible))
-            .value("version", Expr::val(version))
-            .value("updated_at", Expr::val(updated_at).cast_as("text").cast_as("timestamptz"))
-            .and_where(Expr::col("user_id").eq(Expr::from(Func::cust("auth.uid"))))
-            .and_where(Expr::col("version").eq(Expr::val(expected_version)))
-            .returning_col("version");
-
     update_api_access_write_scopes(scopes: &[String], user_id: &str) -> PgQueryResult, execute,
         Query::update().table(("private", "api_access_write_scopes"))
             .value("scopes", Expr::val(scopes.to_vec()))
@@ -211,17 +182,6 @@ changes! {
         Query::update().table(("private", "identity_client"))
             .value("removed_at", Expr::Constant(Option::<String>::None.into()))
             .and_where(Expr::col("user_id").eq(uuid(user_id)));
-
-    update_integration_cancel_hook(revoked_at: &str) -> PgQueryResult, execute,
-        Query::update().table(("private", "integration_cancel_hook"))
-            .value("revoked_at", Expr::val(revoked_at.to_owned()).cast_as("text").cast_as("timestamptz"))
-            .and_where(Expr::col("revoked_at").is_null());
-
-    update_integration_academy_revoke(revoked_at: String, version: i32, expected_version: i32) -> PgQueryResult, execute,
-        Query::update().table(("private", "integration_academy_revoke"))
-            .value("revoked_at", Expr::val(revoked_at).cast_as("text").cast_as("timestamptz"))
-            .value("version", Expr::val(version))
-            .and_where(Expr::col("version").eq(Expr::val(expected_version)));
 
     update_deletion_account_fence(id: &str) -> PgQueryResult, execute,
         Query::update().table(("private", "deletion_account_fence"))
@@ -495,14 +455,6 @@ changes! {
             .value("archived", Expr::val(archived))
             .and_where(Expr::col("id").eq(uuid(id)));
 
-    update_case_resolve(id: &str, resolved_at: String, resolution_note: &str) -> PgQueryResult, execute,
-        Query::update().table(("private", "case_resolve"))
-            .value("status", Expr::Constant("resolved".into()))
-            .value("resolved_by", Expr::from(Func::cust("auth.uid")))
-            .value("resolved_at", Expr::val(resolved_at).cast_as("text").cast_as("timestamptz"))
-            .value("resolution_note", Expr::val(resolution_note.to_owned()))
-            .and_where(Expr::col("id").eq(uuid(id)));
-
     update_evaluation_own(id: &str, version: i32, deleted_at: String, expected_version: i32) -> PgQueryResult, execute,
         Query::update().table(("private", "evaluation_own"))
             .value("comment", Expr::Constant("".into()))
@@ -520,18 +472,6 @@ changes! {
             .value("updated_at", Expr::val(updated_at).cast_as("text").cast_as("timestamptz"))
             .and_where(Expr::col("id").eq(uuid(id)))
             .and_where(Expr::col("version").eq(Expr::val(expected_version)));
-
-    update_filing_outlines(version_id: &str, revision: i32, expected_revision: i32, updated_at: String) -> PgQueryResult, execute,
-        Query::update().table(("private", "filing_outlines"))
-            .value("version_id", uuid(version_id))
-            .value("revision", Expr::val(revision))
-            .value("updated_at", Expr::val(updated_at).cast_as("text").cast_as("timestamptz"))
-            .and_where(Expr::col("revision").eq(Expr::val(expected_revision)));
-
-    update_filing_resources(id: &str) -> PgQueryResult, execute,
-        Query::update().table(("private", "filing_resources"))
-            .value("removed_at", Expr::Constant(Option::<String>::None.into()))
-            .and_where(Expr::col("id").eq(uuid(id)));
 
     update_commercial_status(id: &str, status: &str, revoked_at: Option<String>) -> PgQueryResult, execute,
         Query::update().table(("private", "commercial_status"))

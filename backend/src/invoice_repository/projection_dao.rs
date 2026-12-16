@@ -11,6 +11,18 @@ use std::sync::LazyLock;
 pub(super) struct Projection(SqlStr, SqlxValues);
 
 impl Projection {
+    pub(super) fn sql(&self) -> &str {
+        self.0.as_str()
+    }
+
+    pub(super) fn row_stream(
+        self,
+        db: &mut PgConnection,
+    ) -> futures_core::stream::BoxStream<'_, Result<PgRow, Error>> {
+        let Projection(sql, args) = self;
+        sqlx::query_with(sql, args).fetch(db)
+    }
+
     pub(super) async fn record_all<T: Send + Unpin + for<'r> FromRow<'r, PgRow>>(
         self,
         db: &mut PgConnection,
@@ -280,6 +292,14 @@ projections! {
     ciw_prior => "ciw_prior" [Text("status")] lock Update;
     ciw_target => "ciw_target" [Text("course"), Text("user_id"), Text("issued_by")];
     claim_rule_locked_job => "claim_rule_locked_job" [Col("id")] lock Update;
+    claim_rule_windows => "claim_rule_windows" [
+        Col("occupied"), Col("rejected"), Col("blocked"), Col("accepted"),
+        Col("internal_course"), Col("own_lecturers_only"), Col("direct_staffing"), Col("roster"),
+        Col("status"), Col("state"), Col("audience"), Text("selection_ends_at"),
+        Col("invited"), Col("training"), Col("authorized_publication"), Col("provisional"),
+        Text("claim_deadline"), Col("qualification"), Col("self_teacher"), Col("manager"),
+        Col("approved"), Col("commissioned"), Text("starts_at"), Text("prior_end")
+    ];
     comment_actor_receipt => "comment_actor_receipt" [Text("id"), Text("job_id"), Text("template_id"),
         Col("body"), Col("version")];
     comment_teaching_outline => "comment_teaching_outline" [Text("version_id"), Col("name"), Col("mime_type"),

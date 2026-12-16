@@ -131,11 +131,11 @@ another. Individual files are also checked against their original baseline. Newl
 legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
-The current inventory has 2,647 explicit SQLx query prefixes in 626
-source files. Of these, 1,085 occur in 215 files named `dao.rs` or ending in
+The current inventory has 2,650 explicit SQLx query prefixes in 633
+source files. Of these, 1,131 occur in 225 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 1,035 builder call
-sites in the reviewed DAOs. The remaining 1,612 SQLx markers form the
+markers alone cannot prove use of a builder. There are 1,081 builder call
+sites in the reviewed DAOs. The remaining 1,569 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
@@ -145,8 +145,8 @@ upper bound checked by the regression test.
 | Catalogue, assessments, attendance, mail, planner and staff service changes | 46 | 0 |
 | Identity, coursework, deletion, calendar corrections, file lifecycle, releases and worker changes | 47 | 0 |
 | Takeover exemptions, transfer waiting list, handover plans, planner series, budgets and launch expiry | 10 | 0 |
-| Scoped updates and deletes (92 fixed shapes) | 1 | 0 |
-| Release ownership, cleanup, removal, invitations, workspace and framework changes | 6 | 0 |
+| Scoped updates and deletes (84 fixed shapes) | 1 | 0 |
+| Release ownership, removal, workspace and framework changes | 4 | 0 |
 | Shared single-row inserts | 1 | 0 |
 | Catalogue directory, enquiries, availability and subscription reads | 8 | 0 |
 | Subject, expertise, assignment release, staffing and material draft DAOs | 9 | 0 |
@@ -232,7 +232,10 @@ execution methods cover optional, required and multi-row reads plus
 draining lock queries without allocating a row vector. Each projection
 fixes its source, predicate, order and lock mode. A scoped lookup takes
 a UUID argument, with no public constructor for an unfiltered variant.
-The claim-rule job lock still has a separate exact-text gate in the reader.
+The reader installer takes the exact claim-rule window and job-lock
+statements from the same projections the backend executes. Both gates also
+accept the previous statement text during rollout. Refresh the reader
+before updating the backend.
 The six remaining Academy profile calls use existing activity or audit
 statements. Change these together with their installer grants.
 
@@ -338,7 +341,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,105 files for review. Comments, documentation
+The current scan flagged 1,099 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

@@ -81,6 +81,107 @@ pub(super) async fn person(
     sqlx::query_as_with(sql, args).fetch_optional(db).await
 }
 
+pub(super) async fn touch_notice(
+    db: &mut PgConnection,
+    recipient: &str,
+    event: &str,
+    at: &str,
+) -> Result<u64, sqlx::Error> {
+    let (sql, args) = statement(
+        Query::update()
+            .table(("private", "invite_notice"))
+            .value(
+                "read_at",
+                Expr::val(Option::<String>::None)
+                    .cast_as("text")
+                    .cast_as("timestamptz"),
+            )
+            .value(
+                "created_at",
+                Expr::val(at.to_owned())
+                    .cast_as("text")
+                    .cast_as("timestamptz"),
+            )
+            .and_where(Expr::col("user_id").eq(uuid(recipient)))
+            .and_where(Expr::col("resource_id").eq(uuid(event))),
+    );
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected())
+}
+
+pub(super) async fn locked_edit(
+    db: &mut PgConnection,
+    id: &str,
+    version: i32,
+    recipient: &str,
+) -> Result<Option<(i32, bool)>, sqlx::Error> {
+    let (sql, args) = statement(
+        Query::select()
+            .columns(["revision", "withdrawn"])
+            .from(("private", "invite_edit"))
+            .and_where(Expr::col("event_id").eq(uuid(id)))
+            .and_where(Expr::col("event_version").eq(version))
+            .and_where(Expr::col("recipient_id").eq(uuid(recipient)))
+            .lock_exclusive(),
+    );
+    sqlx::query_as_with(sql, args).fetch_optional(db).await
+}
+
+pub(super) async fn edit_roster(
+    db: &mut PgConnection,
+    id: &str,
+    version: i32,
+) -> Result<usize, sqlx::Error> {
+    let (sql, args) = statement(
+        Query::select()
+            .column("recipient_id")
+            .from(("private", "invite_edit"))
+            .and_where(Expr::col("event_id").eq(uuid(id)))
+            .and_where(Expr::col("event_version").eq(version))
+            .limit(100),
+    );
+    Ok(sqlx::query_with(sql, args).fetch_all(db).await?.len())
+}
+
+pub(super) async fn locked_reply(
+    db: &mut PgConnection,
+    id: &str,
+    version: i32,
+) -> Result<Option<(i32, String)>, sqlx::Error> {
+    let (sql, args) = statement(
+        Query::select()
+            .columns(["revision", "response"])
+            .from(("private", "invite_reply"))
+            .and_where(Expr::col("event_id").eq(uuid(id)))
+            .and_where(Expr::col("event_version").eq(version))
+            .lock_exclusive(),
+    );
+    sqlx::query_as_with(sql, args).fetch_optional(db).await
+}
+
+pub(super) async fn mark_seen(
+    db: &mut PgConnection,
+    id: &str,
+    at: &str,
+) -> Result<(), sqlx::Error> {
+    let (sql, args) = statement(
+        Query::update()
+            .table(("private", "invite_seen"))
+            .value(
+                "read_at",
+                Expr::val(at.to_owned())
+                    .cast_as("text")
+                    .cast_as("timestamptz"),
+            )
+            .and_where(Expr::col("resource_id").eq(uuid(id)))
+            .and_where(Expr::col("read_at").is_null()),
+    );
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
