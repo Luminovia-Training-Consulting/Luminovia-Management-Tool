@@ -38,6 +38,14 @@ impl Stored {
     }
 }
 
+pub(crate) fn emit() -> Result<(), &'static str> {
+    use std::io::Write;
+    io::stdout()
+        .lock()
+        .write_all(super::history_dao::render().as_bytes())
+        .map_err(|_| BAD)
+}
+
 pub(crate) fn verify() -> Result<(), &'static str> {
     let mut input = io::stdin().lock().take(LIMIT + 1);
     let mut expected = storage_baseline::Baseline::default();

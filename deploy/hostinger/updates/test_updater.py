@@ -272,6 +272,26 @@ class ArchiveTests(unittest.TestCase):
 
 # Check exact historical source, SQL quoting and conservative automatic migration limits.
 class MigrationTests(unittest.TestCase):
+    def test_storage_verifier_cannot_choose_the_database_command(self):
+        with tempfile.TemporaryDirectory() as root:
+            stage = Path(root)
+            gateway = stage / "deploy/hostinger/Caddyfile"
+            gateway.parent.mkdir(parents=True)
+            gateway.write_text("fixture")
+            manifest = {"migrations": [], "installedMigrationPrefix": u.KVM_PREFIX}
+            for unexpected in [b"", b"unexpected", None, b"\xff"]:
+                def verify(_stage, payload, action):
+                    if action == "--verify-storage-routes":
+                        return b"native-ingress-v1"
+                    self.assertEqual(action, "--emit-storage-history")
+                    self.assertEqual(payload, "")
+                    return unexpected
+                candidate = SimpleNamespace(
+                    strict=None, verify_storage_facts=verify,
+                    host=SimpleNamespace(command=lambda *_a, **_kw: self.fail("unverified query executed")))
+                with self.assertRaisesRegex(u.UpdateError, "unverified_storage_history_query"):
+                    u.NativeRelease.verify_baseline(candidate, stage, manifest)
+
     @classmethod
     def setUpClass(cls):
         crate = Path(__file__).resolve().parents[3] / "scripts/revamp/migration-history"

@@ -264,7 +264,9 @@ def allowed_path(name):
     return name == "scripts/mail-relay.py" or name.startswith(("supabase/functions/", "supabase/migrations/", "deploy/hostinger/"))
 
 
-# Validate the release contract: commit, file sizes, checksums and pinned runtime.
+# Pin the Rust storage journal DAO output before crossing the sandbox boundary.
+STORAGE_HISTORY_QUERY_SHA256 = "f9a603ae3c4789f6b0a55fc871d821553ba909c0949c865e4207b2a9263266cd"
+
 KVM_PREFIX = {
     "count": 784,
     "through": "20261213161000",
@@ -2650,16 +2652,17 @@ class NativeRelease:
                     raise UpdateError("native_relay_mismatch")
         # Storage-only upgrades neither parse nor execute historic SQL. Read
         # signed source bytes as data and hash one record at a time in Rust.
-        facts = self.host.sql("""
-begin read only;
-set local search_path=pg_catalog;
-set local statement_timeout='10s';
-select row_to_json(history_row) from (
- select version, statements from supabase_migrations.schema_migrations
- order by version limit 785
-) as history_row;
-commit;
-""")
+        query = self.verify_storage_facts(stage, "", "--emit-storage-history")
+        if not isinstance(query, bytes) or hashlib.sha256(query).hexdigest() != STORAGE_HISTORY_QUERY_SHA256:
+            raise UpdateError("unverified_storage_history_query")
+        # Keep the transaction profile independent of the candidate. A single
+        # input file (-f -) makes psql apply --single-transaction to stdin.
+        facts = self.host.command([
+            "docker", "exec", "-i", "-e",
+            "PGOPTIONS=-c default_transaction_read_only=on -c search_path=pg_catalog -c statement_timeout=10000",
+            DB, "psql", "-U", "postgres", "-d", "postgres", "-X", "-qAt",
+            "-v", "ON_ERROR_STOP=1", "--single-transaction", "-f", "-",
+        ], data=query).decode("utf-8").strip()
         if not facts or len(facts) > 64 * 1024 * 1024:
             raise UpdateError("storage_history_missing")
         result = self.verify_storage_facts(stage, facts, "--verify-storage-history")

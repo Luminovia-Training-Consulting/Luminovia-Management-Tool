@@ -7,6 +7,7 @@ mod chat;
 mod dao;
 use dao::Batch;
 pub(crate) mod edge_groups;
+mod history_dao;
 pub(crate) mod ingress;
 #[cfg(target_os = "linux")]
 pub(crate) mod monitor;
@@ -123,7 +124,9 @@ async fn run(
     slot: i64,
 ) -> Result<Option<u64>> {
     let mut connection = PgConnection::connect_with(options).await?;
-    let mut tx = TransactionProfile::Retention.start(&mut connection, LOGIN).await?;
+    let mut tx = TransactionProfile::Retention
+        .start(&mut connection, LOGIN)
+        .await?;
     let db = &mut *tx;
     let (ready, last) = dao::begin(db, installation, job).await?;
     if !ready {

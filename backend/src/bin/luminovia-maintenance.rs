@@ -71,6 +71,7 @@ async fn main() -> std::process::ExitCode {
         [arg] if arg == "--render-storage-reference" => maintenance::ingress::reference(),
         [arg] if arg == "--render-storage-routes" => maintenance::ingress::render(),
         [arg] if arg == "--verify-storage-routes" => maintenance::ingress::verify(),
+        [arg] if arg == "--emit-storage-history" => maintenance::baseline::emit(),
         [arg] if arg == "--verify-storage-history" => maintenance::baseline::verify(),
         [arg, id] if arg == "--verify-schedule-owners" => id
             .to_str()
@@ -105,7 +106,7 @@ async fn main() -> std::process::ExitCode {
                 .map_err(|_| "cannot emit publication views")
         }
         _ => Err(
-            "expected --edge-retirement, --plan-activation, --plan-runtime-images, --release-status --installed|--check, --deployment-monitor --status|--once [--recover-stateless], --academy-target, --academy-host, --academy-ingress, --academy-rate, --academy-exchange, --plan-academy-staging, --academy-capacity, --generate-env --help, --generate-academy-env ROOT ORIGIN ID EDITION BIND, --describe-academy-runtime, --configure-mail-relay FILE [--apply], --xapi-deliver ARCHIVE, --xapi-dispatch COURSES CHECKPOINT, --verify-native-relay, --verify-native-compose, --render-native-clusters, --emit-push-views, --configure-web-push, --render-storage-reference, --render-storage-routes, --verify-storage-routes, --verify-storage-history, --verify-schedule-owners INSTALLATION, --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --refresh-publication-views, --auth-events-tick, --emit-auth-events-views, --refresh-auth-events-views or --emit-auth-events-handoff",
+            "expected --edge-retirement, --plan-activation, --plan-runtime-images, --release-status --installed|--check, --deployment-monitor --status|--once [--recover-stateless], --academy-target, --academy-host, --academy-ingress, --academy-rate, --academy-exchange, --plan-academy-staging, --academy-capacity, --generate-env --help, --generate-academy-env ROOT ORIGIN ID EDITION BIND, --describe-academy-runtime, --configure-mail-relay FILE [--apply], --xapi-deliver ARCHIVE, --xapi-dispatch COURSES CHECKPOINT, --verify-native-relay, --verify-native-compose, --render-native-clusters, --emit-push-views, --configure-web-push, --render-storage-reference, --render-storage-routes, --verify-storage-routes, --emit-storage-history, --verify-storage-history, --verify-schedule-owners INSTALLATION, --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --refresh-publication-views, --auth-events-tick, --emit-auth-events-views, --refresh-auth-events-views or --emit-auth-events-handoff",
         ),
     };
     if let Err(message) = result {
