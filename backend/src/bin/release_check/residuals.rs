@@ -25,6 +25,17 @@ fn deferred_paths(state: &serde_json::Map<String, Value>) -> Result<BTreeSet<&st
     Ok(paths)
 }
 
+fn catalogue() -> impl Iterator<Item = &'static (&'static str, &'static [&'static str])> {
+    super::edge_inputs::GROUPS
+        .iter()
+        .chain(super::delivery_inputs::DELIVERY)
+        .chain(&[
+            ("historical", super::retired_inputs::HISTORICAL),
+            ("assets", super::retired_inputs::ASSETS),
+            ("compose", super::retired_inputs::COMPOSE),
+        ])
+}
+
 // A file on disk does not imply a running service. Compare only catalogued
 // paths underneath source, never user-supplied names from the journal.
 fn residuals(root: &File, state: &serde_json::Map<String, Value>) -> Result<Value> {
@@ -42,14 +53,7 @@ fn residuals(root: &File, state: &serde_json::Map<String, Value>) -> Result<Valu
     let source = open_dir(root, "source", "installation_source_unavailable")?;
     let mut groups = serde_json::Map::new();
     let mut known = BTreeSet::new();
-    for &(group, paths) in super::edge_inputs::GROUPS
-        .iter()
-        .chain(super::delivery_inputs::DELIVERY)
-        .chain(&[
-            ("historical", super::retired_inputs::HISTORICAL),
-            ("assets", super::retired_inputs::ASSETS),
-        ])
-    {
+    for &(group, paths) in catalogue() {
         let (mut installed, mut missing, mut retained, mut leftover, mut cleared) = (0, 0, 0, 0, 0);
         let mut unknown = 0;
         let mut checked = 0;
@@ -82,4 +86,33 @@ fn residuals(root: &File, state: &serde_json::Map<String, Value>) -> Result<Valu
         }
     }
     Ok(serde_json::json!({"format":1,"groups":groups,"unknownDeferred":deferred.len()}))
+}
+
+#[cfg(test)]
+mod residual_catalogue_tests {
+    use super::*;
+
+    #[test]
+    fn compose_residuals_are_a_disjoint_four_path_group() {
+        let groups: Vec<_> = catalogue().copied().collect();
+        let compose = groups
+            .iter()
+            .find_map(|&(group, paths)| (group == "compose").then_some(paths))
+            .unwrap();
+        assert_eq!(
+            compose,
+            [
+                "deploy/hostinger/finance/native-compose.yml",
+                "deploy/hostinger/supabase/upstream/volumes/db/logs.sql",
+                "deploy/hostinger/supabase/upstream/volumes/db/pooler.sql",
+                "deploy/hostinger/supabase/upstream/volumes/db/webhooks.sql",
+            ]
+        );
+        let other: BTreeSet<_> = groups
+            .iter()
+            .filter(|(group, _)| *group != "compose")
+            .flat_map(|(_, paths)| paths.iter().copied())
+            .collect();
+        assert!(compose.iter().all(|path| !other.contains(path)));
+    }
 }

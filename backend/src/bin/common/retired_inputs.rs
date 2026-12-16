@@ -49,3 +49,11 @@ pub(super) const ASSETS: &[&str] = &[
     "supabase/functions/course-documents/assets/LICENSE-DejaVu.txt",
     "supabase/functions/course-documents/assets/README.md",
 ];
+
+// Retired compose source files, never database catalogue objects or volumes.
+pub(super) const COMPOSE: &[&str] = &[
+    "deploy/hostinger/finance/native-compose.yml",
+    "deploy/hostinger/supabase/upstream/volumes/db/logs.sql",
+    "deploy/hostinger/supabase/upstream/volumes/db/pooler.sql",
+    "deploy/hostinger/supabase/upstream/volumes/db/webhooks.sql",
+];

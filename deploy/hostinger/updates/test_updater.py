@@ -832,6 +832,56 @@ class InstallationTests(unittest.TestCase):
                         self.assertEqual((host.source / name).read_bytes(),
                                          (root / name).read_bytes() + (b"-- local change" if edited else b""))
 
+    def test_compose_edits_remain_deferred_until_original_bytes_return(self):
+        with tempfile.TemporaryDirectory() as directory:
+            host = FakeUpdater(instance(directory))
+            host.native_only = SimpleNamespace(storage_only=True, no_edge=True)
+            name = "deploy/hostinger/supabase/upstream/volumes/db/logs.sql"
+            original = (Path(__file__).resolve().parents[3] / name).read_bytes()
+            target = host.source / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(original + b"-- local")
+            host.state["installedRuntimeFiles"] = [name]
+            deferred = {}
+            with patch.object(host, "native_compose_tree", return_value=True):
+                host.copy_runtime(directory, {"files": []}, Path(directory) / "old",
+                                  {}, omitted=set(), deferred=deferred)
+            self.assertEqual(deferred, {name: u.NATIVE_COMPOSE_RETIREMENTS[name]})
+            host.state = {"installedRuntimeFiles": [], "deferredEdgeHashes": deferred}
+            self.assertEqual(host.deferred_edge_files(set(), set(), False), ({}, []))
+            self.assertEqual(host.deferred_edge_files(set(), {name}, True), ({}, []))
+            self.assertEqual(host.deferred_edge_files(set(), set(), True), (deferred, [(name, False)]))
+            item = {"path": name, "size": len(original), "sha256": u.NATIVE_COMPOSE_RETIREMENTS[name]}
+            with self.assertRaisesRegex(u.UpdateError, "reintroduced_runtime_file_locally_modified"):
+                host.release_facts({"files": [item]}, set())
+            self.assertEqual(target.read_bytes(), original + b"-- local")
+            target.write_bytes(original)
+            host.guard_reintroduced_file(item)
+            retry, observations = host.deferred_edge_files(set(), set(), True)
+            self.assertEqual(observations, [(name, True)])
+            with patch.object(host, "native_compose_tree", return_value=True):
+                host.copy_runtime(directory, {"files": []}, Path(directory) / "retry",
+                                  {}, omitted=set(), deferred=retry)
+            self.assertFalse(target.exists())
+            self.assertEqual(retry, {})
+            self.assertEqual((Path(directory) / "retry" / name).read_bytes(), original)
+            host.state["deferredEdgeHashes"] = {name: "0" * 64}
+            with self.assertRaisesRegex(u.UpdateError, "invalid_installed_edge_inventory"):
+                host.deferred_edge_files(set(), set(), True)
+
+    def test_restored_file_cannot_be_ignored_by_candidate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            host = FakeUpdater(instance(directory))
+            host.native_only = SimpleNamespace(storage_only=True, no_edge=True)
+            path = next(iter(u.NATIVE_COMPOSE_RETIREMENTS))
+            def verify(stage, payload, command):
+                self.assertEqual(json.loads(payload)["deferred"], [[path, True]])
+                return b'{"delivery":[],"edge":[],"plan":"activation-v1 site_controller 0 0"}'
+            native = SimpleNamespace(verify_storage_facts=verify)
+            facts = ({"deploy/hostinger/Caddyfile": True}, [], [(path, True)])
+            with self.assertRaisesRegex(u.UpdateError, "inconsistent_native_activation_plan"):
+                host.activation_plan("stage", native, facts, False, [], False, "old")
+
     def test_older_native_compose_manifest_can_still_ship_its_initializers(self):
         with tempfile.TemporaryDirectory() as directory:
             host = FakeUpdater(instance(directory))

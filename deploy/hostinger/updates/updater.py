@@ -3392,33 +3392,54 @@ class Updater:
             raise UpdateError("unsafe_existing_source_path")
         return target, info
 
-    def deferred_edge_files(self, omitted, incoming):
+    def guard_reintroduced_file(self, item):
+        # A later release may reintroduce a previously retired source. Do
+        # not silently overwrite an operator's change during that transition.
+        previous = self.state.get("deferredEdgeHashes", {})
+        name = item["path"]
+        if not isinstance(previous, dict):
+            raise UpdateError("invalid_installed_edge_inventory")
+        if name not in previous:
+            return
+        expected = previous[name]
+        if (not isinstance(expected, str) or not HASH.fullmatch(expected)
+                or (name in NATIVE_COMPOSE_RETIREMENTS and expected != NATIVE_COMPOSE_RETIREMENTS[name])):
+            raise UpdateError("invalid_installed_edge_inventory")
+        target, info = self.retirement_target(name)
+        if info and digest(target) not in (expected, item["sha256"]):
+            raise UpdateError("reintroduced_runtime_file_locally_modified")
+
+    def deferred_edge_files(self, omitted, incoming, native_compose):
         # A local edit is never permission to delete. Recheck only previously
         # recorded hashes still covered by this installation's handoff.
         previous = self.state.get("deferredEdgeHashes", {})
         if not isinstance(previous, dict) or len(previous) > 4096:
             raise UpdateError("invalid_installed_edge_inventory")
-        deferred, restored = {}, []
+        deferred, observations = {}, []
         if self.native_only and self.native_only.storage_only:
-            for name in sorted((RETIRED_EDGE_MODULES | omitted).intersection(previous) - incoming):
+            eligible = RETIRED_EDGE_MODULES | omitted
+            if native_compose:
+                eligible = eligible.union(NATIVE_COMPOSE_RETIREMENTS)
+            for name in sorted(eligible.intersection(previous) - incoming):
                 expected = previous[name]
-                if not isinstance(expected, str) or not HASH.fullmatch(expected):
+                if (not isinstance(expected, str) or not HASH.fullmatch(expected)
+                        or (name in NATIVE_COMPOSE_RETIREMENTS and expected != NATIVE_COMPOSE_RETIREMENTS[name])):
                     raise UpdateError("invalid_installed_edge_inventory")
                 target, info = self.retirement_target(name)
                 if info is None:
                     continue
                 deferred[name] = expected
-                if digest(target) == expected:
-                    restored.append(name)
-        return deferred, restored
+                observations.append((name, digest(target) == expected))
+        return deferred, observations
 
     # Distinguish runtime changes from site/controller changes using actual bytes and the prior inventory.
-    def release_facts(self, manifest, omitted):
+    def release_facts(self, manifest, omitted, *, native_compose=False):
         files = {}
         for item in manifest["files"]:
             name = item["path"]
             if name in omitted or name.startswith("site/"):
                 continue
+            self.guard_reintroduced_file(item)
             controller = name == CONTROLLER
             target = self.root / "control/updater.py" if controller else self.source / name
             if target.is_symlink() or any(parent.is_symlink() for parent in target.parents):
@@ -3431,8 +3452,10 @@ class Updater:
                        or name == CONTROLLER for name in previous_files)
                 or len(previous_files) != len(set(previous_files))):
             raise UpdateError("invalid_installed_runtime_inventory")
-        deferred, restored = self.deferred_edge_files(omitted, files.keys())
-        return (files, sorted(set(previous_files).union(restored))), deferred
+        deferred, observations = self.deferred_edge_files(omitted, files.keys(), native_compose)
+        if not deferred.keys().isdisjoint(previous_files):
+            raise UpdateError("invalid_installed_edge_inventory")
+        return (files, sorted(previous_files), observations), deferred
 
     @staticmethod
     def owned_runtime_paths(runtime_files):
@@ -3464,7 +3487,7 @@ class Updater:
         return plan[1], plan[2] == "1", plan[3] == "1", record
 
     def activation_plan(self, stage, native, facts, recovering, pending, runtime_changed, old_target):
-        files, previous = facts
+        files, previous, observations = facts
         runtime_files = sorted(name for name in files if name != CONTROLLER)
         if self.native_only and self.native_only.storage_only:
             # Only the verified candidate can decide. It receives no credentials,
@@ -3472,7 +3495,7 @@ class Updater:
             if pending or not native:
                 raise UpdateError("storage_only_disallows_migration_plan")
             payload = json.dumps({
-                "files": list(files.items()), "previous": previous,
+                "files": list(files.items()), "previous": previous, "deferred": observations,
                 "recovering": recovering, "images_changed": runtime_changed,
                 "site_installed": bool(old_target),
             }, ensure_ascii=False, separators=(",", ":"))
@@ -3486,6 +3509,7 @@ class Updater:
                     or (mode == "site_controller" and (
                         recovering or runtime_changed or not old_target or recreate
                         or not all(files[name] for name in runtime_files)
+                        or any(matches for _, matches in observations)
                         or not set(previous).issubset(files)))):
                 raise UpdateError("inconsistent_native_activation_plan")
             return mode, controller, recreate, runtime_files, inventory
@@ -3667,10 +3691,14 @@ class Updater:
             edge = (RETIRED_EDGE_MODULES | omitted) - LEGACY_DELIVERY_FILES - LEGACY_RELAY_INPUTS
             candidates = {name: previous[name] for name in edge.intersection(installed, previous)}
             candidates.update(self.legacy_pdf_assets(installed, incoming))
+            native_compose = self.native_compose_tree(tree)
             for name, expected in deferred.items():
+                if name in NATIVE_COMPOSE_RETIREMENTS and (
+                        not native_compose or expected != NATIVE_COMPOSE_RETIREMENTS[name]):
+                    raise UpdateError("invalid_installed_edge_inventory")
                 candidates.setdefault(name, expected)
             deferred.clear()
-            if self.native_compose_tree(tree):
+            if native_compose:
                 # Older controllers kept paths but no hashes for these files.
                 # Only retire unchanged upstream bytes from a recorded install.
                 for path, pin in NATIVE_COMPOSE_RETIREMENTS.items():
@@ -3695,7 +3723,7 @@ class Updater:
                 if digest(target) != candidates[name]:
                     if name in LEGACY_PDF_ASSETS:
                         raise UpdateError("retired_pdf_asset_changed")
-                    if name in RETIRED_EDGE_MODULES or name in omitted:
+                    if name in RETIRED_EDGE_MODULES or name in omitted or name in NATIVE_COMPOSE_RETIREMENTS:
                         expected = candidates[name]
                         if not isinstance(expected, str) or not HASH.fullmatch(expected):
                             raise UpdateError("invalid_installed_edge_inventory")
@@ -3713,6 +3741,7 @@ class Updater:
             name = item["path"]
             if name in omitted or name.startswith("site/") or name == CONTROLLER:
                 continue
+            self.guard_reintroduced_file(item)
             source, target = Path(tree) / name, self.source / name
             if target.is_symlink() or any(parent.is_symlink() for parent in target.parents if parent != self.source.parent):
                 raise UpdateError("unsafe_existing_source_path")
@@ -3964,7 +3993,7 @@ class Updater:
             if recovering and pending:
                 raise UpdateError("forward_recovery_requires_applied_migrations")
             omitted = self.direct_edge_modules(stage, native)
-            facts, deferred = self.release_facts(manifest, omitted)
+            facts, deferred = self.release_facts(manifest, omitted, native_compose=bool(native and native.native_compose))
             if self.native_only and self.native_only.storage_only:
                 runtime_changed, database_changed = self.verify_runtime(stage, manifest, native=native)
             else:

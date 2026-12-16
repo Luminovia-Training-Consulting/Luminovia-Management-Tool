@@ -8,6 +8,8 @@ mod edge_inputs;
 mod native_inputs;
 #[path = "../common/release_paths.rs"]
 mod release_paths;
+#[path = "../common/retired_inputs.rs"]
+mod retired_inputs;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -26,6 +28,10 @@ struct Facts {
     // Includes the controller, excludes the website and retired adapters.
     files: Vec<(String, bool)>,
     previous: Vec<String>,
+    // The host checks real bytes against its own trusted journal. A pending
+    // file is never part of the installed inventory or a new release input.
+    #[serde(default)]
+    deferred: Vec<(String, bool)>,
     recovering: bool,
     images_changed: bool,
     site_installed: bool,
@@ -84,6 +90,29 @@ fn plan(facts: Facts, inventory: bool) -> Result<(String, BTreeMap<String, bool>
         if !files.contains_key(name) {
             full = true;
             recreate |= name == WEB;
+        }
+    }
+    if facts.deferred.len() > LIMIT || (!inventory && !facts.deferred.is_empty()) {
+        return Err(INVALID);
+    }
+    if !facts.deferred.is_empty() {
+        let eligible: BTreeSet<&str> = edge_inputs::GROUPS
+            .iter()
+            .chain(delivery_inputs::DELIVERY)
+            .flat_map(|(_, paths)| paths.iter().copied())
+            .chain(retired_inputs::HISTORICAL.iter().copied())
+            .chain(retired_inputs::COMPOSE.iter().copied())
+            .collect();
+        for (path, matches) in &facts.deferred {
+            if !eligible.contains(path.as_str())
+                || retired_inputs::ASSETS.contains(&path.as_str())
+                || files.contains_key(path)
+                || !previous.insert(path)
+            {
+                return Err(INVALID);
+            }
+            // Only a restored original warrants downtime for deferred cleanup.
+            full |= matches;
         }
     }
     let mode = if full { "full" } else { "site_controller" };
@@ -152,6 +181,7 @@ mod tests {
                 .iter()
                 .map(|(name, same)| ((*name).to_owned(), *same))
                 .collect(),
+            deferred: Vec::new(),
             previous: previous.iter().map(|name| (*name).to_owned()).collect(),
             recovering: false,
             images_changed: false,
@@ -203,5 +233,41 @@ mod tests {
                 .0,
             "activation-v1 full 0 1"
         );
+    }
+    #[test]
+    fn only_restored_reviewed_files_force_reconciliation() {
+        let mut state = facts(&[(WEB, true)], &[]);
+        let name = retired_inputs::COMPOSE[0];
+        state.deferred.push((name.into(), false));
+        assert_eq!(
+            plan(state, true).unwrap().0,
+            "activation-v1 site_controller 0 0"
+        );
+        for name in [name, retired_inputs::HISTORICAL[0], "scripts/mail-relay.py"] {
+            let mut state = facts(&[(WEB, true)], &[]);
+            state.deferred.push((name.into(), true));
+            assert_eq!(plan(state, true).unwrap().0, "activation-v1 full 0 0");
+        }
+    }
+
+    #[test]
+    fn deferred_files_require_unique_and_separate_ownership() {
+        let worker = "scripts/mail-relay.py";
+        for names in [
+            vec![WEB],
+            vec![worker, worker],
+            vec!["../secret"],
+            vec![retired_inputs::ASSETS[0]],
+        ] {
+            let mut state = facts(&[(WEB, true)], &[]);
+            state.deferred = names.into_iter().map(|name| (name.into(), false)).collect();
+            assert!(plan(state, true).is_err());
+        }
+        let mut state = facts(&[(WEB, true)], &[worker]);
+        state.deferred.push((worker.into(), true));
+        assert!(plan(state, true).is_err());
+        let mut state = facts(&[(worker, true)], &[]);
+        state.deferred.push((worker.into(), true));
+        assert!(plan(state, true).is_err());
     }
 }
