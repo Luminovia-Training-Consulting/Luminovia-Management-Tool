@@ -11,7 +11,7 @@ import {dirname, join} from "node:path";
 import {fileURLToPath, pathToFileURL} from "node:url";
 import test from "node:test";
 import {compatibilityContracts} from "../../../scripts/revamp/generate-portal-registry.mjs";
-import {API_URL, createRelease, REPOSITORY} from "./package.mjs";
+import {API_URL, collectRuntimeFiles, createRelease, REPOSITORY} from "./package.mjs";
 
 const commit = "a".repeat(40);
 const publicKey = "sb_publishable_" + "ExamplePublicBuildValue".repeat(2);
@@ -217,6 +217,33 @@ function fixture(t) {
         });
     return {root, put, release};
 }
+
+test("Edge-free releases require the Rust monitor even when legacy monitor inputs exist", (t) => {
+    const {root, put} = fixture(t);
+    const dir = "deploy/hostinger/maintenance/";
+    const launcher = dir + "native-monitor-launcher.py";
+    const unit = dir + "luminovia-deployment-monitor-native.service";
+    const monitor = dir + "deployment_monitor.py";
+    const service = dir + "luminovia-deployment-monitor.service";
+    const files = new Map();
+    collectRuntimeFiles(root, files, false);
+    assert.equal(files.get(monitor), join(root, monitor));
+    assert.equal(files.get(service), join(root, service));
+    assert.throws(() => collectRuntimeFiles(root, new Map(), true), /native-monitor-launcher/);
+    put(launcher, readFileSync(join(repositoryRoot, launcher)));
+    put(unit, readFileSync(join(repositoryRoot, unit)));
+    for (const file of [monitor, service, "scripts/mail-relay.py", "deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc"]) {
+        rmSync(join(root, file));
+    }
+    const native = new Map();
+    collectRuntimeFiles(root, native, true);
+    assert.equal(native.get(monitor), join(root, launcher));
+    assert.equal(native.get(service), join(root, unit));
+    assert.match(readFileSync(native.get(service), "utf8"), /ExecStart=.*rust\/luminovia-maintenance --deployment-monitor/);
+    assert.match(readFileSync(native.get(monitor), "utf8"), /os\.execv\(binary,/);
+    assert(!native.has("scripts/mail-relay.py"));
+    assert(!native.has("deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc"));
+});
 
 test("real archive and manifest contain only runtime files with exact byte hashes", (t) => {
     const {root, release} = fixture(t);

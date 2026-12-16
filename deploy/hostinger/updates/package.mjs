@@ -58,6 +58,26 @@ const OPTIONAL_FILES = [
     "deploy/hostinger/maintenance/luminovia-deployment-monitor.service",
     "deploy/hostinger/maintenance/luminovia-deployment-monitor.timer",
 ];
+// Keep installed paths stable for the update service. An older systemd
+// unit can still enter the launcher, which execs the native monitor.
+const NATIVE_MONITOR = new Map([
+    ["deploy/hostinger/maintenance/deployment_monitor.py", "deploy/hostinger/maintenance/native-monitor-launcher.py"],
+    ["deploy/hostinger/maintenance/luminovia-deployment-monitor.service", "deploy/hostinger/maintenance/luminovia-deployment-monitor-native.service"],
+    ["deploy/hostinger/maintenance/luminovia-deployment-monitor.timer", "deploy/hostinger/maintenance/luminovia-deployment-monitor.timer"],
+]);
+
+export function collectRuntimeFiles(sourceRoot, collected, noEdge) {
+    const required = noEdge ? REQUIRED_FILES : [...REQUIRED_FILES, ...LEGACY_RUNTIME_INPUTS];
+    for (const file of [...required, ...OPTIONAL_FILES]) {
+        const replacement = noEdge && NATIVE_MONITOR.get(file);
+        const source = join(sourceRoot, replacement || file);
+        if (!replacement && OPTIONAL_FILES.includes(file) && !existsSync(source)) continue;
+        plainFile(source, sourceRoot);
+        safePath(file);
+        collected.set(file, source);
+    }
+}
+
 const WORKER_FILES = [
     ...["notification-mail", "notification-push"].flatMap((kind) => [
         `deploy/hostinger/${kind}/luminovia-${kind}.service`,
@@ -956,25 +976,7 @@ export function createRelease(options) {
         "deploy/hostinger/supabase/upstream/volumes/api/envoy",
         collected,
     );
-    // Edge-free profiles include the verified Rust maintenance binary.
-    // The launcher keeps existing systemd installations working at cutover.
-    const monitorSources = new Map([
-        ["deploy/hostinger/maintenance/deployment_monitor.py", "deploy/hostinger/maintenance/native-monitor-launcher.py"],
-        ["deploy/hostinger/maintenance/luminovia-deployment-monitor.service", "deploy/hostinger/maintenance/luminovia-deployment-monitor-native.service"],
-    ]);
-    for (const file of noEdge ? REQUIRED_FILES : [...REQUIRED_FILES, ...LEGACY_RUNTIME_INPUTS]) {
-        const source = noEdge ? (monitorSources.get(file) ?? file) : file;
-        const path = join(sourceRoot, source);
-        plainFile(path, sourceRoot);
-        safePath(file);
-        collected.set(file, path);
-    }
-    for (const file of OPTIONAL_FILES) {
-        if (!existsSync(join(sourceRoot, file))) continue;
-        plainFile(join(sourceRoot, file), sourceRoot);
-        safePath(file);
-        collected.set(file, join(sourceRoot, file));
-    }
+    collectRuntimeFiles(sourceRoot, collected, noEdge);
     for (const kind of [
         "invite",
         "recovery",
