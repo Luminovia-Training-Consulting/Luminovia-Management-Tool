@@ -166,6 +166,7 @@ jobs:
           cargo test --locked --features finance-db,calendar-api --no-fail-fast
           cargo test --locked --features h5p-runtime --bin luminovia-h5p
           cargo test --locked --features revamp-tools --bin luminovia-release-check
+          cargo test --locked --manifest-path ../scripts/revamp/migration-history/Cargo.toml
       - name: PR runtime, Edge and dependency checks
         if: needs.scope.outputs.profile != 'full'
         run: node scripts/ci-pr-check.mjs guards

@@ -579,21 +579,42 @@ mod tests {
             restored.migration_inventory_sha256(),
             "0fb36a6501960888456504782d5cae634b06ce7127e0a1099ab7e91bbe2c3f3b"
         );
+        // The two forward migrations have since retired from the checkout.
+        // Verify the exact historical inventory against the independently
+        // reviewed paths and hashes without shipping executable SQL again.
+        let mut inventory = restored.sources.iter().map(|(name,data)| {
+            serde_json::json!({"path":format!("supabase/migrations/{name}"),"sha256":sha256(data)})
+        }).collect::<Vec<_>>();
         fs::create_dir(&loose)?;
-        for (name, data) in original.sources.iter().skip(784).take(2) {
-            write_new(&loose.join(name), data)?;
+        let mut expected = restored;
+        for revision in ["e3d94c5a", "0ce87acd"] {
+            let additions = fs::read_to_string(repository.join(format!(
+                "docs/architecture/revamp/main-{revision}-migration-additions.tsv"
+            )))?;
+            let mut rows = additions.lines().skip(1);
+            let row = rows.next().expect("reviewed forward migration");
+            assert!(rows.next().is_none());
+            let columns: Vec<_> = row.split('\t').collect();
+            assert_eq!(columns.len(), 4);
+            let name = columns[1].strip_prefix("supabase/migrations/").unwrap();
+            assert_eq!(name.split_once('_').unwrap().0, columns[0]);
+            inventory.push(serde_json::json!({"path":columns[1],"sha256":columns[3]}));
+            // Exercise the real loose-file loader with distinct inert bytes.
+            let data = format!("-- fixture {}\n", columns[0]).into_bytes();
+            expected.append(name.to_owned(), data.clone())?;
+            write_new(&loose.join(name), &data)?;
         }
-        let combined = History::from_checkout(root.path())?;
-        assert_eq!(combined.count(), 786);
+        assert_eq!(inventory.len(), 786);
         assert_eq!(
-            combined.migration_inventory_sha256(),
+            sha256(&serde_json::to_vec(&inventory)?),
             "601896e9cbe9f39d6643c8edc9d623ce74ae11269daf68d784a0038b6966fd4a"
         );
-        assert!(
-            combined
-                .sources
-                .iter()
-                .eq(original.sources.iter().take(786))
+        let combined = History::from_checkout(root.path())?;
+        assert_eq!(combined.count(), 786);
+        assert_eq!(combined.sources, expected.sources);
+        assert_eq!(
+            combined.migration_inventory_sha256(),
+            expected.migration_inventory_sha256()
         );
         let overlap = loose.join("20261213161000_overlap.sql");
         write_new(&overlap, b"select 1;")?;
