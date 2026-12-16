@@ -150,9 +150,7 @@ revoke all on private.removal_assignment_links from public,anon,authenticated,se
             super::audit_producers::REMOVAL.source(
                 out,
                 login,
-                "private.removal_assignment_journal_source",
                 query,
-                luminovia_backend::admin_activity::ASSIGNMENT,
             )?;
         }
         if !grants.is_empty() {

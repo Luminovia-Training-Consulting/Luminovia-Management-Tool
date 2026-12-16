@@ -49,6 +49,30 @@ fn snapshot(database: &str, queries: &[(&str, String)]) -> io::Result<Value> {
     decode(&keys, &output.stdout)
 }
 
+pub(crate) fn bootstrap(owner: &str, seconds: &str) -> io::Result<()> {
+    let queries = super::bootstrap_dao::probes(owner, seconds)?;
+    let checks = snapshot("postgres", &queries)?;
+    let matched = checks
+        .as_object()
+        .is_some_and(|values| values.values().all(|v| v.as_bool() == Some(true)));
+    println!(
+        "{}",
+        json!({
+            "schema":1,
+            "checks":checks,
+            "catalog_matches":matched,
+            "credentials_verified":false,
+            "retirement_authorized":false
+        })
+    );
+    if !matched {
+        return Err(io::Error::other(
+            "bootstrap catalog differs from expected configuration",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn run() -> io::Result<()> {
     let queries = probes();
     let app = snapshot("postgres", &queries)?;

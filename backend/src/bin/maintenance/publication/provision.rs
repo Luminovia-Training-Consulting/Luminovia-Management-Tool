@@ -216,13 +216,7 @@ const AUDIT_ROWS: &str = r#"select actor_id,action,resource_id,details from publ
  ((t.family='course' and a.action='course.content.published') or (t.family='job' and a.action='job.lifecycle.published')))))
  with local check option"#;
 fn audit_views(w: &mut impl Write) -> io::Result<()> {
-    audit_producers::PUBLICATION.source(
-        w,
-        LOGIN,
-        "portal_publication.journal_source",
-        AUDIT_ROWS,
-        luminovia_backend::admin_activity::PUBLICATION,
-    )?;
+    audit_producers::PUBLICATION.source(w, LOGIN, AUDIT_ROWS)?;
     audit_producers::PUBLICATION.target(w, LOGIN)?;
     audit_producers::install(w, LOGIN)
 }
@@ -290,13 +284,15 @@ fn refresh_keeps_legacy_and_bound_receipts_without_touching_scheduler_state() {
     let mut bytes = Vec::new();
     refresh_job_views(&mut bytes).unwrap();
     let script = String::from_utf8(bytes).unwrap();
-    for q in [
-        luminovia_backend::admin_activity::PUBLICATION,
-        luminovia_backend::invoice_repository::worker_receipts_dao::publication_audit_signature(),
+    let current =
+        luminovia_backend::invoice_repository::worker_receipts_dao::publication_audit_signature();
+    let current_hash = format!("{:x}", Sha256::digest(current.as_bytes()));
+    for hash in [
+        "6dadae54882eceacd0b2be5673f7c75ccbb4d2fa9f6e093b413c701bc1014a48",
+        current_hash.as_str(),
     ] {
-        let hash = format!("{:x}", Sha256::digest(q.as_bytes()));
         // One signature each in source view, journal target and trigger fence.
-        assert!(script.matches(&hash).count() >= 3);
+        assert!(script.matches(hash).count() >= 3);
     }
     assert!(!script.contains("update portal_publication.schedule"));
 }

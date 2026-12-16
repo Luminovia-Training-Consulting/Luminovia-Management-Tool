@@ -7,19 +7,28 @@ use super::{
     audit_producers::{self, Hook},
     commands::Definition,
 };
-use luminovia_backend::admin_activity as sql;
-use sha2::{Digest, Sha256};
+use luminovia_backend::invoice_repository::audit_signatures as audits;
 use std::io::{self, Write};
 
+// Exact prior writer statements, expanded from 6600892.
+const PRIOR_ISSUE: &str = "df9fd3c800570a235837ff808db97373fe30e1659714966078fde58f06cbb644";
+const PRIOR_REVOKE: &str = "71c8af82e639d72d836893bfef973aeeef7c306f886a1a2de697ea900232e8da";
+const PRIOR_ENQUIRY: &str = "6f3f0705027d390e9c836f8a9e68609a1154dac6e4e8f4438f4fa8c8ba41ac77";
+const PRIOR_FILE: &str = "90f3ce768c79dc683b10c745535834429c2538339a69f33a444e39f5eb61ed91";
+const PRIOR_LEARNING: &str = "9c531884a7decadd292a54d166037f4afbba1b4a26441652dbe08b9c83537af1";
+const PRIOR_BILLING: &str = "5e931707d42de4b10c416758310aec6d753e90496c661f80cda8331d33b3a068";
+
 /// Bind the trigger and write to the same identity and statement test.
-fn gate<'a>(login: &str, role: &str, queries: impl Iterator<Item = &'a str>) -> String {
-    let hashes = queries
-        .map(|q| format!("'{:x}'", Sha256::digest(q.as_bytes())))
-        .collect::<Vec<_>>()
-        .join(",");
+fn gate<'a>(
+    login: &str,
+    role: &str,
+    pins: &[&'static str],
+    queries: impl Iterator<Item = &'a str>,
+) -> String {
+    let signed = audit_producers::signature_with_pins(pins, queries);
     format!(
         "({login}) and current_user='{role}'::name and pg_trigger_depth()=0
- and encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ({hashes})"
+ and {signed}"
     )
 }
 
@@ -34,7 +43,7 @@ pub(super) fn source(
     (_, fields, table, restriction, grants): Definition,
     enabled: bool,
 ) -> io::Result<()> {
-    let mut statements = sql::audits()
+    let mut statements = audits()
         .filter_map(|(view, query)| (view == name).then_some(query))
         .peekable();
     if statements.peek().is_none() {
@@ -46,7 +55,7 @@ pub(super) fn source(
     {
         return Err(io::Error::other("unexpected audit source privileges"));
     }
-    let signed = gate(login, "authenticated", statements);
+    let signed = gate(login, "authenticated", &[], statements);
     writeln!(
         out,
         "create or replace view private.journal_{name} with (security_barrier=true) as
@@ -69,13 +78,14 @@ pub(super) fn source(
 /// granted for limited reading cannot alter the set of facts recorded.
 pub(super) fn commands(out: &mut impl Write, login: &str) -> io::Result<()> {
     let writer = format!("session_user='{login}'::name");
-    let signed = gate(&writer, "authenticated", sql::audits().map(|(_, q)| q));
+    let signed = gate(&writer, "authenticated", &[], audits().map(|(_, q)| q));
     // The scoped file publisher binds its actor separately and has no user JWT.
     // Its signed statement must still resolve the licensed active administrator.
     let publisher = gate(
         &writer,
         "authenticated",
-        sql::audits().filter_map(|(name, query)| (name == "pwa_publish_audit").then_some(query)),
+        &[],
+        audits().filter_map(|(name, query)| (name == "pwa_publish_audit").then_some(query)),
     );
     let labels = actions::allowed(true)
         .iter()
@@ -101,7 +111,8 @@ pub(super) fn commands(out: &mut impl Write, login: &str) -> io::Result<()> {
     let signed = gate(
         &writer,
         "authenticated",
-        [sql::ISSUE, sql::REVOKE].into_iter().chain(luminovia_backend::invoice_repository::support_grant_signatures()),
+        &[PRIOR_ISSUE, PRIOR_REVOKE],
+        luminovia_backend::invoice_repository::support_grant_signatures().into_iter(),
     );
     writeln!(
         out,
@@ -133,11 +144,10 @@ pub(super) fn enquiry(out: &mut impl Write, login: &str) -> io::Result<()> {
     let signed = gate(
         &worker(login),
         "service_role",
-        [
-            sql::ENQUIRY,
+        &[PRIOR_ENQUIRY],
+        std::iter::once(
             luminovia_backend::invoice_repository::worker_receipts_dao::enquiry_signature(),
-        ]
-        .into_iter(),
+        ),
     );
     writeln!(out, "create or replace view private.journal_enquiry with (security_barrier=true) as
  select action,resource_id from private.administration_activity where {signed}
@@ -164,14 +174,9 @@ pub(super) fn upload(out: &mut impl Write, login: &str) -> io::Result<()> {
     let signed = gate(
         &worker(login),
         "service_role",
-        [
-            sql::FILE,
-            sql::LEARNING,
-            sql::BILLING,
-            luminovia_backend::invoice_repository::scoped_worker_dao::scan_signature(),
-        ]
-        .into_iter()
-        .chain(luminovia_backend::invoice_repository::scoped_worker_dao::upload_signatures()),
+        &[PRIOR_FILE, PRIOR_LEARNING, PRIOR_BILLING],
+        std::iter::once(luminovia_backend::invoice_repository::scoped_worker_dao::scan_signature())
+            .chain(luminovia_backend::invoice_repository::scoped_worker_dao::upload_signatures()),
     );
     writeln!(
         out,
@@ -197,4 +202,24 @@ pub(super) fn upload(out: &mut impl Write, login: &str) -> io::Result<()> {
         digest: "03f5a230a9b0d247ba82b21a37987838e4ff1416047f1e3600d43c825b29b5be",
         condition: "(((old.status IS DISTINCT FROM new.status) AND (new.status = 'clean'::text) AND (new.sha256 ~ '^[0-9a-f]{64}$'::text) AND (new.scanner_version IS NOT NULL)))",
     }.install(out, login, &signed)
+}
+
+#[test]
+fn historical_activity_pins_precede_current_statements_without_rehashing() {
+    use sha2::{Digest, Sha256};
+    let query = luminovia_backend::invoice_repository::scoped_worker_dao::scan_signature();
+    let current = format!("{:x}", Sha256::digest(query.as_bytes()));
+    let rendered = gate(
+        "source_guard",
+        "service_role",
+        &[PRIOR_FILE, PRIOR_LEARNING, PRIOR_BILLING],
+        std::iter::once(query),
+    );
+    assert_eq!(
+        rendered,
+        format!(
+            "(source_guard) and current_user='service_role'::name and pg_trigger_depth()=0
+ and encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ('{PRIOR_FILE}','{PRIOR_LEARNING}','{PRIOR_BILLING}','{current}')"
+        )
+    );
 }

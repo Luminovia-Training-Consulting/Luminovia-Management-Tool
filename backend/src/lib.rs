@@ -2,8 +2,6 @@
 //! Optional transports use separate scoped logins for reads and commands.
 
 pub mod account_scopes;
-#[cfg(feature = "finance-db")]
-pub mod admin_activity;
 pub mod attendance_csv;
 #[cfg(feature = "finance-db")]
 pub mod auth_event_clear;

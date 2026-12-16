@@ -1,7 +1,7 @@
 //! Shared offline installer for independently provisioned audit producers.
 //! Each scope is installed in its existing owner transaction. A fixed trigger
 //! can support any subset of them without copying another login's grants.
-use luminovia_backend::admin_activity as sql;
+use luminovia_backend::invoice_repository::audit_signatures;
 use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 
@@ -16,48 +16,56 @@ const AUTH: &str = "current_user='authenticated'::name";
 pub(super) struct Producer {
     view: &'static str,
     role: &'static str,
-    statements: &'static [&'static str],
     pins: &'static [&'static str],
 }
 
+// Exact prior receipts from 6600892, in the order used by deployed gates.
+// No source view or application command can be supplied by a caller.
 macro_rules! producers {
-    ($($key:ident => ($view:literal, $role:ident, [$($q:expr),*] $(, [$($pin:expr),*])?),)+) => {
+    ($($key:ident => ($view:literal, $role:ident, [$($pin:literal),* $(,)?]),)+) => {
         $(pub(super) const $key: Producer = Producer {
-            view: $view, role: $role, statements: &[$($q),*], pins: &[$($($pin),*)?],
+            view: $view, role: $role, pins: &[$($pin),*],
         };)+
         const WORKERS: &[Producer] = &[$($key),+];
     }
 }
 
 producers! {
-    IDENTITY => ("private.identity_journal_event", DIRECT, [sql::IDENTITY]),
-    INTEGRATION => ("private.ciw_journal_event", SERVICE, [sql::INTEGRATION]),
+    IDENTITY => ("private.identity_journal_event", DIRECT, ["05b91f1fd4763b73b6440c463088a8e2861afb9cc122890a7b0f72976ae80724"]),
+    INTEGRATION => ("private.ciw_journal_event", SERVICE, ["5974573cff4924cc5c85c471b7ff6ff6162d4c01e1abb26189c9afdadf1716ad"]),
     REVIEW => ("private.deletion_journal_event", DIRECT, []),
-    REMOVAL => ("private.removal_journal_event", DIRECT, [sql::ASSIGNMENT]),
-    PUBLICATION => ("portal_publication.journal_event", DIRECT, [sql::PUBLICATION]),
-    FILES => ("private.file_worker_scan_audit", SERVICE, [], [sql::FILE_SCAN_SHA256, sql::LEARNING_SCAN_SHA256]),
-    BILLING => ("private.billing_worker_audit", SERVICE, [], [sql::BILLING_SCAN_SHA256]),
-    LAUNCH => ("private.lw_audit", SERVICE, [], [sql::STAGED_SHA256]),
+    REMOVAL => ("private.removal_journal_event", DIRECT, ["d3c9d919fe2177d72470d25f47751b8f2246a79f5752cccf3689cb842757e5a2"]),
+    PUBLICATION => ("portal_publication.journal_event", DIRECT, ["6dadae54882eceacd0b2be5673f7c75ccbb4d2fa9f6e093b413c701bc1014a48"]),
+    FILES => ("private.file_worker_scan_audit", SERVICE, [
+        "e2fc413bedd85833a094db58ebf8c5e10270a21e4904e44685803bb8f40b3582",
+        "fd22c6f6fe9cd4d0ed4c62334a23f85ff5a65a6654ac021720cc6e44d11d9938",
+    ]),
+    BILLING => ("private.billing_worker_audit", SERVICE, ["3c14ddecaabe97158a6c598d3d8d39e22573edf18e36055739c5c5da530e5ef4"]),
+    LAUNCH => ("private.lw_audit", SERVICE, ["c0a96e6311acf4573d3d2d89cf06e9123491d6881387fa4e52092bfc94948883"]),
 }
 
 fn signature<'a>(queries: impl Iterator<Item = &'a str>) -> String {
     signature_with_pins(&[], queries)
 }
 
-fn signature_with_pins<'a>(
+pub(super) fn signature_with_pins<'a>(
     pins: &[&'static str],
     queries: impl Iterator<Item = &'a str>,
 ) -> String {
-    let hashes = pins
-        .iter()
-        .map(|hash| {
-            assert!(hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()));
-            format!("'{hash}'")
-        })
-        .chain(queries.map(|q| format!("'{:x}'", Sha256::digest(q.as_bytes()))))
-        .collect::<Vec<_>>()
-        .join(",");
-    format!("encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ({hashes})")
+    use std::fmt::Write as _;
+    const PREFIX: &str = "encode(sha256(convert_to(current_query(),'UTF8')),'hex') in (";
+    let mut gate = String::with_capacity(PREFIX.len() + (pins.len() + queries.size_hint().0) * 67);
+    gate.push_str(PREFIX);
+    for pin in pins {
+        assert!(pin.len() == 64 && pin.bytes().all(|b| b.is_ascii_hexdigit()));
+        write!(gate, "'{pin}',").expect("writing to a String");
+    }
+    for query in queries {
+        write!(gate, "'{:x}',", Sha256::digest(query.as_bytes())).expect("writing to a String");
+    }
+    assert_eq!(gate.pop(), Some(','), "empty audit signature list");
+    gate.push(')');
+    gate
 }
 
 /// Use a short-circuit CASE so that a caller only resolves its own schema.
@@ -73,7 +81,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let mut branches = vec![branch(
         "private.journal_event",
         AUTH,
-        &signature(sql::audits().map(|(_, q)| q)),
+        &signature(audit_signatures().map(|(_, q)| q)),
     )];
     for producer in WORKERS {
         branches.push(branch(producer.view, producer.role, &producer.signatures()));
@@ -123,9 +131,8 @@ impl Producer {
             .then(luminovia_backend::invoice_repository::scoped_worker_dao::scan_audit_signatures);
         let signed = signature_with_pins(
             self.pins,
-            self.statements
+            current
                 .iter()
-                .chain(current.iter())
                 .copied()
                 .chain(scans.into_iter().flatten())
                 .chain(launch)
@@ -170,20 +177,23 @@ impl Producer {
 
     /// Build the sibling from the exact existing source projection. No
     /// additional SELECT on the original insert-only view is necessary.
-    pub(super) fn source(
-        &self,
-        out: &mut impl Write,
-        login: &str,
-        source: &str,
-        rows: &str,
-        statement: &str,
-    ) -> io::Result<()> {
+    pub(super) fn source(&self, out: &mut impl Write, login: &str, rows: &str) -> io::Result<()> {
+        let source = match self.view {
+            "private.identity_journal_event" => "private.identity_journal_source",
+            "private.ciw_journal_event" => "private.ciw_journal_source",
+            "private.removal_journal_event" => "private.removal_assignment_journal_source",
+            "portal_publication.journal_event" => "portal_publication.journal_source",
+            _ => return Err(io::Error::other("producer has no journal source")),
+        };
+        let current = self
+            .service_signature()
+            .ok_or_else(|| io::Error::other("missing journal DAO signature"))?;
         let filter = rows
             .strip_prefix("select actor_id,action,resource_id,details from public.audit_events")
             .and_then(|s| s.split_once("where "))
             .ok_or_else(|| io::Error::other("unrecognized audit projection"))?;
         let alias = filter.0.trim();
-        if !matches!(alias, "" | "a") || !self.statements.contains(&statement) {
+        if !matches!(alias, "" | "a") {
             return Err(io::Error::other("unrecognized audit source"));
         }
         let original = filter
@@ -193,7 +203,7 @@ impl Producer {
             .unwrap_or(filter.1.trim());
         let signed = self.guard(
             login,
-            &signature([statement].into_iter().chain(self.service_signature())),
+            &signature_with_pins(self.pins, std::iter::once(current)),
         );
         let grantee = self.grantee(login);
         writeln!(
@@ -313,10 +323,7 @@ fn signed_scan_and_assignment_receipts_are_scoped_to_their_producers() {
     use luminovia_backend::invoice_repository::scoped_worker_dao;
     for (producer, queries) in [
         (FILES, scoped_worker_dao::scan_audit_signatures().to_vec()),
-        (
-            REMOVAL,
-            vec![sql::ASSIGNMENT, scoped_worker_dao::assignment_signature()],
-        ),
+        (REMOVAL, vec![scoped_worker_dao::assignment_signature()]),
     ] {
         let hashes = producer.pins.iter().map(|hash| (*hash).to_owned()).chain(
             queries
@@ -336,8 +343,15 @@ fn signed_scan_and_assignment_receipts_are_scoped_to_their_producers() {
 
 #[test]
 fn legacy_worker_pins_lead_only_their_own_signature_lists() {
-    for producer in [FILES, BILLING, LAUNCH] {
-        assert!(producer.statements.is_empty());
+    for producer in [
+        IDENTITY,
+        INTEGRATION,
+        REMOVAL,
+        PUBLICATION,
+        FILES,
+        BILLING,
+        LAUNCH,
+    ] {
         let keys = producer
             .pins
             .iter()
@@ -345,13 +359,44 @@ fn legacy_worker_pins_lead_only_their_own_signature_lists() {
             .collect::<Vec<_>>()
             .join(",");
         let first = format!("encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ({keys},");
-        assert!(producer.signatures().starts_with(&first));
+        assert!(
+            producer
+                .signatures()
+                .trim_start_matches('(')
+                .starts_with(&first)
+        );
         for pin in producer.pins {
             for other in WORKERS {
                 assert_eq!(
                     other.signatures().contains(*pin),
                     other.view == producer.view
                 );
+            }
+        }
+    }
+}
+
+#[test]
+fn journal_sources_reject_unrelated_producers_and_projections() {
+    let rows = "select actor_id,action,resource_id,details from public.audit_events where true";
+    for producer in [FILES, BILLING, REVIEW, LAUNCH] {
+        let mut output = Vec::new();
+        assert!(producer.source(&mut output, "audit_login", rows).is_err());
+        assert!(output.is_empty());
+    }
+    for producer in [IDENTITY, INTEGRATION, REMOVAL, PUBLICATION] {
+        let mut output = Vec::new();
+        assert!(
+            producer
+                .source(&mut output, "audit_login", "invalid projection")
+                .is_err()
+        );
+        assert!(output.is_empty());
+        producer.source(&mut output, "audit_login", rows).unwrap();
+        let script = String::from_utf8(output).unwrap();
+        for other in WORKERS {
+            for pin in other.pins {
+                assert_eq!(script.contains(pin), producer.view == other.view);
             }
         }
     }

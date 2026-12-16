@@ -6,6 +6,7 @@ mod academy_release;
 mod academy_session;
 mod academy_target;
 mod artifacts;
+mod bootstrap_dao;
 mod compose;
 mod journal_dao;
 mod local_workspace;
@@ -128,6 +129,13 @@ fn main() -> io::Result<()> {
                 }
             }
             return Ok(());
+        }
+        [cmd, owner, ttl] if cmd == "bootstrap-inventory" => {
+            let input = || io::Error::other("expected UTF-8 owner and JWT lifetime");
+            return optional_services::bootstrap(
+                owner.to_str().ok_or_else(input)?,
+                ttl.to_str().ok_or_else(input)?,
+            );
         }
         [cmd] if cmd == "optional-service-inventory" => return optional_services::run(),
         [cmd, ..] if cmd == "academy-fixture" || cmd == "academy-upgrade" => {
@@ -276,7 +284,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             return Err(io::Error::other(
-                "usage: academy-inventory ROOT | academy-release-inventory COMMIT | academy-upgrade ROOT ID EDITION RUNTIME COMMIT LICENCE PUBLIC_KEY | academy-fixture ROOT ID EDITION CONTAINER DATABASE | preview-delta COMMIT [PREVIOUS] | stage-workspace ROOT DEST | stage-migrations ROOT DEST | optional-service-inventory | maintenance-queries | maintenance-replay FILENAME TIMEOUT_MS | verify-journal prefix|complete | installed-sources ROOT BUILD tracked|absent|fixture storage|incremental | verify-installed-proof ROOT BUILD | verify-pg-proof structure|installed|candidate | database-summary | release-summary | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
+                "usage: academy-inventory ROOT | academy-release-inventory COMMIT | academy-upgrade ROOT ID EDITION RUNTIME COMMIT LICENCE PUBLIC_KEY | academy-fixture ROOT ID EDITION CONTAINER DATABASE | preview-delta COMMIT [PREVIOUS] | stage-workspace ROOT DEST | stage-migrations ROOT DEST | bootstrap-inventory OWNER JWT_SECONDS | optional-service-inventory | maintenance-queries | maintenance-replay FILENAME TIMEOUT_MS | verify-journal prefix|complete | installed-sources ROOT BUILD tracked|absent|fixture storage|incremental | verify-installed-proof ROOT BUILD | verify-pg-proof structure|installed|candidate | database-summary | release-summary | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
             ));
         }
     };

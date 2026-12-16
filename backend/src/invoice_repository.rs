@@ -23,6 +23,11 @@ mod dao_fixture;
 pub mod scoped_worker_dao;
 pub mod worker_receipts_dao;
 pub(crate) mod journal_dao;
+
+/// Stable ordered DAO signatures for the reader and maintenance installers.
+pub fn audit_signatures() -> impl Iterator<Item = (&'static str, &'static str)> {
+    journal_dao::producer_signatures().chain(journal_dao::signatures())
+}
 pub use academy::seat_revision::advance_installation_seat_revision;
 pub use academy::seats::installation_occupancy;
 mod academy_capacity;

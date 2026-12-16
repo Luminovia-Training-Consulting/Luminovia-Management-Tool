@@ -660,7 +660,18 @@ SeaQuery builder. The reader pairs that variant with its previous wire text
 when reproducing the deployed calendar triggers. It never uses historical
 text as an input to choose a DAO. File, learning, billing and LTI audit
 producers retain four prior SHA-256 pins ahead of their current signatures.
-Those pins cannot authorize a source view through the statement list.
+Those producers cannot create a separate source view.
+
+The identity, integration, removal and publication producers bind each
+source view to one journal destination, its historical SHA-256 pin and
+its current typed DAO signature. The installer cannot pass an arbitrary
+source name or statement into that binding. Only the producer's own pair
+is used for its source, even if a destination also accepts deletion events.
+Support grants, enquiries and successful upload scans use six more pins
+from `6600892`. Reader and maintenance share `invoice_repository::audit_signatures`
+for the ordered list of current application writers. The historical update
+text for scheduled publication remains in the job trigger installer because
+the deployed definition compares the full wire command.
 
 The previous invoice item insert is now compared by SHA-256 of the UTF-8
 query. The current insert and review still require exact statement matches.
@@ -723,7 +734,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 730 files for review. Thirteen of these files contain
+The current scan flagged 728 files for review. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
 flagged because its variable name and SeaQuery table builder form a pair

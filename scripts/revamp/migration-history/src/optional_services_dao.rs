@@ -7,7 +7,7 @@ const OPTIONAL_SCHEMAS: &[&str] = &["net", "supabase_functions", "_analytics", "
 const WEBHOOK_REFERENCE: &str = r#"(^|[^[:alnum:]_$])(?:"?net"?[[:space:]]*[.][[:space:]]*"?http[[:alnum:]_]*|"?supabase_functions"?[[:space:]]*[.])"#;
 const BODY_REFERENCE: &str = r#"(^|[^[:alnum:]_$])(?:"?net"?[[:space:]]*[.][[:space:]]*"?http[[:alnum:]_]*|"?supabase_functions"?[[:space:]]*[.]|"?_analytics"?[[:space:]]*[.]|"?_supavisor"?[[:space:]]*[.])"#;
 
-fn catalog(table: &'static str, alias: &'static str) -> SelectStatement {
+pub(super) fn catalog(table: &'static str, alias: &'static str) -> SelectStatement {
     Query::select()
         .expr(Expr::val(1))
         .from_as(("pg_catalog", table), alias)
@@ -18,7 +18,7 @@ fn exists(query: SelectStatement) -> Expr {
     Expr::exists(query)
 }
 
-fn scalar(value: Expr) -> String {
+pub(super) fn scalar(value: Expr) -> String {
     let mut statement = Query::select()
         .expr(value.cast_as("text"))
         .to_string(PostgresQueryBuilder);

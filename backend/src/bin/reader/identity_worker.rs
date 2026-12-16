@@ -263,9 +263,7 @@ select (case when (not exists(select from pg_trigger where tgrelid='private.acco
             super::audit_producers::IDENTITY.source(
                 out,
                 login,
-                "private.identity_journal_source",
                 &format!("select {columns} from {table} where {restriction}"),
-                luminovia_backend::admin_activity::IDENTITY,
             )?;
         }
         // SELECT FOR SHARE requires UPDATE on a column. Expose a computed

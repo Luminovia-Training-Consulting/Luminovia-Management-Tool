@@ -127,9 +127,7 @@ fn enrolment(out: &mut impl Write, login: &str) -> io::Result<()> {
     super::audit_producers::INTEGRATION.source(
         out,
         login,
-        "private.ciw_journal_source",
         rows,
-        luminovia_backend::admin_activity::INTEGRATION,
     )?;
     view(
         out,

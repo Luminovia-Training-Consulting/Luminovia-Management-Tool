@@ -18,6 +18,8 @@ impl Cluster {
             .env("PGDATA", self.0.path().join("data"))
             .env("PGUSER", "postgres")
             .env("POSTGRES_USER", "postgres")
+            .env("POSTGRES_PASSWORD", "disposable-fixture-only")
+            .env("JWT_EXP", "3600")
             .env("PGDATABASE", "postgres");
         cmd
     }
@@ -33,6 +35,31 @@ impl Cluster {
                 .arg(db.join(name)),
         );
     }
+    fn bootstrap(&self, owner: &str, seconds: &str, expected: &[&str]) {
+        let result = self
+            .command(env!("CARGO_BIN_EXE_migration-history"))
+            .args(["bootstrap-inventory", owner, seconds])
+            .output()
+            .unwrap();
+        assert_eq!(result.status.success(), expected.is_empty());
+        for stream in [&result.stdout, &result.stderr] {
+            assert!(!String::from_utf8_lossy(stream).contains("disposable-fixture-only"));
+        }
+        let report: Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(report["catalog_matches"], expected.is_empty());
+        assert_eq!(report["credentials_verified"], false);
+        assert_eq!(report["retirement_authorized"], false);
+        let checks = report["checks"].as_object().unwrap();
+        assert_eq!(checks.len(), 9);
+        assert_eq!(
+            checks.values().filter(|v| **v == false).count(),
+            expected.len()
+        );
+        for key in expected {
+            assert_eq!(checks[*key], false);
+        }
+    }
+
     fn inventory(&self) -> Value {
         let output = success(
             self.command(env!("CARGO_BIN_EXE_migration-history"))
@@ -63,7 +90,17 @@ fn success(command: &mut Command) -> Output {
 #[test]
 #[ignore = "requires local PostgreSQL tools and a non-root user"]
 fn optional_bootstrap_inventory_distinguishes_databases_and_missing_targets() {
-    let cluster = Cluster(tempfile::tempdir_in("/tmp").unwrap());
+    let cluster = Cluster(tempfile::tempdir().unwrap());
+    // pg_ctl passes -o to a shell. Only simple absolute Unix paths are safe.
+    let path = cluster.0.path();
+    assert!(
+        path.is_absolute()
+            && path
+                .as_os_str()
+                .as_encoded_bytes()
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || b"/_-.".contains(b))
+    );
     success(cluster.command("initdb").args([
         "-U",
         "postgres",
@@ -91,6 +128,30 @@ fn optional_bootstrap_inventory_distinguishes_databases_and_missing_targets() {
     assert!(missing.stdout.is_empty());
     cluster.init("_supabase.sql");
     cluster.init("realtime.sql");
+    let roles = [
+        "authenticator",
+        "pgbouncer",
+        "supabase_auth_admin",
+        "supabase_functions_admin",
+        "supabase_storage_admin",
+    ];
+    cluster.init("jwt.sql");
+    cluster.bootstrap("postgres", "3600", &roles);
+    for role in roles {
+        success(cluster.command("createuser").args(["--login", role]));
+    }
+    cluster.init("roles.sql");
+    cluster.bootstrap("postgres", "3600", &[]);
+    cluster.bootstrap(
+        "postgres",
+        "7200",
+        &["jwt_database_default", "jwt_effective"],
+    );
+    cluster.bootstrap(
+        "authenticator",
+        "3600",
+        &["system_database_owner", "realtime_schema_owner"],
+    );
     let clean = cluster.inventory();
     assert_eq!(clean["retirement_authorized"], false);
     assert_eq!(clean["external_callers_verified"], false);

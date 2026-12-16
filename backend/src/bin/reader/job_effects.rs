@@ -239,6 +239,9 @@ pub(super) fn guard_retaining(
         _ => super::activity_guard(handled),
     };
     let scheduled = if *name == "job_lifecycle_revision" {
+        // Recreate the historical trigger exactly for upgrades. Only the
+        // typed publication DAO issues updates in the maintenance process.
+        const SCHEDULED_OFFER_UPDATE: &str = "update portal_publication.publish set status=$1,lifecycle_version=$3 where lifecycle_version=$2 and status='draft'";
         format!(
             "or (session_user='luminovia_publication'::name and current_user=session_user
             and pg_trigger_depth()=0 and old.status='draft' and new.status in ('published','filled')
@@ -246,7 +249,7 @@ pub(super) fn guard_retaining(
             and old.id::text=current_setting('luminovia.publication_target',true)
             and current_setting('luminovia.publication_stage',true)='open'
             and current_query() collate \"C\" in ($scheduled${}$scheduled$, $scheduled${}$scheduled$))",
-            luminovia_backend::admin_activity::SCHEDULED_OFFER_UPDATE,
+            SCHEDULED_OFFER_UPDATE,
             luminovia_backend::invoice_repository::worker_receipts_dao::publication_signature()
         )
     } else {

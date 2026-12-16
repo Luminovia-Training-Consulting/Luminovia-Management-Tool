@@ -74,6 +74,28 @@ Gezählt mit `git ls-files` und Endung `.sql`. Die ersten sieben Pfade sind rela
 
 Sieben Datenbankdateien sind direkt in `deploy/hostinger/supabase/upstream/docker-compose.yml` eingebunden. Für technische Supabase-Initialisierung vor einer Entfernung sowohl Neuinstallation als auch Aktualisierung mit Bestandsdaten nachweisen. Zusätzlich enthält `supabase/migration-history.gz` **784 SQL-Manifesteinträge**. `scripts/migration-history.mjs`, `scripts/revamp/migration-history/src/sources.rs` und `scripts/academy-installation.mjs` verwenden das Archiv. Zuerst einen geprüften aktuellen Ausgangsstand für Installation, Aktualisierung und Testaufbau schaffen. Dann Archiv, alte Wiederholungswege und Referenzen gemeinsam ablösen.
 
+### Katalogprüfung der vier nativen Startskripte
+
+Das Rust-Werkzeug aus `scripts/revamp/migration-history` prüft mit
+`migration-history bootstrap-inventory OWNER JWT_SECONDS` den Katalog der
+Datenbank `postgres`. Als Argumente dienen der erwartete einfache Rollenname
+aus `POSTGRES_USER` und die positive Laufzeit in Sekunden aus `JWT_EXPIRY`.
+Ziel und Zugang wie im folgenden Abschnitt für `psql` konfigurieren.
+
+Der Bericht prüft den Eigentümer von `_supabase` und `_realtime`, die
+gespeicherte und die für die Prüfverbindung wirksame JWT-Laufzeit sowie
+`LOGIN` für die fünf Rollen aus `roles.sql`. Ein abweichender Wert führt
+zu einem Fehlerstatus. Der Bericht enthält nur Wahrheitswerte und die
+Formatversion. Ein erfolgreiches Ergebnis belegt weder die Gültigkeit
+der Kennwörter noch die Tokenprüfung, Realtime-Zustellung oder externen
+Zugriffe. Der Befehl genehmigt keine Entfernung der Startskripte.
+
+Lokal mit PostgreSQL 17 geprüft. Im Werkzeugverzeichnis führt
+`cargo test --locked --test optional_services -- --ignored` den Test mit
+einem isolierten Cluster und den eingebundenen Skripten aus. Dazu müssen
+die PostgreSQL-Werkzeuge im Suchpfad liegen und unter einem unprivilegierten
+Benutzer laufen.
+
 ### Katalogprüfung der optionalen Supabase-Dienste
 
 Im Verzeichnis `scripts/revamp/migration-history` prüft
@@ -123,7 +145,7 @@ Für jeden Punkt einen datierten Beleg mit Commit, Umgebung, Prüfbefehl, Ergebn
 - Die Exporte für Objekte, Rechte und Abhängigkeiten laufen jetzt über Rust. Die beiden bisherigen SQL-Dateien wurden nach [lokalen Vergleichen](closeout-database.md) entfernt. Damit verblieben 12 SQL-Dateien und 741 Dateien mit Treffern im Textscan.
 - Nach dem Vergleich der 17 Academy-Abschnitte verblieben 11 SQL-Dateien und 739 Dateien mit Texttreffern. Zu diesem Zeitpunkt schützte die Kurs-Testdatei beide historischen Installationsreihenfolgen.
 - Die Supabase-Demodaten und die leere Initialisierungsdatei wurden mit dem ungenutzten Entwicklungsprofil und seinem Reset-Skript entfernt. Danach verblieben acht SQL-Dateien. Die sieben eingebundenen Upstream-Skripte bleiben bis zum geprüften Ersatz erhalten.
-- Der Rust-Ersatz für die private Dokumentregistrierung bestand 22 Prüfgruppen auf PostgreSQL 17. Die SQL-Testdatei ist entfernt. Alle 290 früheren SQL-Texte im Aktivitätsregister sind durch Prüfsummen ersetzt. Der Installer vergleicht den früheren Schreibbefehl für Rechnungspositionen per SHA-256. Der aktuelle Schreibbefehl wird weiterhin bytegenau verglichen. Die aktive Triggerlogik bleibt separat abzulösen. Der repositoryweite Textscan markiert nach dem Entfernen früherer Abfragetexte 730 Dateien zur Prüfung. Darunter sind auch Kommentare und Tests. Die 33 früheren Signaturen für 28 Ansichten sind als Prüfsummen erfasst. Auf PostgreSQL 17.12 bestanden 7.784 Vergleiche der erzeugten Zugriffsbedingungen und 705 weitere Prüfungen für Aufträge, Terminbuchungen und Academy. Die sechs neuen [DAO-Integrationstests](data-access.md#isolated-dao-contracts) bestanden mit isolierten Tabellen auf PostgreSQL 17.12. Geprüft wurden sechs Schreibziele für Termine, Lernmaterialien, Lernpfade, Bewertung, Honorarabrechnung und Benachrichtigungsdetails. Die produktiven Rollen, Views und Trigger sind separat zu prüfen.
+- Der Rust-Ersatz für die private Dokumentregistrierung bestand 22 Prüfgruppen auf PostgreSQL 17. Die SQL-Testdatei ist entfernt. Alle 290 früheren SQL-Texte im Aktivitätsregister sind durch Prüfsummen ersetzt. Der Installer vergleicht den früheren Schreibbefehl für Rechnungspositionen per SHA-256. Der aktuelle Schreibbefehl wird weiterhin bytegenau verglichen. Die aktive Triggerlogik bleibt separat abzulösen. Der repositoryweite Textscan markiert nach dem Entfernen früherer Abfragetexte 728 Dateien zur Prüfung. Darunter sind auch Kommentare und Tests. Die 33 früheren Signaturen für 28 Ansichten sind als Prüfsummen erfasst. Auf PostgreSQL 17.12 bestanden 7.784 Vergleiche der erzeugten Zugriffsbedingungen und 705 weitere Prüfungen für Aufträge, Terminbuchungen und Academy. Die sechs neuen [DAO-Integrationstests](data-access.md#isolated-dao-contracts) bestanden mit isolierten Tabellen auf PostgreSQL 17.12. Geprüft wurden sechs Schreibziele für Termine, Lernmaterialien, Lernpfade, Bewertung, Honorarabrechnung und Benachrichtigungsdetails. Die produktiven Rollen, Views und Trigger sind separat zu prüfen.
 
 
 ### Konten, Erinnerungen und Zustellung
@@ -135,6 +157,12 @@ Für jeden Punkt einen datierten Beleg mit Commit, Umgebung, Prüfbefehl, Ergebn
 Die Kalender-DAO verwendet sieben typisierte Operationen und erzeugt ihre Signaturen bei Bedarf einmal pro Prozess. Die Datei `calendar_effects_sql.rs` entfällt. Der Installer enthält weiterhin den ursprünglichen Wortlaut für die sechs Kalender-Trigger und die Profilsperre. Vier ältere Schreibbefehle der Datei-, Lern-, Abrechnungs- und LTI-Dienste sind durch SHA-256-Prüfsummen ersetzt.
 
 Im lokalen Profil `finance-db` bestanden 514 reguläre und 25 separat auf PostgreSQL 17 ausgeführte Bibliothekstests, 30 Reader-Tests und 37 Wartungstests. Elf Installer-Ausgaben stimmten bytegenau mit `f72e0e8` überein. 30 Vergleiche prüften die sechs Kalender-Trigger mit früheren und aktuellen Definitionen sowie einem abweichenden Login. Die Triggerinventur erkannte alle sechs absichtlich abweichenden Testfunktionen. Der Nachweis bezieht sich auf isolierte Testdaten.
+
+### Verwaltungsprotokoll und Veröffentlichung
+
+Die Bibliotheksmodule `admin_activity.rs` und `admin_worker_activity.rs` sind entfernt. Zehn historische Schreibbefehle liegen nur noch als SHA-256-Prüfsummen im Installer vor. Die vier Journalquellen für Konten, Unternehmensintegration, Löschungen und Veröffentlichung sind fest an den jeweiligen Dienst gebunden. Die Triggerdefinition für geplante Veröffentlichungen benötigt weiterhin den ursprünglichen Befehlstext. Die aktuelle Änderung führt der Rust-DAO aus.
+
+16 lokal erzeugte Installer-Ausgaben waren bytegleich mit `6600892`, einschließlich beider Löschdienste sowie Einrichtung und Aktualisierung der Veröffentlichungsansichten. Auf PostgreSQL 17 bestanden 160 Vergleiche der Prüfsummenbedingungen mit historischen, geänderten und dienstfremden Befehlen.
 
 ### Transaktionen und geplante Veröffentlichungen
 
