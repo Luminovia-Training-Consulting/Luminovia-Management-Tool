@@ -99,3 +99,143 @@ fn main() -> io::Result<()> {
         axum::serve(socket, Router::new().fallback(serve).with_state(state)).await
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::{Method, Uri};
+    use std::{fs, path::PathBuf};
+    const SUFFIX: &str = "launch.content.invalid";
+    const HOST: &str = "ab123456-0000-4000-8000-000000000001.launch.content.invalid";
+
+    #[test]
+    fn only_a_single_launch_host_can_read_assets() {
+        let path: Uri = "/h5p/".parse().unwrap();
+        let mut headers = HeaderMap::new();
+        for host in [
+            SUFFIX,
+            "invalid.launch.content.invalid",
+            "portal.invalid",
+            HOST,
+        ] {
+            headers.insert(header::HOST, HeaderValue::from_static(host));
+            assert_eq!(
+                routing::route(&Method::GET, &path, &headers, SUFFIX).is_ok(),
+                host == HOST
+            );
+        }
+        assert_eq!(
+            routing::route(&Method::POST, &path, &headers, SUFFIX),
+            Err(StatusCode::NOT_FOUND)
+        );
+        headers.append(header::HOST, HeaderValue::from_static(HOST));
+        assert_eq!(
+            routing::route(&Method::GET, &path, &headers, SUFFIX),
+            Err(StatusCode::NOT_FOUND)
+        );
+    }
+
+    #[test]
+    fn decoded_paths_are_validated_once() {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::HOST, HeaderValue::from_static(HOST));
+        let resolve =
+            |path: &str| routing::route(&Method::GET, &path.parse().unwrap(), &headers, SUFFIX);
+        assert_eq!(resolve("/h5p/").unwrap(), "index.html");
+        assert_eq!(
+            resolve("/h5p/player/a%20b.js?v=1").unwrap(),
+            "player/a b.js"
+        );
+        for path in [
+            "/h5p/%2e%2e/config",
+            "/h5p/%00",
+            "/h5p/%ff",
+            "/h5p/%2fetc",
+            "/h5p/a%5cb",
+            "/h5p/%2",
+        ] {
+            assert_eq!(resolve(path), Err(StatusCode::BAD_REQUEST), "{path}");
+        }
+    }
+
+    struct Root(PathBuf);
+    impl Drop for Root {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[tokio::test]
+    async fn assets_and_configuration_are_isolated_and_replacements_are_refused() {
+        let path = std::env::temp_dir().join(format!("h5p-fixture-{}", std::process::id()));
+        fs::create_dir(&path).unwrap();
+        let root = Root(path);
+        for name in [
+            "index.html",
+            "launch.mjs",
+            "virtual-files.js",
+            "content-policy.mjs",
+            "catalogue.json",
+        ] {
+            fs::write(root.0.join(name), name).unwrap();
+        }
+        for directory in ["player", "libraries"] {
+            fs::create_dir(root.0.join(directory)).unwrap();
+        }
+        let portal = "https://portal.example.invalid";
+        let runtime = Arc::new(Runtime {
+            assets: assets::Assets::load(&root.0).unwrap(),
+            headers: policy::headers(portal).unwrap(),
+            suffix: SUFFIX.into(),
+            configuration: Bytes::from_static(
+                br#"{"portalOrigin":"https://portal.example.invalid"}"#,
+            ),
+        });
+        let fetch = |path: &str| {
+            serve(
+                State(runtime.clone()),
+                Request::get(path)
+                    .header(header::HOST, HOST)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+        };
+        for (path, status) in [
+            ("/h5p/", 200),
+            ("/h5p/configuration.json", 200),
+            ("/h5p/missing.js", 404),
+        ] {
+            let response = fetch(path).await;
+            assert_eq!(response.status(), status);
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+            assert_eq!(
+                response.headers()[header::X_CONTENT_TYPE_OPTIONS],
+                "nosniff"
+            );
+            assert!(
+                response.headers()["content-security-policy"]
+                    .to_str()
+                    .unwrap()
+                    .contains(&format!("frame-ancestors 'self' {portal};"))
+            );
+            if status == 200 {
+                let length = response.headers()[header::CONTENT_LENGTH]
+                    .to_str()
+                    .unwrap()
+                    .parse::<usize>()
+                    .unwrap();
+                let bytes = axum::body::to_bytes(response.into_body(), 1024)
+                    .await
+                    .unwrap();
+                assert_eq!(bytes.len(), length);
+                if path.ends_with(".json") {
+                    assert_eq!(bytes, runtime.configuration);
+                } else {
+                    assert_eq!(bytes, "index.html");
+                }
+            }
+        }
+        fs::rename(root.0.join("launch.mjs"), root.0.join("index.html")).unwrap();
+        assert_eq!(fetch("/h5p/").await.status(), StatusCode::BAD_REQUEST);
+    }
+}

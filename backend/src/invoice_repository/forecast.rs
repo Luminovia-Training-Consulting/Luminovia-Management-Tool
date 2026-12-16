@@ -228,28 +228,7 @@ fn project(
                 return Err(ReadError::TooLarge);
             }
             let m = totals.remove(&(day, currency.clone())).unwrap_or_default();
-            let (cost, revenue, margin) = m.pipeline.weighted(probability)?;
-            let mut row = json!({
-                "month": day.to_string(),
-                "currency": currency,
-                "confirmed_count": m.confirmed,
-                "internal_count": m.internal,
-                "unpriced_internal_count": gross.then_some(m.unpriced),
-                "unknown_gross_claims": gross.then_some(m.unknown),
-                "accepted_lecturer_cost": number(m.cost)?,
-                "accepted_gross_known": gross.then_some(number(m.gross)?),
-                "accepted_margin_known": (gross && !browser).then_some(number(m.gross - m.priced)?),
-                "pipeline_cost_unknown_positions": m.pipeline.unknown_cost,
-                "pipeline_lecturer_cost_known": cost.map(number).transpose()?,
-                "pipeline_gross_known": gross.then_some(number(revenue)?),
-                "pipeline_margin_known": gross.then_some(number(margin)?),
-                "pipeline_margin_unknown_positions": gross.then_some(m.pipeline.unknown_margin),
-                "lecturer_invoice_payments": number(m.paid)?
-            });
-            if browser {
-                row["priced_lecturer_cost"] = json!(gross.then_some(number(m.priced)?));
-            }
-            rows.push(row);
+            rows.push(m.report(day, currency, probability, gross, browser)?);
         }
         if day == end.first_of_month() {
             break;
@@ -273,9 +252,74 @@ fn project(
     .map_err(|_| ReadError::Invalid)
 }
 
+impl Month {
+    fn report(
+        &self,
+        day: Date,
+        currency: &str,
+        probability: f64,
+        gross: bool,
+        browser: bool,
+    ) -> Result<Value, ReadError> {
+        let (cost, revenue, margin) = self.pipeline.weighted(probability)?;
+        let mut row = json!({
+            "month": day.to_string(),
+            "currency": currency,
+            "confirmed_count": self.confirmed,
+            "internal_count": self.internal,
+            "unpriced_internal_count": gross.then_some(self.unpriced),
+            "unknown_gross_claims": gross.then_some(self.unknown),
+            "accepted_lecturer_cost": number(self.cost)?,
+            "accepted_gross_known": gross.then(|| number(self.gross)).transpose()?,
+            "accepted_margin_known": if gross && !browser {Some(number(self.gross.checked_sub(self.priced).ok_or(ReadError::Invalid)?)?)} else {None},
+            "pipeline_cost_unknown_positions": self.pipeline.unknown_cost,
+            "pipeline_lecturer_cost_known": cost.map(number).transpose()?,
+            "pipeline_gross_known": gross.then_some(number(revenue)?),
+            "pipeline_margin_known": gross.then_some(number(margin)?),
+            "pipeline_margin_unknown_positions": gross.then_some(self.pipeline.unknown_margin),
+            "lecturer_invoice_payments": number(self.paid)?
+        });
+        if browser {
+            row["priced_lecturer_cost"] = json!(gross.then(|| number(self.priced)).transpose()?);
+        }
+        Ok(row)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_priced_costs_reduce_known_margin_and_restricted_views_hide_revenue() {
+        let day = "2028-01-01".parse::<Date>().unwrap();
+        let m = Month {
+            cost: 20000,
+            gross: 10001,
+            priced: 11002,
+            confirmed: 2,
+            unknown: 1,
+            ..Default::default()
+        };
+        for (gross, browser) in [(true, false), (true, true), (false, false), (false, true)] {
+            let row = m.report(day, "EUR", 0.0, gross, browser).unwrap();
+            assert_eq!(row["accepted_lecturer_cost"].as_f64(), Some(200.0));
+            assert_eq!(row["confirmed_count"], 2);
+            assert_eq!(
+                row["accepted_gross_known"].as_f64(),
+                gross.then_some(100.01)
+            );
+            assert_eq!(
+                row["accepted_margin_known"].as_f64(),
+                (gross && !browser).then_some(-10.01)
+            );
+            assert_eq!(row.get("priced_lecturer_cost").is_some(), browser);
+            assert_eq!(
+                row["priced_lecturer_cost"].as_f64(),
+                (gross && browser).then_some(110.02)
+            );
+        }
+    }
 
     #[test]
     fn berlin_boundaries_span_short_and_long_days() {

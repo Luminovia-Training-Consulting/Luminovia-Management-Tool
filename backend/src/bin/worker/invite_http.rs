@@ -1,5 +1,6 @@
 //! Native lecturer invitation HTTP ingress. The caller session remains on the
 //! authenticated Rust API boundary; only the delivery worker uses admin Auth.
+use super::single_header;
 use super::{
     invite_auth::{InviteAuth, InviteError},
     invite_store::InviteStore,
@@ -292,15 +293,6 @@ async fn reserve_and_send(
         (StatusCode::BAD_GATEWAY, "failed")
     };
     Ok((status, json!({"status":state,"invitation_id":id})))
-}
-
-fn single_header<'a>(headers: &'a HeaderMap, name: &'static str) -> Option<&'a str> {
-    let mut values = headers.get_all(name).iter();
-    let value = values.next()?;
-    if values.next().is_some() {
-        return None;
-    }
-    value.to_str().ok()
 }
 
 fn cors_headers(origin: &str) -> HeaderMap {

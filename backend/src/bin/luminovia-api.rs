@@ -276,27 +276,6 @@ fn router(application: Router) -> Router {
         .layer(middleware::from_fn(transport))
 }
 
-/// No implicit use of credentials from other Supabase applications.
-#[cfg(all(feature = "calendar-api", test))]
-fn calendar_routes(
-    base: Option<std::ffi::OsString>,
-    key: Option<std::ffi::OsString>,
-) -> Result<Router, &'static str> {
-    match (base, key) {
-        (None, None) => Ok(Router::new()),
-        (Some(base), Some(key)) => {
-            let invalid = "Invalid calendar service configuration";
-            let client = calendar::rpc::CalendarRpc::new(
-                base.to_str().ok_or(invalid)?,
-                key.to_str().ok_or(invalid)?,
-            )
-            .map_err(|_| invalid)?;
-            Ok(calendar::routes(client))
-        }
-        _ => Err("Calendar service requires both the Supabase URL and the service key"),
-    }
-}
-
 /// Operator configuration requires a numeric loopback socket and nonzero port.
 /// Tests can separately supply a listener bound with an explicit port zero.
 fn parse_bind(input: &str) -> Result<SocketAddr, &'static str> {
@@ -573,63 +552,31 @@ mod tests {
 
     #[cfg(feature = "calendar-api")]
     #[tokio::test]
-    async fn calendar_requires_an_explicit_pair_of_settings() {
-        assert!(calendar_routes(None, None).is_ok());
-        assert!(calendar_routes(None, Some("fictional".into())).is_err());
-        assert!(calendar_routes(Some("https://example.invalid".into()), None).is_err());
-        assert!(
-            calendar_routes(
-                Some("http://example.invalid".into()),
-                Some("fictional".into())
-            )
-            .is_err()
-        );
-    }
-
-    /// Drive both HTTP hops. Only the digest may arrive at the RPC. A change
-    /// on the second read must suppress the already rendered response.
-    #[cfg(feature = "calendar-api")]
-    #[tokio::test]
     async fn calendar_rechecks_access_and_facts_over_loopback() {
-        use axum::{http::HeaderMap, routing::post};
         use serde_json::{Value, json};
         use std::sync::Arc;
-
-        let rpc_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}", rpc_listener.local_addr().unwrap());
         let calls = Arc::new(AtomicU64::new(0));
         let counter = calls.clone();
-        let rpc = Router::new().route(
-            "/rest/v1/rpc/calendar_subscription_snapshot",
-            post(move |headers: HeaderMap, Json(body): Json<Value>| {
-                let counter = counter.clone();
-                async move {
-                    assert_eq!(headers["apikey"], "fixture-key");
-                    assert_eq!(headers["authorization"], "Bearer fixture-key");
-                    assert_eq!(
-                        body,
-                        json!({"p_token_hash":
-                    "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb"})
-                    );
-                    let call = counter.fetch_add(1, Ordering::SeqCst);
-                    if call == 5 {
-                        return Json(Value::Null);
-                    }
-                    let title = if call == 3 {
-                        "Changed"
-                    } else {
-                        "Private, event"
-                    };
-                    Json(json!({"label":"Test","items":[{
-                        "id":"abcdef12-0000-4000-8000-0123456789ab", "kind":"private",
-                        "title":title, "starts_at":"2026-07-01T10:00:00+02:00",
-                        "ends_at":"2026-07-01T11:00:00+02:00", "time_zone":"Europe/Berlin"
-                    }]}))
-                }
-            }),
-        );
-        let mock = tokio::spawn(async move { axum::serve(rpc_listener, rpc).await.unwrap() });
-        let app = router(calendar_routes(Some(base.into()), Some("fixture-key".into())).unwrap());
+        let app = router(calendar::fixture(move |digest| {
+            assert_eq!(
+                digest,
+                "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb"
+            );
+            let call = counter.fetch_add(1, Ordering::SeqCst);
+            if call == 5 {
+                return Value::Null;
+            }
+            let title = if call == 3 {
+                "Changed"
+            } else {
+                "Private, event"
+            };
+            json!({"label":"Test","items":[{
+                "id":"abcdef12-0000-4000-8000-0123456789ab", "kind":"private",
+                "title":title, "starts_at":"2026-07-01T10:00:00+02:00",
+                "ends_at":"2026-07-01T11:00:00+02:00", "time_zone":"Europe/Berlin"
+            }]})
+        }));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let (stop, signal) = oneshot::channel();
@@ -679,6 +626,5 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 6);
         stop.send(()).unwrap();
         api.await.unwrap().unwrap();
-        mock.abort();
     }
 }

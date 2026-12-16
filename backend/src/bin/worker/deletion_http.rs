@@ -1,4 +1,5 @@
 //! Caller authenticated account deletion HTTP adapter.
+use super::owned_header as single_header;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::{
@@ -213,14 +214,7 @@ fn is_uuid(value: &str) -> bool {
             _ => byte.is_ascii_hexdigit(),
         })
 }
-fn single_header(headers: &HeaderMap, name: &'static str) -> Option<String> {
-    let mut values = headers.get_all(name).iter();
-    let value = values.next()?;
-    if values.next().is_some() {
-        return None;
-    }
-    value.to_str().ok().map(str::to_owned)
-}
+
 fn cors_headers(origin: &str) -> HeaderMap {
     let mut headers = HeaderMap::new();
     if let Ok(value) = HeaderValue::from_str(origin) {

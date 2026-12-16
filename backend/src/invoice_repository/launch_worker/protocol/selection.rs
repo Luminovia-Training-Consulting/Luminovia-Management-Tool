@@ -81,7 +81,9 @@ pub(super) fn project(input: &Value) -> Option<Value> {
 pub(super) fn response(input: &Value) -> Option<Value> {
     let registration = input["registration"].as_str().filter(|s| !s.is_empty());
     let data = input["data"].as_str().filter(|s| {
-        s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+        s.len() == 64
+            && s.bytes()
+                .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
     });
     if input["message"] != "LtiDeepLinkingResponse"
         || input["version"] != "1.3.0"
@@ -93,4 +95,67 @@ pub(super) fn response(input: &Value) -> Option<Value> {
     }
     let item = project(&input["items"])?;
     Some(json!({"authorized": true, "data": data?, "item": item}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn valid_item() -> Value {
+        json!({"type":"ltiResourceLink","title":"Practice","url":"https://tool.example.invalid/item","custom":{"unit":"2"}})
+    }
+    #[test]
+    fn deep_link_selection_projects_only_one_safe_resource_link() {
+        let item = valid_item();
+        assert_eq!(
+            project(&json!([item.clone()])),
+            Some(
+                json!({"title":"Practice","url":"https://tool.example.invalid/item","custom":{"unit":"2"}})
+            )
+        );
+        assert_eq!(project(&json!([])), Some(Value::Null));
+        assert_eq!(project(&json!([item.clone(), item])), None);
+        assert_eq!(project(&json!([{"type":"html","html":"x"}])), None);
+        assert_eq!(
+            project(
+                &json!([{"type":"ltiResourceLink","title":"x","url":"http://tool.example.invalid"}])
+            ),
+            None
+        );
+    }
+    #[test]
+    fn deep_link_ags_metadata_requires_valid_maximum_and_fields() {
+        let mut item = valid_item();
+        item["lineItem"] = json!({"label":"Assignment","scoreMaximum":12.5,"resourceId":"worksheet","tag":"practice","gradesReleased":true});
+        assert_eq!(
+            project(&json!([item.clone()])).unwrap()["lineItem"],
+            item["lineItem"]
+        );
+        for line in [
+            json!({"label":"x","scoreMaximum":0}),
+            json!({"label":" ","scoreMaximum":1}),
+            json!({"scoreMaximum":1,"gradesReleased":"yes"}),
+        ] {
+            let mut bad = valid_item();
+            bad["lineItem"] = line;
+            assert_eq!(project(&json!([bad])), None);
+        }
+    }
+    #[test]
+    fn return_claims_bind_registration_deployment_and_nonce() {
+        let base = json!({"registration":"deployment-1","deployment":"deployment-1","message":"LtiDeepLinkingResponse","version":"1.3.0","data":"a".repeat(64),"items":[]});
+        assert_eq!(
+            response(&base),
+            Some(json!({"authorized":true,"data":"a".repeat(64),"item":null}))
+        );
+        for (key, value) in [
+            ("deployment", json!("other")),
+            ("version", json!("1.2.0")),
+            ("message", json!("launch")),
+            ("data", json!("A".repeat(64))),
+        ] {
+            let mut bad = base.clone();
+            bad[key] = value;
+            assert_eq!(response(&bad), Some(json!({"authorized":false})));
+        }
+    }
 }

@@ -275,3 +275,34 @@ pub(super) fn lines(data: &Value, hash: &str, locale: Option<&str>) -> Vec<Strin
     out.push(row("Nachweis-Hash", "Record hash", hash, locale));
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn localized_assignment_scope_omits_finance_fields() {
+        let data = json!({
+            "claim_id":"019a1500-5678-4000-8000-123456789012", "title":"Fictional workshop",
+            "customer_name":"Fictional customer", "lecturer_name":"Fictional lecturer",
+            "confirmed_at":"2026-11-20T00:00:00Z", "assignment_version":2, "terms_version":3,
+            "contract_version":4, "status":"confirmed", "delivery_type":"hybrid",
+            "physical_location":"Fictional Classroom", "time_zone":"Australia/Brisbane",
+            "planned_minutes":270, "paid_teaching_minutes":225, "teaching_unit_minutes":45,
+            "amount":"400.00", "total_amount":"450.00", "currency":"AUD",
+            "additional_compensation":[{"label":"Fictional travel","amount":"50.00"}],
+            "sessions":[{"starts_at":"2026-11-22T00:00:00Z","ends_at":"2026-11-22T04:30:00Z"}],
+            "agreed_customer":"9001.00", "contract_margin":"9002.00"
+        });
+        let german = lines(&data, &"f".repeat(64), Some("de")).join("\n");
+        let english = lines(&data, &"f".repeat(64), Some("en")).join("\n");
+        assert!(german.contains("Auftragsreferenz: 019a1500-5678-4000-8000-123456789012"));
+        assert!(german.contains("Auftragsfassung: 2"));
+        assert!(german.contains("Unterrichtseinheiten: 5 (45 min)"));
+        assert!(english.contains("Teaching location: Fictional Classroom"));
+        assert!(english.contains("Additional compensation: Fictional travel · 50.00 AUD"));
+        assert!(english.contains("Scheduled hours: 4.5"));
+        assert!(!german.contains("9001.00") && !english.contains("9002.00"));
+    }
+}

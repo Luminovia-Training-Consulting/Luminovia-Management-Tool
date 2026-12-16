@@ -1,12 +1,10 @@
 pub(crate) mod direct;
-#[cfg(test)]
-pub(crate) mod rpc;
 mod wire;
 
 #[derive(Clone)]
 enum Source {
     #[cfg(test)]
-    Gateway(rpc::CalendarRpc),
+    Fixture(std::sync::Arc<dyn Fn(&str) -> serde_json::Value + Send + Sync>),
     Storage(sqlx::PgPool),
 }
 
@@ -28,8 +26,8 @@ const ROUTE: &str = "/functions/v1/calendar-feed";
 const REQUEST_BUDGET: Duration = Duration::from_secs(10);
 
 #[cfg(test)]
-pub(crate) fn routes(client: rpc::CalendarRpc) -> Router {
-    router(Source::Gateway(client))
+pub(crate) fn fixture(read: impl Fn(&str) -> serde_json::Value + Send + Sync + 'static) -> Router {
+    router(Source::Fixture(std::sync::Arc::new(read)))
 }
 fn router(client: Source) -> Router {
     Router::new()
@@ -100,7 +98,7 @@ async fn snapshot_before(client: &Source, hash: &str, deadline: Instant) -> Opti
     let result = timeout_at(deadline, async {
         match client {
             #[cfg(test)]
-            Source::Gateway(rpc) => wire::decode(&rpc.snapshot(hash).await?),
+            Source::Fixture(read) => wire::decode(&serde_json::to_vec(&read(hash)).ok()?),
             Source::Storage(pool) => direct::snapshot(pool, hash).await,
         }
     })
@@ -175,7 +173,6 @@ fn response(status: StatusCode, body: impl Into<Body>, headers: HeaderMap) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{Json, routing::post};
     use std::{
         collections::VecDeque,
         sync::{Arc, Mutex},
@@ -187,55 +184,18 @@ mod tests {
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-    #[derive(Clone)]
-    struct RpcFixture {
-        responses: Arc<Mutex<VecDeque<serde_json::Value>>>,
-        hashes: Arc<Mutex<Vec<String>>>,
-    }
-
-    async fn fixture_rpc(
-        State(state): State<RpcFixture>,
-        Json(request): Json<serde_json::Value>,
-    ) -> Json<serde_json::Value> {
-        state.hashes.lock().unwrap().push(
-            request["p_token_hash"]
-                .as_str()
-                .unwrap_or_default()
-                .to_owned(),
-        );
-        Json(
-            state
-                .responses
-                .lock()
-                .unwrap()
-                .pop_front()
-                .unwrap_or(serde_json::Value::Null),
-        )
-    }
-
     async fn run_route(responses: Vec<serde_json::Value>) -> (StatusCode, String, Vec<String>) {
-        let rpc_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let rpc_address = rpc_listener.local_addr().unwrap();
-        let state = RpcFixture {
-            responses: Arc::new(Mutex::new(responses.into())),
-            hashes: Arc::new(Mutex::new(Vec::new())),
-        };
-        let rpc_hashes = state.hashes.clone();
-        let rpc_server = tokio::spawn(async move {
-            let app = Router::new()
-                .route(
-                    "/rest/v1/rpc/calendar_subscription_snapshot",
-                    post(fixture_rpc),
-                )
-                .with_state(state);
-            axum::serve(rpc_listener, app).await.unwrap();
+        let hashes = Arc::new(Mutex::new(Vec::new()));
+        let observed = hashes.clone();
+        let responses = Mutex::new(VecDeque::from(responses));
+        let app = fixture(move |digest| {
+            observed.lock().unwrap().push(digest.to_owned());
+            responses.lock().unwrap().pop_front().unwrap_or_default()
         });
-
         let api_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let api_address = api_listener.local_addr().unwrap();
-        let rpc = rpc::CalendarRpc::new(&format!("http://{rpc_address}"), "fixture-key").unwrap();
         let api_server = tokio::spawn(async move {
-            axum::serve(api_listener, routes(rpc)).await.unwrap();
+            axum::serve(api_listener, app).await.unwrap();
         });
 
         let response = reqwest::Client::builder()
@@ -248,11 +208,9 @@ mod tests {
             .unwrap();
         let status = response.status();
         let body = response.text().await.unwrap();
-        let hashes = rpc_hashes.lock().unwrap().clone();
+        let hashes = hashes.lock().unwrap().clone();
         api_server.abort();
-        rpc_server.abort();
         let _ = api_server.await;
-        let _ = rpc_server.await;
         (status, body, hashes)
     }
 
@@ -306,13 +264,13 @@ mod tests {
 
     #[tokio::test]
     async fn method_and_invalid_query_fail_closed_with_privacy_headers() {
-        let client = rpc::CalendarRpc::new("http://127.0.0.1:54321", "fixture-key").unwrap();
+        let client = Source::Fixture(Arc::new(|_| panic!("unexpected calendar read")));
         let head = Request::builder()
             .method("HEAD")
             .uri(ROUTE)
             .body(Body::empty())
             .unwrap();
-        let response = calendar_feed(State(Source::Gateway(client.clone())), head).await;
+        let response = calendar_feed(State(client.clone()), head).await;
         assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
         assert_eq!(response.headers()[header::ALLOW], "GET");
         assert_privacy_headers(&response);
@@ -322,18 +280,18 @@ mod tests {
             .uri(format!("{ROUTE}?token={TOKEN}&token={TOKEN}"))
             .body(Body::empty())
             .unwrap();
-        let response = calendar_feed(State(Source::Gateway(client)), bad_query).await;
+        let response = calendar_feed(State(client), bad_query).await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
         assert_privacy_headers(&response);
     }
 
     #[tokio::test]
     async fn registered_route_rejects_head_with_private_headers() {
-        let client = rpc::CalendarRpc::new("http://127.0.0.1:54321", "fixture-key").unwrap();
+        let client = Source::Fixture(Arc::new(|_| panic!("unexpected calendar read")));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let server = tokio::spawn(async move {
-            axum::serve(listener, routes(client)).await.unwrap();
+            axum::serve(listener, router(client)).await.unwrap();
         });
 
         let mut socket = tokio::net::TcpStream::connect(address).await.unwrap();

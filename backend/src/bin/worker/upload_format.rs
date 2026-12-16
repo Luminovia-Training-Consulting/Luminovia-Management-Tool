@@ -89,3 +89,105 @@ fn safe_path(path: &str) -> bool {
     let path = path.strip_suffix('/').unwrap_or(path);
     !path.contains(['\\', '\0']) && path.split('/').all(|p| !matches!(p, "" | ".." | "."))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn office_zip(part: &str, extra: Option<(&str, &[u8])>) -> Vec<u8> {
+        let mut out = Cursor::new(Vec::new());
+        {
+            let mut zip = zip::ZipWriter::new(&mut out);
+            let options = zip::write::SimpleFileOptions::default();
+            for (name, data) in [
+                ("[Content_Types].xml", b"fictional".as_slice()),
+                (part, b"lesson".as_slice()),
+            ] {
+                zip.start_file(name, options).unwrap();
+                zip.write_all(data).unwrap();
+            }
+            if let Some((name, data)) = extra {
+                zip.start_file(name, options).unwrap();
+                zip.write_all(data).unwrap();
+            }
+            zip.finish().unwrap();
+        }
+        out.into_inner()
+    }
+
+    #[test]
+    fn detects_signatures_from_bytes_and_rejects_empty_or_oversized_input() {
+        assert_eq!(
+            detection(b"%PDF-1.7"),
+            Detection::Matched("application/pdf")
+        );
+        assert_eq!(
+            detection(b"\x89PNG\r\n\x1a\n"),
+            Detection::Matched("image/png")
+        );
+        assert_eq!(
+            detection(&[0xff, 0xd8, 0xff]),
+            Detection::Matched("image/jpeg")
+        );
+        assert_eq!(detection(b"RIFF1234WEBP"), Detection::Matched("image/webp"));
+        assert_eq!(detection(b""), Detection::Error);
+        assert_eq!(
+            detection(&vec![
+                0;
+                luminovia_backend::upload_policy::MAX_FILE_SIZE + 1
+            ]),
+            Detection::Error
+        );
+        assert_eq!(detection(b"arbitrary"), Detection::NoMatch);
+    }
+
+    #[test]
+    fn safe_path_rejects_traversal_and_separator_aliases() {
+        assert!(safe_path("word/document.xml"));
+        assert!(!safe_path("../word.xml"));
+        assert!(!safe_path("word//document.xml"));
+        assert!(!safe_path("word\\document.xml"));
+        assert!(!safe_path("word/./document.xml"));
+    }
+
+    #[test]
+    fn real_office_archives_are_detected_and_vba_parts_are_blocked_by_policy() {
+        use luminovia_backend::upload_policy::validate_file;
+        for (ext, part, mime) in [
+            ("docx", "word/document.xml", DOCX),
+            ("xlsx", "xl/workbook.xml", XLSX),
+            ("pptx", "ppt/presentation.xml", PPTX),
+        ] {
+            let good = office_zip(part, None);
+            assert_eq!(detection(&good), Detection::Matched(mime));
+            assert_eq!(
+                validate_file(
+                    &good,
+                    &format!("fictional.{ext}"),
+                    mime,
+                    detection(&good),
+                    None
+                ),
+                Ok(mime)
+            );
+            let macro_zip = office_zip(part, Some(("attachments/VbApRoJeCt.BiN", b"fictional")));
+            assert_eq!(detection(&macro_zip), Detection::NoMatch);
+            assert_eq!(
+                validate_file(
+                    &macro_zip,
+                    &format!("fictional.{ext}"),
+                    mime,
+                    detection(&macro_zip),
+                    None
+                ),
+                Err(luminovia_backend::upload_policy::PolicyError::UnsupportedType)
+            );
+        }
+        let doc = office_zip("word/document.xml", None);
+        assert_eq!(
+            validate_file(&doc, "fictional.xlsx", DOCX, detection(&doc), None),
+            Err(luminovia_backend::upload_policy::PolicyError::UnsupportedType)
+        );
+    }
+}

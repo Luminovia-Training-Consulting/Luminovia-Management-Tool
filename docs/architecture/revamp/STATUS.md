@@ -17,6 +17,33 @@ checks visibility and recipient preferences before queueing a new retry.
 Refresh the reader before switching the API to supply the occurrence
 flag on `oversight_failures`.
 
+### Native regression coverage
+
+Run these profiles from `backend/` with the pinned Rust toolchain.
+
+```sh
+cargo test --locked --features finance-db,calendar-api --no-fail-fast
+cargo test --locked --features h5p-runtime --bin luminovia-h5p
+cargo test --locked --features revamp-tools --bin luminovia-release-check
+```
+
+The login handler tests inject reservation, Auth and profile results at the
+service boundary. Invalid identifiers are rejected before reserving a pool
+slot. The upload suite uses real Office archives and bounded scanner streams.
+The H5P tests exercise request routing, origin isolation and file replacement.
+Finance tests verify caller binding against a loopback Auth server, query
+scope, cent arithmetic and permission-dependent forecast fields. A process
+test verifies that missing storage credentials cannot enable an RPC fallback.
+
+The calendar service has only a direct reader. Its route tests supply
+snapshots in memory. The separately provisioned disposable database test
+in `backend/src/bin/calendar/direct.rs` checks grants and active and revoked
+capabilities. It requires its own isolated fixture and must never target a
+customer installation. The regular CI run excludes this opt-in fixture.
+
+These tests do not establish full equivalence for all legacy Edge handlers,
+a production data upgrade or the effective deployment profile on KVM 1.
+
 ### Native route coverage and remaining host checks
 
 The [generated gateway reference](native-api.md) lists 790 distinct RPC

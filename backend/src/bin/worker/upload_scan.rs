@@ -4,7 +4,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::TcpStream,
     time::timeout,
 };
@@ -27,25 +27,48 @@ fn endpoint() -> Result<SocketAddr, ()> {
     Ok(addr)
 }
 
-async fn write_all(s: &mut TcpStream, b: &[u8]) -> Result<(), ()> {
-    s.write_all(b).await.map_err(|_| ())
-}
-async fn reply(s: &mut TcpStream) -> Result<String, ()> {
-    let mut buf = Vec::with_capacity(128);
-    while buf.len() < MAX_RESPONSE {
-        let mut b = [0u8; 1];
-        if s.read_exact(&mut b).await.is_err() {
+async fn reply(s: &mut (impl AsyncRead + Unpin)) -> Result<String, ()> {
+    let mut buffer = [0u8; MAX_RESPONSE];
+    let mut used = 0;
+    while used < buffer.len() {
+        let count = s.read(&mut buffer[used..]).await.map_err(|_| ())?;
+        if count == 0 {
             return Err(());
         }
-        if b[0] == 0 {
-            return String::from_utf8(buf).map_err(|_| ());
+        let block = &buffer[used..used + count];
+        if let Some(end) = block.iter().position(|byte| byte.is_ascii_control()) {
+            if block[end] != 0 || end + 1 != count {
+                return Err(());
+            }
+            return std::str::from_utf8(&buffer[..used + end])
+                .map(str::to_owned)
+                .map_err(|_| ());
         }
-        if b[0] < 0x20 || b[0] == 0x7f {
-            return Err(());
-        }
-        buf.push(b[0]);
+        used += count;
     }
     Err(())
+}
+
+async fn send_file(s: &mut (impl AsyncWrite + Unpin), bytes: &[u8]) -> std::io::Result<()> {
+    s.write_all(b"zINSTREAM\0").await?;
+    for chunk in bytes.chunks(CHUNK) {
+        s.write_all(&(chunk.len() as u32).to_be_bytes()).await?;
+        s.write_all(chunk).await?;
+    }
+    s.write_all(&0u32.to_be_bytes()).await
+}
+
+fn verdict(line: &str) -> Result<bool, ()> {
+    if line == "stream: OK" {
+        return Ok(true);
+    }
+    match line
+        .strip_prefix("stream: ")
+        .and_then(|v| v.strip_suffix(" FOUND"))
+    {
+        Some(name) if !name.trim().is_empty() => Ok(false),
+        _ => Err(()),
+    }
 }
 
 pub(super) async fn scan(bytes: &[u8]) -> Result<(bool, String), ()> {
@@ -55,7 +78,7 @@ pub(super) async fn scan(bytes: &[u8]) -> Result<(bool, String), ()> {
     let addr = endpoint()?;
     timeout(Duration::from_secs(30), async {
         let mut s = TcpStream::connect(addr).await.map_err(|_| ())?;
-        write_all(&mut s, b"zVERSION\0").await?;
+        s.write_all(b"zVERSION\0").await.map_err(|_| ())?;
         let v = reply(&mut s).await?;
         if v.len() > 512
             || !luminovia_backend::invoice_repository::file_worker::scanner_version_valid(&v)
@@ -64,21 +87,49 @@ pub(super) async fn scan(bytes: &[u8]) -> Result<(bool, String), ()> {
         }
         drop(s);
         let mut s = TcpStream::connect(addr).await.map_err(|_| ())?;
-        write_all(&mut s, b"zINSTREAM\0").await?;
-        for chunk in bytes.chunks(CHUNK) {
-            write_all(&mut s, &(chunk.len() as u32).to_be_bytes()).await?;
-            write_all(&mut s, chunk).await?;
-        }
-        write_all(&mut s, &0u32.to_be_bytes()).await?;
-        let r = reply(&mut s).await?;
-        if r == "stream: OK" {
-            Ok((true, v))
-        } else if r.starts_with("stream: ") && r.ends_with(" FOUND") {
-            Ok((false, v))
-        } else {
-            Err(())
-        }
+        send_file(&mut s, bytes).await.map_err(|_| ())?;
+        Ok((verdict(&reply(&mut s).await?)?, v))
     })
     .await
     .map_err(|_| ())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn bounded_reply_accepts_split_frames_and_rejects_malformed_data() {
+        let (mut client, mut peer) = tokio::io::duplex(3);
+        let (line, written) = tokio::join!(reply(&mut client), peer.write_all(b"stream: OK\0"));
+        written.unwrap();
+        assert_eq!(line.as_deref(), Ok("stream: OK"));
+        for mut input in [
+            b"stream: OK".as_slice(),
+            b"stream: OK\n\0",
+            b"stream: OK\0extra",
+            b"stream: \xff\0",
+            &[b'x'; MAX_RESPONSE],
+        ] {
+            assert!(reply(&mut input).await.is_err());
+        }
+        assert_eq!(verdict("stream: OK"), Ok(true));
+        assert_eq!(verdict("stream: Fixture FOUND"), Ok(false));
+        assert_eq!(verdict("stream:  FOUND"), Err(()));
+        assert_eq!(
+            verdict("stream: INSTREAM size limit exceeded. ERROR"),
+            Err(())
+        );
+    }
+
+    #[tokio::test]
+    async fn stream_frames_preserve_bytes_across_chunk_boundary() {
+        let mut bytes = vec![42; CHUNK];
+        bytes.extend_from_slice(b"end");
+        let mut wire = Vec::new();
+        send_file(&mut wire, &bytes).await.unwrap();
+        let data = wire.strip_prefix(b"zINSTREAM\0").unwrap();
+        assert_eq!(&data[..4], &(CHUNK as u32).to_be_bytes());
+        assert_eq!(&data[4..4 + CHUNK], &bytes[..CHUNK]);
+        assert_eq!(&data[4 + CHUNK..], b"\0\0\0\x03end\0\0\0\0");
+    }
 }

@@ -21,6 +21,10 @@ pub fn scanner_receipt(body: &[u8]) -> Value {
 
 /// Shared typed policy for the worker and the existing JSON wire adapter.
 pub fn scanner_version_valid(value: &str) -> bool {
+    valid_at(value, jiff::Timestamp::now().as_second())
+}
+
+fn valid_at(value: &str, now: i64) -> bool {
     let mut parts = value.split('/');
     let (Some(engine), Some(revision), Some(date), None) =
         (parts.next(), parts.next(), parts.next(), parts.next())
@@ -33,7 +37,7 @@ pub fn scanner_version_valid(value: &str) -> bool {
     let Some(signature) = signature_seconds(date) else {
         return false;
     };
-    let age = jiff::Timestamp::now().as_second().saturating_sub(signature);
+    let age = now.saturating_sub(signature);
     (-MAX_FUTURE_SECONDS..=MAX_AGE_SECONDS).contains(&age)
 }
 
@@ -118,4 +122,26 @@ fn signature_seconds(value: &str) -> Option<i64> {
         )
         .ok()?;
     Some(time.assume_utc().unix_timestamp())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn signature_freshness_is_bounded_in_both_directions() {
+        let version = "ClamAV 1.4.3/12345/Thu Jan  1 00:00:00 1970";
+        assert!(valid_at(version, 0));
+        assert!(valid_at(version, MAX_AGE_SECONDS));
+        assert!(!valid_at(version, MAX_AGE_SECONDS + 1));
+        assert!(valid_at(version, -MAX_FUTURE_SECONDS));
+        assert!(!valid_at(version, -MAX_FUTURE_SECONDS - 1));
+        for invalid in [
+            version.replace("Jan  1", "Feb 31"),
+            version.replace("12345", "0"),
+            version.replace("00:00:00", "24:00:00"),
+            format!("{version}/extra"),
+        ] {
+            assert!(!valid_at(&invalid, 0));
+        }
+    }
 }

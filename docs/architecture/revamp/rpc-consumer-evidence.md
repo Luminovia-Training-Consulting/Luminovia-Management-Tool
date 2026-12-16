@@ -342,17 +342,11 @@ request volume, installation routing and traffic are unknown.
 
 The legacy Deno entry `supabase/functions/calendar-feed/index.ts:1-27`
 creates the feed handler and requests `calendar_subscription_snapshot` through
-its database client. In this Rust source the outbound `CalendarRpc` adapter is
-`backend/src/bin/calendar/rpc.rs:115-130`, and
-`backend/src/bin/calendar/mod.rs:8-9,30-33` plus
-`backend/src/bin/luminovia-api.rs:278-292` gate its gateway route setup with
-`cfg(test)`: this is test/comparison evidence, not production route
-registration. The application configures `calendar::direct::configured` at
-`backend/src/bin/luminovia-api.rs:369-375`; the reader at
-`backend/src/bin/calendar/direct.rs:7-20,21-25` checks its dedicated login's
-read scope and rejects the service-role/HTTP configuration. `mod.rs:1-3`
-declares the direct reader in application builds and the RPC adapter only for
-tests. Rust also dispatches the three management RPCs in
+its database client. The Rust API uses the dedicated reader in
+`calendar::direct::configured`. The HTTP tests inject snapshots in memory
+and the disposable database fixture exercises direct reads and revocation.
+The reader in `backend/src/bin/calendar/direct.rs` checks its dedicated
+login's read scope and rejects the service-role/HTTP configuration. Rust also dispatches the three management RPCs in
 `backend/src/invoice_repository/preferences.rs:51-53`.
 
 Both `supabase/functions/calendar-feed/handler.ts:119-152` and
@@ -388,8 +382,8 @@ flag value or route. OpenAPI contract evidence is at
 `src/features/developer-api/contract.ts:4080-4092,7985-8016`: it describes the
 management operations and feed URL contract as metadata. Browser tests in
 `src/features/calendar/subscriptions.test.tsx`, Deno handler tests in
-`supabase/functions/calendar-feed/handler_test.ts`, Rust adapter tests in
-`backend/src/bin/calendar/rpc.rs`, and `tests/e2e/calendar-connected.spec.ts`
+`supabase/functions/calendar-feed/handler_test.ts`, Rust route and storage tests in
+`backend/src/bin/calendar/{mod,direct}.rs`, and `tests/e2e/calendar-connected.spec.ts`
 are present test evidence, not proof of deployed consumers or grants. The Rust
 gateway route fixture is guarded by `cfg(test)` as noted above.
 

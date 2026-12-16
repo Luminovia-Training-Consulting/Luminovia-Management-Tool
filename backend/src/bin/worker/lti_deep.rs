@@ -244,3 +244,31 @@ fn reply(status: u16) -> Response {
 fn service_unavailable() -> Response {
     super::lti_http::json(503, json!({"error":"lti_deep_link"}))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn bounds_and_identifiers() {
+        assert!(bounded("a", 1));
+        assert!(!bounded("", 1));
+        assert!(!bounded("ab", 1));
+        assert!(!bounded("a\nb", 8));
+        assert!(lower_hex_64(&"a".repeat(64)));
+        assert!(!lower_hex_64(&"A".repeat(64)));
+        assert!(valid_uuid("9fd005da-8c5f-4f15-9f89-6dd06139ac2e"));
+        assert!(!valid_uuid("9fd005da-8c5f-4f15-9f89-6dd06139ac2Z"));
+    }
+    #[test]
+    fn origins_and_base() {
+        assert!(valid_origin("https://portal.example.invalid"));
+        assert!(!valid_origin("http://portal.example.invalid"));
+        assert!(!valid_origin("https://portal.example.invalid/path"));
+        assert!(valid_base(
+            "https://portal.example.invalid/functions/v1/learning-lti"
+        ));
+        assert!(!valid_base(
+            "http://portal.example.invalid/functions/v1/learning-lti"
+        ));
+    }
+}

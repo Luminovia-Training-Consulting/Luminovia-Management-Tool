@@ -1,4 +1,5 @@
 use super::dispatch::Worker;
+use super::owned_header as single_header;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Bytes;
 use hyper::{
@@ -75,15 +76,6 @@ async fn handle(request: Request<Incoming>, worker: Arc<Worker>) -> Response<Ful
     response(data)
 }
 
-fn single_header(headers: &hyper::HeaderMap, name: &'static str) -> Option<String> {
-    let mut values = headers.get_all(name).iter();
-    let value = values.next()?;
-    if values.next().is_some() {
-        return None;
-    }
-    value.to_str().ok().map(str::to_owned)
-}
-
 fn response(data: Value) -> Response<Full<Bytes>> {
     let status = data["status"]
         .as_u64()
@@ -132,4 +124,62 @@ fn json_response(status: StatusCode, value: &Value) -> Response<Full<Bytes>> {
         HeaderValue::from_static("application/json; charset=utf-8"),
     );
     reply
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn body(reply: Response<Full<Bytes>>) -> (StatusCode, Value, hyper::HeaderMap) {
+        let (parts, body) = reply.into_parts();
+        let bytes = body.collect().await.unwrap().to_bytes();
+        (
+            parts.status,
+            serde_json::from_slice(&bytes).unwrap(),
+            parts.headers,
+        )
+    }
+
+    #[tokio::test]
+    async fn public_responses_are_json_uncacheable_and_nosniff() {
+        for (status, error) in [
+            (StatusCode::UNAUTHORIZED, "invalid_credential"),
+            (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
+            (StatusCode::SERVICE_UNAVAILABLE, "integration_unavailable"),
+        ] {
+            let (actual, value, headers) = body(unavailable(status, error)).await;
+            assert_eq!(actual, status);
+            assert_eq!(value, json!({"error": error}));
+            assert_eq!(headers[CACHE_CONTROL], "no-store");
+            assert_eq!(headers[X_CONTENT_TYPE_OPTIONS], "nosniff");
+            assert_eq!(headers[CONTENT_TYPE], "application/json; charset=utf-8");
+        }
+    }
+
+    #[tokio::test]
+    async fn response_projects_retry_and_allow_headers_only_from_valid_values() {
+        let (_, value, headers) = body(response(
+            json!({"status":429,"retry_after":"60","body":{"error":"rate_limited"}}),
+        ))
+        .await;
+        assert_eq!(value, json!({"error":"rate_limited"}));
+        assert_eq!(headers[RETRY_AFTER], "60");
+
+        for allow in ["GET", "POST"] {
+            let (_, _, headers) = body(response(
+                json!({"status":405,"allow":allow,"body":{"error":"method_not_allowed"}}),
+            ))
+            .await;
+            assert_eq!(headers[ALLOW], allow);
+        }
+        for invalid in [
+            json!({"status":405,"allow":"DELETE","body":{"error":"x"}}),
+            json!({"status":201,"body":{"ok":true}}),
+            json!({"status":503,"body":null}),
+        ] {
+            let (status, value, _) = body(response(invalid)).await;
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(value, json!({"error":"integration_unavailable"}));
+        }
+    }
 }

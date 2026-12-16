@@ -113,3 +113,39 @@ impl Auth {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn auth() -> Auth {
+        Auth {
+            origin: "https://example.invalid".into(),
+            endpoint: Url::parse("http://127.0.0.1:1/token").unwrap(),
+            key: HeaderValue::from_static("test"),
+            client: Client::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_invalid_credentials_before_network_access() {
+        let auth = auth();
+        assert!(matches!(auth.sign_in("", "secret").await, Err(401)));
+        assert!(matches!(
+            auth.sign_in("a@example.invalid", "").await,
+            Err(401)
+        ));
+        assert!(matches!(
+            auth.sign_in("a\nb@example.invalid", "secret").await,
+            Err(401)
+        ));
+        assert!(matches!(
+            auth.sign_in("a@example.invalid", "bad\0secret").await,
+            Err(401)
+        ));
+        assert!(matches!(
+            auth.sign_in("a@example.invalid", &"x".repeat(4097)).await,
+            Err(401)
+        ));
+    }
+}

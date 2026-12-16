@@ -223,16 +223,12 @@ impl Worker {
         Ok(value)
     }
 
-    pub(super) async fn reserve_login(&self, identifier: String, password_length: usize) -> Reply {
+    pub(super) async fn reserve_login(&self, attempt: entry_worker::LoginAttempt) -> Reply {
         let mut tx = self.queue("entry").await?;
-        let reply = entry_worker::reserve_human_login_fields(
-            &mut tx,
-            &self.installation,
-            identifier,
-            password_length,
-        )
-        .await
-        .map_err(|e| e.code());
+        let reply = attempt
+            .reserve(&mut tx, &self.installation)
+            .await
+            .map_err(|e| e.code());
         Self::finish(tx, reply).await
     }
     pub(super) async fn profile_active(&self, user_id: String) -> Reply {

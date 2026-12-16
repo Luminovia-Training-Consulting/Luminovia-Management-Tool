@@ -315,3 +315,27 @@ fn reply(status: u16, error: &str) -> (u16, Value) {
 fn requested() -> (u16, Value) {
     (202, json!({"status":"requested"}))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn password_policy_checks_length_character_classes_and_controls() {
+        assert!(valid_password(&json!("Abcdefg1!")));
+        assert!(!valid_password(&json!("Abcde1!")));
+        assert!(!valid_password(&json!("abcdefgh1!")));
+        assert!(!valid_password(&json!("ABCDEFGH1!")));
+        assert!(!valid_password(&json!("Abcdefghi!")));
+        assert!(!valid_password(&json!("Abcdefg1!\n")));
+        assert!(!valid_password(&json!(42)));
+    }
+
+    #[test]
+    fn invitation_projection_requires_core_fields() {
+        assert!(from_value(&json!({"email":"a@b.test","display_name":"A","idempotency_key":"k","role":"lecturer"})).is_some());
+        assert!(
+            from_value(&json!({"email":"a@b.test","display_name":"A","role":"lecturer"})).is_none()
+        );
+    }
+}

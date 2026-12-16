@@ -289,3 +289,38 @@ async fn run_invitations() -> Result<(), &'static str> {
     let _drained = delivery.acquire_many(LIMIT).await.map_err(|_| ERROR)?;
     result
 }
+
+/// Reject ambiguous headers before passing credentials to any service.
+fn single_header<'a>(headers: &'a hyper::HeaderMap, name: &'static str) -> Option<&'a str> {
+    let mut values = headers.get_all(name).iter();
+    let value = values.next()?;
+    if values.next().is_some() {
+        return None;
+    }
+    value.to_str().ok()
+}
+
+pub(super) fn owned_header(headers: &hyper::HeaderMap, name: &'static str) -> Option<String> {
+    single_header(headers, name).map(str::to_owned)
+}
+
+#[cfg(test)]
+mod header_tests {
+    use super::*;
+    #[test]
+    fn ambiguous_and_invalid_headers_are_never_forwarded() {
+        let mut headers = hyper::HeaderMap::new();
+        for name in ["origin", "authorization", "content-type"] {
+            assert_eq!(single_header(&headers, name), None);
+            headers.insert(name, hyper::header::HeaderValue::from_static("first"));
+            assert_eq!(single_header(&headers, name), Some("first"));
+            headers.append(name, hyper::header::HeaderValue::from_static("second"));
+            assert_eq!(owned_header(&headers, name), None);
+            headers.insert(
+                name,
+                hyper::header::HeaderValue::from_bytes(&[0xff]).unwrap(),
+            );
+            assert_eq!(single_header(&headers, name), None);
+        }
+    }
+}

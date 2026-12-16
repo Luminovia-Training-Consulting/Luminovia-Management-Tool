@@ -583,6 +583,75 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn disabled_or_weak_configuration_never_reaches_receiver() {
+        let receive = |_, _, _| async { panic!("receiver must not run for invalid configuration") };
+        let configurations = [
+            Configuration {
+                enabled: false,
+                ..config()
+            },
+            Configuration {
+                integration_token: "weak".into(),
+                ..config()
+            },
+            Configuration {
+                website_origin: "*".into(),
+                ..config()
+            },
+            Configuration {
+                website_origin: "https://example.invalid/path".into(),
+                ..config()
+            },
+            Configuration {
+                privacy_notice_version: String::new(),
+                ..config()
+            },
+        ];
+        for configuration in configurations {
+            let response = handle(
+                State((Arc::new(configuration), Arc::new(receive))),
+                request("POST", payload()),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        }
+    }
+
+    #[tokio::test]
+    async fn invalid_payloads_and_wrong_notice_are_rejected_before_delivery() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let observed = calls.clone();
+        let receive = move |_, _, _| {
+            observed.fetch_add(1, Ordering::SeqCst);
+            async {
+                ReceiveResult {
+                    data: Some(RECEIPT.into()),
+                    ..Default::default()
+                }
+            }
+        };
+        let valid: Value = serde_json::from_str(&payload()).unwrap();
+        for (key, value) in [
+            ("consent", json!(false)),
+            ("website", json!("spam")),
+            ("time_zone", json!("not/a-zone")),
+            ("privacy_notice_version", json!("old")),
+        ] {
+            let mut input = valid.clone();
+            assert_ne!(input[key], value);
+            input[key] = value;
+            let body = input.to_string();
+            let response = handle(
+                State((Arc::new(config()), Arc::new(receive.clone()))),
+                request("POST", body),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
     async fn maps_receive_results_in_edge_precedence_and_never_exposes_database_receipt() {
         let results = [
             (

@@ -13,7 +13,7 @@ pub fn canonical_sha256(value: &str) -> bool {
 }
 
 /// A MIME result produced by an independent trusted byte detector.
-#[derive(Clone, Copy, Eq, PartialEq)]
+#[derive(Clone, Copy, Eq, PartialEq, Debug)]
 pub enum Detection {
     /// The detector recognized this MIME from bytes.
     Matched(&'static str),
@@ -302,5 +302,15 @@ mod tests {
             ),
             Ok("application/zip")
         );
+    }
+
+    #[test]
+    fn canonical_digest_requires_exact_lowercase_sha256_hex() {
+        assert!(canonical_sha256(&"a".repeat(64)));
+        assert!(canonical_sha256(&"0123456789abcdef".repeat(4)));
+        assert!(!canonical_sha256(&"A".repeat(64)));
+        assert!(!canonical_sha256(&"g".repeat(64)));
+        assert!(!canonical_sha256(&"a".repeat(63)));
+        assert!(!canonical_sha256(&format!("{}0", "a".repeat(64))));
     }
 }

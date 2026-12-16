@@ -9,7 +9,7 @@ use sqlx::{PgConnection, Postgres, Row, Transaction};
 mod enquiry;
 mod login;
 pub use enquiry::{receive_website_enquiry, receive_website_form};
-pub use login::{reserve_human_login, reserve_human_login_fields};
+pub use login::{LoginAttempt, reserve_human_login};
 #[derive(Debug)]
 pub enum WorkerError {
     Denied,

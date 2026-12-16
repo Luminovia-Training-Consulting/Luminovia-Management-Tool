@@ -120,3 +120,31 @@ pub(super) async fn handle(
         _ => invalid_client(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::valid_base;
+    #[test]
+    fn registration_base_checks_origin_and_path() {
+        assert!(valid_base(
+            "https://portal.example.invalid/backend/functions/v1/learning-lti",
+            "https://portal.example.invalid/backend",
+            "https://portal.example.invalid"
+        ));
+        assert!(!valid_base(
+            "http://portal.example.invalid/backend/functions/v1/learning-lti",
+            "https://portal.example.invalid/backend",
+            "https://portal.example.invalid"
+        ));
+        assert!(!valid_base(
+            "https://attacker.example.invalid/backend/functions/v1/learning-lti",
+            "https://portal.example.invalid/backend",
+            "https://portal.example.invalid"
+        ));
+        assert!(!valid_base(
+            "https://portal.example.invalid/other",
+            "https://portal.example.invalid/backend",
+            "https://portal.example.invalid"
+        ));
+    }
+}

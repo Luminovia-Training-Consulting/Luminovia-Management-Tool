@@ -1,6 +1,7 @@
 //! Protected native document HTTP ingress. Caller credentials remain bound to
 //! this request; the service credential is kept inside the private service.
 use super::dispatch::Worker;
+pub(super) use super::owned_header as single_header;
 use axum::{
     body::Body,
     http::{HeaderMap, HeaderValue, StatusCode, header},
@@ -271,15 +272,6 @@ fn read_secret(path: &Path) -> Result<Zeroizing<String>, &'static str> {
     let trimmed = value.trim_end_matches(['\n', '\r']).len();
     value.truncate(trimmed);
     Ok(value)
-}
-
-pub(super) fn single_header(headers: &HeaderMap, name: &'static str) -> Option<String> {
-    let mut values = headers.get_all(name).iter();
-    let value = values.next()?;
-    if values.next().is_some() {
-        return None;
-    }
-    value.to_str().ok().map(str::to_owned)
 }
 
 pub(super) fn cors_headers(origin: &str) -> HeaderMap {
