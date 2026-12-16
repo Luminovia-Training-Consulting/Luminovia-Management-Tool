@@ -1,3 +1,7 @@
+#[path = "packages/dao.rs"]
+mod dao;
+#[path = "packages/load_dao.rs"]
+mod load_dao;
 use super::*;
 
 #[derive(Deserialize)]
@@ -34,19 +38,7 @@ async fn load(
     h5p: bool,
     key: Option<&str>,
 ) -> Result<Vec<Package>> {
-    let query = if h5p {
-        "select p.version_id::text as id,p.title,p.expected_sha256,p.practice,p.published_at::text,
-         p.withdrawn_at::text,p.progress::text,p.completed_at::text,p.best_score::text as score,
-         v.scanner_version,v.sha256,v.status,v.kind,v.document_status,v.mime_type
-         from private.materials_h5p p left join private.materials_clean v on v.id=p.version_id
-         where ($1::text is null or p.version_id=$1::text::uuid) order by p.published_at desc,p.version_id limit $2"
-    } else {
-        "select p.version_id::text as id,p.title,p.expected_sha256,p.playback,p.lessons::text,
-         p.published_at::text,p.withdrawn_at::text,v.scanner_version,v.sha256,v.status,v.kind,v.document_status,v.mime_type
-         from private.materials_scorm p left join private.materials_clean v on v.id=p.version_id
-         where ($1::text is null or p.version_id=$1::text::uuid) order by p.published_at desc,p.version_id limit $2"
-    };
-    let mut rows = sqlx::query(query).bind(key).bind(LIMIT).fetch(db);
+    let mut rows = load_dao::packages(db, h5p, key, LIMIT as u64);
     let mut packages = Vec::new();
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
         let r = row?;
@@ -95,7 +87,7 @@ async fn list(db: &mut PgConnection, p: Run, h5p: bool) -> Result<Value> {
     let packages = load(db, &a, h5p, None).await?;
     let mut completed = BTreeMap::<String, Vec<String>>::new();
     if !h5p {
-        let rows:Vec<(String,String)>=sqlx::query_as("select version_id::text,item_id from private.materials_completed order by item_id limit $1").bind(LIMIT).fetch_all(db).await?;
+        let rows = dao::completed(db, LIMIT).await?;
         for (version, item) in bounded(rows)? {
             completed.entry(version).or_default().push(item);
         }
@@ -136,16 +128,9 @@ pub(super) async fn h5p(db: &mut PgConnection, p: Run) -> Result<Value> {
 }
 
 async fn lock_package(db: &mut PgConnection, key: &str, h5p: bool) -> Result<()> {
-    let q = if h5p {
-        sqlx::query(
-            "select version_id from private.materials_do_h5p where version_id=$1::text::uuid for update",
-        )
-    } else {
-        sqlx::query(
-            "select version_id from private.materials_do_scorm where version_id=$1::text::uuid for update",
-        )
-    };
-    q.bind(key).fetch_optional(db).await?.ok_or(DENIED)?;
+    if !dao::lock_package(db, key, h5p).await? {
+        return Err(DENIED);
+    }
     Ok(())
 }
 pub(super) async fn runtime_target(
@@ -202,8 +187,7 @@ async fn progress(db: &mut PgConnection, p: &Package, v: &Value) -> Result<()> {
         Some(v["score"].as_f64().ok_or(BAD)?.abs().to_string())
     };
     learner(db).await?;
-    let existing=sqlx::query_as::<_,(Option<String>,Option<String>)>("select best_score::text,completed_at::text from private.materials_do_score where version_id=$1::text::uuid for update")
-        .bind(&p.id).fetch_optional(&mut *db).await?;
+    let existing = dao::score(db, &p.id).await?;
     // Numeric values in [0,1] have one integer digit. Compare their decimal
     // expansions without narrowing an existing high-precision score to f64.
     let canonical = |s: &str| {
@@ -222,28 +206,16 @@ async fn progress(db: &mut PgConnection, p: &Package, v: &Value) -> Result<()> {
     } else {
         score.as_deref()
     };
-    let save = match (&existing, done) {
-        (Some((_, None)), true) => {
-            "update private.materials_do_score set updated_at=$3::text::timestamptz,completed_at=$3::text::timestamptz,best_score=$2::text::numeric where version_id=$1::text::uuid"
-        }
-        (Some(_), _) => {
-            "update private.materials_do_score set updated_at=$3::text::timestamptz,best_score=$2::text::numeric where version_id=$1::text::uuid"
-        }
-        (None, true) => {
-            "insert into private.materials_do_score(version_id,user_id,completed_at,best_score,updated_at) values($1::text::uuid,auth.uid(),$3::text::timestamptz,$2::text::numeric,$3::text::timestamptz)"
-        }
-        (None, false) => {
-            "insert into private.materials_do_score(version_id,user_id,best_score,updated_at) values($1::text::uuid,auth.uid(),$2::text::numeric,$3::text::timestamptz)"
-        }
-    };
-    if sqlx::query(save)
-        .bind(&p.id)
-        .bind(best)
-        .bind(jiff::Timestamp::now().to_string())
-        .execute(db)
-        .await?
-        .rows_affected()
-        != 1
+    let complete = done && existing.as_ref().is_none_or(|(_, at)| at.is_none());
+    if !dao::save_score(
+        db,
+        &p.id,
+        existing.is_some(),
+        complete,
+        best,
+        &jiff::Timestamp::now().to_string(),
+    )
+    .await?
     {
         return Err(CONFLICT);
     }
@@ -290,26 +262,13 @@ async fn apply(db: &mut PgConnection, input: ActionInput, h5p: bool) -> Result<V
             let item = str_key(v, "item_id")?;
             check(!p.runtime && p.item(item))?;
             learner(db).await?;
-            sqlx::query("insert into private.materials_do_completed(version_id,user_id,item_id,reportable) values($1::text::uuid,auth.uid(),$2,$3) on conflict do nothing")
- .bind(&key).bind(item).bind(a.premium).execute(db).await?;
+            dao::mark_completed(db, &key, item, a.premium).await?;
         }
         return Ok(json!(true));
     }
     if action == "withdraw" {
         check(*v == json!({}) && p.published)?;
-        let q = if h5p {
-            sqlx::query(
-                "update private.materials_do_practice set withdrawn_at=$2::text::timestamptz where version_id=$1::text::uuid",
-            )
-        } else {
-            sqlx::query(
-                "update private.materials_do_publish set withdrawn_at=$2::text::timestamptz where version_id=$1::text::uuid",
-            )
-        };
-        q.bind(&key)
-            .bind(jiff::Timestamp::now().to_string())
-            .execute(&mut *db)
-            .await?;
+        dao::withdraw(db, &key, h5p, &jiff::Timestamp::now().to_string()).await?;
     } else {
         let title = str_key(v, "title")?.trim_matches(' ');
         check((1..=200).contains(&title.chars().count()) && str_key(v, "sha256")? == p.hash)?;
@@ -334,14 +293,27 @@ async fn apply(db: &mut PgConnection, input: ActionInput, h5p: bool) -> Result<V
             return Ok(json!(true));
         }
         if h5p {
-            sqlx::query("update private.materials_do_practice set title=$2,practice=$3,published_at=$4::text::timestamptz where version_id=$1::text::uuid")
- .bind(&key).bind(title).bind(practice).bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
+            dao::practice(
+                db,
+                &key,
+                title,
+                practice,
+                &jiff::Timestamp::now().to_string(),
+            )
+            .await?;
         } else {
-            if crate::invoice_repository::quota::reached(db, sqlx::query("select 1 from private.materials_do_publish where published_at is not null and withdrawn_at is null limit 1 offset $1"), 20).await? {
+            if dao::at_publish_limit(db).await? {
                 return Err(CONFLICT);
             }
-            sqlx::query("update private.materials_do_publish set title=$2,lessons=$3::text::jsonb,published_at=$5::text::timestamptz,playback=$4 where version_id=$1::text::uuid")
- .bind(&key).bind(title).bind(v["lessons"].to_string()).bind(if runtime{"runtime"}else{"static"}).bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
+            dao::publish(
+                db,
+                &key,
+                title,
+                v["lessons"].to_string(),
+                if runtime { "runtime" } else { "static" },
+                &jiff::Timestamp::now().to_string(),
+            )
+            .await?;
         }
     }
     let prefix = if h5p { "h5p" } else { "scorm" };

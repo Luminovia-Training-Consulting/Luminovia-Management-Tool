@@ -1,5 +1,7 @@
 use super::*;
 use crate::invoice_repository::learning_notices::Notice;
+#[path = "bank/dao.rs"]
+mod dao;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,9 +29,7 @@ pub(super) async fn search(db: &mut PgConnection, p: Search) -> Result<Value> {
     }
     let needle = p.p_search.trim_matches(' ').to_lowercase();
     check(needle.chars().count() <= 120 && !needle.contains('\0') && p.p_offset >= 0)?;
-    let rows=sqlx::query("select id::text,revision,content::text,topic,difficulty,archived,attribution::text,own
- from private.assessment_bank where ($1 or not archived) and (strpos(lower(topic),$2)>0 or strpos(lower(content->>'prompt'),$2)>0)
- order by id limit 21 offset $3").bind(p.p_include_archived).bind(needle).bind(p.p_offset).fetch_all(db).await?;
+    let rows = dao::search(db, p.p_include_archived, &needle, p.p_offset).await?;
     let mut items = Vec::with_capacity(rows.len().min(20));
     for r in rows.iter().take(20) {
         let mine = r.try_get::<Option<bool>, _>("own")?.unwrap_or_default();
@@ -69,16 +69,13 @@ pub(super) async fn apply(db: &mut PgConnection, p: Change) -> Result<Value> {
     check(matches!(p.p_action.as_str(), "save" | "set_archived"))?;
     let key = lower_id(v, "id")?;
     if p.p_action == "save" && expected == 0 {
-        sqlx::query("insert into private.assess_bank_head(id,organisation_id,author_id,revision)
- select $1::text::uuid,organisation_id,auth.uid(),1 from private.assessment_course on conflict do nothing")
- .bind(&key).execute(&mut *db).await?;
+        dao::ensure(db, &key).await?;
     }
     crate::invoice_repository::row_dao::assess_bank_head(&key)
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let current:Option<(i32,String,String,String,bool)>=sqlx::query_as("select revision,content::text,topic,difficulty,archived from private.assessment_bank where id=$1::text::uuid")
- .bind(&key).fetch_optional(&mut *db).await?;
+    let current = dao::current(db, &key).await?;
     let (revision, old, topic, difficulty, archived) = current.unwrap_or_default();
     let (body, next_topic, level, hidden) = if p.p_action == "save" {
         keys(v, &["id", "content", "topic", "difficulty"])?;
@@ -118,14 +115,9 @@ pub(super) async fn apply(db: &mut PgConnection, p: Change) -> Result<Value> {
         return Err(CONFLICT);
     }
     let next = revision.checked_add(1).ok_or(BAD)?;
-    sqlx::query("insert into private.assess_bank_items(question_id,revision,content,topic,difficulty,archived,created_by)
- values($1::text::uuid,$2,$3::text::jsonb,$4,$5,$6,auth.uid())")
- .bind(&key).bind(next).bind(body.to_string()).bind(next_topic).bind(level).bind(hidden).execute(&mut *db).await?;
-    sqlx::query("update private.assess_bank_head set revision=$2 where id=$1::text::uuid")
-        .bind(&key)
-        .bind(next)
-        .execute(&mut *db)
-        .await?;
+    if !dao::save(db, &key, next, body.to_string(), next_topic, level, hidden).await? {
+        return Err(CONFLICT);
+    }
     audit(
         db,
         &key,
@@ -167,9 +159,7 @@ async fn configure(db: &mut PgConnection, run: &str, v: &Value, expected: i32) -
     let mut questions = Vec::with_capacity(entries.len());
     // Bind the same validated tuples for the read and the versioned write.
     // Keep quiz position independent of the deterministic lock order.
-    let mut positions = Vec::<i32>::new();
-    let mut keys_by_position = Vec::<String>::new();
-    let mut revisions = Vec::<i32>::new();
+    let mut links = Vec::new();
     let mut ids = BTreeSet::new();
     for (position, entry) in entries.iter().enumerate() {
         if entry.get("question_id").is_none() {
@@ -180,63 +170,56 @@ async fn configure(db: &mut PgConnection, run: &str, v: &Value, expected: i32) -
         let key = lower_id(entry, "question_id")?;
         check(ids.insert(key.clone()))?;
         let revision = number(&entry["revision"], 1, 999999999)?;
-        positions.push(position as i32);
-        keys_by_position.push(key);
-        revisions.push(revision);
+        links.push(dao::Link {
+            position,
+            key,
+            revision,
+        });
         questions.push(Value::Null);
     }
-    if !positions.is_empty() {
-        let selected: Vec<String> = ids.into_iter().collect();
-        sqlx::query("select id from private.assess_bank_source where id=any($1::text[]::uuid[]) order by id for share").bind(selected).execute(&mut *db).await?;
-        let sources:Vec<(i32,String)>=sqlx::query_as(
-            "select x.position,s.content::text
-             from unnest($1::int[],$2::text[]::uuid[],$3::int[]) x(position,question_id,question_revision)
-             join private.assessment_sources s on s.question_id=x.question_id and s.revision=x.question_revision"
-        ).bind(&positions).bind(&keys_by_position).bind(&revisions).fetch_all(&mut *db).await?;
-        if sources.len() != positions.len() {
-            return Err(CONFLICT);
+    if !links.is_empty() {
+        let mut sources = std::collections::BTreeMap::new();
+        for (key, revision, body) in dao::sources(db, &links).await? {
+            if sources.insert((key, revision), body).is_some() {
+                return Err(CONFLICT);
+            }
         }
-        for (position, body) in sources {
-            questions[position as usize] = decode(&body)?;
+        for link in &links {
+            let body = sources
+                .remove(&(link.key.clone(), link.revision))
+                .ok_or(CONFLICT)?;
+            questions[link.position] = decode(&body)?;
         }
     }
-    sqlx::query("insert into private.assess_bank_quiz(run_id) values($1::text::uuid) on conflict do nothing")
- .bind(run).execute(&mut *db).await?;
     let next = expected.checked_add(1).ok_or(BAD)?;
-    sqlx::query(
-        "update private.assess_bank_quiz set version=$1 where version=$2 returning version",
-    )
-    .bind(next)
-    .bind(expected)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(CONFLICT)?;
+    if !dao::advance(db, run, expected, next).await? {
+        return Err(CONFLICT);
+    }
+
     let notice = published.then_some(Notice::Quiz(next));
     if let Some(notice) = notice {
         notice.arm(db, run).await?;
     }
     arm_quiz_draft_cleanup(db, run, next, None).await?;
-    sqlx::query("insert into private.assess_bank_versions(run_id,version,questions,pass_percent,max_attempts,published)
- values($1::text::uuid,$2,$3::text::jsonb,$4,$5,$6)").bind(run).bind(next).bind(Value::Array(questions).to_string())
- .bind(threshold).bind(attempts).bind(published).execute(&mut *db).await?;
+    dao::version(
+        db,
+        run,
+        next,
+        Value::Array(questions).to_string(),
+        threshold,
+        attempts,
+        published,
+    )
+    .await?;
     clear_superseded_quiz_drafts(db).await?;
     if let Some(notice) = notice {
         notice.emit(db, run).await?;
     }
-    if !positions.is_empty() {
-        let written=sqlx::query(
-            "insert into private.assess_bank_links(run_id,quiz_version,position,question_id,question_revision)
-             select $1::text::uuid,$2,x.position,x.question_id,x.question_revision
-             from unnest($3::int[],$4::text[]::uuid[],$5::int[]) x(position,question_id,question_revision)"
-        ).bind(run).bind(next).bind(&positions).bind(keys_by_position).bind(revisions)
-            .execute(&mut *db).await?.rows_affected();
-        if written != positions.len() as u64 {
-            return Err(CONFLICT);
-        }
+    if !links.is_empty() && !dao::link(db, run, next, &links).await? {
+        return Err(CONFLICT);
     }
     if let Some(draw) = draw {
-        sqlx::query("insert into private.assess_bank_pool(run_id,quiz_version,draw_count) values($1::text::uuid,$2,$3)")
- .bind(run).bind(next).bind(draw).execute(db).await?;
+        dao::pool(db, run, next, draw).await?;
     }
     Ok(json!({"version":next}))
 }

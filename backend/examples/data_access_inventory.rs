@@ -284,6 +284,14 @@ mod tests {
             "jobs/transfer/market",
             "coursework/moderation",
             "preferences/series/write",
+            "topics",
+            "topics/groups",
+            "topics/invitations",
+            "coursework/actions",
+            "materials/packages",
+            "jobs/release/appeals",
+            "claims/intake",
+            "assessments/bank",
             "mail_worker/recipient",
             "pathways/portfolio_write",
             "claims/commerce",
@@ -394,6 +402,15 @@ mod tests {
             ("workflow/templates/dao.rs", 0),
             ("workflow_activity_dao.rs", 0),
             ("swap_dao.rs", 0),
+            ("topics/dao.rs", 0),
+            ("topics/groups/dao.rs", 0),
+            ("topics/invitations/dao.rs", 0),
+            ("coursework/actions/dao.rs", 0),
+            ("materials/packages/dao.rs", 0),
+            ("materials/packages/load_dao.rs", 0),
+            ("jobs/release/appeals/dao.rs", 0),
+            ("claims/intake/dao.rs", 0),
+            ("assessments/bank/dao.rs", 0),
             ("mail_worker/recipient/dao.rs", 0),
             ("coursework/moderation/dao.rs", 0),
             ("pathways/portfolio_write/dao.rs", 0),
@@ -511,6 +528,8 @@ mod tests {
                             | r#""pg_catalog.pg_trigger_depth""#
                             | r#""pg_catalog.pg_has_role""#
                             | r#""pg_catalog.pg_export_snapshot""#
+                            | r#""pg_catalog.strpos""#
+                            | r#""pg_catalog.unnest""#
                             | r#""pg_catalog.row_security_active""#
                             | r#""pg_catalog.pg_try_advisory_xact_lock""#
                             | r#""pg_catalog.session_user""#
@@ -569,7 +588,7 @@ mod tests {
             legacy += counts.queries - counts.bound_statements;
             Ok(())
         })?;
-        assert!(legacy <= 2897, "legacy SQLx markers increased to {legacy}");
+        assert!(legacy <= 2796, "legacy SQLx markers increased to {legacy}");
         Ok(())
     }
 

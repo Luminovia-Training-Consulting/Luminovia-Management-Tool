@@ -1,5 +1,7 @@
 use super::*;
 use crate::invoice_repository::learning_notices::Notice;
+#[path = "actions/dao.rs"]
+mod dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Input {
@@ -119,9 +121,9 @@ pub(super) async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
     {
         return Err(DENIED);
     }
-    let head=super::super::ordered_rows::latest(db,sqlx::query("select version::int,published_version from private.coursework_definitions where id=$1::text::uuid and (latest or version=published_version)").bind(&key),"version").await?;
+    let head = dao::head(db, &key).await?;
     let (version, published): (i32, Option<i32>) = match head {
-        Some(row) => (n(&row, "version")?, row.try_get("published_version")?),
+        Some(values) => values,
         None if action == "save" => (0, None),
         None => return Err(DENIED),
     };
@@ -142,11 +144,7 @@ pub(super) async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
             if let Some(notice) = notice {
                 notice.arm(db, &s.run).await?;
             }
-            let change = sqlx::query("update private.cw_assign_tasks set published_version=$1")
-                .bind(version)
-                .execute(&mut *db)
-                .await?;
-            if change.rows_affected() != 1 {
+            if !dao::publish(db, version).await? {
                 return Err(STALE);
             }
             if let Some(notice) = notice {
@@ -171,8 +169,14 @@ pub(super) async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
             {
                 return Err(BAD);
             }
-            sqlx::query("insert into private.cw_assign_extensions(assignment_id,user_id,version,due_at) values($1::text::uuid,$2::text::uuid,$3,$4::text::timestamptz)")
-                .bind(&key).bind(user).bind(expected.checked_add(1).ok_or(STALE)?).bind(utc(next)).execute(&mut *db).await?;
+            dao::extend(
+                db,
+                &key,
+                &user,
+                expected.checked_add(1).ok_or(STALE)?,
+                utc(next),
+            )
+            .await?;
         }
         "submit" => {
             let publication = published.ok_or(DENIED)?;
@@ -180,8 +184,7 @@ pub(super) async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
                 return Err(DENIED);
             }
             let file = value_id(v, "file_version_id")?;
-            let previous:Option<String>=sqlx::query_scalar("select id::text from private.coursework_attempts where user_id=auth.uid() and file_version_id=$1::text::uuid")
-                .bind(&file).fetch_optional(&mut *db).await?;
+            let previous = dao::previous_attempt(db, &file).await?;
             if let Some(existing) = previous {
                 return Ok(json!({"id":existing}));
             }
@@ -195,22 +198,20 @@ pub(super) async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
                 return Err(STALE);
             }
             setting(db, "file", &file).await?;
-            sqlx::query(
-                "select version_id from private.cw_submit_intake where assignment_version=$1",
-            )
-            .bind(publication)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
-            let name: String =
-                sqlx::query_scalar("select original_name from private.cw_submit_version for share")
-                    .fetch_optional(&mut *db)
-                    .await?
-                    .ok_or(DENIED)?;
+            dao::intake(db, publication).await?.ok_or(DENIED)?;
+            let name = dao::file_name(db).await?.ok_or(DENIED)?;
             require(db, crate::invoice_repository::row_dao::cw_submit_document()).await?;
-            result=sqlx::query_scalar("insert into private.cw_submit_attempt(assignment_id,assignment_version,user_id,attempt_no,file_version_id,file_name,team_id,team_rubric)
-                values($1::text::uuid,$2,auth.uid(),$3,$4::text::uuid,$5,$6::text::uuid,$7::text::jsonb) returning id::text")
-                .bind(&key).bind(publication).bind(state.attempt+1).bind(file).bind(name).bind(state.team).bind(state.rubric).fetch_one(&mut *db).await?;
+            result = dao::submit_attempt(
+                db,
+                &key,
+                publication,
+                state.attempt + 1,
+                &file,
+                &name,
+                state.team,
+                state.rubric,
+            )
+            .await?;
         }
         "save_team" | "remove_team" => {
             result = teams::change(db, &key, v, expected, action == "remove_team").await?
@@ -223,8 +224,7 @@ pub(super) async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
     Ok(json!({"id":result}))
 }
 async fn due(db: &mut PgConnection, key: &str, version: i32) -> Result<Timestamp> {
-    let s:String=sqlx::query_scalar("select due_at::text from private.coursework_definitions where id=$1::text::uuid and version=$2")
-        .bind(key).bind(version).fetch_optional(db).await?.ok_or(BAD)?;
+    let s = dao::due(db, key, version).await?.ok_or(BAD)?;
     stamp(&s)
 }
 async fn save(
@@ -250,32 +250,25 @@ async fn save(
     }
     let next = version.checked_add(1).ok_or(STALE)?;
     if version == 0 {
-        if crate::invoice_repository::quota::reached(
-            db,
-            sqlx::query(
-                "select 1 from private.coursework_definitions where latest limit 1 offset $1",
-            ),
-            100,
-        )
-        .await?
-        {
+        if dao::at_assignment_limit(db).await? {
             return Err(ReadError::TooLarge);
         }
-        sqlx::query("insert into private.cw_assign_tasks(id,run_id,current_version) values($1::text::uuid,$2::text::uuid,1)").bind(key).bind(&s.run).execute(&mut *db).await?;
+        dao::create_task(db, key, &s.run).await?;
     } else {
-        let change = sqlx::query(
-            "update private.cw_assign_tasks set current_version=$1 where current_version=$2",
-        )
-        .bind(next)
-        .bind(version)
-        .execute(&mut *db)
-        .await?;
-        if change.rows_affected() != 1 {
+        if !dao::bump(db, next, version).await? {
             return Err(STALE);
         }
     }
-    sqlx::query("insert into private.cw_assign_definitions(assignment_id,version,title,instructions,due_at,max_attempts,rubric)
-        values($1::text::uuid,$2,$3,$4,$5::text::timestamptz,$6,$7::text::jsonb)").bind(key).bind(next).bind(title)
-        .bind(instructions).bind(utc(deadline)).bind(limit).bind(v["rubric"].to_string()).execute(db).await?;
+    dao::create_definition(
+        db,
+        key,
+        next,
+        title,
+        instructions,
+        utc(deadline),
+        limit,
+        v["rubric"].to_string(),
+    )
+    .await?;
     Ok(())
 }

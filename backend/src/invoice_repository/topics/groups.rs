@@ -1,6 +1,6 @@
 use super::*;
 
-#[path = "groups_dao.rs"]
+#[path = "groups/dao.rs"]
 mod dao;
 
 #[derive(Deserialize)]
@@ -55,29 +55,13 @@ async fn insert(
     } else {
         "topic"
     };
-    let room: String = sqlx::query_scalar(
-        "insert into private.topics_write_new(kind,title,course_run_id,owner_id,invitation_only)
- values($1,$2,$3::text::uuid,auth.uid(),$4) returning id::text",
-    )
-    .bind(kind)
-    .bind(title)
-    .bind(run)
-    .bind(restricted)
-    .fetch_one(&mut *db)
-    .await?;
+    let room = dao::insert_room(db, kind, title, run, restricted).await?;
     local_context!(db, "topic_room" => &room).await?;
     Ok(room)
 }
 
 async fn add(db: &mut PgConnection, room: &str, ids: &[String]) -> Result<()> {
-    sqlx::query(
-        "insert into private.topics_write_initial(room_id,user_id)
- select $1::text::uuid,x from unnest($2::text[]::uuid[]) x",
-    )
-    .bind(room)
-    .bind(ids)
-    .execute(db)
-    .await?;
+    dao::add_members(db, room, ids).await?;
     Ok(())
 }
 
@@ -115,15 +99,12 @@ pub(super) async fn restricted(db: &mut PgConnection, p: Restricted) -> Result<V
     )
     .await?;
     let action_at = jiff::Timestamp::now().to_string();
-    sqlx::query("insert into private.topics_write_invite(room_id,inviter_id,invitee_id,status,created_at,decided_at)
- select $1::text::uuid,auth.uid(),x,'pending',$3::text::timestamptz,null from unnest($2::text[]::uuid[]) x where x<>auth.uid()")
- .bind(&room).bind(ids).bind(&action_at).execute(db).await?;
+    dao::invite(db, &room, &ids, &action_at).await?;
     Ok(json!(room))
 }
 
 async fn lock_course(db: &mut PgConnection, job: &str) -> Result<String> {
-    let run:String=sqlx::query_scalar("select course_run_id::text from private.topics_courses where id=$1::text::uuid and course_run_id is not null")
- .bind(job).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let run = dao::course_run(db, job).await?.ok_or(DENIED)?;
     local_context!(&mut *db, "topic_run" => &run).await?;
     crate::invoice_repository::row_dao::topics_write_runs()
         .optional(&mut *db)
@@ -185,15 +166,7 @@ pub(super) async fn create(db: &mut PgConnection, p: Create) -> Result<Value> {
     let mut members = manual.clone();
     let mut assigned = Vec::new();
     if let Some(key) = &run {
-        assigned = bounded(
-            sqlx::query_scalar::<_, String>(
-                "select user_id::text from private.topics_roster where id=$1::text::uuid limit $2",
-            )
-            .bind(key)
-            .bind(LIMIT)
-            .fetch_all(&mut *db)
-            .await?,
-        )?;
+        assigned = bounded(dao::roster(db, key, LIMIT).await?)?;
         members.extend(assigned.iter().cloned());
         members.sort();
         members.dedup();
@@ -202,9 +175,7 @@ pub(super) async fn create(db: &mut PgConnection, p: Create) -> Result<Value> {
     audit(db,&room,"chat.group_created",json!({"kind":if run.is_some(){"participant_course"}else{"topic"},"member_count":manual.len()})).await?;
     if run.is_some() {
         // Preserve independent manual and assignment origins for overlapping members.
-        sqlx::query("insert into private.topics_write_origins(room_id,user_id,manual,assignment,unknown)
- select $1::text::uuid,x,x=any($3::text[]::uuid[]),x=any($4::text[]::uuid[]),false from unnest($2::text[]::uuid[]) x")
- .bind(&room).bind(members).bind(manual).bind(assigned).execute(db).await?;
+        dao::origins(db, &room, &members, &manual, &assigned).await?;
     }
     Ok(json!(room))
 }
@@ -213,13 +184,7 @@ pub(super) async fn manage(db: &mut PgConnection, p: Member) -> Result<Value> {
     let room = id(&p.p_room_id)?;
     let user = id(&p.p_user_id)?;
     let (me, _, manager) = actor(db).await?;
-    let (kind, owner): (String, Option<String>) = sqlx::query_as(
-        "select kind,owner_id::text from private.topics_rooms where id=$1::text::uuid",
-    )
-    .bind(&room)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let (kind, owner) = dao::room(db, &room).await?.ok_or(DENIED)?;
     if owner.as_ref() != Some(&me) && (!manager || kind == "topic") {
         return Err(DENIED);
     }
@@ -241,43 +206,20 @@ pub(super) async fn manage(db: &mut PgConnection, p: Member) -> Result<Value> {
     let course = kind == "participant_course";
     let action_at = jiff::Timestamp::now().to_string();
     if p.p_remove {
-        if course && sqlx::query("select id from private.topics_grants where id=$1::text::uuid and user_id=$2::text::uuid")
- .bind(&room).bind(&user).fetch_optional(&mut *db).await?.is_some(){return Err(BAD);}
-        sqlx::query(
-            "update private.topics_write_members set removed_at=$3::text::timestamptz
- where room_id=$1::text::uuid and user_id=$2::text::uuid and removed_at is null",
-        )
-        .bind(&room)
-        .bind(&user)
-        .bind(&action_at)
-        .execute(&mut *db)
-        .await?;
+        if course && dao::member_exists(db, &room, &user).await? {
+            return Err(BAD);
+        }
+        dao::manage_member(db, &room, &user, true, &action_at).await?;
     } else {
-        sqlx::query("select id from private.topics_candidates where id=$1::text::uuid and (staff or ($2 and participant))")
- .bind(&user).bind(course).fetch_optional(&mut *db).await?.ok_or(BAD)?;
-        let changed = sqlx::query(
-            "update private.topics_write_members set removed_at=null,joined_at=$3::text::timestamptz
- where room_id=$1::text::uuid and user_id=$2::text::uuid",
-        )
-        .bind(&room)
-        .bind(&user)
-        .bind(&action_at)
-        .execute(&mut *db)
-        .await?;
-        if changed.rows_affected() == 0 {
-            sqlx::query("insert into private.topics_write_members(room_id,user_id) values($1::text::uuid,$2::text::uuid)")
- .bind(&room).bind(&user).execute(&mut *db).await?;
+        if !dao::candidate(db, &user, course).await? {
+            return Err(BAD);
+        }
+        if dao::manage_member(db, &room, &user, false, &action_at).await? == 0 {
+            dao::insert_member(db, &room, &user).await?;
         }
     }
     if course {
-        let changed=sqlx::query("update private.topics_write_origins set manual=$3,unknown=false,assignment=assignment and $3
- where room_id=$1::text::uuid and user_id=$2::text::uuid")
- .bind(&room).bind(&user).bind(!p.p_remove).execute(&mut *db).await?;
-        if changed.rows_affected() == 0 {
-            sqlx::query("insert into private.topics_write_origins(room_id,user_id,manual,assignment,unknown)
- values($1::text::uuid,$2::text::uuid,$3,false,false)")
- .bind(&room).bind(&user).bind(!p.p_remove).execute(&mut *db).await?;
-        }
+        dao::origin(db, &room, &user, !p.p_remove).await?;
     }
     audit(
         db,

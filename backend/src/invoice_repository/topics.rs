@@ -7,6 +7,7 @@ use super::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
+mod dao;
 mod groups;
 mod invitations;
 
@@ -61,10 +62,7 @@ fn id(value: &str) -> Result<String> {
 }
 
 async fn actor(db: &mut PgConnection) -> Result<(String, bool, bool)> {
-    sqlx::query_as("select id::text,staff,manager from private.topics_actor")
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)
+    dao::actor(db).await?.ok_or(DENIED)
 }
 
 async fn people(db: &mut PgConnection, ids: &[String]) -> Result<()> {
@@ -72,10 +70,7 @@ async fn people(db: &mut PgConnection, ids: &[String]) -> Result<()> {
     crate::invoice_repository::row_dao::topics_write_people()
         .drain(&mut *db)
         .await?;
-    sqlx::query("select user_id from private.topics_write_roles order by user_id,role for share")
-        .execute(db)
-        .await?;
-    Ok(())
+    dao::lock_roles(db).await
 }
 
 async fn target(db: &mut PgConnection, value: &str) -> Result<()> {
@@ -92,8 +87,7 @@ async fn audit(db: &mut PgConnection, room: &str, action: &str, details: Value) 
 }
 
 async fn lock(db: &mut PgConnection, room: &str) -> Result<(String, Option<String>, bool)> {
-    sqlx::query_as("select kind,owner_id::text,invitation_only from private.topics_write_rooms where id=$1::text::uuid for update")
- .bind(room).fetch_optional(db).await?.ok_or(DENIED)
+    dao::room(db, room).await?.ok_or(DENIED)
 }
 
 async fn owner(db: &mut PgConnection, room: &str) -> Result<bool> {
@@ -105,13 +99,7 @@ async fn owner(db: &mut PgConnection, room: &str) -> Result<bool> {
 }
 
 async fn mode(db: &mut PgConnection, p: Room) -> Result<Value> {
-    let enabled: bool = sqlx::query_scalar(
-        "select invitation_only from private.topics_rooms where id=$1::text::uuid and kind='topic'",
-    )
-    .bind(id(&p.p_room_id)?)
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)?;
+    let enabled = dao::mode(db, &id(&p.p_room_id)?).await?.ok_or(DENIED)?;
     Ok(json!(enabled))
 }
 
@@ -122,8 +110,9 @@ async fn set_mode(db: &mut PgConnection, p: Mode) -> Result<Value> {
     if owner(db, &room).await? != p.p_expected {
         return Err(CONFLICT);
     }
-    sqlx::query("update private.topics_write_mode set invitation_only=$2 where id=$1::text::uuid returning id")
- .bind(&room).bind(p.p_enabled).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    if !dao::set_mode(db, &room, p.p_enabled).await? {
+        return Err(DENIED);
+    }
     audit(
         db,
         &room,
@@ -144,10 +133,12 @@ async fn transfer(db: &mut PgConnection, p: Transfer) -> Result<Value> {
     people(db, &[me, user.clone()]).await?;
     owner(db, &room).await?;
     target(db, &user).await?;
-    sqlx::query("select user_id from private.messaging_members where room_id=$1::text::uuid and user_id=$2::text::uuid and active and (general_staff or management)")
- .bind(&room).bind(&user).fetch_optional(&mut *db).await?.ok_or(BAD)?;
-    sqlx::query("update private.topics_write_transfer set owner_id=$2::text::uuid where id=$1::text::uuid and owner_id=auth.uid() returning id")
- .bind(&room).bind(&user).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    if !dao::eligible(db, &room, &user).await? {
+        return Err(BAD);
+    }
+    if !dao::transfer(db, &room, &user).await? {
+        return Err(DENIED);
+    }
     audit(
         db,
         &room,
@@ -169,14 +160,8 @@ async fn leave(db: &mut PgConnection, p: Room) -> Result<Value> {
         return Err(BAD);
     }
     let action_time = jiff::Timestamp::now().to_string();
-    sqlx::query(
-        "update private.topics_write_leave set removed_at=$1::text::timestamptz
- where room_id=$2::text::uuid and removed_at is null returning user_id",
-    )
-    .bind(action_time)
-    .bind(&room)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    if !dao::leave(db, &room, action_time).await? {
+        return Err(DENIED);
+    }
     audit(db, &room, "chat.member_left", json!({})).await
 }

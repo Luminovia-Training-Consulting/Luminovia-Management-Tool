@@ -75,16 +75,16 @@ comments and tests, miss aliases and generated code, and do not count
 queries executed in production. Review the reader's view definitions
 separately. A count of zero raw batch calls does not mean zero embedded SQL.
 
-The current inventory has 3,534 explicit SQLx query prefixes in 560
-source files. Of these, 692 occur in 108 files named `dao.rs` or ending in
+The current inventory has 3,527 explicit SQLx query prefixes in 560
+source files. Of these, 785 occur in 116 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 637 builder call
-sites in the reviewed DAOs. The remaining 2,897 SQLx markers form the
+markers alone cannot prove use of a builder. There are 731 builder call
+sites in the reviewed DAOs. The remaining 2,796 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
 | --- | ---: | ---: |
-| Ten jobs DAOs including change listing and detail | 86 | 4 |
+| Eleven jobs DAOs including change listing, detail and appeals | 96 | 4 |
 | Replacement marketplace and signed offer transitions | 18 | 0 |
 | Coursework moderation | 13 | 0 |
 | Portfolio writes and evidence | 20 | 0 |
@@ -92,6 +92,10 @@ upper bound checked by the regression test.
 | Knowledge permissions, topics, related courses and qualifications | 12 | 0 |
 | Series approvals, revocations, corrections and repayments | 16 | 0 |
 | Notification recipient facts and snapshot | 6 | 2 |
+| Topic ownership, groups and invitations | 38 | 0 |
+| Coursework actions and question bank | 24 | 0 |
+| SCORM and H5P packages | 10 | 0 |
+| Company receivable intake | 12 | 0 |
 | Nine training DAOs | 29 | 0 |
 | Shared exam paper DAO | 3 | 0 |
 | Course readiness DAOs | 68 | 0 |
@@ -114,6 +118,13 @@ upper bound checked by the regression test.
 | Academy capacity, profile and uploads | 40 | 6 |
 | Accounting access, search, notes, approval, invoice browser and claims | 13 | 0 |
 | Accounting evidence, expenses, exports, journal, payments and register (excluding three payment calls above) | 56 | 0 |
+
+Topic membership provenance is computed in Rust and written in one batch.
+Membership and invitation authorization continue to use the transaction's
+scoped views. Quiz assembly locks sources in key order and restores each
+versioned question to its original position in Rust. Receipt approval locks
+the review, reserves the submitted claims together and checks the expected
+version before releasing them.
 
 Replacement creation, cancellation and completion register three distinct
 writer statements with the reader installer. The same builder constructs
@@ -257,7 +268,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 1,176 files for review. Comments, documentation
+The current scan flagged 1,167 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.
