@@ -1,3 +1,4 @@
+import { academyMailProfile } from "./academy-mail-profile.mjs";
 /** Read-only operational witness for one dedicated Academy installation. */
 import { spawnSync } from "node:child_process";
 import { createHash, createPublicKey, KeyObject } from "node:crypto";
@@ -36,6 +37,8 @@ const inspectFormat = `{"id":{{json .Id}},
   "service":{{json (index .Config.Labels "com.docker.compose.service")}},
   "image":{{json .Config.Image}},"status":{{json .State.Status}},
   "health":{{with index .State "Health"}}{{json .Status}}{{else}}null{{end}},
+  "networkMode":{{json .HostConfig.NetworkMode}},
+  "executable":{{json .Path}},"user":{{json .Config.User}},
   "networks":{{json .NetworkSettings.Networks}},"ports":{{json .NetworkSettings.Ports}},
   "mounts":{{json .Mounts}}}`.replaceAll("\n", " ");
 
@@ -211,11 +214,14 @@ export async function monitorAcademy(
   // Reuse the staged identity and private runtime verification. Execute only
   // against the owned container ID from the explicitly local Docker socket.
   const readInventory = await academyHealthInventory(root, expected);
+  const env = parseEnv((await readAcademyOperatorInput(join(root, "runtime.env"))).toString());
+  const notifications = env.ACADEMY_NOTIFICATION_MAIL_ENABLED ?? "false";
+  if (!["true", "false"].includes(notifications)) throw new Error("academy_mail_profile_invalid");
   const context = {
     project: `academy-${expected.installation_id.replaceAll("-", "")}`,
-    bindAddress: parseEnv(
-      (await readAcademyOperatorInput(join(root, "runtime.env"))).toString(),
-    ).ACADEMY_BIND_ADDRESS,
+    bindAddress: env.ACADEMY_BIND_ADDRESS,
+    nativeMail: academyMailProfile(env),
+    notificationsEnabled: notifications === "true",
     boundMounts: {
       db: ["/var/lib/postgresql/data", join(root, "data/postgres"), true],
       storage: ["/var/lib/storage", join(root, "data/storage"), true],

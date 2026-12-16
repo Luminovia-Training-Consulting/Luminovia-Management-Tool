@@ -1,3 +1,4 @@
+import { academyMailOverlay } from "./academy-mail-profile.mjs";
 /** Materialize a freshly authorized browser release for the dedicated Caddy runtime. */
 import { academyPlan } from "./native-maintenance.mjs";
 import { academyTarget } from "./academy-target.mjs";
@@ -132,7 +133,7 @@ export function acquireAcademyBrowserMaintenanceLock(root) {
   }
 }
 
-export function requireStoppedAcademyIngress(root, project) {
+export function requireStoppedAcademyIngress(root, project, mailOverlay = []) {
   const result = spawnSync(
     "docker",
     [
@@ -149,6 +150,7 @@ export function requireStoppedAcademyIngress(root, project) {
       fileURLToPath(
         new URL("../deploy/academy/compose.override.yml", import.meta.url),
       ),
+      ...mailOverlay,
       "--profile",
       "ingress",
       "ps",
@@ -345,7 +347,7 @@ export async function installAcademyBrowser(
         )
           throw new Error("academy_plan_invalid");
 
-        await checkIngress(root, config.compose_project);
+        await checkIngress(root, config.compose_project, academyMailOverlay(parseEnv(runtime)));
         if (renewal) {
           const marker = join(browserRoot, "maintenance.enabled");
           const markerState = lstatSync(marker, { throwIfNoEntry: false });

@@ -29,10 +29,46 @@ const KEYS: &[&str] = &[
     "POSTGRES_DB",
 ];
 
+const MAIL_KEYS: &[&str] = &[
+    "ACADEMY_MAIL_SOCKET_DIR",
+    "ACADEMY_MAIL_CREDENTIAL_DIR",
+    "ACADEMY_MAIL_BINARY_DIR",
+    "ACADEMY_MAIL_WORKER_UID",
+    "ACADEMY_MAIL_WORKER_GID",
+];
+
+// Missing mail settings select the default profile. A partially provisioned
+// host must not silently switch profiles. Keep all five values local.
+fn native_mail(values: &Value) -> io::Result<bool> {
+    if MAIL_KEYS.iter().all(|&key| values.get(key).is_none()) {
+        return Ok(false);
+    }
+    for &key in MAIL_KEYS {
+        let value = values[key].as_str().ok_or_else(mismatch)?;
+        let valid = if key.ends_with("_DIR") {
+            value.starts_with('/')
+                && value.trim() == value
+                && !value.chars().any(char::is_control)
+                && value.split('/').any(|part| !matches!(part, "" | "."))
+                && !value.split('/').any(|part| part == "..")
+        } else {
+            // Linux reserves (uid_t)-1. Compose also treats leading zeroes
+            // ambiguously when interpreting an unquoted numeric value.
+            !value.starts_with('0')
+                && value.bytes().all(|c| c.is_ascii_digit())
+                && value.parse::<u32>().is_ok_and(|id| id > 0 && id < u32::MAX)
+        };
+        if !valid {
+            return Err(mismatch());
+        }
+    }
+    Ok(true)
+}
+
 // Generated runtime files use single-line KEY='value' records. Also accept
 // plain and double-quoted literals, comments and export. Reject ambiguous
 // interpolation and duplicate target keys instead of guessing Compose's value.
-fn runtime(text: &str) -> io::Result<Value> {
+fn runtime(text: &str) -> io::Result<(Value, bool)> {
     let mut values = json!({});
     for line in text.lines() {
         let line = line.trim();
@@ -65,7 +101,7 @@ fn runtime(text: &str) -> io::Result<Value> {
                 v
             }
         };
-        if !KEYS.contains(&key) && key != "PORTAL_RUST_STORAGE_ONLY" {
+        if !KEYS.contains(&key) && !MAIL_KEYS.contains(&key) && key != "PORTAL_RUST_STORAGE_ONLY" {
             continue;
         }
         if values.get(key).is_some() || value.contains(['$', '\\', '\0']) {
@@ -74,11 +110,7 @@ fn runtime(text: &str) -> io::Result<Value> {
         values[key] = Value::from(value);
     }
     storage(values["PORTAL_RUST_STORAGE_ONLY"].as_str())?;
-    values
-        .as_object_mut()
-        .unwrap()
-        .remove("PORTAL_RUST_STORAGE_ONLY");
-    Ok(values)
+    Ok((pick(&values, KEYS)?, native_mail(&values)?))
 }
 
 fn pick(object: &Value, keys: &[&str]) -> io::Result<Value> {
@@ -151,7 +183,7 @@ mod host {
         Ok(data)
     }
 
-    pub(super) fn load(root: &Path) -> io::Result<(Value, Value, Value)> {
+    pub(super) fn load(root: &Path) -> io::Result<(Value, Value, Value, bool)> {
         let text = root
             .to_str()
             .and_then(|s| s.strip_prefix('/'))
@@ -188,8 +220,8 @@ mod host {
             serde_json::from_str(&read(&dir, "installation.json")?).map_err(|_| mismatch())?;
         let receipt =
             serde_json::from_str(&read(&browser, "release.json")?).map_err(|_| mismatch())?;
-        let env = runtime(&read(&dir, "runtime.env")?)?;
-        Ok((identity, receipt, env))
+        let (env, native_mail) = runtime(&read(&dir, "runtime.env")?)?;
+        Ok((identity, receipt, env, native_mail))
     }
 }
 
@@ -207,7 +239,7 @@ pub(crate) fn facts(root: &Path, expected: &Value) -> io::Result<Value> {
 fn payload(
     root: &Path,
     expected: &Value,
-    (identity, receipt, runtime): (Value, Value, Value),
+    (identity, receipt, runtime, native_mail): (Value, Value, Value, bool),
 ) -> io::Result<Value> {
     let mut safe = pick(&receipt, &["version", "state"])?;
     safe["release"] = pick(
@@ -215,7 +247,7 @@ fn payload(
         &["installation_id", "edition", "source_revision"],
     )?;
     Ok(json!({
-        "mode":"database", "root":root,
+        "mode":"database", "root":root, "native_mail":native_mail,
         "identity":pick(&identity,&["version","browser_directory","installation_id","edition","portal_origin","api_base_url","compose_project","backend_network","data_directory","backup_directory"])?,
         "runtime":runtime,
         "expected":pick(expected,&["installation_id","edition","release_commit"])?,
@@ -237,7 +269,7 @@ mod tests {
     #[test]
     fn only_unambiguous_target_literals_are_exported() {
         let env = runtime("# generated\r\nexport POSTGRES_DB='postgres' # db\nSECRET='private'\nPORTAL_RUST_STORAGE_ONLY=0\n").unwrap();
-        assert_eq!(env, json!({"POSTGRES_DB":"postgres"}));
+        assert_eq!(env, (json!({"POSTGRES_DB":"postgres"}), false));
         for text in [
             "POSTGRES_DB=one\nPOSTGRES_DB=two",
             "POSTGRES_DB=$OTHER",
@@ -247,6 +279,46 @@ mod tests {
         ] {
             assert!(runtime(text).is_err());
         }
+    }
+
+    #[test]
+    fn native_mail_requires_a_complete_profile_and_exposes_only_the_flag() {
+        let input = "ACADEMY_MAIL_SOCKET_DIR=/run/mail\nACADEMY_MAIL_CREDENTIAL_DIR='/private/mail'\nACADEMY_MAIL_BINARY_DIR=/opt/mail\nACADEMY_MAIL_WORKER_UID=1234\nACADEMY_MAIL_WORKER_GID=2345\nMAIL_RELAY_PASSWORD=secret";
+        let (env, enabled) = runtime(input).unwrap();
+        let data = payload(
+            Path::new("/srv/academy"),
+            &json!({}),
+            (json!({}), json!({}), env, enabled),
+        )
+        .unwrap();
+        assert_eq!(data["native_mail"], true);
+        assert_eq!(data["runtime"], json!({}));
+        for key in MAIL_KEYS {
+            let omitted = input
+                .lines()
+                .filter(|line| !line.starts_with(*key))
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(runtime(&omitted).is_err());
+        }
+        for bad in ["", "relative", "/", "/tmp/../other", "$HOME"] {
+            assert!(runtime(&input.replace("/run/mail", bad)).is_err());
+        }
+        for bad in [
+            "",
+            "0",
+            "012",
+            "+1",
+            "-1",
+            "abc",
+            "4294967295",
+            "4294967296",
+        ] {
+            for id in ["1234", "2345"] {
+                assert!(runtime(&input.replace(id, bad)).is_err());
+            }
+        }
+        assert!(runtime(&format!("{input}\nACADEMY_MAIL_WORKER_UID=999")).is_err());
     }
 
     #[cfg(all(
@@ -286,6 +358,7 @@ mod tests {
             json!({"source_revision":"abc"})
         );
         assert_eq!(payload["identity"], json!({"version":1}));
+        assert_eq!(payload["native_mail"], false);
         assert!(!payload.to_string().contains("secret"));
         fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
         assert!(host::load(&root).is_err());

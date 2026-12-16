@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
+import { academyMailOverlay } from "./academy-mail-profile.mjs";
 import { initializeAcademyRuntime } from "./academy-runtime-config.mjs";
 
 const repository = fileURLToPath(new URL("..", import.meta.url));
@@ -57,6 +58,7 @@ function compose(root, profiles, capture = false, runtimeVariables = {}) {
       "deploy/hostinger/selfhost/compose.yml",
       "-f",
       "deploy/academy/compose.override.yml",
+      ...academyMailOverlay(runtimeVariables, true),
       ...(capture ? ["-f", "deploy/academy/mail-capture.override.yml"] : []),
       ...profiles.flatMap((profile) => ["--profile", profile]),
       "config",
@@ -248,6 +250,25 @@ test(
       const withProfiles = compose(root, ["ingress", "mail-capture"]);
       const withCapture = compose(root, ["mail-capture"], true);
       const withWorker = compose(root, ["notification-mail"]);
+      const native = compose(root, ["notification-mail"], false, {
+        ACADEMY_MAIL_BINARY_DIR: join(root, "binaries"),
+        ACADEMY_MAIL_CREDENTIAL_DIR: join(root, "credentials"),
+        ACADEMY_MAIL_SOCKET_DIR: join(root, "socket"),
+        ACADEMY_MAIL_WORKER_UID: "10021",
+        ACADEMY_MAIL_WORKER_GID: "10022",
+        ACADEMY_NOTIFICATION_MAIL_ENABLED: "true",
+      });
+      for (const [service, binary] of [["notification-mail", "luminovia-notices"], ["mail-relay", "luminovia-worker"]]) {
+        const owner = native.services[service];
+        assert.deepEqual(owner.entrypoint, ["/app/" + binary]);
+        assert.equal(owner.environment.PORTAL_RUST_MAIL_WORKER, "1");
+        assert(!Object.keys(owner.environment).some(key => /SERVICE_KEY|API_URL/.test(key)));
+        assert(owner.volumes.every(mount => mount.read_only && !mount.source.endsWith(".py")));
+        assert.equal(owner.volumes.length, service === "mail-relay" ? 3 : 4);
+        assert(owner.volumes.some(mount => mount.source === join(root, "binaries", binary)));
+      }
+      assert.equal(native.services["mail-relay"].network_mode, "service:auth");
+      assert.equal(native.services["notification-mail"].environment.PORTAL_NOTIFICATION_MAIL_ENABLED, "true");
       assert.equal(privateOnly.services["notification-mail"], undefined);
       assert.equal(withWorker.services["notification-mail"].ports, undefined);
       assert.equal(

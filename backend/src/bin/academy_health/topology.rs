@@ -75,7 +75,37 @@ fn mounted(record: &Value, service: &str, context: &Value) -> bool {
     }) && matching.next().is_none()
 }
 
-fn state(record: &Value, service: &str, context: &Value, network: &str) -> &'static str {
+fn connected(record: &Value, service: &str, network: &str, auth_id: Option<&str>) -> bool {
+    let private = record["networks"]
+        .as_object()
+        .is_some_and(|n| n.len() == 1 && n.contains_key(network));
+    match record.get("networkMode") {
+        // Older inspectors did not project HostConfig.NetworkMode.
+        None => private,
+        Some(mode) if mode == network => private,
+        Some(mode) if service == "mail-relay" => {
+            // Docker can omit network attachments when sharing Auth's namespace.
+            // Require a full container ID; a name or ID prefix can be reassigned.
+            let Some(target) = mode.as_str().and_then(|s| s.strip_prefix("container:")) else {
+                return false;
+            };
+            auth_id == Some(target)
+                && (private
+                    || record
+                        .get("networks")
+                        .is_some_and(|n| n.is_null() || n.as_object().is_some_and(Map::is_empty)))
+        }
+        _ => false,
+    }
+}
+
+fn state(
+    record: &Value,
+    service: &str,
+    context: &Value,
+    network: &str,
+    auth_id: Option<&str>,
+) -> &'static str {
     if record["project"] != context["project"]
         || !record["id"]
             .as_str()
@@ -90,9 +120,8 @@ fn state(record: &Value, service: &str, context: &Value, network: &str) -> &'sta
     if record["status"] != "running" {
         return "stopped";
     }
-    if !record["networks"]
-        .as_object()
-        .is_some_and(|n| n.len() == 1 && n.contains_key(network))
+    if !connected(record, service, network, auth_id)
+        || !super::mail::matches(record, service, context)
         || !ports(record, service, context)
         || !mounted(record, service, context)
     {
@@ -113,7 +142,12 @@ pub(super) fn evaluate(input: &Value) -> Option<Value> {
     let project = context.get("project")?.as_str()?;
     let network = format!("{project}-backend");
     let mut ingress = input.get("expectIngress")?.as_bool()?;
+    let notifications = match context.get("notificationsEnabled") {
+        Some(flag) if !native => Some(flag.as_bool()?),
+        _ => None,
+    };
     let mut index = HashMap::new();
+    let mut ids = HashMap::new();
     let mut recognised = true;
     for record in input.get("records")?.as_array()? {
         let name = record["service"].as_str().unwrap_or_default();
@@ -124,23 +158,44 @@ pub(super) fn evaluate(input: &Value) -> Option<Value> {
             (PRIVATE.contains(&name) || INGRESS.contains(&name) || OPTIONAL.contains(&name))
                 && record["project"] == project;
         ingress |= INGRESS.contains(&name) && record["status"] == "running";
-        index
-            .entry(name)
-            .and_modify(|v| *v = None)
-            .or_insert(Some(record));
+        if let Some(id) = record["id"].as_str()
+            && let Some(previous) = ids.insert(id, name)
+        {
+            index.insert(previous, None);
+            index.insert(name, None);
+            recognised = false;
+        } else if index.insert(name, Some(record)).is_some() {
+            index.insert(name, None);
+            recognised = false;
+        }
     }
+    // Resolve only after indexing all records, so duplicate owners and the
+    // order in which Docker returned the containers cannot influence trust.
+    let auth_id = index.get("auth").copied().flatten().and_then(|auth| {
+        match state(auth, "auth", context, &network, None) {
+            "healthy" | "unhealthy" => auth["id"].as_str(),
+            _ => None,
+        }
+    });
     let mut services = Map::new();
     for name in PRIVATE
         .into_iter()
         .filter(|name| !native || *name != "functions")
-        .chain(OPTIONAL.into_iter().filter(|s| index.contains_key(s)))
+        .chain(OPTIONAL.into_iter().filter(|s| {
+            index.contains_key(s) || (*s == "notification-mail" && notifications == Some(true))
+        }))
         .chain(INGRESS.into_iter().filter(|_| ingress))
     {
         let result = match index.get(name) {
             None => "missing",
             Some(None) => MISMATCH,
-            Some(Some(record)) => state(record, name, context, &network),
+            Some(Some(record)) => state(record, name, context, &network, auth_id),
         };
+        if name == "notification-mail"
+            && let Some(enabled) = notifications
+        {
+            recognised &= enabled == (result == "running");
+        }
         recognised &= result != MISMATCH;
         services.insert(name.to_owned(), json!(result));
     }
@@ -150,4 +205,110 @@ pub(super) fn evaluate(input: &Value) -> Option<Value> {
         result["runtime_schema"] = json!(5);
     }
     Some(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record(service: &str, id: &str) -> Value {
+        json!({
+            "service": service,
+            "project": "academy-test",
+            "id": id.repeat(64),
+            "image": format!("fixture@sha256:{}", "a".repeat(64)),
+            "status":"running", "health":"healthy",
+            "networkMode":"academy-test-backend", "networks":{"academy-test-backend":{}}, "ports":{}
+        })
+    }
+
+    fn fixture() -> Value {
+        let mut relay = record("mail-relay", "b");
+        relay["networkMode"] = json!(format!("container:{}", "a".repeat(64)));
+        relay["networks"] = json!({});
+        json!({"expectIngress":false,"context":{"project":"academy-test"},
+               "records":[relay,record("auth","a")]})
+    }
+
+    #[test]
+    fn relay_shares_only_the_exact_running_auth_namespace() {
+        let good = fixture();
+        let state = |input: &Value| evaluate(input).unwrap()["services"]["mail-relay"].clone();
+        assert_eq!(state(&good), "healthy");
+        for (index, key, value) in [
+            (0, "networkMode", json!("container:aaaa")),
+            (
+                0,
+                "networkMode",
+                json!(format!("container:{}", "c".repeat(64))),
+            ),
+            (0, "networkMode", json!("host")),
+            (0, "networks", json!({"foreign":{}})),
+            (
+                1,
+                "networks",
+                json!({"academy-test-backend":{}, "public":{}}),
+            ),
+            (1, "networkMode", json!("host")),
+            (1, "project", json!("other")),
+            (1, "status", json!("exited")),
+            (1, "ports", json!({"25/tcp":[{"HostPort":"25"}]})),
+            (0, "ports", json!({"25/tcp":[{"HostPort":"25"}]})),
+        ] {
+            let mut bad = good.clone();
+            bad["records"][index][key] = value;
+            assert_eq!(state(&bad), MISMATCH, "{index} {key}");
+        }
+        let mut absent = good.clone();
+        absent["records"].as_array_mut().unwrap().pop();
+        assert_eq!(state(&absent), MISMATCH);
+        for duplicate in [record("auth", "c"), record("rest", "a")] {
+            let mut bad = good.clone();
+            bad["records"].as_array_mut().unwrap().push(duplicate);
+            assert_eq!(state(&bad), MISMATCH);
+            assert_eq!(evaluate(&bad).unwrap()["topology"], MISMATCH);
+        }
+    }
+
+    #[test]
+    fn private_and_legacy_direct_networks_still_require_the_project_network() {
+        let mut input = fixture();
+        input["records"][0] = record("mail-relay", "b");
+        assert_eq!(evaluate(&input).unwrap()["topology"], "recognised");
+        for record in input["records"].as_array_mut().unwrap() {
+            record.as_object_mut().unwrap().remove("networkMode");
+        }
+        assert_eq!(evaluate(&input).unwrap()["topology"], "recognised");
+        input["records"][0]["networks"] = json!({});
+        assert_eq!(evaluate(&input).unwrap()["topology"], MISMATCH);
+    }
+
+    #[test]
+    fn notification_worker_must_follow_the_explicit_runtime_setting() {
+        let mut input = fixture();
+        let recognised = |input: &Value| evaluate(input).unwrap()["topology"] == "recognised";
+        assert!(recognised(&input));
+        input["context"]["notificationsEnabled"] = json!(true);
+        assert!(!recognised(&input));
+        assert_eq!(
+            evaluate(&input).unwrap()["services"]["notification-mail"],
+            "missing"
+        );
+        input["records"]
+            .as_array_mut()
+            .unwrap()
+            .push(record("notification-mail", "c"));
+        assert!(recognised(&input));
+        input["context"]["notificationsEnabled"] = json!(false);
+        assert!(!recognised(&input));
+        input["records"][2]["status"] = json!("exited");
+        assert!(recognised(&input));
+        input["context"]["notificationsEnabled"] = json!(true);
+        assert!(!recognised(&input));
+        input["context"]
+            .as_object_mut()
+            .unwrap()
+            .remove("notificationsEnabled");
+        assert!(recognised(&input));
+    }
 }

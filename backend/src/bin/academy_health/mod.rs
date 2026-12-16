@@ -1,5 +1,6 @@
 //! Offline Academy monitor. No database or Docker credentials enter this process.
 mod inventory;
+mod mail;
 mod policy;
 mod topology;
 

@@ -2,6 +2,12 @@
 
 Die lokalen Prüfungen belegen die Paketgrenzen, die Konfiguration der mitgelieferten Units und das Verhalten der vorhandenen Rust-Binärdateien mit Testdaten. Für KVM 1 fehlen hier der installierte Stand, die tatsächlichen Prozesse, die Belegung der Warteschlangen und Zustellbelege. Es wurde keine Nachricht versendet und kein Timer aktiviert.
 
+## Academy und native Maildienste
+
+Die fünf Einstellungen für Mail in `runtime.env` wählen gemeinsam das native Compose-Profil. Teilkonfigurationen führen zum Abbruch. Für beide Editionen wurde lokal mit Docker Compose geprüft, dass die aufgelöste Konfiguration die Rust-Programme einbindet und den Maildiensten keinen Service-Role-Schlüssel übergibt. Der Rust-Zustandscheck vergleicht Image, Programm, Benutzer und schreibgeschützte Bind-Mounts mit dem Profil. Beim gemeinsamen Netzwerk muss das Relay den Auth-Container desselben Projekts verwenden.
+
+Im Kompatibilitätsprofil muss der Benachrichtigungsdienst zum konfigurierten Versandstatus passen. Das signierte native Profil schließt einen zweiten Versanddienst im Container aus. Für den Betriebsnachweis sind der laufende Host-Worker, die Zuständigkeit für jede Queue und eine erfolgreiche Zustellung weiterhin vor Ort zu prüfen.
+
 ## Prüfstand nach Paketprofil
 
 | Schema | Versand und Relay | Lokal geprüft |

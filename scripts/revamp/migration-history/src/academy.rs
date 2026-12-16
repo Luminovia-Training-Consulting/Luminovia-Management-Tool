@@ -188,7 +188,8 @@ pub(crate) fn run(args: &[std::ffi::OsString]) -> io::Result<()> {
             if academy_target::facts(runtime, &expected)? != facts {
                 return Err(invalid());
             }
-            let command = academy_compose::checked_command(root, runtime, &project)?;
+            let native_mail = facts["native_mail"].as_bool().ok_or_else(invalid)?;
+            let command = academy_compose::checked_command(root, runtime, &project, native_mail)?;
             (history, command)
         }
         _ => return Err(invalid()),

@@ -3,6 +3,7 @@ import { createHash, generateKeyPairSync } from "node:crypto";
 import {
   mkdtempSync,
   mkdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -156,6 +157,7 @@ function setup(t, changes = {}) {
           args[4],
           /with index \.State "Health".*json \.Status.*else}}null/,
         );
+        assert.match(args[4], /"networkMode":\s*{{json \.HostConfig\.NetworkMode}}/);
         assert.doesNotMatch(args[4], /json \.Config\.Env|\.State\.Health\.Log/);
         assert.deepEqual(
           args.slice(5),
@@ -188,6 +190,7 @@ function setup(t, changes = {}) {
     stagePath,
     staged,
     observed,
+    record,
     db,
     calls,
     includeIngress,
@@ -276,6 +279,71 @@ test("mismatched mounts or published backend ports degrade health without probin
   assert.equal(report.services.storage, "ownership_mismatch");
   assert.equal(report.database.state, "unavailable");
   assert(!fixture.calls.some((args) => args[0] === "exec" && args[1] === "-i"));
+});
+
+test("the relay can share only its own private Auth network namespace", async (t) => {
+  const fixture = setup(t);
+  const auth = fixture.observed.find(({ service }) => service === "auth");
+  const relay = fixture.observed.find(({ service }) => service === "mail-relay");
+  const privateNetworks = auth.networks;
+  relay.networkMode = `container:${auth.id}`;
+  relay.networks = {};
+  const shared = await fixture.monitor();
+  assert.equal(shared.status, "healthy");
+  assert.equal(shared.services["mail-relay"], "healthy");
+
+  for (const id of ["f".repeat(64), auth.id.slice(0, 12), fixture.observed[0].id]) {
+    relay.networkMode = `container:${id}`;
+    const foreign = await fixture.monitor();
+    assert.equal(foreign.status, "degraded");
+    assert.equal(foreign.services["mail-relay"], "ownership_mismatch");
+  }
+  relay.networkMode = `container:${auth.id}`;
+  relay.networks = { "foreign-network": {} };
+  assert.equal((await fixture.monitor()).status, "degraded");
+  relay.networks = {};
+  auth.networks = { "foreign-network": {} };
+  const miswired = await fixture.monitor();
+  assert.equal(miswired.status, "degraded");
+  assert.equal(miswired.services.auth, "ownership_mismatch");
+
+  auth.networks = privateNetworks;
+  auth.ports = { "9999/tcp": [{ HostIp: "0.0.0.0", HostPort: "9999" }] };
+  const exposed = await fixture.monitor();
+  assert.equal(exposed.status, "degraded");
+  assert.equal(exposed.services.auth, "ownership_mismatch");
+});
+
+test("notification delivery must match the private Academy runtime setting", async (t) => {
+  const fixture = setup(t);
+  const path = join(fixture.root, "runtime.env");
+  const environment = readFileSync(path, "utf8");
+  const flag = /^ACADEMY_NOTIFICATION_MAIL_ENABLED=.*$/m;
+  // Never include private fixture settings in assertion diagnostics.
+  assert(flag.test(environment), "Missing notification setting");
+  const enable = (value) => writeFileSync(
+    path,
+    environment.replace(flag, `ACADEMY_NOTIFICATION_MAIL_ENABLED=${value}`),
+    { mode: 0o600 },
+  );
+  enable(true);
+  assert.equal((await fixture.monitor()).status, "degraded");
+  const worker = fixture.record("notification-mail", 22);
+  worker.status = "exited";
+  worker.health = null;
+  fixture.observed.push(worker);
+  const stopped = await fixture.monitor();
+  assert.equal(stopped.services["notification-mail"], "stopped");
+  assert.equal(stopped.status, "degraded");
+
+  worker.status = "running";
+  const active = await fixture.monitor();
+  assert.equal(active.services["notification-mail"], "running");
+  assert.equal(active.status, "healthy");
+  enable(false);
+  assert.equal((await fixture.monitor()).status, "degraded");
+  worker.status = "exited";
+  assert.equal((await fixture.monitor()).status, "healthy");
 });
 
 test("exact staged licence drift, read-only grace and a missing ledger are distinguished", async (t) => {

@@ -10,6 +10,9 @@ use std::{
 };
 
 const LIMIT: u64 = 64 * 1024;
+const EXEC: &[&str] = &[
+    "exec", "-T", "db", "psql", "-U", "postgres", "-d", "postgres",
+];
 const STATUS: &[&str] = &[
     "--profile",
     "ingress",
@@ -28,7 +31,7 @@ fn blocked() -> io::Error {
     io::Error::other("academy_install_ingress_must_be_stopped")
 }
 
-fn compose(root: &Path, runtime: &Path, project: &str) -> io::Result<Command> {
+fn compose(root: &Path, runtime: &Path, project: &str, native_mail: bool) -> io::Result<Command> {
     let path = std::env::var_os("PATH")
         .filter(|p| !p.is_empty())
         .ok_or_else(blocked)?;
@@ -57,6 +60,11 @@ fn compose(root: &Path, runtime: &Path, project: &str) -> io::Result<Command> {
         .arg(root.join("deploy/hostinger/selfhost/compose.yml"))
         .arg("-f")
         .arg(root.join("deploy/academy/compose.override.yml"));
+    if native_mail {
+        command
+            .arg("-f")
+            .arg(root.join("deploy/academy/compose.native-mail.yml"));
+    }
     Ok(command)
 }
 
@@ -106,14 +114,17 @@ fn stopped(mut probe: Command, timeout: Duration) -> io::Result<()> {
     result
 }
 
-pub(crate) fn checked_command(root: &Path, runtime: &Path, project: &str) -> io::Result<Command> {
-    let mut probe = compose(root, runtime, project)?;
+pub(crate) fn checked_command(
+    root: &Path,
+    runtime: &Path,
+    project: &str,
+    native_mail: bool,
+) -> io::Result<Command> {
+    let mut probe = compose(root, runtime, project, native_mail)?;
     probe.args(STATUS);
     stopped(probe, Duration::from_secs(15))?;
-    let mut command = compose(root, runtime, project)?;
-    command.args([
-        "exec", "-T", "db", "psql", "-U", "postgres", "-d", "postgres",
-    ]);
+    let mut command = compose(root, runtime, project, native_mail)?;
+    command.args(EXEC);
     Ok(command)
 }
 
@@ -123,7 +134,7 @@ mod tests {
 
     #[test]
     fn only_dedicated_local_project_and_all_active_states() {
-        let build = |project| compose(Path::new("/release"), Path::new("/runtime"), project);
+        let build = |project| compose(Path::new("/release"), Path::new("/runtime"), project, false);
         assert!(build("academy-other").is_err());
         let project = format!("academy-{}", "a".repeat(32));
         let mut command = build(&project).unwrap();
@@ -160,6 +171,30 @@ mod tests {
                 "restarting",
             ]
         );
+    }
+
+    #[test]
+    fn native_mail_follows_the_override_before_both_operations() {
+        let project = format!("academy-{}", "a".repeat(32));
+        for operation in [STATUS, EXEC] {
+            let mut command =
+                compose(Path::new("/release"), Path::new("/runtime"), &project, true).unwrap();
+            command.args(operation);
+            let args = command
+                .get_args()
+                .map(|arg| arg.to_str().unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(
+                &args[8..12],
+                &[
+                    "-f",
+                    "/release/deploy/academy/compose.override.yml",
+                    "-f",
+                    "/release/deploy/academy/compose.native-mail.yml",
+                ]
+            );
+            assert_eq!(&args[12..], operation);
+        }
     }
 
     fn shell(script: &str) -> Command {

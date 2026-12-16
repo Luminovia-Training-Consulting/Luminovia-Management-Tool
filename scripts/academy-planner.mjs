@@ -44,7 +44,7 @@ export function academyInventory() {
 
 // Compatibility launcher for installations which still use the Node command.
 // The native entry also authenticates the release and runtime independently.
-function maintenanceBinary() {
+export function maintenanceBinary() {
   if (process.env.LUMINOVIA_MAINTENANCE_BINARY !== undefined)
     return process.env.LUMINOVIA_MAINTENANCE_BINARY;
   const env = buildEnvironment();

@@ -16,6 +16,7 @@ const SCOPE: &[&str] = &[
     "deploy/hostinger/selfhost",
     "scripts/academy-installation.mjs",
     "scripts/academy-target.mjs",
+    "scripts/academy-mail-profile.mjs",
     "scripts/native-maintenance.mjs",
     "scripts/academy-licence.mjs",
     "scripts/academy-operator-bin.mjs",

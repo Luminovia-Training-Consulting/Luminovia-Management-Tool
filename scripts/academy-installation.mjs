@@ -1,3 +1,4 @@
+import { academyMailOverlay } from "./academy-mail-profile.mjs";
 /**
  * Operator entry point for preparing the database of a dedicated academy.
  * Preparation pins identity/licence. An explicit optional Auth account can be
@@ -366,6 +367,7 @@ async function composeTarget(root, expected, { allowRoot = false } = {}) {
     fileURLToPath(
       new URL("../deploy/academy/compose.override.yml", import.meta.url),
     ),
+    ...academyMailOverlay(environment),
     "exec",
     "-T",
     "db",
@@ -749,6 +751,7 @@ async function migrateAcademyInstallation(input) {
       "deploy/hostinger/selfhost",
       "scripts/academy-installation.mjs",
       "scripts/academy-target.mjs",
+      "scripts/academy-mail-profile.mjs",
       "scripts/native-maintenance.mjs",
       "scripts/academy-licence.mjs",
       "scripts/academy-operator-bin.mjs",

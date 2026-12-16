@@ -210,3 +210,32 @@ test("reports occupancies only on the selected address or an overlapping wildcar
   assert.deepEqual(busyAcademyIngressPorts(table, "0.0.0.0"), [80, 443]);
   assert.deepEqual(busyAcademyIngressPorts(table, "192.0.2.10"), [80, 443]);
 });
+
+test("host admission selects native mail for the complete profile and refuses partial provisioning", async t => {
+  const { input, probes, root, env } = await fixture(t);
+  const path = join(root, "runtime.env");
+  const mail = [
+    "ACADEMY_MAIL_SOCKET_DIR=/run/academy-mail",
+    "ACADEMY_MAIL_BINARY_DIR=/opt/academy-mail",
+    "ACADEMY_MAIL_CREDENTIAL_DIR=/etc/academy-mail",
+    "ACADEMY_MAIL_WORKER_UID=1234",
+    "ACADEMY_MAIL_WORKER_GID=2345",
+  ];
+  const configure = lines => writeFile(path, env + "\n" + lines.join("\n") + "\n", {mode:0o600});
+  let observed;
+  const run = probes.run;
+  probes.run = (name, args) => {
+    if (name === "docker" && args[2] === "compose") observed = args;
+    return run(name, args);
+  };
+  await configure(mail);
+  assert.equal((await checkAcademyHost(input, probes)).status, "verified");
+  const index = observed.indexOf("deploy/academy/compose.override.yml");
+  assert.deepEqual(observed.slice(index + 1, index + 3), ["-f", "deploy/academy/compose.native-mail.yml"]);
+  for (const invalid of [mail.slice(1), [...mail, "ACADEMY_MAIL_WORKER_UID=0"], [...mail, "ACADEMY_MAIL_SOCKET_DIR=../unsafe"]]) {
+    observed = undefined;
+    await configure(invalid);
+    assert.notEqual((await checkAcademyHost(input, probes)).status, "verified");
+    assert.equal(observed, undefined);
+  }
+});

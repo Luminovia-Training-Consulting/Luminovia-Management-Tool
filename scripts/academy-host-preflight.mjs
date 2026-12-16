@@ -1,3 +1,4 @@
+import { academyMailOverlay } from "./academy-mail-profile.mjs";
 /** Read-only host admission for one already verified Academy staging plan. */
 import { academyPlan } from "./native-maintenance.mjs";
 import { academyTarget } from "./academy-target.mjs";
@@ -124,7 +125,7 @@ export async function checkAcademyHost(
   ) {
     return finish();
   }
-  let address;
+  let address, mailOverlay;
   try {
     const identity = JSON.parse(
       String(await readPrivate(join(root, "installation.json"))),
@@ -141,6 +142,7 @@ export async function checkAcademyHost(
       portal_origin: plan.browser.origin,
       publishable: publicConfig.VITE_SUPABASE_PUBLISHABLE_KEY,
     });
+    mailOverlay = academyMailOverlay(env, true);
     address = env.ACADEMY_BIND_ADDRESS;
   } catch {
     return finish();
@@ -183,6 +185,7 @@ export async function checkAcademyHost(
       "deploy/hostinger/selfhost/compose.yml",
       "-f",
       "deploy/academy/compose.override.yml",
+      ...mailOverlay,
       "--profile",
       "ingress",
       "--profile",

@@ -43,7 +43,12 @@ import {
   academyClientAssets,
   academyClientPaths,
 } from "./academy-client-assets.mjs";
-import { signAcademyLicence } from "./academy-licence.mjs";
+import { createServer } from "node:net";
+import { maintenanceBinary } from "./academy-planner.mjs";
+import {
+  offlineAcademyOperator,
+  signAcademyLicence,
+} from "./academy-licence.mjs";
 import {
   acquireAcademyBrowserMaintenanceLock,
   installAcademyBrowser,
@@ -689,7 +694,7 @@ test("signs an exact deterministic archive and binds independently selected inst
       verifyRelease(signature, {
         expected: { ...expected, ...changedBinding },
       }),
-      /academy_licence_binding/,
+      /^Error: academy_licence_rejected$/,
     );
     const otherLicence = signAcademyLicence(
       { ...terms, ...changedBinding },
@@ -697,7 +702,7 @@ test("signs an exact deterministic archive and binds independently selected inst
     );
     await assert.rejects(
       signRelease({ licence: otherLicence }),
-      /academy_licence_binding/,
+      /^Error: academy_licence_rejected$/,
     );
     await assert.rejects(
       verifyRelease(signature, {
@@ -721,7 +726,7 @@ test("rejects either untrusted key, malformed signature, renewed licence substit
   );
   await assert.rejects(
     verifyRelease(signature, { licencePublicKey: outsider.publicKey }),
-    /academy_licence_signature/,
+    /^Error: academy_licence_rejected$/,
   );
   const wrongAlgorithm = generateKeyPairSync("x25519");
   await assert.rejects(
@@ -1188,7 +1193,7 @@ test("rejects wrong release or target binding, damaged content and every inactiv
         ...inputs,
         config: { ...config, ...configOverride },
       }),
-      /academy_licence_binding/,
+      /^Error: academy_licence_rejected$/,
     );
   await assert.rejects(
     planAcademyStaging({
@@ -1354,7 +1359,11 @@ test("offline CLI consumes only its closed public env file and emits no credenti
       ],
       {
         encoding: "utf8",
-        env: { PATH: "" },
+        env: {
+          PATH: "",
+          PORTAL_ACADEMY_OPERATOR_BIN: offlineAcademyOperator(),
+          LUMINOVIA_MAINTENANCE_BINARY: maintenanceBinary(),
+        },
       },
     );
   const valid = run();
@@ -1532,7 +1541,7 @@ test("leaves the browser directory empty after a failed target, licence or gatew
       ...inputs,
       licencePublicKey: signer.publicKey,
     }),
-    /academy_licence_signature/,
+    /^Error: academy_licence_rejected$/,
   );
   await assert.rejects(
     installAcademyBrowser({
@@ -1880,48 +1889,87 @@ test("the renewal CLI reaches the database adapter and publishes the signed succ
     writeFileSync(path, contents, { mode: 0o600 });
     return path;
   };
-  const docker = join(root, "docker");
+  const socket = join(root, ".s.PGSQL.5432");
+  const server = createServer();
+  server.listen(socket);
+  await once(server, "listening");
+  t.after(() => server.close());
+  const stat = lstatSync(socket, { bigint: true });
   writeFileSync(
-    docker,
+    join(root, "docker"),
     `#!/bin/sh
-[ "$1" = "compose" ] || exit 1
 case " $* " in
   *" ps --all --services "*) exit 0 ;;
-  *" exec -T db psql "*) grep -Fq private.apply_verified_installation_licence && printf 't\\n' ;;
+  *" exec -T db stat -Lc %d:%i /var/run/postgresql/.s.PGSQL.5432 "*) printf '%s\\n' '${stat.dev}:${stat.ino}' ;;
   *) exit 1 ;;
 esac
+`,
+    { mode: 0o700 },
+  );
+  // Keep the native signature checks. Substitute only the database write.
+  const operator = join(root, "operator.cjs");
+  writeFileSync(
+    operator,
+    `#!${process.execPath}
+if (process.argv.length > 2) {
+  const r = require("node:child_process").spawnSync(${JSON.stringify(offlineAcademyOperator())}, process.argv.slice(2), {stdio:"inherit"});
+  process.exit(r.status ?? 1);
+}
+const fs = require("node:fs");
+const path = name => require("node:path").join(__dirname, name);
+const req = JSON.parse(fs.readFileSync(0,"utf8"));
+if (req.action !== "renew" || !process.env.PORTAL_ACADEMY_VERIFY_KEY ||
+    req.previous_envelope !== fs.readFileSync(path("previous.licence"), "utf8") ||
+    req.envelope !== fs.readFileSync(path("next.licence"), "utf8")) process.exit(1);
+const { installation_id, edition, release_commit } = req;
+process.stdout.write(JSON.stringify({ installation_id, edition, release_commit, renewed: !fs.existsSync(path("reject")) }));
 `,
     { mode: 0o700 },
   );
   const cli = fileURLToPath(
     new URL("./academy-install-browser.mjs", import.meta.url),
   );
-  const result = spawnSync(
-    process.execPath,
-    [
-      cli,
-      root,
-      write("target.json", JSON.stringify(inputs.config)),
-      inputs.directory,
-      write("release.sig", await signRelease({ licence })),
-      write("next.licence", licence),
-      write(
-        "issuer.pub",
-        issuer.publicKey.export({ type: "spki", format: "pem" }),
-      ),
-      write(
-        "signer.pub",
-        signer.publicKey.export({ type: "spki", format: "pem" }),
-      ),
-      "--renew-licence",
-      write("previous.licence", inputs.licence),
-    ],
-    {
+  const args = [
+    cli,
+    root,
+    write("target.json", JSON.stringify(inputs.config)),
+    inputs.directory,
+    write("release.sig", await signRelease({ licence })),
+    write("next.licence", licence),
+    write(
+      "issuer.pub",
+      issuer.publicKey.export({ type: "spki", format: "pem" }),
+    ),
+    write(
+      "signer.pub",
+      signer.publicKey.export({ type: "spki", format: "pem" }),
+    ),
+    "--renew-licence",
+    write("previous.licence", inputs.licence),
+  ];
+  const launch = () =>
+    spawnSync(process.execPath, args, {
       encoding: "utf8",
-      env: { PATH: root + ":" + process.env.PATH },
-      timeout: 10000,
-    },
+      env: {
+        PATH: root + ":" + process.env.PATH,
+        PGHOST: root,
+        PGUSER: "postgres",
+        PGDATABASE: "postgres",
+        PGPORT: "5432",
+        PORTAL_ACADEMY_OPERATOR_BIN: operator,
+        LUMINOVIA_MAINTENANCE_BINARY: maintenanceBinary(),
+      },
+      timeout: 20000,
+    });
+  const marker = write("reject", "1");
+  const failed = launch();
+  assert.notEqual(failed.status, 0);
+  assert.deepEqual(
+    JSON.parse(readFileSync(join(browser, "release.json"), "utf8")),
+    original,
   );
+  rmSync(marker);
+  const result = launch();
   assert.equal(result.status, 0, result.stderr);
   const renewed = JSON.parse(result.stdout);
   assert.deepEqual(renewed.release, original.release);
