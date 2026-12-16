@@ -60,7 +60,7 @@ stage=/path/to/inactive-release/deploy/hostinger/backups
 tmp=$(mktemp "$stage/.database-queries.XXXXXXXX")
 trap 'rm -f -- "$tmp"' EXIT
 cargo run --quiet --locked --manifest-path scripts/revamp/migration-history/Cargo.toml -- capture-plan > "$tmp"
-printf '%s  %s\n' '8b91f7ae86603f71ab1f6f520dfabf582c5ac663671154ae40d55d74f56d7076' "$tmp" | sha256sum --check --status -
+printf '%s  %s\n' 'd57d36001508d1e1d00f765d4d60a249aea636b8f9a0748a1afe360eeb24e65d' "$tmp" | sha256sum --check --status -
 chmod 0644 "$tmp"
 mv -fT -- "$tmp" "$stage/database-queries.json"
 trap - EXIT

@@ -112,6 +112,8 @@ Static/controller-only releases keep the existing zero-restart path, without a d
 
 ## Daily OS and complete recovery sets
 
+The release stages `deploy/hostinger/backups/database-queries.json` for both backup and image preflight. The helper verifies the plan digest before stopping PostgreSQL. The Rust planner supplies read-only probes for server version, database inventory and both collation catalogs. The helper compares the database names and checks actual versions against recorded versions. The separate table and permission fingerprint still uses PostgreSQL. On a verified edge-free installation, any running legacy functions container blocks the probe.
+
 [Complete encrypted backups](../backups/README.md) run at 02:00 UTC with a persistent timer. `configure-os-daily.sh --apply` configures official Ubuntu stable/security/updates packages at 03:00 UTC, including distribution-provided Docker. No distribution release upgrade, proposed/backports or additional repository is enabled. A fresh complete verified backup is required before maintenance; failed backup creation blocks OS updates. The global maintenance lock coordinates OS, app, complete backup
 and database work.
 

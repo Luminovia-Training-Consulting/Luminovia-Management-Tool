@@ -60,6 +60,42 @@ impl Cluster {
         }
     }
 
+    fn check_preflight(&self) {
+        let bytes = success(
+            self.command(env!("CARGO_BIN_EXE_migration-history"))
+                .arg("capture-plan"),
+        );
+        let plan: Value = serde_json::from_slice(&bytes.stdout).unwrap();
+        let probe = |key: &str| {
+            let query = plan["preflight"][key].as_str().unwrap();
+            let output = success(
+                self.command("psql")
+                    .env("PGOPTIONS", "-c default_transaction_read_only=on")
+                    .args(["-X", "-w", "-qAt", "-v", "ON_ERROR_STOP=1", "-c", query]),
+            );
+            String::from_utf8(output.stdout).unwrap()
+        };
+        let version = probe("version").trim().parse::<u32>().unwrap();
+        assert!(version >= 170000);
+        let rows = |key: &str| {
+            probe(key)
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .collect::<Vec<_>>()
+        };
+        let names = rows("databases");
+        assert_eq!(names.len(), 3);
+        for expected in ["_supabase", "postgres", "template1"] {
+            assert!(names.iter().any(|row| row["name"] == expected));
+        }
+        for key in ["collations", "databaseCollations"] {
+            for row in rows(key) {
+                assert!(row["stored"].is_string());
+                assert_eq!(row["stored"], row["actual"]);
+            }
+        }
+    }
+
     fn inventory(&self) -> Value {
         let output = success(
             self.command(env!("CARGO_BIN_EXE_migration-history"))
@@ -127,6 +163,7 @@ fn optional_bootstrap_inventory_distinguishes_databases_and_missing_targets() {
     assert!(!missing.status.success());
     assert!(missing.stdout.is_empty());
     cluster.init("_supabase.sql");
+    cluster.check_preflight();
     cluster.init("realtime.sql");
     let roles = [
         "authenticator",

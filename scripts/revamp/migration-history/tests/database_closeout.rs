@@ -162,6 +162,7 @@ fn summary_commands_and_consumers_share_one_reviewed_digest() {
     let digest = sha256(&bytes);
     for consumer in [
         "deploy/hostinger/backups/complete_backup.py",
+        "deploy/hostinger/maintenance/pg_preflight.py",
         "deploy/hostinger/backups/restore_complete.mjs",
         "deploy/hostinger/updates/package.mjs",
         "scripts/revamp/migration-history/src/runtime/owners.rs",

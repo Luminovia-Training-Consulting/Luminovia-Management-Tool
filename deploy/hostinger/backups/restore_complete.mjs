@@ -17,7 +17,7 @@ import {verifyRecoveredCredentials} from "./credential_recovery.mjs";
 import {verifyRestoredRecoveryInventory} from "./postgres_recovery_witness.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const planDigest = "8b91f7ae86603f71ab1f6f520dfabf582c5ac663671154ae40d55d74f56d7076";
+const planDigest = "d57d36001508d1e1d00f765d4d60a249aea636b8f9a0748a1afe360eeb24e65d";
 const planLimit = 1024 * 1024;
 
 // In a source checkout, build only from the tool beside this module. Neither

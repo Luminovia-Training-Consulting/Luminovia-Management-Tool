@@ -1,6 +1,8 @@
 # Controlled process/Compose fixtures check prerequisites and private-cluster probe ordering. These unit cases do not replace the separate native image/data test.
 import datetime as dt
 import json
+import hashlib
+from unittest.mock import patch
 import shutil
 import tempfile
 import unittest
@@ -9,6 +11,10 @@ from pathlib import Path
 import pg_preflight as pg
 from test_atomic_recovery import fixture_disk_headroom
 
+QUERIES = {key: key for key in ("databases", "version", "collations", "databaseCollations")}
+BUNDLE = json.dumps({"preflight": QUERIES}).encode()
+DATABASES = "\n".join(json.dumps({"name": name}) for name in ["_supabase", "postgres", "template1"])
+PLAN_PATH = "deploy/hostinger/backups/database-queries.json"
 PIN = "supabase/postgres:17.12.0.000@sha256:" + "a" * 64
 SNAPSHOT = {"tables": [{"name": "public.fixture", "rows": 1, "hash": "original"}], "roles": "protected", "memberships": "same", "policies": "same", "functions": "same"}
 
@@ -17,6 +23,13 @@ SNAPSHOT = {"tables": [{"name": "public.fixture", "rows": 1, "hash": "original"}
 class Fixture:
     def __init__(self, root):
         self.root = Path(root)
+        for tree in (self.root, self.root / "candidate"):
+            plan = tree / PLAN_PATH
+            plan.parent.mkdir(parents=True)
+            plan.write_bytes(BUNDLE)
+        self.edge = True
+        self.orphan = False
+        self.candidate_databases = DATABASES
         self.data = self.root / "data/postgres"
         self.config = self.root / "docker-config"
         self.data.mkdir(parents=True)
@@ -38,9 +51,12 @@ class Fixture:
         self.environment_file = None
         self.deleted_before_files = False
 
+    def writers(self):
+        return ["auth", "rest", "realtime", "storage", "api-gw"] + (["functions"] if self.edge else [])
+
     def sql(self, sql, **kwargs):
         self.calls.append(("sql", kwargs.get("database", "postgres")))
-        return json.dumps(["_supabase", "postgres", "template1"] if "json_agg(datname" in sql else SNAPSHOT)
+        return DATABASES if sql == "databases" else json.dumps(SNAPSHOT)
 
     def compose(self, kind, args, **kwargs):
         self.calls.append(("compose", tuple(args)))
@@ -51,7 +67,10 @@ class Fixture:
     # Run the supplied process without a shell and preserve a real failure status.
     def command(self, args, **kwargs):
         self.calls.append(tuple(args))
+        if args[:2] == ["docker", "ps"]:
+            return b"fixture" if self.orphan else b""
         if args[:2] == ["docker", "inspect"]:
+            assert self.edge or args[-1] != "luminovia-supabase-functions-1"
             if args[3] == "{{.State.Running}}":
                 return b"false\n"
             if args[3] == "{{json .Mounts}}":
@@ -70,14 +89,17 @@ class Fixture:
             assert all(str(self.data) not in args[i + 1] for i, value in enumerate(args[:-1]) if value == "--mount")
         if args[:2] == ["docker", "exec"] and "psql" in args:
             sql = kwargs["data"].decode()
-            if sql == "SHOW server_version_num;":
+            if sql == "databases":
+                return self.candidate_databases.encode()
+            if sql == "version":
                 return b"170012\n"
             if "cms_preflight_fingerprints" in sql:
                 value = dict(SNAPSHOT)
                 if self.changed:
                     value["roles"] = "unexpected permission drift"
                 return json.dumps(value).encode()
-            return b"1" if self.collation_mismatch else b"0"
+            assert sql in ("collations", "databaseCollations")
+            return json.dumps({"stored": "v1", "actual": None if self.collation_mismatch else "v1"}).encode()
         if args[:2] == ["docker", "rm"]:
             self.deleted_before_files = self.environment_file.exists()
         return b""
@@ -86,9 +108,55 @@ class Fixture:
 # Exercise prerequisites and failure paths of the private same-major preflight.
 class PreflightTests(unittest.TestCase):
     def setUp(self):
+        digest = patch.object(pg, "PLAN_SHA256", hashlib.sha256(BUNDLE).hexdigest())
+        digest.start()
+        self.addCleanup(digest.stop)
         disk = fixture_disk_headroom(tempfile.gettempdir())
         self.addCleanup(disk.stop)
         disk.start()
+
+    def test_no_edge_requires_no_running_legacy_writer(self):
+        for orphan in (False, True):
+            with self.subTest(orphan=orphan), tempfile.TemporaryDirectory() as directory:
+                f = Fixture(directory)
+                f.edge = False
+                f.orphan = orphan
+                if orphan:
+                    with self.assertRaisesRegex(pg.PreflightError, "requires_stopped_writers"):
+                        pg.run_preflight(f, f.root, PIN)
+                    self.assertIsNone(f.created_name)
+                else:
+                    self.assertEqual(pg.run_preflight(f, f.root, PIN)["status"], "passed")
+
+    def test_modified_or_linked_plan_stops_before_database_access(self):
+        with tempfile.TemporaryDirectory() as directory:
+            f = Fixture(directory)
+            path = f.root / PLAN_PATH
+            path.write_bytes(BUNDLE + b" ")
+            for linked in (False, True):
+                if linked:
+                    path.unlink()
+                    path.symlink_to(f.root / "candidate" / PLAN_PATH)
+                with self.assertRaises(pg.PreflightError):
+                    pg.run_preflight(f, f.root, PIN)
+                self.assertNotIn(("sql", "postgres"), f.calls)
+                self.assertNotIn(("compose", ("stop", "db")), f.calls)
+
+    def test_different_candidate_inventory_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            f = Fixture(directory)
+            f.candidate_databases = '{"name":"postgres"}'
+            with self.assertRaisesRegex(pg.PreflightError, "candidate_database_inventory_changed"):
+                pg.run_preflight(f, f.root, PIN)
+            self.assertTrue(f.deleted_before_files)
+
+    def test_catalogue_data_fails_closed(self):
+        for output in ["", "null", "{}", '{"name":"host=foo"}', DATABASES + "\n" + DATABASES]:
+            with self.assertRaises(pg.PreflightError):
+                pg.database_names(output)
+        for output in ['{"stored":null,"actual":null}', '{"stored":"x"}', "invalid"]:
+            with self.assertRaises(pg.PreflightError):
+                pg.verify_collations(output)
 
     def test_major_and_mutable_images_refused(self):
         for image in ["supabase/postgres:latest", PIN.replace(":17.", ":18.")]:

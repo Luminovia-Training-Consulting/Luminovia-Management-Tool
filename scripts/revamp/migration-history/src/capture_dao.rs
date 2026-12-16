@@ -4,7 +4,7 @@ use sea_query::{
 };
 use serde_json::{Value, json};
 
-fn stream(rows: SelectStatement, order: Option<&'static str>) -> String {
+pub(crate) fn stream(rows: SelectStatement, order: Option<&'static str>) -> String {
     let mut query = Query::select();
     query
         .expr(Func::cust("pg_catalog.row_to_json").arg(Expr::col("fact")))
@@ -112,6 +112,7 @@ fn settings() -> String {
 pub(crate) fn plan() -> Value {
     json!({
         "summary": crate::summary::render(),
+        "preflight": crate::preflight_dao::plan(),
         "journal": crate::journal_dao::stream(),
         "clients": clients(),
         "databases": databases(),
@@ -129,7 +130,7 @@ mod tests {
     fn backup_plan_preserves_row_shapes_order_and_filters() {
         let plan = plan();
         let field = |key| plan[key].as_str().unwrap();
-        assert_eq!(plan.as_object().unwrap().len(), 7);
+        assert_eq!(plan.as_object().unwrap().len(), 8);
         assert_eq!(field("summary"), crate::summary::render());
         assert_eq!(field("journal"), crate::journal_dao::stream());
         for key in [

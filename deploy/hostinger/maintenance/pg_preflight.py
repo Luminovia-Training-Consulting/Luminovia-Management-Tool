@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import tempfile
 import time
 import uuid
@@ -28,6 +29,53 @@ SCHEMAS = "n.nspname not in ('pg_catalog','information_schema') and n.nspname no
 
 class PreflightError(Exception):
     pass
+
+
+PLAN_SHA256 = "d57d36001508d1e1d00f765d4d60a249aea636b8f9a0748a1afe360eeb24e65d"
+
+
+def preflight_plan(tree):
+    path = Path(tree) / "deploy/hostinger/backups/database-queries.json"
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise PreflightError("unsafe_postgres_preflight_plan")
+            data = stream.read(1024 * 1024 + 1)
+        if len(data) > 1024 * 1024 or hashlib.sha256(data).hexdigest() != PLAN_SHA256:
+            raise PreflightError("unreviewed_postgres_preflight_plan")
+        plan = json.loads(data)["preflight"]
+        if (not isinstance(plan, dict) or set(plan) != {"version", "databases", "collations", "databaseCollations"}
+                or not all(isinstance(value, str) and value.strip() for value in plan.values())):
+            raise PreflightError("invalid_postgres_preflight_plan")
+        return plan
+    except (OSError, ValueError, KeyError, TypeError):
+        raise PreflightError("invalid_postgres_preflight_plan") from None
+
+
+def records(output, fields):
+    for line in output.split("\n") if output else ():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            raise PreflightError("invalid_postgres_preflight_record") from None
+        if not isinstance(row, dict) or set(row) != fields:
+            raise PreflightError("invalid_postgres_preflight_record")
+        yield row
+
+
+def database_names(output):
+    names = [row["name"] for row in records(output, {"name"})]
+    if (not names or any(not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,62}", name)
+                         for name in names) or len(set(names)) != len(names)):
+        raise PreflightError("unsupported_postgres_database_name")
+    return sorted(names)
+
+
+def verify_collations(output):
+    for row in records(output, {"stored", "actual"}):
+        if not isinstance(row["stored"], str) or row["stored"] != row["actual"]:
+            raise PreflightError("postgres_collation_migration_requires_review")
 
 
 # Accept only an immutable PostgreSQL 17 pin; another major requires a separate migration.
@@ -94,7 +142,15 @@ def run_preflight(updater, tree, candidate_image):
     maintenance = root / "www/maintenance.enabled"
     if not maintenance.is_file():
         raise PreflightError("postgres_preflight_requires_maintenance")
-    for service in ("auth", "rest", "realtime", "storage", "api-gw", "functions"):
+    writers = updater.writers()
+    if "functions" not in writers:
+        # A retired container may still exist after switching profiles.
+        for selector in (["--filter", "name=^/luminovia-supabase-functions-1$"],
+                         ["--filter", "label=com.docker.compose.project=luminovia-supabase",
+                          "--filter", "label=com.docker.compose.service=functions"]):
+            if updater.command(["docker", "ps", *selector, "--format", "{{.ID}}"]).strip():
+                raise PreflightError("postgres_preflight_requires_stopped_writers")
+    for service in writers:
         running = updater.command(["docker", "inspect", "--format", "{{.State.Running}}", "luminovia-supabase-" + service + "-1"]).decode().strip()
         if running != "false":
             raise PreflightError("postgres_preflight_requires_stopped_writers")
@@ -120,9 +176,8 @@ def run_preflight(updater, tree, candidate_image):
     if shutil.disk_usage(root).free < 2 * size + 2 * 1024 ** 3:
         raise PreflightError("insufficient_space_for_postgres_preflight")
 
-    databases = json.loads(updater.sql("SELECT json_agg(datname ORDER BY datname)::text FROM pg_database WHERE datallowconn;", user="supabase_admin"))
-    if not databases or any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,62}", name) for name in databases):
-        raise PreflightError("unsupported_postgres_database_name")
+    plan = preflight_plan(tree)
+    databases = database_names(updater.sql(plan["databases"], user="supabase_admin"))
     baseline = {name: json.loads(updater.sql(fingerprint_sql(), database=name, user="supabase_admin")) for name in databases}
     settings = json.loads(updater.compose("backend", ["config", "--format", "json"], tree=tree))["services"]["db"]
     if settings["image"] != candidate_image:
@@ -193,17 +248,16 @@ def run_preflight(updater, tree, candidate_image):
                                    "-X", "-qAt", "-v", "ON_ERROR_STOP=1"], data=query.encode(), timeout=120).decode().strip()
             return raw
 
-        version = sql("SHOW server_version_num;")
+        version = sql(plan["version"])
         if not version.isdigit() or int(version) // 10000 != 17:
             raise PreflightError("postgres_candidate_wrong_major")
+        if database_names(sql(plan["databases"])) != databases:
+            raise PreflightError("postgres_candidate_database_inventory_changed")
         for database in databases:
             if json.loads(sql(fingerprint_sql(), database)) != baseline[database]:
                 raise PreflightError("postgres_candidate_data_or_permissions_changed")
-            mismatch = sql("SELECT count(*) FROM pg_collation WHERE collversion IS NOT NULL AND collversion IS DISTINCT FROM pg_collation_actual_version(oid);", database)
-            if mismatch != "0":
-                raise PreflightError("postgres_collation_migration_requires_review")
-        if sql("SELECT count(*) FROM pg_database WHERE datcollversion IS NOT NULL AND datcollversion IS DISTINCT FROM pg_database_collation_actual_version(oid);") != "0":
-            raise PreflightError("postgres_collation_migration_requires_review")
+            verify_collations(sql(plan["collations"], database))
+        verify_collations(sql(plan["databaseCollations"]))
         return {"status": "passed", "candidateImage": candidate_image, "major": 17,
                 "databasesChecked": len(databases), "baselineDigest": canonical(baseline),
                 "dataAndPermissionsExact": True, "network": "none", "sourceClusterNeverMounted": True}

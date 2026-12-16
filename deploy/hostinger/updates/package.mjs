@@ -432,7 +432,7 @@ function renderRuntime(run, inputs, nativeCompose) {
 }
 
 const PLAN_PATH = "deploy/hostinger/backups/database-queries.json";
-const PLAN_HASH = "8b91f7ae86603f71ab1f6f520dfabf582c5ac663671154ae40d55d74f56d7076";
+const PLAN_HASH = "d57d36001508d1e1d00f765d4d60a249aea636b8f9a0748a1afe360eeb24e65d";
 
 function reviewedCapturePlan(plan) {
     const bytes = Buffer.from(JSON.stringify(plan) + "\n", "utf8");
