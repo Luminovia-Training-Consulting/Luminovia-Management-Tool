@@ -75,7 +75,7 @@ export async function prepareAcademyInstallation(
     throw new Error("academy_profile_requires_native_handover");
   let current;
   {
-    const { licenceFields, licenceTables } = inventoryPlan(terms);
+    const { licenceQuery } = inventoryPlan(terms);
     const receipt = adminId
       ? ` || jsonb_build_object('first_administrator', private.bootstrap_academy_first_administrator(
         ${sqlText(terms.installation_id)}::uuid, ${sqlText(terms.release_commit)}, ${sqlText(adminId)}::uuid))`
@@ -85,9 +85,8 @@ export async function prepareAcademyInstallation(
     select private.provision_customer_installation(${sqlText(terms.installation_id)}::uuid,${sqlText(terms.edition)});
     select private.apply_verified_installation_licence(${sqlText(JSON.stringify(terms))}::jsonb);
     ${pinPdfBrand(terms, releasePdfBrand)}
-    select jsonb_build_object(${licenceFields})${receipt}
-    ${licenceTables}
-    where identity.singleton;
+    select verified.data${receipt}
+    from (${licenceQuery}) as verified(data);
     commit;
   `);
     const row = JSON.parse(result.trim());

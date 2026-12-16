@@ -34,11 +34,10 @@ fn begin(w: &mut impl Write, refresh: bool) -> io::Result<()> {
     } else {
         "t.tgenabled='O'"
     };
+    luminovia_backend::transaction_dao::ScriptProfile::Provision.begin(w)?;
     writeln!(
         w,
-        r#"\set ON_ERROR_STOP on
-begin isolation level read committed;
-set local search_path=pg_catalog;
+        r#"set local search_path=pg_catalog;
 set local lock_timeout='3s';
 set local statement_timeout='45s';
 select (case when current_user=session_user and current_setting('session_replication_role')='origin'

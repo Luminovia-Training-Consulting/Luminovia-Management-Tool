@@ -549,6 +549,12 @@ mod tests {
         visit(&root, &root, &mut |path, source| {
             let name = path.to_string_lossy().replace('\\', "/");
             let counts = markers(source);
+            if name != "transaction_dao.rs" {
+                for opener in ["begin isolation level ", "begin read only;", "set transaction isolation level "] {
+                    assert!(!source.to_ascii_lowercase().contains(opener), "{name}");
+                }
+                assert!(!source.contains(".begin_with("), "{name}");
+            }
             if !name.ends_with("/dao.rs") && !name.ends_with("_dao.rs") {
                 assert_eq!(counts.queries, 0, "{name}");
                 assert_eq!(direct_stream(source), None, "{name}");
@@ -573,7 +579,11 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let source = fs::read_to_string(root.join("transaction_dao.rs"))?;
         let implementation = source.split("#[cfg(test)]").next().unwrap();
-        assert_eq!(implementation.matches("Self::").count(), 9);
+        let (locks, profiles) = implementation.split_once("pub enum Profile").unwrap();
+        assert_eq!(locks.matches("Self::").count(), 9);
+        assert_eq!(profiles.matches("Self::").count(), 4);
+        assert_eq!(profiles.matches("begin isolation level ").count(), 5);
+        assert_eq!(profiles.matches(".begin_with(self.opening())").count(), 2);
         assert_eq!(implementation.matches("lock table ").count(), 8);
         assert_eq!(implementation.matches("set constraints all immediate").count(), 1);
         assert_eq!(implementation.matches("sqlx::query(self.statement())").count(), 1);

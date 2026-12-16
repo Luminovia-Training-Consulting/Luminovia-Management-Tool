@@ -220,11 +220,10 @@ select jsonb_build_object(
 pub(super) fn catalogue(out: &mut impl Write, names: &str) -> io::Result<()> {
     require(names.len() <= BATCH * 64)?;
     let sql = query(&names.split(',').collect::<Vec<_>>())?;
+    luminovia_backend::transaction_dao::ScriptProfile::Evidence.begin(out)?;
     writeln!(
         out,
-        r#"\set ON_ERROR_STOP on
-begin read only;
-{SETTINGS}
+        r#"{SETTINGS}
 {sql};
 commit;"#
     )

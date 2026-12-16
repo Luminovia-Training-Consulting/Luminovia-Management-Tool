@@ -1,7 +1,7 @@
-//! Dedicated capability reader. Only the transaction opener needs native
-//! syntax so the first statement sees a repeatable, read-only snapshot.
+//! Dedicated capability reader using a repeatable, read-only snapshot.
 use super::wire;
 use luminovia_backend::invoice_repository::builder::{statement, text};
+use luminovia_backend::transaction_dao::Profile as TxProfile;
 use sea_query::{Expr, ExprTrait, Func, Query, UnionType};
 use sqlx::{PgConnection, PgPool, Postgres, Result, Transaction};
 
@@ -54,9 +54,7 @@ pub(super) async fn safe_login(db: &mut PgConnection) -> Result<bool> {
 }
 
 pub(super) async fn begin(pool: &PgPool, hash: &str) -> Result<Transaction<'static, Postgres>> {
-    let mut tx = pool
-        .begin_with("begin isolation level repeatable read, read only")
-        .await?;
+    let mut tx = TxProfile::Snapshot.pool(pool).await?;
     let mut q = Query::select();
     for (key, value) in [
         ("timezone", "UTC"),

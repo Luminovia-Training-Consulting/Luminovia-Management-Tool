@@ -1,6 +1,7 @@
 //! PostgreSQL SET TRANSACTION SNAPSHOT requires a literal, before the first
 //! query. Only accept the opaque identifier exported from the worker transaction.
 use super::{INVALID, Result, Tx};
+use crate::transaction_dao::Profile as TxProfile;
 use sqlx::PgPool;
 
 fn valid(id: &str) -> bool {
@@ -25,9 +26,7 @@ pub(super) async fn import(pool: &PgPool, snapshot: &str) -> Result<Tx<'static>>
     if !valid(snapshot) {
         return Err(INVALID);
     }
-    let mut tx = pool
-        .begin_with("begin isolation level repeatable read, read only")
-        .await?;
+    let mut tx = TxProfile::Snapshot.pool(pool).await?;
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "set transaction snapshot '{snapshot}'"
     )))

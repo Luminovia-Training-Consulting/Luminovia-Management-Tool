@@ -1,8 +1,8 @@
-//! The admission transaction uses SQLx transaction options and
-//! SHARE ROW EXCLUSIVE locks. These grammar forms have no SeaQuery
-//! representation. Only fixed statements are permitted here.
+//! Academy admission uses a stable snapshot for reads and fresh checks after
+//! acquiring the installation locks for writes.
 use super::{PgConnection, Result};
 use luminovia_backend::invoice_repository::builder::{statement, text};
+use luminovia_backend::transaction_dao::Profile as TxProfile;
 use sea_query::{Expr, ExprTrait, Func, LockType, Query};
 use sqlx::postgres::PgRow;
 
@@ -12,16 +12,14 @@ pub(super) async fn begin<'a>(
     name: &str,
     user: &str,
 ) -> Result<sqlx::Transaction<'a, sqlx::Postgres>> {
-    use sqlx::Connection;
-    let mut tx = if read_only {
-        connection.begin_with("begin isolation level repeatable read, read only").await?
+    let profile = if read_only {
+        TxProfile::Snapshot
     } else {
         // A writer may wait for another transaction during admission. The
         // subsequent checks must see commits made while it waited.
-        connection
-            .begin_with("begin isolation level read committed, read write")
-            .await?
+        TxProfile::Fresh
     };
+    let mut tx = profile.connection(connection).await?;
     let db = &mut *tx;
     // Configure the transaction locally in one round trip. Keep admission in a
     // separate statement to guarantee it runs with the selected search path.

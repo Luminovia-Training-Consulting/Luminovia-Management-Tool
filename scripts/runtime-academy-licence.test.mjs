@@ -36,7 +36,7 @@ test("valid signature binds an exact dedicated installation, edition and artefac
     { edition: "customer-managed" },
     { release_commit: "12".repeat(20) },
   ])
-    assert.throws(() => read({ ...terms, ...change }), /binding/);
+    assert.throws(() => read({ ...terms, ...change }), /^Error: academy_licence_rejected$/);
 });
 
 test("reject untrusted signer, tampered payload and unsupported modules", () => {
@@ -49,12 +49,12 @@ test("reject untrusted signer, tampered payload and unsupported modules", () => 
   assert.throws(
     () =>
       verifyAcademyLicence(altered + "." + signature, vendor.publicKey, terms),
-    /signature/,
+    /^Error: academy_licence_rejected$/,
   );
   const untrusted = generateKeyPairSync("ed25519");
   assert.throws(
     () => verifyAcademyLicence(envelope, untrusted.publicKey, terms),
-    /signature/,
+    /^Error: academy_licence_rejected$/,
   );
   assert.throws(
     () =>
@@ -70,7 +70,7 @@ test("reject untrusted signer, tampered payload and unsupported modules", () => 
         { ...terms, grace_until: "2027-02-01T00:00:00.000Z" },
         vendor.privateKey,
       ),
-    /validity/,
+    /^Error: academy_licence_terms$/,
   );
 });
 

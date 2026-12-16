@@ -46,11 +46,10 @@ pub(super) fn query(out: &mut impl Write) -> io::Result<()> {
     let (_, registry) = registry()?;
     // Enumerate the expected OIDs independently, before the joins. Neither
     // function bodies nor trigger arguments are returned to the caller.
+    luminovia_backend::transaction_dao::ScriptProfile::Evidence.begin(out)?;
     writeln!(
         out,
-        r#"\set ON_ERROR_STOP on
-begin isolation level repeatable read read only;
-{}
+        r#"{}
 select json_build_object('format',1,'registry','{registry}','version',current_setting('server_version_num')::integer,
  'system',(select system_identifier::text from pg_control_system()),
  'database',(select oid::bigint from pg_database where datname=current_database()));

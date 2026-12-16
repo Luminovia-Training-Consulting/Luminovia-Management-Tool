@@ -2,6 +2,7 @@ use super::{
     Fact, MAX_INVOICES, MAX_PAYMENTS,
     builder::{statement, text, uuid},
 };
+use crate::transaction_dao::Profile as TxProfile;
 use sea_query::{Expr, ExprTrait, JoinType, Query};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
@@ -71,18 +72,16 @@ pub(super) enum Isolation {
     Write,
     Read,
 }
-pub(super) const FRESH: &str = "begin isolation level read committed, read write";
 pub(super) async fn begin(
     pool: &PgPool,
     isolation: Isolation,
 ) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
-    let mut tx = pool
-        .begin_with(match isolation {
-            Isolation::Fresh => FRESH,
-            Isolation::Write => "begin isolation level serializable, read write",
-            Isolation::Read => "begin isolation level repeatable read, read only",
-        })
-        .await?;
+    let profile = match isolation {
+        Isolation::Fresh => TxProfile::Fresh,
+        Isolation::Write => TxProfile::Serializable,
+        Isolation::Read => TxProfile::Snapshot,
+    };
+    let mut tx = profile.pool(pool).await?;
     local_context!(&mut *tx,"role"=>@fixed:"authenticated","statement_timeout"=>@fixed:"3000ms","DateStyle"=>@fixed:"ISO, YMD")
         .await?;
     Ok(tx)

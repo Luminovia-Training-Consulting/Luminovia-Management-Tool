@@ -1,6 +1,7 @@
 //! The review login may inspect dependencies and maintain its own plans.
 //! It must never be able to delete or truncate source relations.
 use crate::invoice_repository::builder::statement;
+use crate::transaction_dao::Profile as TxProfile;
 use sea_query::{Expr, ExprTrait, Func, Query};
 use sqlx::{Error, PgConnection, PgPool, Postgres, Transaction};
 
@@ -77,12 +78,11 @@ pub(super) async fn begin(
     pool: &PgPool,
     mode: Mode,
 ) -> Result<Transaction<'static, Postgres>, Error> {
-    let mut tx = pool
-        .begin_with(match mode {
-            Mode::Preview => "begin isolation level repeatable read, read write",
-            Mode::Confirm => crate::invoice_repository::session_dao::FRESH,
-        })
-        .await?;
+    let profile = match mode {
+        Mode::Preview => TxProfile::Preview,
+        Mode::Confirm => TxProfile::Fresh,
+    };
+    let mut tx = profile.pool(pool).await?;
     local_context!(&mut *tx,"search_path"=>@fixed:"","statement_timeout"=>@fixed:"5s","lock_timeout"=>@fixed:"2s","row_security"=>@fixed:"off","DateStyle"=>@fixed:"ISO, YMD").await?;
     Ok(tx)
 }

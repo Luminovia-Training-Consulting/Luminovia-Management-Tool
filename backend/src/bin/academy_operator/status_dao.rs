@@ -63,7 +63,7 @@ pub(super) fn sizes(db: &mut PgConnection) -> Rows<'_, i64> {
 // PostgreSQL evaluates set-returning select items in lockstep. Pair each
 // statement with its true subscript and stop at 1, including NULL elements.
 // A single subscript on a multidimensional array produces NULL.
-fn source_at_one() -> Expr {
+pub(super) fn source_at_one() -> Expr {
     let statements = || Expr::col(("ledger", "statements"));
     let pairs = Query::select()
         .expr_as(Func::cust("pg_catalog.unnest").arg(statements()), "item")

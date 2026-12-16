@@ -31,11 +31,10 @@ pub(super) const SECTIONS: &[Section] = &[
     ("files", files_dao::files),
 ];
 pub(super) fn emit(w: &mut impl Write) -> io::Result<()> {
+    luminovia_backend::transaction_dao::ScriptProfile::Evidence.begin(w)?;
     writeln!(
         w,
-        r"\set ON_ERROR_STOP on
-begin isolation level repeatable read read only;
-set local search_path = '';
+        r"set local search_path = '';
 set local statement_timeout = '5min';
 set local time zone 'UTC';"
     )?;

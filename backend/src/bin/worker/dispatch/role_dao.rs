@@ -1,6 +1,7 @@
 //! Inspect only the current login. Service workers need permission to SET
 //! service_role. Identity and webhook logins must not have it.
 use luminovia_backend::invoice_repository::builder::statement;
+use luminovia_backend::transaction_dao::Profile as TxProfile;
 use sea_query::{Expr, ExprTrait, Func, Query, SelectStatement};
 use sqlx::PgConnection;
 fn role_query(service: bool) -> SelectStatement {
@@ -94,10 +95,10 @@ impl Profile {
             _ => None,
         }
     }
-    fn isolation(self) -> &'static str {
+    fn isolation(self) -> TxProfile {
         match self {
-            Self::Identity => "begin isolation level serializable, read write",
-            Self::Webhook | Self::Service => "begin isolation level read committed, read write",
+            Self::Identity => TxProfile::Serializable,
+            Self::Webhook | Self::Service => TxProfile::Fresh,
         }
     }
     fn settings(self) -> SelectStatement {
@@ -130,8 +131,9 @@ pub(super) async fn begin(
     family: &str,
 ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, &'static str> {
     let mode = Profile::for_family(family).ok_or(super::ACCESS)?;
-    let mut tx = pool
-        .begin_with(mode.isolation())
+    let mut tx = mode
+        .isolation()
+        .pool(pool)
         .await
         .map_err(|_| super::STORAGE)?;
     let (sql, args) = statement(&mode.settings());
@@ -153,10 +155,12 @@ fn transaction_profile_is_closed_and_service_only() {
         "mail",
     ] {
         let mode = Profile::for_family(family).unwrap();
-        assert_eq!(
-            mode.isolation().contains("serializable"),
-            family == "identity"
-        );
+        let expected = if family == "identity" {
+            TxProfile::Serializable
+        } else {
+            TxProfile::Fresh
+        };
+        assert_eq!(mode.isolation(), expected);
         let (sql, _) = statement(&mode.settings());
         let service = !matches!(family, "identity" | "webhook");
         assert_eq!(

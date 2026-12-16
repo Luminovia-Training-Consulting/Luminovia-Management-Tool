@@ -75,7 +75,17 @@ fn read(dir: &File, name: &str, private: bool) -> io::Result<Zeroizing<String>> 
     Ok(value)
 }
 
-pub(super) fn lock(root: &Path) -> io::Result<File> {
+/// Release the lock at the end of the critical section, even when a
+/// concurrently spawned child still holds a duplicate until exec.
+pub(super) struct RuntimeLock(File);
+
+impl Drop for RuntimeLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+pub(super) fn lock(root: &Path) -> io::Result<RuntimeLock> {
     let dir = root_directory(root)?;
     let fd = OpenOptions::new()
         .read(true)
@@ -90,7 +100,7 @@ pub(super) fn lock(root: &Path) -> io::Result<File> {
         return Err(invalid());
     }
     fd.try_lock().map_err(|_| invalid())?;
-    Ok(fd)
+    Ok(RuntimeLock(fd))
 }
 
 #[derive(Deserialize)]
@@ -302,8 +312,12 @@ mod tests {
         let dir = temp.path();
         let guard = lock(dir)?;
         assert!(lock(dir).is_err());
+        let duplicate = guard.0.try_clone()?;
         drop(guard);
-        drop(lock(dir)?);
+        let next = lock(dir)?;
+        drop(duplicate);
+        assert!(lock(dir).is_err());
+        drop(next);
         fs::remove_file(dir.join(".recovery.lock"))?;
         symlink(dir.join("runtime.env"), dir.join(".recovery.lock"))?;
         assert!(lock(dir).is_err());

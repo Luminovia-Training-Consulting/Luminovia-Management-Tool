@@ -268,7 +268,11 @@ under `scripts/testing` use the previous mutation interface.
 Without the storage-only flag and without a configured operator, status
 and monitoring can still read older installations through psql. The
 offline Rust command `--inventory-plan` validates the terms and prepares
-the read-only snapshot query for this compatibility path. The operator
+the read-only snapshot query for this compatibility path. SeaQuery builds
+the licence, ledger, storage and reservation reads. The historical transport
+retains a database-side SHA-256 digest so migration contents stay inside
+the offline database. The native operator hashes its ledger input in Rust.
+The operator
 does not connect to a database in this mode. Keep the generated plan
 private because an exact read includes the verified terms.
 The `--read-inventory` command accepts a single JSON header and a

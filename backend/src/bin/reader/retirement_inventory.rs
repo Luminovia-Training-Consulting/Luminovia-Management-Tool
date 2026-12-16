@@ -40,11 +40,10 @@ pub(super) fn query(out: &mut impl Write) -> io::Result<()> {
     // Names come exclusively from the validated binary registry. Stream
     // individual fingerprints instead of constructing two catalogue-wide
     // aggregates. Routine source and ACL contents never leave PostgreSQL.
+    luminovia_backend::transaction_dao::ScriptProfile::Evidence.begin(out)?;
     writeln!(
         out,
-        r#"\set ON_ERROR_STOP on
-begin isolation level repeatable read read only;
-{}
+        r#"{}
 select json_build_object('format',2,'registry','{}','pins','{}',
  'system',(select system_identifier::text from pg_control_system()),
  'database',current_database(),'oid',(select oid::bigint from pg_database where datname=current_database()),

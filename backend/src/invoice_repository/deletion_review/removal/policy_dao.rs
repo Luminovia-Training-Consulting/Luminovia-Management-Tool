@@ -4,6 +4,7 @@ use crate::invoice_repository::{
     builder::{statement, uuid},
     context_dao::{self, Marker},
 };
+use crate::transaction_dao::Profile as TxProfile;
 use sea_query::{Cond, Expr, ExprTrait, Func, LockType, Query, SelectStatement};
 
 fn literal(s: &'static str) -> Expr {
@@ -464,10 +465,7 @@ pub(super) async fn storage_settings(db: &mut PgConnection) -> Result<Vec<Policy
 }
 
 pub(super) async fn inspect(db: &mut PgConnection, login: &str) -> Result<String> {
-    use sqlx::Connection;
-    let mut tx = db
-        .begin_with("begin isolation level repeatable read, read only")
-        .await?;
+    let mut tx = TxProfile::Snapshot.connection(db).await?;
     context_dao::apply(
         &mut tx,
         [
@@ -607,10 +605,9 @@ impl Definition {
 }
 
 pub(super) async fn begin_worker(pool: &sqlx::PgPool) -> sqlx::Result<super::Tx> {
-    pool.begin_with(crate::invoice_repository::session_dao::FRESH).await
+    TxProfile::Fresh.pool(pool).await
 }
 
 pub(super) async fn begin_check(db: &mut PgConnection) -> sqlx::Result<sqlx::Transaction<'_, sqlx::Postgres>> {
-    use sqlx::Connection;
-    db.begin_with(crate::invoice_repository::session_dao::FRESH).await
+    TxProfile::Fresh.connection(db).await
 }

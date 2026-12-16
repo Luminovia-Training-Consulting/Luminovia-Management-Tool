@@ -185,9 +185,9 @@ legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
 The inventory excludes Rust type references to `sqlx::query::Query`.
-All 2,316 explicit SQLx query prefixes occur in 470 files named `dao.rs`
+All 2,317 explicit SQLx query prefixes occur in 470 files named `dao.rs`
 or ending in `_dao.rs`. The last column tracks the SQLx `query*_with`
-family (2,313 calls including the new PostgreSQL fixture test). The regression test rejects new sites outside DAOs,
+family (2,314 calls including PostgreSQL fixture tests). The regression test rejects new sites outside DAOs,
 direct executor batches, forwarded SQLx fetches in services, and increases above per-file exception limits.
 The six historical worklists have ceilings of 0, 0, 1, 1, 1 and 0.
 
@@ -205,8 +205,22 @@ PostgreSQL 17 produced the same results as the former projection for all
 nine comparison cases, including nonstandard lower bounds, NULLs, a
 multidimensional array and a ledger entry with 10,000 statements.
 
-Transaction openers use closed isolation profiles via `begin_with`
-and are checked separately. Worker role, search path, and timeout settings
+Eleven SQLx transaction starts now use four Rust profiles in
+`transaction_dao.rs`. Snapshot reads are repeatable and read-only. Deletion
+previews need repeatable reads with write capability for locks. Operations
+that check the latest state after waiting use read committed. Identity and
+serializable writes use serializable isolation. Both direct and pooled
+connections use the same definitions. A PostgreSQL fixture checks each
+profile against conflicting session defaults and checks those defaults
+again after commit and rollback.
+
+Six offline evidence streams use the same snapshot profile. The auth
+event provisioning script inherits the installation's write restrictions
+while explicitly requesting read committed. All seven scripts stop on the
+first error. The source guard rejects explicit isolation openers outside the
+shared DAO in `backend/src`.
+
+Worker role, search path, and timeout settings
 are transaction-local bound values. The learning scanner locks 19 relations
 sequentially to preserve permission checks after lock waits.
 
@@ -589,7 +603,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 736 files for review. Comments, documentation
+The current scan flagged 735 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

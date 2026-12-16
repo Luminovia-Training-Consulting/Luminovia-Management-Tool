@@ -169,8 +169,8 @@ function setup(t, changes = {}) {
             observed.find((entry) => entry.service === "db").id,
           );
           assert.equal(args[3], "psql");
-          assert.match(input, /begin read only;/i);
-          assert.match(input, /and licence\.terms = '.*'::jsonb;/);
+          assert.match(input, /begin isolation level repeatable read, read only;/i);
+          assert.match(input, /AND "licence"\."terms" = CAST\('.*' AS jsonb\)/i);
           assert.doesNotMatch(input, /\b(update|delete|insert|drop)\b/i);
           return failDatabase ? "" : JSON.stringify(db);
         }

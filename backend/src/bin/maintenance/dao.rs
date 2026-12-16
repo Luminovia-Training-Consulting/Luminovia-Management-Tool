@@ -2,6 +2,7 @@
 //! LOCK TABLE NOWAIT requires fixed PostgreSQL syntax.
 use super::{PgConnection, Result, TransactionProfile, refused};
 use luminovia_backend::invoice_repository::builder::statement;
+use luminovia_backend::transaction_dao::Profile as TxProfile;
 use sea_query::{Expr, ExprTrait, Func, JoinType, LockBehavior, LockType, Order, Query};
 
 fn setting(key: &'static str, value: &str) -> Expr {
@@ -112,10 +113,7 @@ impl TransactionProfile {
         connection: &'a mut PgConnection,
         login: &str,
     ) -> Result<sqlx::Transaction<'a, sqlx::Postgres>> {
-        use sqlx::Connection;
-        let mut tx = connection
-            .begin_with("begin isolation level read committed, read write")
-            .await?;
+        let mut tx = TxProfile::Fresh.connection(connection).await?;
         let db = &mut *tx;
         let (path, lock, timeout) = match self {
             Self::Retention => ("", "2s", "30s"),
