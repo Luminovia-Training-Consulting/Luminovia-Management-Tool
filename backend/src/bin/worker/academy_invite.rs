@@ -130,12 +130,7 @@ pub(super) async fn handle(
         return reply(503, "creation_unavailable");
     };
     if retry.is_some() {
-        let stored = json!({"email":record["email"],"display_name":record["display_name"],
-            "idempotency_key":invitation.idempotency_key,"mode":"invite",
-            "role":record["role"],"organisation_id":record["organisation_id"]});
-        let Some(recovered) = super::account_invite::normalized("academy", &stored)
-            .and_then(|v| from_value(&v["invitation"]))
-        else {
+        let Some(recovered) = retry_target(&record, &invitation) else {
             return reply(503, "creation_unavailable");
         };
         invitation = recovered;
@@ -291,6 +286,17 @@ struct Invitation {
     role: String,
     organisation_id: Option<String>,
 }
+// A corrected address is the only mutable field. Tenant, role and display
+// name are recovered from the protected reservation and validated together.
+fn retry_target(record: &Value, request: &Invitation) -> Option<Invitation> {
+    let stored = json!({"email":record["email"],"display_name":record["display_name"],
+            "idempotency_key":request.idempotency_key,"mode":"invite",
+            "role":record["role"],"organisation_id":record["organisation_id"]});
+    let projected = super::account_invite::normalized("academy", &stored)?;
+    let target = from_value(&projected["invitation"])?;
+    (target.email == request.email).then_some(target)
+}
+
 fn from_value(value: &Value) -> Option<Invitation> {
     Some(Invitation {
         email: value["email"].as_str()?.to_owned(),
@@ -333,10 +339,40 @@ mod tests {
     }
 
     #[test]
+    fn corrected_invitation_binds_recipient_and_restores_approved_company() {
+        let key = "a1111111-1111-4111-8111-111111111111";
+        let org = "b2222222-2222-4222-8222-222222222222";
+        let request=from_value(&json!({"email":"new@example.org","display_name":"","role":"lecturer","idempotency_key":key})).unwrap();
+        let mut record = json!({"email":"NEW@example.org","display_name":"Alex","role":"participant","organisation_id":org});
+        let target = retry_target(&record, &request).unwrap();
+        assert_eq!(target.organisation_id.as_deref(), Some(org));
+        assert_eq!(target.role, "participant");
+        assert_eq!(target.display_name, "Alex");
+        assert_eq!(target.idempotency_key, key);
+        record["email"] = json!("unrelated@example.org");
+        assert!(retry_target(&record, &request).is_none());
+        record["email"] = json!("new@example.org");
+        record["organisation_id"] = Value::Null;
+        assert!(retry_target(&record, &request).is_none());
+    }
+
+    #[test]
     fn invitation_projection_requires_core_fields() {
         assert!(from_value(&json!({"email":"a@b.test","display_name":"A","idempotency_key":"k","role":"lecturer"})).is_some());
         assert!(
             from_value(&json!({"email":"a@b.test","display_name":"A","role":"lecturer"})).is_none()
         );
+        // The normalizer may omit an organisation for individual invitations,
+        // but a present value must retain its string value in the projection.
+        let individual = from_value(&json!({"email":"a@b.test","display_name":"A","idempotency_key":"k","role":"lecturer","organisation_id":null})).unwrap();
+        assert_eq!(individual.organisation_id, None);
+        let company = from_value(&json!({"email":"a@b.test","display_name":"A","idempotency_key":"k","role":"participant","organisation_id":"org-1"})).unwrap();
+        assert_eq!(company.organisation_id.as_deref(), Some("org-1"));
+        for malformed in [
+            json!({"email":1,"display_name":"A","idempotency_key":"k","role":"lecturer"}),
+            json!({"email":"a@b.test","display_name":"A","idempotency_key":"k","role":null}),
+        ] {
+            assert!(from_value(&malformed).is_none());
+        }
     }
 }

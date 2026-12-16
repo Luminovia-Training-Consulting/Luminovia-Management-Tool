@@ -80,10 +80,17 @@ pub(super) fn run(profile: &OsStr) -> io::Result<()> {
         plan
     } else {
         let (backend, assets) = owners::render(&input, profile)?;
+        let web = gateway::native_web(
+            input
+                .get("web")
+                .and_then(Value::as_str)
+                .ok_or_else(missing)?,
+        )?;
+        input.insert("web".into(), Value::String(web));
         let standalone = profile == "5";
         let owners = owners::declarations(if standalone { 5 } else { 4 })?;
         let runtime = metadata(&input, &backend, standalone, None)?;
-        json!({"compose":backend,"runtime":runtime,"owners":owners,"assets":assets})
+        json!({"compose":backend,"web":input["web"],"runtime":runtime,"owners":owners,"assets":assets})
     };
     serde_json::to_writer(io::stdout().lock(), &response)?;
     Ok(())

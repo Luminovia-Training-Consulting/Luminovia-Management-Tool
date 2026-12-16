@@ -60,7 +60,7 @@ import {
   installationBrand,
   type InstallationBrand,
 } from "../../lib/installation-brand.ts";
-import accountOpenApi from "../../../backend/src/contracts/accounts.json";
+import accountOpenApi from "../../../backend/src/contracts/accounts.json" with { type: "json" };
 import {
   analyticsAccessSchema,
   analyticsReportSchema,

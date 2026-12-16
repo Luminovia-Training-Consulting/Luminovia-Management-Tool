@@ -236,7 +236,13 @@ mod linux {
                     if !relay {
                         return Err("installation_profile_mismatch");
                     }
-                    native_inputs::validate(files.iter().filter_map(Value::as_str), Some(compose))
+                    // Earlier native packages included the disabled reset tool.
+                    // It may be present in upgrade evidence, never in the candidate.
+                    let previous = files
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .filter(|path| !native_inputs::LEGACY_RESET.contains(path));
+                    native_inputs::validate(previous, Some(compose))
                         .map_err(|_| "installation_profile_mismatch")?;
                 }
                 if (functions && (edge != 0 || delivery != 0)) || (relay && python_relay) {

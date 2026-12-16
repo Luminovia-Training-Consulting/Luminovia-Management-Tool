@@ -43,6 +43,14 @@ pub(super) const BOOTSTRAP: &[(&str, &str)] = &[
 
 pub(super) const NOTICES: &str = "deploy/hostinger/licenses/DejaVu/";
 
+// Only a previously installed inventory can still contain these entries.
+// The full reset replays historical migrations and is disabled in storage mode.
+pub(super) const LEGACY_RESET: &[&str] = &[
+    "deploy/hostinger/reset-live.py",
+    "deploy/hostinger/luminovia-web-reset.socket",
+    "deploy/hostinger/luminovia-web-reset@.service",
+];
+
 // Host lifecycle tools are not application workers. A new Python file
 // must never silently become part of a native application release.
 fn host_tool(path: &str) -> bool {
@@ -53,7 +61,6 @@ fn host_tool(path: &str) -> bool {
                 | "maintenance/pg_preflight.py"
                 | "maintenance/atomic_recovery.py"
                 | "backups/complete_backup.py"
-                | "reset-live.py"
                 | "maintenance/deployment_monitor.py"
         )
     )
@@ -93,6 +100,7 @@ pub(super) fn inventory<'a>(
             .rsplit_once('.')
             .map(|(_, ext)| ext.to_ascii_lowercase());
         if !path.starts_with("deploy/hostinger/")
+            || LEGACY_RESET.contains(&path)
             || !files.insert(path)
             || path.split('/').any(|p| matches!(p, "" | "." | ".."))
             || path.contains(['\\', '\0'])

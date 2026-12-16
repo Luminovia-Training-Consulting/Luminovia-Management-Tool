@@ -229,9 +229,18 @@ test("Edge-free releases require the Rust monitor even when legacy monitor input
     put(upstream + "envoy.yaml", "dynamic_resources: {}");
     put(upstream + "cds.yaml", "legacy functions cluster");
     put(upstream + "lds.template.yaml", "legacy functions listener");
+    const reset = ["reset-live.py", "luminovia-web-reset.socket", "luminovia-web-reset@.service"]
+        .map(name => "deploy/hostinger/" + name);
+    for (const file of reset) put(file, "legacy reset");
     const files = new Map();
     collectRuntimeFiles(root, files, false);
     assert(files.has(upstream + "cds.yaml"));
+    const transitional = new Map();
+    collectRuntimeFiles(root, transitional, false, true);
+    for (const file of reset) {
+        assert(files.has(file));
+        assert(!transitional.has(file));
+    }
     assert.equal(files.get(monitor), join(root, monitor));
     assert.equal(files.get(service), join(root, service));
     assert.throws(() => collectRuntimeFiles(root, new Map(), true), /native-monitor-launcher/);
@@ -242,6 +251,7 @@ test("Edge-free releases require the Rust monitor even when legacy monitor input
     }
     const native = new Map();
     collectRuntimeFiles(root, native, true);
+    for (const file of reset) assert(!native.has(file));
     assert(native.has(upstream + "docker-entrypoint.sh"));
     assert(native.has(upstream + "envoy.yaml"));
     assert(!native.has(upstream + "cds.yaml"));

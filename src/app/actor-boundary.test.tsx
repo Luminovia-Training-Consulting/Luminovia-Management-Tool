@@ -74,48 +74,48 @@ vi.mock("../lib/supabase", () => ({
         return { error: null };
       },
     },
-    rpc: async (name: string) => ({
-      data:
-        name === "portal_access"
-          ? true
-          : name === "get_my_permissions"
-            ? state.permissions
-            : name === "knowledge_access"
-              ? { can_author: !state.roles.includes("client") }
-              : [],
-      error:
-        name === "portal_access" && state.initialPassword
-          ? { code: "PT428" }
-          : null,
-    }),
-    from: (table: string) => {
-      const builder: Record<string, unknown> = {};
-      for (const method of [
-        "select",
-        "eq",
-        "order",
-        "limit",
-        "maybeSingle",
-        "range",
-        "abortSignal",
-      ])
-        builder[method] = () => builder;
-      builder.then = (resolve: (value: unknown) => unknown) =>
+    rpc(name: string, args?: { p_lookup?: string; user?: string }) {
+      const read = () => {
+        switch (name) {
+          case "portal_access":
+            return true;
+          case "get_my_permissions":
+            return state.permissions;
+          case "knowledge_access":
+            return { can_author: !state.roles.includes("client") };
+          case "session_directory":
+            if (args?.user !== state.actor) throw new Error("unexpected actor");
+            if (args.p_lookup === "roles") return [...state.roles];
+            if (args.p_lookup === "profile")
+              return {
+                id: state.actor,
+                active: true,
+                display_name: "Fictional User",
+                time_zone: "Europe/Berlin",
+              };
+            throw new Error("unexpected session directory lookup");
+          default:
+            return [];
+        }
+      };
+      return Object.assign(
         Promise.resolve({
-          data:
-            table === "profiles"
-              ? {
-                  id: state.actor,
-                  active: true,
-                  display_name: "Fictional User",
-                  time_zone: "Europe/Berlin",
-                }
-              : table === "user_roles"
-                ? state.roles.map((role) => ({ role }))
-                : [],
-          error: null,
-        }).then(resolve);
-      return builder;
+          data: read(),
+          error:
+            name === "portal_access" && state.initialPassword
+              ? { code: "PT428" }
+              : null,
+        }),
+        {
+          abortSignal(signal: AbortSignal) {
+            signal.throwIfAborted();
+            return this;
+          },
+          setHeader() {
+            return this;
+          },
+        },
+      );
     },
   }),
 }));

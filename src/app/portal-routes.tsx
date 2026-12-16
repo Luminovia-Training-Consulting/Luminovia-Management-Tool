@@ -126,16 +126,23 @@ const WhiteLabelSetupPage = lazy(() =>
     default: module.WhiteLabelSetupPage,
   })),
 );
-const PlatformResetPage = lazy(() =>
-  import("../features/admin/platform-reset").then((module) => ({
-    default: module.PlatformResetPage,
-  })),
-);
-const PlatformResetStatus = lazy(() =>
-  import("../features/admin/platform-reset").then((module) => ({
-    default: module.PlatformResetStatus,
-  })),
-);
+// Storage-only installations have no legacy schema replay or reset socket.
+// AdminNavigation denies reset links. Old status links return to administration.
+const ResetUnavailable = () => <Navigate to="/admin" replace />;
+const PlatformResetPage = import.meta.env.PORTAL_STORAGE_ONLY
+  ? ResetUnavailable
+  : lazy(() =>
+      import("../features/admin/platform-reset").then((module) => ({
+        default: module.PlatformResetPage,
+      })),
+    );
+const PlatformResetStatus = import.meta.env.PORTAL_STORAGE_ONLY
+  ? ResetUnavailable
+  : lazy(() =>
+      import("../features/admin/platform-reset").then((module) => ({
+        default: module.PlatformResetStatus,
+      })),
+    );
 const AssignmentCustomerSettingsPage = lazy(() =>
   import("../features/admin/assignment-customer-settings").then((module) => ({
     default: module.AssignmentCustomerSettingsPage,

@@ -47,10 +47,12 @@ const REQUIRED_FILES = [
     "deploy/hostinger/backups/database-summary.sql",
     "deploy/hostinger/backups/extension-recovery.json",
 ];
-const OPTIONAL_FILES = [
+const LEGACY_RESET = [
     "deploy/hostinger/reset-live.py",
     "deploy/hostinger/luminovia-web-reset.socket",
     "deploy/hostinger/luminovia-web-reset@.service",
+];
+const OPTIONAL_FILES = [
     PG_PROOF,
     "deploy/hostinger/backups/luminovia-complete-backup.service",
     "deploy/hostinger/backups/luminovia-complete-backup.timer",
@@ -66,7 +68,7 @@ const NATIVE_MONITOR = new Map([
     ["deploy/hostinger/maintenance/luminovia-deployment-monitor.timer", "deploy/hostinger/maintenance/luminovia-deployment-monitor.timer"],
 ]);
 
-export function collectRuntimeFiles(sourceRoot, collected, noEdge) {
+export function collectRuntimeFiles(sourceRoot, collected, noEdge, storageOnly = noEdge) {
     const upstreamGateway = "deploy/hostinger/supabase/upstream/volumes/api/envoy";
     if (noEdge) {
         // The listener and cluster definitions come from selfhost/envoy.
@@ -81,10 +83,12 @@ export function collectRuntimeFiles(sourceRoot, collected, noEdge) {
         collectTree(sourceRoot, upstreamGateway, upstreamGateway, collected);
     }
     const required = noEdge ? REQUIRED_FILES : [...REQUIRED_FILES, ...LEGACY_RUNTIME_INPUTS];
-    for (const file of [...required, ...OPTIONAL_FILES]) {
+    // The full reset can only recreate a legacy database from migrations.
+    const optional = storageOnly ? OPTIONAL_FILES : [...OPTIONAL_FILES, ...LEGACY_RESET];
+    for (const file of [...required, ...optional]) {
         const replacement = noEdge && NATIVE_MONITOR.get(file);
         const source = join(sourceRoot, replacement || file);
-        if (!replacement && OPTIONAL_FILES.includes(file) && !existsSync(source)) continue;
+        if (!replacement && optional.includes(file) && !existsSync(source)) continue;
         plainFile(source, sourceRoot);
         safePath(file);
         collected.set(file, source);
@@ -450,6 +454,8 @@ function renderRuntime(run, inputs, nativeCompose) {
             throw new Error("Missing Edge retirement plan.");
         return plan;
     }
+    if (typeof plan.web !== "string" || !plan.web.endsWith("\n") || !plan.web.includes("PORTAL_CADDY_RESET_PROFILE: portal_no_reset"))
+        throw new Error("Missing native web Compose input.");
     if (typeof compose !== "string" || !compose.endsWith("\n"))
         throw new Error("Missing rendered Compose input.");
     if (owners?.schemaVersion !== (nativeCompose ? 5 : 4))
@@ -460,6 +466,7 @@ function renderRuntime(run, inputs, nativeCompose) {
 }
 
 const COMPOSE_TOOL = "scripts/revamp/migration-history";
+const WEB_COMPOSE = "deploy/hostinger/compose.yml";
 const COMPOSE_FILE = "deploy/hostinger/selfhost/compose.yml";
 
 function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, inputs) {
@@ -501,10 +508,11 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, 
         const plan = preparePlanner(workspace, cargo, build);
         const {groups, services} = plan("release-targets", {nativeCompose});
         serviceInputs(sourceRoot, workspace, commit, services, artifacts, inputs);
-        const {runtime, owners, omit = [], compose, assets} =
+        const {runtime, owners, omit = [], compose, web, assets} =
             renderRuntime(plan, inputs, nativeCompose);
         if (noEdge) {
             artifacts.set(COMPOSE_FILE, Buffer.from(compose));
+            artifacts.set(WEB_COMPOSE, Buffer.from(web));
             for (const [path, content] of Object.entries(assets)) {
                 safePath(path);
                 if (!path.startsWith("deploy/hostinger/") || artifacts.has(path) ||
@@ -983,7 +991,7 @@ export function createRelease(options) {
         collected,
         true,
     );
-    collectRuntimeFiles(sourceRoot, collected, noEdge);
+    collectRuntimeFiles(sourceRoot, collected, noEdge, storageOnly);
     for (const kind of [
         "invite",
         "recovery",
@@ -1082,7 +1090,7 @@ export function createRelease(options) {
             };
             const reviewed = name => new TextDecoder("utf-8", {fatal: true}).decode(reviewedBytes(name));
             runtimeInputs.backend = reviewed(COMPOSE_FILE);
-            runtimeInputs.web = reviewed("deploy/hostinger/compose.yml");
+            runtimeInputs.web = reviewed(WEB_COMPOSE);
             runtimeInputs.provenance = JSON.parse(reviewed("deploy/hostinger/selfhost/postgres-upgrade-provenance.json"));
             if (collected.has(PG_PROOF)) {
                 runtimeInputs.proof = JSON.parse(reviewed(PG_PROOF));
@@ -1139,6 +1147,13 @@ export function createRelease(options) {
             for (const path of built.omit) {
                 if (!storageOnly || noEdge || !path.startsWith("supabase/functions/") || !collected.delete(path))
                     throw new Error("Unexpected native retirement path.");
+            }
+            if (noEdge) {
+                // The Rust planner reviewed the original web service inventory
+                // and rendered its replacement with the reset socket disabled.
+                if (!built.artifacts.has(WEB_COMPOSE)) throw new Error("Missing native web service.");
+                checkedInputs.delete(WEB_COMPOSE);
+                collected.delete(WEB_COMPOSE);
             }
             for (const [path, data] of built.artifacts) {
                 if (generated.has(path) || collected.has(path)) throw new Error("Duplicate release path.");

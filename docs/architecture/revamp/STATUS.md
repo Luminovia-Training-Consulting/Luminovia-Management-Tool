@@ -2064,3 +2064,27 @@ the VAPID signature and audience, and check mixed DNS answers, retry dates,
 lease identity and completion errors. They run offline. The browser service
 worker still handles the current device binding and notification clicks.
 These tests do not establish that a production provider accepted a message.
+
+### Retiring the hosted schema reset
+
+The reset service rebuilds the legacy database by replaying migrations.
+Storage-only packages omit its Python executable, socket and service unit.
+Profiles 4 and 5 also select the fixed HTTP 404 handler in the web service
+configuration. The Rust installer checks new input inventories separately
+from evidence of an older installation that shipped the disabled service.
+This packaging change does not operate on a running database or remove
+systemd units from an existing machine.
+
+The storage-only browser build omits the reset form and hides its navigation
+entry. Scoped deletion remains available to eligible administrators. Mixed
+builds retain the original form and explicit confirmation. The route tests
+load roles and profiles through the session directory contract in both
+profiles.
+
+### Account reservations
+
+The account gateway uses the identity worker's local projection to select the
+account or company participant reservation. Only Supabase Auth receives the
+password. The gateway returns a limited receipt on replay. A pending creation
+requires an existing Auth user matching the approved reservation and email.
+An Academy correction also checks the replacement address before sending.

@@ -224,7 +224,7 @@ export function administrationLinks(
       label: "fullPlatformReset",
       description: "adminDestination_fullPlatformReset",
       area: "platform",
-      visible: administrator,
+      visible: administrator && !import.meta.env.PORTAL_STORAGE_ONLY,
       placement: "danger",
     },
   ];

@@ -1,4 +1,4 @@
-import portal from "../../../backend/src/contracts/portal.json";
+import portal from "../../../backend/src/contracts/portal.json" with { type: "json" };
 
 type PortalHttpMethod = "GET" | "PUT" | "PATCH" | "DELETE";
 type PortalHttpAction = {
@@ -16,7 +16,9 @@ const {
   portalHttpPutTargets,
   portalHttpPutVersions,
 } = portal as {
-  portalHttpActions: Readonly<Record<string, Partial<Record<PortalHttpWriteMethod, PortalHttpAction>>>>;
+  portalHttpActions: Readonly<
+    Record<string, Partial<Record<PortalHttpWriteMethod, PortalHttpAction>>>
+  >;
   portalHttpMethods: Readonly<Record<string, PortalHttpMethod>>;
   portalHttpPutTargets: Readonly<Record<string, string>>;
   portalHttpPutVersions: Readonly<Record<string, string>>;

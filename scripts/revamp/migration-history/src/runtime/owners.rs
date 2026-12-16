@@ -190,6 +190,9 @@ mod tests {
             native_inputs::inventory(six.filter(|name| !name.ends_with("/jwt.sql")), Some(true))
                 .is_err()
         );
+        for retired in native_inputs::LEGACY_RESET {
+            assert!(storage_paths(paths.clone().chain([*retired])).is_err());
+        }
         for retired in [
             "supabase/functions/files/index.ts",
             "deploy/hostinger/selfhost/runtime/index.ts",
