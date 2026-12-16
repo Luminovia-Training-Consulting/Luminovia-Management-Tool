@@ -78,11 +78,8 @@ async fn target(db: &mut PgConnection, key: &str) -> Result<()> {
     Ok(())
 }
 async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -> Result<()> {
-    sqlx::query(crate::admin_activity::BLOCK_LOG_EVENTS)
-        .bind(format!("training_block.{action}"))
-        .bind(key)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::BLOCK_LOG_EVENTS
+        .record(db, format!("training_block.{action}"), key, &details)
         .await?;
     Ok(())
 }

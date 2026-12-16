@@ -88,11 +88,8 @@ fn day(value: &str) -> Result<Date> {
 }
 async fn audit(db: &mut PgConnection, event: &str, id: &str, details: Value) -> Result<()> {
     crate::invoice_repository::receipts::decision(db, event, id, &details).await?;
-    sqlx::query(crate::admin_activity::SERIES_WRITE_AUDIT)
-        .bind(event)
-        .bind(id)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::SERIES_WRITE_AUDIT
+        .record(db, event, id, &details)
         .await?;
     Ok(())
 }

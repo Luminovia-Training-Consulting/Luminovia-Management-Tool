@@ -157,11 +157,8 @@ pub(super) async fn start(db: &mut PgConnection, q: Start) -> Result<Value> {
     Ok(Value::Null)
 }
 async fn audit(db: &mut PgConnection, action: &str, key: &str, data: Value) -> Result<()> {
-    sqlx::query(crate::admin_activity::PATH_ENROL_AUDIT)
-        .bind(action)
-        .bind(key)
-        .bind(data.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::PATH_ENROL_AUDIT
+        .record(db, action, key, &data)
         .await?;
     Ok(())
 }

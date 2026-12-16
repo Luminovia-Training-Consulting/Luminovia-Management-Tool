@@ -77,11 +77,8 @@ pub(super) async fn audit(
     action: &str,
     details: Value,
 ) -> Result<()> {
-    sqlx::query(crate::admin_activity::PATH_WRITE_AUDIT)
-        .bind(action)
-        .bind(pid)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::PATH_WRITE_AUDIT
+        .record(db, action, pid, &details)
         .await?;
     Ok(())
 }

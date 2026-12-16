@@ -70,11 +70,8 @@ async fn serial(db: &mut PgConnection, k: String) -> Result<()> {
     Ok(())
 }
 async fn audit(db: &mut PgConnection, event: &str, target: &str, data: Value) -> Result<()> {
-    sqlx::query(crate::admin_activity::WS_LOCK_AUDIT)
-        .bind(event)
-        .bind(target)
-        .bind(data.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::WS_LOCK_AUDIT
+        .record(db, event, target, &data)
         .await?;
     Ok(())
 }

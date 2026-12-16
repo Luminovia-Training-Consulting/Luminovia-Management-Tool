@@ -34,9 +34,8 @@ pub(super) fn source(
     (_, fields, table, restriction, grants): Definition,
     enabled: bool,
 ) -> io::Result<()> {
-    let mut statements = sql::AUDITS
-        .iter()
-        .filter_map(|&(view, query)| (view == name).then_some(query))
+    let mut statements = sql::audits()
+        .filter_map(|(view, query)| (view == name).then_some(query))
         .peekable();
     if statements.peek().is_none() {
         return Ok(());
@@ -70,11 +69,7 @@ pub(super) fn source(
 /// granted for limited reading cannot alter the set of facts recorded.
 pub(super) fn commands(out: &mut impl Write, login: &str) -> io::Result<()> {
     let writer = format!("session_user='{login}'::name");
-    let signed = gate(
-        &writer,
-        "authenticated",
-        sql::AUDITS.iter().map(|&(_, q)| q),
-    );
+    let signed = gate(&writer, "authenticated", sql::audits().map(|(_, q)| q));
     // The scoped file publisher binds its actor separately and has no user JWT.
     // Its signed statement must still resolve the licensed active administrator.
     let publisher = gate(

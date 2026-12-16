@@ -1,5 +1,6 @@
 use super::*;
 use crate::invoice_repository::period as clock;
+mod dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Assign {
@@ -17,14 +18,11 @@ pub(super) async fn assign(db: &mut PgConnection, p: Assign) -> Result<Value> {
     if !a.manager {
         return Err(DENIED);
     }
-    let locked:Vec<String>=sqlx::query_scalar("select id::text from private.start_assign_profiles where id in(auth.uid(),$1::text::uuid,$2::text::uuid) order by id for share").bind(&who).bind(&backup).fetch_all(&mut *db).await?;
+    let locked = dao::lock_profiles(db, &who, backup.as_deref()).await?;
     if !locked.contains(&a.key) || !actor(db).await?.manager {
         return Err(DENIED);
     }
-    sqlx::query("select id from private.start_assign_run for update")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    dao::lock_run(db).await?.ok_or(DENIED)?;
     if !locked.contains(&who)
         || backup
             .as_ref()
@@ -32,7 +30,7 @@ pub(super) async fn assign(db: &mut PgConnection, p: Assign) -> Result<Value> {
     {
         return Err(BAD);
     }
-    let saved:Option<(String,Option<String>,i32)>=sqlx::query_as("select responsible_user_id::text,backup_user_id::text,version from private.start_assign_policy where course_run_id=$1::text::uuid").bind(&key).fetch_optional(&mut *db).await?;
+    let saved = dao::saved_policy(db, &key).await?;
     if let Some((person, other, version)) = &saved
         && person == &who
         && other == &backup
@@ -44,29 +42,8 @@ pub(super) async fn assign(db: &mut PgConnection, p: Assign) -> Result<Value> {
         return Err(STALE);
     }
     let next = p.p_version.checked_add(1).ok_or(STALE)?;
-    sqlx::query(crate::activity_facts_sql::START_POLICY)
-        .bind(key)
-        .bind(who)
-        .bind(backup)
-        .bind(next)
-        .execute(db)
-        .await?;
+    dao::save_policy(db, key, who, backup, next).await?;
     Ok(json!(next))
-}
-// Only planning needs policy data. Fetch it with the scoped run list so
-// ownership never causes a separate database request per item.
-macro_rules! runs {
-    ($($tail:literal),+) => {concat!("select r.id::text,r.organisation_id::text,r.time_zone,r.delivery_type,
-        r.title,r.organisation_name,r.customer,r.company_only,r.preparation_deadline::text ",$($tail),+)}
-}
-macro_rules! planned {
-    ($tail:literal) => {
-        runs!(
-            ",p.responsible,p.backup,p.version,p.responsible_id::text,p.backup_id::text
-        from private.start_run_index_v2 r left join private.start_policies p on p.course_run_id=r.id ",
-            $tail
-        )
-    };
 }
 async fn courses(
     db: &mut PgConnection,
@@ -76,17 +53,10 @@ async fn courses(
 ) -> Result<(Vec<PgRow>, facts::Windows)> {
     if let Some(key) = key {
         target(db, key).await?;
-        let sql = if planning {
-            sqlx::query("select id from private.start_allowed where id=$1::text::uuid")
-                .bind(key)
-                .fetch_optional(&mut *db)
-                .await?
-                .ok_or(DENIED)?;
-            planned!("where r.id=$1::text::uuid")
-        } else {
-            runs!("from private.start_run_index_v2 r where r.id=$1::text::uuid")
-        };
-        let selected = sqlx::query(sql).bind(key).fetch_all(&mut *db).await?;
+        if planning {
+            dao::allowed(db, key).await?.ok_or(DENIED)?;
+        }
+        let selected = dao::selected(db, key, planning).await?;
         if !planning && selected.is_empty() {
             return Err(DENIED);
         }
@@ -97,24 +67,7 @@ async fn courses(
     // the range can still exclude the course from the planning window.
     let lower = clock::shift(at, if planning { -86400 } else { -30 * 86400 })?;
     let upper = clock::shift(at, 7 * 86400)?;
-    let rows = if planning {
-        bounded(
-            sqlx::query(planned!(
-                "where not r.company_only and r.offered and exists(
-            select from private.start_run_times s where s.course_run_id=r.id
-            and s.starts_at between $1::text::timestamptz and $2::text::timestamptz) limit 50001"
-            ))
-            .bind(utc(lower))
-            .bind(utc(upper))
-            .fetch_all(&mut *db)
-            .await?,
-        )?
-    } else {
-        bounded(sqlx::query(runs!("from private.start_run_index_v2 r where not r.company_only and
-            (not exists(select from private.start_run_times s where s.course_run_id=r.id)
-            or exists(select from private.start_run_times s where s.course_run_id=r.id and s.ends_at>=$1::text::timestamptz)) limit 50001"))
-            .bind(utc(lower)).fetch_all(&mut *db).await?)?
-    };
+    let rows = bounded(dao::range(db, utc(lower), planning.then(|| utc(upper))).await?)?;
     let times = facts::windows(db, &rows).await?;
     let mut ranked = Vec::with_capacity(rows.len());
     for row in rows {
@@ -155,13 +108,7 @@ pub(super) async fn planning(db: &mut PgConnection, p: Course) -> Result<Value> 
     }
     let mut staff = Vec::new();
     if key.is_some() && a.manager {
-        let names: Vec<(String, String)> = bounded(
-            sqlx::query_as(
-                "select id::text,name from private.start_staff order by name,id limit 50001",
-            )
-            .fetch_all(&mut *db)
-            .await?,
-        )?;
+        let names = bounded(dao::staff(db).await?)?;
         staff = names
             .into_iter()
             .map(|(id, name)| json!({"id":id,"name":name}))

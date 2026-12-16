@@ -256,11 +256,8 @@ fn patch(input: &Value, snapshot: &Value) -> Result<Patch> {
     Ok(delta)
 }
 async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -> Result<()> {
-    sqlx::query(crate::admin_activity::CORRECT_AUDIT)
-        .bind(action)
-        .bind(key)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::CORRECT_AUDIT
+        .record(db, action, key, &details)
         .await?;
     Ok(())
 }

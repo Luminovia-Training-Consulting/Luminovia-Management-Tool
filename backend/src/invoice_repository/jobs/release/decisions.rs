@@ -105,11 +105,8 @@ impl Decision {
     }
     async fn audit(&self, db: &mut PgConnection, action: &str, mut details: Value) -> Result<()> {
         details["job_id"] = json!(self.job);
-        sqlx::query(crate::admin_activity::DECISION_WRITE_AUDIT)
-            .bind(action)
-            .bind(&self.claim)
-            .bind(details.to_string())
-            .execute(db)
+        crate::invoice_repository::journal_dao::DECISION_WRITE_AUDIT
+            .record(db, action, &self.claim, &details)
             .await?;
         Ok(())
     }

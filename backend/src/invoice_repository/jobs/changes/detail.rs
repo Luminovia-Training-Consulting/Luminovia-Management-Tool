@@ -37,17 +37,14 @@ async fn eligible(
 ) -> Result<Value> {
     let actor = Actor::load(db).await?;
     let mut out = vec![];
-    let mut at = None::<String>;
-    let mut cursor = None::<String>;
+    let mut cursor = None;
     while out.len() < 250 {
-        let rows=sqlx::query("select c.id::text,c.created_at::text,c.course_run_id::text from private.change_claims c where c.status='confirmed'
- and ($1::text is null or c.job_id=$1::text::uuid) and ($2::text is null or c.id=$2::text::uuid)
- and ($3::text is null or c.created_at<$3::text::timestamptz or (c.created_at=$3::text::timestamptz and c.id>$4::text::uuid))
- and exists(select from private.change_allocations s where s.claim_id=c.id)
- order by c.created_at desc,c.id limit 250").bind(&job).bind(&claim).bind(at).bind(cursor).fetch_all(&mut *db).await?;
+        let rows = dao::eligible_claims(db, job.as_deref(), claim.as_deref(), cursor).await?;
         let Some(last) = rows.last() else { break };
-        at = Some(text(last, "created_at")?.to_owned());
-        cursor = Some(text(last, "id")?.to_owned());
+        cursor = Some((
+            text(last, "created_at")?.to_owned(),
+            text(last, "id")?.to_owned(),
+        ));
         let keys = rows
             .iter()
             .map(|r| Ok(text(r, "id")?.to_owned()))
@@ -191,9 +188,9 @@ pub(super) fn project(
                 && !grouped
                 && !flag(&s.row, "company_internal")?;
             a.reviewer
-                && flag(r, "manager_self")?
+                && optional(r, "manager_approved_by")? == Some(a.id.as_str())
                 && !teacher
-                && !flag(r, "lecturer_approved")?
+                && optional(r, "lecturer_approved_at")?.is_none()
                 && (funds || commission)
         } else {
             a.correction && !grouped && funds && direct_only(&old, &new, fee, schedule, money)?
@@ -212,7 +209,7 @@ pub(super) fn project(
  "can_withdraw":!review&&own&&matches!(status,"draft"|"submitted"|"awaiting_response"|"accepted"),
  "can_apply_direct_correction":can_correct,"can_direct_fee_correct":draft&&fee,"can_direct_schedule_correct":draft&&schedule,
  "direct_fee_correction":s.staff&&new.get("direct_fee_correction").is_some(),"direct_schedule_correction":s.staff&&new.get("direct_schedule_correction").is_some(),
- "manager_approved":flag(r,"manager_approved")?,"lecturer_approved":flag(r,"lecturer_approved")?,"applied_as_correction":flag(r,"corrected")?,
+ "manager_approved":optional(r,"manager_approved_at")?.is_some(),"lecturer_approved":optional(r,"lecturer_approved_at")?.is_some(),"applied_as_correction":flag(r,"corrected")?,
  "retire_session_id":null,"retired_session":null,"events":events});
     for k in ["created_at", "updated_at", "applied_at"] {
         v[k] = json!(optional(r, k)?.map(instant).transpose()?);
@@ -270,14 +267,7 @@ async fn list(
     history: Option<bool>,
 ) -> Result<Value> {
     let actor = Actor::load(db).await?;
-    let rows=sqlx::query("select v.id::text,claim_id::text,status::text,created_at::text,reason,requires_coordination,group_id::text,review,
- run_id,original::text,proposed::text,version,requester_id::text,lecturer_id::text,staff_direct,company_review_price::text,company_review_patch::text,
- manager_approved_by is not distinct from auth.uid() manager_self,manager_approved_at is not null manager_approved,
- lecturer_approved_at is not null lecturer_approved,updated_at::text,applied_at::text,requested_by_customer,corrected
-  ,(select x.lecturer_name from private.change_visible x where x.id=v.id) lecturer_name
- from private.change_details v where ($1::text is null or v.id=$1::text::uuid)
- and ($2::boolean is null or (status in ('applied','rejected','withdrawn'))=$2)
- order by v.created_at desc,v.id limit 250").bind(&target).bind(history).fetch_all(&mut *db).await?;
+    let rows = dao::details(db, target.as_deref(), history).await?;
     if rows.is_empty() {
         return if target.is_some() {
             Err(DENIED)
@@ -293,9 +283,12 @@ async fn list(
     };
     let sources = source::load(db, &keys("claim_id")?).await?;
     let mut events = HashMap::<String, Vec<PgRow>>::new();
-    for e in bounded(sqlx::query("select change_id::text,action,created_at::text,actor_id::text,note,display_name from private.change_events e where change_id=any($1::text[]::uuid[]) order by e.created_at,e.id limit 50001").bind(keys("id")?).fetch_all(&mut *db).await?)?{
- events.entry(text(&e,"change_id")?.to_owned()).or_default().push(e);
- }
+    for e in bounded(dao::events(db, &keys("id")?).await?)? {
+        events
+            .entry(text(&e, "change_id")?.to_owned())
+            .or_default()
+            .push(e);
+    }
     let desk = history.is_some();
     let mut items = Vec::new();
     for r in rows {

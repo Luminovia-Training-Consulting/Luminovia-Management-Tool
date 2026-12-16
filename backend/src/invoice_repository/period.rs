@@ -231,9 +231,9 @@ pub(super) fn deadline(at: Timestamp, seconds: i64) -> Result<String, ReadError>
 
 /// Reduce authorized timestamps without materializing a schedule. The caller
 /// decides what an empty schedule means and whether equality closes a window.
-async fn session_boundary(
+async fn session_boundary<A: sqlx::IntoArguments<Postgres>>(
     db: &mut sqlx::PgConnection,
-    query: Query<'_, Postgres, PgArguments>,
+    query: Query<'_, Postgres, A>,
     pick: fn(Timestamp, Timestamp) -> Timestamp,
 ) -> Result<Option<Timestamp>, ReadError> {
     let mut rows = query.fetch(db);
@@ -245,16 +245,16 @@ async fn session_boundary(
     Ok(boundary)
 }
 
-pub(super) async fn first_session_start(
+pub(super) async fn first_session_start<A: sqlx::IntoArguments<Postgres>>(
     db: &mut sqlx::PgConnection,
-    query: Query<'_, Postgres, PgArguments>,
+    query: Query<'_, Postgres, A>,
 ) -> Result<Option<Timestamp>, ReadError> {
     session_boundary(db, query, Timestamp::min).await
 }
 
-pub(super) async fn final_end(
+pub(super) async fn final_end<A: sqlx::IntoArguments<Postgres>>(
     db: &mut sqlx::PgConnection,
-    query: Query<'_, Postgres, PgArguments>,
+    query: Query<'_, Postgres, A>,
 ) -> Result<Option<Timestamp>, ReadError> {
     session_boundary(db, query, Timestamp::max).await
 }

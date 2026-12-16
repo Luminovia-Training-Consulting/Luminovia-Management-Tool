@@ -192,11 +192,8 @@ async fn change(db: &mut PgConnection, p: Accept, user: String, accepting: bool)
     sqlx::query("insert into private.participant_change_receipt(actor_id,request_id,organisation_id,user_id,command,result)
         values(auth.uid(),$1::text::uuid,$2::text::uuid,$3::text::uuid,$4,$5::text::jsonb)")
         .bind(req).bind(&org).bind(&user).bind(command).bind(result.to_string()).execute(&mut *db).await?;
-    sqlx::query(crate::admin_activity::PARTICIPANT_CHANGE_AUDIT)
-        .bind(event)
-        .bind(org)
-        .bind(json!({"user_id":user,"version":version}).to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::PARTICIPANT_CHANGE_AUDIT
+        .record(db, event, org, &json!({"user_id":user,"version":version}))
         .await?;
     Ok(result)
 }

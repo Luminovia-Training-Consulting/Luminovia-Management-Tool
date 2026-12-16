@@ -336,7 +336,7 @@ async fn save(
     .await?;
     audit(
         db,
-        crate::admin_activity::MATERIAL_EDIT_AUDIT,
+        crate::invoice_repository::journal_dao::MATERIAL_EDIT_AUDIT,
         "course.material_metadata_revised",
         key,
         json!({"run_id":run,"version_id":text(&row,"file")?,"revision":next}),

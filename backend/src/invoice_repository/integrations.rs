@@ -62,11 +62,8 @@ async fn setting(db: &mut PgConnection, k: &str, value: &str) -> Result<()> {
     Ok(())
 }
 async fn audit(db: &mut PgConnection, action: &str, key: &str, details: Value) -> Result<()> {
-    sqlx::query(crate::admin_activity::INTEGRATION_LOCK_AUDIT)
-        .bind(action)
-        .bind(key)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::INTEGRATION_LOCK_AUDIT
+        .record(db, action, key, &details)
         .await?;
     Ok(())
 }

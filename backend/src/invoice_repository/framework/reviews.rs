@@ -76,11 +76,8 @@ pub(super) async fn list(db: &mut PgConnection) -> Result<Value> {
     Ok(Value::Array(items.into_values().collect()))
 }
 async fn audit(db: &mut PgConnection, id: &str, event: &str, details: Value) -> Result<()> {
-    sqlx::query(crate::admin_activity::EVALUATION_AUDIT)
-        .bind(event)
-        .bind(id)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::EVALUATION_AUDIT
+        .record(db, event, id, &details)
         .await?;
     Ok(())
 }

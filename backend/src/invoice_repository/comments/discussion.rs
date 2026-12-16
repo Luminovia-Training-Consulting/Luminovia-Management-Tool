@@ -261,11 +261,8 @@ pub(super) async fn moderate(db: &mut PgConnection, input: Moderate) -> Result<V
         .execute(&mut *db).await?;
     sqlx::query("update private.comment_moderate_row set hidden=$1,moderation_reason=$2,version=$3,updated_at=$4::text::timestamptz")
         .bind(hidden).bind(reason).bind(next).bind(action_at).execute(&mut *db).await?;
-    sqlx::query(crate::admin_activity::COMMENT_MODERATE_AUDIT)
-        .bind(audit)
-        .bind(&id)
-        .bind(json!({"reason":reason}).to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::COMMENT_MODERATE_AUDIT
+        .record(db, audit, &id, &json!({"reason":reason}))
         .await?;
     Ok(Value::Null)
 }

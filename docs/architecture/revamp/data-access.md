@@ -29,7 +29,8 @@ custom functions, identifiers and expressions before expanding its use.
 | Readiness | `readiness/tasks/dao.rs` | Check repeated request payloads and audit changes |
 | Academy | `academy/instructors/dao.rs` | Apply assignment policy and reject mismatched retries |
 | Topic groups | `topics/groups_dao.rs` | Select the allowed candidate set for the course type |
-| Changes | `jobs/changes/dao.rs` | Validate cursor inputs and build the next page |
+| Changes | `jobs/changes/dao.rs` | Validate cursor inputs, check approvals and shape event history |
+| Publication | `jobs/publish/dao.rs` | Validate publication windows, resolve guest status and compare replay receipts |
 | Notifications | `notification_create/dao.rs` | Establish transaction-local insert context before fan-out |
 | Webhooks | `webhook_worker/dao.rs` | Recheck revocation and licence facts before signing |
 | Preparation | `training/overview/dao.rs` and `training/readiness/dao.rs` | Rank the bounded page and evaluate checks |
@@ -41,7 +42,7 @@ custom functions, identifiers and expressions before expanding its use.
 All nine training DAOs now build statements with SeaQuery. Shared paper lookups use the exam paper DAO. Its
 readiness inputs and some delivery projections still return database rows.
 The inventory test checks for direct SQLx execution calls in the training
-module and the eight jobs areas listed above. It caps dynamic SQL assertions by file. It runs in the standard
+and course readiness modules and the nine jobs areas listed above. It caps dynamic SQL assertions by file. It runs in the standard
 Cargo test suite. New operations must use DAO methods with bound values.
 Keep business modules independent of SQL, including query strings.
 
@@ -74,26 +75,44 @@ comments and tests, miss aliases and generated code, and do not count
 queries executed in production. Review the reader's view definitions
 separately. A count of zero raw batch calls does not mean zero embedded SQL.
 
-The current inventory has 4,578 explicit SQLx query prefixes in 569
-source files. Of these, 124 occur in 27 files named `dao.rs` or ending in
+The current inventory has 4,526 explicit SQLx query prefixes in 565
+source files. Of these, 210 occur in 35 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 99 builder call
-sites in the reviewed DAOs. The remaining 4,479 SQLx markers form the
+markers alone cannot prove use of a builder. There are 178 builder call
+sites in the reviewed DAOs. The remaining 4,348 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
 | --- | ---: | ---: |
-| Nine jobs DAOs including change listing | 67 | 3 |
+| Ten jobs DAOs including change listing and detail | 86 | 5 |
 | Nine training DAOs | 29 | 0 |
 | Shared exam paper DAO | 3 | 0 |
+| Seven course readiness DAOs | 59 | 10 |
+| Shared journal DAO | 1 | 0 |
 
-The remaining three jobs calls write matching and briefing changes
-and audit events. The installer fingerprints the activity statements.
+The remaining five jobs calls write matching, briefing and publication
+changes and audit events. The installer fingerprints the activity statements.
 Keep linked activity writes atomic and preserve the reader's exact
-statement checks. Consent and company changes outside the listing DAO,
-the legacy readiness batch input and other direct calls still need work.
+statement checks. The ten remaining readiness calls use existing settings, policy, meeting
+and task statements including the shared task projection. Preserve their
+permissions and activity checks when replacing them. Consent and company
+changes outside the listing DAO still need work.
+
+Course readiness now uses a closed set of batch sources. The teaching
+DAO limits each owner’s page separately and streams excess rows. The
+confirmation DAO checks schedule and access changes on conflict. Advisory
+locks and transaction-local settings still use PostgreSQL primitives.
+The shared journal DAO builds one bound command per route for 49 routes.
+The activity and its optional journal event use the caller’s transaction.
+Runtime and installer derive the exact signed statement from the same
+builder. A change to its generated text requires refreshing the grants.
 
 ### Reader upgrade requirement
+
+Refresh the writer grants on both confirmation views for this release.
+The DAO supplies the preparation and confirmation timestamps on first
+insert and on subsequent changes. Earlier grants only allowed those
+fields on update. The path, lecturer and run restrictions still apply.
 
 The installer and runtime now share the projection builders for lecturer
 fees, confirmations and exam papers. A revision number, including a
@@ -107,7 +126,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The first scan flagged 1,263 files for review. Comments, documentation
+The current scan flagged 1,250 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.
@@ -125,6 +144,16 @@ locking, and one imports a validated mail snapshot. PostgreSQL
 does not accept a bound value in every identifier or utility statement
 position. Review the origin of each fragment before changing those paths.
 Never put request strings in an assertion.
+
+## Disposable local checks
+
+Set `LUMINOVIA_DAO_FIXTURE_SOCKET` to an isolated local PostgreSQL socket
+with a disposable `lum_saved_dao` database. The saved filter test expects
+the market views and a fixed authenticated actor. The confirmation test
+needs the same actor and writable day and access relations for the
+fixture run ending in `0001`. Both tests roll back their transactions.
+Run the two ignored tests explicitly with the Rust backend feature set
+above and `--lib -- --ignored saved_filter_round_trip confirmation_retries_preserve_newer_access`.
 
 ## Release boundaries
 

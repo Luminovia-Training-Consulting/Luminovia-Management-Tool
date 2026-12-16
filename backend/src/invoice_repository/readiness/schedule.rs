@@ -8,16 +8,7 @@ pub(super) async fn days(db: &mut PgConnection, run: &str) -> Result<Days> {
 pub(super) async fn days_with(batch: &mut Batch<'_>, run: &str, scope: Facts) -> Result<Days> {
     let mut slots = BTreeMap::<(String, String), BTreeMap<String, String>>::new();
     let mut count = 0;
-    for r in batch.rows(
-        facts_query!(
-            scope,
-            "select lecturer_id::text,id::text,starts_at::text,ends_at::text,time_zone,run_id::text as batch_id from ",
-            "start_allocations where run_id=any($1::text[]::uuid[]) limit $2"
-        ),
-        run,
-    )
-    .await?
-    {
+    for r in batch.rows(Source::Allocations(scope), run).await? {
         let who: &str = r.try_get(0)?;
         let slot: &str = r.try_get(1)?;
         let start = stamp(r.try_get(2)?)?;
@@ -65,7 +56,10 @@ pub(super) async fn delivery(db: &mut PgConnection, run: &str) -> Result<Value> 
     delivery_with(&mut Batch::single(db), run, Facts::Account).await
 }
 pub(super) async fn delivery_with(batch: &mut Batch<'_>, run: &str, scope: Facts) -> Result<Value> {
-    let r=batch.one(facts_query!(scope, "select time_zone,delivery_type,venue,meeting_url,url,company_platform,defaults::text,overrides_enabled,run_id::text as batch_id from ", "start_delivery where run_id=any($1::text[]::uuid[]) limit $2"),run).await?.ok_or(DENIED)?;
+    let r = batch
+        .one(Source::Delivery(scope), run)
+        .await?
+        .ok_or(DENIED)?;
     let zone: &str = r.try_get(0)?;
     let mode: &str = r.try_get(1)?;
     let venue: Option<&str> = r.try_get(2)?;
@@ -77,17 +71,7 @@ pub(super) async fn delivery_with(batch: &mut Batch<'_>, run: &str, scope: Facts
         let defaults = decode(raw)?;
         let enabled: bool = r.try_get(7)?;
         let mut complete = true;
-        for row in batch
-            .rows(
-                facts_query!(
-                    scope,
-                    "select id::text,config::text,run_id::text as batch_id from ",
-                    "start_delivery_slots where run_id=any($1::text[]::uuid[]) limit $2"
-                ),
-                run,
-            )
-            .await?
-        {
+        for row in batch.rows(Source::Overrides(scope), run).await? {
             let mut config = defaults.clone();
             let fields = config.as_object_mut().ok_or(INVALID)?;
             if enabled && let Some(data) = row.try_get::<Option<&str>, _>(1)? {
@@ -148,22 +132,7 @@ pub(super) async fn receipt(
     // sessions by all possible positions and allocations on the server.
     const MAX: usize = crate::invoice_repository::MAX_PAYMENTS;
     let rows = batch
-        .rows_with_limit(
-            facts_query!(
-                scope,
-                "select 'session' kind,id::text session_id,starts_at::text,ends_at::text,
-         null::text job_id,null::text person,run_id::text batch_id from ",
-                "training_slots where run_id=any($1::text[]::uuid[])
-         union all select 'position',course_session_id::text,starts_at::text,ends_at::text,
-         job_id::text,null::text,run_id::text from ",
-                "training_staff_slots where run_id=any($1::text[]::uuid[])
-         union all select 'assignment',null::text,starts_at::text,ends_at::text,
-         job_id::text,lecturer_id::text,run_id::text from ",
-                "training_allocations where run_id=any($1::text[]::uuid[]) limit $2"
-            ),
-            run,
-            3 * MAX,
-        )
+        .rows_with_limit(Source::Staffing(scope), run, 3 * MAX)
         .await?;
     let mut coverage = crate::invoice_repository::staffing::Coverage::default();
     for row in &rows {
@@ -236,12 +205,10 @@ pub(super) async fn contacts(
 ) -> Result<HashMap<String, Value>> {
     let mut choices = HashMap::<String, ContactChoice>::with_capacity(runs.len());
     if !runs.is_empty() {
-        let mut stream = sqlx::query("select id::text,name,email,phone,own_id::text,configured::text,default_id::text,run_id::text
-            from private.start_contacts where run_id=any($1::text[]::uuid[])").bind(runs).fetch(db);
-        while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
-            let row = row?;
-            choices.entry(row.try_get(7)?).or_default().add(&row)?;
-        }
+        read_dao::contacts(db, runs, |row| {
+            choices.entry(row.try_get(7)?).or_default().add(&row)
+        })
+        .await?;
     }
     Ok(choices
         .into_iter()
@@ -251,16 +218,7 @@ pub(super) async fn contacts(
 
 pub(super) async fn contact_with(batch: &mut Batch<'_>, run: &str, scope: Facts) -> Result<Value> {
     let mut choice = ContactChoice::default();
-    for r in batch.rows(
-        facts_query!(
-            scope,
-            "select id::text,name,email,phone,own_id::text,configured::text,default_id::text,run_id::text as batch_id from ",
-            "start_contacts where run_id=any($1::text[]::uuid[]) limit $2"
-        ),
-        run,
-    )
-    .await?
-    {
+    for r in batch.rows(Source::Contacts(scope), run).await? {
         choice.add(&r)?;
     }
     Ok(choice.resolve())

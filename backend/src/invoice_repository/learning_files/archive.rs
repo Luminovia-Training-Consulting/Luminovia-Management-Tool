@@ -64,7 +64,7 @@ pub(super) async fn restore(db: &mut PgConnection, p: Restore) -> Result<Value> 
     if archived {
         audit(
             db,
-            crate::admin_activity::MATERIAL_RESTORE_AUDIT,
+            crate::invoice_repository::journal_dao::MATERIAL_RESTORE_AUDIT,
             "document.restored",
             &key,
             json!({}),
@@ -118,7 +118,7 @@ pub(super) async fn inspect(db: &mut PgConnection, p: Inspect) -> Result<Value> 
     };
     audit(
         db,
-        crate::admin_activity::MATERIAL_INSPECT_AUDIT,
+        crate::invoice_repository::journal_dao::MATERIAL_INSPECT_AUDIT,
         "course.retained_files_inspected",
         &run,
         json!({"organisation_id":org,"purpose":reason,"returned_count":items.len()}),

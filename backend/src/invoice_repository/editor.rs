@@ -70,11 +70,8 @@ fn optional(raw: &Value) -> Result<Option<String>> {
     id(raw.as_str().ok_or(BAD)?).map(Some)
 }
 async fn audit(db: &mut PgConnection, action: &str, key: &str, details: Value) -> Result<()> {
-    sqlx::query(crate::admin_activity::EDIT_AUDIT)
-        .bind(action)
-        .bind(key)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::EDIT_AUDIT
+        .record(db, action, key, &details)
         .await?;
     Ok(())
 }

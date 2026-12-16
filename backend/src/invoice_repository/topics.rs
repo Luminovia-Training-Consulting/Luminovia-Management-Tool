@@ -94,11 +94,8 @@ async fn audit(db: &mut PgConnection, room: &str, action: &str, details: Value) 
         .bind(room)
         .execute(&mut *db)
         .await?;
-    sqlx::query(crate::admin_activity::TOPICS_WRITE_LOG)
-        .bind(action)
-        .bind(room)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::TOPICS_WRITE_LOG
+        .record(db, action, room, &details)
         .await?;
     Ok(Value::Null)
 }

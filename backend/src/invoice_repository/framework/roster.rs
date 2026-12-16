@@ -146,11 +146,8 @@ async fn list_people(db: &mut PgConnection, org: &str) -> Result<Value> {
     Ok(json!({"members":members,"candidates":candidates,"can_add":role.manager}))
 }
 async fn record(db: &mut PgConnection, id: &str, event: &str, details: Value) -> Result<()> {
-    sqlx::query(crate::admin_activity::ROSTER_AUDIT)
-        .bind(event)
-        .bind(id)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::ROSTER_AUDIT
+        .record(db, event, id, &details)
         .await?;
     Ok(())
 }

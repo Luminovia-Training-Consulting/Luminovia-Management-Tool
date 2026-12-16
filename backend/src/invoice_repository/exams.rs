@@ -185,11 +185,8 @@ async fn audit(
     details: Option<Value>,
 ) -> Result<()> {
     if let Some(data) = details {
-        sqlx::query(crate::admin_activity::TIMED_LOCK_AUDIT)
-            .bind(action)
-            .bind(key)
-            .bind(data.to_string())
-            .execute(db)
+        crate::invoice_repository::journal_dao::TIMED_LOCK_AUDIT
+            .record(db, action, key, &data)
             .await?;
     } else {
         sqlx::query(crate::admin_activity::TIMED_LOCK_AUDIT_BRIEF)

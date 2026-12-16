@@ -13,10 +13,10 @@ mod controls;
 pub(super) mod courses;
 mod creator;
 mod directory;
-mod library;
 mod enquiries;
 mod grants;
 mod knowledge;
+mod library;
 mod operational;
 mod placement;
 mod premium;
@@ -159,11 +159,8 @@ async fn actor(
     Ok(sqlx::query("select id::text,admin,management,owner,jobs,lms,users,roles,verify,companies,courses from private.catalogue_actor").fetch_optional(db).await?.ok_or(DENIED)?)
 }
 async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -> Result<()> {
-    sqlx::query(crate::admin_activity::CATALOGUE_LOCK_AUDIT)
-        .bind(action)
-        .bind(key)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::CATALOGUE_LOCK_AUDIT
+        .record(db, action, key, &details)
         .await?;
     Ok(())
 }

@@ -192,11 +192,8 @@ async fn personal(db: &mut PgConnection, id: &str) -> Result<Value> {
     )
 }
 async fn audit(db: &mut PgConnection, event: &str, id: &str, details: Value) -> Result<()> {
-    sqlx::query(crate::admin_activity::PRICE_AUDIT)
-        .bind(event)
-        .bind(id)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::PRICE_AUDIT
+        .record(db, event, id, &details)
         .await?;
     Ok(())
 }

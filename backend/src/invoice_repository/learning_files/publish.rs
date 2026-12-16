@@ -290,7 +290,7 @@ async fn evidence(
 ) -> Result<()> {
     audit(
         db,
-        crate::admin_activity::MATERIAL_PUBLISH_AUDIT,
+        crate::invoice_repository::journal_dao::MATERIAL_PUBLISH_AUDIT,
         action,
         key,
         json!({"run_id":run,"ownership_kind":kind,"version_id":version}),

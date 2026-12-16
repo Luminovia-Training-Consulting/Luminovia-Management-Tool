@@ -120,17 +120,17 @@ async fn audit(
     key: &str,
     details: Option<Value>,
 ) -> Result<()> {
-    let query = if let Some(d) = details {
-        sqlx::query(crate::admin_activity::CW_LOCK_AUDIT)
-            .bind(action)
-            .bind(key)
-            .bind(d.to_string())
+    if let Some(d) = details {
+        crate::invoice_repository::journal_dao::CW_LOCK_AUDIT
+            .record(db, action, key, &d)
+            .await?;
     } else {
         sqlx::query(crate::admin_activity::CW_LOCK_AUDIT_BRIEF)
             .bind(action)
             .bind(key)
-    };
-    query.execute(db).await?;
+            .execute(db)
+            .await?;
+    }
     Ok(())
 }
 struct Scope {

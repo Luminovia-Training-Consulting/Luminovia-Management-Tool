@@ -138,11 +138,8 @@ async fn category(db: &mut PgConnection, key: &str) -> Result<()> {
     Ok(())
 }
 async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -> Result<()> {
-    sqlx::query(crate::admin_activity::FORUM_LOG_EVENTS)
-        .bind(action)
-        .bind(key)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::FORUM_LOG_EVENTS
+        .record(db, action, key, &details)
         .await?;
     Ok(())
 }

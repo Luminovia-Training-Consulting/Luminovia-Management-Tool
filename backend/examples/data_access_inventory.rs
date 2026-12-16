@@ -252,11 +252,18 @@ mod tests {
         )?;
         visit(&root.join("training"), &root, &mut inspect)?;
         inspect(
+            Path::new("readiness.rs"),
+            &fs::read_to_string(root.join("readiness.rs"))?,
+        )?;
+        visit(&root.join("readiness"), &root, &mut inspect)?;
+        inspect(
             Path::new("exam_papers.rs"),
             &fs::read_to_string(root.join("exam_papers.rs"))?,
         )?;
         for name in [
             "changes",
+            "changes/detail",
+            "publish",
             "discovery",
             "own",
             "matching",
@@ -270,7 +277,7 @@ mod tests {
             let file = path.with_extension("rs");
             inspect(&file, &fs::read_to_string(root.join(&file))?)?;
             // Change listing is migrated. Consent and company mutation modules still have their own statements.
-            if name != "changes" {
+            if !matches!(name, "changes" | "changes/detail") {
                 visit(&root.join(path), &root, &mut inspect)?;
             }
         }
@@ -291,6 +298,15 @@ mod tests {
             ("jobs/picker/dao.rs", 0),
             ("jobs/handoffs/dao.rs", 0),
             ("jobs/views/dao.rs", 0),
+            ("jobs/publish/dao.rs", 2),
+            ("journal_dao.rs", 0),
+            ("readiness/read_dao.rs", 0),
+            ("readiness/confirmations/dao.rs", 0),
+            ("readiness/meeting/dao.rs", 1),
+            ("readiness/planning/dao.rs", 1),
+            ("readiness/tasks/dao.rs", 5),
+            ("readiness/teaching/dao.rs", 0),
+            ("readiness/work_edit/dao.rs", 3),
             ("training/dao.rs", 0),
             ("training/capacity/dao.rs", 0),
             ("training/overview/dao.rs", 0),
@@ -325,6 +341,8 @@ mod tests {
                     matches!(
                         function,
                         r#""auth.uid""#
+                            | r#""current_setting""#
+                            | r#""set_config""#
                             | r#""unnest""#
                             | r#""concat""#
                             | r#""hashtextextended""#
@@ -353,7 +371,7 @@ mod tests {
             legacy += counts.queries - counts.bound_statements;
             Ok(())
         })?;
-        assert!(legacy <= 4479, "legacy SQLx markers increased to {legacy}");
+        assert!(legacy <= 4348, "legacy SQLx markers increased to {legacy}");
         Ok(())
     }
 

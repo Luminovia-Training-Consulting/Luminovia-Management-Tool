@@ -192,11 +192,8 @@ async fn queue(db: &mut PgConnection, filter: Option<String>) -> Result<Value> {
     Ok(Value::Array(items))
 }
 async fn record(db: &mut PgConnection, id: &str, action: &str, details: Value) -> Result<()> {
-    sqlx::query(crate::admin_activity::CASE_AUDIT)
-        .bind(action)
-        .bind(id)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::CASE_AUDIT
+        .record(db, action, id, &details)
         .await?;
     Ok(())
 }

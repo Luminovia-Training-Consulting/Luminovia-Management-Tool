@@ -261,11 +261,13 @@ pub(in crate::invoice_repository::accounting) async fn execute(
     let result = json!({"id":key,"revision":revision,"state":state});
     sqlx::query("insert into private.expense_write_commands(actor_id,request_id,expense_id,revision,command,result) values(auth.uid(),$1::text::uuid,$2::text::uuid,$3,$4::text::jsonb,$5::text::jsonb)")
   .bind(request).bind(&key).bind(revision).bind(command.to_string()).bind(result.to_string()).execute(&mut *db).await?;
-    sqlx::query(crate::admin_activity::EXPENSE_WRITE_AUDIT)
-        .bind(format!("expense.{}", p.p_action))
-        .bind(&key)
-        .bind(json!({"revision":revision}).to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::EXPENSE_WRITE_AUDIT
+        .record(
+            db,
+            format!("expense.{}", p.p_action),
+            &key,
+            &json!({"revision":revision}),
+        )
         .await?;
     Ok(result)
 }

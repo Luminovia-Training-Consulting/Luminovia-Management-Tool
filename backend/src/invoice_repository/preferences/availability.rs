@@ -103,11 +103,8 @@ async fn list(db: &mut PgConnection, w: Window, shared: bool) -> Result<Value> {
     Ok(Value::Array(list))
 }
 async fn audit(db: &mut PgConnection, action: &str, id: &str, details: Value) -> Result<()> {
-    sqlx::query(crate::admin_activity::PERSONAL_WRITE_EVENTS)
-        .bind(action)
-        .bind(id)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::PERSONAL_WRITE_EVENTS
+        .record(db, action, id, &details)
         .await?;
     Ok(())
 }

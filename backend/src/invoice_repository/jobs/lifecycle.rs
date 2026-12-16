@@ -88,11 +88,8 @@ impl Request {
     }
 }
 async fn audit(db: &mut PgConnection, action: &str, key: &str, data: Value) -> Result<()> {
-    sqlx::query(crate::admin_activity::LIFECYCLE_EVENTS)
-        .bind(action)
-        .bind(key)
-        .bind(data.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::LIFECYCLE_EVENTS
+        .record(db, action, key, &data)
         .await?;
     Ok(())
 }

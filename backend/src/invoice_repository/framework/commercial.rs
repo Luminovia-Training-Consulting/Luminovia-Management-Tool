@@ -208,11 +208,8 @@ async fn contracts(db: &mut PgConnection, all: bool, page: Window) -> Result<Val
     Ok(Value::Array(list))
 }
 async fn audit(db: &mut PgConnection, id: &str, action: &str, details: Value) -> Result<()> {
-    sqlx::query(crate::admin_activity::COMMERCIAL_ACTIVITY)
-        .bind(action)
-        .bind(id)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::COMMERCIAL_ACTIVITY
+        .record(db, action, id, &details)
         .await?;
     Ok(())
 }

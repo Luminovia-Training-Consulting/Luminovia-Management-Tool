@@ -17,20 +17,19 @@ pub(super) async fn windows(db: &mut PgConnection, runs: &[PgRow]) -> Result<Win
             .iter()
             .map(|r| r.try_get::<&str, _>("id"))
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        crate::invoice_repository::period::bounded_rows(db,sqlx::query(
-            "select course_run_id::text,starts_at::text,ends_at::text from private.start_run_times where course_run_id=any($1::text[]::uuid[]) limit $2"
-        ).bind(keys),|row|{
-            let id:&str=row.try_get("course_run_id")?;
-            let start=stamp(row.try_get("starts_at")?)?;
-            let end=stamp(row.try_get("ends_at")?)?;
-            if let Some(window)=times.get_mut(id){
-                window.0=window.0.min(start);
-                window.1=window.1.max(end);
+        read_dao::windows(db, &keys, |row| {
+            let id: &str = row.try_get("course_run_id")?;
+            let start = stamp(row.try_get("starts_at")?)?;
+            let end = stamp(row.try_get("ends_at")?)?;
+            if let Some(window) = times.get_mut(id) {
+                window.0 = window.0.min(start);
+                window.1 = window.1.max(end);
             } else {
-                times.insert(id.to_owned(),(start,end));
+                times.insert(id.to_owned(), (start, end));
             }
             Ok(())
-        }).await?;
+        })
+        .await?;
     }
     Ok(times)
 }
@@ -144,14 +143,7 @@ pub(super) async fn details(
     view: &mut Value,
 ) -> Result<()> {
     let mut tasks = Vec::new();
-    for row in batch.rows(
-        "select id::text,title,required,responsible_user_id::text,responsible_name,
-        due_at::text,completed_at::text,version,course_run_id::text as batch_id from private.start_tasks
-        where course_run_id=any($1::text[]::uuid[]) order by due_at nulls last,created_at,id limit $2",
-        key,
-    )
-    .await?
-    {
+    for row in batch.rows(Source::Tasks, key).await? {
         let mut item = task(&row)?;
         item["responsible_name"] = json!(row.try_get::<&str, _>("responsible_name")?);
         item["can_complete"] = json!(a.manager || item["responsible_user_id"] == a.key);
@@ -159,20 +151,12 @@ pub(super) async fn details(
     }
     view["tasks"] = Value::Array(tasks);
     let mut jobs = Vec::new();
-    for row in batch
-        .rows(
-            "select id::text,title,course_run_id::text as batch_id from private.start_jobs
-        where course_run_id=any($1::text[]::uuid[]) order by created_at,id limit $2",
-            key,
-        )
-        .await?
-    {
+    for row in batch.rows(Source::Jobs, key).await? {
         jobs.push(json!({"id":row.try_get::<&str,_>(0)?,"title":row.try_get::<&str,_>(1)?}));
     }
     view["jobs"] = Value::Array(jobs);
     let mut documents = Vec::new();
-    for row in batch.rows("select id::text,name,job_id::text,course_run_id::text as batch_id from private.start_job_files
-        where course_run_id=any($1::text[]::uuid[]) and clean_version order by created_at desc,id limit $2",key).await?{
+    for row in batch.rows(Source::Documents, key).await? {
         documents.push(json!({"id":row.try_get::<&str,_>(0)?,"name":row.try_get::<&str,_>(1)?,"job_id":row.try_get::<&str,_>(2)?}));
     }
     view["documents"] = Value::Array(documents);

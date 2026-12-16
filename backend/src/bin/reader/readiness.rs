@@ -208,8 +208,8 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  ("current","course_run_id,url,version,company_platform","private.course_meeting_links","course_run_id in(select id from private.start_meeting_scope) and (not company_platform or (select internal from private.start_actor))","select,insert,update(url,version,company_platform)")
  ])?;
     c.install("start_confirm_","current_setting('request.path',true) in('/rpc/mark_course_day_prepared','/rpc/set_course_access_prepared') and exists(select from private.start_actor a join private.start_allocations x on x.run_id=a.target and x.lecturer_id=a.id)",&[
- ("days","course_run_id,lecturer_id,teaching_day,schedule_key,prepared_at","private.course_prepared_days","lecturer_id=auth.uid() and course_run_id=(select target from private.start_actor) and current_setting('request.path',true)='/rpc/mark_course_day_prepared'","select,insert(course_run_id,lecturer_id,teaching_day,schedule_key),update(schedule_key,prepared_at)"),
- ("access","course_run_id,lecturer_id,access_key,confirmed_at","private.course_access_preparation","lecturer_id=auth.uid() and course_run_id=(select target from private.start_actor) and current_setting('request.path',true)='/rpc/set_course_access_prepared'","select,insert(course_run_id,lecturer_id,access_key),update(access_key,confirmed_at),delete"),
+ ("days","course_run_id,lecturer_id,teaching_day,schedule_key,prepared_at","private.course_prepared_days","lecturer_id=auth.uid() and course_run_id=(select target from private.start_actor) and current_setting('request.path',true)='/rpc/mark_course_day_prepared'","select,insert(course_run_id,lecturer_id,teaching_day,schedule_key,prepared_at),update(schedule_key,prepared_at)"),
+ ("access","course_run_id,lecturer_id,access_key,confirmed_at","private.course_access_preparation","lecturer_id=auth.uid() and course_run_id=(select target from private.start_actor) and current_setting('request.path',true)='/rpc/set_course_access_prepared'","select,insert(course_run_id,lecturer_id,access_key,confirmed_at),update(access_key,confirmed_at),delete"),
  ("activity","id,actor_id,action,resource_id,created_at","private.administration_activity","actor_id=auth.uid() and resource_id=(select target from private.start_actor) and action in('course.preparation.day_confirmed','course.preparation.access_confirmed','course.preparation.access_reopened')","insert")
  ])?;
     c.install("start_teach_","current_setting('request.path',true)='/rpc/save_teaching_preparation' and (select internal from private.start_actor)",&[
@@ -253,4 +253,29 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
     c.install("start_settings_","current_setting('request.path',true)='/rpc/save_readiness_settings' and (select manager and internal from private.start_actor)",&[
  ("row","*","private.course_readiness_settings","course_run_id=(select target from private.start_actor)","select,insert(course_run_id),update(version,materials_required,customer_required,contact_required,agreement_required,instructions_required,instruction_version,instructions,meeting_url,preparation_deadline,updated_at)")
  ])
+}
+
+#[test]
+fn confirmation_timestamps_are_writable_only_in_writer_installations() {
+    for login in [None, Some("fixture_writer")] {
+        let mut output = Vec::new();
+        commands(&mut Commands::new(&mut output, login)).unwrap();
+        let generated = String::from_utf8(output).unwrap();
+        for (relation, field) in [
+            ("start_confirm_days", "prepared_at"),
+            ("start_confirm_access", "confirmed_at"),
+        ] {
+            let suffix = format!(" on private.{relation} to authenticated;");
+            let grant = generated
+                .lines()
+                .find(|line| line.trim_start().starts_with("grant ") && line.ends_with(&suffix));
+            assert_eq!(grant.is_some(), login.is_some(), "{relation}");
+            if let Some(grant) = grant {
+                for verb in ["insert(", "update("] {
+                    let columns = grant.split_once(verb).unwrap().1.split_once(')').unwrap().0;
+                    assert!(columns.split(',').any(|name| name == field), "{grant}");
+                }
+            }
+        }
+    }
 }

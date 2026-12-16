@@ -14,20 +14,14 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 // Only internal Rust callers can choose a background projection. Both
-// query sets are compile-time literals with independent database grants.
-#[derive(Clone, Copy)]
+// query sets use fixed schemas with independent database grants.
+#[derive(Clone, Copy, Hash, Eq, PartialEq)]
 enum Facts {
     Account,
     Alerts,
 }
-macro_rules! facts_query {
-    ($scope:expr, $prefix:literal, $($part:literal),+) => {
-        match $scope {
-            Facts::Account => concat!($prefix, $("private.", $part),+),
-            Facts::Alerts => concat!($prefix, $("portal_alerts.", $part),+),
-        }
-    };
-}
+mod read_dao;
+use read_dao::Source;
 mod batch;
 use batch::Batch;
 mod checklist;
@@ -104,19 +98,14 @@ struct Actor {
     zone: String,
 }
 async fn actor(db: &mut PgConnection) -> Result<Actor> {
-    let row = sqlx::query(
-        "select id::text,display_name,manager,lecturer,time_zone from private.start_actor",
-    )
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)?;
+    let (key, name, manager, lecturer, zone) = read_dao::actor(db).await?;
     Ok(Actor {
-        key: row.try_get(0)?,
-        name: row.try_get(1)?,
-        manager: row.try_get(2)?,
-        lecturer: row.try_get(3)?,
+        key,
+        name,
+        manager,
+        lecturer,
+        zone,
         now: Timestamp::now(),
-        zone: row.try_get(4)?,
     })
 }
 /// One decision for the dashboard, the editable checklist and the alert worker.
@@ -158,11 +147,7 @@ impl ExamDecision {
 pub async fn course_start_ready(db: &mut PgConnection, key: &str, now: Timestamp) -> Result<bool> {
     // All three projections are scoped to the same locked target. Missing
     // fingerprints cannot match a schedule, so skip the expensive team reads.
-    let row=sqlx::query("select t.organisation_id::text,t.starts_at::text,t.preparation_deadline::text,
-        s.confirmed_schedule,s.confirmed_staffing,e.written,e.required,e.timed,e.without_exam_version,e.version
-        from portal_alerts.target t join portal_alerts.training_exam_settings e on e.run_id=t.id
-        left join portal_alerts.start_settings s on s.course_run_id=t.id where t.id=$1::text::uuid")
-        .bind(key).fetch_one(&mut *db).await?;
+    let row = read_dao::alert(db, key).await?;
     let paper = super::exam_papers::Scope::Alert.available(db, key).await?;
     let exam = ExamDecision::read(&row, paper)?;
     let settings = facts::settings(&row, Facts::Alerts)?;
@@ -172,15 +157,7 @@ pub async fn course_start_ready(db: &mut PgConnection, key: &str, now: Timestamp
     {
         return Ok(false);
     }
-    let end = super::period::final_end(
-        db,
-        sqlx::query(
-            "select ends_at::text from portal_alerts.training_slots where run_id=$1::text::uuid",
-        )
-        .bind(key),
-    )
-    .await?
-    .ok_or(INVALID)?;
+    let end = read_dao::end(db, key).await?.ok_or(INVALID)?;
     let course = json!({"id":key,"organisation_id":row.try_get::<Option<&str>,_>(0)?,
         "starts_at":stamp(row.try_get(1)?)?.to_string(),"ends_at":end.to_string(),
         "preparation_deadline":row.try_get::<Option<&str>,_>(2)?.map(stamp).transpose()?.map(|t|t.to_string())});
@@ -206,28 +183,10 @@ pub async fn course_start_ready(db: &mut PgConnection, key: &str, now: Timestamp
     ))
 }
 async fn account(db: &mut PgConnection) -> Result<Actor> {
-    sqlx::query("select id from private.start_lock_profile for share")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    read_dao::lock(db).await?;
     actor(db).await
 }
-async fn target(db: &mut PgConnection, key: &str) -> Result<()> {
-    sqlx::query("select set_config('luminovia.start_run',$1,true)")
-        .bind(key)
-        .execute(db)
-        .await?;
-    Ok(())
-}
-async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -> Result<()> {
-    sqlx::query(crate::admin_activity::START_LOCK_AUDIT)
-        .bind(action)
-        .bind(key)
-        .bind(details.to_string())
-        .execute(db)
-        .await?;
-    Ok(())
-}
+use read_dao::{audit, target};
 pub(super) async fn save_task_in_transaction(db: &mut PgConnection, args: Value) -> Result<Value> {
     work_edit::save(db, serde_json::from_value(args).map_err(|_| BAD)?).await
 }

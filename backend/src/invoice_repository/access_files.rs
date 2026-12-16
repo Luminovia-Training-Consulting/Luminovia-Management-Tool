@@ -208,11 +208,8 @@ async fn portfolio(db: &mut PgConnection, p: Portfolio) -> Result<Value> {
     metadata(&row)
 }
 async fn audit(db: &mut PgConnection, action: &str, run: &str, details: Value) -> Result<()> {
-    let n = sqlx::query(crate::admin_activity::ACCESS_FILE_AUDIT)
-        .bind(action)
-        .bind(run)
-        .bind(details.to_string())
-        .execute(db)
+    let n = crate::invoice_repository::journal_dao::ACCESS_FILE_AUDIT
+        .record(db, action, run, &details)
         .await?
         .rows_affected();
     if n != 1 {

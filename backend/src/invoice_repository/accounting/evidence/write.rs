@@ -272,11 +272,8 @@ async fn transition(
     }
     let details =
         json!({"claim_id":text(r,"claim_id")?,"submission_id":submission,"event_id":event_id});
-    sqlx::query(crate::admin_activity::EVIDENCE_WRITE_AUDIT)
-        .bind(format!("delivery.{action}"))
-        .bind(key)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::EVIDENCE_WRITE_AUDIT
+        .record(db, format!("delivery.{action}"), key, &details)
         .await?;
     Ok(())
 }

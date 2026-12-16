@@ -101,16 +101,11 @@ async fn require(db: &mut PgConnection, sql: &'static str) -> Result<()> {
 }
 async fn audit(
     db: &mut PgConnection,
-    sql: &'static str,
+    journal: crate::invoice_repository::journal_dao::Journal,
     action: &str,
     key: &str,
     details: Value,
 ) -> Result<()> {
-    sqlx::query(sql)
-        .bind(action)
-        .bind(key)
-        .bind(details.to_string())
-        .execute(db)
-        .await?;
+    journal.record(db, action, key, &details).await?;
     Ok(())
 }

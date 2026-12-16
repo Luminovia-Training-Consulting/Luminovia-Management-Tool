@@ -60,7 +60,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let mut branches = vec![branch(
         "private.journal_event",
         AUTH,
-        &signature(sql::AUDITS.iter().map(|&(_, q)| q)),
+        &signature(sql::audits().map(|(_, q)| q)),
     )];
     for producer in WORKERS {
         branches.push(branch(

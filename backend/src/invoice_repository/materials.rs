@@ -157,11 +157,8 @@ async fn learner(db: &mut PgConnection) -> Result<()> {
     Ok(())
 }
 async fn audit(db: &mut PgConnection, run: &str, action: &str, details: Value) -> Result<()> {
-    sqlx::query(crate::admin_activity::MATERIALS_LOCK_AUDIT)
-        .bind(action)
-        .bind(run)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::MATERIALS_LOCK_AUDIT
+        .record(db, action, run, &details)
         .await?;
     Ok(())
 }

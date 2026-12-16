@@ -90,11 +90,13 @@ fn prepare(s: &Source, edits: &Value) -> Result<(Value, Value, Value)> {
     Ok((proposed, patch, json!({"original":old,"proposed":new})))
 }
 async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -> Result<()> {
-    sqlx::query(crate::admin_activity::PROPOSAL_AUDIT)
-        .bind(format!("assignment.change.company_{action}"))
-        .bind(key)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::PROPOSAL_AUDIT
+        .record(
+            db,
+            format!("assignment.change.company_{action}"),
+            key,
+            &details,
+        )
         .await?;
     Ok(())
 }

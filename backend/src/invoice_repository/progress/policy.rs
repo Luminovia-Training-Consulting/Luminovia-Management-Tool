@@ -336,11 +336,13 @@ pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value
         learner = Some(user);
     }
     let details = json!({"learner":learner,"revision":revision,"requirement":requirement});
-    sqlx::query(crate::admin_activity::PROGRESS_SET_AUDIT)
-        .bind(format!("course_completion_policy.{action}"))
-        .bind(run)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::PROGRESS_SET_AUDIT
+        .record(
+            db,
+            format!("course_completion_policy.{action}"),
+            run,
+            &details,
+        )
         .await?;
     Ok(json!(revision))
 }

@@ -76,11 +76,8 @@ async fn audit(
     key: Option<&str>,
     details: Value,
 ) -> Result<()> {
-    sqlx::query(crate::admin_activity::DISCUSSION_AUDIT)
-        .bind(action)
-        .bind(key)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::DISCUSSION_AUDIT
+        .record_optional(db, action, key, &details)
         .await?;
     Ok(())
 }

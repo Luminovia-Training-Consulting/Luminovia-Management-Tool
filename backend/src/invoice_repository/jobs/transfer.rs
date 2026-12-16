@@ -219,11 +219,8 @@ async fn notice(db: &mut PgConnection, key: &str, kind: &str, people: &[&str]) -
     Ok(())
 }
 async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -> Result<()> {
-    sqlx::query(crate::admin_activity::HANDOFF_WRITE_AUDIT)
-        .bind(action)
-        .bind(key)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::HANDOFF_WRITE_AUDIT
+        .record(db, action, key, &details)
         .await?;
     Ok(())
 }

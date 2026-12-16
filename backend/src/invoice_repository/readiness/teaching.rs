@@ -1,4 +1,5 @@
 use super::*;
+mod dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Preparation {
@@ -9,48 +10,27 @@ pub(super) struct Preparation {
 }
 pub(super) async fn prepare(db: &mut PgConnection, p: Preparation) -> Result<Value> {
     let claim = id(&p.p_claim_id)?;
-    let update = match p.p_item.as_str() {
-        "materials_ready" => {
-            "update private.start_teach_checks set materials_ready=$2,version=$4,updated_at=$5::text::timestamptz
-             where claim_id=$1::text::uuid and version=$3
-             returning materials_ready,location_ready,contact_ready,version"
-        }
-        "location_ready" => {
-            "update private.start_teach_checks set location_ready=$2,version=$4,updated_at=$5::text::timestamptz
-             where claim_id=$1::text::uuid and version=$3
-             returning materials_ready,location_ready,contact_ready,version"
-        }
-        "contact_ready" => {
-            "update private.start_teach_checks set contact_ready=$2,version=$4,updated_at=$5::text::timestamptz
-             where claim_id=$1::text::uuid and version=$3
-             returning materials_ready,location_ready,contact_ready,version"
-        }
+    let item = match p.p_item.as_str() {
+        "materials_ready" => "materials_ready",
+        "location_ready" => "location_ready",
+        "contact_ready" => "contact_ready",
         _ => return Err(BAD),
     };
-    sqlx::query("select id from private.start_teach_claims where id=$1::text::uuid for update")
-        .bind(&claim)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
-    sqlx::query("insert into private.start_teach_checks(claim_id) values($1::text::uuid) on conflict do nothing").bind(&claim).execute(&mut *db).await?;
-    let version: i32 = sqlx::query_scalar(
-        "select version from private.start_teach_checks where claim_id=$1::text::uuid for update",
-    )
-    .bind(&claim)
-    .fetch_one(&mut *db)
-    .await?;
+    let version = dao::lock_check(db, &claim).await?;
     if version != p.p_expected_version {
         return Err(STALE);
     }
-    let (m, l, c, v): (bool, bool, bool, i32) = sqlx::query_as(update)
-        .bind(claim)
-        .bind(p.p_done)
-        .bind(version)
-        .bind(version.checked_add(1).ok_or(STALE)?)
-        .bind(jiff::Timestamp::now().to_string())
-        .fetch_optional(db)
-        .await?
-        .ok_or(STALE)?;
+    let (m, l, c, v) = dao::set_check(
+        db,
+        &claim,
+        item,
+        p.p_done,
+        version,
+        version.checked_add(1).ok_or(STALE)?,
+        &jiff::Timestamp::now().to_string(),
+    )
+    .await?
+    .ok_or(STALE)?;
     Ok(json!({"materials_ready":m,"location_ready":l,"contact_ready":c,"version":v}))
 }
 #[derive(Default)]
@@ -70,29 +50,8 @@ async fn pages(
     if ids.is_empty() {
         return Ok(result);
     }
-    let (page, tail, limit) = if courses {
-        (
-            "select k.id::text owner_id,f.id::text,f.version_id::text,f.name,f.sha256,f.category
-          from unnest($1::text[]::uuid[]) k(id) cross join lateral (
-            select id,version_id,name,sha256,category,created_at from private.start_materials
-            where run_id=k.id order by created_at,id limit 10
-          ) f order by k.id,f.created_at,f.id",
-            "select k.id::text from unnest($1::text[]::uuid[]) k(id) cross join lateral (
-            select 1 from private.start_materials where run_id=k.id offset 10
-          ) f",
-            10,
-        )
-    } else {
-        ("select k.id::text owner_id,f.id::text,f.name
-          from unnest($1::text[]::uuid[]) k(id) cross join lateral (
-            select id,name,created_at from private.start_job_files
-            where job_id=k.id and direct_job=job_id and kind='material' order by created_at,id limit 20
-          ) f order by k.id,f.created_at,f.id",
-         "select k.id::text from unnest($1::text[]::uuid[]) k(id) cross join lateral (
-            select 1 from private.start_job_files where job_id=k.id and direct_job=job_id and kind='material' offset 20
-          ) f",20)
-    };
-    for r in sqlx::query(page).bind(ids).fetch_all(&mut *db).await? {
+    let limit = if courses { 10 } else { 20 };
+    for r in dao::file_page(db, ids, courses).await? {
         let owner: String = r.try_get("owner_id")?;
         let entry: &mut Page = result.entry(owner).or_default();
         let mut file = json!({"id":r.try_get::<&str,_>("id")?,"name":r.try_get::<&str,_>("name")?});
@@ -110,13 +69,11 @@ async fn pages(
         .map(|(k, _)| k.clone())
         .collect();
     if !full.is_empty() {
-        let mut stream = sqlx::query(tail).bind(full).fetch(db);
-        while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
-            result
-                .get_mut(row?.try_get::<&str, _>(0)?)
-                .ok_or(INVALID)?
-                .total += 1;
-        }
+        dao::visit_file_tail(db, &full, courses, |owner| {
+            result.get_mut(owner).ok_or(INVALID)?.total += 1;
+            Ok(())
+        })
+        .await?;
     }
     Ok(result)
 }
@@ -129,22 +86,16 @@ async fn preparation(
     if ids.is_empty() {
         return Ok(counts);
     }
-    let mut stream = sqlx::query(
-        "select run_id::text,done from private.start_preparation
-        where run_id=any($1::text[]::uuid[])",
-    )
-    .bind(ids)
-    .fetch(db);
-    while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
-        let row = row?;
-        let key: &str = row.try_get(0)?;
+    dao::visit_preparation(db, ids, |key, ready| {
         let (done, total) = counts.entry(key.to_owned()).or_insert((0, 0));
         *total += 1;
         if *total > super::super::MAX_PAYMENTS {
             return Err(ReadError::TooLarge);
         }
-        *done += usize::from(row.try_get::<bool, _>(1)?);
-    }
+        *done += usize::from(ready);
+        Ok(())
+    })
+    .await?;
     Ok(counts)
 }
 pub(super) async fn day(db: &mut PgConnection, _: Empty) -> Result<Value> {
@@ -153,17 +104,7 @@ pub(super) async fn day(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let day = zone.to_datetime(a.now).date();
     let start = midnight(day, &zone)?;
     let end = midnight(day.tomorrow().map_err(|_| INVALID)?, &zone)?;
-    let rows = sqlx::query(
-        "select id::text,starts_at::text,ends_at::text,claim_id::text,job_id::text,title,
-        time_zone,delivery_type,course_run_id::text,customer_name,location,customer,materials_ready,
-        location_ready,contact_ready,version,materials from private.start_teaching s
-        where s.starts_at<$2::text::timestamptz and s.ends_at>$1::text::timestamptz
-        order by s.starts_at,s.id limit 100",
-    )
-    .bind(utc(start))
-    .bind(utc(end))
-    .fetch_all(&mut *db)
-    .await?;
+    let rows = dao::sessions(db, utc(start), utc(end)).await?;
     let mut jobs = BTreeSet::new();
     let mut courses = BTreeSet::new();
     let mut visible = BTreeSet::new();

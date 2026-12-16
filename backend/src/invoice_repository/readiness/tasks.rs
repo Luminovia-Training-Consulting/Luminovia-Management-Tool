@@ -114,13 +114,8 @@ pub(super) async fn settings(db: &mut PgConnection, p: Settings) -> Result<Value
     if let Some(result) = req.prior(db).await? {
         return Ok(result);
     }
-    sqlx::query(crate::activity_facts_sql::SETTINGS_INSERT)
-        .bind(&run)
-        .execute(&mut *db)
-        .await?;
-    let raw=sqlx::query("select course_run_id::text,version,materials_required,customer_required,contact_required,agreement_required,instructions_required,instructions,instruction_version,meeting_url,preparation_deadline::text,confirmed_schedule,confirmed_staffing,confirmed_by::text,confirmed_at::text,updated_at::text
-        from private.start_settings_row where course_run_id=$1::text::uuid for update")
-        .bind(&run).fetch_one(&mut *db).await?;
+    dao::settings_insert(db, &run).await?;
+    let raw = dao::lock_settings(db, &run).await?;
     let before = facts::settings_record(&raw)?;
     if before["version"] != p.p_expected_version {
         return Err(STALE);
@@ -135,23 +130,24 @@ pub(super) async fn settings(db: &mut PgConnection, p: Settings) -> Result<Value
         .ok_or(INVALID)?
         .checked_add(increment)
         .ok_or(STALE)?;
-    let after = sqlx::query(crate::activity_facts_sql::SETTINGS_UPDATE)
-        .bind(&run)
-        .bind(prefs.materials_required)
-        .bind(prefs.customer_required)
-        .bind(prefs.contact_required)
-        .bind(prefs.agreement_required)
-        .bind(prefs.instructions_required)
-        .bind(instructions)
-        .bind(prefs.instructions)
-        .bind(link)
-        .bind(deadline)
-        .bind(p.p_expected_version.checked_add(1).ok_or(STALE)?)
-        .bind(p.p_expected_version)
-        .bind(crate::invoice_repository::period::write_time())
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(STALE)?;
+    let after = dao::settings_update(
+        db,
+        &run,
+        prefs.materials_required,
+        prefs.customer_required,
+        prefs.contact_required,
+        prefs.agreement_required,
+        prefs.instructions_required,
+        instructions,
+        prefs.instructions,
+        link,
+        deadline,
+        p.p_expected_version.checked_add(1).ok_or(STALE)?,
+        p.p_expected_version,
+        &crate::invoice_repository::period::write_time(),
+    )
+    .await?
+    .ok_or(STALE)?;
     req.record(
         db,
         &run,
@@ -159,17 +155,6 @@ pub(super) async fn settings(db: &mut PgConnection, p: Settings) -> Result<Value
         json!({"before":before,"after":facts::settings_record(&after)?}),
     )
     .await
-}
-macro_rules! task_record {
-    ($lock:literal) => {
-        concat!(
-            "select id::text,course_run_id::text,title,responsible_user_id::text,required,
-            due_at::text,completed_at::text,completed_by::text,archived_at::text,version,
-            created_at::text
-            from private.start_edit_tasks where id=$1::text::uuid",
-            $lock
-        )
-    };
 }
 pub(super) async fn save(db: &mut PgConnection, p: Task) -> Result<Value> {
     if !account(db).await?.manager {
@@ -192,11 +177,7 @@ pub(super) async fn save(db: &mut PgConnection, p: Task) -> Result<Value> {
     let mut before = Value::Null;
     let mut archived = None;
     if let Some(key) = &task {
-        let raw = sqlx::query(task_record!(" for update"))
-            .bind(key)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+        let raw = dao::task_record(db, key, true).await?.ok_or(DENIED)?;
         before = facts::task_record(&raw)?;
         if fields.archived {
             archived = Some(
@@ -211,11 +192,7 @@ pub(super) async fn save(db: &mut PgConnection, p: Task) -> Result<Value> {
         }
     }
     if !fields.archived || before["responsible_user_id"] != responsible {
-        sqlx::query("select id from private.start_edit_people where id=$1::text::uuid for share")
-            .bind(&responsible)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(BAD)?;
+        dao::lock_responsible(db, &responsible).await?.ok_or(BAD)?;
     }
     let (key, notify) = if let Some(key) = task {
         let changed = before["responsible_user_id"] != responsible || before["title"] != title;
@@ -228,21 +205,17 @@ pub(super) async fn save(db: &mut PgConnection, p: Task) -> Result<Value> {
         let notify = !fields.archived
             && completed.is_none()
             && (changed || time(&before["due_at"])? != due_at || !before["archived_at"].is_null());
-        let updated =
-            sqlx::query(crate::invoice_repository::business_activity::UPDATED_START_EDIT_TASKS)
-                .bind(title)
-                .bind(&responsible)
-                .bind(fields.required)
-                .bind(due)
-                .bind(completed)
-                .bind(owner)
-                .bind(archived)
-                .bind(&key)
-                .bind(p.p_expected_version.checked_add(1).ok_or(STALE)?)
-                .bind(p.p_expected_version)
-                .execute(&mut *db)
-                .await?;
-        if updated.rows_affected() != 1 {
+        let edit = dao::TaskEdit {
+            title,
+            responsible: &responsible,
+            required: fields.required,
+            due,
+            completed,
+            owner,
+            archived,
+        };
+        let next = p.p_expected_version.checked_add(1).ok_or(STALE)?;
+        if !dao::update_task(db, &key, edit, next, p.p_expected_version).await? {
             return Err(STALE);
         }
         (key, notify)
@@ -250,25 +223,15 @@ pub(super) async fn save(db: &mut PgConnection, p: Task) -> Result<Value> {
         if p.p_expected_version != 0 || fields.archived {
             return Err(STALE);
         }
-        let key: String = sqlx::query_scalar(
-            crate::invoice_repository::business_activity::CREATED_START_EDIT_TASKS,
-        )
-        .bind(&run)
-        .bind(title)
-        .bind(responsible)
-        .bind(fields.required)
-        .bind(due)
-        .fetch_one(&mut *db)
-        .await?;
+        let key = dao::create_task(db, &run, title, &responsible, fields.required, due).await?;
         (key, true)
     };
     if notify {
         readiness_task_notice(db, &key).await?;
     }
-    let after = sqlx::query(task_record!(""))
-        .bind(&key)
-        .fetch_one(&mut *db)
-        .await?;
+    let after = dao::task_record(db, &key, false)
+        .await?
+        .ok_or(sqlx::Error::RowNotFound)?;
     req.record(
         db,
         &key,
@@ -280,37 +243,19 @@ pub(super) async fn save(db: &mut PgConnection, p: Task) -> Result<Value> {
 pub(super) async fn complete(db: &mut PgConnection, p: Complete) -> Result<Value> {
     account(db).await?;
     let key = id(&p.p_task_id)?;
-    let run: String = sqlx::query_scalar(
-        "select course_run_id::text from private.start_done_tasks where id=$1::text::uuid",
-    )
-    .bind(&key)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let run = dao::task_run(db, &key).await?.ok_or(DENIED)?;
     let req=Request::begin(db,&run,&p.p_request_id,json!({"action":"task_completed","task":key,"completed":p.p_completed,"version":p.p_expected_version})).await?;
-    let (version,archived,previous):(i32,bool,Option<String>)=sqlx::query_as("select version,archived_at is not null,completed_at::text from private.start_done_tasks where id=$1::text::uuid and course_run_id=$2::text::uuid for update").bind(&key).bind(&run).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let (version, archived, previous) =
+        dao::lock_completion(db, &key, &run).await?.ok_or(DENIED)?;
     if let Some(result) = req.prior(db).await? {
         return Ok(result);
     }
     if archived || version != p.p_expected_version {
         return Err(STALE);
     }
-    let sql = if p.p_completed {
-        crate::invoice_repository::business_activity::UPDATED_START_DONE_TASKS
-    } else {
-        crate::invoice_repository::business_activity::UPDATED_START_DONE_TASKS_2
-    };
-    let statement = sqlx::query(sql)
-        .bind(&key)
-        .bind(version.checked_add(1).ok_or(STALE)?)
-        .bind(version);
-    let statement = if p.p_completed {
-        statement.bind(jiff::Timestamp::now().to_string())
-    } else {
-        statement
-    };
-    let updated = statement.execute(&mut *db).await?;
-    if updated.rows_affected() != 1 {
+    let next = version.checked_add(1).ok_or(STALE)?;
+    let completed = p.p_completed.then(|| Timestamp::now().to_string());
+    if !dao::complete_task(db, &key, next, version, completed).await? {
         return Err(STALE);
     }
     req.record(db,&key,"task_completed",json!({"task_id":key,"completed":p.p_completed,"previous_completed_at":previous.as_deref().map(instant).transpose()?})).await
@@ -336,27 +281,22 @@ pub(super) async fn acknowledge(db: &mut PgConnection, p: Instructions) -> Resul
         json!({"action":"instructions_acknowledged","run":run,"version":version}),
     )
     .await?;
-    sqlx::query("select id from private.start_allocations where run_id=$1::text::uuid and lecturer_id=auth.uid() limit 1")
- .bind(&run).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    if !dao::has_allocation(db, &run).await? {
+        return Err(DENIED);
+    }
     if let Some(result) = req.prior(db).await? {
         return Ok(result);
     }
-    let instructions=sqlx::query_scalar::<_,String>("select instructions from private.start_ack_instructions where instruction_version=$1 for share")
- .bind(version).fetch_optional(&mut *db).await?.ok_or(ReadError::Conflict)?;
+    let instructions = dao::instructions(db, version)
+        .await?
+        .ok_or(ReadError::Conflict)?;
     if instructions.trim().is_empty() {
         return Err(ReadError::Conflict);
     }
-    let key = if let Some(row) = sqlx::query_scalar::<_, String>(
-        "select id::text from private.start_ack_receipts where instruction_version=$1",
-    )
-    .bind(version)
-    .fetch_optional(&mut *db)
-    .await?
-    {
+    let key = if let Some(row) = dao::ack_receipt(db, version).await? {
         row
     } else {
-        sqlx::query_scalar::<_,String>("insert into private.start_ack_receipts(course_run_id,instruction_version,user_id) values($1::text::uuid,$2,auth.uid()) returning id::text")
- .bind(&run).bind(version).fetch_one(&mut *db).await?
+        dao::insert_ack_receipt(db, &run, version).await?
     };
     req.record(
         db,
@@ -391,37 +331,24 @@ pub(super) async fn check_issue(
         return Err(BAD);
     }
     target(db, run).await?;
-    sqlx::query("select id from private.training_check_run for no key update")
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+    dao::lock_check_run(db).await?;
     Ok(())
 }
 pub(super) async fn issue(db: &mut PgConnection, p: Issue) -> Result<Value> {
     let run = id(&p.p_run_id)?;
     check_issue(db, &run, &p.p_issue, &p.p_fingerprint).await?;
     if p.p_acknowledged {
-        let existing = sqlx::query_scalar::<_, String>(
-            "select fingerprint from private.training_check_receipts where issue=$1 for update",
-        )
-        .bind(&p.p_issue)
-        .fetch_optional(&mut *db)
-        .await?;
+        let existing = dao::check_receipt(db, &p.p_issue).await?;
         if let Some(saved) = existing {
             if saved != p.p_fingerprint {
-                sqlx::query("update private.training_check_receipts set fingerprint=$1,acknowledged_at=$2::text::timestamptz where issue=$3").bind(p.p_fingerprint).bind(utc(Timestamp::now())).bind(p.p_issue).execute(db).await?;
+                dao::update_check_receipt(db, &p.p_issue, &p.p_fingerprint, &utc(Timestamp::now()))
+                    .await?;
             }
         } else {
-            sqlx::query("insert into private.training_check_receipts(actor_id,run_id,issue,fingerprint) values(auth.uid(),$1::text::uuid,$2,$3)").bind(run).bind(p.p_issue).bind(p.p_fingerprint).execute(db).await?;
+            dao::insert_check_receipt(db, &run, &p.p_issue, &p.p_fingerprint).await?;
         }
     } else {
-        sqlx::query(
-            "delete from private.training_check_receipts where issue=$1 and fingerprint=$2",
-        )
-        .bind(p.p_issue)
-        .bind(p.p_fingerprint)
-        .execute(db)
-        .await?;
+        dao::delete_check_receipt(db, &p.p_issue, &p.p_fingerprint).await?;
     }
     Ok(json!(true))
 }
@@ -441,8 +368,7 @@ pub(super) struct Escalate {
     p_topic_id: Option<String>,
 }
 async fn escalated(db: &mut PgConnection, p: &Escalate) -> Result<Option<Value>> {
-    let rows=sqlx::query("select t.id::text,t.state,t.due_at::text,t.display_name,x.fingerprint from private.training_check_tasks x join private.work_visible t on t.id=x.task_id and t.scope='operations' where x.issue=$1 order by t.created_at desc,t.id")
- .bind(&p.p_issue).fetch_all(db).await?;
+    let rows = dao::escalations(db, &p.p_issue).await?;
     let mut done = None;
     for r in rows {
         let state: &str = r.try_get("state")?;
@@ -470,10 +396,7 @@ pub(super) async fn escalate(db: &mut PgConnection, p: Escalate) -> Result<Value
         return Err(BAD);
     }
     check_issue(db, &run, &p.p_issue, &p.p_fingerprint).await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(format!("training-escalation:{run}:{}", p.p_issue))
-        .execute(&mut *db)
-        .await?;
+    dao::advisory_lock(db, format!("training-escalation:{run}:{}", p.p_issue)).await?;
     if let Some(task) = escalated(db, &p).await? {
         return Ok(task);
     }
@@ -501,9 +424,6 @@ pub(super) async fn escalate(db: &mut PgConnection, p: Escalate) -> Result<Value
         .collect();
     let task=work_edit::save(db,work_edit::Save::new(json!({"title":title,"description":reason,"scope":"operations","state":"open","assignee_id":assignee,"due_at":utc(due),"time_zone":a.zone,"source_message_id":null}))?).await?;
     let key = task["id"].as_str().ok_or(INVALID)?;
-    let changed=sqlx::query("update private.training_check_tasks set task_id=$1::text::uuid where issue=$2 and fingerprint=$3").bind(key).bind(&p.p_issue).bind(&p.p_fingerprint).execute(&mut *db).await?;
-    if changed.rows_affected() == 0 {
-        sqlx::query("insert into private.training_check_tasks(run_id,issue,fingerprint,task_id) values($1::text::uuid,$2,$3,$4::text::uuid)").bind(run).bind(&p.p_issue).bind(&p.p_fingerprint).bind(key).execute(&mut *db).await?;
-    }
+    dao::save_escalation(db, &run, &p.p_issue, &p.p_fingerprint, key).await?;
     escalated(db, &p).await?.ok_or(STALE)
 }

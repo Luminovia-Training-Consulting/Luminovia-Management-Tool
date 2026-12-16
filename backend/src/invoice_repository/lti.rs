@@ -76,11 +76,8 @@ async fn writer(
     Ok(text(&r, "id")?.to_owned())
 }
 async fn audit(db: &mut PgConnection, run: &str, action: &str, details: Value) -> Result<()> {
-    sqlx::query(crate::admin_activity::PLACEMENT_AUDIT)
-        .bind(action)
-        .bind(run)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::PLACEMENT_AUDIT
+        .record(db, action, run, &details)
         .await?;
     Ok(())
 }

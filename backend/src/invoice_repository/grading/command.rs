@@ -309,11 +309,8 @@ pub(super) async fn execute(db: &mut PgConnection, q: Request) -> Result<Value> 
             next,
         )
     };
-    sqlx::query(crate::admin_activity::GRADING_WRITE_AUDIT)
-        .bind(event)
-        .bind(&ctx.run)
-        .bind(details.to_string())
-        .execute(db)
+    crate::invoice_repository::journal_dao::GRADING_WRITE_AUDIT
+        .record(db, event, &ctx.run, &details)
         .await?;
     Ok(json!({"version":next}))
 }

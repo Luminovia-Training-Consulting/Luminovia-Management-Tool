@@ -40,15 +40,8 @@ fn defaults(internal: bool) -> Value {
     json!({"version":0,"materials_required":internal,"customer_required":internal,"contact_required":true,"agreement_required":internal,"instructions_required":false,"instructions":"","instruction_version":1,"meeting_url":"","preparation_deadline":null,"sessions_confirmed":false})
 }
 async fn exam(batch: &mut Batch<'_>, key: &str) -> Result<ExamDecision> {
-    let row = batch
-        .one(
-            "select written,required,timed,without_exam_version,version,run_id::text as batch_id
-        from private.training_exam_settings where run_id=any($1::text[]::uuid[]) limit $2",
-            key,
-        )
-        .await?
-        .ok_or(INVALID)?;
-    let rows = batch.papers(key).await?;
+    let row = batch.one(Source::Exam, key).await?.ok_or(INVALID)?;
+    let rows = batch.rows(Source::Papers, key).await?;
     let paper = crate::invoice_repository::exam_papers::available(rows, key)?;
     ExamDecision::read(&row, paper)
 }
@@ -85,19 +78,10 @@ async fn team(
         ..Team::default()
     };
     let mut receipts = HashMap::<(String, String), String>::new();
-    for row in batch.rows(
-        facts_query!(
-            scope,
-            "select lecturer_id::text,teaching_day::text,schedule_key,run_id::text as batch_id from ",
-            "training_prepared where run_id=any($1::text[]::uuid[]) limit $2"
-        ),
-        key,
-    )
-    .await?
-    {
+    for row in batch.rows(Source::Prepared(scope), key).await? {
         receipts.insert((row.try_get(0)?, row.try_get(1)?), row.try_get(2)?);
     }
-    let people=batch.rows(facts_query!(scope, "select p.id::text,p.display_name,p.acknowledged,p.has_file,p.revision,p.file_id::text,p.file_name,c.access_key,p.run_id::text as batch_id from ", "start_people p left join ", "training_access_checks c on c.run_id=p.run_id and c.lecturer_id=p.id where p.run_id=any($1::text[]::uuid[]) order by p.display_name,p.id limit $2"),key).await?;
+    let people = batch.rows(Source::People(scope), key).await?;
     if people.len() != days.len() {
         return Err(INVALID);
     }
@@ -211,16 +195,13 @@ pub(super) async fn snapshot_with(
     let (mut settings, decision) = if let Some(inputs) = alert {
         inputs
     } else {
-        let settings = batch.one(
-            "select version,materials_required,customer_required,contact_required,
-            agreement_required,instructions_required,instructions,instruction_version,
-            meeting_url,preparation_deadline::text,confirmed_schedule,confirmed_staffing,course_run_id::text as batch_id
-            from private.start_settings where course_run_id=any($1::text[]::uuid[]) limit $2",
-key).await?
-        .as_ref()
-        .map(|row| facts::settings(row, scope))
-        .transpose()?
-        .unwrap_or_else(|| defaults(true));
+        let settings = batch
+            .one(Source::Settings, key)
+            .await?
+            .as_ref()
+            .map(|row| facts::settings(row, scope))
+            .transpose()?
+            .unwrap_or_else(|| defaults(true));
         (settings, exam(batch, key).await?)
     };
     let (staffed, confirmed) = schedule::staffing(batch, key, &settings, scope).await?;

@@ -2,6 +2,8 @@
 //! A retry must reproduce the original payload, even after subsequent edits.
 use super::super::work;
 use super::*;
+#[path = "work_edit/dao.rs"]
+mod dao;
 use crate::invoice_repository::write_limits::Capacity;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -35,13 +37,7 @@ impl Save {
     }
 }
 async fn one(db: &mut PgConnection, key: &str) -> Result<Value> {
-    work::task_json(
-        sqlx::query(work::ONE_TASK)
-            .bind(key)
-            .fetch_optional(db)
-            .await?
-            .ok_or(DENIED)?,
-    )
+    work::task_json(dao::task(db, key).await?.ok_or(DENIED)?)
 }
 pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     let f: Fields = serde_json::from_value(p.p_payload.clone()).map_err(|_| BAD)?;
@@ -65,45 +61,34 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     } else {
         Some(id(f.source_message_id.as_str().ok_or(BAD)?)?)
     };
-    let (me, manager, staff): (String, bool, bool) =
-        sqlx::query_as("select id::text,jobs,staff from private.work_actor")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let (me, manager, staff) = dao::actor(db).await?.ok_or(DENIED)?;
     if f.scope == "private" {
         if target != me {
             return Err(DENIED);
         }
         if let Some(key) = &source {
-            sqlx::query("select id from private.work_edit_sources where id=$1::text::uuid")
-                .bind(key)
-                .fetch_optional(&mut *db)
-                .await?
-                .ok_or(DENIED)?;
+            if !dao::source_exists(db, key).await? {
+                return Err(DENIED);
+            }
         }
     } else {
         if !staff || source.is_some() {
             return Err(DENIED);
         }
-        sqlx::query("select id from private.work_edit_people where id=$1::text::uuid")
-            .bind(&target)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+        if !dao::person_exists(db, &target).await? {
+            return Err(DENIED);
+        }
     }
-    sqlx::query("select id from private.work_edit_profile for share")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    if !dao::lock_profile(db).await? {
+        return Err(DENIED);
+    }
     let key: String;
     let mut before = None;
     if let Some(key_arg) = p.p_id {
         key = id(&key_arg)?;
-        sqlx::query("select id from private.work_edit_tasks where id=$1::text::uuid for update")
-            .bind(&key)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+        if !dao::lock_task(db, &key).await? {
+            return Err(DENIED);
+        }
         let current = one(db, &key).await?;
         if current["version"] != p.p_expected_version {
             return Err(STALE);
@@ -124,61 +109,58 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
             return Err(DENIED);
         }
         let version = p.p_expected_version.checked_add(1).ok_or(STALE)?;
-        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_WORK_EDIT_TASKS)
-            .bind(title)
-            .bind(f.description)
-            .bind(f.state)
-            .bind(due.map(utc))
-            .bind(f.time_zone)
-            .bind(f.scope)
-            .bind(&target)
-            .bind(version)
-            .bind(utc(Timestamp::now()))
-            .bind(&key)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(STALE)?;
+        let edit = dao::TaskFields {
+            title,
+            description: f.description,
+            state: f.state,
+            due: due.map(utc),
+            time_zone: f.time_zone,
+            scope: f.scope,
+            target: &target,
+        };
+        if !dao::update_task(db, &key, edit, version, utc(Timestamp::now())).await? {
+            return Err(STALE);
+        }
         before = Some(current);
     } else {
         if p.p_expected_version != 0 {
             return Err(BAD);
         }
         let client = id(p.p_client_id.as_deref().ok_or(BAD)?)?;
-        sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
-            .bind(format!("task:{me}"))
-            .execute(&mut *db)
-            .await?;
-        if let Some((existing,request))=sqlx::query_as::<_,(String,String)>("select id::text,request_payload::text from private.work_edit_tasks where creator_id=auth.uid() and client_id=$1::text::uuid").bind(&client).fetch_optional(&mut *db).await?{
- if decode(&request)?!=p.p_payload{return Err(BAD)}
- return one(db,&existing).await
- }
+        dao::lock_creator(db, &me).await?;
+        if let Some((existing, request)) = dao::existing(db, &client).await? {
+            if decode(&request)? != p.p_payload {
+                return Err(BAD);
+            }
+            return one(db, &existing).await;
+        }
         if f.scope == "operations" && !manager {
             return Err(DENIED);
         }
         if Capacity::Tasks.full(db).await? {
             return Err(ReadError::TooLarge);
         }
-        key = sqlx::query_scalar(
-            crate::invoice_repository::business_activity::CREATED_WORK_EDIT_TASKS,
-        )
-        .bind(&target)
-        .bind(f.scope)
-        .bind(title)
-        .bind(f.description)
-        .bind(f.state)
-        .bind(due.map(utc))
-        .bind(f.time_zone)
-        .bind(source)
-        .bind(client)
-        .bind(p.p_payload.to_string())
-        .fetch_one(&mut *db)
-        .await?;
+        let edit = dao::TaskFields {
+            title,
+            description: f.description,
+            state: f.state,
+            due: due.map(utc),
+            time_zone: f.time_zone,
+            scope: f.scope,
+            target: &target,
+        };
+        key = dao::create_task(db, edit, source, client, p.p_payload.to_string()).await?;
     }
     let result = one(db, &key).await?;
-    sqlx::query("insert into private.work_edit_history(task_id,actor_id,before_state,after_state) values($1::text::uuid,auth.uid(),$2::text::jsonb,$3::text::jsonb)").bind(&key).bind(before.as_ref().map(Value::to_string)).bind(result.to_string()).execute(&mut *db).await?;
+    dao::history(
+        db,
+        &key,
+        before.as_ref().map(Value::to_string),
+        result.to_string(),
+    )
+    .await?;
     if target != me && before.as_ref().is_none_or(|o| o["assignee_id"] != target) {
-        let changed=sqlx::query("update private.work_edit_notice set created_at=$3::text::timestamptz,read_at=null where user_id=$1::text::uuid and resource_id=$2::text::uuid").bind(&target).bind(&key).bind(utc(Timestamp::now())).execute(&mut *db).await?;
-        if changed.rows_affected() == 0 {
+        if dao::update_notice(db, &target, &key, utc(Timestamp::now())).await? == 0 {
             crate::invoice_repository::notification_create::Notice::Task { user: &target }
                 .insert(db, &key)
                 .await?;

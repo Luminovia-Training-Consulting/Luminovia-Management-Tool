@@ -1,4 +1,5 @@
 use super::*;
+mod dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Link {
@@ -57,10 +58,6 @@ fn dns_url(url: &str) -> bool {
                     .all(|b| b.is_ascii_alphanumeric() || b == b'-')
         })
 }
-async fn acquire(db: &mut PgConnection, sql: &'static str) -> Result<()> {
-    sqlx::query(sql).fetch_optional(db).await?.ok_or(DENIED)?;
-    Ok(())
-}
 async fn edit(
     db: &mut PgConnection,
     key: String,
@@ -69,23 +66,21 @@ async fn edit(
     company: bool,
 ) -> Result<Value> {
     target(db, &key).await?;
-    let mut rows=sqlx::query_as::<_,(bool,Option<String>)>(
-        "select t.internal,s.ends_at::text from private.start_meeting_target t left join private.start_meeting_times s on s.course_run_id=t.id where t.id=$1::text::uuid",
-    ).bind(&key).fetch(&mut *db);
     let mut access = None;
     let mut last = None;
-    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        let (internal, raw) = row?;
+    dao::visit_times(db, &key, |internal, raw| {
         access = Some(internal);
-        let Some(raw) = raw else { continue };
-        let rank = match raw.as_str() {
-            "-infinity" => (0, None),
-            "infinity" => (2, None),
-            _ => (1, Some(stamp(&raw)?)),
-        };
-        last = last.max(Some((rank, raw)));
-    }
-    drop(rows);
+        if let Some(raw) = raw {
+            let rank = match raw.as_str() {
+                "-infinity" => (0, None),
+                "infinity" => (2, None),
+                _ => (1, Some(stamp(&raw)?)),
+            };
+            last = last.take().max(Some((rank, raw)));
+        }
+        Ok(())
+    })
+    .await?;
     let internal = access.ok_or(DENIED)?;
     // Preserve the original precision and offset for the write guard.
     let end = match &last {
@@ -94,45 +89,26 @@ async fn edit(
         Some(((_, Some(at)), _)) if *at < Timestamp::now() => return Err(DENIED),
         Some((_, raw)) => raw.as_str(),
     };
-    sqlx::query("select set_config('luminovia.meeting_last_end',$1,true)")
-        .bind(end)
-        .execute(&mut *db)
-        .await?;
+    dao::set_end(db, end).await?;
     if !internal {
         if company {
             return Err(DENIED);
         }
-        acquire(
-            db,
-            "select singleton from private.start_link_installation for share",
-        )
-        .await?;
+        dao::lock(db, dao::Gate::Installation).await?;
     }
-    acquire(
-        db,
-        "select id from private.start_link_run for no key update",
-    )
-    .await?;
+    dao::lock(db, dao::Gate::Run).await?;
     if internal {
-        acquire(
-            db,
-            "select singleton from private.start_link_platform for share",
-        )
-        .await?
+        dao::lock(db, dao::Gate::Platform).await?;
     }
-    acquire(db, "select id from private.start_link_org for share").await?;
+    dao::lock(db, dao::Gate::Organisation).await?;
     if internal {
-        acquire(
-            db,
-            "select organisation_id from private.start_link_premium for share",
-        )
-        .await?
+        dao::lock(db, dao::Gate::Premium).await?;
     }
-    acquire(db,"select id from private.start_meeting_scope where id=current_setting('luminovia.start_run')::uuid").await?;
+    dao::check_scope(db).await?;
     if expected < 0 || url.as_deref().is_some_and(|s| !dns_url(s)) {
         return Err(BAD);
     }
-    let current:Option<(Option<String>,i32,bool)>=sqlx::query_as("select url,version,company_platform from private.start_link_current where course_run_id=$1::text::uuid").bind(&key).fetch_optional(&mut *db).await?;
+    let current = dao::current(db, &key).await?;
     let creating = current.is_none();
     let (before, old, prior) = current.unwrap_or_default();
     if old != expected {
@@ -148,13 +124,9 @@ async fn edit(
         } else {
             activity::UPDATED_START_LINK_CURRENT
         };
-        let write = sqlx::query(statement)
-            .bind(&key)
-            .bind(&url)
-            .bind(version)
-            .bind(company);
-        let write = if creating { write } else { write.bind(old) };
-        if write.execute(&mut *db).await?.rows_affected() != 1 {
+        if dao::write_current(db, creating, statement, &key, &url, version, company, old).await?
+            == false
+        {
             return Err(STALE);
         }
         let mut details = json!({"version":version,"configured":url.is_some()||company});
