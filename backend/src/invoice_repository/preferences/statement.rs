@@ -65,7 +65,6 @@ struct Payment {
     paid: i128,
     reserved: bool,
 }
-macro_rules! invoices {($condition:literal)=>{concat!("select id::text,claim_id::text,number,status::text,total_amount::text,due_on::text,series_approval_id::text,exception_approval_id::text,kind::text,gross_amount::text,base_amount::text,amended,interim,created_at::text from private.statement_invoices", $condition)}}
 async fn payments(db: &mut PgConnection, keys: &[String]) -> Result<BTreeMap<String, Payment>> {
     let mut ledger = BTreeMap::<String, Payment>::new();
     if keys.is_empty() {
@@ -75,14 +74,7 @@ async fn payments(db: &mut PgConnection, keys: &[String]) -> Result<BTreeMap<Str
         ledger.entry(key).or_default().reserved = true;
     }
     let mut bills = BTreeMap::new();
-    let query = invoices!(" where claim_id=any($1::text[]::uuid[]) limit $2");
-    for row in bounded(
-        sqlx::query(query)
-            .bind(keys)
-            .bind(LIMIT)
-            .fetch_all(&mut *db)
-            .await?,
-    )? {
+    for row in wire_read_dao::invoices(db, keys, true, LIMIT as u64).await? {
         let line = ledger.entry(row.try_get(1)?).or_default();
         let total = i128::from(cents(row.try_get(4)?)?);
         if row.try_get::<Option<&str>, _>(6)?.is_some() {
@@ -105,14 +97,7 @@ async fn payments(db: &mut PgConnection, keys: &[String]) -> Result<BTreeMap<Str
         return Ok(ledger);
     }
     let ids: Vec<_> = bills.keys().cloned().collect();
-    let query = invoices!(" where id=any($1::text[]::uuid[]) limit $2");
-    for row in bounded(
-        sqlx::query(query)
-            .bind(&ids)
-            .bind(LIMIT)
-            .fetch_all(&mut *db)
-            .await?,
-    )? {
+    for row in wire_read_dao::invoices(db, &ids, false, LIMIT as u64).await? {
         let bill = bills.get_mut(row.try_get::<&str, _>(0)?).ok_or(INVALID)?;
         let weight = if row.try_get::<Option<&str>, _>(6)?.is_some()
             || row.try_get::<Option<&str>, _>(7)?.is_some()
@@ -168,11 +153,7 @@ pub(in crate::invoice_repository) const CLAIMS: &str = "select claim_id::text,le
  left join private.earning_terms m on claim_id=m.amended_claim and m.version=picked.rev
  where (picked.rev is null or m.version is not null) and ($2 or lecturer_id=auth.uid()) limit 1001";
 pub(super) async fn read(db: &mut PgConnection, args: Input) -> Result<Value> {
-    let me =
-        sqlx::query("select a.finance,a.time_zone,a.display_name from private.analytics_actor a")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(ReadError::Denied)?;
+    let me = wire_read_dao::actor(db).await?.ok_or(ReadError::Denied)?;
     if args.p_all && !me.try_get::<bool, _>(0)? {
         return Err(ReadError::Denied);
     }

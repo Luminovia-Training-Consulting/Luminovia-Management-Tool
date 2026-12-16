@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 pub(super) struct Actor {
     pub(super) admin: bool,
     pub(super) review_context: Value,
@@ -13,8 +14,7 @@ impl Actor {
     }
 }
 async fn actor(db: &mut PgConnection) -> Result<Actor> {
-    let rows=sqlx::query_as::<_,(String,String)>("select r.role::text,p.permission::text from public.profiles a join public.user_roles r on r.user_id=a.id join public.role_permissions p on p.role=r.role
- where a.id=auth.uid() and a.active and exists(select from private.installation_identity where edition='internal')").fetch_all(db).await?;
+    let rows = wire_read_dao::actor(db).await?;
     let admin = rows
         .iter()
         .any(|(role, key)| matches!(role.as_str(), "admin" | "owner") && key == "users.manage");
@@ -28,9 +28,7 @@ async fn actor(db: &mut PgConnection) -> Result<Actor> {
     })
 }
 pub(super) async fn member(db: &mut PgConnection, org: &str) -> Result<bool> {
-    Ok(sqlx::query("select o.id from public.organisations o join public.client_organisation_memberships m on m.organisation_id=o.id and m.removed_at is null
- join public.user_roles r on r.user_id=m.user_id and r.role='client' where m.user_id=auth.uid() and o.archived_at is null and o.id=$1::text::uuid")
- .bind(org).fetch_optional(db).await?.is_some())
+    wire_read_dao::member(db, org).await
 }
 pub(super) async fn authorize(
     db: &mut PgConnection,
@@ -50,7 +48,7 @@ pub(super) async fn authorize(
             }
         }
         "course_run" => {
-            let Some((title,org))=sqlx::query_as::<_,(String,Option<String>)>("select t.title,r.organisation_id::text from public.course_runs r join public.course_templates t on t.id=r.template_id where r.id=$1::text::uuid").bind(id).fetch_optional(&mut *db).await? else{return Ok(None)};
+            let Some((title, org)) = wire_read_dao::course_run(db, id).await? else { return Ok(None) };
             actor.label = Some(title);
             if !actor.admin {
                 if actor.has("courses.manage") {
@@ -105,36 +103,14 @@ pub(super) async fn authorize(
             }
         }
         "personal_event" | "availability" => {
-            let query = if kind == "personal_event" {
-                "select id from public.personal_events where id=$1::text::uuid and user_id=auth.uid()"
-            } else {
-                "select id from public.lecturer_availability where id=$1::text::uuid and user_id=auth.uid()"
-            };
-            if sqlx::query(query)
-                .bind(id)
-                .fetch_optional(db)
-                .await?
-                .is_none()
+            if !wire_read_dao::owned(db, kind, id).await?
             {
                 return Ok(None);
             }
             actor.mode = "owner";
         }
         "global_event" | "topic" | "announcement" if actor.admin => {
-            let query = match kind {
-                "topic" => "select label_de::text from public.topics where id=$1::text::uuid",
-                "global_event" => {
-                    "select null::text from public.global_events where id=$1::text::uuid"
-                }
-                _ => "select null::text from private.portal_announcements where id=$1::text::uuid",
-            };
-            let Some(label) = sqlx::query_scalar(query)
-                .bind(id)
-                .fetch_optional(db)
-                .await?
-            else {
-                return Ok(None);
-            };
+            let Some(label) = wire_read_dao::label(db, kind, id).await? else { return Ok(None) };
             actor.label = label;
         }
         _ => return Err(DENIED),

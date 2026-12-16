@@ -1,3 +1,5 @@
+mod wire_read_dao;
+
 use super::super::super::contracts::{Prerequisites, coverage};
 use super::{Failure, Import, PgConnection, Result, Row, id, stamp};
 
@@ -11,13 +13,7 @@ async fn credentials(
     first: i64,
     last: i64,
 ) -> Result<Option<String>> {
-    let (exempt, cv): (bool, bool) = sqlx::query_as(
-        "select exists(select from private.import_exemptions where lecturer_id=$1::text::uuid),
-        exists(select from private.import_cvs where owner_id=$1::text::uuid)",
-    )
-    .bind(teacher)
-    .fetch_one(&mut *db)
-    .await?;
+    let (exempt, cv) = wire_read_dao::credentials(db, teacher).await?;
     let requirements = Prerequisites::new(exempt, cv);
     if requirements == Prerequisites::MissingCv {
         return Err(MISSING);
@@ -70,22 +66,12 @@ impl Import {
         existing: Option<&str>,
         now: i64,
     ) -> Result<Option<String>> {
-        let (blocked,on_roster):(bool,bool)=sqlx::query_as("select
-            exists(select from private.exchange_blocks where organisation_id=$1::text::uuid and lecturer_id=$2::text::uuid),
-            exists(select from private.exchange_roster where organisation_id=$1::text::uuid and lecturer_id=$2::text::uuid)")
-            .bind(&self.company).bind(teacher).fetch_one(&mut *db).await?;
+        let (blocked, on_roster) = wire_read_dao::roster(db, &self.company, teacher).await?;
         if blocked || (!on_roster && self.data.offer.assignee.account_id.is_none()) {
             return Err(BLOCKED);
         }
         if let Some(job) = existing {
-            let rejected: bool = sqlx::query_scalar(
-                "select exists(select from private.import_rejected r join private.import_claims c
-                on r.claim_id=c.id where c.job_id=$1::text::uuid and c.lecturer_id=$2::text::uuid)",
-            )
-            .bind(job)
-            .bind(teacher)
-            .fetch_one(&mut *db)
-            .await?;
+            let rejected = wire_read_dao::rejected(db, job, teacher).await?;
             if rejected {
                 return Err(BLOCKED);
             }

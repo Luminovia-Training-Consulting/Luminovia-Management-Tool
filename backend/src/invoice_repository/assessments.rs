@@ -16,6 +16,7 @@ mod grade;
 pub(super) mod layout;
 mod quiz;
 mod written;
+mod wire_read_dao;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;
@@ -257,8 +258,7 @@ struct Submission {
 async fn submit(db: &mut PgConnection, p: Submission) -> Result<Value> {
     let a = lock(db, &p.p_run_id, false).await?;
     let key = id(&p.p_version_id)?;
-    let saved:Option<(String,String)>=sqlx::query_as("select submitted_version_id::text,submitted_at::text from private.assess_exam_results where submitted_at is not null")
- .fetch_optional(&mut *db).await?;
+    let saved = wire_read_dao::submitted(db).await?;
     if let Some((version, at)) = saved {
         if version != key {
             return Err(CONFLICT);
@@ -269,10 +269,7 @@ async fn submit(db: &mut PgConnection, p: Submission) -> Result<Value> {
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query(
-        "select user_id from private.assess_lock_enrolled where status='enrolled' for share",
-    )
-    .fetch_optional(&mut *db)
+    wire_read_dao::enrolled(db)
     .await?
     .ok_or(DENIED)?;
     let window = submission_window(db).await?.ok_or(DENIED)?;

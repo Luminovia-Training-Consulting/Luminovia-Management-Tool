@@ -1,3 +1,5 @@
+mod wire_read_dao;
+
 use super::*;
 pub(super) async fn submit(
     db: &mut PgConnection,
@@ -5,7 +7,7 @@ pub(super) async fn submit(
     course: &schedule::Course,
 ) -> Result<()> {
     let run = root.original["course_run_id"].as_str().ok_or(STALE)?;
-    let existing=bounded(sqlx::query("select group_id::text,run_id from private.change_details where run_id=$1 and group_id=id limit 50001").bind(run).fetch_all(&mut *db).await?)?;
+    let existing = bounded(wire_read_dao::existing(db, run).await?)?;
     if !existing.is_empty()
         && Context::load(db, &existing)
             .await?
@@ -34,12 +36,7 @@ pub(super) async fn submit(
         return Err(STALE);
     }
     local_context!(&mut *db, "amend_group" => &root.key).await?;
-    let keys = sqlx::query_scalar::<_, String>(
-        "select id::text from private.replan_claims where id<>$1::text::uuid order by id limit 21",
-    )
-    .bind(&root.claim)
-    .fetch_all(&mut *db)
-    .await?;
+    let keys = wire_read_dao::other_claims(db, &root.claim).await?;
     if keys.len() >= 20 {
         return Err(STALE);
     }
@@ -91,10 +88,7 @@ pub(super) async fn validate(
         if course.token().as_ref() != Some(hash) {
             return Err(STALE);
         }
-    } else if sqlx::query("select id from private.replan_jobs where status<>'filled' limit 1")
-        .fetch_optional(&mut *db)
-        .await?
-        .is_some()
+    } else if wire_read_dao::unfilled(db).await?
     {
         return Err(STALE);
     }
@@ -112,15 +106,14 @@ pub(super) async fn validate(
     .scalar_one::<bool>(&mut *db)
     .await?
     {
-        for sql in [
-            "select enabled from private.catalogue_lms_platform for share",
-            "select id from private.replan_company for share",
-            "select organisation_id from private.replan_premium for share",
+        for gate in [
+            wire_read_dao::Gate::Platform,
+            wire_read_dao::Gate::Company,
+            wire_read_dao::Gate::Premium,
         ] {
-            sqlx::query(sql)
-                .fetch_optional(&mut *db)
-                .await?
-                .ok_or(DENIED)?;
+            if !wire_read_dao::lock(db, gate).await? {
+                return Err(DENIED);
+            }
         }
     }
     Ok(())

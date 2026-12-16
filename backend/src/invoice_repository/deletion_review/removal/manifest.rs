@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 pub(super) async fn operation(
     db: &mut PgConnection,
     id: &str,
@@ -241,12 +242,7 @@ pub(super) async fn objects(
     let keys: Vec<_> = paths.iter().copied().collect();
     if !keys.is_empty() {
         let fences = checked(
-            sqlx::query_as::<_, (String, String)>(
-                "select bucket,path from private.deletion_storage_fences
- where path=any($1::text[]) and bucket in ('portal-clean','portal-quarantine') limit 50001",
-            )
-            .bind(&keys)
-            .fetch_all(&mut *db)
+            wire_read_dao::fences(db, &keys)
             .await?,
         )?;
         let mut expected = op
@@ -318,9 +314,8 @@ pub(super) async fn storage_absent(db: &mut PgConnection, op: &Operation) -> Res
         return Ok(());
     }
     let paths = paired_paths(&op.objects)?.into_iter().collect::<Vec<_>>();
-    let present=sqlx::query("select 1 from storage.objects where bucket_id in ('portal-clean','portal-quarantine') and name=any($1::text[]) limit 1")
- .bind(paths).fetch_optional(db).await?;
-    if present.is_some() {
+    let present = wire_read_dao::storage_present(db, paths).await?;
+    if present {
         return Err(CHANGED);
     }
     Ok(())

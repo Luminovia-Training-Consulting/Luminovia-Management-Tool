@@ -200,7 +200,7 @@ async fn update(db: &mut PgConnection, c: &Case, shared: bool, commissioned: boo
                     .execute(&mut *db)
                     .await?;
             }
-            sqlx::query("insert into private.replan_ready_events(course_run_id,actor_id,action,details) values($1::text::uuid,auth.uid(),'assignment_amendment',$2::text::jsonb)").bind(run).bind(json!({"change_id":c.key}).to_string()).execute(db).await?;
+            wire_read_dao::ready_event(db, run, json!({"change_id":c.key}).to_string()).await?;
         }
     }
     Ok(())

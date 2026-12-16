@@ -153,6 +153,9 @@ mod consent_effects;
 mod contracts;
 mod editor;
 mod exchange;
+pub use exchange::{
+    filled_job_activity_hooks, filled_job_statement, import_template_activity_hooks,
+};
 mod framework;
 mod preferences;
 mod receipts;

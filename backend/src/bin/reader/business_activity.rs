@@ -26,6 +26,8 @@ fn hooks() -> impl Iterator<Item = &'static Hook> {
         .chain(luminovia_backend::invoice_repository::workflow_hooks())
         .chain(luminovia_backend::invoice_repository::support_activity_hooks())
         .chain(luminovia_backend::invoice_repository::announcement_activity_hooks())
+        .chain(luminovia_backend::invoice_repository::import_template_activity_hooks())
+        .chain(luminovia_backend::invoice_repository::filled_job_activity_hooks())
         .chain(luminovia_backend::invoice_repository::swap_hooks())
 }
 
@@ -161,4 +163,47 @@ fn installer_accepts_previous_and_typed_announcement_creates() {
         .unwrap();
     assert!(allowed.contains(&previous));
     assert!(allowed.contains(&current));
+}
+
+#[test]
+fn installer_accepts_previous_and_typed_import_template_creates() {
+    let mut output = Vec::new();
+    install(&mut output, "import_template_fixture_login").unwrap();
+    let output = String::from_utf8(output).unwrap();
+    let [(table, key, filter, [current])] =
+        luminovia_backend::invoice_repository::import_template_activity_hooks()
+    else {
+        panic!("one import template activity signature");
+    };
+    assert_eq!(
+        (*table, *key, *filter),
+        ("public.course_templates", "id", "all")
+    );
+    let previous = sql::CREATED_IMPORT_TEMPLATES;
+    let [previous, current] =
+        [previous, *current].map(|query| format!("'{:x}'", Sha256::digest(query.as_bytes())));
+    assert_ne!(previous, current);
+    let allowed = output
+        .lines()
+        .find(|line| line.contains("resource_kind='course_templates' and"))
+        .unwrap();
+    assert!(allowed.contains(&previous));
+    assert!(allowed.contains(&current));
+}
+
+#[test]
+fn installer_accepts_previous_and_typed_import_job_updates() {
+    let mut output = Vec::new();
+    install(&mut output, "import_job_fixture_login").unwrap();
+    let output = String::from_utf8(output).unwrap();
+    let allowed = output
+        .lines()
+        .find(|line| line.contains("resource_kind='jobs' and"))
+        .unwrap();
+    let old = sql::REVIEWED_UPDATED_IMPORT_JOBS;
+    let new = luminovia_backend::invoice_repository::filled_job_statement();
+    assert_ne!(old, new);
+    for command in [old, new] {
+        assert!(allowed.contains(&format!("'{:x}'", Sha256::digest(command.as_bytes()))));
+    }
 }
