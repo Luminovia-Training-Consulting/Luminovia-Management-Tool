@@ -16,6 +16,8 @@ mod local_workspace;
 mod optional_services;
 mod optional_services_dao;
 mod package_history;
+mod preflight_catalogue;
+mod preflight_digest_dao;
 mod preflight_dao;
 mod preview_delta;
 mod preview_policy;

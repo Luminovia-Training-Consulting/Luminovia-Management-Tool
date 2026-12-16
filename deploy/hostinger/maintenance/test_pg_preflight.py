@@ -11,12 +11,12 @@ from pathlib import Path
 import pg_preflight as pg
 from test_atomic_recovery import fixture_disk_headroom
 
-QUERIES = {key: key for key in ("databases", "version", "collations", "databaseCollations")}
+QUERIES = {key: key for key in ("databases", "version", "collations", "databaseCollations", "fingerprint")}
 BUNDLE = json.dumps({"preflight": QUERIES}).encode()
 DATABASES = "\n".join(json.dumps({"name": name}) for name in ["_supabase", "postgres", "template1"])
 PLAN_PATH = "deploy/hostinger/backups/database-queries.json"
 PIN = "supabase/postgres:17.12.0.000@sha256:" + "a" * 64
-SNAPSHOT = {"tables": [{"name": "public.fixture", "rows": 1, "hash": "original"}], "roles": "protected", "memberships": "same", "policies": "same", "functions": "same"}
+
 
 
 # Controlled cluster/Compose inventory records start/stop/copy ordering without accessing real data.
@@ -56,7 +56,8 @@ class Fixture:
 
     def sql(self, sql, **kwargs):
         self.calls.append(("sql", kwargs.get("database", "postgres")))
-        return DATABASES if sql == "databases" else json.dumps(SNAPSHOT)
+        assert sql == "databases"
+        return DATABASES
 
     def compose(self, kind, args, **kwargs):
         self.calls.append(("compose", tuple(args)))
@@ -93,11 +94,12 @@ class Fixture:
                 return self.candidate_databases.encode()
             if sql == "version":
                 return b"170012\n"
-            if "cms_preflight_fingerprints" in sql:
-                value = dict(SNAPSHOT)
-                if self.changed:
-                    value["roles"] = "unexpected permission drift"
-                return json.dumps(value).encode()
+            if sql == "fingerprint":
+                assert "-1" in args and "default_transaction_read_only=on" in args[4]
+                changed = self.changed and self.created_name is not None
+                row = ("a" if changed else "b") * 64
+                kwargs["output"].write(f"roles\n{row}\nroleSettings\nmemberships\npolicies\nfunctions\ntables\nend\n".encode())
+                return b""
             assert sql in ("collations", "databaseCollations")
             return json.dumps({"stored": "v1", "actual": None if self.collation_mismatch else "v1"}).encode()
         if args[:2] == ["docker", "rm"]:
@@ -157,6 +159,13 @@ class PreflightTests(unittest.TestCase):
         for output in ['{"stored":null,"actual":null}', '{"stored":"x"}', "invalid"]:
             with self.assertRaises(pg.PreflightError):
                 pg.verify_collations(output)
+
+    def test_rejected_native_stream_cannot_retry_with_legacy_consumer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            f = Fixture(directory)
+            with self.assertRaises(pg.PreflightError):
+                pg.fingerprint(f, ["/usr/bin/false"], "fingerprint", pg.DB, "postgres")
+            self.assertEqual(len([args for args in f.calls if "psql" in args]), 1)
 
     def test_major_and_mutable_images_refused(self):
         for image in ["supabase/postgres:latest", PIN.replace(":17.", ":18.")]:

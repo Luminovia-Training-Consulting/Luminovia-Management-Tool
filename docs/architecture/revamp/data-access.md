@@ -734,8 +734,8 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 728 files for review. The SQL string in the new
-`preflight_dao.rs` scanner result is an assertion on generated output. Thirteen of these files contain
+The current scan flagged 728 files for review. The scanner matches in
+`preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
 flagged because its variable name and SeaQuery table builder form a pair

@@ -2605,6 +2605,9 @@ class NativeRelease:
         raise UpdateError("native_process_health_failed")
 
     def verify_storage_facts(self, tree, facts, *args):
+        return self.host.command(self.verifier_command(tree, *args), data=facts.encode(), timeout=25)
+
+    def verifier_command(self, tree, *args):
         # Use only the hash-bound candidate, after validating the release
         # identity. A previously installed verifier may predate this protocol.
         name = self.PREFIX + "luminovia-maintenance"
@@ -2616,15 +2619,15 @@ class NativeRelease:
             raise UpdateError("invalid_storage_verifier")
         if not info.st_mode & 0o001:
             verifier.chmod(0o755)
-        return self.host.command([
+        return [
             "systemd-run", "--wait", "--pipe", "--quiet", "--collect",
             "-p", "DynamicUser=yes", "-p", "PrivateNetwork=yes", "-p", "NoNewPrivileges=yes",
             "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes", "-p", "CapabilityBoundingSet=",
-            "-p", "PrivateTmp=yes", "-p", "MemoryMax=128M", "-p", "RuntimeMaxSec=15",
+            "-p", "PrivateTmp=yes", "-p", "MemoryMax=128M", "-p", "RuntimeMaxSec=180" if args == ("--fingerprint-preflight",) else "RuntimeMaxSec=15",
             "-p", "InaccessiblePaths=/opt/luminovia-portal/private",
             "-p", "BindReadOnlyPaths=" + str(verifier) + ":/run/luminovia-storage-verifier",
             "/run/luminovia-storage-verifier", *args,
-        ], data=facts.encode(), timeout=25)
+        ]
 
     def verify_baseline(self, stage, manifest):
         if manifest["migrations"] or not check_prefix(manifest, ()):
@@ -3841,9 +3844,9 @@ class Updater:
         return self.runtime_helper(tree, "atomic_recovery").restore_checkpoint(self, checkpoint, public_unblocked=public_unblocked, restart_old_runtime=restart_old_runtime, verify_health=verify_health)
 
     # Probe the declared database image on a private data copy before switching live source.
-    def postgres_preflight(self, tree, manifest):
+    def postgres_preflight(self, tree, manifest, native):
         image = next(item["image"] for item in manifest["runtime"]["images"] if item["service"] == "db")
-        return self.runtime_helper(tree, "pg_preflight").run_preflight(self, tree, image)
+        return self.runtime_helper(tree, "pg_preflight").run_preflight(self, tree, image, native)
 
     # Check container state, public JWKS and exact index bytes; use only the owned private gateway during maintenance.
     def native_container_facts(self):
@@ -4036,7 +4039,7 @@ class Updater:
                 private_directory(rollback)
                 checkpoint = self.create_checkpoint(stage)
                 if database_changed:
-                    self.state["lastPostgresPreflight"] = self.postgres_preflight(stage, manifest)
+                    self.state["lastPostgresPreflight"] = self.postgres_preflight(stage, manifest, native)
                     atomic_json(self.state_file, self.state)
                 if pending:
                     self.require_migration_headroom()

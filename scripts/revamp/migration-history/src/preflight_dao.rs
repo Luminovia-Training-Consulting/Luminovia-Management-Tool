@@ -44,6 +44,7 @@ pub(crate) fn plan() -> Value {
     json!({
         "databases": databases(),
         "version": version(),
+        "fingerprint": crate::preflight_digest_dao::render(),
         "collations": collations("pg_collation", "collversion", "pg_catalog.pg_collation_actual_version"),
         "databaseCollations": collations("pg_database", "datcollversion", "pg_catalog.pg_database_collation_actual_version"),
     })
@@ -56,7 +57,7 @@ mod tests {
     #[test]
     fn preflight_plan_streams_versioned_catalog_metadata() {
         let plan = plan();
-        assert_eq!(plan.as_object().unwrap().len(), 4);
+        assert_eq!(plan.as_object().unwrap().len(), 5);
         assert_eq!(
             plan["version"],
             "SELECT pg_catalog.current_setting('server_version_num');\n"

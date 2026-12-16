@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import tempfile
 import time
 import uuid
@@ -24,14 +25,14 @@ from pathlib import Path
 IMAGE = re.compile(r"supabase/postgres:17\.[A-Za-z0-9._-]+@sha256:[a-f0-9]{64}\Z")
 DB = "luminovia-supabase-db-1"
 LABEL = "org.luminovia.postgres-preflight"
-SCHEMAS = "n.nspname not in ('pg_catalog','information_schema') and n.nspname not like 'pg_toast%' and n.nspname not like 'pg_temp%'"
+
 
 
 class PreflightError(Exception):
     pass
 
 
-PLAN_SHA256 = "d57d36001508d1e1d00f765d4d60a249aea636b8f9a0748a1afe360eeb24e65d"
+PLAN_SHA256 = "aab81c37289f277e3a38d76e25de0d1d95655d1c6d9de33d34bc50bb7e221019"
 
 
 def preflight_plan(tree):
@@ -45,7 +46,7 @@ def preflight_plan(tree):
         if len(data) > 1024 * 1024 or hashlib.sha256(data).hexdigest() != PLAN_SHA256:
             raise PreflightError("unreviewed_postgres_preflight_plan")
         plan = json.loads(data)["preflight"]
-        if (not isinstance(plan, dict) or set(plan) != {"version", "databases", "collations", "databaseCollations"}
+        if (not isinstance(plan, dict) or set(plan) != {"version", "databases", "collations", "databaseCollations", "fingerprint"}
                 or not all(isinstance(value, str) and value.strip() for value in plan.values())):
             raise PreflightError("invalid_postgres_preflight_plan")
         return plan
@@ -94,40 +95,35 @@ def assert_plain_tree(path):
             raise PreflightError("postgres_external_tablespace_or_special_file_requires_review")
 
 
-# Build server-side summaries, hashing row contents, role passwords and definitions for comparison rather than returning their raw values.
-def fingerprint_sql():
-    # Row values, role password hashes and definitions remain in the server-side
-    # aggregate; only their digests leave PostgreSQL. Physical OIDs are retained.
-    return """
-BEGIN ISOLATION LEVEL REPEATABLE READ;
-SET LOCAL search_path=pg_catalog,pg_temp;
-SET LOCAL TIME ZONE 'UTC';
-SET LOCAL extra_float_digits=3;
-CREATE TEMP TABLE cms_preflight_fingerprints(name text, rows bigint, hash text) ON COMMIT DROP;
--- Keep raw rows inside their original database. Fixed DML and quoted
--- identifiers let psql walk the catalogue without a procedural function.
-SELECT format(
-  'INSERT INTO pg_temp.cms_preflight_fingerprints(name,rows,hash)
-   SELECT %L,count(*),coalesce(md5(string_agg(h,%L ORDER BY h)),md5(%L))
-   FROM (SELECT md5(row_to_json(t)::text) h FROM %I.%I t) AS fingerprints',
-   n.nspname||'.'||c.relname,'','',n.nspname,c.relname)
-FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
-WHERE c.relkind IN ('r','p') AND """ + SCHEMAS + """
-ORDER BY n.nspname,c.relname
-\\gexec
-SELECT json_build_object(
- 'tables',(SELECT json_agg(t ORDER BY name) FROM cms_preflight_fingerprints t),
- 'roles',(SELECT md5(coalesce(json_agg(t ORDER BY rolname)::text,'')) FROM
-   (SELECT rolname,rolsuper,rolinherit,rolcreaterole,rolcreatedb,rolcanlogin,rolreplication,rolconnlimit,rolpassword,rolvaliduntil,rolbypassrls FROM pg_authid WHERE rolname NOT LIKE 'pg_%') t),
- 'roleSettings',(SELECT md5(coalesce(json_agg(t ORDER BY setdatabase,setrole)::text,'')) FROM (SELECT * FROM pg_db_role_setting) t),
- 'memberships',(SELECT md5(coalesce(json_agg(t ORDER BY roleid,member,grantor)::text,'')) FROM (SELECT * FROM pg_auth_members) t),
- 'policies',(SELECT md5(coalesce(json_agg(t ORDER BY schemaname,tablename,policyname)::text,'')) FROM (SELECT * FROM pg_policies) t),
- 'functions',(SELECT md5(coalesce(json_agg(t ORDER BY schema,name,args)::text,'')) FROM
-   (SELECT n.nspname schema,p.proname name,pg_get_function_identity_arguments(p.oid) args,pg_get_functiondef(p.oid) definition
-    FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE p.prokind IN ('f','p') AND """ + SCHEMAS + """) t)
-)::text;
-COMMIT;
-"""
+def fingerprint(updater, verifier, script, container, database):
+    # The signed DAO batch emits only section markers and sorted row digests.
+    # Stream directly into the sandboxed verifier without buffering a database.
+    options = (r"PGOPTIONS=-c default_transaction_read_only=on -c default_transaction_isolation=repeatable\ read "
+               "-c search_path=pg_catalog,pg_temp -c timezone=UTC -c extra_float_digits=3")
+    command = ["docker", "exec", "-i", "-e", options, container, "psql", "-X", "-qAt",
+               "-U", "supabase_admin", "-d", database, "-v", "ON_ERROR_STOP=1", "-1", "-f", "-"]
+    # A legacy release without any native binaries still uses the identical
+    # digest stream. Never retry a failed native check via this profile.
+    consumer = verifier if verifier is not None else ["/usr/bin/sha256sum"]
+    try:
+        with subprocess.Popen(consumer, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL) as process:
+            try:
+                updater.command(command, data=script.encode(), output=process.stdin, timeout=150)
+                output, _ = process.communicate(timeout=25)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+    except (OSError, subprocess.SubprocessError):
+        raise PreflightError("postgres_fingerprint_process_failed") from None
+    if verifier is None:
+        output = output.removesuffix(b"  -\n")
+    else:
+        output = output.removesuffix(b"\n")
+    if (process.returncode or not re.fullmatch(rb"[0-9a-f]{64}", output)
+            or output == hashlib.sha256(b"").hexdigest().encode()):
+        raise PreflightError("invalid_postgres_fingerprint")
+    return output.decode("ascii")
 
 
 # Hash the canonically ordered check object for the result witness.
@@ -136,7 +132,7 @@ def canonical(value):
 
 
 # Probe an owned networkless cluster copy after quiescence and a fresh backup; resume the old database before starting the candidate.
-def run_preflight(updater, tree, candidate_image):
+def run_preflight(updater, tree, candidate_image, native=None):
     validate_image(candidate_image)
     root = Path(updater.root).resolve()
     maintenance = root / "www/maintenance.enabled"
@@ -178,7 +174,8 @@ def run_preflight(updater, tree, candidate_image):
 
     plan = preflight_plan(tree)
     databases = database_names(updater.sql(plan["databases"], user="supabase_admin"))
-    baseline = {name: json.loads(updater.sql(fingerprint_sql(), database=name, user="supabase_admin")) for name in databases}
+    verifier = native.verifier_command(tree, "--fingerprint-preflight") if native is not None else None
+    baseline = {name: fingerprint(updater, verifier, plan["fingerprint"], DB, name) for name in databases}
     settings = json.loads(updater.compose("backend", ["config", "--format", "json"], tree=tree))["services"]["db"]
     if settings["image"] != candidate_image:
         raise PreflightError("postgres_candidate_configuration_mismatch")
@@ -254,7 +251,7 @@ def run_preflight(updater, tree, candidate_image):
         if database_names(sql(plan["databases"])) != databases:
             raise PreflightError("postgres_candidate_database_inventory_changed")
         for database in databases:
-            if json.loads(sql(fingerprint_sql(), database)) != baseline[database]:
+            if fingerprint(updater, verifier, plan["fingerprint"], name, database) != baseline[database]:
                 raise PreflightError("postgres_candidate_data_or_permissions_changed")
             verify_collations(sql(plan["collations"], database))
         verify_collations(sql(plan["databaseCollations"]))

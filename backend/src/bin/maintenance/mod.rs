@@ -14,6 +14,7 @@ pub(crate) mod ingress;
 #[cfg(target_os = "linux")]
 pub(crate) mod monitor;
 pub(crate) mod ownership;
+pub(crate) mod preflight;
 mod provision;
 pub(crate) mod publication;
 pub(crate) mod push;

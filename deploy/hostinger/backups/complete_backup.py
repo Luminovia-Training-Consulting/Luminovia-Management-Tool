@@ -40,7 +40,7 @@ LEGACY_IMAGES = {
     "supabase/postgres:17.12.0.000@sha256:8630950b489ecc70563300180287a98c192a4a48f5ae00b4febdaeea1abe85de",
 }
 PLAN_PATH = Path(__file__).with_name("database-queries.json")
-PLAN_SHA256 = "d57d36001508d1e1d00f765d4d60a249aea636b8f9a0748a1afe360eeb24e65d"
+PLAN_SHA256 = "aab81c37289f277e3a38d76e25de0d1d95655d1c6d9de33d34bc50bb7e221019"
 
 
 class BackupError(Exception):

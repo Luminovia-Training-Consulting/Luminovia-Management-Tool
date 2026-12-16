@@ -96,6 +96,37 @@ impl Cluster {
         }
     }
 
+    fn fingerprint(&self) -> String {
+        let bytes = success(
+            self.command(env!("CARGO_BIN_EXE_migration-history"))
+                .arg("capture-plan"),
+        );
+        let plan: Value = serde_json::from_slice(&bytes.stdout).unwrap();
+        let script = self.0.path().join("preflight.psql");
+        std::fs::write(&script, plan["preflight"]["fingerprint"].as_str().unwrap()).unwrap();
+        let output = success(self.command("psql")
+            .env("PGOPTIONS", r"-c default_transaction_read_only=on -c default_transaction_isolation=repeatable\ read -c search_path=pg_catalog,pg_temp -c timezone=UTC -c extra_float_digits=3")
+            .args(["-X", "-w", "-qAt", "-v", "ON_ERROR_STOP=1", "-1", "-f"]).arg(script));
+        let stream = std::str::from_utf8(&output.stdout).unwrap();
+        assert!(stream.starts_with("roles\n") && stream.ends_with("end\n"));
+        for line in stream.lines() {
+            if !matches!(
+                line,
+                "roles"
+                    | "memberships"
+                    | "roleSettings"
+                    | "functions"
+                    | "tables"
+                    | "policies"
+                    | "end"
+            ) {
+                let hex = line.strip_prefix("table:").unwrap_or(line);
+                assert!(hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()));
+            }
+        }
+        migration_history::sha256(&output.stdout)
+    }
+
     fn inventory(&self) -> Value {
         let output = success(
             self.command(env!("CARGO_BIN_EXE_migration-history"))
@@ -177,7 +208,10 @@ fn optional_bootstrap_inventory_distinguishes_databases_and_missing_targets() {
     for role in roles {
         success(cluster.command("createuser").args(["--login", role]));
     }
+    let before = cluster.fingerprint();
+    assert_eq!(before, cluster.fingerprint());
     cluster.init("roles.sql");
+    assert_ne!(before, cluster.fingerprint());
     cluster.bootstrap("postgres", "3600", &[]);
     cluster.bootstrap(
         "postgres",

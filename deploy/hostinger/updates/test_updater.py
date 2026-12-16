@@ -164,7 +164,7 @@ class FakeUpdater(u.Updater):
         restart_old_runtime()
         verify_health()
 
-    def postgres_preflight(self, tree, manifest):
+    def postgres_preflight(self, tree, manifest, native):
         self.calls.append("postgres-preflight")
         return {"status": "passed"}
 
