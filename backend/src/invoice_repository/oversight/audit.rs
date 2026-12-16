@@ -1,3 +1,4 @@
+mod wire_read_dao;
 use super::*;
 use jiff::{SignedDuration, Timestamp};
 fn default_limit() -> i32 {
@@ -31,8 +32,7 @@ pub(super) struct Clear {
     p_confirm: bool,
 }
 pub(super) async fn clear(db: &mut PgConnection, q: Clear) -> Result<Value> {
-    sqlx::query("select id from private.oversight_actor where can_clear")
-        .fetch_optional(&mut *db)
+    wire_read_dao::clear_actor(&mut *db)
         .await?
         .ok_or(DENIED)?;
     if !q.p_confirm {
@@ -43,8 +43,7 @@ pub(super) async fn clear(db: &mut PgConnection, q: Clear) -> Result<Value> {
     sqlx::query("lock table private.oversight_write_activity in share row exclusive mode")
         .execute(&mut *db)
         .await?;
-    sqlx::query("select id from private.oversight_actor where can_clear")
-        .fetch_optional(&mut *db)
+    wire_read_dao::clear_actor(&mut *db)
         .await?
         .ok_or(DENIED)?;
     // Read committed ensures the snapshot follows the journal lock even
@@ -62,8 +61,7 @@ pub(super) async fn clear(db: &mut PgConnection, q: Clear) -> Result<Value> {
             return Err(DENIED);
         }
     }
-    let removed = sqlx::query("delete from private.oversight_write_activity where id is not null")
-        .execute(db)
+    let removed = wire_read_dao::clear_activity(db)
         .await?
         .rows_affected();
     Ok(json!({"removed":removed}))
@@ -91,10 +89,7 @@ fn timestamp(s: String) -> Result<Timestamp> {
     s.parse().map_err(|_| BAD)
 }
 async fn query(db: &mut PgConnection, q: Page, exporting: bool) -> Result<Value> {
-    let (legacy, can_clear): (bool, bool) = sqlx::query_as(
-        "select legacy,can_clear from private.oversight_actor where legacy or activity",
-    )
-    .fetch_optional(&mut *db)
+    let (legacy, can_clear): (bool, bool) = wire_read_dao::actor(&mut *db)
     .await?
     .ok_or(DENIED)?;
     let now = Timestamp::now();
@@ -141,8 +136,7 @@ async fn query(db: &mut PgConnection, q: Page, exporting: bool) -> Result<Value>
         .collect::<Result<Vec<_>>>()?;
     let mut payments = std::collections::HashMap::new();
     if !ids.is_empty() {
-        let facts:Vec<(String,String,String)>=sqlx::query_as("select id::text,amount::text,currency::text from private.oversight_payments where id=any($1::text[]::uuid[]) and amount is not null and currency is not null")
- .bind(&ids).fetch_all(db).await?;
+        let facts:Vec<(String,String,String)>=wire_read_dao::payments(db, &ids).await?;
         for (key, amount, currency) in facts {
             payments.insert(key, json!({"amount":amount,"currency":currency}));
         }

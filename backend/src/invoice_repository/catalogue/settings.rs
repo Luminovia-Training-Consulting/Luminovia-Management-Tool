@@ -1,6 +1,7 @@
 //! Each account has independent dashboard and sharing versions. UI patches
 //! merge under the same row lock as locale changes, including the first save.
 use super::{account::Empty, *};
+mod wire_read_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Patch {
@@ -45,11 +46,7 @@ pub(super) async fn patch(db: &mut PgConnection, p: Patch) -> Result<Value> {
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query(
-        "insert into private.settings_ui(user_id) values(auth.uid()) on conflict do nothing",
-    )
-    .execute(&mut *db)
-    .await?;
+    wire_read_dao::ensure(db, wire_read_dao::Settings::Ui).await?;
     let row = crate::invoice_repository::projection_dao::settings_ui()
         .row_one(&mut *db)
         .await?;
@@ -58,8 +55,7 @@ pub(super) async fn patch(db: &mut PgConnection, p: Patch) -> Result<Value> {
         .as_bool()
         .unwrap_or(flag(&row, "sidebar_collapsed")?);
     let version = next(row.try_get("version")?)?;
-    sqlx::query("update private.settings_ui set theme=$1,sidebar_collapsed=$2,version=$3,updated_at=$4::text::timestamptz where user_id=auth.uid() returning version")
- .bind(theme).bind(collapsed).bind(version).bind(utc(Timestamp::now())).fetch_one(&mut *db).await?;
+    wire_read_dao::ui(db, theme, collapsed, version, utc(Timestamp::now())).await?;
     if let Some(locale) = v["language"].as_str() {
         sqlx::query(
             crate::invoice_repository::business_activity::REVIEWED_UPDATED_SETTINGS_PROFILE,
@@ -112,14 +108,10 @@ pub(super) async fn save_widgets(db: &mut PgConnection, p: Edit) -> Result<Value
         return Err(BAD);
     }
     let version = next(p.p_expected_version)?;
-    sqlx::query(
-        "insert into private.settings_widgets(user_id) values(auth.uid()) on conflict do nothing",
-    )
-    .execute(&mut *db)
-    .await?;
-    sqlx::query("update private.settings_widgets set widget_order=$1,hidden_widgets=$2,version=$3,updated_at=$4::text::timestamptz
- where user_id=auth.uid() and version=$5 returning version").bind(&order).bind(&hidden).bind(version).bind(utc(Timestamp::now())).bind(p.p_expected_version)
- .fetch_optional(db).await?.ok_or(STALE)?;
+    wire_read_dao::ensure(db, wire_read_dao::Settings::Widgets).await?;
+    wire_read_dao::widgets(db, &order, &hidden, version, utc(Timestamp::now()), p.p_expected_version)
+        .await?
+        .ok_or(STALE)?;
     Ok(json!({"widget_order":order,"hidden_widgets":hidden,"version":version}))
 }
 pub(super) async fn visibility(db: &mut PgConnection, _: Empty) -> Result<Value> {
@@ -145,13 +137,9 @@ pub(super) async fn save_visibility(db: &mut PgConnection, p: Edit) -> Result<Va
     if (email || phone) && visibility(db, Empty {}).await?["can_share"] != true {
         return Err(DENIED);
     }
-    sqlx::query(
-        "insert into private.settings_contacts(user_id) values(auth.uid()) on conflict do nothing",
-    )
-    .execute(&mut *db)
-    .await?;
-    sqlx::query("update private.settings_contacts set email_visible=$1,phone_visible=$2,version=$3,updated_at=$4::text::timestamptz
- where user_id=auth.uid() and version=$5 returning version").bind(email).bind(phone).bind(version).bind(utc(Timestamp::now())).bind(p.p_expected_version)
- .fetch_optional(&mut *db).await?.ok_or(STALE)?;
+    wire_read_dao::ensure(db, wire_read_dao::Settings::Contacts).await?;
+    wire_read_dao::contacts(db, email, phone, version, utc(Timestamp::now()), p.p_expected_version)
+        .await?
+        .ok_or(STALE)?;
     visibility(db, Empty {}).await
 }

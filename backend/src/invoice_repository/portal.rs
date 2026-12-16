@@ -5,6 +5,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 
+mod wire_read_dao;
+
 type Result<T> = std::result::Result<T, ReadError>;
 const DENIED: ReadError = ReadError::Denied;
 const INVALID: ReadError = ReadError::Invalid;
@@ -90,11 +92,7 @@ pub(super) async fn authorize(
 }
 
 async fn access(db: &mut PgConnection, input: Access) -> Result<Value> {
-    let actor: Option<(String, bool, bool, bool)> = sqlx::query_as(
-        "select id::text,operational,participant,guest from private.reader_identity where id=auth.uid()",
-    )
-    .fetch_optional(db)
-    .await?;
+    let actor = wire_read_dao::identity(db).await?;
     let admitted = actor
         .as_ref()
         .is_some_and(|(_, operational, participant, guest)| *operational || *participant || *guest);
@@ -108,11 +106,7 @@ async fn access(db: &mut PgConnection, input: Access) -> Result<Value> {
     Ok(Value::Bool(admitted))
 }
 async fn permissions(db: &mut PgConnection, _: Empty) -> Result<Value> {
-    let permissions = sqlx::query_scalar::<_, String>(
-        "select distinct permission::text from private.reader_grants order by 1",
-    )
-    .fetch_all(db)
-    .await?;
+    let permissions = wire_read_dao::permissions(db).await?;
     Ok(json!(permissions))
 }
 

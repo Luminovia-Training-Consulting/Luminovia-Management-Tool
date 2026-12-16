@@ -154,16 +154,9 @@ fn valid_code(code: &str) -> bool {
         && groups.next().is_none()
 }
 async fn notify(db: &mut PgConnection, event: &str, recipient: &str) -> Result<()> {
-    let result = sqlx::query(
-        "update private.invite_notice set read_at=null,created_at=$3::text::timestamptz
-        where user_id=$1::text::uuid and resource_id=$2::text::uuid",
-    )
-    .bind(recipient)
-    .bind(event)
-    .bind(utc(Timestamp::now()))
-    .execute(&mut *db)
-    .await?;
-    if result.rows_affected() == 0 {
+    let affected =
+        wire_read_dao::touch_notice(db, recipient, event, &utc(Timestamp::now())).await?;
+    if affected == 0 {
         crate::invoice_repository::notification_create::Notice::Invitation { user: recipient }
             .insert(db, event)
             .await?;
@@ -184,9 +177,7 @@ pub(super) async fn invite(db: &mut PgConnection, q: Invite) -> Result<Value> {
     if invite && (!active || !eligible) {
         return Err(BAD);
     }
-    let current=sqlx::query_as::<_,(i32,bool)>("select revision,withdrawn from private.invite_edit
-        where event_id=$1::text::uuid and event_version=$2 and recipient_id=$3::text::uuid for update")
-        .bind(&id).bind(version).bind(&recipient).fetch_optional(&mut *db).await?;
+    let current = wire_read_dao::locked_edit(db, &id, version, &recipient).await?;
     if let Some((revision, withdrawn)) = current {
         if withdrawn != invite && repeat(revision, expected) {
             return Ok(json!(true));
@@ -215,9 +206,8 @@ pub(super) async fn invite(db: &mut PgConnection, q: Invite) -> Result<Value> {
             return Err(STALE);
         }
         // Serializable predicate locking protects the roster cap across concurrent additions.
-        let roster=sqlx::query("select recipient_id from private.invite_edit where event_id=$1::text::uuid and event_version=$2 limit 100")
-            .bind(&id).bind(version).fetch_all(&mut *db).await?;
-        if roster.len() >= 100 {
+        let roster = wire_read_dao::edit_roster(db, &id, version).await?;
+        if roster >= 100 {
             return Err(BAD);
         }
         sqlx::query(crate::invoice_repository::business_activity::REVIEWED_CREATED_INVITE_EDIT)
@@ -240,15 +230,9 @@ pub(super) async fn reply(db: &mut PgConnection, q: Reply) -> Result<Value> {
         return Err(BAD);
     }
     require_event(db, &id, version, false).await?;
-    let (revision, response) = sqlx::query_as::<_, (i32, String)>(
-        "select revision,response from private.invite_reply
-        where event_id=$1::text::uuid and event_version=$2 for update",
-    )
-    .bind(&id)
-    .bind(version)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let (revision, response) = wire_read_dao::locked_reply(db, &id, version)
+        .await?
+        .ok_or(DENIED)?;
     if response == q.p_response && repeat(revision, expected) {
         return Ok(json!(true));
     }
@@ -267,7 +251,6 @@ pub(super) async fn reply(db: &mut PgConnection, q: Reply) -> Result<Value> {
     if changed.rows_affected() != 1 {
         return Err(STALE);
     }
-    sqlx::query("update private.invite_seen set read_at=$2::text::timestamptz where resource_id=$1::text::uuid and read_at is null")
-        .bind(&id).bind(utc(Timestamp::now())).execute(db).await?;
+    wire_read_dao::mark_seen(db, &id, &utc(Timestamp::now())).await?;
     Ok(json!(true))
 }

@@ -8,9 +8,9 @@ use sqlx::{
     query::Query,
 };
 
-pub(super) async fn first(
+pub(super) async fn first<A: sqlx::IntoArguments<Postgres>>(
     db: &mut PgConnection,
-    query: Query<'_, Postgres, PgArguments>,
+    query: Query<'_, Postgres, A>,
 ) -> Result<Vec<PgRow>, ReadError> {
     let mut rows = query.fetch(db);
     let mut selected = Vec::<PgRow>::new();
@@ -32,9 +32,9 @@ pub(super) async fn first(
 
 /// Retain the winning row without materialising all prior versions.
 /// Use only for a single scope with a non-null integer revision.
-pub(super) async fn latest(
+pub(super) async fn latest<A: sqlx::IntoArguments<Postgres>>(
     db: &mut PgConnection,
-    query: Query<'_, Postgres, PgArguments>,
+    query: Query<'_, Postgres, A>,
     column: &str,
 ) -> Result<Option<PgRow>, ReadError> {
     let mut rows = query.fetch(db);
@@ -50,9 +50,9 @@ pub(super) async fn latest(
 }
 
 /// For large documents transfer only the numeric identifiers first.
-pub(super) async fn number(
+pub(super) async fn number<A: sqlx::IntoArguments<Postgres>>(
     db: &mut PgConnection,
-    query: Query<'_, Postgres, PgArguments>,
+    query: Query<'_, Postgres, A>,
 ) -> Result<Option<i32>, ReadError> {
     let mut rows = query.fetch(db);
     let mut result = None;

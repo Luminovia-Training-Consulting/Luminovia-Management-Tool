@@ -1,5 +1,7 @@
 use super::*;
 
+mod wire_read_dao;
+
 pub(super) async fn begin(
     db: &mut PgConnection,
     pid: &str,
@@ -151,7 +153,7 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
             return Err(DENIED);
         }
         if !same {
-            let rows:Vec<(String,String)>=sqlx::query_as("select id::text,title from private.paths_runs_v2 where organisation_id=$1::text::uuid and id=any($2::text[]::uuid[])").bind(&org).bind(&ids).fetch_all(&mut *db).await?;
+            let rows = wire_read_dao::titles(db, &org, &ids).await?;
             titles.extend(rows);
         }
     }

@@ -4,8 +4,17 @@ use std::io::{self, Write};
 #[path = "claim_rules/hooks.rs"]
 mod hooks;
 
+// Keep the previous reader statements in the exact allowlists while rolling
+// out the matching backend. The surrounding role, route and actor checks
+// still apply to every statement.
+const LEGACY_JOB_LOCK: &str = "select id from private.claim_rule_locked_job for update";
+
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
-    let windows = luminovia_backend::invoice_repository::CLAIM_WINDOWS;
+    use luminovia_backend::invoice_repository::{
+        CLAIM_WINDOWS, job_lock_statement, windows_statement,
+    };
+    let windows = windows_statement();
+    let job_lock = job_lock_statement();
     writeln!(
         out,
         r#"create or replace view private.claim_rule_context with (security_barrier=true) as
@@ -64,7 +73,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
  revoke all on private.claim_rule_context from public,anon,service_role,authenticated;
  create or replace view private.claim_rule_windows with(security_barrier=true) as
  with facts as materialized (select * from private.claim_rule_context
- where current_query() collate "C"=$claim${windows}$claim$)
+ where current_query() collate "C" in ($claim${windows}$claim$, $claim${CLAIM_WINDOWS}$claim$))
  select f.rejected,f.blocked,f.accepted,f.internal_course,f.own_lecturers_only,f.direct_staffing,f.roster,
  f.status,f.state,f.audience,f.selection_ends_at,f.invited,f.training,f.authorized_publication,f.provisional,
  f.claim_deadline,f.qualification,f.self_teacher,f.manager,f.approved,f.commissioned,f.occupied,
@@ -81,7 +90,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
  grant select on private.claim_rule_windows to authenticated;
  create or replace view private.claim_rule_locked_job with(security_barrier=true) as
  select id from public.jobs where id=nullif(current_setting('luminovia.claim_job',true),'')::uuid
- and current_query() collate "C"='select id from private.claim_rule_locked_job for update'
+ and current_query() collate "C" in ($claim${job_lock}$claim$, $claim${LEGACY_JOB_LOCK}$claim$)
  and exists(select from private.claim_rule_context)
  with local check option;
  revoke all on private.claim_rule_locked_job from public,anon,service_role,authenticated;
@@ -92,4 +101,26 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
 
 pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
     hooks::trigger_pins()
+}
+
+#[test]
+fn installer_gates_the_backend_and_previous_claim_statements() {
+    let mut output = Vec::new();
+    install(&mut output, "claim_fixture_login").unwrap();
+    let output = String::from_utf8(output).unwrap();
+    let windows = luminovia_backend::invoice_repository::windows_statement();
+    let job_lock = luminovia_backend::invoice_repository::job_lock_statement();
+    assert!(windows.ends_with(r#"FROM "private"."claim_rule_windows""#));
+    assert!(job_lock.ends_with(r#"FROM "private"."claim_rule_locked_job" FOR UPDATE"#));
+    for (current, previous) in [
+        (
+            &windows,
+            luminovia_backend::invoice_repository::CLAIM_WINDOWS,
+        ),
+        (&job_lock, LEGACY_JOB_LOCK),
+    ] {
+        assert!(output.contains(&format!(
+            r#"current_query() collate "C" in ($claim${current}$claim$, $claim${previous}$claim$)"#
+        )));
+    }
 }

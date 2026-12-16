@@ -131,11 +131,11 @@ another. Individual files are also checked against their original baseline. Newl
 legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
-The current inventory has 2,739 explicit SQLx query prefixes in 620
-source files. Of these, 1,079 occur in 209 files named `dao.rs` or ending in
+The current inventory has 2,734 explicit SQLx query prefixes in 629
+source files. Of these, 1,127 occur in 221 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 1,028 builder call
-sites in the reviewed DAOs. The remaining 1,711 SQLx markers form the
+markers alone cannot prove use of a builder. There are 1,076 builder call
+sites in the reviewed DAOs. The remaining 1,658 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
@@ -230,7 +230,10 @@ execution methods cover optional, required and multi-row reads plus
 draining lock queries without allocating a row vector. Each projection
 fixes its source, predicate, order and lock mode. A scoped lookup takes
 a UUID argument, with no public constructor for an unfiltered variant.
-The claim-rule job lock still has a separate exact-text gate in the reader.
+The reader installer takes the exact claim-rule window and job-lock
+statements from the same projections the backend executes. Both gates also
+accept the previous statement text during rollout. Refresh the reader
+before updating the backend.
 The six remaining Academy profile calls use existing activity or audit
 statements. Change these together with their installer grants.
 

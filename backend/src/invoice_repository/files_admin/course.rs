@@ -1,5 +1,7 @@
 use super::*;
 
+mod wire_read_dao;
+
 async fn file(db: &mut PgConnection) -> Result<()> {
     require(
         db,
@@ -41,11 +43,11 @@ pub(super) async fn outline(db: &mut PgConnection, p: Outline) -> Result<Value> 
     }
     let next = current.checked_add(1).ok_or(STALE)?;
     let change = if current == 0 {
-        sqlx::query("insert into private.filing_outlines(course_run_id,lecturer_id,version_id,revision) values($1::text::uuid,auth.uid(),$2::text::uuid,$3) on conflict do nothing")
- .bind(&run).bind(&version).bind(next).execute(&mut *db).await?
+        wire_read_dao::insert_outline(db, &run, &version, next).await?
     } else {
-        sqlx::query("update private.filing_outlines set version_id=$1::text::uuid,revision=$2,updated_at=$4::text::timestamptz where revision=$3")
- .bind(&version).bind(next).bind(current).bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?
+        wire_read_dao::update_outline(
+            db, &version, next, current, &jiff::Timestamp::now().to_string(),
+        ).await?
     };
     if change.rows_affected() != 1 {
         return Err(STALE);
@@ -112,12 +114,7 @@ async fn share(db: &mut PgConnection, run: &str, version: &str) -> Result<String
         .await?;
     crate::invoice_repository::course_ownership::sharing(db, run, version).await?;
     let key = if let Some(key) = previous {
-        let changed = sqlx::query(
-            "update private.filing_resources set removed_at=null where id=$1::text::uuid",
-        )
-        .bind(&key)
-        .execute(&mut *db)
-        .await?;
+        let changed = wire_read_dao::restore_resource(db, &key).await?;
         if changed.rows_affected() != 1 {
             return Err(STALE);
         }
@@ -144,11 +141,9 @@ pub(super) async fn attach(db: &mut PgConnection, p: Evidence) -> Result<Value> 
         None
     };
     let added: Option<String> = if let Some(key) = &resource {
-        sqlx::query_scalar("insert into private.filing_attach_internal(session_id,resource_id,version_id,attached_by) values($1::text::uuid,$2::text::uuid,$3::text::uuid,auth.uid()) on conflict do nothing returning id::text")
- .bind(&session).bind(key).bind(&version).fetch_optional(&mut *db).await?
+        wire_read_dao::attach_internal(db, &session, key, &version).await?
     } else {
-        sqlx::query_scalar("insert into private.filing_attach_scan(session_id,version_id,attached_by,source) values($1::text::uuid,$2::text::uuid,auth.uid(),'academy_scan') on conflict do nothing returning id::text")
- .bind(&session).bind(&version).fetch_optional(&mut *db).await?
+        wire_read_dao::attach_scan(db, &session, &version).await?
     };
     let evidence: String = if let Some(key) = added {
         audit(

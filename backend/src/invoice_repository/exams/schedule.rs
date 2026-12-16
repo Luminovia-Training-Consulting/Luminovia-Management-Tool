@@ -1,5 +1,7 @@
 use super::*;
 
+mod wire_read_dao;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Save {
@@ -47,26 +49,7 @@ pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
         return Err(BAD);
     }
     // The writer view binds every session to the same run and time zone.
-    let (zone, first, last) = {
-        let mut days = sqlx::query_as::<_, (String, String, String)>(
-            "select time_zone,starts_at::text,ends_at::text from private.timed_days",
-        )
-        .fetch(&mut *db);
-        let (zone, first, last) = std::future::poll_fn(|cx| days.as_mut().poll_next(cx))
-            .await
-            .ok_or(BAD)??;
-        let mut first = stamp(&first)?;
-        let mut last = stamp(&last)?;
-        while let Some(row) = std::future::poll_fn(|cx| days.as_mut().poll_next(cx)).await {
-            let (name, opens, closes) = row?;
-            if name != zone {
-                return Err(INVALID);
-            }
-            first = first.min(stamp(&opens)?);
-            last = last.max(stamp(&closes)?);
-        }
-        (TimeZone::get(&zone).map_err(|_| INVALID)?, first, last)
-    };
+    let (zone, first, last) = wire_read_dao::days(db).await?;
     if zone.to_datetime(start).date() < zone.to_datetime(first).date()
         || zone.to_datetime(end).date() > zone.to_datetime(last).date()
     {

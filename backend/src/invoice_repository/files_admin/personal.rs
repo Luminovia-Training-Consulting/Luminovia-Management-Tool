@@ -1,5 +1,6 @@
 use super::*;
 use sqlx::Row;
+mod wire_read_dao;
 
 fn size() -> i64 {
     40
@@ -252,11 +253,20 @@ pub(super) async fn organise(db: &mut PgConnection, p: Organise) -> Result<Value
         return Err(STALE);
     }
     let version: i32 = if let Some(current) = previous {
-        sqlx::query_scalar("update private.filing_labels set tags=$1,folder=$2,version=$4,updated_at=$5::text::timestamptz where version=$3 returning version")
- .bind(&tags).bind(folder).bind(current).bind(current.checked_add(1).ok_or(STALE)?).bind(jiff::Timestamp::now().to_string()).fetch_optional(&mut *db).await?.ok_or(STALE)?
+        wire_read_dao::update_labels(
+            &mut *db,
+            &tags,
+            folder,
+            current,
+            current.checked_add(1).ok_or(STALE)?,
+            jiff::Timestamp::now().to_string(),
+        )
+        .await?
+        .ok_or(STALE)?
     } else {
-        sqlx::query_scalar("insert into private.filing_labels(user_id,document_id,tags,folder) values(auth.uid(),$1::text::uuid,$2,$3) on conflict do nothing returning version")
- .bind(&key).bind(&tags).bind(folder).fetch_optional(&mut *db).await?.ok_or(STALE)?
+        wire_read_dao::insert_labels(&mut *db, &key, &tags, folder)
+            .await?
+            .ok_or(STALE)?
     };
     audit(
         db,

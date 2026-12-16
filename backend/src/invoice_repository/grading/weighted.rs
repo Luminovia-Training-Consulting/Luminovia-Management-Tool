@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Page {
@@ -8,14 +9,9 @@ pub(super) struct Page {
 }
 
 pub(super) async fn policy(db: &mut PgConnection) -> Result<Value> {
-    let version = super::super::ordered_rows::number(
-        db,
-        sqlx::query("select version::int from private.grading_policy"),
-    )
-    .await?;
+    let version = wire_read_dao::policy_version(db).await?;
     let row = if let Some(version) = version {
-        sqlx::query("select version::int,threshold::int,missing_required,separate_reviewer,items::text,categories::text,created_at::text from private.grading_policy where version=$1")
-            .bind(version).fetch_optional(&mut *db).await?
+        wire_read_dao::policy(db, version).await?
     } else {
         None
     };
@@ -40,22 +36,16 @@ pub(super) async fn sources(db: &mut PgConnection) -> Result<Vec<Value>> {
 }
 pub(super) async fn exemptions(db: &mut PgConnection, version: i32) -> Result<Value> {
     let mut out = json!({});
-    let rows=super::super::ordered_rows::first(db,sqlx::query("select item_key,revision::int,excused,reason from private.grading_exemptions where policy_version=$1 order by item_key,revision desc")
- .bind(version)).await?;
+    let rows = wire_read_dao::exemptions(db, version).await?;
     for r in rows {
         out[text(&r, "item_key")?] = json!({"revision":int(&r,"revision")?,"excused":flag(&r,"excused")?,"reason":text(&r,"reason")?});
     }
     Ok(out)
 }
 pub(super) async fn draft(db: &mut PgConnection) -> Result<Value> {
-    let revision = super::super::ordered_rows::number(
-        db,
-        sqlx::query("select revision::int from private.grading_reviews"),
-    )
-    .await?;
+    let revision = wire_read_dao::review_revision(db).await?;
     let row = if let Some(revision) = revision {
-        sqlx::query("select revision::int,policy_version::int,prior_release::int,fingerprint,reviewed_at::text,own_review,reason from private.grading_reviews where revision=$1")
-            .bind(revision).fetch_optional(&mut *db).await?
+        wire_read_dao::review(db, revision).await?
     } else {
         None
     };
@@ -66,15 +56,11 @@ pub(super) async fn draft(db: &mut PgConnection) -> Result<Value> {
     )
 }
 pub(super) async fn latest(db: &mut PgConnection) -> Result<i32> {
-    Ok(super::super::ordered_rows::latest(
-        db,
-        sqlx::query("select revision::int from private.grading_releases"),
-        "revision",
-    )
-    .await?
-    .map(|r| int(&r, "revision"))
-    .transpose()?
-    .unwrap_or(0))
+    Ok(wire_read_dao::latest(db)
+        .await?
+        .map(|r| int(&r, "revision"))
+        .transpose()?
+        .unwrap_or(0))
 }
 pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
     let ctx = Context::load(db, &q.p_run_id).await?;
@@ -91,8 +77,7 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
     if let Some(person) = &target {
         ctx.subject(db, person).await?;
         release = latest(db).await?;
-        let mut rows=sqlx::query("select revision::int,released_at::text,result::text,reason from private.grading_releases
- where ($1::int is null or revision<$1) order by revision desc limit 21").bind(q.p_before_revision).fetch_all(&mut *db).await?;
+        let mut rows = wire_read_dao::history(db, q.p_before_revision).await?;
         if rows.len() > 20 {
             next = Some(int(&rows[19], "revision")?);
             rows.truncate(20)
