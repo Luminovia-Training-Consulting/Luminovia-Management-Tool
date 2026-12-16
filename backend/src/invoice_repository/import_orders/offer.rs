@@ -123,11 +123,6 @@ pub(super) async fn submit(
     .ok_or(INVALID)?
     .to_owned();
     local_context!(&mut *db, "request_id" => &request).await?;
-    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ORDER_IMPORT_OFFER)
-        .bind(extras.to_string())
-        .bind(&request)
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+    super::dao::offer(db, extras.to_string(), &request).await?;
     Ok(request)
 }

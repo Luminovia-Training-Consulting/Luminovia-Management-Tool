@@ -87,10 +87,6 @@ pub(super) async fn import(db: &mut PgConnection, p: RowInput) -> Result<Value> 
         "request.path" => @fixed: "/rpc/import_table_row",
     )
     .await?;
-    sqlx::query(crate::activity_facts_sql::IMPORT)
-        .bind(key)
-        .bind(hash)
-        .execute(db)
-        .await?;
+    super::catalogue_activity_dao::import_receipt(db, &key, hash).await?;
     Ok(json!(true))
 }

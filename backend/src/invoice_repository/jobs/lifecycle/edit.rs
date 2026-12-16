@@ -26,19 +26,10 @@ async fn topics(db: &mut PgConnection, key: &str, raw: &Value) -> Result<()> {
         edit_dao::remove_subjects(db, key, &removals).await?;
     }
     if !additions.is_empty() {
-        let n = sqlx::query(
-            crate::invoice_repository::taxonomy::topics(
-                db,
-                &additions,
-                crate::invoice_repository::taxonomy::sql::EDIT_JOB,
-            )
-            .await?,
-        )
-        .bind(key)
-        .bind(&additions)
-        .execute(db)
-        .await?;
-        if n.rows_affected() != additions.len() as u64 {
+        let n = crate::invoice_repository::jobs::author_dao::Topic::Edit
+            .save(db, key, &additions)
+            .await?;
+        if n != additions.len() as u64 {
             return Err(BAD);
         }
     }
@@ -98,16 +89,12 @@ async fn slots(db: &mut PgConnection, key: &str, run: Option<&str>, times: &Valu
     if run.is_some() && !marked {
         webhooks::arm(db, webhooks::Write::Sessions).await?;
     }
-    let statement = if run.is_some() {
-        crate::invoice_repository::business_activity::REVIEWED_LINKED_SESSIONS
-    } else {
-        crate::invoice_repository::business_activity::CREATED_LIFECYCLE_SLOTS_3
-    };
-    let mut q = sqlx::query(statement).bind(key).bind(&starts).bind(ends);
-    if let Some(course) = run {
-        q = q.bind(course)
-    }
-    if q.execute(&mut *db).await?.rows_affected() != starts.len() as u64 {
+    let count = starts.len() as u64;
+    if crate::invoice_repository::jobs::author_dao::slots(key, run, starts, ends)
+        .apply(db)
+        .await?
+        != count
+    {
         return Err(STALE);
     }
     if let Some(course) = run {
@@ -186,21 +173,17 @@ pub(super) async fn apply(
             None
         };
         webhooks::arm(db, webhooks::Write::Run).await?;
-        let saved = sqlx::query(
-            crate::invoice_repository::taxonomy::arm(
-                db,
-                crate::invoice_repository::business_activity::REVIEWED_UPDATED_LIFECYCLE_RUNS,
-            )
-            .await?,
+        crate::invoice_repository::taxonomy::arm(
+            db,
+            crate::invoice_repository::JobCommand::EditRun.signature(),
         )
-        .bind(course)
-        .bind(template)
-        .bind(zone)
-        .bind(delivery)
-        .execute(&mut *db)
         .await?;
+        let saved =
+            crate::invoice_repository::jobs::author_dao::edit(course, template, zone, delivery)
+                .apply(db)
+                .await?;
         crate::invoice_repository::taxonomy::owners(db, &[course]).await?;
-        webhooks::finish_one(db, course, notice.filter(|_| saved.rows_affected() == 1)).await?;
+        webhooks::finish_one(db, course, notice.filter(|_| saved == 1)).await?;
     }
     if let Some(times) = patch.get("sessions") {
         slots(db, key, run, times).await?
@@ -214,17 +197,14 @@ pub(super) async fn apply(
             .await?
             .ok_or(BAD)?;
         if s.try_get::<Option<&str>, _>("organisation_id")? != Some(company) {
-            sqlx::query(
-                crate::invoice_repository::taxonomy::arm(
-                    db,
-                    crate::invoice_repository::business_activity::REVIEWED_UPDATED_LIFECYCLE_RUNS_2,
-                )
-                .await?,
+            crate::invoice_repository::taxonomy::arm(
+                db,
+                crate::invoice_repository::JobCommand::Owner.signature(),
             )
-            .bind(run.ok_or(BAD)?)
-            .bind(company)
-            .execute(&mut *db)
             .await?;
+            crate::invoice_repository::jobs::author_dao::owner(run.ok_or(BAD)?, company)
+                .apply(db)
+                .await?;
             crate::invoice_repository::taxonomy::owners(db, &[run.ok_or(BAD)?]).await?;
             audit(
                 db,

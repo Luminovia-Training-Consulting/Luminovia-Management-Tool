@@ -44,23 +44,16 @@ pub(super) async fn company(db: &mut PgConnection, input: Company) -> Result<Val
     }
     let company: String = crate::invoice_repository::request_keys::fresh()?;
     context(db, "luminovia.organisation_target", &company).await?;
-    sqlx::query(crate::invoice_repository::business_activity::CREATED_ORGANISATION_CREATE_ORG)
-        .bind(&company)
-        .bind(name)
-        .execute(&mut *db)
+    crate::invoice_repository::scoped_activity_dao::Scoped::Company(&company, name)
+        .execute(db)
         .await?;
-    let updated = sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ORGANISATION_CREATE_DETAILS,
-    )
-    .execute(&mut *db)
-    .await?;
+    let updated = crate::invoice_repository::scoped_activity_dao::Scoped::Clear
+        .execute(db)
+        .await?;
     if updated.rows_affected() == 0 {
-        sqlx::query(
-            crate::invoice_repository::business_activity::CREATED_ORGANISATION_CREATE_DETAILS,
-        )
-        .bind(&company)
-        .execute(&mut *db)
-        .await?;
+        crate::invoice_repository::scoped_activity_dao::Scoped::Details(&company)
+            .execute(db)
+            .await?;
     }
     crate::invoice_repository::journal_dao::organisation_create_audit(&mut *db, &company).await?;
     crate::invoice_repository::insert_dao::organisation_create_receipt(

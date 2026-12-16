@@ -7,8 +7,11 @@ mod sql;
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let commands = fingerprint(&[
         claims::CREATED_ALLOCATE_CLAIMS,
+luminovia_backend::invoice_repository::JobCommand::Claim.signature(),
         claims::CREATED_PLAN_CAT_CLAIMS,
+        luminovia_backend::invoice_repository::RecordedWrite::Claim.signature(),
         claims::CREATED_IMPORT_CLAIMS,
+        luminovia_backend::invoice_repository::IntakeWrite::Claim.signature(),
         luminovia_backend::invoice_repository::AcademyWrite::Claim.signature(),
         claims::CREATED_ACADEMY_STAFF_CLAIM,
     ]);

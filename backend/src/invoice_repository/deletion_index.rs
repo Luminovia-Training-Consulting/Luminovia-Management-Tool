@@ -1,5 +1,6 @@
 //! Read-only Accounts index. Discovery flags never authorize a target or a
 //! recovery. Those are independent, actor-filtered projections.
+mod dao;
 use super::{InvoiceRepository, InvoiceSession, ReadError, arguments, parse_uuid_bytes};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -136,11 +137,7 @@ async fn status(db: &mut PgConnection, p: Status) -> Result<Value> {
 
 async fn operations(db: &mut PgConnection, _: Empty) -> Result<Value> {
     actor(db).await?;
-    let mut rows = sqlx::query_as::<_, Receipt>(
-        "select id::text,status::text,kind,target_id::text
- from private.deletion_index_operations o order by o.created_at desc,o.id limit 50001",
-    )
-    .fetch(db);
+    let mut rows = dao::operations(db);
     let mut items = Vec::new();
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
         let row = row?;
@@ -169,11 +166,14 @@ async fn resources(db: &mut PgConnection, p: Search) -> Result<Value> {
     let query = crate::invoice_repository::text_case::Case::term(db, &p.p_query).await?;
     // Apply search and pagination only to authorized rows. IDs are UUID keys,
     // so a cursor cannot be interpreted as a label or executable predicate.
-    let mut rows=sqlx::query_as::<_,(String,Option<String>)>("select x.id::text,x.label from private.deletion_index_resources x
- where ($1::text is null or x.id>$1::text::uuid)
- and position($2::text in lower(coalesce(nullif(x.label,''),$3::text||' '||x.id::text)||' '||x.id::text))>0
- order by x.id limit $4")
- .bind(p.p_cursor).bind(query).bind(&p.p_kind).bind(p.p_limit+1).fetch_all(db).await?;
+    let mut rows = dao::resources(
+        db,
+        p.p_cursor.as_deref(),
+        query,
+        &p.p_kind,
+        (p.p_limit + 1) as u64,
+    )
+    .await?;
     let more = rows.len() > p.p_limit as usize;
     if more {
         rows.pop();

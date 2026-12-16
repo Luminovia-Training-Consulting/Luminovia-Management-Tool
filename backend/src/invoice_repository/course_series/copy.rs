@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::course_edit_dao::{CourseWrite, EditFields};
 mod wire_read_dao;
 pub use wire_read_dao::copy_template_hooks;
 #[derive(Deserialize)]
@@ -148,18 +149,7 @@ async fn template(
         crate::invoice_repository::projection_dao::copy_write_topics_for_template_id(&key)
             .scalar_all(&mut *db)
             .await?;
-    sqlx::query(
-        crate::invoice_repository::taxonomy::topics(
-            db,
-            &selected,
-            crate::invoice_repository::taxonomy::sql::SERIES_COPY,
-        )
-        .await?,
-    )
-    .bind(&result)
-    .bind(key)
-    .execute(&mut *db)
-    .await?;
+    crate::invoice_repository::ImportTopics::copy_series(db, &result, key, &selected).await?;
     audit(
         db,
         &result,
@@ -344,21 +334,20 @@ pub(super) async fn copy(db: &mut PgConnection, p: Input) -> Result<Value> {
     let origin = crate::invoice_repository::job_effects::origin(db, None).await?;
     crate::invoice_repository::authoring::template(db, &template_id, None).await?;
     crate::invoice_repository::period::arm_stored_zone(db, zone).await?;
-    let destination: String = sqlx::query_scalar(
-        crate::invoice_repository::taxonomy::arm(
+    let destination = CourseWrite::Copy
+        .save(
             db,
-            crate::invoice_repository::business_activity::REVIEWED_CREATED_CALENDAR_NEW_RUN,
+            EditFields {
+                template: &template_id,
+                organisation: org,
+                zone,
+                delivery: mode,
+                language,
+                origin,
+                ..Default::default()
+            },
         )
-        .await?,
-    )
-    .bind(template_id)
-    .bind(org)
-    .bind(zone)
-    .bind(mode)
-    .bind(language)
-    .bind(origin)
-    .fetch_one(&mut *db)
-    .await?;
+        .await?;
     crate::invoice_repository::taxonomy::owners(db, &[&destination]).await?;
     crate::invoice_repository::authoring::clear(db).await?;
     crate::invoice_repository::job_effects::inserted(db).await?;

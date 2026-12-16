@@ -1,3 +1,4 @@
+use super::registration_dao::Registration;
 use super::*;
 mod wire_read_dao;
 use crate::invoice_repository::enrolment_pins;
@@ -163,24 +164,11 @@ pub(super) async fn manage(db: &mut PgConnection, q: Change) -> Result<Value> {
     }
     if let Some((_, pinned)) = previous.as_ref() {
         let content = enrolment_pins::on_update(db, &c.run, &person, status, *pinned).await?;
-        sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION,
-        )
-        .bind(status)
-        .bind(content)
-        .bind(crate::invoice_repository::period::write_time())
-        .execute(&mut *db)
-        .await?;
+        Registration::Update(status, content).apply(db).await?;
     } else {
         let (content, policy) = enrolment_pins::on_insert(db, &c.run, &person, status).await?;
-        sqlx::query(crate::invoice_repository::business_activity::CREATED_ENROL_WRITE_REGISTRATION)
-            .bind(&c.run)
-            .bind(&person)
-            .bind(status)
-            .bind(content)
-            .bind(policy)
-            .bind(crate::invoice_repository::period::write_time())
-            .execute(&mut *db)
+        Registration::Create(&c.run, &person, status, content, policy)
+            .apply(db)
             .await?;
     }
     crate::invoice_repository::academy_capacity::finish(db).await?;
@@ -225,13 +213,7 @@ pub(super) async fn cancel(db: &mut PgConnection, q: Course) -> Result<Value> {
     let milestone = crate::invoice_repository::course_hooks::Milestone::Enrolment
         .arm(db, true)
         .await?;
-    let changed = sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION_2,
-    )
-    .bind(crate::invoice_repository::period::write_time())
-    .execute(&mut *db)
-    .await?;
-    if changed.rows_affected() != 1 {
+    if Registration::Cancel.apply(db).await? != 1 {
         return Err(DENIED);
     }
     milestone.finish(db, &c.run).await?;

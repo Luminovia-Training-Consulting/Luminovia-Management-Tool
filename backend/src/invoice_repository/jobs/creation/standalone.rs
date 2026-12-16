@@ -261,22 +261,24 @@ async fn save_course(
     .save(db)
     .await?;
     let origin = crate::invoice_repository::job_effects::origin(db, None).await?;
-    let run: String = sqlx::query_scalar(
-        crate::invoice_repository::taxonomy::arm(
-            db,
-            crate::invoice_repository::business_activity::REVIEWED_CREATED_CREATE_JOB_RUNS,
-        )
-        .await?,
+    crate::invoice_repository::taxonomy::arm(
+        db,
+        crate::invoice_repository::JobCommand::Run.signature(),
     )
-    .bind(&template)
-    .bind(org)
-    .bind(plan.source["time_zone"].as_str().ok_or(BAD)?)
-    .bind(plan.source["delivery_type"].as_str().ok_or(BAD)?)
-    .bind(plan.source["location"].as_str().ok_or(BAD)?)
-    .bind(company && plan.status == "published")
-    .bind(own)
-    .bind(origin)
-    .fetch_one(&mut *db)
+    .await?;
+    let run = crate::invoice_repository::jobs::author_dao::run(
+        &template,
+        org,
+        [
+            plan.source["time_zone"].as_str().ok_or(BAD)?,
+            plan.source["delivery_type"].as_str().ok_or(BAD)?,
+            plan.source["location"].as_str().ok_or(BAD)?,
+        ],
+        company && plan.status == "published",
+        own,
+        origin,
+    )
+    .save(db)
     .await?;
     crate::invoice_repository::taxonomy::owners(db, &[&run]).await?;
     crate::invoice_repository::job_effects::inserted(db).await?;
@@ -285,18 +287,9 @@ async fn save_course(
         .apply(db)
         .await?;
     if company && !plan.topics.is_empty() {
-        sqlx::query(
-            crate::invoice_repository::taxonomy::topics(
-                db,
-                &plan.topics,
-                crate::invoice_repository::taxonomy::sql::CREATE_TEMPLATE,
-            )
-            .await?,
-        )
-        .bind(template)
-        .bind(&plan.topics)
-        .execute(&mut *db)
-        .await?;
+        crate::invoice_repository::jobs::author_dao::Topic::Template
+            .save(db, &template, &plan.topics)
+            .await?;
     }
 
     Ok(run)

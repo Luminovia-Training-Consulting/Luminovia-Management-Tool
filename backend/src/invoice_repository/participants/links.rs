@@ -175,12 +175,16 @@ async fn change(db: &mut PgConnection, p: Accept, user: String, accepting: bool)
                 return Err(CONFLICT);
             }
         } else {
-            let changed=sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_CHANGE_MEMBERSHIP_2)
-                .bind(next).bind(version).bind(crate::invoice_repository::period::write_time()).execute(&mut *db).await?;
+            let changed =
+                crate::invoice_repository::scoped_activity_dao::Scoped::Remove(next, version)
+                    .execute(db)
+                    .await?;
             if changed.rows_affected() != 1 {
                 return Err(CONFLICT);
             }
-            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_CHANGE_ENROLMENTS).bind(crate::invoice_repository::period::write_time()).execute(&mut *db).await?;
+            crate::invoice_repository::scoped_activity_dao::Scoped::Revoke
+                .execute(db)
+                .await?;
         }
         version = next;
     }

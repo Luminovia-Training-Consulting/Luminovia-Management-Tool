@@ -75,7 +75,10 @@ const FUNCTIONS: &[(&str, &str)] = &[
 ];
 fn commands(queries: &[&str]) -> String {
     let list = queries
-        .iter()
+        .iter().copied()
+            .chain(queries.contains(&REVIEWED_UPDATED_PLAN_CAT_RUNS).then(|| luminovia_backend::invoice_repository::RecordedWrite::Publish.signature()))
+            .chain(queries.iter().filter_map(|s| luminovia_backend::invoice_repository::CourseWrite::replacement(s)))
+.chain(queries.iter().filter_map(|s| luminovia_backend::invoice_repository::JobCommand::replacement(s)))
         .map(|q| format!("'{:x}'", Sha256::digest(q.as_bytes())))
         .collect::<Vec<_>>()
         .join(",");
@@ -116,7 +119,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
  and current_setting('request.path',true) in ('/rpc/save_course_run','/rpc/course_creator_draft_action','/rpc/academy_create_course_draft',
  '/rpc/platform_json_plan','/rpc/import_course_json','/rpc/import_course_json_batch_item')
  and {}"#,
-        commands(PUBLISH_RUN)
+        commands(&[PUBLISH_RUN,&[luminovia_backend::invoice_repository::IntakeWrite::Publish.signature()]].concat())
     );
     let template = format!(
         r#"current_setting('luminovia.author_reuse',true)='checked'

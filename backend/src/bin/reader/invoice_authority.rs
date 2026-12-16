@@ -6,6 +6,7 @@ use std::io::{self, Write};
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let insert = sql::CREATED_SUBMISSION_WRITE_ITEMS;
+    let typed_insert = luminovia_backend::invoice_repository::invoice_item_statement();
     let review = luminovia_backend::invoice_repository::invoice_review_statement();
     let shape = "CREATE TRIGGER invoice_item_active_claim BEFORE INSERT OR UPDATE OF active, claim_id, interim ON public.invoice_items FOR EACH ROW";
     let call = "EXECUTE FUNCTION private.invoice_item_requires_confirmed_claim()";
@@ -30,7 +31,7 @@ CREATE OR REPLACE TRIGGER invoice_item_active_claim BEFORE INSERT OR UPDATE OF a
  and current_setting('transaction_isolation')='serializable' and pg_trigger_depth()=0
  and new.active and new.invoice_id::text=current_setting('luminovia.authorised_invoice',true)
  and ((current_setting('request.path',true) in ('/rpc/submit_invoice','/rpc/submit_exception_invoice','/rpc/submit_invoice_series_entry')
-       and current_query() collate "C"=$submit${insert}$submit$)
+       and current_query() collate "C" in ($submit${insert}$submit$,$submit${typed_insert}$submit$))
    or (current_setting('request.path',true)='/rpc/review_invoice'
        and new.invoice_id::text=current_setting('luminovia.review_invoice',true)
        and current_query() collate "C"=$review${review}$review$))) is not true)

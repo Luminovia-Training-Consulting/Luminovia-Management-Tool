@@ -16,6 +16,7 @@ fn matching(statements: &[&str]) -> String {
 pub(super) fn terms_commands() -> String {
     matching(&[
         sql::REVIEWED_UPDATED_BLOCK_EDIT_JOBS,
+        luminovia_backend::invoice_repository::IntakeWrite::Edit.signature(),
         sql::REVIEWED_UPDATED_CORRECT_JOBS,
         JobRevision::Correct.signature(),
         sql::REVIEWED_UPDATED_CORRECT_JOBS_2,
@@ -39,14 +40,43 @@ pub(super) fn terms_commands() -> String {
     ])
 }
 
+// Exact pre-DAO gate accepted only as the installation predecessor.
+pub(crate) fn prior_pin_guard(guard: &str) -> String {
+    let mut old = guard.to_owned();
+    for (needle, query) in [
+        ("starts_with(current_query(),'insert into private.participant_assign_enrolments(')",sql::REVIEWED_CREATED_PARTICIPANT_ASSIGN_ENROLMENTS),
+        ("starts_with(current_query(),'update private.enrol_write_registration set status=$1,course_content_version=$2,')",sql::REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION),
+        ("starts_with(current_query(),$insert$update private.participant_assign_enrolments set status='enrolled',course_content_version=$2,$insert$)",sql::REVIEWED_UPDATED_PARTICIPANT_ASSIGN_ENROLMENTS),
+    ] {
+        old = old.replace(needle,&format!("({needle} or {})",matching(&[query])));
+    }
+    old
+}
 pub(crate) fn activity_guard(guard: &str) -> String {
+    use luminovia_backend::invoice_repository::CourseWrite;
     let mut guarded = guard.to_owned();
     let (shift, directed) = luminovia_backend::invoice_repository::job_decision_signatures();
     let (remove, add) = luminovia_backend::invoice_repository::replanned_course_signatures();
     use luminovia_backend::invoice_repository::{TaxonomyWrite,AcademyWrite};
     let cert_statements = luminovia_backend::invoice_repository::certificate_activity_hooks()[0].3;
     let (report, verify) = luminovia_backend::invoice_repository::attendance_signatures();
+    let [create_registration, update_registration, cancel_registration] = *luminovia_backend::invoice_repository::registration_statements();
     let alternatives: &[(&str, &[&str])] = &[
+        ("starts_with(current_query(),'with changed as (insert into private.plan_cat_claims(')", &[luminovia_backend::invoice_repository::RecordedWrite::Claim.signature()]),
+        ("starts_with(current_query(),'with changed as (update private.plan_cat_runs set published=true ')", &[luminovia_backend::invoice_repository::RecordedWrite::Publish.signature()]),
+("starts_with(current_query(),'with changed as (insert into private.allocate_claims(')",&[luminovia_backend::invoice_repository::JobCommand::Claim.signature()]),
+("starts_with(current_query(),'with changed as (insert into private.create_job_jobs(')",&[luminovia_backend::invoice_repository::JobCommand::Offer.signature()]),
+("starts_with(current_query(),'with changed as (insert into private.create_job_requirements(')",&[luminovia_backend::invoice_repository::JobCommand::Requirements.signature()]),
+("starts_with(current_query(),'with changed as (update private.lifecycle_runs set template_id=')",&[luminovia_backend::invoice_repository::JobCommand::EditRun.signature()]),
+("starts_with(current_query(),'with added as (insert into private.lifecycle_course_slots(')",&[luminovia_backend::invoice_repository::JobCommand::Linked.signature()]),
+        (
+            "starts_with(current_query(),'with changed as (insert into private.enrol_write_registration(')",
+            &[create_registration],
+        ),
+        (
+            "starts_with(current_query(),'with changed as (insert into private.path_enrol_courses(')",
+            &[luminovia_backend::invoice_repository::ScopedWrite::path_signature()],
+        ),
         (
             "starts_with(current_query(),'insert into private.ws_edit_attendance(')",
             &[report],
@@ -117,31 +147,45 @@ pub(crate) fn activity_guard(guard: &str) -> String {
         ),
         (
             r#"starts_with(current_query(),'insert into private.edit_run(')"#,
-            &[sql::REVIEWED_CREATED_EDIT_RUN],
+            &[sql::REVIEWED_CREATED_EDIT_RUN, CourseWrite::Create.signature()],
+        ),
+        (
+            "starts_with(current_query(),'with changed as (update private.edit_run set template_id=')",
+            &[CourseWrite::Edit.signature()],
+        ),
+        (
+            "starts_with(current_query(),'with changed as (update private.edit_run set published=true where id=')",
+            &[CourseWrite::Publish.signature()],
+        ),
+        (
+            "starts_with(current_query(),'with changed as (update private.edit_template set title=')",
+            &[CourseWrite::Template.signature()],
         ),
         (
             r#"starts_with(current_query(),'insert into private.calendar_new_run(')"#,
             &[
                 sql::REVIEWED_CREATED_CALENDAR_NEW_RUN,
                 sql::REVIEWED_CREATED_CALENDAR_NEW_RUN_2,
+                CourseWrite::Copy.signature(),
+                CourseWrite::Series.signature(),
             ],
         ),
         (
             r#"starts_with(current_query(),'insert into private.block_load_runs(')"#,
-            &[sql::REVIEWED_CREATED_BLOCK_LOAD_RUNS],
+            &[sql::REVIEWED_CREATED_BLOCK_LOAD_RUNS, luminovia_backend::invoice_repository::IntakeWrite::BlockRun.signature()],
         ),
         (
             r#"starts_with(current_query(),'insert into private.duplicate_target(')"#,
-            &[sql::REVIEWED_CREATED_DUPLICATE_TARGET],
+            &[sql::REVIEWED_CREATED_DUPLICATE_TARGET,luminovia_backend::invoice_repository::JobCommand::Duplicate.signature()],
         ),
         (
             r#"starts_with(current_query(),'insert into private.create_job_runs(')"#,
-            &[sql::REVIEWED_CREATED_CREATE_JOB_RUNS],
+            &[sql::REVIEWED_CREATED_CREATE_JOB_RUNS,luminovia_backend::invoice_repository::JobCommand::Run.signature()],
         ),
         (
             r#"starts_with(current_query(),$import$insert into private.import_runs
             ($import$)"#,
-            &[sql::REVIEWED_CREATED_IMPORT_RUNS],
+            &[sql::REVIEWED_CREATED_IMPORT_RUNS, luminovia_backend::invoice_repository::IntakeWrite::Run.signature()],
         ),
         (
             r#"starts_with(current_query(),'update private.allocate_jobs set ')"#,
@@ -226,7 +270,7 @@ pub(crate) fn activity_guard(guard: &str) -> String {
         ),
         (
             r#"current_query()=$cancel$update private.release_write_claims set status='cancelled' where status='confirmed'$cancel$"#,
-            &[sql::REVIEWED_UPDATED_RELEASE_WRITE_CLAIMS],
+            &[sql::REVIEWED_UPDATED_RELEASE_WRITE_CLAIMS,luminovia_backend::invoice_repository::JobCommand::Release.signature()],
         ),
         (
             r#"current_query()=$directed$update private.handoff_write_offers set status='accepted',accepted_claim_id=$2::text::uuid,accept_request_id=$3::text::uuid,resolved_at=$4::text::timestamptz where id=$1::text::uuid and status='accepting'$directed$"#,
@@ -234,13 +278,14 @@ pub(crate) fn activity_guard(guard: &str) -> String {
         ),
         (
             r#"current_query()=$stmt$update private.release_write_claims set status='cancelled' where status='confirmed'$stmt$"#,
-            &[sql::REVIEWED_UPDATED_RELEASE_WRITE_CLAIMS],
+            &[sql::REVIEWED_UPDATED_RELEASE_WRITE_CLAIMS,luminovia_backend::invoice_repository::JobCommand::Release.signature()],
         ),
         (
             r#"starts_with(current_query(),'update private.enrol_write_registration set status=')"#,
             &[
                 sql::REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION,
                 sql::REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION_2,
+                update_registration, cancel_registration,
             ],
         ),
         (
@@ -280,15 +325,15 @@ pub(crate) fn activity_guard(guard: &str) -> String {
         ),
         (
             r#"starts_with(current_query(),'insert into private.participant_assign_enrolments(')"#,
-            &[sql::REVIEWED_CREATED_PARTICIPANT_ASSIGN_ENROLMENTS],
+            &[sql::REVIEWED_CREATED_PARTICIPANT_ASSIGN_ENROLMENTS, luminovia_backend::invoice_repository::ScopedWrite::Assign.signature()],
         ),
         (
             r#"starts_with(current_query(),'update private.enrol_write_registration set status=$1,course_content_version=$2,')"#,
-            &[sql::REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION],
+            &[sql::REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION,update_registration],
         ),
         (
             r#"starts_with(current_query(),$insert$update private.participant_assign_enrolments set status='enrolled',course_content_version=$2,$insert$)"#,
-            &[sql::REVIEWED_UPDATED_PARTICIPANT_ASSIGN_ENROLMENTS],
+            &[sql::REVIEWED_UPDATED_PARTICIPANT_ASSIGN_ENROLMENTS, luminovia_backend::invoice_repository::ScopedWrite::Restore.signature()],
         ),
         (
             r#"starts_with(current_query(),'update private.create_job_jobs set status=')"#,
@@ -403,7 +448,7 @@ pub(crate) fn activity_view(
             ),
             "kind,scope",
             "select,update(deleted_at)",
-            &[sql::REVIEWED_UPDATED_FILING_ARCHIVE],
+            &[sql::REVIEWED_UPDATED_FILING_ARCHIVE, luminovia_backend::invoice_repository::ScopedWrite::Archive.signature()],
         ),
         "filing_owned" => (
             (
@@ -414,8 +459,8 @@ pub(crate) fn activity_view(
             "kind,scope",
             "select,update(original_name,deleted_at)",
             &[
-                sql::REVIEWED_UPDATED_FILING_OWNED,
-                sql::REVIEWED_UPDATED_FILING_OWNED_2,
+                sql::REVIEWED_UPDATED_FILING_OWNED, luminovia_backend::invoice_repository::ScopedWrite::Delete.signature(),
+                sql::REVIEWED_UPDATED_FILING_OWNED_2, luminovia_backend::invoice_repository::ScopedWrite::Rename.signature(),
             ],
         ),
         "forum_edit_cleanup" => (
@@ -469,7 +514,7 @@ pub(crate) fn activity_view(
             ),
             "kind",
             "select,update(scope,job_id)",
-            &[sql::REVIEWED_UPDATED_IMPORT_UPLOADS],
+            &[sql::REVIEWED_UPDATED_IMPORT_UPLOADS, luminovia_backend::invoice_repository::IntakeWrite::Material.signature()],
         ),
         "material_restore_file" => (
             (
@@ -479,7 +524,7 @@ pub(crate) fn activity_view(
             ),
             "kind,scope",
             "select,update(deleted_at)",
-            &[sql::REVIEWED_UPDATED_MATERIAL_RESTORE_FILE],
+            &[sql::REVIEWED_UPDATED_MATERIAL_RESTORE_FILE, luminovia_backend::invoice_repository::material_restore_statement()],
         ),
         "materials_edit_enrolled" => (
             (
@@ -490,8 +535,8 @@ pub(crate) fn activity_view(
             "course_run_id",
             "select,update(course_content_version)",
             &[
-                sql::REVIEWED_UPDATED_MATERIALS_EDIT_ENROLLED,
-                sql::REVIEWED_UPDATED_MATERIALS_EDIT_ENROLLED_2,
+                sql::REVIEWED_UPDATED_MATERIALS_EDIT_ENROLLED, luminovia_backend::invoice_repository::ScopedWrite::Migrate.signature(),
+                sql::REVIEWED_UPDATED_MATERIALS_EDIT_ENROLLED_2, luminovia_backend::invoice_repository::ScopedWrite::Pin.signature(),
             ],
         ),
         "participant_class_membership" => (
@@ -502,7 +547,7 @@ pub(crate) fn activity_view(
             ),
             "organisation_id,user_id",
             "select,update(version,class_id)",
-            &[sql::REVIEWED_UPDATED_PARTICIPANT_CLASS_MEMBERSHIP],
+            &[sql::REVIEWED_UPDATED_PARTICIPANT_CLASS_MEMBERSHIP, luminovia_backend::invoice_repository::ScopedWrite::Class.signature()],
         ),
         "plan_cat_slots" => (
             (

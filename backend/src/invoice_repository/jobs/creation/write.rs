@@ -29,55 +29,47 @@ impl Plan {
         }
         crate::invoice_repository::period::arm_stored_zone(db, s("time_zone")?).await?;
         publication::arm(db).await?;
-        let key: String = sqlx::query_scalar(
-            crate::invoice_repository::business_activity::CREATED_CREATE_JOB_JOBS,
-        )
-        .bind(run)
-        .bind(s("title")?)
-        .bind(s("description")?)
-        .bind(s("customer_name")?)
-        .bind(s("delivery_type")?)
-        .bind(s("location")?)
-        .bind(s("time_zone")?)
-        .bind(if net {
-            self.price["amount"].to_string()
-        } else {
-            "0".into()
-        })
-        .bind(self.price["currency"].as_str().ok_or(BAD)?)
-        .bind(self.price["rate_unit"].as_str().ok_or(BAD)?)
-        .bind(if net {
-            self.price["total_amount"].to_string()
-        } else {
-            "0".into()
-        })
-        .bind(&self.terms)
-        .bind(self.contract)
-        .bind(self.deadline.map(utc))
-        .bind(if per_position {
-            "per_position"
-        } else {
-            "single_position"
-        })
-        .bind(self.model == Model::Internal)
-        .fetch_one(&mut *db)
+        let price = |field: &str| {
+            if net {
+                self.price[field].to_string()
+            } else {
+                "0".into()
+            }
+        };
+        let key = crate::invoice_repository::jobs::author_dao::Offer {
+            run,
+            context: [
+                s("title")?,
+                s("description")?,
+                s("customer_name")?,
+                s("delivery_type")?,
+                s("location")?,
+                s("time_zone")?,
+            ],
+            amount: price("amount"),
+            currency: self.price["currency"].as_str().ok_or(BAD)?,
+            unit: self.price["rate_unit"].as_str().ok_or(BAD)?,
+            total: price("total_amount"),
+            terms: &self.terms,
+            contract: self.contract,
+            deadline: self.deadline.map(utc),
+            basis: if per_position {
+                "per_position"
+            } else {
+                "single_position"
+            },
+            internal: self.model == Model::Internal,
+        }
+        .save()
+        .save(db)
         .await?;
         if writes::sessions(&key, run).apply(db).await? != self.sessions.len() as u64 {
             return Err(STALE);
         }
         if !self.topics.is_empty() {
-            sqlx::query(
-                crate::invoice_repository::taxonomy::topics(
-                    db,
-                    &self.topics,
-                    crate::invoice_repository::taxonomy::sql::CREATE_JOB,
-                )
-                .await?,
-            )
-            .bind(&key)
-            .bind(&self.topics)
-            .execute(&mut *db)
-            .await?;
+            crate::invoice_repository::jobs::author_dao::Topic::Job
+                .save(db, &key, &self.topics)
+                .await?;
         }
         if self.model == Model::Gross {
             pricing::configure(db, &key, &self.price, &self.percent).await?;

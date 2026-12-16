@@ -6,7 +6,7 @@ use super::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::{AssertSqlSafe, PgConnection, Row};
+use sqlx::{PgConnection, Row};
 use std::collections::{BTreeMap, BTreeSet};
 mod authority;
 mod receipt_dao;
@@ -23,6 +23,8 @@ pub(super) mod platform;
 mod remaining;
 pub mod removal;
 mod scope;
+mod selector_dao;
+mod selection_dao;
 mod snapshot;
 use catalog::Catalog;
 use scope::Scope;

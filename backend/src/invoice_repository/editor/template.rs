@@ -2,6 +2,7 @@ use super::{
     BAD, DENIED, Deserialize, EditError, PgConnection, Result, Row, Timestamp, Value, audit,
     bounded, id, json, manager, optional, utc,
 };
+use crate::invoice_repository::course_edit_dao::{CourseWrite, EditFields};
 use crate::invoice_repository::schedule_webhooks as webhooks;
 use std::collections::BTreeSet;
 #[path = "template/wire_read_dao.rs"]
@@ -139,23 +140,22 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
         if renamed {
             webhooks::arm(db, webhooks::Write::Template).await?;
         }
-        let saved: String = sqlx::query_scalar(
-            crate::invoice_repository::taxonomy::arm(
+        let saved = CourseWrite::Template
+            .save(
                 db,
-                crate::invoice_repository::business_activity::REVIEWED_UPDATED_EDIT_TEMPLATE,
+                EditFields {
+                    id: &current,
+                    title: label,
+                    description: &input.description,
+                    syllabus: &input.syllabus,
+                    prerequisites: &input.prerequisites,
+                    organisation: owner.as_deref(),
+                    exam,
+                    archived: archived.as_deref(),
+                    ..Default::default()
+                },
             )
-            .await?,
-        )
-        .bind(label)
-        .bind(input.description)
-        .bind(input.syllabus)
-        .bind(input.prerequisites)
-        .bind(&owner)
-        .bind(exam)
-        .bind(&archived)
-        .bind(current)
-        .fetch_one(&mut *db)
-        .await?;
+            .await?;
         if renamed {
             webhooks::finish_one(db, &saved, Some(webhooks::Notice::TemplateTitle)).await?;
         }
@@ -191,18 +191,9 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
             .await?;
     }
     if !add.is_empty() {
-        sqlx::query(
-            crate::invoice_repository::taxonomy::topics(
-                db,
-                &add,
-                crate::invoice_repository::taxonomy::sql::EDIT_TEMPLATE,
-            )
-            .await?,
-        )
-        .bind(&template)
-        .bind(add)
-        .execute(&mut *db)
-        .await?;
+        crate::invoice_repository::ImportTopics::EditTemplate
+            .assign(db, &template, add.into_iter().cloned().collect())
+            .await?;
     }
     if set_budget {
         budget(db, &template, &input.planning_budget).await?;

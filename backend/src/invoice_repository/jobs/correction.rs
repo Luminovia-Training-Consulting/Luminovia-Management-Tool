@@ -40,12 +40,7 @@ impl Snapshot {
         let claims = amendments::selected_terms(db, amendments::TermsFor::Correction).await?;
         let first_start = if let [claim] = claims.as_slice() {
             let id = text(claim, "id")?;
-            super::super::period::claim_starts(
-                db,
-                sqlx::query(amendments::CORRECTION_STARTS).bind(id),
-            )
-            .await?
-            .remove(id)
+            crate::invoice_repository::jobs::author_dao::starts(db, id).await?
         } else {
             None
         };

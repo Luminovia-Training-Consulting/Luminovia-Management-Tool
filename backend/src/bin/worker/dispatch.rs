@@ -16,12 +16,8 @@ pub(super) static PDF_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::co
 pub(super) type Reply = Result<Value, &'static str>;
 pub(super) const ACCESS: &str = "42501";
 pub(super) const STORAGE: &str = "08006";
-const ROLE:&str="select current_user=session_user and r.rolcanlogin
- and not (r.rolsuper or r.rolinherit or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls)
- and r.rolname not in ('authenticated','service_role','authenticator','anon','supabase_admin')
- and not exists(select from pg_catalog.pg_auth_members m where m.roleid=r.oid or (m.member=r.oid
- and (m.roleid<>'service_role'::regrole or m.admin_option or m.inherit_option)))
- and pg_has_role(r.oid,'service_role','SET')=$1 from pg_catalog.pg_roles r where r.rolname=session_user";
+#[path = "dispatch/role_dao.rs"]
+mod role_dao;
 pub(super) fn code(e: ReadError) -> &'static str {
     match e {
         ReadError::Denied => ACCESS,
@@ -112,8 +108,7 @@ impl Worker {
                     .acquire_timeout(Duration::from_secs(2))
                     .after_connect(move |conn, _| {
                         Box::pin(async move {
-                            let ok: bool =
-                                sqlx::query_scalar(ROLE).bind(role).fetch_one(conn).await?;
+                            let ok = role_dao::valid(conn, role).await?;
                             if !ok {
                                 return Err(sqlx::Error::Protocol(
                                     "invalid worker identity".into(),

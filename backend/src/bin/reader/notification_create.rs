@@ -68,8 +68,8 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
 
 // The relay installer owns the view marker. A custom setting alone cannot
 // claim a reminder handoff, even when a caller assumes the service role.
-pub(super) fn relay_gate(statement: &str) -> String {
-    let fingerprint = super::participant_hooks::fingerprint(&[statement]);
+pub(super) fn relay_gate(statement: &str, typed: &str) -> String {
+    let fingerprint = super::participant_hooks::fingerprint(&[statement, typed]);
     format!(
         r#"(case when current_user='service_role'::name
       and current_setting('role',true)='service_role' and pg_trigger_depth()=0
@@ -83,7 +83,10 @@ pub(super) fn relay_gate(statement: &str) -> String {
 pub(super) fn relay_insert() -> String {
     format!(
         "({} and new.kind in ('task_due','session_reminder','qualification_expiring','contract_expiring'))",
-        relay_gate(luminovia_backend::reminder_sql::INSERT)
+        relay_gate(
+            luminovia_backend::reminder_sql::INSERT,
+            luminovia_backend::invoice_repository::mail_worker::reminder_signature()
+        )
     )
 }
 

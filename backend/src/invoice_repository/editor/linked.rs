@@ -9,6 +9,7 @@ use super::super::{
 };
 use super::run::Run;
 use super::*;
+use crate::invoice_repository::course_edit_dao::{CourseWrite, EditFields};
 pub(super) async fn save_if_linked(
     db: &mut PgConnection,
     key: &str,
@@ -37,7 +38,21 @@ pub(super) async fn save_if_linked(
             if dao::started(db, utc(Timestamp::now())).await? {
                 return Err(EditError::Locked);
             }
-            if sqlx::query(crate::invoice_repository::taxonomy::arm(db, crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_COURSE_MOVE).await?).bind(key).bind(next).execute(&mut *db).await?.rows_affected()!=1{return Err(EditError::Locked)}
+            if CourseWrite::Move
+                .update(
+                    db,
+                    EditFields {
+                        id: key,
+                        organisation: next.as_deref(),
+                        ..Default::default()
+                    },
+                )
+                .await?
+                .rows_affected()
+                != 1
+            {
+                return Err(EditError::Locked);
+            }
             crate::invoice_repository::taxonomy::owners(db, &[key]).await?;
         }
         return Ok(false);
@@ -86,14 +101,17 @@ pub(super) async fn save_if_linked(
         .await?;
     }
     set_visibility(db, key, p.published, p.archived).await?;
-    if sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_COURSE_RUNS_2,
-    )
-    .bind(key)
-    .bind(&p.venue)
-    .execute(&mut *db)
-    .await?
-    .rows_affected()
+    if CourseWrite::Venue
+        .update(
+            db,
+            EditFields {
+                id: key,
+                venue: &p.venue,
+                ..Default::default()
+            },
+        )
+        .await?
+        .rows_affected()
         != 1
     {
         return Err(STALE);

@@ -316,20 +316,28 @@ impl Amendment {
                         .await?
                         .is_none()
                 {
-                    sqlx::query(crate::activity_facts_sql::CORRECT_INSERT)
-                        .bind(run)
-                        .bind(s("location")?)
-                        .execute(&mut *db)
-                        .await?;
+                    crate::invoice_repository::jobs::author_dao::ready(
+                        true,
+                        run,
+                        s("location")?,
+                        None,
+                    )
+                    .apply(db)
+                    .await?;
                 } else {
-                    let n = sqlx::query(crate::activity_facts_sql::CORRECT_UPDATE)
-                        .bind(s("location")?)
-                        .bind(version.checked_add(1).ok_or(STALE)?)
-                        .bind(utc(Timestamp::now()))
-                        .bind(version)
-                        .execute(&mut *db)
-                        .await?;
-                    if n.rows_affected() != 1 {
+                    let n = crate::invoice_repository::jobs::author_dao::ready(
+                        true,
+                        run,
+                        s("location")?,
+                        Some((
+                            version.checked_add(1).ok_or(STALE)?,
+                            &utc(Timestamp::now()),
+                            Some(version),
+                        )),
+                    )
+                    .apply(db)
+                    .await?;
+                    if n != 1 {
                         return Err(STALE);
                     }
                 }

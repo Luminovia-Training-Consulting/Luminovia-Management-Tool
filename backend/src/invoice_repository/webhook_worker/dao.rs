@@ -214,3 +214,93 @@ mod tests {
         assert_eq!(s.0.matches("unnest").count(), 2);
     }
 }
+fn finish_query(
+    id: &str,
+    token: &str,
+    state: &str,
+    available: &str,
+    event: Option<String>,
+    action: Option<String>,
+    now: &str,
+) -> sea_query::WithQuery {
+    use sea_query::{CommonTableExpression, Keyword, OnConflict, WithQuery};
+    let write = Query::update()
+        .table(("private", "webhook_queue"))
+        .value("state", state)
+        .value("lease_token", Expr::Keyword(Keyword::Null))
+        .value("available_at", time(available))
+        .and_where(Expr::col("id").eq(uuid(id)))
+        .and_where(Expr::col("lease_token").eq(uuid(token)))
+        .and_where(Expr::col("state").eq("pending"))
+        .and_where(Expr::col("available_at").gt(Func::cust("statement_timestamp")))
+        .returning_col("id")
+        .take();
+    let mut changed = CommonTableExpression::new();
+    changed.table_name("changed").query(write);
+    let event = Expr::val(event).cast_as("text");
+    let mut insert = Query::insert();
+    insert
+        .into_table(("private", "webhook_delivery_events"))
+        .columns(["id", "action", "resource_id", "created_at"])
+        .select_from(
+            Query::select()
+                .expr(event.clone().cast_as("uuid"))
+                .expr(Expr::val(action).cast_as("text"))
+                .column("id")
+                .expr(time(now))
+                .from("changed")
+                .and_where(event.is_not_null())
+                .take(),
+        )
+        .expect("four event columns")
+        .on_conflict(OnConflict::column("id").do_nothing().to_owned());
+    let mut recorded = CommonTableExpression::new();
+    recorded.table_name("recorded").query(insert);
+    let mut q = WithQuery::new();
+    q.cte(changed).cte(recorded).query(
+        Query::select()
+            .expr(Expr::Constant(1.into()))
+            .from("changed")
+            .take(),
+    );
+    q
+}
+pub fn webhook_finish_signature() -> &'static str {
+    static SQL: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| statement(&finish_query("", "", "", "", None, None, "")).0.0);
+    &SQL
+}
+pub(super) async fn finish(
+    db: &mut PgConnection,
+    id: &str,
+    token: &str,
+    state: &str,
+    available: &str,
+    action: Option<String>,
+    now: &str,
+) -> Result<()> {
+    let event = action
+        .as_ref()
+        .map(|_| crate::invoice_repository::request_keys::fresh())
+        .transpose()?;
+    let (sql, args) = statement(&finish_query(
+        id, token, state, available, event, action, now,
+    ));
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}
+#[test]
+fn retry_and_delivery_share_a_signed_lease_check() {
+    let (sql, _) = statement(&finish_query(
+        "delivery",
+        "lease",
+        "failed",
+        "later",
+        Some("activity".into()),
+        Some("webhook.delivery_failed".into()),
+        "now",
+    ));
+    assert_eq!(sql.0, webhook_finish_signature());
+    assert!(sql.0.contains("statement_timestamp") && sql.0.contains("IS NOT NULL"));
+    assert!(!sql.0.contains("webhook.delivery_failed"));
+}

@@ -42,12 +42,7 @@ pub(super) async fn restore(db: &mut PgConnection, p: Restore) -> Result<Value> 
         .await?
         .ok_or(DENIED)?;
     if archived {
-        let change = sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_MATERIAL_RESTORE_FILE,
-        )
-        .execute(&mut *db)
-        .await?;
-        if change.rows_affected() != 1 {
+        if super::write_dao::restore(db).await? != 1 {
             return Err(STALE);
         }
     }

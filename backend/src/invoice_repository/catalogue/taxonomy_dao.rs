@@ -279,7 +279,7 @@ type Hook = (
     &'static str,
     &'static [&'static str],
 );
-static SQL: LazyLock<[String; 9]> = LazyLock::new(|| {
+static SQL: LazyLock<[String; 10]> = LazyLock::new(|| {
     let labels = || Labels {
         de: "",
         en: "",
@@ -299,9 +299,10 @@ static SQL: LazyLock<[String; 9]> = LazyLock::new(|| {
         statement(&batch(vec![], vec![], vec![])).0.0,
         statement(&expertise(None, "")).0.0,
         statement(&expertise(Some(""), "")).0.0,
+        statement(&copy_query("", "")).0.0,
     ]
 });
-static TEXT: LazyLock<[&str; 9]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
+static TEXT: LazyLock<[&str; 10]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
 pub fn catalogue_topic_hooks() -> &'static [Hook] {
     static HOOKS: LazyLock<[Hook; 3]> = LazyLock::new(|| {
         [
@@ -321,7 +322,8 @@ pub fn taxonomy_writes(table: &str) -> &'static [&'static str] {
     match table {
         "public.topics" => &TEXT[..3],
         "public.course_runs" => &TEXT[5..7],
-        "public.lecturer_topics" => &TEXT[7..],
+        "public.lecturer_topics" => &TEXT[7..9],
+        "public.course_template_topics" => &TEXT[9..],
         _ => &[],
     }
 }
@@ -334,6 +336,7 @@ pub enum TaxonomyWrite {
     Batch = 6,
     Own = 7,
     Managed = 8,
+    CopyTemplate = 9,
 }
 impl TaxonomyWrite {
     pub fn signature(self) -> &'static str {
@@ -357,4 +360,36 @@ fn archive_uses_one_signature_for_mixed_visibility() {
         wire(archive("key", Some("time".into()), 9, 10)),
         TaxonomyWrite::Archive.signature()
     );
+}
+
+fn copy_query(source: &str, target: &str) -> sea_query::InsertStatement {
+    let table = ("private", "creator_copy_topics");
+    let read = Query::select()
+        .expr(uuid(target))
+        .column("topic_id")
+        .from(table)
+        .and_where(Expr::col("template_id").eq(uuid(source)))
+        .take();
+    Query::insert()
+        .into_table(table)
+        .columns(["template_id", "topic_id"])
+        .select_from(read)
+        .expect("fixed projection")
+        .take()
+}
+pub(super) async fn copy_template(
+    db: &mut PgConnection,
+    source: &str,
+    target: &str,
+) -> Result<(), Error> {
+    let (sql, args) = statement(&copy_query(source, target));
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}
+#[test]
+fn copy_template_uses_only_the_template_guard() {
+    let sql = statement(&copy_query("source-key", "target-key")).0.0;
+    assert_eq!(sql, TaxonomyWrite::CopyTemplate.signature());
+    assert!(!taxonomy_writes("public.lecturer_topics").contains(&sql.as_str()));
+    assert!(taxonomy_writes("public.course_template_topics").contains(&sql.as_str()));
 }

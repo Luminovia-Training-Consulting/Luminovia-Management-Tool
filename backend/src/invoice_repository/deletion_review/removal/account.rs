@@ -155,17 +155,7 @@ async fn uncovered_auth_references(
             continue;
         };
         catalog::table(&table)?;
-        let keys = cat.primary_key(&table)?;
-        let sql = format!(
-            "select row({keys})::text
-             from {table} x where {predicate} limit 50001"
-        );
-        let reviewed = checked(
-            sqlx::query_scalar::<_, String>(AssertSqlSafe(sql))
-                .persistent(false)
-                .fetch_all(&mut *db)
-                .await?,
-        )?
+        let reviewed = selection_dao::record_keys(db, cat, &table, &predicate, false).await?
         .into_iter()
         .map(|key| format!("{:x}", Sha256::digest(key.as_bytes())))
         .collect::<BTreeSet<_>>();

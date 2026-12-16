@@ -186,11 +186,7 @@ pub(super) async fn academy(db: &mut PgConnection, p: Action) -> Result<Value> {
                     .await?
                     .ok_or(DENIED)?;
             }
-            let change = sqlx::query(crate::activity_facts_sql::WITHDRAW)
-                .bind(crate::invoice_repository::period::write_time())
-                .execute(&mut *db)
-                .await?;
-            if change.rows_affected() != 1 {
+            if super::write_dao::withdraw(db).await? != 1 {
                 return Err(STALE);
             }
             evidence(
@@ -281,14 +277,7 @@ async fn share(db: &mut PgConnection, scope: &PgRow, p: Share<'_>) -> Result<(St
     let key: String = if previous.is_some() {
         wire_read_dao::restore(db, category).await?
     } else {
-        sqlx::query_scalar(crate::activity_facts_sql::PUBLISH)
-            .bind(run)
-            .bind(version)
-            .bind(audience)
-            .bind(category)
-            .bind(&kind)
-            .fetch_one(&mut *db)
-            .await?
+        super::write_dao::publish(db, run, version, audience, category, &kind).await?
     };
     crate::invoice_repository::course_ownership::shared(db).await?;
     milestone.finish(db, &key).await?;

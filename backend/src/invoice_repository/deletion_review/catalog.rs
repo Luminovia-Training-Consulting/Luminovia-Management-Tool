@@ -9,7 +9,7 @@ pub(super) struct Foreign {
     pub(super) child: String,
     name: String,
     pub(super) cascade: bool,
-    columns: Vec<(String, String)>,
+    pub(super) columns: Vec<(String, String)>,
 }
 impl Foreign {
     // Caller must separately match the parent public.profiles.
@@ -146,15 +146,7 @@ impl Catalog {
                     .collect::<Vec<_>>()
                     .join(",");
                 let expr = format!("row({cols})::text");
-                let sql = format!(
-                    "select quote_literal(({expr})::text) from {table_name} x where {predicate} order by {expr} limit 50001"
-                );
-                let ids = checked(
-                    sqlx::query_scalar::<_, String>(AssertSqlSafe(sql))
-                        .persistent(false)
-                        .fetch_all(&mut *db)
-                        .await?,
-                )?;
+                let ids = selection_dao::record_keys(db, self, &table_name, &predicate, true).await?;
                 let selection = (!ids.is_empty()).then(|| format!("{expr} in ({})", ids.join(",")));
                 frozen(&mut out, table_name, predicate, selection);
             }
@@ -170,17 +162,8 @@ async fn freeze_uuid(
     batch: Vec<(String, String, &String)>,
     out: &mut Scope,
 ) -> Result<()> {
-    let mut sql = String::new();
     let mut ids = vec![Vec::<String>::new(); batch.len()];
-    for (index, (name, filter, column)) in batch.iter().enumerate() {
-        if index != 0 {
-            sql.push_str(" union all ");
-        }
-        sql.push_str(&format!(
-            "(select {index}::integer,x.{column}::text from {name} x where {filter} limit 50001)"
-        ));
-    }
-    let mut rows = sqlx::query(AssertSqlSafe(sql)).persistent(false).fetch(db);
+    let mut rows = selection_dao::frozen(db, &batch)?;
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
         let row = row?;
         let group = ids

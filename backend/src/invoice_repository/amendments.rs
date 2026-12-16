@@ -234,7 +234,7 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
         "series_versions" => terms_dao::allowed(view),
         "series_terms" => terms_dao::allowed(view),
         "correction_versions" => terms_dao::allowed(view),
-        "intake_detachment" => &[INTAKE_DETACHMENT],
+        "intake_detachment" => super::catalogue::intake_signatures(),
         "assessment_quiz_slots" => super::assessments::quiz_slot_signatures(),
         "library_offer_slots" => super::period::starts_dao::signatures(view),
         "paths_run_sessions" => super::pathways::start_signatures(),
@@ -245,7 +245,9 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
         "organisation_course_claim_times" => super::organisations::signatures(view),
         "release_session_times" => super::period::starts_dao::signatures(view),
         "swap_job_times" => super::period::starts_dao::signatures(view),
-        "correction_active_assignment_sessions" => &[CORRECTION_STARTS],
+        "correction_active_assignment_sessions" => {
+ static STARTS: std::sync::LazyLock<[&str;2]>=std::sync::LazyLock::new(||[CORRECTION_STARTS,super::JobCommand::Starts.signature()]); &*STARTS
+ },
         "correction_terms_v2" => terms_dao::allowed(view),
         "change_versions" => terms_dao::allowed(view),
         "change_source_v4" => terms_dao::allowed(view),

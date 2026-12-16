@@ -77,16 +77,28 @@ fn trigger(out: &mut impl Write, login: &str, command: bool) -> io::Result<()> {
     let shape = format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");
     let call = "EXECUTE FUNCTION private.guard_academy_course_capacity()";
     let function = FUNCTION_SHA;
+    let [
+        create_registration,
+        update_registration,
+        cancel_registration,
+    ] = luminovia_backend::invoice_repository::registration_statements().map(digest);
     let manage = digest(sql::CREATED_ENROL_WRITE_REGISTRATION);
     let update = digest(sql::REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION);
+    use luminovia_backend::invoice_repository::ScopedWrite;
+    let typed_assign = digest(ScopedWrite::Assign.signature());
+    let typed_restore = digest(ScopedWrite::Restore.signature());
+    let typed_remove = digest(ScopedWrite::Revoke.signature());
     let assign = digest(sql::REVIEWED_CREATED_PARTICIPANT_ASSIGN_ENROLMENTS);
     let restore = digest(sql::REVIEWED_UPDATED_PARTICIPANT_ASSIGN_ENROLMENTS);
     let enrol = digest(sql::CREATED_PATH_ENROL_COURSES);
+    let typed_path = digest(luminovia_backend::invoice_repository::ScopedWrite::path_signature());
     let cancel = digest(sql::REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION_2);
     let remove = digest(sql::REVIEWED_UPDATED_PARTICIPANT_CHANGE_ENROLMENTS);
     let revoke = digest(sql::REVIEWED_UPDATED_ACADEMY_ROLE_ENROLMENTS);
     let typed_revoke = digest(luminovia_backend::invoice_repository::academy_enrolment_signature());
     let integration = digest(enrolment_sql::INTEGRATION_ENROL);
+    let typed_integration =
+        digest(luminovia_backend::invoice_repository::scoped_worker_dao::enrol_signature());
     let hash = "encode(sha256(convert_to(current_query(),'UTF8')),'hex')";
     let route = "current_setting('request.path',true)";
     let seal = "encode(sha256(convert_to(roles||':'||ddl,'UTF8')),'hex')";
@@ -120,18 +132,18 @@ select '{login}' {slot},(select other_login from checked) {other},
 create or replace trigger {name} {event} on {table} for each row
  when ((pg_trigger_depth()=0 and (
   (session_user=:'cap_api'::name and current_user='authenticated'::name and new.status='removed' and (
-    ({route}='/rpc/manage_course_enrolment' and {hash} in ('{manage}','{update}'))
-    or ({route}='/rpc/cancel_own_course_enrolment' and {hash}='{cancel}')
-    or ({route}='/rpc/remove_company_participant' and {hash}='{remove}')
+    ({route}='/rpc/manage_course_enrolment' and {hash} in ('{manage}','{update}','{create_registration}','{update_registration}'))
+    or ({route}='/rpc/cancel_own_course_enrolment' and {hash} in ('{cancel}','{cancel_registration}'))
+    or ({route}='/rpc/remove_company_participant' and {hash} in ('{remove}','{typed_remove}'))
     or ({route}='/rpc/academy_set_member_role' and {hash} in ('{revoke}','{typed_revoke}'))))
   or (new.status in ('enrolled','completed')
    and current_setting('luminovia.capacity_checked',true)='v1/'||new.course_run_id::text||'/'||new.user_id::text||'/'||new.status::text
    and ((session_user=:'cap_api'::name and current_user='authenticated'::name and (
-     ({route}='/rpc/manage_course_enrolment' and {hash} in ('{manage}','{update}'))
-     or ({route}='/rpc/assign_company_participant_courses' and {hash} in ('{assign}','{restore}'))
-     or ({route} in ('/rpc/enrol_learning_program','/rpc/start_learning_program_course') and {hash}='{enrol}')))
+     ({route}='/rpc/manage_course_enrolment' and {hash} in ('{manage}','{update}','{create_registration}','{update_registration}'))
+     or ({route}='/rpc/assign_company_participant_courses' and {hash} in ('{assign}','{restore}','{typed_assign}','{typed_restore}'))
+     or ({route} in ('/rpc/enrol_learning_program','/rpc/start_learning_program_course') and {hash} in ('{enrol}','{typed_path}'))))
     or (session_user=:'cap_worker'::name and current_user='service_role'::name
-     and current_setting('luminovia.ciw_purpose',true)='course-enrolment' and {hash}='{integration}')))
+     and current_setting('luminovia.ciw_purpose',true)='course-enrolment' and {hash} in ('{integration}','{typed_integration}'))))
  )) is not true)
  {call};
 select format('comment on trigger {name} on {table} is %L','{marker}:'||roles||':'||{seal})

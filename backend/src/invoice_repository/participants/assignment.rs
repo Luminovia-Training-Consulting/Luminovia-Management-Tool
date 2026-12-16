@@ -138,15 +138,17 @@ async fn store(db: &mut PgConnection, user: &str, run: &str, action_at: &str) ->
     let milestone = Milestone::Enrolment.arm(db, notice.is_some()).await?;
     if let Some((_, pinned)) = prior.as_ref() {
         let content = enrolment_pins::on_update(db, run, user, "enrolled", *pinned).await?;
-        let changed=sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_ASSIGN_ENROLMENTS)
-            .bind(run).bind(content).bind(crate::invoice_repository::period::write_time()).execute(&mut *db).await?;
+        let changed = crate::invoice_repository::scoped_activity_dao::Scoped::Restore(run, content)
+            .execute(db)
+            .await?;
         if changed.rows_affected() != 1 {
             return Err(CONFLICT);
         }
     } else {
         let (content, policy) = enrolment_pins::on_insert(db, run, user, "enrolled").await?;
-        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_CREATED_PARTICIPANT_ASSIGN_ENROLMENTS)
-            .bind(run).bind(user).bind(content).bind(policy).bind(crate::invoice_repository::period::write_time()).execute(&mut *db).await?;
+        crate::invoice_repository::scoped_activity_dao::Scoped::Assign(run, user, content, policy)
+            .execute(db)
+            .await?;
     }
     crate::invoice_repository::academy_capacity::finish(db).await?;
     milestone.finish(db, run).await?;

@@ -171,14 +171,16 @@ impl Price {
         let key = crate::invoice_repository::request_keys::fresh()?;
         local_context!(&mut *db, "sick_job" => &key).await?;
         crate::invoice_repository::pricing::resolved_split(db).await?;
-        let written = sqlx::query(crate::invoice_repository::business_activity::CREATED_SICK_NEW)
-            .bind(&key)
-            .bind(money(self.listed.rate)?)
-            .bind(money(self.listed.total)?)
-            .bind(utc(day.now))
-            .execute(&mut *db)
-            .await?;
-        if written.rows_affected() != 1 {
+        if crate::invoice_repository::jobs::author_dao::sick(
+            &key,
+            &money(self.listed.rate)?,
+            &money(self.listed.total)?,
+            &utc(day.now),
+        )
+        .apply(db)
+        .await?
+            != 1
+        {
             return Err(STALE);
         }
         if crate::invoice_repository::jobs::job_revision_dao::replacement(&key, &day.ids)
@@ -191,17 +193,9 @@ impl Price {
         let selected: Vec<String> = crate::invoice_repository::projection_dao::sick_topics()
             .scalar_all(&mut *db)
             .await?;
-        sqlx::query(
-            crate::invoice_repository::taxonomy::topics(
-                db,
-                &selected,
-                crate::invoice_repository::taxonomy::sql::REPLACEMENT,
-            )
-            .await?,
-        )
-        .bind(&key)
-        .execute(&mut *db)
-        .await?;
+        crate::invoice_repository::jobs::author_dao::Topic::Replacement
+            .save(db, &key, &selected)
+            .await?;
         let Some(o) = &self.offer else {
             return Ok((key, 0));
         };

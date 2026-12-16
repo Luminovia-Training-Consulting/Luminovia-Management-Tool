@@ -5,11 +5,9 @@ pub(crate) const IMPORT_TEMPLATE: &str = "insert into private.import_taxonomy(te
                 select $1::text::uuid,t::uuid from unnest($2::text[]) as x(t)";
 pub(crate) const IMPORT_JOB: &str = "insert into private.import_requirements(job_id,topic_id)
                 select $1::text::uuid,t::uuid from unnest($2::text[]) as x(t)";
-pub(crate) const PLAN_JOB: &str = "insert into private.plan_cat_requirements(job_id,topic_id) select $1::text::uuid,unnest($2::text[]::uuid[])";
 pub(crate) const CREATE_TEMPLATE: &str = "insert into private.create_job_topics(template_id,topic_id) select $1::text::uuid,unnest($2::text[]::uuid[])";
 pub(crate) const CREATE_JOB: &str = "insert into private.create_job_requirements(job_id,topic_id) select $1::text::uuid,unnest($2::text[]::uuid[])";
 pub(crate) const EDIT_JOB: &str = "insert into private.lifecycle_subjects(job_id,topic_id) select $1::text::uuid,id from private.market_topics where id=any($2::text[]::uuid[])";
 pub(crate) const COPY_JOB: &str = "insert into private.lifecycle_subjects(job_id,topic_id) select $2::text::uuid,topic_id from private.lifecycle_subjects where job_id=$1::text::uuid";
 pub(crate) const REPLACEMENT: &str = "insert into private.sick_needs(job_id,topic_id) select $1::text::uuid,topic_id from private.sick_topics";
-pub(crate) const CREATOR_COPY: &str = "insert into private.creator_copy_topics(template_id,topic_id) select $2::text::uuid,topic_id from private.creator_copy_topics where template_id=$1::text::uuid";
 pub(crate) const SERIES_COPY: &str = "insert into private.copy_write_topics(template_id,topic_id) select $1::text::uuid,topic_id from private.copy_write_topics where template_id=$2::text::uuid";

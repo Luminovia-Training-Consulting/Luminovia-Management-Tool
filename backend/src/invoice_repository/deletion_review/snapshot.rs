@@ -52,23 +52,14 @@ pub(super) async fn owned_rooms(db: &mut PgConnection, owner: &str) -> Result<(u
 /// each matching row returns only the index of its check, never row contents.
 async fn references(
     db: &mut PgConnection,
-    checks: &mut Vec<(String, String)>,
+    checks: &mut Vec<(String, selection_dao::Check)>,
     blockers: &mut Vec<Value>,
 ) -> Result<()> {
     if checks.is_empty() {
         return Ok(());
     }
     let mut counts = vec![0usize; checks.len()];
-    let mut sql = String::new();
-    for (index, (_, query)) in checks.iter().enumerate() {
-        if index != 0 {
-            sql.push_str(" union all ");
-        }
-        sql.push_str(&format!("select {index}::integer from ({query}) as hits"));
-    }
-    let mut stream = sqlx::query_scalar::<_, i32>(AssertSqlSafe(sql))
-        .persistent(false)
-        .fetch(db);
+    let mut stream = selection_dao::hits(db, checks);
     while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
         let n = counts.get_mut(row? as usize).ok_or(INVALID)?;
         *n += 1;
@@ -119,15 +110,9 @@ async fn review_with(
         return Err(INVALID);
     }
     for ((t, p), (oid, raw)) in s.0.iter().zip(privileges) {
-        let outbox = matches!(
-            t.as_str(),
-            "private.notification_email_outbox" | "private.notification_push_outbox"
-        );
-        let state = if outbox {
-            "x.state::text"
-        } else {
-            "null::text"
-        };
+        let mode = if other { selection_dao::Review::Other }
+            else if extra { selection_dao::Review::Restricted }
+            else { selection_dao::Review::Direct };
         let mut digests = Vec::new();
         // Stream long text one row at a time. PostgreSQL's
         // canonical jsonb text preserves numeric scale and original timestamp types.
@@ -135,22 +120,8 @@ async fn review_with(
         // Never fetch integration secrets or other protected row contents.
         let keys = extra && remaining::projection(t).is_some();
         let raw = raw && !keys;
-        let select = if keys {
-            remaining::query(format!("select x.review_hash,{state} from {t} x where {p}"))
-        } else if raw {
-            format!("select to_jsonb(x)::text,{state} from {t} x where {p}")
-        } else if other {
-            format!(
-                "select x.review_hash,{state} from private.deletion_other_digest_{oid} x where {p}"
-            )
-        } else {
-            format!("select x.review_hash,{state} from private.deletion_digest_{oid} x where {p}")
-        };
         {
-            let select = format!("{select} limit {}", LIMIT - total + 1);
-            let mut rows = sqlx::query(AssertSqlSafe(select))
-                .persistent(false)
-                .fetch(&mut *db);
+            let mut rows = mode.digest_rows(db, t, p, oid, raw, LIMIT - total)?;
             while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
                 let row = row?;
                 total += 1;
@@ -178,18 +149,8 @@ async fn review_with(
         // A retained binding protects the whole version history, even
         // when an older version has no inbound reference of its own.
         let mut checks = Vec::new();
-        let retained = match t.as_str() {
-            "private.organisation_contract_files" => Some("x.retained_at is not null"),
-            "public.document_versions" => Some(
-                "exists(select from private.organisation_contract_files f
-                 where f.document_id=x.document_id and f.retained_at is not null)",
-            ),
-            _ => None,
-        };
-        if let Some(condition) = retained {
-            let sql = format!("select 1::int from {t} x where ({p}) and {condition} limit 50001");
-            let sql = if extra { remaining::query(sql) } else { sql };
-            checks.push(("retained_contract".to_owned(), sql));
+        if let Some(check) = mode.retained(t,p)? {
+            checks.push(("retained_contract".to_owned(), check));
         }
         for fk in cat.references(t) {
             catalog::table(&fk.child)?;
@@ -197,27 +158,10 @@ async fn review_with(
             if other && t == "public.profiles" && fk.chat_owner() {
                 continue;
             }
-            let excluded = s
-                .selector(&fk.child)
-                .map(|p| {
-                    if extra || other {
-                        format!(" and ({p}) is not true")
-                    } else {
-                        format!(" and not ({p})")
-                    }
-                })
-                .unwrap_or_default();
-            let sql = format!(
-                "select 1::int from {} x where exists(select 1 from {t} y where ({}) and {}){excluded} limit 50001",
-                fk.child,
-                p.replace("x.", "y."),
-                fk.join("y")
-            );
-            let sql = if extra { remaining::query(sql) } else { sql };
-            // Do not multiply a large selector across many foreign keys.
-            checks.push((fk.child.clone(), sql));
+            let check = mode.reference(t, p, fk, s.selector(&fk.child))?;
+            checks.push((fk.child.clone(), check));
             if checks.len() >= 12
-                || checks.iter().map(|(_, q)| q.len()).sum::<usize>() >= 128 * 1024
+                || checks.iter().map(|(_, q)| q.weight).sum::<usize>() >= 128 * 1024
             {
                 references(db, &mut checks, &mut blockers).await?;
             }

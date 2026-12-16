@@ -11,6 +11,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let [grant, revoke] = luminovia_backend::invoice_repository::academy_assignment_signatures();
     let allowed = [
         ("set_account_roles_checked", sql::REVIEWED_REPLACE_ROLES),
+        ("set_account_roles_checked", luminovia_backend::invoice_repository::role_signature()),
         ("academy_set_management", luminovia_backend::invoice_repository::AcademyWrite::Grant.signature()),
         ("academy_set_management", luminovia_backend::invoice_repository::AcademyWrite::Revoke.signature()),
         ("academy_set_management", sql::CREATED_ACADEMY_MANAGE_MANAGEMENT_ROLE),

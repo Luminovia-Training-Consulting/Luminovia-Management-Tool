@@ -72,18 +72,13 @@ pub(super) async fn copy(db: &mut PgConnection, p: Copy) -> Result<Value> {
         crate::invoice_repository::projection_dao::creator_copy_topics_for_template_id(&source)
             .scalar_all(&mut *db)
             .await?;
-    sqlx::query(
-        crate::invoice_repository::taxonomy::topics(
-            db,
-            &selected,
-            crate::invoice_repository::taxonomy::sql::CREATOR_COPY,
-        )
-        .await?,
+    crate::invoice_repository::taxonomy::topics(
+        db,
+        &selected,
+        super::taxonomy_dao::TaxonomyWrite::CopyTemplate.signature(),
     )
-    .bind(&source)
-    .bind(&target)
-    .execute(&mut *db)
     .await?;
+    super::taxonomy_dao::copy_template(db, &source, &target).await?;
     crate::invoice_repository::journal_dao::creator_copy_audit(
         db,
         &target,

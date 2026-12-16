@@ -153,6 +153,7 @@ fn gate(statements: impl Iterator<Item = &'static str>) -> String {
 
 fn replacements(table: &str) -> &'static [&'static str] {
     match table {
+        "table_import_receipts" => luminovia_backend::invoice_repository::import_receipt_signatures(),
         "course_preparation_items" | "course_attendance_audit" | "course_resources" => {
             luminovia_backend::invoice_repository::workspace_state_statements(table)
         }
@@ -194,6 +195,8 @@ fn active(hook: &Hook) -> impl Iterator<Item = &'static str> + '_ {
                 .copied(),
         )
         .chain(replacements(hook.table).iter().copied())
+.chain([luminovia_backend::invoice_repository::JobCommand::Correct.signature(),luminovia_backend::invoice_repository::JobCommand::UpdateCorrect.signature(),luminovia_backend::invoice_repository::JobCommand::Replan.signature(),luminovia_backend::invoice_repository::JobCommand::UpdateReplan.signature()].into_iter().filter(|_|hook.table=="course_readiness_settings"))
+        .chain((hook.table == "course_resources").then(luminovia_backend::invoice_repository::material_statements).into_iter().flatten())
 }
 
 pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {

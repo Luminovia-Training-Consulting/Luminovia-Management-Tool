@@ -183,19 +183,16 @@ pub(super) async fn attach(db: &mut PgConnection, key: &str, class_id: Option<&s
         .optional(&mut *db)
         .await?
         .is_some();
-    let stmt = if exists {
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_DISPATCH_WRITE_DETAILS
-    } else {
-        crate::invoice_repository::business_activity::CREATED_DISPATCH_WRITE_DETAILS
-    };
-    sqlx::query(stmt)
-        .bind(key)
-        .bind(org)
-        .bind(class_id)
-        .bind(selected["name"].as_str())
-        .bind(selected["meeting_url"].as_str())
-        .bind((!snapshot.is_null()).then(|| snapshot.to_string()))
-        .execute(&mut *db)
-        .await?;
+    crate::invoice_repository::jobs::author_dao::details(
+        key,
+        org,
+        class_id,
+        selected["name"].as_str(),
+        selected["meeting_url"].as_str(),
+        (!snapshot.is_null()).then(|| snapshot.to_string()),
+        exists,
+    )
+    .apply(db)
+    .await?;
     Ok(())
 }

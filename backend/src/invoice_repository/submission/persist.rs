@@ -106,41 +106,14 @@ pub(super) async fn insert(
             &invoice.due,
         )?;
     }
-    let key: String = sqlx::query_scalar(
-        crate::invoice_repository::business_activity::CREATED_SUBMISSION_WRITE_INVOICE,
-    )
-    .bind(&req.number)
-    .bind(&req.issued)
-    .bind(&invoice.due)
-    .bind(&invoice.currency)
-    .bind(decimal(invoice.amount))
-    .bind(&req.version)
-    .bind(&req.client)
-    .bind(exception)
-    .bind(series)
-    .fetch_one(&mut *db)
-    .await
-    .map_err(failure)?;
+    let key = write_dao::create(db, req, &invoice, exception, series)
+        .await
+        .map_err(failure)?;
     crate::invoice_repository::invoice_item::authorise(db, &key).await?;
-    let mut claims = Vec::new();
-    let mut amendments = Vec::new();
-    let mut interim = Vec::new();
-    for item in invoice.items {
-        claims.push(item.claim);
-        amendments.push(item.amendment);
-        interim.push(item.interim);
-    }
-    let rows =
-        sqlx::query(crate::invoice_repository::business_activity::CREATED_SUBMISSION_WRITE_ITEMS)
-            .bind(&key)
-            .bind(&claims)
-            .bind(amendments)
-            .bind(interim)
-            .execute(&mut *db)
-            .await
-            .map_err(failure)?
-            .rows_affected();
-    if rows != claims.len() as u64 {
+    let rows = write_dao::lines(db, &key, &invoice.items)
+        .await
+        .map_err(failure)?;
+    if rows != invoice.items.len() as u64 {
         return Err(INVALID);
     }
     if !invoice.credits.is_empty() {

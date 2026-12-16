@@ -29,8 +29,11 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
                 luminovia_backend::invoice_repository::AcademyWrite::Claim.signature(),
                 sql::CREATED_ACADEMY_STAFF_CLAIM,
                 sql::CREATED_ALLOCATE_CLAIMS,
+luminovia_backend::invoice_repository::JobCommand::Claim.signature(),
                 sql::CREATED_IMPORT_CLAIMS,
+        luminovia_backend::invoice_repository::IntakeWrite::Claim.signature(),
                 sql::CREATED_PLAN_CAT_CLAIMS,
+        luminovia_backend::invoice_repository::RecordedWrite::Claim.signature(),
             ],
         ),
         (
@@ -52,6 +55,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
             &[
                 sql::CREATED_OPERATIONAL_WORKSPACE,
                 sql::CREATED_CALENDAR_WORKSPACE,
+                luminovia_backend::invoice_repository::CourseWrite::workspace_signature(),
                 sql::CREATED_WS_EDIT_SETTINGS,
                 workspace_settings,
                 sql::UPDATED_WS_EDIT_SETTINGS,

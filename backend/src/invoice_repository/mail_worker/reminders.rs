@@ -5,6 +5,7 @@ use super::*;
 
 mod dao;
 mod signed_dao;
+pub use signed_dao::reminder_signature;
 
 /// Keep the authorization snapshot per recipient, but batch writes on the
 /// scoped worker connection. All three columns advance together.

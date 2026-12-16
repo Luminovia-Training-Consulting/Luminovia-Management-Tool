@@ -22,6 +22,8 @@ pub(super) mod creation;
 mod discovery;
 mod dispatch;
 mod handoffs;
+mod author_dao;
+pub use author_dao::{JobCommand,job_command_hooks};
 mod job_revision_dao;
 mod lifecycle;
 pub use job_revision_dao::{JobRevision, job_revision_hooks};

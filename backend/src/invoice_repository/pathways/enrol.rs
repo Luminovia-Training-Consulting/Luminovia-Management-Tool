@@ -166,14 +166,7 @@ async fn activate(db: &mut PgConnection, course: &str, person: &str) -> Result<(
     let milestone = crate::invoice_repository::course_hooks::Milestone::Enrolment
         .arm(db, true)
         .await?;
-    sqlx::query(crate::invoice_repository::business_activity::CREATED_PATH_ENROL_COURSES)
-        .bind(course)
-        .bind(person)
-        .bind(content)
-        .bind(policy)
-        .bind(crate::invoice_repository::period::write_time())
-        .execute(&mut *db)
-        .await?;
+    crate::invoice_repository::ScopedWrite::path_enrol(db, course, person, content, policy).await?;
     crate::invoice_repository::academy_capacity::finish(db).await?;
     milestone.finish(db, course).await?;
     audit(

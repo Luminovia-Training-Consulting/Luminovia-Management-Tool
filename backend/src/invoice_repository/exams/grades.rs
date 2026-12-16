@@ -142,19 +142,13 @@ async fn persist(
         }
     }
     let next = version.checked_add(1).ok_or(STALE)?;
-    let query = if publish {
-        crate::invoice_repository::business_activity::UPDATED_TIMED_GRADE_EXAM
-    } else {
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_TIMED_GRADE_EXAM
-    };
-    let statement = sqlx::query(query).bind(next).bind(version);
-    let statement = if publish {
-        statement.bind(jiff::Timestamp::now().to_string())
-    } else {
-        statement
-    };
-    let changed = statement.execute(&mut *db).await?;
-    if changed.rows_affected() != 1 {
+    use crate::invoice_repository::exam_write_dao;
+    let query = exam_write_dao::grade(
+        next,
+        version,
+        publish.then(|| jiff::Timestamp::now().to_string()),
+    );
+    if exam_write_dao::execute(db, query).await? != 1 {
         return Err(STALE);
     }
     audit(

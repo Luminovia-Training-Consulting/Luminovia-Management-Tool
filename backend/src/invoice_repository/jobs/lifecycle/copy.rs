@@ -24,18 +24,14 @@ async fn duplicate(db: &mut PgConnection, source: &str, internal: bool) -> Resul
     let origin = crate::invoice_repository::job_effects::origin(db, None).await?;
     crate::invoice_repository::authoring::template(db, original.try_get::<&str, _>(1)?, None)
         .await?;
-    let target: String = sqlx::query_scalar(
-        crate::invoice_repository::taxonomy::arm(
-            db,
-            crate::invoice_repository::business_activity::REVIEWED_CREATED_DUPLICATE_TARGET,
-        )
-        .await?,
+    crate::invoice_repository::taxonomy::arm(
+        db,
+        crate::invoice_repository::JobCommand::Duplicate.signature(),
     )
-    .bind(source)
-    .bind(restricted)
-    .bind(origin)
-    .fetch_one(&mut *db)
     .await?;
+    let target = crate::invoice_repository::jobs::author_dao::duplicate(source, restricted, origin)
+        .save(db)
+        .await?;
     crate::invoice_repository::taxonomy::owners(db, &[&target]).await?;
     crate::invoice_repository::authoring::clear(db).await?;
     crate::invoice_repository::job_effects::inserted(db).await?;
@@ -69,14 +65,9 @@ pub(super) async fn job(
         .unwrap_or(row.try_get("title")?)
         .trim();
     crate::invoice_repository::period::arm_stored_zone(db, row.try_get("time_zone")?).await?;
-    let target: String = sqlx::query_scalar(
-        crate::invoice_repository::business_activity::CREATED_LIFECYCLE_NEW_OFFER,
-    )
-    .bind(key)
-    .bind(&run)
-    .bind(title)
-    .fetch_one(&mut *db)
-    .await?;
+    let target = crate::invoice_repository::jobs::author_dao::copy_job(key, &run, title)
+        .save(db)
+        .await?;
     let slots = bounded(
         crate::invoice_repository::projection_dao::lifecycle_slots_for_job_id(&key)
             .scalar_all::<String>(&mut *db)
@@ -90,18 +81,9 @@ pub(super) async fn job(
         crate::invoice_repository::projection_dao::lifecycle_subjects_for_job_id(&key)
             .scalar_all(&mut *db)
             .await?;
-    sqlx::query(
-        crate::invoice_repository::taxonomy::topics(
-            db,
-            &selected,
-            crate::invoice_repository::taxonomy::sql::COPY_JOB,
-        )
-        .await?,
-    )
-    .bind(key)
-    .bind(&target)
-    .execute(&mut *db)
-    .await?;
+    crate::invoice_repository::jobs::author_dao::Topic::Copy(key)
+        .save(db, &target, &selected)
+        .await?;
     // Keep the entire pricing policy. In particular a zero placeholder on
     // role-based offers must never become a fixed zero fee on the copy.
     let charged: bool = crate::invoice_repository::projection_dao::dispatch_prices_for_id(&key)

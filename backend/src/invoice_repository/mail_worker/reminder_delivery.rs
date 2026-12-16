@@ -5,6 +5,7 @@ use sqlx::{PgConnection, Row};
 use std::collections::HashSet;
 
 mod signed_dao;
+pub use signed_dao::RelayChannel;
 type Result<T> = std::result::Result<T, ReadError>;
 
 pub(super) async fn enqueue(db: &mut PgConnection, ids: &[String]) -> Result<()> {

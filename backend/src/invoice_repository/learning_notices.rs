@@ -1,5 +1,6 @@
 //! Notifications for committed LMS writes. Recipient facts and the write view
 //! are pinned to the same course, operation and mutation within the transaction.
+mod dao;
 use super::ReadError;
 use sqlx::PgConnection;
 type Result<T> = std::result::Result<T, ReadError>;
@@ -89,22 +90,11 @@ impl Notice<'_> {
                 super::notice_policy::recipients(db, "learning", self.kind(), resource, &[])
                     .await?;
             if !selected.is_empty() {
-                sqlx::query("insert into private.learning_notice_write(user_id,kind,resource_id)
-                select user_id,kind,resource_id from private.learning_notice_recipients where user_id=any($1::text[]::uuid[])
-                on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=$2::text::timestamptz")
-                .bind(&selected).bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
+                dao::emit(db, Some(&selected), true).await?;
             }
             return super::notice_policy::finish(db).await;
         }
-        let statement = if matches!(self, Self::Assignment(..)) {
-            sqlx::query("insert into private.learning_notice_write(user_id,kind,resource_id)
-             select user_id,kind,resource_id from private.learning_notice_recipients on conflict do nothing")
-        } else {
-            sqlx::query("insert into private.learning_notice_write(user_id,kind,resource_id)
-             select user_id,kind,resource_id from private.learning_notice_recipients
-             on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=$1::text::timestamptz").bind(jiff::Timestamp::now().to_string())
-        };
-        statement.execute(db).await?;
+        dao::emit(db, None, !matches!(self, Self::Assignment(..))).await?;
         Ok(())
     }
 }

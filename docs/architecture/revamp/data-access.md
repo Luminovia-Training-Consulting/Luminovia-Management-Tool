@@ -185,11 +185,11 @@ original worklist and baseline. Review completed paths before deleting them.
 
 The inventory excludes Rust type references to `sqlx::query::Query`.
 This removes three false positives from the previous 276 outstanding markers.
-The current inventory has 2,393 explicit SQLx query prefixes in 529
-source files. Of these, 2,239 occur in 446 files named `dao.rs` or ending in
+The current inventory has 2,334 explicit SQLx query prefixes in 487
+source files. Of these, 2,292 occur in 463 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 2,226 bound statement calls,
-including 2,203 in DAOs. The remaining 167 SQLx markers form the
+markers alone cannot prove use of a builder. There are 2,289 bound statement calls,
+including 2,266 in DAOs. The remaining 45 SQLx markers form the
 upper bound checked by the regression test.
 
 Install the reader rules before enabling the new DAO statements. The installer
@@ -213,7 +213,7 @@ journal rules for class dispatch defaults and the organisation time-zone rule.
 | Room, class note, deletion, planner slots, certificate and material review lookups | 7 | 0 |
 | Closed scoped projections | 9 | 0 |
 | Role, transport, address and learning pin lookups | 6 | 0 |
-| All jobs DAOs including change listing, detail, revision and appeal writes | 215 | 3 |
+| All jobs DAOs including change listing, detail, revision and appeal writes | 217 | 0 |
 | Replacement marketplace and signed offer transitions | 18 | 0 |
 | Coursework moderation | 13 | 0 |
 | Portfolio writes and evidence | 20 | 0 |
@@ -345,8 +345,7 @@ version update and journal reject stale versions together. Class creation
 and catalogue template copies also record their journal entries in the same
 statement, with both signatures in the reader plan for rollout.
 
-The three remaining direct calls inside jobs DAOs belong to briefing and
-consent. Additional direct calls remain outside these DAOs. The installer
+All 217 explicit SQLx calls under jobs use bound statements. The installer
 pins the linked activity statements. Matching, publication, lifecycle and
 replanning revisions use the same bound builder for execution and registration.
 Install updated reader rules before activating the API and workers. Refresh
@@ -402,9 +401,25 @@ violations in SQLx savepoints and checks the base relation afterwards.
 The catalogue DAO pairs foreign key columns by their declared array
 position. Its PostgreSQL array expansion and the removal DAO's record key
 representation are storage metadata operations. Neither determines which
-resources the caller can delete. Two dynamic reads in removal/scope_dao.rs
-still assemble predicates from the reviewed graph. Their regression guard
-limits those reads and rejects execution of writes through this adapter.
+resources the caller can delete. The selection DAO shares record capture, manifest reads, document
+retention checks and foreign-key checks across preview and execution. A
+nullable condition cannot establish ownership in a confirmed removal.
+Independent query arms keep their own overflow sentinels. An existing
+invoice or contract protects the document even with a matching scope.
+
+One transitional selector adapter remains in `deletion_review/selector_dao.rs`.
+It consumes only scope predicates reconstructed by Rust. Previously saved
+plan text must never be executed. The adapter binds UUIDs and key arrays,
+including PostgreSQL composite keys with quoted punctuation. It retains
+fixed enum labels and JSON keys and uses a single SeaQuery custom expression
+for the existing predicate grammar. The review digest depends on this
+grammar, so replacing it requires preserving the canonical representation
+independently of the execution builder. The selector has no database handle.
+
+The dedicated chat-key pool checks both directions of membership, unsafe
+login capabilities, absence of Vault access and access to the key projection.
+It sets read-only mode and the two-second timeout on the accepted session.
+A connection with unexpected settings is discarded.
 
 Refresh both reader rules and identity worker together for the new event
 signatures. The course series, slot, attendance, Academy and reservation
@@ -543,7 +558,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 772 files for review. Comments, documentation
+The current scan flagged 755 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.
@@ -555,9 +570,9 @@ not covered by the SQLx marker count. The repository also contains
 inline statements in installer, maintenance and test tools. Check the
 deployment profile and consumers separately before retiring them.
 
-There are zero explicit SQLx raw batch calls and 17 SQL safety assertions.
-One handles SeaQuery output, 15 concern deletion scope, identifiers and
-locking, and one imports a validated mail snapshot. PostgreSQL
+There are zero explicit SQLx raw batch calls and three SQL safety assertions.
+One handles SeaQuery output, one constructs the reviewed deletion graph
+lock, and one imports a validated mail snapshot. PostgreSQL
 does not accept a bound value in every identifier or utility statement
 position. Review the origin of each fragment before changing those paths.
 Never put request strings in an assertion.

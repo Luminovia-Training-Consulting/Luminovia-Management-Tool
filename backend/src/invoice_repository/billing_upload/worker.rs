@@ -97,13 +97,8 @@ async fn complete(
     if state.as_deref() != Some("scanning") || (!invoice && doc != "scanning") {
         return Err(if invoice { DENIED } else { STALE });
     }
-    let updated = sqlx::query(crate::admin_activity::BILLING)
-        .bind(input.sha256)
-        .bind(scanner)
-        .bind(&version)
-        .bind(&document)
-        .execute(&mut *db)
-        .await?;
+    use crate::invoice_repository::scoped_worker_dao;
+    let updated = scoped_worker_dao::verify(db, input.sha256, scanner, &version, &document).await?;
     if updated.rows_affected() != 1 {
         return Err(STALE);
     }
@@ -119,12 +114,7 @@ async fn complete(
     } else {
         "document.scan_clean"
     };
-    let event = sqlx::query(crate::admin_activity::BILLING_SCAN)
-        .bind(&actor)
-        .bind(action)
-        .bind(&document)
-        .execute(&mut *db)
-        .await?;
+    let event = scoped_worker_dao::log_scan(db, &actor, action, &document).await?;
     if event.rows_affected() != 1 {
         return Err(INVALID);
     }

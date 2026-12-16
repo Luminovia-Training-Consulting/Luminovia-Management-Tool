@@ -111,13 +111,9 @@ async fn migrate(db: &mut PgConnection, run: &str, v: &Value, published: i32) ->
         return Ok(());
     }
     check(current.is_none_or(|n| n < target))?;
-    sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_MATERIALS_EDIT_ENROLLED,
-    )
-    .bind(&user)
-    .bind(target)
-    .execute(&mut *db)
-    .await?;
+    crate::invoice_repository::scoped_activity_dao::Scoped::Migrate(&user, target)
+        .execute(db)
+        .await?;
     audit(
         db,
         run,
@@ -173,12 +169,9 @@ async fn publish(db: &mut PgConnection, run: &str, d: &Draft) -> Result<()> {
     let next = d.published.checked_add(1).ok_or(INVALID)?;
     wire_read_dao::insert_version(db, run, next, content).await?;
     draft_dao::delete(db, d.version).await?.ok_or(CONFLICT)?;
-    sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_MATERIALS_EDIT_ENROLLED_2,
-    )
-    .bind(next)
-    .execute(&mut *db)
-    .await?;
+    crate::invoice_repository::scoped_activity_dao::Scoped::Pin(next)
+        .execute(db)
+        .await?;
     audit(db, run, "course.content.published", json!({})).await?;
     if d.review.as_deref() == Some("approved") {
         wire_read_dao::publish_review(db, d.published, d.version).await?;

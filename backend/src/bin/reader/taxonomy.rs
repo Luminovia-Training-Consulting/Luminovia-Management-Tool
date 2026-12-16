@@ -5,6 +5,9 @@ use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 #[path = "../../taxonomy_sql.rs"]
 mod queries;
+const PLAN_JOB: &str = "insert into private.plan_cat_requirements(job_id,topic_id) select $1::text::uuid,unnest($2::text[]::uuid[])";
+
+const CREATOR_COPY: &str = "insert into private.creator_copy_topics(template_id,topic_id) select $2::text::uuid,topic_id from private.creator_copy_topics where template_id=$1::text::uuid";
 const ARCHIVE: &str = "update private.archive_write_runs r set published=v.published,archived_at=v.at_time::timestamptz from unnest($1::text[],$2::boolean[],$3::text[]) v(key,published,at_time) where r.id=v.key::uuid";
 const OWN_EXPERTISE: &str = "insert into private.own_expertise_links(user_id,topic_id) values(auth.uid(),$1::text::uuid) on conflict do nothing";
 const LECTURER: &str = "insert into private.catalogue_edit_expertise(user_id,topic_id) values($1::text::uuid,$2::text::uuid) on conflict do nothing";
@@ -93,8 +96,18 @@ impl Hook {
         let allowed = statements
             .iter()
             .copied()
+            .chain(statements.iter().filter_map(|s| luminovia_backend::invoice_repository::CourseWrite::replacement(s)))
+.chain(statements.iter().filter_map(|s| luminovia_backend::invoice_repository::JobCommand::replacement(s)))
             .chain((*table == "private.learning_program_courses").then(luminovia_backend::invoice_repository::path_step_signature))
             .chain(statements.iter().filter_map(|s|luminovia_backend::invoice_repository::ImportTopics::replacement(s)))
+            .chain(statements.iter().filter_map(|s|match *s{
+                PLAN_JOB=>Some(luminovia_backend::invoice_repository::RecordedWrite::Topics.signature()),
+                sql::REVIEWED_UPDATED_PLAN_CAT_RUNS=>Some(luminovia_backend::invoice_repository::RecordedWrite::Publish.signature()),
+                sql::REVIEWED_CREATED_IMPORT_RUNS=>Some(luminovia_backend::invoice_repository::IntakeWrite::Run.signature()),
+                sql::REVIEWED_CREATED_BLOCK_LOAD_RUNS=>Some(luminovia_backend::invoice_repository::IntakeWrite::BlockRun.signature()),
+                sql::REVIEWED_UPDATED_IMPORT_RUNS=>Some(luminovia_backend::invoice_repository::IntakeWrite::Publish.signature()),
+                _=>None,
+            }))
             .chain(luminovia_backend::invoice_repository::taxonomy_writes(table).iter().copied())
             .chain((*table == "public.course_runs").then(|| luminovia_backend::invoice_repository::AcademyWrite::Publish.signature()))
             .map(|s| format!("'{:x}'", Sha256::digest(s.as_bytes())))
@@ -162,7 +175,7 @@ const HOOKS: &[Hook] = &[
             queries::EDIT_TEMPLATE,
             queries::IMPORT_TEMPLATE,
             queries::CREATE_TEMPLATE,
-            queries::CREATOR_COPY,
+            CREATOR_COPY,
             queries::SERIES_COPY,
         ],
     },
@@ -176,7 +189,7 @@ const HOOKS: &[Hook] = &[
         guard: SELECTED,
         statements: &[
             queries::IMPORT_JOB,
-            queries::PLAN_JOB,
+            PLAN_JOB,
             queries::CREATE_JOB,
             queries::EDIT_JOB,
             queries::COPY_JOB,

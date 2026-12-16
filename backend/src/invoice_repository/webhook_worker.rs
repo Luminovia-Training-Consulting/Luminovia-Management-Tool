@@ -5,6 +5,7 @@ use super::{
     period::{stamp, utc},
 };
 mod dao;
+pub use dao::webhook_finish_signature;
 use hmac::{Hmac, Mac};
 use jiff::{SignedDuration, Timestamp};
 use serde::Deserialize;
@@ -279,21 +280,16 @@ async fn finish(db: &mut PgConnection, p: Finish) -> Result<Value> {
     };
     let now = Timestamp::now();
     let action = (state != "pending").then(|| format!("webhook.delivery_{state}"));
-    sqlx::query(super::delivery_activity::WEBHOOK)
-        .bind(p.p_id)
-        .bind(p.p_token)
-        .bind(state)
-        .bind(after(now, 60_i64 << attempts)?)
-        .bind(
-            action
-                .as_ref()
-                .map(|_| super::request_keys::fresh())
-                .transpose()?,
-        )
-        .bind(action)
-        .bind(utc(now))
-        .execute(db)
-        .await?;
+    dao::finish(
+        db,
+        &p.p_id,
+        &p.p_token,
+        state,
+        &after(now, 60_i64 << attempts)?,
+        action,
+        &utc(now),
+    )
+    .await?;
     Ok(Value::Null)
 }
 

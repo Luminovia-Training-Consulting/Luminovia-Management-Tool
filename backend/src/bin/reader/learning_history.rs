@@ -108,15 +108,19 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         );
         let original = &condition;
         let condition = super::writers::activity_guard(original);
+        let prior = super::writers::prior_pin_guard(original);
+        const PRIOR: &str = "luminovia_learning_pin_prior_check";
         const LEGACY: &str = "luminovia_learning_pin_legacy_check";
         writeln!(
             out,
             r#"create trigger {LEGACY} {event} on {TABLE} for each row
 when ({original}) execute function private.{routine}();
+create trigger {PRIOR} {event} on {TABLE} for each row
+when ({prior}) execute function private.{routine}();
 create trigger {PROBE} {event} on {TABLE} for each row
 when ({condition}) execute function private.{routine}();
 select (case when exists(select from pg_trigger t join pg_proc p on p.oid=t.tgfoid
- join pg_language l on l.oid=p.prolang join pg_trigger probe on probe.tgrelid=t.tgrelid and probe.tgname in ('{PROBE}','{LEGACY}')
+ join pg_language l on l.oid=p.prolang join pg_trigger probe on probe.tgrelid=t.tgrelid and probe.tgname in ('{PROBE}','{LEGACY}','{PRIOR}')
  where t.tgrelid='{TABLE}'::regclass and t.tgname='{name}' and not t.tgisinternal and t.tgenabled='O'
  and t.tgfoid=to_regprocedure('private.{routine}()') and l.lanname='plpgsql'
  and p.prokind='f' and p.provolatile='v' and p.proparallel='u' and not p.proretset and not p.proisstrict
@@ -125,6 +129,7 @@ select (case when exists(select from pg_trigger t join pg_proc p on p.oid=t.tgfo
  and (pg_get_triggerdef(t.oid)=$expected$CREATE TRIGGER {name} {event} ON {TABLE} FOR EACH ROW EXECUTE FUNCTION private.{routine}()$expected$
  or pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(probe.oid),'CREATE TRIGGER '||probe.tgname||' ','CREATE TRIGGER {name} ')))
  then '{login}' else '' end)::regrole;
+drop trigger {PRIOR} on {TABLE};
 drop trigger {PROBE} on {TABLE};
 drop trigger {LEGACY} on {TABLE};
 create or replace trigger {name} {event} on {TABLE} for each row

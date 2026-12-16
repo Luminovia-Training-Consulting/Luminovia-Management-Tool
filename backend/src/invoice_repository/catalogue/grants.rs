@@ -200,11 +200,7 @@ pub(super) async fn apply(db: &mut PgConnection, p: Apply) -> Result<Value> {
         )
         .await?;
         // Keep the initiator's permission snapshot stable when changing their own roles.
-        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_REPLACE_ROLES)
-            .bind(&user)
-            .bind(&roles)
-            .execute(&mut *db)
-            .await?;
+        super::catalogue_activity_dao::replace_roles(db, &user, roles.clone()).await?;
     }
     if let Some(org) = placement {
         if !active {

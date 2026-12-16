@@ -38,20 +38,20 @@ impl Command {
         let milestone = crate::invoice_repository::course_hooks::Milestone::Assigned
             .arm(db, true)
             .await?;
-        let claim: String = sqlx::query_scalar(
-            crate::invoice_repository::business_activity::CREATED_ALLOCATE_CLAIMS,
-        )
-        .bind(&self.key)
-        .bind(&self.person)
-        .bind(&self.request)
-        .bind(decimal(net.rate)?)
-        .bind(decimal(net.total)?)
-        .bind(text(job, "currency")?)
-        .bind(text(job, "rate_unit")?)
-        .bind(text(job, "terms")?)
-        .bind(job.try_get::<i32, _>("terms_version")?)
-        .bind(contract)
-        .fetch_one(&mut *db)
+        let claim = crate::invoice_repository::jobs::author_dao::Claim {
+            job: &self.key,
+            teacher: &self.person,
+            request: &self.request,
+            amount: decimal(net.rate)?,
+            total: decimal(net.total)?,
+            currency: text(job, "currency")?,
+            unit: text(job, "rate_unit")?,
+            terms: text(job, "terms")?,
+            version: job.try_get("terms_version")?,
+            contract,
+        }
+        .create()
+        .save(db)
         .await?;
         crate::invoice_repository::assignment_snapshot::capture(db, &claim).await?;
         crate::invoice_repository::claim_rules::clear(db).await?;

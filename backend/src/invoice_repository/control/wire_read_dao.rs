@@ -135,3 +135,85 @@ pub(super) async fn qualifications(
         .limit(200);
     rows(db, &q).await
 }
+fn job_query(start: &str, end: &str) -> SelectStatement {
+    let mut times = window("control_job_times", "starts_at", start, end);
+    times.column("job_id");
+    Query::select()
+        .expr_as(text("id"), "job_id")
+        .columns(["title", "customer_name"])
+        .expr_as(Expr::col("capacity").cast_as("bigint"), "capacity")
+        .from(("private", "control_jobs_v2"))
+        .and_where(Expr::col("id").in_subquery(times))
+        .limit(super::LIMIT as u64)
+        .take()
+}
+pub(super) fn jobs(
+    start: &str,
+    end: &str,
+) -> sqlx::query::Query<'static, sqlx::Postgres, sqlx::postgres::PgArguments> {
+    use sqlx::IntoArguments;
+    let (s, a) = statement(&job_query(start, end));
+    sqlx::query_with(s, a.into_arguments())
+}
+pub(in crate::invoice_repository) fn job_signature() -> &'static str {
+    use std::sync::LazyLock;
+    static SQL: LazyLock<String> = LazyLock::new(|| statement(&job_query("", "")).0.0);
+    &SQL
+}
+fn course_query(start: &str, end: &str) -> sea_query::WithQuery {
+    use sea_query::{CommonTableExpression, Keyword, UnionType, WithQuery};
+    let mut times = window("control_slots", "starts_at", start, end);
+    times.column("course_run_id");
+    let mut slots = CommonTableExpression::new();
+    slots.table_name("slots").materialized(true).query(times);
+    let slice = |view: &'static str| {
+        Query::select()
+            .expr(text("run_id"))
+            .from(("private", view))
+            .and_where(
+                Expr::col("run_id")
+                    .in_subquery(Query::select().column("course_run_id").from("slots").take()),
+            )
+            .limit(super::LIMIT as u64)
+            .take()
+    };
+    let null = |ty: &'static str| Expr::Keyword(Keyword::Null).cast_as(ty);
+    let mut prep = slice("control_preparation");
+    prep.columns(["done", "client_visible"])
+        .expr_as(null("bigint"), "rating");
+    let mut feedback = slice("control_feedback");
+    feedback
+        .expr(null("boolean"))
+        .expr(null("boolean"))
+        .expr(Expr::col("rating").cast_as("bigint"));
+    // Both branches need their own row bound.
+    let mut rows = Query::select()
+        .column(sea_query::Asterisk)
+        .from_subquery(prep, "preparation")
+        .take();
+    rows.union(
+        UnionType::All,
+        Query::select()
+            .column(sea_query::Asterisk)
+            .from_subquery(feedback, "feedback")
+            .take(),
+    );
+    let mut result = WithQuery::new();
+    result.cte(slots).query(rows);
+    result
+}
+pub(super) fn courses<'a>(
+    db: &'a mut PgConnection,
+    start: &str,
+    end: &str,
+) -> std::pin::Pin<Box<dyn futures_core::Stream<Item = sqlx::Result<PgRow>> + Send + 'a>> {
+    let (s, a) = statement(&course_query(start, end));
+    sqlx::query_with(s, a).fetch(db)
+}
+#[test]
+fn queues_are_bounded_by_source() {
+    assert_eq!(job_signature(), statement(&job_query("first", "last")).0.0);
+    let sql = statement(&course_query("first", "last")).0.0;
+    assert_eq!(sql.matches("LIMIT").count(), 2);
+    assert!(sql.contains("UNION ALL") && sql.contains("MATERIALIZED"));
+}

@@ -18,19 +18,13 @@ pub(super) async fn check_references(
                 continue;
             }
             catalog::table(&fk.child)?;
-            let covered = s.selector(&fk.child).unwrap_or_else(|| "false".into());
-            let sql = format!(
-                "select 1 from {} x where ({covered}) is not true and exists(select from {parent} y where ({}) and {}) limit 1",
-                fk.child,
-                predicate.replace("x.", "y."),
-                fk.join("y")
-            );
-            if sqlx::query(AssertSqlSafe(sql))
-                .persistent(false)
-                .fetch_optional(&mut *db)
-                .await?
-                .is_some()
-            {
+            let check = selection_dao::Review::Other.reference(
+                parent,
+                predicate,
+                fk,
+                s.selector(&fk.child),
+            )?;
+            if check.exists(db).await? {
                 return Err(CHANGED);
             }
         }
@@ -44,13 +38,5 @@ pub(super) async fn capture(
     table: &str,
     predicate: &str,
 ) -> Result<Vec<String>> {
-    let keys = catalog.primary_key(table)?;
-    let select = format!("select row({keys})::text from {table} x where {predicate} limit 50001");
-    let ids = checked(
-        sqlx::query_scalar::<_, String>(AssertSqlSafe(select))
-            .persistent(false)
-            .fetch_all(&mut *db)
-            .await?,
-    )?;
-    Ok(ids)
+    selection_dao::record_keys(db, catalog, table, predicate, false).await
 }

@@ -61,8 +61,11 @@ grant select on private.retained_{name} to authenticated;"#
         sql::CREATED_CREATE_JOB_JOBS,
         sql::CREATED_LIFECYCLE_NEW_OFFER,
         sql::CREATED_SICK_NEW,
+luminovia_backend::invoice_repository::JobCommand::Offer.signature(),luminovia_backend::invoice_repository::JobCommand::CopyOffer.signature(),luminovia_backend::invoice_repository::JobCommand::Sick.signature(),
         sql::CREATED_PLAN_CAT_RECORDS,
+        luminovia_backend::invoice_repository::RecordedWrite::Record.signature(),
         sql::CREATED_BLOCK_LOAD_JOBS,
+        luminovia_backend::invoice_repository::IntakeWrite::BlockJob.signature(),
         sql::CREATED_IMPORT_JOBS,
         super::business_activity::statement_for(
             luminovia_backend::invoice_repository::import_template_activity_hooks(),
@@ -119,6 +122,7 @@ grant select on private.retained_{name} to authenticated;"#
         sql::REVIEWED_UPDATED_SICK_SOURCE,
         JobRevision::Sick.signature(),
         sql::REVIEWED_UPDATED_BLOCK_EDIT_JOBS,
+        luminovia_backend::invoice_repository::IntakeWrite::Edit.signature(),
     ]);
     // Only exact removal-view writes qualify. Their respective gates pin
     // the separately provisioned login, operation, target and permit.

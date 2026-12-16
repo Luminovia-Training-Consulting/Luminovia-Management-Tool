@@ -169,29 +169,11 @@ pub(super) async fn scoped(
 async fn fence(db: &mut PgConnection, s: &Scope) -> Result<String> {
     use removal::storage::{BUCKETS, planned_objects};
     let mut objects = String::from("[]");
-    if let Some(p) = s.selector("public.document_versions") {
-        let sql = format!(
-            "select x.object_path from public.document_versions x where {p} order by x.id limit {}",
-            LIMIT / BUCKETS.len() + 1
-        );
-        let paths = checked(
-            sqlx::query_scalar::<_, String>(AssertSqlSafe(sql))
-                .persistent(false)
-                .fetch_all(&mut *db)
-                .await?,
-        )?;
+    if s.0.iter().any(|(table,_)|table == "public.document_versions") {
+        let paths = selection_dao::paths(db, s, LIMIT / BUCKETS.len()).await?;
         objects = planned_objects(&paths)?;
         operation_dao::fences(db, paths).await?;
     }
-    if let Some(p) = s.selector("public.documents") {
-        let sql=format!("update public.documents x set deleted_at=$1::text::timestamptz where x.deleted_at is null and ({p})
- and not exists(select from public.document_versions v join public.contracts c on c.document_version_id=v.id where v.document_id=x.id)
- and not exists(select from public.document_versions v join public.invoices i on i.document_version_id=v.id where v.document_id=x.id)");
-        sqlx::query(AssertSqlSafe(sql))
-            .persistent(false)
-            .bind(jiff::Timestamp::now().to_string())
-            .execute(db)
-            .await?;
-    }
+    selection_dao::mark_documents(db, s).await?;
     Ok(objects)
 }

@@ -108,8 +108,13 @@ pub(super) async fn class(db: &mut PgConnection, p: Class) -> Result<Value> {
     }
     if previous != selected {
         let next = version.checked_add(1).ok_or(CONFLICT)?;
-        let changed=sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_CLASS_MEMBERSHIP)
-            .bind(next).bind(&selected).bind(version).execute(&mut *db).await?;
+        let changed = crate::invoice_repository::scoped_activity_dao::Scoped::Class(
+            next,
+            selected.as_deref(),
+            version,
+        )
+        .execute(db)
+        .await?;
         if changed.rows_affected() != 1 {
             return Err(CONFLICT);
         }
@@ -174,13 +179,12 @@ pub(super) async fn save(db: &mut PgConnection, p: Profile) -> Result<Value> {
         return Err(BAD);
     }
     crate::invoice_repository::period::arm_stored_zone(db, &data.time_zone).await?;
-    let changed = sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_PROFILE_WRITE,
+    let changed = crate::invoice_repository::scoped_activity_dao::Scoped::Profile(
+        name,
+        &data.locale,
+        &data.time_zone,
     )
-    .bind(name)
-    .bind(data.locale)
-    .bind(data.time_zone)
-    .execute(&mut *db)
+    .execute(db)
     .await?;
     if changed.rows_affected() != 1 {
         return Err(CONFLICT);

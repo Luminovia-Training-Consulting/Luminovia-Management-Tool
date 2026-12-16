@@ -15,7 +15,7 @@ mod avatar;
 #[path = "business_activity.rs"]
 mod business_activity;
 mod native_zones;
-pub(super) use business_activity::{activity_guard, activity_view};
+pub(super) use business_activity::{activity_guard, activity_view, prior_pin_guard};
 #[path = "claim_rules.rs"]
 mod claim_rules;
 #[path = "commission_hooks.rs"]

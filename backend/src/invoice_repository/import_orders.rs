@@ -8,7 +8,9 @@ use super::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
+mod dao;
 pub(super) mod offer;
+pub use dao::import_offer_statement;
 pub(super) mod package;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
@@ -135,17 +137,7 @@ impl Input {
         crate::invoice_repository::context_dao::Lock::actor("client-request:", "")
             .acquire(&mut *db)
             .await?;
-        for query in [
-            "select id from private.order_import_account for share",
-            "select user_id from private.order_import_role for share",
-            "select organisation_id from private.order_import_membership for share",
-            "select id from private.order_import_company for share",
-        ] {
-            sqlx::query(query)
-                .fetch_optional(&mut *db)
-                .await?
-                .ok_or(DENIED)?;
-        }
+        dao::lock_scope(db).await?;
         crate::invoice_repository::context_dao::Lock::actor("course-json:", format!(":{}", &key))
             .acquire(&mut *db)
             .await?;

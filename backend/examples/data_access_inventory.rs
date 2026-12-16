@@ -258,7 +258,7 @@ mod tests {
         let mut out = Vec::new();
         worklists(&mut out)?;
         // Independent ceilings prevent progress in one area masking regressions elsewhere.
-        let ceilings = [35, 28, 30, 23, 25, 26];
+        let ceilings = [2, 13, 9, 7, 10, 4];
         let mut totals = [0usize; 6];
         let mut remaining = [0usize; 6];
         for line in std::str::from_utf8(&out).unwrap().lines().skip(1) {
@@ -503,11 +503,32 @@ mod tests {
     }
 
     #[test]
+    fn all_job_queries_are_bound_and_executed_by_daos() -> io::Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/invoice_repository");
+        let mut inspect = |path: &Path, source: &str| {
+            let name = path.file_name().unwrap().to_string_lossy();
+            let counts = markers(source);
+            assert_eq!(counts.raw + counts.asserted, 0, "{}", path.display());
+            assert_eq!(counts.queries, counts.bound_statements, "{}", path.display());
+            if name != "dao.rs" && !name.ends_with("_dao.rs") {
+                assert_eq!(counts.queries, 0, "{}", path.display());
+                for token in ["sqlx::Executor", ".fetch_optional(", ".fetch_all(", ".fetch_one("] {
+                    assert!(!source.contains(token), "{} in {}", token, path.display());
+                }
+            }
+            Ok(())
+        };
+        inspect(Path::new("jobs.rs"), &fs::read_to_string(root.join("jobs.rs"))?)?;
+        visit(&root.join("jobs"), &root, &mut inspect)
+    }
+
+    #[test]
     fn binary_dao_exceptions_are_bounded() -> io::Result<()> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin");
         // Fixed transaction commands, plus three signed auth-event statements.
         for (file, ceiling) in [
             ("calendar/dao.rs", 0),
+            ("worker/dispatch/role_dao.rs", 0),
             ("academy_operator/session_dao.rs", 4),
             ("maintenance/dao.rs", 2),
             ("maintenance/auth_events/dao.rs", 4),
@@ -531,7 +552,7 @@ mod tests {
             ("jobs/discovery/dao.rs", 0),
             ("jobs/own/dao.rs", 0),
             ("jobs/matching/dao.rs", 0),
-            ("jobs/briefing/dao.rs", 1),
+            ("jobs/briefing/dao.rs", 0),
             ("jobs/dispatch/history/dao.rs", 0),
             ("jobs/picker/dao.rs", 0),
             ("jobs/handoffs/dao.rs", 0),
@@ -578,7 +599,7 @@ mod tests {
             ("files_admin/catalogue_dao.rs", 0),
             ("identity_worker/transition_dao.rs", 0),
             ("jobs/change_activity_dao.rs", 0),
-            ("jobs/changes/consent/apply/write_dao.rs", 2),
+            ("jobs/changes/consent/apply/write_dao.rs", 0),
             ("jobs/changes/consent/calendar/write_dao.rs", 0),
             ("jobs/changes/consent/group/write_dao.rs", 0),
             ("learning/assessment/dao.rs", 0),
@@ -637,7 +658,7 @@ mod tests {
             ("framework/dao.rs", 0),
             ("framework/finance_dao.rs", 0),
             ("framework/learning_dao.rs", 0),
-            ("framework/roster_dao.rs", 1),
+            ("framework/roster_dao.rs", 0),
             ("grading/dao.rs", 0),
             ("identity_worker/dao.rs", 0),
             ("launch_worker/dao.rs", 0),
@@ -909,6 +930,27 @@ mod tests {
             ("training/receipts/dao.rs", 0),
             ("exam_papers/dao.rs", 0),
             ("amendments/dao.rs", 0),
+            ("chat/login_dao.rs", 0),
+            ("course_edit_dao.rs", 0),
+            ("deletion_index/dao.rs", 0),
+            ("deletion_review/removal/scope_dao.rs", 0),
+            ("deletion_review/selection_dao.rs", 0),
+            ("enrolments/registration_dao.rs", 0),
+            ("file_worker/audit_dao.rs", 0),
+            ("import_orders/dao.rs", 0),
+            ("intake_dao.rs", 0),
+            ("jobs/author_dao.rs", 0),
+            ("learning_files/write_dao.rs", 0),
+            ("learning_notices/dao.rs", 0),
+            ("mail_worker/outbox/signed_dao.rs", 2),
+            ("mail_worker/reminder_delivery/signed_dao.rs", 0),
+            ("mail_worker/reminders/signed_dao.rs", 0),
+            ("package_upload/dao.rs", 0),
+            ("plan/recorded_dao.rs", 0),
+            ("scoped_activity_dao.rs", 0),
+            ("scoped_worker_dao.rs", 0),
+            ("submission/write_dao.rs", 0),
+            ("worker_receipts_dao.rs", 0),
             ("catalogue/taxonomy_dao.rs", 0),
             ("course_hooks/dao.rs", 0),
             ("course_state_dao.rs", 0),
@@ -962,6 +1004,9 @@ mod tests {
                     .collect();
                 assert!(signatures.len() <= 6);
                 signatures.len()
+            } else if file == "mail_worker/outbox/signed_dao.rs" {
+                assert!(!source.contains("sqlx::query(DISABLE_GONE)"));
+                usize::from(source.contains("pub const DISABLE_GONE: &str"))
             } else {
                 0
             };
@@ -1039,6 +1084,12 @@ mod tests {
                         ))
                         || (file == "search/records_dao.rs" && matches!(function, r#""concat_ws""# | r#""strpos""#))
                         || (file == "staff_accounts/dao.rs" && function == r#""strpos""#)
+                        || (file == "webhook_worker/dao.rs" && function == r#""statement_timestamp""#)
+                        || (file == "mail_worker/outbox/signed_dao.rs" && function == r#""now""#)
+                        || (file == "deletion_index/dao.rs" && matches!(function, r#""concat""# | r#""nullif""# | r#""strpos""#))
+                        || (file == "import_orders/dao.rs" && matches!(function, r#""convert_to""# | r#""generate_series""#))
+                        || (file == "deletion_review/selection_dao.rs"
+                            && matches!(function, r#""row""# | r#""pg_catalog.quote_literal""#))
                         || (file == "learning_files/dao.rs"
                             && matches!(function, r#""pg_catalog.textsend""# | r#""strpos""#))
                         || (file == "deletion_review/catalog_dao.rs"
@@ -1091,10 +1142,6 @@ mod tests {
             let path = path.to_string_lossy().replace('\\', "/");
             let limits = match path.strip_prefix("invoice_repository/").unwrap_or("") {
                 "builder.rs" => 1,
-                "deletion_review/catalog.rs"
-                | "deletion_review/removal/cleanup.rs"
-                | "deletion_review/snapshot.rs" => 2,
-                "deletion_review/confirm.rs" => 2,
                 "deletion_review/graph_dao.rs" => {
                     // LOCK TABLE accepts no parameters for relation names.
                     // Both metadata reads must stay bound. Only this one
@@ -1105,13 +1152,12 @@ mod tests {
                     assert!(source.contains("u32::try_from(*id)"));
                     1
                 }
-                "deletion_review/removal/manifest.rs" => 3,
-                "deletion_review/removal/account.rs" | "mail_worker/recipient/snapshot_dao.rs" => 1,
-                "deletion_review/removal/scope_dao.rs" => {
-                    let calls = markers(source);
-                    assert_eq!((calls.queries, calls.asserted), (2, 2));
-                    assert!(!source.contains(".execute("));
-                    2
+                "mail_worker/recipient/snapshot_dao.rs" => 1,
+                "deletion_review/selector_dao.rs" => {
+                    assert_eq!(source.matches("Expr::cust_with_exprs(").count(), 1);
+                    assert_eq!(markers(source).queries, 0);
+                    assert!(!source.contains("Expr::cust("));
+                    0
                 }
                 _ => 0,
             };

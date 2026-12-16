@@ -302,37 +302,26 @@ impl Mark {
         if let Some(notice) = notice {
             notice.arm(db, &session.run).await?;
         }
+        let mark = dao::Mark {
+            session: &session.key,
+            user: &self.user_id,
+            state,
+            minutes: duration,
+            status: &self.status,
+            arrival,
+            departure,
+            note,
+        };
         let version: i32 = if previous == 0 {
-            dao::initial(
-                db,
-                dao::Mark {
-                    session: &session.key,
-                    user: &self.user_id,
-                    state,
-                    minutes: duration,
-                    status: &self.status,
-                    arrival,
-                    departure,
-                    note,
-                },
-            )
-            .await?
+            dao::initial(db, mark).await?
         } else {
-            sqlx::query_scalar(
-                "update private.att_write_mark set state=$1,minutes=$2,register_status=$3,
- arrival_at=$4::text::timestamptz,departure_at=$5::text::timestamptz,staff_note=$6,
- version=$7,updated_at=$9::text::timestamptz where version=$8 returning version",
+            dao::update(
+                db,
+                mark,
+                register,
+                previous,
+                previous.checked_add(1).ok_or(STALE)?,
             )
-            .bind(state)
-            .bind(duration)
-            .bind(register)
-            .bind(arrival)
-            .bind(departure)
-            .bind(note)
-            .bind(previous.checked_add(1).ok_or(STALE)?)
-            .bind(previous)
-            .bind(jiff::Timestamp::now().to_string())
-            .fetch_optional(&mut *db)
             .await?
             .ok_or(STALE)?
         };

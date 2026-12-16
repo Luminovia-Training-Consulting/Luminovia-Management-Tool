@@ -151,15 +151,7 @@ async fn reserve(
     }
     let version = result["version_id"].as_str().ok_or(INVALID)?;
     context(db, &run, version, &client).await?;
-    sqlx::query(crate::invoice_repository::business_activity::CREATED_UPLOAD_NEW_SUBMISSION)
-        .bind(version)
-        .bind(run)
-        .bind(p.p_sha256)
-        .bind(exam)
-        .bind(assignment)
-        .bind(revision)
-        .execute(db)
-        .await?;
+    super::dao::submission(db, version, &run, p.p_sha256, exam, assignment, revision).await?;
     Ok(result)
 }
 

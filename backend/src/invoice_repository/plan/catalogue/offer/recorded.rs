@@ -108,47 +108,29 @@ pub(super) async fn save(db: &mut PgConnection, input: Offer<'_>) -> Result<Stri
         .or(r.try_get::<Option<&str>, _>("description")?)
         .unwrap_or_default();
     crate::invoice_repository::period::arm_stored_zone(db, r.try_get("time_zone")?).await?;
-    let (job, version): (String, i32) =
-        sqlx::query_as(crate::invoice_repository::business_activity::CREATED_PLAN_CAT_RECORDS)
-            .bind(run)
-            .bind(title)
-            .bind(desc)
-            .bind(r.try_get::<&str, _>("name")?)
-            .bind(r.try_get::<&str, _>("delivery_type")?)
-            .bind(r.try_get::<Option<&str>, _>("venue")?)
-            .bind(r.try_get::<&str, _>("time_zone")?)
-            .bind(terms)
-            .fetch_one(&mut *db)
-            .await?;
+    use crate::invoice_repository::plan::recorded_dao;
+    let (job, version) = recorded_dao::Record {
+        run,
+        title,
+        description: desc,
+        customer: r.try_get("name")?,
+        delivery: r.try_get("delivery_type")?,
+        location: r.try_get("venue")?,
+        zone: r.try_get("time_zone")?,
+        terms,
+    }
+    .save(db)
+    .await?;
     local_context!(&mut *db, "plan_job" => &job).await?;
     crate::invoice_repository::plan::activity_dao::slots(db, &job).await?;
-    sqlx::query(
-        crate::invoice_repository::taxonomy::topics(
-            db,
-            &input.ids,
-            crate::invoice_repository::taxonomy::sql::PLAN_JOB,
-        )
-        .await?,
-    )
-    .bind(&job)
-    .bind(input.ids)
-    .execute(&mut *db)
-    .await?;
+    recorded_dao::requirements(db, &job, input.ids).await?;
     let request = crate::invoice_repository::request_keys::stable(&format!(
         "recorded-course-json:{}",
         input.key
     ));
     crate::invoice_repository::claim_rules::check(db, &job, &person, &request, false).await?;
     crate::invoice_repository::orders::begin(db).await?;
-    let claim: String =
-        sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_PLAN_CAT_CLAIMS)
-            .bind(&job)
-            .bind(&person)
-            .bind(&request)
-            .bind(terms)
-            .bind(version)
-            .fetch_one(&mut *db)
-            .await?;
+    let claim = recorded_dao::assign(db, &job, &person, &request, terms, version).await?;
     crate::invoice_repository::assignment_snapshot::capture(db, &claim).await?;
     crate::invoice_repository::claim_rules::clear(db).await?;
     crate::invoice_repository::orders::recorded::defer(db, &claim).await?;
@@ -162,16 +144,7 @@ pub(super) async fn save(db: &mut PgConnection, input: Offer<'_>) -> Result<Stri
     use crate::invoice_repository::schedule_webhooks as webhooks;
     let notice = webhooks::visibility(r.try_get("published")?, false, true, false);
     webhooks::arm(db, webhooks::Write::Run).await?;
-    let published = sqlx::query(
-        crate::invoice_repository::taxonomy::arm(
-            db,
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_PLAN_CAT_RUNS,
-        )
-        .await?,
-    )
-    .bind(run)
-    .execute(&mut *db)
-    .await?;
+    let published = recorded_dao::publish(db, run).await?;
     crate::invoice_repository::taxonomy::publication(
         db,
         run,

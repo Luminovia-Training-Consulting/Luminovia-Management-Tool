@@ -16,66 +16,97 @@ pub(super) type Hook = (
     &'static [&'static str],
 );
 
+fn submission_and_import_hooks() -> &'static [Hook] {
+    use luminovia_backend::invoice_repository as repo;
+    use std::sync::LazyLock;
+    static SQL: LazyLock<[[&str; 1]; 5]> = LazyLock::new(|| [
+        [repo::import_offer_statement()],
+        [repo::upload_submission_statement()],
+        [repo::invoice_create_statement()],
+        [repo::invoice_item_statement()],
+        [repo::material_restore_statement()],
+    ]);
+    static HOOKS: LazyLock<[Hook; 6]> = LazyLock::new(|| [
+        ("private.client_course_requests", "id", "all", &SQL[0]),
+        ("private.course_submissions", "run_id", "all", &SQL[1]),
+        ("public.invoices", "id", "all", &SQL[2]),
+        ("public.invoice_items", "invoice_id", "all", &SQL[3]),
+        ("public.documents", "id", "job_material", &SQL[4]),
+        ("public.course_enrolments", "course_run_id", "all", repo::registration_statements()),
+    ]);
+    &*HOOKS
+}
+
 fn hooks() -> impl Iterator<Item = &'static Hook> {
-    sql::HOOKS
-        .iter()
-        .chain(sql::ADDITIONAL)
-        .chain(sql::COMPOUND)
-        .chain(luminovia_backend::invoice_repository::academy_write_hooks())
-        .chain(luminovia_backend::invoice_repository::academy_role_hooks())
-        .chain(luminovia_backend::invoice_repository::participant_membership_hooks())
-        .chain(luminovia_backend::invoice_repository::catalogue_topic_hooks())
-        .chain(luminovia_backend::invoice_repository::catalogue_hooks())
-        .chain(luminovia_backend::invoice_repository::accounting_hooks())
-        .chain(luminovia_backend::invoice_repository::readiness_business_hooks())
-        .chain(luminovia_backend::invoice_repository::workflow_hooks())
-        .chain(luminovia_backend::invoice_repository::plan_activity_hooks())
-        .chain(luminovia_backend::invoice_repository::exam_write_hooks())
-        .chain(luminovia_backend::invoice_repository::support_change_hooks())
-        .chain(luminovia_backend::invoice_repository::support_activity_hooks())
-        .chain(luminovia_backend::invoice_repository::announcement_activity_hooks())
-        .chain(luminovia_backend::invoice_repository::import_template_activity_hooks())
-        .chain(luminovia_backend::invoice_repository::reservation_hooks())
-        .chain(luminovia_backend::invoice_repository::slot_write::job_slot_hooks())
-        .chain(luminovia_backend::invoice_repository::filled_job_activity_hooks())
-        .chain(luminovia_backend::invoice_repository::class_activity_hooks())
-        .chain(luminovia_backend::invoice_repository::creator_copy_hooks())
-        .chain(luminovia_backend::invoice_repository::company_activity_hooks())
-        .chain(luminovia_backend::invoice_repository::copy_template_hooks())
-        .chain(luminovia_backend::invoice_repository::course_slot_hooks())
-        .chain(luminovia_backend::invoice_repository::block_load_template_hooks())
-        .chain(luminovia_backend::invoice_repository::academy_manage_delegation_hooks())
-        .chain(luminovia_backend::invoice_repository::academy_customer_settings_hooks())
-        .chain(luminovia_backend::invoice_repository::settings_activity_hooks())
-        .chain(luminovia_backend::invoice_repository::forum_creation_hooks())
-        .chain(luminovia_backend::invoice_repository::metadata_activity_hooks())
-        .chain(luminovia_backend::invoice_repository::exam_activity_hooks())
-        .chain(luminovia_backend::invoice_repository::edit_template_activity_hooks())
-        .chain(luminovia_backend::invoice_repository::premium_create_hooks())
-        .chain(luminovia_backend::invoice_repository::profile_activity_hooks())
-        .chain(luminovia_backend::invoice_repository::account_hooks())
-        .chain(luminovia_backend::invoice_repository::clock_hooks())
-        .chain(luminovia_backend::invoice_repository::account_membership_hooks())
-        .chain(luminovia_backend::invoice_repository::submission_hooks())
-        .chain(luminovia_backend::invoice_repository::block_load_times_hooks())
-        .chain(luminovia_backend::invoice_repository::certificate_activity_hooks())
-        .chain(luminovia_backend::invoice_repository::wiki_activity_hooks())
-        .chain(luminovia_backend::invoice_repository::created_ws_edit_settings_hooks())
-        .chain(luminovia_backend::invoice_repository::path_program_create_hooks())
-        .chain(luminovia_backend::invoice_repository::forum_edit_hooks())
-        .chain(luminovia_backend::invoice_repository::premium_settings_hooks())
-        .chain(luminovia_backend::invoice_repository::cancellation_hooks())
-        .chain(luminovia_backend::invoice_repository::block_edit_template_hooks())
-        .chain(luminovia_backend::invoice_repository::updated_ws_edit_settings_hooks())
-        .chain(luminovia_backend::invoice_repository::announcement_archive_activity_hooks())
-        .chain(luminovia_backend::invoice_repository::submission_intake_hooks())
-        .chain(luminovia_backend::invoice_repository::invitation_edit_activity_hooks())
-        .chain(luminovia_backend::invoice_repository::calendar_hooks())
-        .chain(luminovia_backend::invoice_repository::swap_hooks())
-        .chain(luminovia_backend::invoice_repository::job_write_hooks())
-        .chain(luminovia_backend::invoice_repository::job_change_hooks())
-        .chain(luminovia_backend::invoice_repository::job_decision_hooks())
-        .chain(luminovia_backend::invoice_repository::job_revision_hooks())
+    use luminovia_backend::invoice_repository as repo;
+    // Keep the iterator type independent of the number of writer groups.
+    let groups = [
+        sql::HOOKS,
+        sql::ADDITIONAL,
+        sql::COMPOUND,
+        submission_and_import_hooks(),
+        repo::academy_write_hooks(),
+        repo::academy_role_hooks(),
+        repo::participant_membership_hooks(),
+        repo::scoped_activity_hooks(),
+        repo::catalogue_topic_hooks(),
+        repo::enquiry_hooks(),
+        repo::catalogue_hooks(),
+        repo::accounting_hooks(),
+        repo::readiness_business_hooks(),
+        repo::workflow_hooks(),
+        repo::plan_activity_hooks(),
+        repo::recorded_hooks(),
+        repo::exam_write_hooks(),
+        repo::support_change_hooks(),
+        repo::support_activity_hooks(),
+        repo::announcement_activity_hooks(),
+        repo::import_template_activity_hooks(),
+        repo::intake_hooks(),
+        repo::reservation_hooks(),
+        repo::slot_write::job_slot_hooks(),
+        repo::filled_job_activity_hooks(),
+        repo::class_activity_hooks(),
+        repo::creator_copy_hooks(),
+        repo::company_activity_hooks(),
+        repo::copy_template_hooks(),
+        repo::course_slot_hooks(),
+        repo::block_load_template_hooks(),
+        repo::academy_manage_delegation_hooks(),
+        repo::academy_customer_settings_hooks(),
+        repo::settings_activity_hooks(),
+        repo::forum_creation_hooks(),
+        repo::metadata_activity_hooks(),
+        repo::exam_activity_hooks(),
+        repo::edit_template_activity_hooks(),
+        repo::premium_create_hooks(),
+        repo::profile_activity_hooks(),
+        repo::account_hooks(),
+        repo::clock_hooks(),
+        repo::account_membership_hooks(),
+        repo::submission_hooks(),
+        repo::block_load_times_hooks(),
+        repo::certificate_activity_hooks(),
+        repo::wiki_activity_hooks(),
+        repo::created_ws_edit_settings_hooks(),
+        repo::path_program_create_hooks(),
+        repo::forum_edit_hooks(),
+        repo::premium_settings_hooks(),
+        repo::cancellation_hooks(),
+        repo::block_edit_template_hooks(),
+        repo::updated_ws_edit_settings_hooks(),
+        repo::announcement_archive_activity_hooks(),
+        repo::submission_intake_hooks(),
+        repo::invitation_edit_activity_hooks(),
+        repo::calendar_hooks(),
+        repo::swap_hooks(),
+        repo::job_write_hooks(),
+        repo::job_change_hooks(),
+        repo::job_decision_hooks(),
+        repo::job_revision_hooks(),
+        repo::job_command_hooks(),
+    ];
+    groups.into_iter().flatten()
 }
 
 pub(super) fn statements_for(hooks: &[Hook], table: &str) -> io::Result<&'static [&'static str]> {
@@ -155,6 +186,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
             return Err(io::Error::other("conflicting activity metadata"));
         }
         queries.extend_from_slice(commands);
+        queries.extend(commands.iter().filter_map(|s| luminovia_backend::invoice_repository::CourseWrite::replacement(s)));
     }
     for (table, (key, filter, commands)) in by_table {
         let hashes = commands

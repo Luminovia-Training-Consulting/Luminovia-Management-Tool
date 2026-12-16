@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::BTreeMap;
 mod wire_read_dao;
+pub(super) use wire_read_dao::job_signature;
 pub(super) const JOBS: &str="select id::text as job_id,title,customer_name,capacity::bigint from private.control_jobs_v2
                 where id in (select job_id from private.control_job_times where starts_at>=$1::text::timestamptz and starts_at<$2::text::timestamptz) limit $3";
 const DISPLAY: usize = 200;
@@ -68,10 +69,7 @@ impl Window {
             .map_err(|_| ReadError::Invalid)?;
         let jobs = vacancies::available(
             db,
-            sqlx::query(JOBS)
-                .bind(&self.start)
-                .bind(&self.end)
-                .bind(LIMIT),
+            wire_read_dao::jobs(&self.start, &self.end),
             vacancies::Scope::Control,
             from,
             until,
@@ -105,17 +103,7 @@ impl Window {
     async fn courses(&self, db: &mut PgConnection) -> Result<(Vec<Value>, Vec<Value>), ReadError> {
         // A shared set of eligible slots keeps feedback and preparation
         // independent. A join of both sources would multiply the counts.
-        let mut rows = sqlx::query(
-            "with slots as materialized (
-               select course_run_id from private.control_slots
-               where starts_at>=$1::text::timestamptz and starts_at<$2::text::timestamptz
-             )
-             (select run_id::text,done,client_visible,null::bigint as rating
-              from private.control_preparation where run_id in (select course_run_id from slots) limit $3)
-             union all
-             (select run_id::text,null::boolean,null::boolean,rating::bigint
-              from private.control_feedback where run_id in (select course_run_id from slots) limit $3)"
-        ).bind(&self.start).bind(&self.end).bind(LIMIT).fetch(db);
+        let mut rows = wire_read_dao::courses(db, &self.start, &self.end);
         let mut preparation = BTreeMap::<String, (usize, usize, usize)>::new();
         let mut quality = BTreeMap::<String, (i64, i64)>::new();
         let mut counts = [0usize; 2];

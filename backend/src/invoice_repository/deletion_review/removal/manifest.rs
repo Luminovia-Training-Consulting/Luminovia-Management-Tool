@@ -158,19 +158,7 @@ pub(super) async fn target_absent(db: &mut PgConnection, op: &Operation) -> Resu
 }
 
 pub(super) async fn uploads(db: &mut PgConnection, s: &Scope) -> Result<u64> {
-    let Some(predicate) = s.selector("public.documents") else {
-        return Ok(0);
-    };
-    let stmt = format!(
-        "select 1 from private.deletion_upload_leases l join public.documents x on x.id=l.document_id where {predicate} limit 1"
-    );
-    Ok(u64::from(
-        sqlx::query(AssertSqlSafe(stmt))
-            .persistent(false)
-            .fetch_optional(db)
-            .await?
-            .is_some(),
-    ))
+    selection_dao::uploads(db, s).await
 }
 pub(super) async fn snapshot(
     db: &mut PgConnection,
@@ -194,12 +182,7 @@ pub(super) async fn snapshot(
     // Confirmation marks eligible documents deleted. Reconcile only that one
     // field, and only if the resulting fingerprint exactly matches the review.
     if job_material || now["hashes"]["public.documents"] != expected["hashes"]["public.documents"] {
-        let p = s.selector("public.documents").ok_or(CHANGED)?;
-        let sql =
-            format!("select to_jsonb(x)::text from public.documents x where ({p}) limit 50001");
-        let mut rows = sqlx::query_scalar::<_, String>(AssertSqlSafe(sql))
-            .persistent(false)
-            .fetch(db);
+        let mut rows = selection_dao::documents(db, s)?;
         let mut hashes = Vec::new();
         while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
             if hashes.len() == LIMIT {
@@ -243,19 +226,7 @@ pub(super) async fn objects(
         }
     }
     if let Some(s) = scope {
-        let actual = if let Some(pred) = s.selector("public.document_versions") {
-            let sql = format!(
-                "select x.object_path from public.document_versions x where {pred} limit 50001"
-            );
-            checked(
-                sqlx::query_scalar::<_, String>(AssertSqlSafe(sql))
-                    .persistent(false)
-                    .fetch_all(&mut *db)
-                    .await?,
-            )?
-        } else {
-            vec![]
-        };
+        let actual = selection_dao::paths(db, s, LIMIT).await?;
         if actual.len() != paths.len()
             || actual.iter().map(String::as_str).collect::<BTreeSet<_>>() != paths
         {

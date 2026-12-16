@@ -120,20 +120,16 @@ pub(super) async fn write(
     fields: [&str; 8],
     saved: i32,
 ) -> Result<()> {
-    let stmt = if exists {
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_DISPATCH_WRITE_BRIEF
-    } else {
-        crate::invoice_repository::business_activity::CREATED_DISPATCH_WRITE_BRIEF
-    };
-    let mut query = sqlx::query(stmt).bind(key);
-    for field in fields {
-        query = query.bind(field);
-    }
-    query = query.bind(saved);
-    if exists {
-        query = query.bind(crate::invoice_repository::period::write_time());
-    }
-    query.execute(&mut *db).await?;
+    crate::invoice_repository::jobs::author_dao::brief(
+        key,
+        fields,
+        saved,
+        exists
+            .then(crate::invoice_repository::period::write_time)
+            .as_deref(),
+    )
+    .apply(db)
+    .await?;
     Ok(())
 }
 

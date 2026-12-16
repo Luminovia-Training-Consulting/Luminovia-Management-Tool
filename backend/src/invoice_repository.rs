@@ -17,6 +17,8 @@ pub use academy::{
     academy_role_hooks,
 };
 pub mod builder;
+pub mod scoped_worker_dao;
+pub mod worker_receipts_dao;
 pub(crate) mod journal_dao;
 pub use academy::seat_revision::advance_installation_seat_revision;
 pub use academy::seats::installation_occupancy;
@@ -45,6 +47,8 @@ mod billing_upload;
 mod branding;
 #[path = "business_activity_sql.rs"]
 mod business_activity;
+mod course_edit_dao;
+pub use course_edit_dao::CourseWrite;
 mod capabilities;
 mod chat;
 mod chat_effects;
@@ -69,6 +73,7 @@ mod delivery_activity;
 mod discussions;
 mod enrolment_pins;
 mod enrolments;
+pub use enrolments::registration_statements;
 mod exam_papers;
 mod exam_write_dao;
 pub use exam_write_dao::{exam_write_hooks, exam_requirement_signature, timed_setting_signature};
@@ -86,6 +91,10 @@ pub use forum::{
 mod grading;
 mod handover;
 mod import_orders;
+pub use import_orders::import_offer_statement;
+pub use learning_files::{material_restore_statement, material_statements};
+pub use package_upload::upload_submission_statement;
+pub use submission::{invoice_create_statement, invoice_item_statement};
 pub mod integration_worker;
 mod integrations;
 mod invoice_item;
@@ -111,11 +120,15 @@ mod package_upload;
 mod packages;
 mod participants;
 pub use participants::participant_membership_hooks;
+pub use webhook_worker::webhook_finish_signature;
+pub use attendance::mark_signature;
+mod scoped_activity_dao;
+pub use scoped_activity_dao::{ScopedWrite, scoped_activity_hooks};
 mod pathways;
 pub use pathways::{path_program_create_hooks, path_step_signature};
 mod people;
 mod plan;
-pub use plan::{plan_activity_hooks, plan_activity_signatures};
+pub use plan::{plan_activity_hooks, plan_activity_signatures, RecordedWrite, recorded_hooks};
 mod planner_blocks;
 pub use planner_blocks::{
     block_edit_template_hooks, block_load_template_hooks, block_load_times_hooks,
@@ -185,6 +198,8 @@ pub use workspace::{
     updated_ws_edit_settings_hooks,
 };
 pub use catalogue::{TaxonomyWrite, catalogue_topic_hooks, taxonomy_writes};
+pub use catalogue::enquiry_hooks;
+pub use catalogue::{import_receipt_signatures, role_signature};
 mod catalogue;
 pub use catalogue::request_publication_signature;
 pub use catalogue::catalogue_hooks;
@@ -204,7 +219,7 @@ pub mod scheduled;
 mod subject;
 pub use amendments::revision_statements;
 pub use jobs::{job_decision_hooks, job_decision_signatures};
-pub use jobs::{JobRevision, job_revision_hooks};
+pub use jobs::{JobCommand,job_command_hooks,JobRevision, job_revision_hooks};
 pub use jobs::{JOB_ROUTES, JobRequest, JobWrite, job_write_hooks};
 pub use jobs::{job_change_hooks, replanned_course_signatures};
 mod canonical;
@@ -212,6 +227,8 @@ mod consent_effects;
 mod contracts;
 mod editor;
 pub use editor::{edit_template_activity_hooks, exam_activity_hooks};
+mod intake_dao;
+pub use intake_dao::{IntakeWrite, intake_hooks};
 mod exchange;
 pub use exchange::{
     filled_job_activity_hooks, filled_job_statement, import_template_activity_hooks,

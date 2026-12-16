@@ -200,12 +200,10 @@ pub(super) async fn publish(
     version: i32,
     revision: i32,
 ) -> Result<PgQueryResult> {
-    sqlx::query(luminovia_backend::admin_activity::SCHEDULED_OFFER_UPDATE)
-        .bind(state)
-        .bind(version)
-        .bind(revision)
-        .execute(db)
-        .await
+    luminovia_backend::invoice_repository::worker_receipts_dao::publish_job(
+        db, state, version, revision,
+    )
+    .await
 }
 
 #[cfg(test)]

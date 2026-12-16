@@ -338,25 +338,21 @@ async fn publish(db: &mut PgConnection, key: &str, data: &Value, provisional: bo
         version
     };
     wire_read_dao::authorize(db, key).await?;
-    let (title, description, kind, venue): (String, String, String, Option<String>) =
-        sqlx::query_as(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_BLOCK_EDIT_JOBS,
-        )
-        .bind(key)
-        .bind(text(data, "title")?)
-        .bind(text(data, "description")?)
-        .bind(text(data, "terms")?)
-        .bind(fee)
-        .bind(text(data, "delivery_type")?)
-        .bind(data["location"].as_str())
-        .bind(next)
-        .bind(
-            crate::invoice_repository::single_capacity::Source::Training
-                .capacity(db, key)
-                .await?,
-        )
-        .fetch_one(&mut *db)
-        .await?;
+    use crate::invoice_repository::intake_dao;
+    let offer = intake_dao::Offer {
+        job: key,
+        title: text(data, "title")?,
+        description: text(data, "description")?,
+        terms: text(data, "terms")?,
+        fee,
+        delivery: text(data, "delivery_type")?,
+        location: data["location"].as_str(),
+        next,
+        capacity: crate::invoice_repository::single_capacity::Source::Training
+            .capacity(db, key)
+            .await?,
+    };
+    let (title, description, kind, venue) = intake_dao::edit_job(db, offer).await?;
     use crate::invoice_repository::schedule_webhooks as webhooks;
     let existing: Option<(String, String)> =
         crate::invoice_repository::projection_dao::block_edit_templates()
@@ -377,11 +373,7 @@ async fn publish(db: &mut PgConnection, key: &str, data: &Value, provisional: bo
         )
         .await?;
     }
-    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_BLOCK_EDIT_RUNS)
-        .bind(kind)
-        .bind(venue)
-        .execute(&mut *db)
-        .await?;
+    intake_dao::set_delivery(db, &kind, venue.as_deref()).await?;
     lifecycle(db, key, "published", json!({})).await
 }
 pub(super) async fn edit(db: &mut PgConnection, p: Edit) -> Result<Value> {

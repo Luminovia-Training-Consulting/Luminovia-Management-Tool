@@ -1,5 +1,5 @@
 //! Audited course assignments share their signatures with the installer.
-use crate::activity_facts_sql as facts;
+
 use crate::invoice_repository::builder::{statement, uuid};
 use crate::invoice_repository::jobs::change_activity_dao as changes_dao;
 use sea_query::{Expr, ExprTrait, Func, Query};
@@ -38,20 +38,14 @@ pub(super) async fn readiness(
     revision: Option<(i32, String)>,
     details: String,
 ) -> Result<()> {
-    if let Some((version, at)) = revision {
-        sqlx::query(facts::REPLAN_UPDATE)
-            .bind(location)
-            .bind(version)
-            .bind(at)
-            .execute(&mut *db)
-            .await?;
-    } else {
-        sqlx::query(facts::REPLAN_INSERT)
-            .bind(run)
-            .bind(location)
-            .execute(&mut *db)
-            .await?;
-    }
+    crate::invoice_repository::jobs::author_dao::ready(
+        false,
+        run,
+        location,
+        revision.as_ref().map(|(v, t)| (*v, t.as_str(), None)),
+    )
+    .apply(db)
+    .await?;
     let (sql, args) = statement(
         Query::insert()
             .into_table(("private", "replan_ready_events"))

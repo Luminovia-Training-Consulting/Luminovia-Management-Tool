@@ -238,35 +238,8 @@ pub(in crate::invoice_repository) async fn topics(
     if labels.windows(2).any(|w| w[0] == w[1]) {
         return Err(BAD);
     }
-    let mut kinds = Vec::with_capacity(labels.len());
-    let mut de = Vec::with_capacity(labels.len());
-    let mut en = Vec::with_capacity(labels.len());
-    for &(kind, german, english) in &labels {
-        kinds.push(kind);
-        de.push(german);
-        en.push(english);
-    }
-    // One extra row detects overflow. Consecutive ordinals prove every
-    // requested topic matched exactly once, including the last entry.
-    macro_rules! lookup {
-        ($view:literal) => {
-            concat!(r#"select i.ord,t.id::text
-                from unnest($1::text[],$2::text[],$3::text[]) with ordinality as i(kind,de,en,ord)
-                join private."#, $view, r#" t on t.kind collate "C"=i.kind
-                and t.label_de collate "C"=i.de and t.label_en collate "C"=i.en
-                order by i.ord,t.id limit 51 for share of t"#)
-        }
-    }
-    let statement = match scope {
-        TopicScope::Company => lookup!("order_import_topics"),
-        TopicScope::Catalogue => lookup!("plan_cat_topics"),
-    };
-    let found = sqlx::query_as::<_, (i64, String)>(statement)
-        .bind(kinds)
-        .bind(de)
-        .bind(en)
-        .fetch_all(db)
-        .await?;
+    // The DAO fetches one extra row to detect ambiguous matches.
+    let found = super::dao::topics(db, scope, &labels).await?;
     if found.len() != labels.len() {
         return Err(BAD);
     }

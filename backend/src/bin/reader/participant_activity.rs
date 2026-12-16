@@ -14,21 +14,34 @@ pub(super) fn install(
 ) -> io::Result<()> {
     let removal = fingerprint(&[
         sql::REVIEWED_UPDATED_PARTICIPANT_CHANGE_MEMBERSHIP_2,
+        luminovia_backend::invoice_repository::ScopedWrite::Remove.signature(),
         sql::UPDATED_ACADEMY_ROLE_PARTICIPANT_2,
         luminovia_backend::invoice_repository::academy_removal_signature(),
     ]);
+    let [create, update, cancel] =
+        *luminovia_backend::invoice_repository::registration_statements();
     let enrolment = fingerprint(&[
+        create,
+        update,
+        cancel,
         sql::CREATED_ENROL_WRITE_REGISTRATION,
         sql::CREATED_PATH_ENROL_COURSES,
+        luminovia_backend::invoice_repository::ScopedWrite::path_signature(),
         sql::REVIEWED_CREATED_PARTICIPANT_ASSIGN_ENROLMENTS,
+        luminovia_backend::invoice_repository::ScopedWrite::Assign.signature(),
         sql::REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION,
         sql::REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION_2,
         sql::REVIEWED_UPDATED_ACADEMY_ROLE_ENROLMENTS,
         luminovia_backend::invoice_repository::academy_enrolment_signature(),
         sql::REVIEWED_UPDATED_PARTICIPANT_CHANGE_ENROLMENTS,
+        luminovia_backend::invoice_repository::ScopedWrite::Revoke.signature(),
         sql::REVIEWED_UPDATED_PARTICIPANT_ASSIGN_ENROLMENTS,
+        luminovia_backend::invoice_repository::ScopedWrite::Restore.signature(),
     ]);
-    let worker = fingerprint(&[integration]);
+    let worker = fingerprint(&[
+        integration,
+        luminovia_backend::invoice_repository::scoped_worker_dao::enrol_signature(),
+    ]);
     let (prefix, role, writes) = if command {
         (
             "command",

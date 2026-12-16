@@ -147,15 +147,18 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     }
     let sql_hash = "encode(sha256(convert_to(current_query(),'UTF8')),'hex')";
     let allocate = digest(sql::CREATED_ALLOCATE_CLAIMS);
+let typed_allocate=digest(luminovia_backend::invoice_repository::JobCommand::Claim.signature());
     let plan = digest(sql::CREATED_PLAN_CAT_CLAIMS);
+    let typed_plan = digest(luminovia_backend::invoice_repository::RecordedWrite::Claim.signature());
     let import = digest(sql::CREATED_IMPORT_CLAIMS);
+    let typed_import=digest(luminovia_backend::invoice_repository::IntakeWrite::Claim.signature());
     let command = format!(
-        r#"(({sql_hash}='{allocate}' and current_setting('luminovia.claim_ledger',true)='rust-v1'
+        r#"(({sql_hash} in ('{allocate}','{typed_allocate}') and current_setting('luminovia.claim_ledger',true)='rust-v1'
  and current_setting('request.path',true) in ('/rpc/claim_job','/rpc/manual_assign_job','/rpc/manual_assign_job_with_exception',
  '/rpc/confirm_training_block_assignment','/rpc/claim_replacement','/rpc/replace_job_lecturer','/rpc/respond_job_substitution'))
  or (current_setting('luminovia.claim_ledger',true)='internal' and new.amount=0 and new.total_amount=0 and new.currency='EUR'
- and (({sql_hash}='{plan}' and current_setting('request.path',true)='/rpc/platform_json_plan')
- or ({sql_hash}='{import}' and current_setting('request.path',true) in ('/rpc/import_course_json','/rpc/import_course_json_batch_item')))))"#
+ and (({sql_hash} in ('{plan}','{typed_plan}') and current_setting('request.path',true)='/rpc/platform_json_plan')
+ or ({sql_hash} in ('{import}','{typed_import}') and current_setting('request.path',true) in ('/rpc/import_course_json','/rpc/import_course_json_batch_item')))))"#
     );
     for &(name, event, func, legacy) in HOOKS {
         let shape = format!("CREATE TRIGGER {name} {event} ON public.job_claims FOR EACH ROW");

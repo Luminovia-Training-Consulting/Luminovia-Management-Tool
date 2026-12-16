@@ -209,11 +209,12 @@ pub async fn register(
     .await?
     .ok_or(DENIED)?;
     let deployment = text(&row, "id")?;
-    if sqlx::query(crate::admin_activity::STAGED)
-        .bind(json!({"registration":deployment,"active":false}).to_string())
-        .execute(&mut *db)
-        .await?
-        .rows_affected()
+    if crate::invoice_repository::worker_receipts_dao::staged(
+        db,
+        json!({"registration":deployment,"active":false}).to_string(),
+    )
+    .await?
+    .rows_affected()
         != 1
     {
         return Err(DENIED);

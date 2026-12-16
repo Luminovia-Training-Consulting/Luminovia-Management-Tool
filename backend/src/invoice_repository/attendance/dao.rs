@@ -332,3 +332,64 @@ pub(super) fn roster(
     let (sql, args) = statement(q.union(UnionType::All, runs).union(UnionType::All, marks));
     sqlx::query_with(sql, args).fetch(db)
 }
+fn update_query(
+    mark: Mark<'_>,
+    status: Option<&str>,
+    previous: i32,
+    next: i32,
+    now: String,
+) -> sea_query::UpdateStatement {
+    let optional = |v: Option<String>| Expr::val(v).cast_as("text").cast_as("timestamptz");
+    Query::update()
+        .table(("private", "att_write_mark"))
+        .value("state", mark.state)
+        .value("minutes", mark.minutes)
+        .value("register_status", status.map(str::to_owned))
+        .value("arrival_at", optional(mark.arrival))
+        .value("departure_at", optional(mark.departure))
+        .value("staff_note", mark.note)
+        .value("version", next)
+        .value("updated_at", timestamp(now))
+        .and_where(Expr::col("version").eq(previous))
+        .returning_col("version")
+        .take()
+}
+pub fn mark_signature() -> &'static str {
+    static SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        statement(&update_query(
+            Mark {
+                session: "",
+                user: "",
+                state: "",
+                minutes: 0,
+                status: "",
+                arrival: None,
+                departure: None,
+                note: "",
+            },
+            None,
+            0,
+            1,
+            String::new(),
+        ))
+        .0
+        .0
+    });
+    &SQL
+}
+pub(super) async fn update(
+    db: &mut PgConnection,
+    mark: Mark<'_>,
+    status: Option<&str>,
+    previous: i32,
+    next: i32,
+) -> Result<Option<i32>, sqlx::Error> {
+    let (sql, args) = statement(&update_query(
+        mark,
+        status,
+        previous,
+        next,
+        jiff::Timestamp::now().to_string(),
+    ));
+    sqlx::query_scalar_with(sql, args).fetch_optional(db).await
+}

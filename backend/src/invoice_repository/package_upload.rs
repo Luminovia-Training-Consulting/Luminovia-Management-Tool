@@ -8,7 +8,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 
+mod dao;
 mod submissions;
+pub use dao::upload_submission_statement;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;
@@ -198,17 +200,7 @@ async fn reserve(db: &mut PgConnection, p: Package, h5p: bool) -> Result<Value> 
             return Err(CONFLICT);
         }
     } else {
-        let insert = if h5p {
-            "insert into private.upload_new_h5p(version_id,run_id,expected_sha256) values($1::text::uuid,$2::text::uuid,$3)"
-        } else {
-            "insert into private.upload_new_scorm(version_id,run_id,expected_sha256) values($1::text::uuid,$2::text::uuid,$3)"
-        };
-        sqlx::query(insert)
-            .bind(version)
-            .bind(run)
-            .bind(p.p_sha256)
-            .execute(db)
-            .await?;
+        dao::package(db, h5p, version, &run, p.p_sha256).await?;
     }
     Ok(result)
 }

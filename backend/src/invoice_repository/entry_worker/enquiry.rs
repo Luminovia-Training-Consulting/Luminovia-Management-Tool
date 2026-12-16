@@ -125,12 +125,13 @@ async fn persist_enquiry(
     {
         return Err(WorkerError::RateLimit);
     }
-    let id: String = sqlx::query_scalar(crate::admin_activity::ENQUIRY)
-        .bind(sender)
-        .bind(key)
-        .bind(payload.to_string())
-        .fetch_one(&mut *db)
-        .await?;
+    let id = crate::invoice_repository::worker_receipts_dao::receive(
+        db,
+        sender,
+        key,
+        payload.to_string(),
+    )
+    .await?;
     dao::received(db, &id).await?;
     Ok(json!(id))
 }

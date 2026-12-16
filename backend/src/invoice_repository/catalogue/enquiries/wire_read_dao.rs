@@ -1,8 +1,13 @@
-//! Read projections for enquiry options, inbox and detail.
+//! Enquiry projections, locked commands and their installer signatures.
 use super::{PgConnection, PgRow, Result};
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement, extension::postgres::PgExpr};
 
+use crate::invoice_repository::{
+    MAX_PAYMENTS,
+    activity_dao::{business, business_write, wire},
+};
+use std::sync::LazyLock;
 pub(super) enum Choice {
     Company,
     Template,
@@ -95,6 +100,123 @@ pub(super) async fn history(db: &mut PgConnection, key: &str) -> Result<Vec<PgRo
             .limit(50001),
     );
     Ok(sqlx::query_with(sql, args).fetch_all(db).await?)
+}
+
+fn detachment_query(run: &str, org: &str) -> SelectStatement {
+    Query::select()
+        .columns(["published", "kind"])
+        .expr_as(text("starts_at"), "starts_at")
+        .column("status")
+        .from(("private", "intake_detachment"))
+        .and_where(Expr::col("id").eq(uuid(run)))
+        .and_where(Expr::col("organisation_id").eq(uuid(org)))
+        .limit(MAX_PAYMENTS as u64 + 1)
+        .take()
+}
+pub(super) async fn visit(
+    db: &mut PgConnection,
+    run: &str,
+    org: &str,
+    visit: impl FnMut(PgRow) -> Result<()>,
+) -> Result<()> {
+    let (sql, args) = statement(&detachment_query(run, org));
+    crate::invoice_repository::period::visit_limited(db, sqlx::query_with(sql, args), visit).await
+}
+pub(in crate::invoice_repository) fn intake_signatures() -> &'static [&'static str] {
+    static WIRE: LazyLock<String> = LazyLock::new(|| statement(&detachment_query("", "")).0.0);
+    static BOTH: LazyLock<[&str; 2]> = LazyLock::new(|| {
+        [
+            crate::invoice_repository::amendments::INTAKE_DETACHMENT,
+            &WIRE,
+        ]
+    });
+    &*BOTH
+}
+pub(super) async fn lock(db: &mut PgConnection, exclusive: bool) -> Result<Option<PgRow>> {
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(text("payload"), "payload")
+            .columns(["status", "version"])
+            .expr_as(text("responsible_id"), "responsible_id")
+            .expr_as(text("organisation_id"), "organisation_id")
+            .expr_as(text("course_run_id"), "course_run_id")
+            .from(("private", "intake_write_rows"))
+            .lock(if exclusive {
+                sea_query::LockType::Update
+            } else {
+                sea_query::LockType::Share
+            }),
+    );
+    Ok(sqlx::query_with(sql, args).fetch_optional(db).await?)
+}
+#[derive(Default)]
+pub(super) struct Change<'a> {
+    pub status: &'a str,
+    pub assignee: Option<String>,
+    pub org: Option<String>,
+    pub run: Option<String>,
+    pub next: i32,
+    pub at: String,
+    pub version: i32,
+}
+impl Change<'_> {
+    fn query(self) -> sea_query::WithQuery {
+        let optional = |v: Option<String>| Expr::val(v).cast_as("text").cast_as("uuid");
+        let write = Query::update()
+            .table(("private", "intake_write_rows"))
+            .value("status", self.status.to_owned())
+            .value("responsible_id", optional(self.assignee))
+            .value("organisation_id", optional(self.org))
+            .value("course_run_id", optional(self.run))
+            .value("version", self.next)
+            .value(
+                "updated_at",
+                Expr::val(self.at).cast_as("text").cast_as("timestamptz"),
+            )
+            .and_where(Expr::col("version").eq(self.version))
+            .returning_col("id")
+            .take();
+        business_write(
+            write,
+            business(
+                "website_enquiries",
+                "updated",
+                Expr::col(("c", "id")).cast_as("uuid"),
+            ),
+            Some(Query::select().column("id").take()),
+        )
+    }
+    pub(super) async fn apply(self, db: &mut PgConnection) -> Result<Option<PgRow>> {
+        let (sql, args) = statement(&self.query());
+        Ok(sqlx::query_with(sql, args).fetch_optional(db).await?)
+    }
+}
+type Hook = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+);
+pub fn enquiry_hooks() -> &'static [Hook] {
+    static SQL: LazyLock<String> = LazyLock::new(|| wire(Change::default().query()));
+    static TEXT: LazyLock<[&str; 1]> = LazyLock::new(|| [&SQL]);
+    static HOOKS: LazyLock<[Hook; 1]> =
+        LazyLock::new(|| [("private.website_enquiries", "id", "all", &*TEXT)]);
+    &*HOOKS
+}
+#[test]
+fn command_fingerprints_are_independent_of_assignment_and_scope() {
+    assert_eq!(
+        intake_signatures()[1],
+        statement(&detachment_query("run", "company")).0.0
+    );
+    let write = Change {
+        assignee: Some("person".into()),
+        version: 9,
+        next: 10,
+        ..Default::default()
+    };
+    assert_eq!(enquiry_hooks()[0].3[0], wire(write.query()));
 }
 
 #[cfg(test)]

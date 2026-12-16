@@ -3,7 +3,7 @@
 use super::LIMIT;
 use crate::invoice_repository::{
     builder::{statement, text, uuid, uuid_set},
-    business_activity as activity,
+    scoped_activity_dao::Scoped,
 };
 use sea_query::{Expr, ExprTrait, JoinType, Order, Query};
 use sqlx::{IntoArguments, PgConnection, Result, postgres::PgRow};
@@ -44,18 +44,12 @@ pub(super) async fn change(
     user: &str,
     remove: bool,
 ) -> Result<bool> {
-    let query = if remove {
-        activity::REVIEWED_DELETED_ROSTER_REMOVE
+    let write = if remove {
+        Scoped::Drop(org, user)
     } else {
-        activity::REVIEWED_CREATED_ROSTER_ADD
+        Scoped::Add(org, user)
     };
-    Ok(sqlx::query(query)
-        .bind(org)
-        .bind(user)
-        .execute(db)
-        .await?
-        .rows_affected()
-        == 1)
+    Ok(write.execute(db).await?.rows_affected() == 1)
 }
 pub(super) async fn directory(
     db: &mut PgConnection,

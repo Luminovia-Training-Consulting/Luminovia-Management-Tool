@@ -8,6 +8,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 mod archive;
+mod write_dao;
+pub use write_dao::{material_restore_statement, material_statements};
 pub(super) mod dao;
 mod library;
 pub(super) mod metadata;

@@ -252,12 +252,9 @@ async fn close_assignment(db: &mut PgConnection, claim: &str) -> Result<()> {
     let milestone = crate::invoice_repository::course_hooks::Milestone::Released
         .arm(db, true)
         .await?;
-    if sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_RELEASE_WRITE_CLAIMS,
-    )
-    .execute(&mut *db)
-    .await?
-    .rows_affected()
+    if crate::invoice_repository::jobs::author_dao::release()
+        .apply(db)
+        .await?
         != 1
     {
         return Err(STALE);

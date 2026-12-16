@@ -160,9 +160,6 @@ pub(super) async fn insert_question(
 }
 
 fn create_settings_query(run: &str) -> sea_query::WithQuery {
-    use crate::invoice_repository::activity_dao::business;
-    use sea_query::{CommonTableExpression, WithQuery};
-
     let existing = Query::select()
         .expr(Expr::Constant(1_i32.into()))
         .from(("private", "ws_edit_settings"))
@@ -179,36 +176,7 @@ fn create_settings_query(run: &str) -> sea_query::WithQuery {
         .expect("one settings column")
         .returning(Query::returning().expr(uuid(run)));
 
-    let mut changed = CommonTableExpression::new();
-    changed.table_name("changed").column("target").query(write);
-    let mut transition = Query::insert();
-    transition
-        .into_table(("private", "command_transitions"))
-        .columns(["actor_id", "action", "resource_id"])
-        .select_from(
-            Query::select()
-                .expr(Func::cust("auth.uid"))
-                .expr(Expr::Constant("course.contact_changed".into()))
-                .expr(Expr::col("target"))
-                .from("changed")
-                .take(),
-        )
-        .expect("three transition columns");
-    let mut notified = CommonTableExpression::new();
-    notified.table_name("notified").query(transition);
-    let mut events = Query::insert();
-    events
-        .into_table(("private", "command_business_activity"))
-        .columns(["actor_id", "action", "resource_id", "resource_kind"])
-        .select_from(business(
-            "course_workspace_settings",
-            "created",
-            Expr::col(("c", "target")),
-        ))
-        .expect("four activity columns");
-    let mut query = WithQuery::new();
-    query.cte(changed).cte(notified).query(events);
-    query
+    crate::invoice_repository::course_edit_dao::contact_events(write)
 }
 
 pub(super) fn create_settings_sql() -> String {

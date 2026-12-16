@@ -100,6 +100,7 @@ const HOOKS: &[Hook] = &[
 ];
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
+    const PRIOR: &str = "luminovia_learning_transition_prior";
     const PREVIOUS: &str = "luminovia_learning_transition_previous";
     const PROBE: &str = "luminovia_learning_transition_check";
     for Hook {
@@ -116,15 +117,20 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         let original = format!(
             "(session_user='{login}'::name and current_user='authenticated'::name and pg_trigger_depth()=0 and ({guard})) is not true"
         );
-        let condition = super::writers::activity_guard(&original);
+        let prior = super::writers::activity_guard(&original);
+        let mark = "starts_with(current_query(),'update private.att_write_mark set state=$1,minutes=$2,register_status=$3,')";
+        let signed = super::participant_hooks::fingerprint(&[luminovia_backend::invoice_repository::mark_signature()]);
+        let condition = prior.replace(mark, &format!("({mark} or {signed})"));
         writeln!(
             out,
             r#"create trigger {PREVIOUS} {event} on {table} for each row
 when ({original}) execute function private.{routine}();
+create trigger {PRIOR} {event} on {table} for each row
+when ({prior}) execute function private.{routine}();
 create trigger {PROBE} {event} on {table} for each row
 when ({condition}) execute function private.{routine}();
 select (case when exists(select from pg_trigger t join pg_proc p on p.oid=t.tgfoid
- join pg_language l on l.oid=p.prolang join pg_trigger probe on probe.tgrelid=t.tgrelid and probe.tgname in ('{PROBE}','{PREVIOUS}')
+ join pg_language l on l.oid=p.prolang join pg_trigger probe on probe.tgrelid=t.tgrelid and probe.tgname in ('{PROBE}','{PREVIOUS}','{PRIOR}')
  where t.tgrelid='{table}'::regclass and t.tgname='{name}' and not t.tgisinternal and t.tgenabled='O'
  and t.tgfoid=to_regprocedure('private.{routine}()') and l.lanname='plpgsql'
  and p.prokind='f' and p.provolatile='v' and p.proparallel='u' and not p.proretset and not p.proisstrict
@@ -134,6 +140,7 @@ select (case when exists(select from pg_trigger t join pg_proc p on p.oid=t.tgfo
  or pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(probe.oid),'CREATE TRIGGER '||probe.tgname||' ','CREATE TRIGGER {name} ')))
  then '{login}' else '' end)::regrole;
 drop trigger {PREVIOUS} on {table};
+drop trigger {PRIOR} on {table};
 drop trigger {PROBE} on {table};
 create or replace trigger {name} {event} on {table} for each row
 when ({condition}) execute function private.{routine}();

@@ -10,6 +10,7 @@ use std::{sync::Arc, time::Duration};
 use tokio::sync::OnceCell;
 use zeroize::ZeroizeOnDrop;
 mod envelope;
+mod login_dao;
 mod wire_read_dao;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
@@ -40,15 +41,12 @@ pub(super) async fn scoped<T>(repo: &InvoiceRepository, f: impl Future<Output = 
 }
 impl InvoiceRepository {
     pub async fn with_chat_keys(mut self, options: PgConnectOptions) -> Result<Self> {
-        let pool=PgPoolOptions::new().max_connections(2).acquire_timeout(Duration::from_secs(2)).after_connect(|db,_|Box::pin(async move{
- let row=sqlx::query("select 1 from pg_catalog.pg_roles r where r.rolname=session_user and current_user=session_user and r.rolcanlogin and not(r.rolsuper or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls or r.rolinherit)
- and not exists(select from pg_catalog.pg_auth_members m where r.oid in(m.member,m.roleid)) and not has_table_privilege((select c.oid from pg_class c join pg_namespace n on c.relnamespace=n.oid where n.nspname='vault' and c.relname='decrypted_secrets'),'SELECT')
- and has_table_privilege('private.chat_backend_keys','SELECT')").fetch_optional(&mut *db).await?;
- if row.is_none(){return Err(sqlx::Error::Protocol("invalid content key login".into()))}
- sqlx::query("set default_transaction_read_only=on").execute(&mut *db).await?;
- sqlx::query("set statement_timeout='2s'").execute(db).await?;
- Ok(())
- })).connect_with(options).await?;
+        let pool = PgPoolOptions::new()
+            .max_connections(2)
+            .acquire_timeout(Duration::from_secs(2))
+            .after_connect(|db, _| Box::pin(login_dao::configure(db)))
+            .connect_with(options)
+            .await?;
         self.chat_keys = Some(pool);
         Ok(self)
     }

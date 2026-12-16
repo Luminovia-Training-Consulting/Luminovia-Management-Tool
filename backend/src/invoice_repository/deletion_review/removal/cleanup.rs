@@ -12,22 +12,7 @@ pub(in crate::invoice_repository::deletion_review) struct Cleanup {
     notices: Vec<String>,
 }
 
-async fn keys(db: &mut PgConnection, s: &Scope, table: &str, key: &str) -> Result<Vec<String>> {
-    let Some(filter) = s.selector(table) else {
-        return Ok(Vec::new());
-    };
-    let sql =
-        format!("select x.{key}::text from {table} x where {filter} order by x.{key} limit 50001");
-    checked(
-        sqlx::query_scalar::<_, String>(AssertSqlSafe(sql))
-            .persistent(false)
-            .fetch_all(db)
-            .await?,
-    )?
-    .iter()
-    .map(|id| uuid(id))
-    .collect()
-}
+use selection_dao::cleanup_keys as keys;
 
 impl Cleanup {
     async fn capture(db: &mut PgConnection, s: &Scope) -> Result<Self> {
@@ -68,18 +53,7 @@ impl Cleanup {
             ("private.notification_email_outbox", "notification_id"),
             ("private.notification_push_outbox", "notification_id"),
         ] {
-            let selected = scope.selector(table).unwrap_or_else(|| "false".into());
-            let sql = format!(
-                "select 1 from {table} x where x.{key}=any($1::text[]::uuid[])
-                                and ({selected}) is not true limit 1"
-            );
-            if sqlx::query(AssertSqlSafe(sql))
-                .persistent(false)
-                .bind(&self.notices)
-                .fetch_optional(&mut *db)
-                .await?
-                .is_some()
-            {
+            if selection_dao::missing(db, scope, table, key, &self.notices).await? {
                 missing.push((table, key));
             }
         }

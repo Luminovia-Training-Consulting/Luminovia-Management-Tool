@@ -101,7 +101,12 @@ pub(super) async fn confirm(
         .rows_affected()
         == 1)
 }
+#[derive(Clone, Copy)]
 pub(super) enum Resource<'a> {
+    Import {
+        audience: &'a str,
+        category: &'a str,
+    },
     Evidence,
     Plan {
         audience: &'a str,
@@ -121,8 +126,15 @@ fn resource_query(run: &str, version: &str, scope: Resource<'_>) -> WithQuery {
                 Expr::val("report"),
                 Func::cust("auth.uid").into(),
             ]),
-        Resource::Plan { audience, category } => insert
-            .into_table(("private", "plan_cat_resources"))
+        Resource::Plan { audience, category } | Resource::Import { audience, category } => insert
+            .into_table((
+                "private",
+                if matches!(scope, Resource::Import { .. }) {
+                    "import_resources"
+                } else {
+                    "plan_cat_resources"
+                },
+            ))
             .columns([
                 "run_id",
                 "version_id",
@@ -158,7 +170,7 @@ pub(super) async fn resource(
     sqlx::query_scalar_with(sql, args).fetch_one(db).await
 }
 pub fn course_state_statements(table: &str) -> &'static [&'static str] {
-    static SQL: LazyLock<[String; 5]> = LazyLock::new(|| {
+    static SQL: LazyLock<[String; 6]> = LazyLock::new(|| {
         [
             audit_query("", "", String::new(), String::new(), ""),
             ensure_query(""),
@@ -172,10 +184,18 @@ pub fn course_state_statements(table: &str) -> &'static [&'static str] {
                     category: "",
                 },
             ),
+            resource_query(
+                "",
+                "",
+                Resource::Import {
+                    audience: "",
+                    category: "",
+                },
+            ),
         ]
         .map(wire)
     });
-    static LIST: LazyLock<[&str; 5]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
+    static LIST: LazyLock<[&str; 6]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
     match table {
         "course_attendance_audit" => &LIST[..1],
         "course_readiness_settings" => &LIST[1..3],

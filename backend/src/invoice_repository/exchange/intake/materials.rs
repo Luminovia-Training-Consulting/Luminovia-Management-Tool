@@ -112,22 +112,31 @@ impl Import {
                     {
                         return Err(DENIED);
                     }
-                    let changed=sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_IMPORT_UPLOADS)
-                        .bind(&file.audience).bind(&target.job).bind(row.try_get::<&str,_>("id")?).bind(version).execute(&mut *db).await?;
-                    if changed.rows_affected() != 1 {
+                    let changed = crate::invoice_repository::intake_dao::attach(
+                        db,
+                        &file.audience,
+                        &target.job,
+                        row.try_get("id")?,
+                        version,
+                    )
+                    .await?;
+                    if changed != 1 {
                         return Err(DENIED);
                     }
                 } else {
                     crate::invoice_repository::course_ownership::sharing(db, &target.run, version)
                         .await?;
-                    let resource: String =
-                        sqlx::query_scalar(crate::activity_facts_sql::IMPORT_FILE)
-                            .bind(&target.run)
-                            .bind(version)
-                            .bind(&file.audience)
-                            .bind(&file.category)
-                            .fetch_one(&mut *db)
-                            .await?;
+                    use crate::invoice_repository::course_state_dao::{Resource, resource};
+                    let resource = resource(
+                        db,
+                        &target.run,
+                        version,
+                        Resource::Import {
+                            audience: &file.audience,
+                            category: &file.category,
+                        },
+                    )
+                    .await?;
                     crate::invoice_repository::course_ownership::shared(db).await?;
                     audit(
                         db,

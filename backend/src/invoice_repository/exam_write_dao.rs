@@ -163,7 +163,7 @@ type Hook = (
     &'static str,
     &'static [&'static str],
 );
-static SQL: LazyLock<[String; 7]> = LazyLock::new(|| {
+static SQL: LazyLock<[String; 9]> = LazyLock::new(|| {
     let sample = || Schedule {
         run: "",
         title: "",
@@ -180,9 +180,11 @@ static SQL: LazyLock<[String; 7]> = LazyLock::new(|| {
         wire(Mode::Without.query(1, String::new())),
         wire(sample().query(None)),
         wire(sample().query(Some(2))),
+        wire(grade(2, 1, None)),
+        wire(grade(2, 1, Some(String::new()))),
     ]
 });
-static SIGNATURES: LazyLock<[&str; 7]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
+static SIGNATURES: LazyLock<[&str; 9]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
 pub fn exam_write_hooks() -> &'static [Hook] {
     static HOOKS: LazyLock<[Hook; 2]> = LazyLock::new(|| {
         [
@@ -223,4 +225,29 @@ fn signed_exam_commands_are_independent_of_values() {
         exam_requirement_signature()
     );
     assert!(exam_write_hooks()[0].3[3].contains("DO NOTHING"));
+}
+
+pub(super) fn grade(next: i32, version: i32, published_at: Option<String>) -> WithQuery {
+    let mut change = Query::update();
+    change
+        .table(("private", "timed_grade_exam"))
+        .value("version", next);
+    if let Some(at) = published_at {
+        change.value("published_at", time(at));
+    }
+    event(
+        change
+            .and_where(Expr::col("version").eq(version))
+            .and_where(Expr::col("published_at").is_null())
+            .returning_col("run_id")
+            .take(),
+        EXAMS,
+        "updated",
+    )
+}
+#[test]
+fn publishing_and_saving_are_separate_unsigned_value_shapes() {
+    assert_eq!(wire(grade(19, 18, None)), SIGNATURES[7]);
+    assert_eq!(wire(grade(19, 18, Some("now".into()))), SIGNATURES[8]);
+    assert_ne!(SIGNATURES[7], SIGNATURES[8]);
 }

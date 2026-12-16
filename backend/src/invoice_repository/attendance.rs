@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 mod dao;
+pub use dao::mark_signature;
 mod lessons;
 mod marks;
 pub(super) use marks::AttendanceSnapshot;

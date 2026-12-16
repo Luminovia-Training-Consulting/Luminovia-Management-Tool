@@ -91,9 +91,26 @@ pub(super) fn mark(out: &mut impl Write, view: &str, login: &str) -> io::Result<
 }
 
 impl Producer {
+    fn service_signature(&self) -> Option<&'static str> {
+        use luminovia_backend::invoice_repository::scoped_worker_dao;
+        match self.view {
+            "private.ciw_journal_event" => Some(scoped_worker_dao::integration_signature()),
+            "private.billing_worker_audit" => Some(scoped_worker_dao::audit_signature()),
+            _ => None,
+        }
+    }
     fn signatures(&self) -> String {
         let current = luminovia_backend::invoice_repository::deletion_audit_statements(self.view);
-        let signed = signature(self.statements.iter().chain(current.iter()).copied());
+        let launch = (self.view == "private.lw_audit")
+            .then(luminovia_backend::invoice_repository::worker_receipts_dao::staged_signature);
+        let signed = signature(
+            self.statements
+                .iter()
+                .chain(current.iter())
+                .copied()
+                .chain(launch)
+                .chain(self.service_signature()),
+        );
         // Digest-only compatibility for the immediately preceding deletion
         // writers. Both the trigger and the destination use these same gates.
         let prior: &[&str] = match self.view {
@@ -154,7 +171,10 @@ impl Producer {
             .trim()
             .strip_suffix(" with local check option")
             .unwrap_or(filter.1.trim());
-        let signed = self.guard(login, &signature([statement].into_iter()));
+        let signed = self.guard(
+            login,
+            &signature([statement].into_iter().chain(self.service_signature())),
+        );
         let grantee = self.grantee(login);
         writeln!(
             out,

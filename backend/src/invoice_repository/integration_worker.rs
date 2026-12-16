@@ -7,10 +7,9 @@
 //! so authenticated unsuccessful operations still count against the key.
 pub mod http;
 mod wire_read_dao;
+use super::scoped_worker_dao;
 use super::{ReadError, period::utc};
 use crate::company_integration::{is_participant_id, is_uuid};
-#[path = "../enrolment_sql.rs"]
-mod enrolment_sql;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgConnection, Postgres, Row, Transaction};
@@ -247,26 +246,11 @@ async fn create(db: &mut PgConnection, key: &str) -> WriteResult {
         crate::invoice_repository::projection_dao::ciw_target()
             .record_one(&mut *db)
             .await?;
-    changed(
-        sqlx::query(enrolment_sql::INTEGRATION_ENROL)
-            .bind(&course)
-            .bind(&user)
-            .bind(&actor)
-            .bind(crate::invoice_repository::period::write_time())
-            .execute(&mut *db)
-            .await?,
-    )?;
+    changed(scoped_worker_dao::register(db, &course, &user, &actor).await?)?;
     super::academy_capacity::finish(db).await?;
     let details =
         json!({"status":"enrolled","previous":null,"user_id":user,"integration_key_id":key});
-    changed(
-        sqlx::query(crate::admin_activity::INTEGRATION)
-            .bind(actor)
-            .bind(course)
-            .bind(details.to_string())
-            .execute(&mut *db)
-            .await?,
-    )?;
+    changed(scoped_worker_dao::journal(db, &actor, &course, details.to_string()).await?)?;
     let rooms = wire_read_dao::rooms(db).await?;
     for room in rooms {
         grant(db, &room, &user).await?;

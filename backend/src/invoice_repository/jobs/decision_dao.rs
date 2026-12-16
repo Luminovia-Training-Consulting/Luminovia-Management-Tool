@@ -11,10 +11,19 @@ fn revise(write: UpdateStatement, table: &'static str, view: &'static str) -> Mu
     revise_as(write, table, view, Expr::Constant(1.into()))
 }
 pub(super) fn revise_as(
+    write: UpdateStatement,
+    table: &'static str,
+    view: &'static str,
+    result: Expr,
+) -> Mutation {
+    revise_key(write, table, view, result, "id")
+}
+pub(super) fn revise_key(
     mut write: UpdateStatement,
     table: &'static str,
     view: &'static str,
     result: Expr,
+    key: &'static str,
 ) -> Mutation {
     write.returning_all();
     let fields = |alias: &'static str| {
@@ -22,16 +31,16 @@ pub(super) fn revise_as(
             .sub(Expr::Constant("updated_at".into()).cast_as("text"))
             .sub(Expr::Constant("last_seen_at".into()).cast_as("text"))
     };
-    let mut event = business(table, "updated", Expr::col(("c", "id")));
+    let mut event = business(table, "updated", Expr::col(("c", key)));
     event
         .join_as(
             JoinType::LeftJoin,
             ("private", view),
             "previous",
-            Expr::col(("c", "id")).equals(("previous", "id")),
+            Expr::col(("c", key)).equals(("previous", key)),
         )
         .and_where(
-            Expr::col(("previous", "id"))
+            Expr::col(("previous", key))
                 .is_null()
                 .or(fields("c").ne(fields("previous"))),
         );

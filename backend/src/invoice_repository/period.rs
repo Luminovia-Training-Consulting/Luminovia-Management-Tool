@@ -78,16 +78,6 @@ pub(super) fn date(s: &str) -> Option<Date> {
     let d = s.parse::<Date>().ok()?;
     (s == d.to_string() && ("1900-01-01"..="2200-01-01").contains(&s)).then_some(d)
 }
-/// The final SQL parameter must be LIMIT. Fetch one extra row per source
-/// to reject partial reports, without retaining a second copy of the input.
-pub(super) async fn bounded_rows(
-    db: &mut sqlx::PgConnection,
-    query: sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
-    mut visit: impl FnMut(sqlx::postgres::PgRow) -> Result<(), ReadError>,
-) -> Result<(), ReadError> {
-    visit_limited(db, query.bind(MAX_PAYMENTS as i64 + 1), &mut visit).await
-}
-
 pub(super) async fn visit_limited<A: sqlx::IntoArguments<sqlx::Postgres>>(
     db: &mut sqlx::PgConnection,
     query: sqlx::query::Query<'_, sqlx::Postgres, A>,

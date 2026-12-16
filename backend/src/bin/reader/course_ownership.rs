@@ -49,21 +49,23 @@ pub(super) fn command(predicate: &str) -> String {
     let share = digest(sql::SHARE);
     let typed_share = digest(luminovia_backend::invoice_repository::workspace_share_signature());
     let publish = digest(sql::PUBLISH);
-    let [typed_file, typed_plan] = luminovia_backend::invoice_repository::course_state_statements("course_resources") else { unreachable!("fixed file and plan writers") };
+    let typed_publish = digest(luminovia_backend::invoice_repository::material_statements()[0]);
+    let [typed_file, typed_plan, typed_import] = luminovia_backend::invoice_repository::course_state_statements("course_resources") else { unreachable!("fixed file and plan writers") };
     let (typed_file, typed_plan) = (digest(typed_file), digest(typed_plan));
     let file = digest(sql::FILE);
     let plan = digest(sql::PLAN);
     let import = digest(sql::IMPORT_FILE);
+    let typed_import = digest(typed_import);
     format!(
         r#"({predicate}) and (
         (current_setting('request.path',true)='/rpc/course_workspace_action' and
          ({key} in ('{share}','{typed_share}') or current_query()=$ws$update private.ws_lock_resource set category=$1,removed_at=null where id=$2::text::uuid returning id$ws$))
         or (current_setting('request.path',true) in ('/rpc/reuse_course_material','/rpc/academy_course_material_action') and
-         ({key}='{publish}' or current_query()=$pub$update private.material_publish_shares set category=$1,removed_at=null returning id::text$pub$))
+         ({key} in ('{publish}','{typed_publish}') or current_query()=$pub$update private.material_publish_shares set category=$1,removed_at=null returning id::text$pub$))
         or (current_setting('request.path',true)='/rpc/attach_course_session_evidence' and
          ({key} in ('{file}','{typed_file}') or current_query()=$file$update private.filing_resources set removed_at=null where id=$1::text::uuid$file$))
         or (current_setting('request.path',true)='/rpc/platform_json_plan' and {key} in ('{plan}','{typed_plan}'))
-        or (current_setting('request.path',true) in ('/rpc/import_course_json','/rpc/import_course_json_batch_item') and {key}='{import}'))"#
+        or (current_setting('request.path',true) in ('/rpc/import_course_json','/rpc/import_course_json_batch_item') and {key} in ('{import}','{typed_import}')))"#
     )
 }
 

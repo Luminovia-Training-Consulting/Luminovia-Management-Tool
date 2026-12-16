@@ -17,9 +17,3 @@ pub(crate) const FINISHED: &str =
        insert into private.relay_delivery_events(id,action,resource_id,created_at)
        select $6::text::uuid,$7,id,$5::text::timestamptz from changed where $6::text is not null
        on conflict(id) do nothing) select 1 from changed";
-pub(crate) const WEBHOOK: &str =
-    "with changed as (update private.webhook_queue set state=$3,lease_token=null,available_at=$4::text::timestamptz
-       where id=$1::text::uuid and lease_token=$2::text::uuid and state='pending' and available_at>statement_timestamp() returning id), recorded as (
-       insert into private.webhook_delivery_events(id,action,resource_id,created_at)
-       select $5::text::uuid,$6,id,$7::text::timestamptz from changed where $5::text is not null
-       on conflict(id) do nothing) select 1 from changed";

@@ -4,6 +4,8 @@ use crate::invoice_repository::{
     period::{Cursor, bounded, stamp},
     records::instant,
 };
+pub use wire_read_dao::enquiry_hooks;
+pub(in crate::invoice_repository) use wire_read_dao::intake_signatures;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Key {
@@ -110,26 +112,20 @@ async fn detachable(db: &mut PgConnection, run: &str, org: &str) -> Result<bool>
     let mut course = false;
     let mut blocked = false;
     let mut earliest = None;
-    crate::invoice_repository::period::bounded_rows(
-        db,
-        sqlx::query(crate::invoice_repository::amendments::INTAKE_DETACHMENT)
-            .bind(run)
-            .bind(org),
-        |row| {
-            match text(&row, "kind")? {
-                "course" => course = !flag(&row, "published")?,
-                "session" => {
-                    if let Some(raw) = optional(&row, "starts_at")? {
-                        let time = stamp(raw)?;
-                        earliest = Some(earliest.map_or(time, |old: Timestamp| old.min(time)));
-                    }
+    wire_read_dao::visit(db, run, org, |row| {
+        match text(&row, "kind")? {
+            "course" => course = !flag(&row, "published")?,
+            "session" => {
+                if let Some(raw) = optional(&row, "starts_at")? {
+                    let time = stamp(raw)?;
+                    earliest = Some(earliest.map_or(time, |old: Timestamp| old.min(time)));
                 }
-                "job" => blocked |= !matches!(text(&row, "status")?, "draft" | "archived"),
-                _ => blocked = true,
             }
-            Ok(())
-        },
-    )
+            "job" => blocked |= !matches!(text(&row, "status")?, "draft" | "archived"),
+            _ => blocked = true,
+        }
+        Ok(())
+    })
     .await?;
     Ok(course && !blocked && earliest.is_none_or(|t| t > Timestamp::now()))
 }
@@ -180,12 +176,7 @@ pub(super) struct Command {
 }
 pub(super) async fn lock(db: &mut PgConnection, key: &str, exclusive: bool) -> Result<PgRow> {
     local_context!(&mut *db, "enquiry_id" => key).await?;
-    let sql = if exclusive {
-        "select payload::text,status,version,responsible_id::text,organisation_id::text,course_run_id::text from private.intake_write_rows for update"
-    } else {
-        "select payload::text,status,version,responsible_id::text,organisation_id::text,course_run_id::text from private.intake_write_rows for share"
-    };
-    sqlx::query(sql).fetch_optional(db).await?.ok_or(DENIED)
+    wire_read_dao::lock(db, exclusive).await?.ok_or(DENIED)
 }
 pub(super) async fn active_client(db: &mut PgConnection, org: &str) -> Result<()> {
     crate::invoice_repository::row_dao::intake_write_clients(org)
@@ -371,17 +362,18 @@ pub(super) async fn manage(db: &mut PgConnection, args: Command) -> Result<Value
         }
         _ => return Err(BAD),
     }
-    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_INTAKE_WRITE_ROWS)
-        .bind(status)
-        .bind(assignee)
-        .bind(org)
-        .bind(run)
-        .bind(next)
-        .bind(utc(Timestamp::now()))
-        .bind(version)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(STALE)?;
+    wire_read_dao::Change {
+        status,
+        assignee,
+        org,
+        run,
+        next,
+        at: utc(Timestamp::now()),
+        version,
+    }
+    .apply(db)
+    .await?
+    .ok_or(STALE)?;
     crate::invoice_repository::insert_dao::intake_write_receipts(
         &mut *db,
         &req,

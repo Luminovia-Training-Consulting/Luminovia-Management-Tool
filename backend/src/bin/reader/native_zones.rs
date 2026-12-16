@@ -98,6 +98,17 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
             .chain(typed)
             .chain(accounts.iter().filter(|_| table == "profiles"))
             .copied()
+            .chain((table == "jobs").then(|| luminovia_backend::invoice_repository::RecordedWrite::Record.signature()))
+            .chain(match table {
+                "profiles" => Some(luminovia_backend::invoice_repository::ScopedWrite::Profile.signature()),
+                "organisations" => Some(luminovia_backend::invoice_repository::ScopedWrite::Company.signature()),
+                _ => None,
+            })
+            .chain((table=="jobs").then(||luminovia_backend::invoice_repository::IntakeWrite::BlockJob.signature()))
+            .chain((table=="course_runs").then(||luminovia_backend::invoice_repository::IntakeWrite::BlockRun.signature()))
+            .chain((table=="course_runs").then(||luminovia_backend::invoice_repository::IntakeWrite::Run.signature()))
+            .chain(commands.iter().filter_map(|s| luminovia_backend::invoice_repository::CourseWrite::replacement(s)))
+            .chain(commands.iter().filter_map(|s| luminovia_backend::invoice_repository::JobCommand::replacement(s)))
             .chain(
                 (table == "jobs")
                     .then(|| luminovia_backend::invoice_repository::JobRevision::Edit.signature()),
@@ -106,7 +117,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
                 (table == "organisations")
                     .then(|| luminovia_backend::invoice_repository::JobWrite::Company.signature()),
             )
-            .map(|sql| format!("'{:x}'", Sha256::digest(sql.as_bytes())))
+            .chain([luminovia_backend::invoice_repository::JobCommand::Offer.signature(),luminovia_backend::invoice_repository::JobCommand::CopyOffer.signature(),luminovia_backend::invoice_repository::JobCommand::Sick.signature()].into_iter().filter(|_|table=="jobs")).map(|sql| format!("'{:x}'", Sha256::digest(sql.as_bytes())))
             .collect::<Vec<_>>()
             .join(",");
         let name = format!("{table}_time_zone");

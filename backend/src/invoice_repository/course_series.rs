@@ -125,11 +125,7 @@ async fn settings(
     overrides: bool,
 ) -> Result<()> {
     if let Some(key) = contact {
-        sqlx::query(crate::invoice_repository::business_activity::CREATED_CALENDAR_WORKSPACE)
-            .bind(run)
-            .bind(key)
-            .execute(&mut *db)
-            .await?;
+        crate::invoice_repository::CourseWrite::workspace(db, run, key).await?;
     }
     if defaults.is_object() {
         crate::invoice_repository::insert_dao::calendar_delivery(

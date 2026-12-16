@@ -28,11 +28,19 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         "session_user='{login}'::name and current_user='authenticated' and current_setting('request.method',true)='POST'"
     );
     let rotation = super::participant_hooks::fingerprint(&[luminovia_backend::PUSH_KEY_ROTATION]);
+    use luminovia_backend::invoice_repository::mail_worker::{RelayChannel, disable_signature};
     let relay = super::participant_hooks::fingerprint(&[
+        disable_signature(),
         luminovia_backend::invoice_repository::mail_worker::DISABLE_GONE,
     ]);
-    let email = super::notification_create::relay_gate(luminovia_backend::reminder_sql::EMAIL);
-    let push = super::notification_create::relay_gate(luminovia_backend::reminder_sql::PUSH);
+    let email = super::notification_create::relay_gate(
+        luminovia_backend::reminder_sql::EMAIL,
+        RelayChannel::Email.signature(),
+    );
+    let push = super::notification_create::relay_gate(
+        luminovia_backend::reminder_sql::PUSH,
+        RelayChannel::Push.signature(),
+    );
     let epoch = "((old.version IS DISTINCT FROM new.version) OR ((old.enabled AND old.activation) IS DISTINCT FROM (new.enabled AND new.activation)))";
     let downgrade = r#"(((old.terms -> 'modules'::text) = '["lms"]'::jsonb) AND ((new.terms -> 'modules'::text) = '["lms-standard"]'::jsonb))"#;
     for (name,event,table,func,args,predicate,skip) in [

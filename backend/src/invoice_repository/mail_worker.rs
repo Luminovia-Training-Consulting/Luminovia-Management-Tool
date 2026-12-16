@@ -13,9 +13,12 @@ pub use prepare::{
 };
 mod execute;
 mod reminder_delivery;
+pub use reminder_delivery::RelayChannel;
 mod reminders;
 pub use execute::execute;
+pub use reminders::reminder_signature;
 mod outbox;
+pub use outbox::disable_signature;
 pub use outbox::{
     DISABLE_GONE, Lease, finish_notification_email, finish_notification_push,
     lease_notification_emails, lease_notification_push,

@@ -616,7 +616,7 @@ type Hook = (
     &'static [&'static str],
 );
 pub fn catalogue_hooks() -> &'static [Hook] {
-    static SQL: LazyLock<[String; 22]> = LazyLock::new(|| {
+    static SQL: LazyLock<[String; 23]> = LazyLock::new(|| {
         [
             wire(category_query(None, "", "", "", false, "")),
             wire(category_query(Some(""), "", "", "", false, "")),
@@ -640,10 +640,11 @@ pub fn catalogue_hooks() -> &'static [Hook] {
             wire(publish_query("", None, String::new(), "")),
             wire(save_contact_query(None, "", [""; 5], None)),
             wire(save_contact_query(Some(""), "", [""; 5], None)),
+            wire(role_query("", vec![])),
         ]
     });
-    static TEXT: LazyLock<[&str; 22]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
-    static HOOKS: LazyLock<[Hook; 14]> = LazyLock::new(|| {
+    static TEXT: LazyLock<[&str; 23]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
+    static HOOKS: LazyLock<[Hook; 15]> = LazyLock::new(|| {
         [
             ("public.knowledge_categories", "id", "all", &TEXT[0..2]),
             ("private.course_classes", "id", "all", &TEXT[2..3]),
@@ -689,6 +690,7 @@ pub fn catalogue_hooks() -> &'static [Hook] {
             ),
             ("private.client_course_requests", "id", "all", &TEXT[19..20]),
             ("public.organisation_contacts", "id", "all", &TEXT[20..22]),
+            ("public.user_roles", "user_id", "all", &TEXT[22..]),
         ]
     });
     &*HOOKS
@@ -741,4 +743,117 @@ fn signed_shapes_bind_all_data() {
         wire(placement_query("org", "user", "link", Some("class"))),
         hooks[4].3[0]
     );
+}
+
+fn import_query(key: &str, hash: Vec<u8>) -> WithQuery {
+    let insert = Query::insert()
+        .into_table(("private", "table_input_receipts"))
+        .columns(["actor_id", "row_key", "fingerprint"])
+        .values_panic([Func::cust("auth.uid").into(), uuid(key), Expr::val(hash)])
+        .returning_col("row_key")
+        .take();
+    crate::invoice_repository::activity_dao::state_write_for(
+        insert,
+        "import.row_applied",
+        Expr::col("row_key"),
+        None,
+    )
+}
+pub(super) async fn import_receipt(
+    db: &mut PgConnection,
+    key: &str,
+    hash: Vec<u8>,
+) -> Result<(), sqlx::Error> {
+    let (sql, args) = statement(&import_query(key, hash));
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}
+pub fn import_receipt_signatures() -> &'static [&'static str] {
+    static SQL: LazyLock<String> = LazyLock::new(|| wire(import_query("", vec![])));
+    static TEXT: LazyLock<[&str; 1]> = LazyLock::new(|| [&SQL]);
+    &*TEXT
+}
+fn role_query(user: &str, roles: Vec<String>) -> WithQuery {
+    use sea_query::{CommonTableExpression, OnConflict, UnionType, extension::postgres::PgFunc};
+    let view = ("private", "grant_edit_roles");
+    let role_values = Expr::val(roles).cast_as("text[]");
+    let remove = Query::delete()
+        .from_table(view)
+        .and_where(Expr::col("user_id").eq(uuid(user)))
+        .and_where(Expr::col("role").eq(PgFunc::any(role_values.clone())).not())
+        .returning_col("user_id")
+        .take();
+    let add = Query::insert()
+        .into_table(view)
+        .columns(["user_id", "role"])
+        .select_from(
+            Query::select()
+                .expr(uuid(user))
+                .expr(Func::cust("unnest").arg(role_values))
+                .take(),
+        )
+        .expect("role projection")
+        .on_conflict(OnConflict::new().do_nothing().to_owned())
+        .returning_col("user_id")
+        .take();
+    let events = |source: &'static str, action: &'static str| {
+        Query::select()
+            .expr(Func::cust("auth.uid"))
+            .expr(Expr::Constant(action.into()))
+            .column("user_id")
+            .expr(Expr::Constant("user_roles".into()))
+            .from(source)
+            .take()
+    };
+    let rows = events("removed", "activity.user_roles.deleted")
+        .union(
+            UnionType::All,
+            events("added", "activity.user_roles.created"),
+        )
+        .take();
+    let log = Query::insert()
+        .into_table(("private", "command_business_activity"))
+        .columns(["actor_id", "action", "resource_id", "resource_kind"])
+        .select_from(rows)
+        .expect("audit projection")
+        .take();
+    let mut query = WithQuery::new();
+    let mut removed = CommonTableExpression::new();
+    removed.table_name("removed").query(remove);
+    let mut added = CommonTableExpression::new();
+    added.table_name("added").query(add);
+    let mut recorded = CommonTableExpression::new();
+    recorded.table_name("recorded").query(log);
+    query.cte(removed).cte(added).cte(recorded).query(
+        Query::select()
+            .expr(Expr::Constant(1.into()))
+            .from("added")
+            .take(),
+    );
+    query
+}
+pub fn role_signature() -> &'static str {
+    static SQL: LazyLock<String> = LazyLock::new(|| wire(role_query("", vec![])));
+    &SQL
+}
+pub(super) async fn replace_roles(
+    db: &mut PgConnection,
+    user: &str,
+    roles: Vec<String>,
+) -> Result<(), sqlx::Error> {
+    let (sql, args) = statement(&role_query(user, roles));
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}
+#[test]
+fn signed_receipt_and_role_changes_do_not_interpolate_values() {
+    assert_eq!(
+        wire(import_query("key", vec![2; 32])),
+        import_receipt_signatures()[0]
+    );
+    let sql = wire(role_query("account", vec!["lecturer".into()]));
+    assert_eq!(sql, role_signature());
+    assert_eq!(sql, catalogue_hooks().last().unwrap().3[0]);
+    assert!(sql.contains("UNION ALL") && sql.contains("DO NOTHING"));
+    assert!(!sql.contains("lecturer"));
 }

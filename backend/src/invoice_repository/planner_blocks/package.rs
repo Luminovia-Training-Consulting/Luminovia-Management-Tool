@@ -266,30 +266,15 @@ async fn insert(
     let title = text(item, "title")?.trim_matches(' ');
     let template = wire_read_dao::create_template(db, title, org).await?;
     let origin = crate::invoice_repository::job_effects::origin(db, None).await?;
-    let run: String = sqlx::query_scalar(
-        crate::invoice_repository::taxonomy::arm(
-            db,
-            crate::invoice_repository::business_activity::REVIEWED_CREATED_BLOCK_LOAD_RUNS,
-        )
-        .await?,
-    )
-    .bind(template)
-    .bind(org)
-    .bind(origin)
-    .fetch_one(&mut *db)
-    .await?;
+    let run =
+        crate::invoice_repository::intake_dao::create_block(db, &template, org, origin).await?;
     crate::invoice_repository::taxonomy::owners(db, &[&run]).await?;
     crate::invoice_repository::job_effects::inserted(db).await?;
 
     let starts = times.iter().map(|s| utc(s.0)).collect::<Vec<_>>();
     let ends = times.iter().map(|s| utc(s.1)).collect::<Vec<_>>();
     wire_read_dao::create_times(db, &run, starts, ends).await?;
-    let key: String =
-        sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_BLOCK_LOAD_JOBS)
-            .bind(&run)
-            .bind(title)
-            .fetch_one(&mut *db)
-            .await?;
+    let key = crate::invoice_repository::intake_dao::create_job(db, &run, title).await?;
     crate::invoice_repository::slot_write::JobSlots::Block
         .create(db, &key, &run)
         .await?;

@@ -51,15 +51,9 @@ pub(super) async fn source_download(db: &mut PgConnection, input: SourceDownload
         "file_worker_attachment" => &source,
     )
     .await?;
-    let result = sqlx::query(
-        "insert into private.file_worker_source_audit(actor_id,action,resource_id,details)
-        values ($1::text::uuid,'job.source_downloaded',$2::text::uuid,$3::text::jsonb)",
-    )
-    .bind(actor)
-    .bind(job)
-    .bind(json!({"source_id":source}).to_string())
-    .execute(db)
-    .await?;
+    let result = super::audit_dao::Download::Source(source)
+        .log(db, &actor, &job)
+        .await?;
     if result.rows_affected() != 1 {
         return Err(STATE);
     }
@@ -79,14 +73,9 @@ pub(super) async fn audit(db: &mut PgConnection, input: Download) -> Result<Valu
         crate::invoice_repository::row_dao::file_worker_audit_profile(),
     )
     .await?;
-    let receipt = sqlx::query(
-        "insert into private.file_worker_admin_audit(actor_id,action,resource_id)
-        values($1::text::uuid,'document.file_downloaded',$2::text::uuid)",
-    )
-    .bind(actor)
-    .bind(resource)
-    .execute(db)
-    .await?;
+    let receipt = super::audit_dao::Download::Admin
+        .log(db, &actor, &resource)
+        .await?;
     if receipt.rows_affected() != 1 {
         return Err(STATE);
     }
@@ -198,14 +187,9 @@ pub(super) async fn document_download(
         "file_worker_hash" => input.p_sha256.unwrap_or_default(),
     )
     .await?;
-    let result = sqlx::query(
-        "insert into private.file_worker_file_audit(actor_id,action,resource_id)
-        values ($1::text::uuid,'document.downloaded',$2::text::uuid)",
-    )
-    .bind(actor)
-    .bind(document)
-    .execute(db)
-    .await?;
+    let result = super::audit_dao::Download::Document
+        .log(db, &actor, &document)
+        .await?;
     if result.rows_affected() != 1 {
         return Err(STATE);
     }

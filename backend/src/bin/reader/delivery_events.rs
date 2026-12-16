@@ -2,6 +2,13 @@ use super::participant_hooks::{Trigger, fingerprint};
 use std::io::{self, Write};
 #[path = "../../delivery_activity.rs"]
 mod sql;
+const WEBHOOK: &str =
+    "with changed as (update private.webhook_queue set state=$3,lease_token=null,available_at=$4::text::timestamptz
+       where id=$1::text::uuid and lease_token=$2::text::uuid and state='pending' and available_at>statement_timestamp() returning id), recorded as (
+       insert into private.webhook_delivery_events(id,action,resource_id,created_at)
+       select $5::text::uuid,$6,id,$7::text::timestamptz from changed where $5::text is not null
+       on conflict(id) do nothing) select 1 from changed";
+
 
 include!("../maintenance/auth_events/policy.rs");
 
@@ -26,7 +33,7 @@ pub(super) fn install(out: &mut impl Write, login: &str, push: bool) -> io::Resu
             format!(r#""{login}""#),
             "webhook.delivery_",
             &["delivered", "failed", "cancelled"][..],
-            &[sql::WEBHOOK][..],
+            &[WEBHOOK, luminovia_backend::invoice_repository::webhook_finish_signature()][..],
         )
     };
     let eligible = format!("{role} and {}", fingerprint(queries));

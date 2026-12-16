@@ -11,6 +11,8 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 mod dao;
 mod eligibility;
 mod persist;
+mod write_dao;
+pub use write_dao::{invoice_create_statement, invoice_item_statement};
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
 const INVALID: ReadError = ReadError::Invalid;

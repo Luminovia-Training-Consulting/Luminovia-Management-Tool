@@ -130,7 +130,15 @@ fn worker(login: &str) -> String {
 
 /// Called inside the entry worker's optional website installation block.
 pub(super) fn enquiry(out: &mut impl Write, login: &str) -> io::Result<()> {
-    let signed = gate(&worker(login), "service_role", [sql::ENQUIRY].into_iter());
+    let signed = gate(
+        &worker(login),
+        "service_role",
+        [
+            sql::ENQUIRY,
+            luminovia_backend::invoice_repository::worker_receipts_dao::enquiry_signature(),
+        ]
+        .into_iter(),
+    );
     writeln!(out, "create or replace view private.journal_enquiry with (security_barrier=true) as
  select action,resource_id from private.administration_activity where {signed}
  and actor_id is null and action='enquiry.received' and resource_id is not null
@@ -156,7 +164,13 @@ pub(super) fn upload(out: &mut impl Write, login: &str) -> io::Result<()> {
     let signed = gate(
         &worker(login),
         "service_role",
-        [sql::FILE, sql::LEARNING, sql::BILLING].into_iter(),
+        [
+            sql::FILE,
+            sql::LEARNING,
+            sql::BILLING,
+            luminovia_backend::invoice_repository::scoped_worker_dao::scan_signature(),
+        ]
+        .into_iter(),
     );
     writeln!(
         out,

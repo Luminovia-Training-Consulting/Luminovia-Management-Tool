@@ -8,6 +8,8 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{HashMap, HashSet};
 mod activity;
 mod attendance;
+mod registration_dao;
+pub use registration_dao::registration_statements;
 mod chat;
 mod dao;
 mod welcome;

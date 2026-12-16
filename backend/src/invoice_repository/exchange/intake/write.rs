@@ -1,7 +1,7 @@
 #[path = "staffing_dao.rs"]
 mod staffing_dao;
 use super::{
-    BAD, Failure, Import, MATCH, PgConnection, Result, Row, Value, eligibility::instant, json,
+    BAD, Failure, Import, MATCH, PgConnection, Result, Value, eligibility::instant, json,
     package::Topic, rules::Publication, targets::Target, time,
 };
 use sha2::{Digest, Sha256};
@@ -126,21 +126,19 @@ impl Import {
         let origin =
             crate::invoice_repository::job_effects::origin(db, Some(&self.company)).await?;
         crate::invoice_repository::period::arm_zone(db, &run.time_zone).await?;
-        let run_id: String = sqlx::query_scalar(
-            crate::invoice_repository::taxonomy::arm(
-                db,
-                crate::invoice_repository::business_activity::REVIEWED_CREATED_IMPORT_RUNS,
-            )
-            .await?,
+        use crate::invoice_repository::intake_dao;
+        let run_id = intake_dao::create_run(
+            db,
+            intake_dao::Run {
+                template: &template,
+                company: &self.company,
+                zone: &run.time_zone,
+                delivery: &run.delivery_type,
+                venue: &run.venue,
+                language: run.teaching_language.as_deref(),
+                origin,
+            },
         )
-        .bind(&template)
-        .bind(&self.company)
-        .bind(&run.time_zone)
-        .bind(&run.delivery_type)
-        .bind(&run.venue)
-        .bind(run.teaching_language.as_deref())
-        .bind(origin)
-        .fetch_one(&mut *db)
         .await?;
         crate::invoice_repository::taxonomy::owners(db, &[&run_id]).await?;
         crate::invoice_repository::job_effects::inserted(db).await?;
@@ -229,15 +227,10 @@ impl Import {
         crate::invoice_repository::claim_rules::check(db, &target.job, teacher, &key, false)
             .await?;
         crate::invoice_repository::orders::begin(db).await?;
-        let claim =
-            sqlx::query(crate::invoice_repository::business_activity::CREATED_IMPORT_CLAIMS)
-                .bind(teacher)
-                .bind(key)
-                .bind(contract)
-                .bind(&target.job)
-                .fetch_one(&mut *db)
+        let saved =
+            crate::invoice_repository::intake_dao::assign(db, &target.job, teacher, &key, contract)
                 .await?;
-        let claim: &str = claim.try_get("id")?;
+        let claim = saved.as_str();
         crate::invoice_repository::assignment_snapshot::capture(db, claim).await?;
         crate::invoice_repository::claim_rules::clear(db).await?;
         crate::invoice_repository::orders::confirmed(db, claim).await?;
@@ -261,29 +254,15 @@ impl Import {
                 .scalar_one(&mut *db)
                 .await?;
         webhooks::arm(db, webhooks::Write::Run).await?;
-        let published = sqlx::query(
-            crate::invoice_repository::taxonomy::arm(
-                db,
-                crate::invoice_repository::business_activity::REVIEWED_UPDATED_IMPORT_RUNS,
-            )
-            .await?,
-        )
-        .bind(&target.run)
-        .execute(&mut *db)
-        .await?;
+        let published = crate::invoice_repository::intake_dao::publish_run(db, &target.run).await?;
         crate::invoice_repository::taxonomy::publication(
             db,
             &target.run,
-            !archived && published.rows_affected() == 1,
+            !archived && published == 1,
         )
         .await?;
         let notice = webhooks::visibility(false, archived, true, archived);
-        webhooks::finish_one(
-            db,
-            &target.run,
-            notice.filter(|_| published.rows_affected() == 1),
-        )
-        .await?;
+        webhooks::finish_one(db, &target.run, notice.filter(|_| published == 1)).await?;
         crate::invoice_repository::authoring::clear(db).await?;
         audit(
             db,

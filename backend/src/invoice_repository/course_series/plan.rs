@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::course_edit_dao::{CourseWrite, EditFields};
 mod wire_read_dao;
 pub(super) use wire_read_dao::setup_signatures;
 #[derive(Deserialize)]
@@ -187,21 +188,20 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
             crate::invoice_repository::job_effects::set_origin(db, origin).await?;
         }
         crate::invoice_repository::authoring::template(db, &template, None).await?;
-        let key: String = sqlx::query_scalar(
-            crate::invoice_repository::taxonomy::arm(
+        let key = CourseWrite::Series
+            .save(
                 db,
-                crate::invoice_repository::business_activity::REVIEWED_CREATED_CALENDAR_NEW_RUN_2,
+                EditFields {
+                    template: &template,
+                    organisation: Some(&org),
+                    zone: &p.p_time_zone,
+                    delivery: text(&input["delivery_type"])?,
+                    venue: text(&input["venue"])?,
+                    origin,
+                    ..Default::default()
+                },
             )
-            .await?,
-        )
-        .bind(&template)
-        .bind(&org)
-        .bind(&p.p_time_zone)
-        .bind(text(&input["delivery_type"])?)
-        .bind(text(&input["venue"])?)
-        .bind(origin)
-        .fetch_one(&mut *db)
-        .await?;
+            .await?;
         crate::invoice_repository::taxonomy::owners(db, &[&key]).await?;
         crate::invoice_repository::authoring::clear(db).await?;
         crate::invoice_repository::job_effects::inserted(db).await?;

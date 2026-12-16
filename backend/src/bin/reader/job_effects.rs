@@ -245,8 +245,9 @@ pub(super) fn guard_retaining(
             and new.id=old.id and new.lifecycle_version::bigint=old.lifecycle_version::bigint+1
             and old.id::text=current_setting('luminovia.publication_target',true)
             and current_setting('luminovia.publication_stage',true)='open'
-            and current_query()=$scheduled${}$scheduled$)",
-            luminovia_backend::admin_activity::SCHEDULED_OFFER_UPDATE
+            and current_query() collate \"C\" in ($scheduled${}$scheduled$, $scheduled${}$scheduled$))",
+            luminovia_backend::admin_activity::SCHEDULED_OFFER_UPDATE,
+            luminovia_backend::invoice_repository::worker_receipts_dao::publication_signature()
         )
     } else {
         String::new()
