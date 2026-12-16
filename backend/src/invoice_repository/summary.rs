@@ -5,31 +5,7 @@ use super::{InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, earnings
 use crate::dashboard::{Row as Input, project};
 use sqlx::{Row, postgres::PgRow};
 
-// A current membership selects company scope even before its first request.
-// The reader always returns one row, including when the login is wrong.
-const ACCESS: &str = "select r.authorized, exists(select from private.reader_grants where permission='finance.gross.read'),
- m.organisation_id::text, exists(select from private.reader_roles where role in ('lecturer','senior_lecturer'))
- from private.dashboard_reader r left join private.dashboard_memberships m on true limit 1";
-pub(super) const PLATFORM: &str = "select job_currency,claim_currency,
- ledger_currency,ledger_total::text,revised_platform::text,ledger_platform::text from private.commission_base
- join unnest($2::text[]::uuid[],$3::integer[]) picked(k,price) on picked.k=claim_id
- left join private.commission_prices p on p.priced_claim=claim_id and p.version=picked.price
- where picked.price is null or p.version is not null limit $1";
-// This projection is disjoint from commission_base and requires both
-// gross and finance access for internal revenue. Prices belong to jobs, not
-// sessions. Use the same first-claim order as the dated finance reports.
-pub(super) const VERSIONS: &str = "select claim_id::text,version from private.forecast_versions_v2 where company_internal limit 50001";
-pub(super) const INTERNAL: &str =
-    "select job_id::text,f.claim_id::text,company_internal,currency,internal_amount::text,internal_fee,
- gross_total_amount::text,total_amount::text,revised_total
- from private.forecast_base_v2 f
- join unnest($2::text[]::uuid[],$3::integer[]) picked(id,rev) on picked.id=f.claim_id
- left join private.forecast_terms m on m.claim_id=f.claim_id and m.version=picked.rev
- where company_internal and (picked.rev is null or m.version is not null)
- limit $1";
-const COMPANY: &str = "select organisation_id::text,organisation_name,currency,
- gross_total_amount::text,own_only,requested_total from private.dashboard_company_inputs
- order by organisation_name,currency,organisation_id limit $1";
+use super::forecast::dao;
 
 impl InvoiceRepository {
     pub async fn summary(&self, session: InvoiceSession) -> Result<Vec<u8>, ReadError> {
@@ -44,14 +20,23 @@ impl InvoiceRepository {
             .scoped(&session, false, "/rpc/dashboard_financial_summary")
             .await?;
         let (authorized, gross, membership, lecturer): (bool, bool, Option<String>, bool) =
-            sqlx::query_as(ACCESS).fetch_one(&mut *tx).await?;
+            dao::dashboard_actor(&mut tx).await?;
         if !authorized {
             return Err(ReadError::Denied);
         }
-        let sql = if gross {
-            PLATFORM
+        let rows = if gross {
+            let selected =
+                super::commission::select_versions(&mut tx, None, None, MAX_PAYMENTS).await?;
+            dao::rows(
+                &mut tx,
+                dao::Projection::Platform,
+                selected.ids,
+                selected.prices,
+                MAX_PAYMENTS,
+            )
+            .await?
         } else if membership.is_some() {
-            COMPANY
+            dao::company(&mut tx).await?
         } else if lecturer {
             return earnings::read(
                 tx,
@@ -66,46 +51,17 @@ impl InvoiceRepository {
             tx.commit().await?;
             return Ok(b"[]".to_vec());
         };
-        let query = sqlx::query(sql).bind(MAX_PAYMENTS as i64 + 1);
-        let rows = if gross {
-            let selected =
-                super::commission::select_versions(&mut tx, None, None, MAX_PAYMENTS).await?;
-            let result = query
-                .bind(&selected.ids)
-                .bind(selected.prices)
-                .fetch_all(&mut *tx)
-                .await?;
-            if result.len() != selected.ids.len() {
-                return Err(ReadError::Invalid);
-            }
-            result
-        } else {
-            query.fetch_all(&mut *tx).await?
-        };
         if rows.len() > MAX_PAYMENTS {
             return Err(ReadError::TooLarge);
         }
         let internal = if gross {
             let remaining = MAX_PAYMENTS - rows.len();
-            let versions =
-                super::amendments::reduce(&mut tx, sqlx::query(VERSIONS), MAX_PAYMENTS).await?;
+            let versions = dao::versions(&mut tx, dao::Scope::Internal).await?;
             if versions.len() > remaining {
                 return Err(ReadError::TooLarge);
             }
             let (keys, numbers): (Vec<_>, Vec<_>) = versions.into_iter().unzip();
-            let internal = sqlx::query(INTERNAL)
-                .bind(remaining as i64 + 1)
-                .bind(&keys)
-                .bind(numbers)
-                .fetch_all(&mut *tx)
-                .await?;
-            if internal.len() > remaining {
-                return Err(ReadError::TooLarge);
-            }
-            if internal.len() != keys.len() {
-                return Err(ReadError::Invalid);
-            }
-            internal
+            dao::rows(&mut tx, dao::Projection::Internal, keys, numbers, remaining).await?
         } else {
             vec![]
         };

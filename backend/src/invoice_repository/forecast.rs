@@ -16,26 +16,7 @@ use serde_json::{Value, json};
 use sqlx::{Row, postgres::PgRow};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-const ACCESS: &str = "select authorized, a.gross, a.time_zone
- from private.dashboard_reader cross join private.analytics_actor a";
-// The date index narrows candidates only. Compare the first active slot
-// across the full assignment before loading any amendment or amount.
-pub(super) const SCHEDULE: &str =
-    "select claim_id::text,starts_at::text from private.forecast_active_sessions
- where claim_id in (select claim_id from private.forecast_active_sessions
- where starts_at >= $1::text::timestamptz and starts_at < $2::text::timestamptz)";
-pub(super) const VERSIONS: &str = "select claim_id::text,version from private.forecast_versions_v2
- where claim_id=any($1::text[]::uuid[]) limit $2";
-pub(super) const CLAIMS: &str =
-    "select job_id::text,f.claim_id::text,course_run_id::text,company_internal,
- currency,total_amount::text,revised_total,gross_total_amount::text,internal_amount::text,internal_fee
- from private.forecast_base_v2 f
- join unnest($1::text[]::uuid[],$2::integer[]) picked(id,rev) on picked.id=f.claim_id
- left join private.forecast_terms m on m.claim_id=f.claim_id and m.version=picked.rev
- where picked.rev is null or m.version is not null limit $3";
-const PAYMENTS: &str =
-    "select paid_at::text,currency,amount::text from private.forecast_payment_inputs
- where paid_at >= $1::text::timestamptz and paid_at < $2::text::timestamptz limit $3";
+pub(super) mod dao;
 
 #[derive(Default)]
 struct Month {
@@ -69,8 +50,7 @@ impl InvoiceRepository {
         args: Forecast,
     ) -> Result<Vec<u8>, ReadError> {
         let mut tx = self.scoped(&session, true, "/rpc/finance_forecast").await?;
-        let (allowed, gross, name): (bool, bool, String) =
-            sqlx::query_as(ACCESS).fetch_one(&mut *tx).await?;
+        let (allowed, gross, name): (bool, bool, String) = dao::actor(&mut tx).await?;
         if !allowed {
             return Err(ReadError::Denied);
         }
@@ -80,43 +60,28 @@ impl InvoiceRepository {
         let end = boundary(until, &zone)?;
         let lower = start.parse::<Timestamp>().map_err(|_| ReadError::Invalid)?;
         let upper = end.parse::<Timestamp>().map_err(|_| ReadError::Invalid)?;
-        let query = |sql| {
-            sqlx::query(sql)
-                .bind(&start)
-                .bind(&end)
-                .bind(MAX_PAYMENTS as i64 + 1)
-        };
-        let mut starts =
-            super::period::claim_starts(&mut tx, sqlx::query(SCHEDULE).bind(&start).bind(&end))
-                .await?;
+        let mut starts = dao::starts(&mut tx, dao::Sessions::Window(&start, &end)).await?;
         starts.retain(|_, at| *at >= lower && *at < upper);
         if starts.len() > MAX_PAYMENTS {
             return Err(ReadError::TooLarge);
         }
-        let versions = super::amendments::reduce(
+        let versions = dao::versions(
             &mut tx,
-            sqlx::query(VERSIONS)
-                .bind(starts.keys().map(String::as_str).collect::<Vec<_>>())
-                .bind(MAX_PAYMENTS as i64 + 1),
-            MAX_PAYMENTS,
+            dao::Scope::Forecast(&starts.keys().map(String::as_str).collect::<Vec<_>>()),
         )
         .await?;
         if versions.len() != starts.len() {
             return Err(ReadError::Invalid);
         }
         let (keys, numbers): (Vec<_>, Vec<_>) = versions.into_iter().unzip();
-        let claims = sqlx::query(CLAIMS)
-            .bind(&keys)
-            .bind(numbers)
-            .bind(MAX_PAYMENTS as i64 + 1)
-            .fetch_all(&mut *tx)
-            .await?;
-        if claims.len() != keys.len() {
-            return Err(ReadError::Invalid);
-        }
-        if claims.len() > MAX_PAYMENTS {
-            return Err(ReadError::TooLarge);
-        }
+        let claims = dao::rows(
+            &mut tx,
+            dao::Projection::Forecast,
+            keys,
+            numbers,
+            MAX_PAYMENTS,
+        )
+        .await?;
         super::revenue::validate_claims(&claims)?;
         // Resolve cross-period ownership only for jobs actually reported.
         // Old unrelated assignments must not exhaust the reporting limit.
@@ -126,7 +91,7 @@ impl InvoiceRepository {
             Default::default()
         };
         let payments = if projection.payments() {
-            query(PAYMENTS).fetch_all(&mut *tx).await?
+            dao::payments(&mut tx, &start, &end).await?
         } else {
             vec![]
         };

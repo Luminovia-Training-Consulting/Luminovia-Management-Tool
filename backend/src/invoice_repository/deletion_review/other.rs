@@ -2,12 +2,12 @@
 //! Only a reviewed account may be deactivated. Neither branch removes rows.
 use super::*;
 use authority::Actor;
+mod dao;
 mod ownership;
 
 use crate::invoice_repository::role_authority::rank;
 async fn ranks(db: &mut PgConnection, target: &str) -> Result<(i32, i32)> {
-    let rows=sqlx::query_as::<_,(bool,String)>("select user_id=auth.uid(),role::text from public.user_roles where user_id in(auth.uid(),$1::text::uuid)")
-        .bind(target).fetch_all(db).await?;
+    let rows = dao::roles(db, target).await?;
     let mut actor = 0;
     let mut subject = 0;
     for (own, role) in rows {
@@ -76,9 +76,9 @@ pub(super) async fn replay(
         if mode != "admin" || !a.has("users.roles.manage") {
             return Err(DENIED);
         }
-        let target=sqlx::query_scalar::<_,i32>("select target_rank from private.deletion_operations
-            where id=$1::text::uuid and kind='account' and actor_id=auth.uid() and target_id<>auth.uid() and target_rank between 0 and 3")
-            .bind(row.try_get::<&str,_>("id")?).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let target = dao::prior_rank(db, row.try_get("id")?)
+            .await?
+            .ok_or(DENIED)?;
         let (actor, current) = ranks(db, id).await?;
         if actor != 3 && actor <= target.max(current) {
             return Err(DENIED);
@@ -104,13 +104,8 @@ pub(super) async fn deactivate(db: &mut PgConnection, id: &str, plan: &str) -> R
 pub(super) async fn document(db: &mut PgConnection, s: &mut Scope, id: &str) -> Result<()> {
     // Match only the owner's retired uses. Acknowledgements and dedicated
     // support, accounting or intake evidence remain blocking references.
-    if sqlx::query("select id from private.deletion_document_target where id=$1::text::uuid and retired_material")
-        .bind(id).fetch_optional(&mut *db).await?.is_some(){
-        let actor:String=sqlx::query_scalar("select auth.uid()::text").fetch_one(db).await?;
-        let actor=uuid(&actor)?;
-        s.add("private.course_resources",format!("x.removed_at is not null and x.created_by='{actor}'::uuid and x.version_id in
- (select v.id from public.document_versions v where v.document_id='{id}'::uuid and v.uploaded_by='{actor}'::uuid)
- and not exists(select from private.course_resource_acknowledgements a where a.resource_id=x.id)"));
+    if dao::retired_owner(db, id).await?.is_some() {
+        s.add("private.course_resources", dao::retired_resources());
     }
     s.academic();
     s.receipts();
@@ -130,8 +125,7 @@ pub(super) async fn extend(db: &mut PgConnection, id: &str, value: &mut Value) -
     // Room ownership is released by the accounts worker. No room is added
     // to this scope and the reviewed room digests are rechecked on confirm.
     // snapshot::review_other already excluded just the ownership FK.
-    let pending=checked(sqlx::query("select id from private.deletion_operations where actor_id=$1::text::uuid and authority in ('owner','scoped') and status<>'completed' limit 50001")
-        .bind(id).fetch_all(db).await?)?.len();
+    let pending = dao::pending(db, id).await?;
     if pending > 0 {
         blockers
             .push(json!({"code":"referenced","kind":"pending_personal_deletions","count":pending}));

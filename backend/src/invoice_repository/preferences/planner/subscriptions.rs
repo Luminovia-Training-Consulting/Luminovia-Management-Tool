@@ -70,10 +70,7 @@ pub(in super::super) async fn save(db: &mut PgConnection, s: Save) -> Result<Val
     }
     let hash = digest(&s.p_token);
     let until = utc(now + SignedDuration::from_hours(90 * 24));
-    let existing=sqlx::query("select id::text,version,rotation_client_id::text,rotation_expected_version,token_hash,label,include_private,
- expires_at::text,revoked_at::text,created_at::text from private.planner_write_links
- where id=$1::text::uuid or ($1::text is null and client_id=$2::text::uuid) for update")
- .bind(&id).bind(&client).fetch_optional(&mut *db).await?;
+    let existing = wire_read_dao::existing(db, id.as_deref(), &client).await?;
     let next = version.checked_add(1).ok_or(STALE)?;
     let saved = if let Some(row) = existing {
         if id.is_none()
@@ -98,28 +95,40 @@ pub(in super::super) async fn save(db: &mut PgConnection, s: Save) -> Result<Val
         if row.try_get::<i32, _>("version")? != version {
             return Err(STALE);
         }
-        sqlx::query("update private.planner_write_links set rotation_client_id=$2::text::uuid,rotation_expected_version=$3,label=$4,
- token_hash=$5,include_private=$6,expires_at=$7::text::timestamptz,revoked_at=null,version=$8,updated_at=$9::text::timestamptz
- where id=$1::text::uuid and version=$3 returning id::text,label,include_private,expires_at::text,revoked_at::text,version,created_at::text")
- .bind(id).bind(client).bind(version).bind(label).bind(hash).bind(s.p_include_private).bind(until).bind(next).bind(utc(now))
- .fetch_optional(db).await?.ok_or(STALE)?
+        wire_read_dao::rotate(
+            db,
+            id.as_deref().ok_or(STALE)?,
+            wire_read_dao::Subscription {
+                label,
+                token_hash: hash,
+                private: s.p_include_private,
+                client: &client,
+                expires: until,
+            },
+            version,
+            next,
+            utc(now),
+        )
+        .await?
+        .ok_or(STALE)?
     } else {
         if id.is_some() {
             return Err(DENIED);
         }
-        if crate::invoice_repository::quota::reached(
-            db,
-            sqlx::query("select 1 from private.planner_links limit 1 offset $1"),
-            20,
-        )
-        .await?
-        {
+        if wire_read_dao::full(db).await? {
             return Err(STALE);
         }
-        sqlx::query("insert into private.planner_write_links(user_id,label,token_hash,include_private,client_id,expires_at)
- values(auth.uid(),$1,$2,$3,$4::text::uuid,$5::text::timestamptz)
- returning id::text,label,include_private,expires_at::text,revoked_at::text,version,created_at::text")
- .bind(label).bind(hash).bind(s.p_include_private).bind(client).bind(until).fetch_one(db).await?
+        wire_read_dao::create(
+            db,
+            wire_read_dao::Subscription {
+                label,
+                token_hash: hash,
+                private: s.p_include_private,
+                client: &client,
+                expires: until,
+            },
+        )
+        .await?
     };
     public(&saved)
 }

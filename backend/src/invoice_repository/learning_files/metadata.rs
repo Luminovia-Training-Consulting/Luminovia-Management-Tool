@@ -10,15 +10,7 @@ pub(super) struct Edit {
 }
 
 async fn allowed(db: &mut PgConnection, run: &str) -> Result<Vec<Value>> {
-    let mut pins = super::super::amendments::reduce(db, sqlx::query(PINS).bind(run), 1).await?;
-    let Some(revision) = pins.pop_first().and_then(|(_, rev)| rev) else {
-        return Ok(Vec::new());
-    };
-    let pin = sqlx::query(FRAMEWORK)
-        .bind(run)
-        .bind(revision)
-        .fetch_optional(db)
-        .await?;
+    let pin = dao::pin(db, run).await?;
     let Some(row) = pin else {
         return Ok(Vec::new());
     };
@@ -195,12 +187,6 @@ async fn current(
     Ok(data.remove(key).unwrap_or_default())
 }
 
-pub(in crate::invoice_repository) const PINS: &str = "select run_id::text,revision from private.learning_file_pin_versions where run_id=$1::text::uuid limit 50001";
-pub(in crate::invoice_repository) const FRAMEWORK: &str = "select framework_id::text,framework_revision,competencies::text from private.learning_file_pinned_framework where run_id=$1::text::uuid and revision=$2";
-pub(in crate::invoice_repository) const VERSIONS: &str = "select id::text,revision from private.learning_file_revisions where id=any($1::text[]::uuid[])";
-pub(in crate::invoice_repository) const METADATA:&str="select id::text,revision,content::text from private.learning_file_metadata m
- join unnest($1::text[]::uuid[],$2::integer[]) picked(resource,rev) on m.id=picked.resource and m.revision=picked.rev limit 129";
-
 // Search and copy both restrict the revision stream to the current page.
 // Only the history endpoint can read older content, and only for staff.
 pub(super) async fn load(
@@ -216,9 +202,7 @@ pub(super) async fn load(
     }
     let mut versions = std::collections::BTreeMap::new();
     {
-        let mut rows = sqlx::query_as::<_, (String, i32)>(VERSIONS)
-            .bind(ids)
-            .fetch(&mut *db);
+        let mut rows = dao::versions(db, ids);
         while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
             let (key, revision) = row?;
             let entry = versions.entry(key).or_insert(revision);
@@ -229,11 +213,7 @@ pub(super) async fn load(
         return Ok(data);
     }
     let (keys, numbers): (Vec<_>, Vec<_>) = versions.into_iter().unzip();
-    let rows = sqlx::query_as::<_, (String, i32, String)>(METADATA)
-        .bind(&keys)
-        .bind(numbers)
-        .fetch_all(db)
-        .await?;
+    let rows = dao::selected(db, &keys, numbers).await?;
     for (id, revision, content) in rows {
         if data.insert(id, (revision, parse(&content)?)).is_some() {
             return Err(INVALID);

@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row};
 mod academy;
+mod dao;
 mod downloads;
 mod imports;
 mod wiki;
@@ -74,10 +75,7 @@ async fn report(db: &mut PgConnection, p: Report) -> Result<Value> {
             ),
     )?;
     assessments::lock(db, &run, true).await?;
-    sqlx::query("select id from private.assessment_course where manager")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    dao::check(db, dao::Gate::Assessment).await?;
     let current: Option<String> = crate::invoice_repository::projection_dao::package_write_status()
         .scalar_optional(&mut *db)
         .await?;

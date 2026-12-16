@@ -46,12 +46,8 @@ auth_events![
     ),
 ];
 
-const READ: &str =
-    "select id::text,tag,actor,occurred::text from portal_auth_events.pending limit 1024";
-const ACK: &str =
-    "insert into portal_auth_events.acknowledge(id) select unnest($1::text[]::uuid[])";
-const WRITE:&str = "insert into portal_auth_events.journal(actor_id,action,created_at)
- select actor::uuid,label,occurred::timestamptz from unnest($1::text[],$2::text[],$3::text[]) facts(actor,label,occurred)";
+mod dao;
+use dao::{ACK, READ, WRITE};
 
 pub(crate) async fn tick() -> std::result::Result<(), &'static str> {
     if env::var("LUMINOVIA_AUTH_EVENTS").as_deref() != Ok("auth-audit-v1") {
@@ -85,35 +81,12 @@ async fn run(options: &super::PgConnectOptions, installation: &str) -> Result<(u
     super::TransactionProfile::AuthEvents
         .prepare(db, LOGIN)
         .await?;
-    sqlx::query("select set_config('luminovia.auth_event_installation',$1,true)")
-        .bind(installation)
-        .execute(&mut *db)
-        .await?;
-    // SHARE UPDATE EXCLUSIVE conflicts with a second tick and trigger DDL,
-    // but not GoTrue INSERTs. Lock the destination before reading pending
-    // events, in the same order used by the native journal clear.
-    sqlx::query("lock table portal_auth_events.source_lock in share update exclusive mode nowait")
-        .execute(&mut *db)
-        .await?;
-    // An empty signed insert takes ROW EXCLUSIVE on the journal only.
-    // A LOCK on this view would recursively lock its identity dependencies.
-    sqlx::query(WRITE)
-        .bind(Vec::<Option<String>>::new())
-        .bind(Vec::<String>::new())
-        .bind(Vec::<String>::new())
-        .execute(&mut *db)
-        .await?;
-    let raw: String = sqlx::query_scalar(
-        "select clock_timestamp()::text from portal_auth_events.identity where ready",
-    )
-    .fetch_one(&mut *db)
-    .await?;
+    let raw = dao::begin(db, installation).await?;
     let now = timestamp(&raw)?;
     let cutoff = now
         .checked_sub(SignedDuration::from_hours(720))
         .map_err(|_| refused())?;
-    type Fact = (String, Option<String>, Option<String>, Option<String>);
-    let facts = sqlx::query_as::<_, Fact>(READ).fetch_all(&mut *db).await?;
+    let facts = dao::pending(db).await?;
     let mut seen = Vec::with_capacity(facts.len());
     let mut actors = Vec::with_capacity(facts.len());
     let mut labels = Vec::with_capacity(facts.len());
@@ -135,32 +108,9 @@ async fn run(options: &super::PgConnectOptions, installation: &str) -> Result<(u
         labels.push(label);
         dates.push(at.to_string());
     }
-    if !labels.is_empty()
-        && sqlx::query(WRITE)
-            .bind(&actors)
-            .bind(&labels)
-            .bind(&dates)
-            .execute(&mut *db)
-            .await?
-            .rows_affected()
-            != labels.len() as u64
-    {
-        return Err(refused());
-    }
-    if !seen.is_empty()
-        && sqlx::query(ACK)
-            .bind(&seen)
-            .execute(&mut *db)
-            .await?
-            .rows_affected()
-            != seen.len() as u64
-    {
-        return Err(refused());
-    }
-    // Keep UUID receipts while their source is present, even after a clear.
-    // Pruning a source cannot leave an unlimited second journal behind.
-    sqlx::query("delete from portal_auth_events.orphans where id in(select id from portal_auth_events.orphans limit 1024)")
-        .execute(&mut *db).await?;
+    dao::record(db, &actors, &labels, &dates).await?;
+    dao::acknowledge(db, &seen).await?;
+    dao::prune(db).await?;
     tx.commit().await?;
     Ok((seen.len(), labels.len()))
 }

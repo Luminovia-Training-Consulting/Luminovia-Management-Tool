@@ -36,15 +36,7 @@ async fn editable(db: &mut PgConnection, observed: Timestamp) -> Result<Option<S
     let mut counts = Staffing::new();
     let mut jobs = Vec::new();
     {
-        let mut stream = sqlx::query(
-            "select j.id::text,j.status::text,j.capacity::integer,j.requested,j.request_kind_matches,j.request_run_matches,
-             c.job_id::text confirmation
-             from (select id,status,capacity,requested,request_kind_matches,request_run_matches
-                   from private.organisation_offer_facts limit $1) j
-             left join private.organisation_confirmed_slots c on c.job_id=j.id",
-        )
-        .bind((changes::MAX_GROUP + 1) as i64)
-        .fetch(&mut *db);
+        let mut stream = super::dao::offers(db, changes::MAX_GROUP + 1);
         while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
             let row = row?;
             let id = row.try_get::<String, _>("id")?;
@@ -101,10 +93,7 @@ async fn editable(db: &mut PgConnection, observed: Timestamp) -> Result<Option<S
         offers.insert(job.try_get::<&str, _>("id")?, bit);
     }
     let mut coverage = HashMap::<[u8; 16], u32>::new();
-    let mut slots = sqlx::query(
-        "select job_id::text,slot::text,starts_at::text from private.organisation_schedule_slots",
-    )
-    .fetch(db);
+    let mut slots = super::dao::slots(db);
     while let Some(row) = std::future::poll_fn(|cx| slots.as_mut().poll_next(cx)).await {
         let row = row?;
         let Some(slot) = row.try_get::<Option<&str>, _>("slot")? else {
@@ -155,12 +144,7 @@ pub(super) async fn read(db: &mut PgConnection, input: Course) -> Result<Value> 
         .scalar_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let rows = sqlx::query(
-        "select j.id::text,j.title,j.status::text,j.capacity::integer,j.actor_jobs
-         from private.organisation_course_jobs_v2 j order by j.created_at desc,j.id",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let rows = super::dao::jobs(db).await?;
     use crate::invoice_repository::{amendments, period};
     let mut selected = HashMap::<String, (bool, bool, String)>::new();
     period::bounded_rows(db, sqlx::query(amendments::ORG_CLAIMS), |row| {

@@ -27,3 +27,34 @@ pub(super) async fn deselect(
     );
     sqlx::query_with(sql, args).execute(db).await
 }
+
+pub(super) async fn withdrawal(
+    db: &mut PgConnection,
+    key: &str,
+    topic: &str,
+    version: i32,
+    proof: Option<String>,
+) -> Result<(), sqlx::Error> {
+    let (sql, args) = statement(
+        Query::insert()
+            .into_table(("private", "deselect_events"))
+            .columns([
+                "user_id",
+                "topic_id",
+                "actor_id",
+                "action",
+                "version",
+                "evidence_id",
+            ])
+            .values_panic([
+                uuid(key),
+                uuid(topic),
+                Func::cust("auth.uid").into(),
+                Expr::val("deselect"),
+                Expr::val(version),
+                Expr::val(proof).cast_as("text").cast_as("uuid"),
+            ]),
+    );
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}

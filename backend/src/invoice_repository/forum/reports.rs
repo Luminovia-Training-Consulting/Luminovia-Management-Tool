@@ -16,14 +16,7 @@ pub(super) struct Resolve {
 
 pub(super) async fn report(db: &mut PgConnection, input: Report) -> Result<Value> {
     let post = id(&input.p_post_id)?;
-    let thread: String = sqlx::query_scalar(
-        "select thread_id::text from private.forum_entries where id=$1::text::uuid
-        and deleted_at is null",
-    )
-    .bind(&post)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let thread = dao::thread(db, &post).await?.ok_or(DENIED)?;
     context(db, &thread, &post).await?;
     let reason = bounded(&input.p_reason, 5, 2000)?;
     author_lock(db).await?;
@@ -37,14 +30,7 @@ pub(super) async fn report(db: &mut PgConnection, input: Report) -> Result<Value
     if Rate::ForumReport.reached(db, None).await? {
         return Err(LIMIT);
     }
-    let result: String = sqlx::query_scalar(
-        "insert into private.forum_new_report(post_id,reporter_id,reason)
-        values($1::text::uuid,auth.uid(),$2) returning id::text",
-    )
-    .bind(post)
-    .bind(reason)
-    .fetch_one(db)
-    .await?;
+    let result = dao::report(db, &post, reason).await?;
     Ok(Value::String(result))
 }
 

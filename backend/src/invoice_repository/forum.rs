@@ -5,6 +5,7 @@ use crate::identifiers::parse_uuid_bytes;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
+mod dao;
 pub(super) mod document;
 mod posts;
 mod read;
@@ -81,10 +82,7 @@ async fn readable(db: &mut PgConnection, thread: &str) -> Result<()> {
 }
 
 async fn moderator(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select id from private.forum_actor where moderator")
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+    dao::moderator(db).await?.ok_or(DENIED)?;
     Ok(())
 }
 
@@ -97,19 +95,8 @@ struct Locked {
     accepted: Option<String>,
 }
 async fn lock(db: &mut PgConnection) -> Result<Locked> {
-    let row = sqlx::query(
-        "select owner_id=auth.uid() as
-        own,locked,archived,category_id::text,metadata_version,accepted_post_id::text
-        from private.forum_lock_thread for update",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
-    let moderator: bool =
-        sqlx::query_scalar("select moderator from private.forum_actor where staff")
-            .fetch_optional(db)
-            .await?
-            .ok_or(DENIED)?;
+    let row = dao::lock(db).await?.ok_or(DENIED)?;
+    let moderator = dao::staff(db).await?.ok_or(DENIED)?;
     Ok(Locked {
         owner: row.try_get("own")?,
         moderator,

@@ -253,7 +253,7 @@ mod tests {
         let mut out = Vec::new();
         worklists(&mut out)?;
         // Independent ceilings prevent progress in one area masking regressions elsewhere.
-        let ceilings = [163, 144, 180, 127, 144, 138];
+        let ceilings = [145, 122, 156, 97, 125, 107];
         let mut totals = [0usize; 6];
         let mut remaining = [0usize; 6];
         for line in std::str::from_utf8(&out).unwrap().lines().skip(1) {
@@ -402,6 +402,12 @@ mod tests {
             "staff_api/service",
             "staff_api/favourites",
             "deletion_review/connection",
+            "deletion_review/other",
+            "deletion_review/handoff",
+            "deletion_review/handoff/fences",
+            "forecast",
+            "summary",
+            "chat_effects",
         ] {
             let file = Path::new(module).with_extension("rs");
             inspect(&file, &fs::read_to_string(root.join(&file))?)?;
@@ -435,6 +441,9 @@ mod tests {
             "academy_operator/administrator.rs",
             "academy_operator/status.rs",
             "maintenance/alerts/mod.rs",
+            "calendar/direct.rs",
+            "maintenance/mod.rs",
+            "maintenance/auth_events/mod.rs",
             "maintenance/push.rs",
             "maintenance/chat.rs",
             "maintenance/publication/mod.rs",
@@ -478,6 +487,26 @@ mod tests {
     }
 
     #[test]
+    fn binary_dao_exceptions_are_bounded() -> io::Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin");
+        // Fixed transaction commands, plus three signed auth-event statements.
+        for (file, ceiling) in [
+            ("calendar/dao.rs", 0),
+            ("maintenance/dao.rs", 2),
+            ("maintenance/auth_events/dao.rs", 4),
+        ] {
+            let source = fs::read_to_string(root.join(file))?;
+            let calls = markers(&source);
+            assert!(calls.queries - calls.bound_statements <= ceiling, "{file}");
+            assert_eq!(calls.asserted + calls.raw, 0, "{file}");
+            for fragment in ["Expr::cust", "Expr::Custom", "Expr::raw"] {
+                assert!(!source.contains(fragment), "{file}");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn builder_daos_reject_inline_fragments_and_track_legacy_calls() -> io::Result<()> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/invoice_repository");
         for (file, remaining) in [
@@ -502,6 +531,23 @@ mod tests {
             ("academy_upload/dao.rs", 0),
             ("academy_upload/status/dao.rs", 0),
             ("access/dao.rs", 0),
+            ("catalogue/qualifications/dao.rs", 0),
+            ("chat_effects/dao.rs", 0),
+            ("chat_write/dao.rs", 0),
+            ("deletion_review/other/dao.rs", 0),
+            ("deletion_review/receipt_dao.rs", 0),
+            ("forecast/dao.rs", 0),
+            ("forum/dao.rs", 0),
+            ("learning_files/dao.rs", 0),
+            ("mail_settings/dao.rs", 0),
+            ("materials/runtime_dao.rs", 0),
+            ("messaging/dao.rs", 0),
+            ("organisations/dao.rs", 0),
+            ("packages/dao.rs", 0),
+            ("people/dao.rs", 0),
+            ("preferences/dao.rs", 0),
+            ("messaging/changes/dao.rs", 0),
+            ("webhook_worker/dao.rs", 0),
             ("catalogue/company/wire_read_dao.rs", 0),
             ("catalogue/library/runs/wire_read_dao.rs", 0),
             ("claims/register/wire_read_dao.rs", 0),
@@ -836,6 +882,8 @@ mod tests {
                             | r#""pg_catalog.set_config""#
                             | r#""to_jsonb""#
                             | r#""pg_catalog.to_jsonb""#
+                            | r#""pg_catalog.jsonb_path_query_array""#
+                            | r#""pg_catalog.transaction_timestamp""#
                             | r#""set_config""#
                             | r#""pg_catalog.obj_description""#
                             | r#""pg_catalog.pg_advisory_xact_lock_shared""#

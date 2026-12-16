@@ -48,6 +48,56 @@ pub(super) async fn avatar(
     sqlx::query_with(sql, args).fetch_optional(db).await
 }
 
+pub(super) async fn ensure_topics(db: &mut PgConnection) -> Result<(), sqlx::Error> {
+    let (sql, args) = builder::statement(
+        Query::insert()
+            .into_table(("private", "account_write_topics"))
+            .columns(["user_id"])
+            .values_panic([Expr::from(sea_query::Func::cust("auth.uid"))])
+            .on_conflict(sea_query::OnConflict::new().do_nothing().to_owned()),
+    );
+    sqlx::query_with(sql, args).execute(db).await?;
+    Ok(())
+}
+pub(super) async fn lock_avatar(db: &mut PgConnection) -> Result<Option<String>, sqlx::Error> {
+    let (sql, args) = builder::statement(
+        Query::select()
+            .expr(builder::text("document_version_id"))
+            .from(("private", "account_write_avatar"))
+            .and_where(Expr::col("user_id").eq(sea_query::Func::cust("auth.uid")))
+            .lock(sea_query::LockType::Update),
+    );
+    sqlx::query_scalar_with(sql, args).fetch_optional(db).await
+}
+pub(super) async fn lock_png(
+    db: &mut PgConnection,
+    key: &str,
+) -> Result<Option<PgRow>, sqlx::Error> {
+    let (sql, args) = builder::statement(
+        Query::select()
+            .columns([("v", "mime_type"), ("v", "size_bytes")])
+            .from_as(("private", "account_write_doc"), "d")
+            .join_as(
+                sea_query::JoinType::InnerJoin,
+                ("private", "account_write_png"),
+                "v",
+                Expr::col(("v", "document_id")).equals(("d", "id")),
+            )
+            .and_where(Expr::col(("v", "id")).eq(builder::uuid(key)))
+            .lock_with_tables(sea_query::LockType::Share, ["d", "v"]),
+    );
+    sqlx::query_with(sql, args).fetch_optional(db).await
+}
+pub(super) async fn clear_avatar(db: &mut PgConnection) -> Result<Option<PgRow>, sqlx::Error> {
+    let (sql, args) = builder::statement(
+        Query::delete()
+            .from_table(("private", "account_write_avatar"))
+            .and_where(Expr::col("user_id").eq(sea_query::Func::cust("auth.uid")))
+            .returning_col("user_id"),
+    );
+    sqlx::query_with(sql, args).fetch_optional(db).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, PgConnection, Row};
 use std::collections::{BTreeMap, BTreeSet};
 mod authority;
+mod receipt_dao;
+pub use receipt_dao::deletion_audit_statements;
 mod catalog;
 mod confirm;
 mod connection;

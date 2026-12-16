@@ -115,12 +115,8 @@ pub(super) fn counts_statement(
     )
 }
 
-/// Resolve the thread through its visible metadata grant.
-pub(super) async fn thread(
-    db: &mut PgConnection,
-    key: String,
-) -> Result<Option<PgRow>, sqlx::Error> {
-    let mut query = projected(
+fn threads() -> SelectStatement {
+    projected(
         "forum_thread_facts",
         "t",
         &[
@@ -139,7 +135,14 @@ pub(super) async fn thread(
             ("created_at", true),
             ("updated_at", true),
         ],
-    );
+    )
+}
+/// Resolve the thread through its visible metadata grant.
+pub(super) async fn thread(
+    db: &mut PgConnection,
+    key: String,
+) -> Result<Option<PgRow>, sqlx::Error> {
+    let mut query = threads();
     query
         .column(("forum_visible", "metadata_version"))
         .inner_join(
@@ -149,4 +152,54 @@ pub(super) async fn thread(
         .and_where(Expr::col(("t", "id")).eq(uuid(&key)));
     let (sql, args) = statement(&query);
     sqlx::query_with(sql, args).fetch_optional(db).await
+}
+
+fn list_query(archived: bool, category: Option<&str>, search: &str) -> SelectStatement {
+    use sea_query::{Func, Order};
+    let mut q = threads();
+    if !archived {
+        q.and_where(Expr::col(("t", "archived")).not());
+    }
+    if let Some(key) = category {
+        q.and_where(Expr::col(("t", "category_id")).eq(uuid(key)));
+    }
+    if !search.is_empty() {
+        let contains = |column: (&'static str, &'static str)| {
+            Func::cust("pg_catalog.strpos")
+                .arg(Func::lower(Expr::col(column)))
+                .arg(Expr::val(search.to_owned()))
+                .gt(0)
+        };
+        let post = Query::select()
+            .column(("p", "thread_id"))
+            .from_as(("private", "forum_entries"), "p")
+            .and_where(Expr::col(("p", "thread_id")).equals(("t", "id")))
+            .and_where(Expr::col(("p", "deleted_at")).is_null())
+            .and_where(contains(("p", "content_text")))
+            .take();
+        q.and_where(contains(("t", "title")).or(Expr::exists(post)));
+    }
+    q.order_by(("t", "pinned"), Order::Desc)
+        .order_by(("t", "updated_at"), Order::Desc)
+        .order_by(("t", "id"), Order::Asc)
+        .limit(200)
+        .take()
+}
+pub(super) async fn list(
+    db: &mut PgConnection,
+    archived: bool,
+    category: Option<&str>,
+    search: &str,
+) -> Result<Vec<PgRow>, sqlx::Error> {
+    let (sql, args) = statement(&list_query(archived, category, search));
+    sqlx::query_with(sql, args).fetch_all(db).await
+}
+#[test]
+fn empty_search_skips_entry_scan() {
+    let (empty, _) = statement(&list_query(false, None, ""));
+    assert!(!empty.0.contains("forum_entries"));
+    let (filtered, _) = statement(&list_query(false, Some("category-key"), "hidden-needle"));
+    assert!(filtered.0.contains(r#""p"."deleted_at" IS NULL"#));
+    assert!(!filtered.0.contains("hidden-needle"));
+    assert!(!filtered.0.contains("category-key"));
 }

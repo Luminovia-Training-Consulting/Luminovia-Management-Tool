@@ -45,13 +45,9 @@ pub(super) async fn name(db: &mut PgConnection, p: Name) -> Result<Value> {
     if name.is_empty() || name.contains('\0') || name.chars().count() > 120 {
         return Err(BAD);
     }
-    let saved: String = sqlx::query_scalar(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACCOUNT_WRITE_NAME,
-    )
-    .bind(name)
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)?;
+    let saved = super::catalogue_activity_dao::account_name(db, name)
+        .await?
+        .ok_or(DENIED)?;
     Ok(Value::String(saved))
 }
 pub(super) async fn topics(db: &mut PgConnection, _: Empty) -> Result<Value> {
@@ -68,7 +64,7 @@ pub(super) async fn set_topics(db: &mut PgConnection, p: Choice) -> Result<Value
     if p.p_visible && topics(db, Empty {}).await?["can_share"] != true {
         return Err(DENIED);
     }
-    sqlx::query("insert into private.account_write_topics(user_id) values(auth.uid()) on conflict do nothing").execute(&mut *db).await?;
+    wire_read_dao::ensure_topics(db).await?;
     let action_at = jiff::Timestamp::now().to_string();
     crate::invoice_repository::mutation_dao::update_account_write_topics(
         &mut *db,
@@ -99,10 +95,9 @@ pub(super) async fn avatar(db: &mut PgConnection, p: Person) -> Result<Value> {
 pub(super) async fn set_avatar(db: &mut PgConnection, p: Version) -> Result<Value> {
     let target = p.p_version_id.as_deref().map(id).transpose()?;
     let owner = lock(db).await?;
-    let previous:Option<String>=sqlx::query_scalar("select document_version_id::text from private.account_write_avatar where user_id=auth.uid() for update").fetch_optional(&mut *db).await?;
+    let previous = wire_read_dao::lock_avatar(db).await?;
     if let Some(key) = &target {
-        let row=sqlx::query("select v.mime_type,v.size_bytes from private.account_write_doc d join private.account_write_png v on v.document_id=d.id where v.id=$1::text::uuid for share of d,v")
- .bind(key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let row = wire_read_dao::lock_png(db, key).await?.ok_or(DENIED)?;
         if !png(&row)? {
             return Err(DENIED);
         }
@@ -121,7 +116,7 @@ pub(super) async fn set_avatar(db: &mut PgConnection, p: Version) -> Result<Valu
             }
             "profile.avatar_selected"
         } else {
-            sqlx::query("delete from private.account_write_avatar where user_id=auth.uid() returning user_id").fetch_optional(&mut *db).await?.ok_or(STALE)?;
+            wire_read_dao::clear_avatar(db).await?.ok_or(STALE)?;
             "profile.avatar_removed"
         };
         crate::invoice_repository::journal_dao::account_write_audit(

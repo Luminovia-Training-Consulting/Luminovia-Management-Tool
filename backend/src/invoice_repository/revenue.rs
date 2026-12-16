@@ -5,9 +5,6 @@ use jiff::Timestamp;
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-pub(super) const ANCHORS: &str = "select job_id::text,starts_at::text,claim_id::text from private.forecast_active_sessions where company_internal and job_id=any($1::text[]::uuid[])";
-pub(super) const STARTS: &str = "select claim_id::text,starts_at::text from private.forecast_active_sessions where claim_id=any($1::text[]::uuid[])";
-
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct Start(Timestamp, String);
 
@@ -59,12 +56,10 @@ impl Anchors {
         if !jobs.is_empty() {
             // Stream all active slots. Limit the retained jobs, not the
             // number of teaching days for a legitimate long-running course.
-            let mut rows = sqlx::query(ANCHORS)
-                .bind(jobs.into_iter().collect::<Vec<_>>())
-                .fetch(db);
-            while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-                anchors.observe(&row?)?;
-            }
+            super::forecast::dao::visit_anchors(db, &jobs.into_iter().collect::<Vec<_>>(), |row| {
+                anchors.observe(row)
+            })
+            .await?;
         }
         Ok(anchors)
     }

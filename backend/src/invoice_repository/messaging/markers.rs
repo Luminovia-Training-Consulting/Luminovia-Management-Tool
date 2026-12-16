@@ -57,27 +57,9 @@ pub(super) async fn read(db: &mut PgConnection, p: Read) -> Result<Value> {
             return Ok(Value::Null);
         }
     }
-    let position: Option<(String, String)> = sqlx::query_as(
-        "select created_at::text,id::text from private.messaging_positions m
-         where m.room_id=$1::text::uuid and ($2::text is null or m.id=$2::text::uuid)
-         order by m.created_at desc,m.id desc limit 1",
-    )
-    .bind(&room)
-    .bind(&message)
-    .fetch_optional(&mut *db)
-    .await?;
+    let position = dao::position(db, &room, message.as_deref()).await?;
     if let Some((stamp, key)) = position {
-        sqlx::query(
-            "update private.messaging_write_positions
-             set last_read_at=$2::text::timestamptz,last_read_message_id=$3::text::uuid
-             where room_id=$1::text::uuid
-             and (last_read_at,last_read_message_id)<($2::text::timestamptz,$3::text::uuid)",
-        )
-        .bind(&room)
-        .bind(stamp)
-        .bind(key)
-        .execute(&mut *db)
-        .await?;
+        dao::mark(db, &room, &stamp, &key).await?;
     } else if message.is_some() {
         return Err(BAD);
     }

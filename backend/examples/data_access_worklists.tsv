@@ -322,7 +322,7 @@ lane	baseline	file
 5	8	invoice_repository/assessments.rs
 5	8	bin/maintenance/publication/matching.rs
 5	8	bin/maintenance/publication/course.rs
-5	8	bin/maintenance/auth_events/mod.rs
+5	8	bin/maintenance/auth_events/dao.rs
 5	7	invoice_repository/workspace/action/quiz.rs
 5	7	invoice_repository/pathways/portfolio.rs
 5	7	invoice_repository/pathways/competency.rs
@@ -342,7 +342,7 @@ lane	baseline	file
 5	6	invoice_repository/lti.rs
 5	6	invoice_repository/entry_worker.rs
 5	6	invoice_repository/editor/linked.rs
-5	6	bin/maintenance/mod.rs
+5	6	bin/maintenance/dao.rs
 5	5	invoice_repository/workspace/action/grades.rs
 5	5	invoice_repository/workspace.rs
 5	5	invoice_repository/pathways/reports.rs

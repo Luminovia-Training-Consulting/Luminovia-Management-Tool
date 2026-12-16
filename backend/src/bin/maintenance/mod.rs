@@ -4,6 +4,8 @@ pub(crate) mod alerts;
 pub(crate) mod auth_events;
 pub(crate) mod baseline;
 mod chat;
+mod dao;
+use dao::Batch;
 pub(crate) mod edge_groups;
 pub(crate) mod ingress;
 #[cfg(target_os = "linux")]
@@ -39,18 +41,6 @@ const JOBS: [(&str, i64, &str); 4] = [
         "prune_company_course_webhook_deliveries",
     ),
 ];
-
-const ROLE:&str="select current_user=session_user and current_setting('role')='none'
- and current_setting('session_replication_role')='origin' and r.rolcanlogin
- and not (r.rolinherit or r.rolsuper or r.rolcreaterole or r.rolcreatedb or r.rolreplication or r.rolbypassrls)
- and not exists(select from pg_catalog.pg_auth_members where member=r.oid or roleid=r.oid)
- and not exists(select from pg_catalog.pg_namespace n where n.nspname in ('private','public','maintenance','portal_publication','portal_alerts','cron','auth')
-  and has_schema_privilege(r.oid,n.oid,'CREATE'))
- and not exists(select from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace
-  where n.nspname in ('private','public','auth','cron') and c.relkind in ('r','p')
-  and (c.relowner=r.oid or has_table_privilege(r.oid,c.oid,'DELETE,TRUNCATE')
-    or has_any_column_privilege(r.oid,c.oid,'UPDATE,INSERT')))
- from pg_catalog.pg_roles r where r.rolname=session_user and r.rolname=$1";
 
 fn refused() -> sqlx::Error {
     sqlx::Error::Protocol("invalid maintenance state".into())
@@ -112,128 +102,19 @@ pub(crate) async fn tick() -> std::result::Result<(), &'static str> {
     result
 }
 
-macro_rules! prune {
-    ($db:expr,$view:literal,$key:literal,$time:literal,$op:literal,$limit:literal,$before:expr) => {
-        sqlx::query(concat!(
-            "with due as (select ",
-            $key,
-            " from maintenance.",
-            $view,
-            " where ",
-            $time,
-            $op,
-            "$1::text::timestamptz order by ",
-            $time,
-            ",",
-            $key,
-            " limit ",
-            stringify!($limit),
-            " for update skip locked)
-            delete from maintenance.",
-            $view,
-            " d using due where d.",
-            $key,
-            "=due.",
-            $key
-        ))
-        .bind($before)
-        .execute(&mut *$db)
-        .await?
-        .rows_affected()
-    };
-}
 async fn administration(db: &mut PgConnection, now: Timestamp) -> Result<u64> {
-    let removed = prune!(
-        db,
-        "activity",
-        "id",
-        "created_at",
-        "<=",
-        10000,
-        cutoff(now, 720)?
-    );
-    prune!(
-        db,
-        "plans",
-        "id",
-        "expires_at",
-        "<=",
-        10000,
-        now.to_string()
-    );
-    prune!(
-        db,
-        "permits",
-        "id",
-        "expires_at",
-        "<=",
-        10000,
-        now.to_string()
-    );
+    let removed = dao::prune(db, Batch::Activity, cutoff(now, 720)?).await?;
+    dao::prune(db, Batch::Plans, now.to_string()).await?;
+    dao::prune(db, Batch::Permits, now.to_string()).await?;
     Ok(removed)
 }
 
-// Only static statements use the simple protocol. Keep login and scope
-// values bound separately, before allowing any worker to access rows.
 enum TransactionProfile {
     Retention,
     Delivery,
     AuthEvents,
     Push,
 }
-impl TransactionProfile {
-    async fn prepare(self, db: &mut PgConnection, login: &str) -> Result<()> {
-        macro_rules! settings {
-            ($path:literal, $clock:literal, $lock:literal, $timeout:literal) => {
-                concat!(
-                    "set transaction isolation level read committed, read write;",
-                    "set local search_path=",
-                    $path,
-                    ";",
-                    $clock,
-                    "set local lock_timeout='",
-                    $lock,
-                    "';",
-                    "set local statement_timeout='",
-                    $timeout,
-                    "';",
-                    "set local idle_in_transaction_session_timeout='10s'"
-                )
-            };
-        }
-        let sql = match self {
-            Self::Retention => settings!(
-                "''",
-                "set local timezone='UTC';set local datestyle='ISO, YMD';",
-                "2s",
-                "30s"
-            ),
-            Self::Delivery => settings!(
-                "''",
-                "set local timezone='UTC';set local datestyle='ISO, YMD';",
-                "2s",
-                "20s"
-            ),
-            Self::AuthEvents => settings!(
-                "pg_catalog",
-                "set local timezone='UTC';set local datestyle='ISO, YMD';",
-                "2s",
-                "15s"
-            ),
-            Self::Push => settings!("pg_catalog", "", "5s", "20s"),
-        };
-        sqlx::Executor::execute(&mut *db, sql).await?;
-        if !sqlx::query_scalar::<_, bool>(ROLE)
-            .bind(login)
-            .fetch_one(db)
-            .await?
-        {
-            return Err(refused());
-        }
-        Ok(())
-    }
-}
-
 async fn run(
     options: &PgConnectOptions,
     installation: &str,
@@ -245,20 +126,7 @@ async fn run(
     let mut tx = connection.begin().await?;
     let db = &mut *tx;
     TransactionProfile::Retention.prepare(db, LOGIN).await?;
-    sqlx::query("select set_config('luminovia.maintenance_installation',$1,true),set_config('luminovia.maintenance_job',$2,true)")
-        .bind(installation).bind(job).execute(&mut *db).await?;
-    // A shared lock blocks re-scheduling old jobs during the tick. The view owner
-    // sees every pg_cron role, including jobs invisible to this login under RLS.
-    sqlx::query("lock table maintenance.legacy in share mode nowait")
-        .execute(&mut *db)
-        .await?;
-    let (ready, last): (bool, Option<i64>) = sqlx::query_as(
-        "select ready, (select last_slot from maintenance.cursor
-            where job=$1 for update skip locked) from maintenance.identity",
-    )
-    .bind(job)
-    .fetch_one(&mut *db)
-    .await?;
+    let (ready, last) = dao::begin(db, installation, job).await?;
     if !ready {
         return Err(refused());
     }
@@ -267,38 +135,15 @@ async fn run(
     }
     let removed = match job {
         "administration-activity" => administration(db, now).await?,
-        "login-attempt" => prune!(
-            db,
-            "login_attempt",
-            "identifier_hash",
-            "window_start",
-            "<",
-            5000,
-            cutoff(now, 1)?
-        ),
-        "company-course-webhook" => prune!(
-            db,
-            "webhook",
-            "id",
-            "occurred_at",
-            "<",
-            10000,
-            cutoff(now, 720)?
-        ),
+        "login-attempt" => dao::prune(db, Batch::Attempts, cutoff(now, 1)?).await?,
+        "company-course-webhook" => dao::prune(db, Batch::Webhooks, cutoff(now, 720)?).await?,
         "chat" => match chat::run(db, now).await? {
             Some(n) => n,
             None => return Ok(None),
         },
         _ => return Err(refused()),
     };
-    let marked = sqlx::query("update maintenance.cursor set last_slot=$2 where job=$1")
-        .bind(job)
-        .bind(slot)
-        .execute(db)
-        .await?;
-    if marked.rows_affected() != 1 {
-        return Err(refused());
-    }
+    dao::mark(db, job, slot).await?;
     tx.commit().await?;
     Ok(Some(removed))
 }

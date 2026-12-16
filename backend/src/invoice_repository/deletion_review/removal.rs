@@ -216,13 +216,7 @@ impl Worker<'_> {
     async fn issue(&self, session: &InvoiceSession, id: &str) -> Result<String> {
         let mut tx = self.start(session).await?;
         let operation = manifest::operation(&mut tx, id, None).await?;
-        let permit = sqlx::query_scalar(
-            "insert into private.removal_permits(operation_id,actor_id)
- values($1::text::uuid,auth.uid()) returning id::text",
-        )
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await?;
+        let permit = dao::issue(&mut tx, id).await?;
         tx.commit().await?;
         if operation.result.kind == "account" && !operation.applied {
             account::precheck().await?;
@@ -325,11 +319,13 @@ impl Worker<'_> {
         let id = p.operation_id();
         crate::invoice_repository::mutation_dao::delete_removal_permits(&mut *db, id, p.permit())
             .await?;
-        sqlx::query(crate::admin_activity::COMPLETED)
-            .bind(&op.result.id)
-            .bind(json!({"operation_id":id,"kind":op.result.kind}).to_string())
-            .execute(db)
-            .await?;
+        receipt_dao::record(
+            db,
+            receipt_dao::Phase::Completed,
+            &op.result.id,
+            json!({"operation_id":id,"kind":op.result.kind}).to_string(),
+        )
+        .await?;
         state.tx.commit().await?;
         Ok(DeletionResult {
             status: DeletionStatus::Completed,

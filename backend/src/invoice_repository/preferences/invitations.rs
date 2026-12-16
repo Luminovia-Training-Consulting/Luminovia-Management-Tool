@@ -85,11 +85,13 @@ pub(super) async fn list(db: &mut PgConnection, page: Page) -> Result<Value> {
         .p_after_at
         .map(|s| s.parse::<Timestamp>().map(utc).map_err(|_| BAD))
         .transpose()?;
-    let rows=sqlx::query("select e.id::text,e.version,e.title,e.starts_at::text,e.ends_at::text,e.time_zone,r.revision,r.response
-        from private.invite_roster r join private.invite_events e on e.id=r.event_id and e.version=r.event_version
-        where r.recipient_id=auth.uid() and not r.withdrawn and e.ends_at>$1::text::timestamptz and ($2::text is null or e.id=$2::text::uuid)
-        and ($3::text is null or (e.starts_at,e.id)>($3::text::timestamptz,$4::text::uuid)) order by e.starts_at,e.id limit 51")
-        .bind(utc(Timestamp::now())).bind(page.p_event_id).bind(after).bind(page.p_after_id).fetch_all(db).await?;
+    let rows = wire_read_dao::invites(
+        db,
+        utc(Timestamp::now()),
+        page.p_event_id,
+        after.zip(page.p_after_id),
+    )
+    .await?;
     let more = rows.len() > 50;
     let mut list = Vec::new();
     for row in rows.into_iter().take(50) {
@@ -118,11 +120,7 @@ pub(super) async fn recipients(db: &mut PgConnection, q: Search) -> Result<Value
     let mut values = Vec::new();
     let mut cursor: Option<(String, String)> = None;
     loop {
-        let rows=sqlx::query_as::<_,(String,String,Option<i32>)>("select p.code,p.display_name,r.revision
-            from private.invite_people p left join private.invite_roster r on r.recipient_id=p.id and r.event_id=$1::text::uuid and r.event_version=$2
-            where p.active and p.eligible and r.withdrawn is distinct from false and ($3::text is null or (p.display_name,p.code)>($3,$4))
-            order by p.display_name,p.code limit 256").bind(&id).bind(version)
-            .bind(cursor.as_ref().map(|c|&c.0)).bind(cursor.as_ref().map(|c|&c.1)).fetch_all(&mut *db).await?;
+        let rows = wire_read_dao::eligible(db, &id, version, cursor).await?;
         for (code, name, revision) in &rows {
             if name.to_lowercase().contains(&search) {
                 values.push(

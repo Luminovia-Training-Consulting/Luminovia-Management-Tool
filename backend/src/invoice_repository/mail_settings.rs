@@ -7,6 +7,7 @@ use super::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
+mod dao;
 mod retry;
 mod transport;
 
@@ -42,13 +43,7 @@ super::api_routes::api_routes! {
 }
 
 async fn admin(db: &mut PgConnection) -> Result<bool> {
-    let internal = sqlx::query_scalar::<_, String>(
-        "select edition::text from private.oversight_actor where mail and writable",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?
-        == "internal";
+    let internal = dao::edition(db).await?.ok_or(DENIED)? == "internal";
     if !internal {
         crate::invoice_repository::row_dao::mail_admin_installation()
             .optional(&mut *db)
@@ -62,9 +57,6 @@ async fn admin(db: &mut PgConnection) -> Result<bool> {
     crate::invoice_repository::row_dao::mail_admin_roles()
         .drain(&mut *db)
         .await?;
-    sqlx::query("select id from private.oversight_actor where mail and writable")
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+    dao::edition(db).await?.ok_or(DENIED)?;
     Ok(internal)
 }

@@ -33,10 +33,7 @@ async fn actor(db: &mut PgConnection) -> Result<()> {
 }
 pub(super) async fn draft(db: &mut PgConnection, p: Draft) -> Result<Value> {
     actor(db).await?;
-    sqlx::query("select manager from private.editor_actor where manager")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    dao::check(db, dao::Gate::Editor).await?;
     let key = id(&p.p_request_id)?;
     let org = id(&p.p_organisation_id)?;
     let template = p.p_template_id.as_deref().map(id).transpose()?;
@@ -77,7 +74,7 @@ pub(super) async fn draft(db: &mut PgConnection, p: Draft) -> Result<Value> {
         if hash != fingerprint {
             return Err(CONFLICT);
         }
-        let current:String=sqlx::query_scalar("select template_id::text from private.editor_runs where id=$1::text::uuid and archived_at is null and organisation_id in(select id from private.editor_companies)").bind(&course).fetch_optional(db).await?.ok_or(CONFLICT)?;
+        let current = dao::template(db, &course).await?;
         return Ok(json!({"course_run_id":course,"template_id":current}));
     }
     crate::invoice_repository::row_dao::package_academy_companies(&org)

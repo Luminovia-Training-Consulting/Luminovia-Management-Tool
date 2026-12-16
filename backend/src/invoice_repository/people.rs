@@ -1,4 +1,5 @@
 //! Contact visibility, private feedback and course scores are separate scopes.
+mod dao;
 use super::{
     InvoiceRepository, InvoiceSession, ReadError, arguments, parse_uuid_bytes,
     period::{bounded, stamp},
@@ -59,10 +60,7 @@ async fn target(db: &mut PgConnection, key: &str, id: &str) -> Result<()> {
 }
 
 async fn active(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select id from private.reader_identity where operational")
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+    dao::active(db).await?.ok_or(DENIED)?;
     Ok(())
 }
 
@@ -78,7 +76,7 @@ async fn contact(db: &mut PgConnection, p: Contact) -> Result<Value> {
 
 async fn permissions(db: &mut PgConnection, id: &str) -> Result<(bool, bool)> {
     target(db, "luminovia.people_user", id).await?;
-    sqlx::query_as("select id=target,exists(select from private.people_rateable) from private.people_rating_actor").fetch_optional(db).await?.ok_or(DENIED)
+    dao::permissions(db).await?.ok_or(DENIED)
 }
 
 async fn authored(db: &mut PgConnection) -> Result<Option<(i32, String)>> {
@@ -119,23 +117,12 @@ async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     }
     let result = json!({"stars":stars,"comment":comment});
     let prior = authored(db).await?;
-    let updating = prior.is_some();
-    let query=match prior{
- Some((old,text)) if old==stars && text==comment=>return Ok(result),
- Some(_)=>"update private.people_write_ratings set stars=$1,comment=$2,updated_at=$4::text::timestamptz
- where author_id=auth.uid() and person_id=$3::text::uuid",
- None=>"insert into private.people_write_ratings(stars,comment,person_id,author_id) values($1,$2,$3::text::uuid,auth.uid())"
- };
-    let write = sqlx::query(query)
-        .bind(stars)
-        .bind(comment)
-        .bind(p.p_person_id);
-    let write = if updating {
-        write.bind(jiff::Timestamp::now().to_string())
-    } else {
-        write
+    let updated_at = match prior {
+        Some((old, text)) if old == stars && text == comment => return Ok(result),
+        Some(_) => Some(jiff::Timestamp::now().to_string()),
+        None => None,
     };
-    if write.execute(db).await?.rows_affected() != 1 {
+    if dao::rate(db, &p.p_person_id, stars, comment, updated_at).await? != 1 {
         return Err(DENIED);
     }
     Ok(result)
@@ -193,15 +180,12 @@ async fn directory(db: &mut PgConnection, p: Directory) -> Result<Value> {
     if let Some(id) = &p.p_topic_id {
         parse_uuid_bytes(id).map_err(|_| BAD)?;
     }
-    let label_key =
-        crate::invoice_repository::text_case::Case::term(db, label.trim_matches(' ')).await?;
-    let rows=sqlx::query("select s.id::text,s.luminovia_user_id::text,s.display_name,s.bio_de,s.bio_en,
- s.time_zone,s.country,s.languages,s.labels from private.people_staff s
- where ($1::text='' or s.display_name ilike '%'||$1||'%' or s.bio_de ilike '%'||$1||'%' or s.bio_en ilike '%'||$1||'%')
- and ($2::text='' or exists(select from unnest(s.labels) l where lower(l)=$3))
- and ($4::text is null or exists(select from private.people_topics t where t.user_id=s.id and t.id=$4::text::uuid))
- order by s.display_name,s.id limit 200")
- .bind(search).bind(label).bind(label_key).bind(p.p_topic_id).fetch_all(&mut *db).await?;
+    let label_key = if label.is_empty() {
+        None
+    } else {
+        Some(crate::invoice_repository::text_case::Case::term(db, label.trim_matches(' ')).await?)
+    };
+    let rows = dao::directory(db, search, label_key, p.p_topic_id.as_deref()).await?;
     if rows.is_empty() {
         return Ok(json!([]));
     }

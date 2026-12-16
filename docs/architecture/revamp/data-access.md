@@ -183,11 +183,11 @@ another. Individual files are also checked against their original baseline. Newl
 legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
-The current inventory has 2,570 explicit SQLx query prefixes in 651
-source files. Of these, 1,722 occur in 345 files named `dao.rs` or ending in
+The current inventory has 2,552 explicit SQLx query prefixes in 627
+source files. Of these, 1,850 occur in 363 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 1,674 bound statement calls,
-including 1,654 in DAOs. The remaining 896 SQLx markers form the
+markers alone cannot prove use of a builder. There are 1,800 bound statement calls,
+including 1,780 in DAOs. The remaining 752 SQLx markers form the
 upper bound checked by the regression test.
 
 Install the reader rules before enabling the new DAO statements. The installer
@@ -359,7 +359,19 @@ DAO supplies the transaction opening mode. Eight transaction settings use one
 bound context call. The fixed immediate-constraint command in the policy DAO
 uses SQLx directly because SeaQuery does not model this transaction control.
 It makes any deferred constraint failure visible before the storage handoff.
+Refresh the reader before rolling out the API and workers. Confirmation,
+completion and contact handoff share their generated audit signatures with
+the installer. The three prior digests remain accepted during rollout.
+Each review writes its audit row and the journal entry for supported kinds
+in a single statement. The document selector uses the login-scoped target,
+the uploading owner and the acknowledgement check even in nested scopes.
 Other deletion adapters and the policy fingerprint still need migration.
+
+The shared forecast DAO reads revision sources from a fixed allowlist.
+Chat deletion compares the expected version before writing the new version.
+Calendar reads, learning packages, file access, preferences, contact
+qualification checks and webhook claims use parameterized builders.
+The separate binary checks cover maintenance and calendar adapters.
 
 Eleven readiness writes and five workflow writes share their generated statements
 with the installer. The previous four state statements are used only to compare an existing
@@ -468,7 +480,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 964 files for review. Comments, documentation
+The current scan flagged 914 files for review. Comments, documentation
 strings, translated labels and fixtures can produce false positives.
 Dynamic fragments, generated assets and compressed history are outside
 its coverage. A hit is not proof of an executable statement.

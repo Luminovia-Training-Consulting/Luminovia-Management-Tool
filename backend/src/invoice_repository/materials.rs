@@ -15,6 +15,7 @@ pub(super) mod catalogue;
 mod curriculum;
 mod packages;
 mod runtime;
+mod runtime_dao;
 mod studio;
 pub(super) mod validate;
 
@@ -80,8 +81,7 @@ struct Access {
 async fn access(db: &mut PgConnection, run: &str) -> Result<Access> {
     let run = id(run)?;
     local_context!(&mut *db, "materials_run" => &run).await?;
-    let r=sqlx::query("select auth.uid()::text as actor,edition,staff,manager,learner,premium,writable from private.materials_course")
- .fetch_optional(db).await?.ok_or(DENIED)?;
+    let r = runtime_dao::access(db).await?;
     Ok(Access {
         run,
         actor: r.try_get("actor")?,

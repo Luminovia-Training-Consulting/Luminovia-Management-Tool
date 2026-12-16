@@ -57,11 +57,7 @@ fn grant(r: sqlx::postgres::PgRow, key: &str, kind: &str) -> Result<Value> {
 }
 pub(super) async fn peer(db: &mut PgConnection, p: Peer) -> Result<Value> {
     let key = context(db, &p.p_run_id, &p.p_version_id).await?;
-    let r = sqlx::query("select * from private.package_attachment where round_number=$1")
-        .bind(p.p_round_number)
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+    let r = dao::file(db, dao::File::Peer(p.p_round_number)).await?;
     grant(r, &key, "portfolio_evidence")
 }
 pub(super) async fn h5p(db: &mut PgConnection, p: Download) -> Result<Value> {
@@ -72,10 +68,6 @@ pub(super) async fn scorm(db: &mut PgConnection, p: Download) -> Result<Value> {
 }
 async fn download(db: &mut PgConnection, p: Download, h5p: bool) -> Result<Value> {
     let key = context(db, &p.p_run_id, &p.p_version_id).await?;
-    let row = sqlx::query("select * from private.package_download where h5p=$1")
-        .bind(h5p)
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
+    let row = dao::file(db, dao::File::Package(h5p)).await?;
     grant(row, &key, if h5p { "h5p_package" } else { "scorm_package" })
 }

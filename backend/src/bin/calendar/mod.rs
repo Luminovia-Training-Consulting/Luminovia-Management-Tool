@@ -1,3 +1,4 @@
+mod dao;
 pub(crate) mod direct;
 mod wire;
 

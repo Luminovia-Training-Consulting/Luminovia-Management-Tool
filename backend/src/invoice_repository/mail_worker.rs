@@ -289,10 +289,9 @@ pub async fn complete_mail_connection_test(
     ) {
         return Err(BAD);
     }
-    let Some(row) = sqlx::query(
-        "select t.requested_by::text,t.settings_version::int,t.protocol::text,t.status::text,c.version::int
-         from private.relay_test t cross join private.relay_config c for update of t",
-    ).fetch_optional(&mut **tx).await? else {return Ok(false)};
+    let Some(row) = wire_read_dao::test_status(tx).await? else {
+        return Ok(false);
+    };
     if row.try_get::<&str, _>("status")? != "running" {
         return Ok(false);
     }

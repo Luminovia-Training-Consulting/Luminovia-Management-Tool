@@ -258,9 +258,9 @@ pub(super) async fn final_end<A: sqlx::IntoArguments<Postgres>>(
 
 /// Keep a single start per claim, independent of the order and timezone
 /// in which PostgreSQL returns scoped session facts.
-pub(super) async fn claim_starts(
+pub(super) async fn claim_starts<A: sqlx::IntoArguments<Postgres>>(
     db: &mut sqlx::PgConnection,
-    query: Query<'_, Postgres, PgArguments>,
+    query: Query<'_, Postgres, A>,
 ) -> Result<std::collections::HashMap<String, Timestamp>, ReadError> {
     let mut starts = std::collections::HashMap::<String, Timestamp>::new();
     let mut rows = query.fetch(db);

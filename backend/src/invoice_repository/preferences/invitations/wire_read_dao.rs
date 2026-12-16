@@ -195,3 +195,86 @@ mod tests {
         assert!(sql.0.contains(r#""p"."display_name" ASC, "p"."code" ASC"#));
     }
 }
+
+pub(super) async fn invites(
+    db: &mut PgConnection,
+    now: String,
+    event: Option<String>,
+    cursor: Option<(String, String)>,
+) -> Result<Vec<sqlx::postgres::PgRow>, sqlx::Error> {
+    let time = |v: String| Expr::val(v).cast_as("text").cast_as("timestamptz");
+    let mut q = Query::select();
+    q.expr(Expr::col(("e", "id")).cast_as("text"))
+        .columns([
+            ("e", "version"),
+            ("e", "title"),
+            ("e", "time_zone"),
+            ("r", "revision"),
+            ("r", "response"),
+        ])
+        .expr(Expr::col(("e", "starts_at")).cast_as("text"))
+        .expr(Expr::col(("e", "ends_at")).cast_as("text"))
+        .from_as(("private", "invite_roster"), "r")
+        .join_as(
+            JoinType::InnerJoin,
+            ("private", "invite_events"),
+            "e",
+            Expr::col(("e", "id"))
+                .equals(("r", "event_id"))
+                .and(Expr::col(("e", "version")).equals(("r", "event_version"))),
+        )
+        .and_where(Expr::col(("r", "recipient_id")).eq(sea_query::Func::cust("auth.uid")))
+        .and_where(Expr::col(("r", "withdrawn")).eq(false))
+        .and_where(Expr::col(("e", "ends_at")).gt(time(now)))
+        .order_by(("e", "starts_at"), Order::Asc)
+        .order_by(("e", "id"), Order::Asc)
+        .limit(51);
+    if let Some(id) = event {
+        q.and_where(Expr::col(("e", "id")).eq(uuid(&id)));
+    }
+    if let Some((at, id)) = cursor {
+        q.and_where(
+            Expr::tuple([Expr::col(("e", "starts_at")), Expr::col(("e", "id"))])
+                .gt(Expr::tuple([time(at), uuid(&id)])),
+        );
+    }
+    let (s, a) = statement(&q);
+    sqlx::query_with(s, a).fetch_all(db).await
+}
+pub(super) async fn eligible(
+    db: &mut PgConnection,
+    id: &str,
+    version: i32,
+    cursor: Option<(String, String)>,
+) -> Result<Vec<(String, String, Option<i32>)>, sqlx::Error> {
+    let mut q = Query::select();
+    q.columns([("p", "code"), ("p", "display_name"), ("r", "revision")])
+        .from_as(("private", "invite_people"), "p")
+        .join_as(
+            JoinType::LeftJoin,
+            ("private", "invite_roster"),
+            "r",
+            Expr::col(("r", "recipient_id"))
+                .equals(("p", "id"))
+                .and(Expr::col(("r", "event_id")).eq(uuid(id)))
+                .and(Expr::col(("r", "event_version")).eq(version)),
+        )
+        .and_where(Expr::col(("p", "active")))
+        .and_where(Expr::col(("p", "eligible")))
+        .and_where(
+            Expr::col(("r", "withdrawn"))
+                .is_null()
+                .or(Expr::col(("r", "withdrawn"))),
+        )
+        .order_by(("p", "display_name"), Order::Asc)
+        .order_by(("p", "code"), Order::Asc)
+        .limit(256);
+    if let Some((name, code)) = cursor {
+        q.and_where(
+            Expr::tuple([Expr::col(("p", "display_name")), Expr::col(("p", "code"))])
+                .gt(Expr::tuple([Expr::val(name), Expr::val(code)])),
+        );
+    }
+    let (s, a) = statement(&q);
+    sqlx::query_as_with(s, a).fetch_all(db).await
+}

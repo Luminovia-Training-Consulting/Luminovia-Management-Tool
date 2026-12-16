@@ -36,7 +36,15 @@ fn return_id(write: impl Into<SubQueryStatement>, table: &'static str) -> WithQu
         Some(Query::select().expr(text("id")).take()),
     )
 }
-fn revision(mut write: UpdateStatement, table: &'static str, view: &'static str) -> WithQuery {
+fn revision(write: UpdateStatement, table: &'static str, view: &'static str) -> WithQuery {
+    revised(write, table, view, text("id"))
+}
+fn revised(
+    mut write: UpdateStatement,
+    table: &'static str,
+    view: &'static str,
+    projection: Expr,
+) -> WithQuery {
     write.returning_all();
     let mut events = business(table, "updated", Expr::col(("c", "id")));
     // These projections have a non-null primary key. Compare the same
@@ -54,7 +62,7 @@ fn revision(mut write: UpdateStatement, table: &'static str, view: &'static str)
             Expr::col(("c", "id")).equals(("previous", "id")),
         )
         .and_where(business_fields("c").ne(business_fields("previous")));
-    business_write(write, events, Some(Query::select().expr(text("id")).take()))
+    business_write(write, events, Some(Query::select().expr(projection).take()))
 }
 fn category_query(
     id: Option<&str>,
@@ -269,6 +277,58 @@ pub(super) async fn add_placement(
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
 }
+fn account_name_query(name: &str) -> WithQuery {
+    revised(
+        Query::update()
+            .table(("private", "account_write_name"))
+            .value("display_name", value(name))
+            .and_where(Expr::col("id").eq(Func::cust("auth.uid")))
+            .take(),
+        "profiles",
+        "account_write_name",
+        Expr::col("display_name"),
+    )
+}
+pub(super) async fn account_name(
+    db: &mut PgConnection,
+    name: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    let (sql, args) = statement(&account_name_query(name));
+    sqlx::query_scalar_with(sql, args).fetch_optional(db).await
+}
+fn deselect_query(user: &str, topic: &str, prior: i32, next: i32) -> WithQuery {
+    // The locked state always advances by one. A stale version returns no
+    // changed row, so no event can be emitted for a lost update.
+    let write = Query::update()
+        .table(("private", "deselect_state"))
+        .value("version", next)
+        .value("evidence_id", Expr::Keyword(Keyword::Null))
+        .and_where(Expr::col("user_id").eq(uuid(user)))
+        .and_where(Expr::col("topic_id").eq(uuid(topic)))
+        .and_where(Expr::col("version").eq(prior))
+        .returning(Query::returning().columns(["user_id", "version"]))
+        .take();
+    business_write(
+        write,
+        business(
+            "qualification_states",
+            "updated",
+            Expr::col(("c", "user_id")),
+        ),
+        Some(Query::select().column("version").take()),
+    )
+}
+pub(super) async fn withdraw_proof(
+    db: &mut PgConnection,
+    user: &str,
+    topic: &str,
+    prior: i32,
+    next: i32,
+) -> Result<(), sqlx::Error> {
+    let (sql, args) = statement(&deselect_query(user, topic, prior, next));
+    sqlx::query_with(sql, args).fetch_one(db).await?;
+    Ok(())
+}
 type Hook = (
     &'static str,
     &'static str,
@@ -276,7 +336,7 @@ type Hook = (
     &'static [&'static str],
 );
 pub fn catalogue_hooks() -> &'static [Hook] {
-    static SQL: LazyLock<[String; 8]> = LazyLock::new(|| {
+    static SQL: LazyLock<[String; 10]> = LazyLock::new(|| {
         [
             wire(category_query(None, "", "", "", false, "")),
             wire(category_query(Some(""), "", "", "", false, "")),
@@ -286,10 +346,12 @@ pub fn catalogue_hooks() -> &'static [Hook] {
             wire(restore_query("")),
             wire(revoke_query("")),
             wire(placement_query("", "", "", None)),
+            wire(account_name_query("")),
+            wire(deselect_query("", "", 0, 1)),
         ]
     });
-    static TEXT: LazyLock<[&str; 8]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
-    static HOOKS: LazyLock<[Hook; 5]> = LazyLock::new(|| {
+    static TEXT: LazyLock<[&str; 10]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
+    static HOOKS: LazyLock<[Hook; 7]> = LazyLock::new(|| {
         [
             ("public.knowledge_categories", "id", "all", &TEXT[0..2]),
             ("private.course_classes", "id", "all", &TEXT[2..3]),
@@ -306,6 +368,13 @@ pub fn catalogue_hooks() -> &'static [Hook] {
                 "all",
                 &TEXT[7..8],
             ),
+            ("public.profiles", "id", "all", &TEXT[8..9]),
+            (
+                "private.qualification_states",
+                "user_id",
+                "all",
+                &TEXT[9..10],
+            ),
         ]
     });
     &*HOOKS
@@ -313,6 +382,8 @@ pub fn catalogue_hooks() -> &'static [Hook] {
 #[test]
 fn signed_shapes_bind_all_data() {
     let hooks = catalogue_hooks();
+    assert_eq!(wire(account_name_query("Müller")), hooks[5].3[0]);
+    assert_eq!(wire(deselect_query("user", "topic", 18, 19)), hooks[6].3[0]);
     assert_eq!(
         wire(category_query(
             Some("key"),

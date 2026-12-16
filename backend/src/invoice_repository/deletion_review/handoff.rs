@@ -28,10 +28,9 @@ fn lock_error(e: sqlx::Error) -> ReadError {
     }
 }
 async fn authorize(db: &mut PgConnection) -> Result<()> {
-    sqlx::query("select a.id from public.profiles a join public.user_roles u on u.user_id=a.id join public.role_permissions r on r.role=u.role
- where a.id=auth.uid() and a.active and exists(select from private.installation_identity where edition='internal')
- and (r.permission='organisations.manage' or (u.role in ('owner','admin') and r.permission='users.manage'))")
- .fetch_optional(db).await?.ok_or(DENIED)?;
+    if !wire_read_dao::authorized(db).await? {
+        return Err(DENIED);
+    }
     Ok(())
 }
 pub(super) async fn assignments(db: &mut PgConnection, source: &str, org: &str) -> Result<Value> {
@@ -43,15 +42,9 @@ async fn assignment_snapshot(
     org: &str,
 ) -> Result<AssignmentSnapshot> {
     let rows = checked(
-        sqlx::query_as::<_, (String, i32, Option<String>)>(
-            "select s.run_id::text,s.version,r.organisation_id::text
- from private.course_workspace_settings s join public.course_runs r on r.id=s.run_id
- where s.contact_id=$1::text::uuid order by r.id limit 50001 for share of r nowait",
-        )
-        .bind(source)
-        .fetch_all(&mut *db)
-        .await
-        .map_err(lock_error)?,
+        wire_read_dao::assignments(db, source)
+            .await
+            .map_err(lock_error)?,
     )?;
     let mut same = true;
     let mut courses = Vec::with_capacity(rows.len());
@@ -88,7 +81,9 @@ pub(in crate::invoice_repository) async fn run(
     let plan = uuid(plan)?;
     let replacement = replacement.map(uuid).transpose()?;
     let replacement = replacement.as_deref();
-    if !sqlx::query_scalar::<_,bool>("select current_setting('transaction_isolation')='read committed' and current_setting('request.path',true)='/rpc/reassign_organisation_contact'").fetch_one(&mut *db).await?{return Err(INVALID)}
+    if !wire_read_dao::valid_context(db).await? {
+        return Err(INVALID);
+    }
     confirm::lock_actor(db).await?;
     let (source, raw) = plan_dao::owned_plan(db, &plan).await?.ok_or(BAD)?;
     let source = uuid(&source)?;
@@ -156,23 +151,7 @@ pub(in crate::invoice_repository) async fn run(
     // One row per distinct version keeps a single bulk write without
     // extending the handover projection or accepting IDs from the caller.
     if courses > 0 {
-        let current: Vec<_> = versions.into_iter().collect();
-        let next = current
-            .iter()
-            .map(|v| v.checked_add(1).ok_or(CHANGED))
-            .collect::<Result<Vec<_>>>()?;
-        let n = sqlx::query(
-            "update private.handover_workspace w set contact_id=$2::text::uuid,version=v.successor
-             from unnest($3::int[],$4::int[]) as v(previous,successor)
-             where w.contact_id=$1::text::uuid and w.version=v.previous",
-        )
-        .bind(&source)
-        .bind(replacement)
-        .bind(current)
-        .bind(next)
-        .execute(&mut *db)
-        .await?
-        .rows_affected();
+        let n = wire_read_dao::reassign(db, &source, replacement, versions).await?;
         if n != courses {
             return Err(CHANGED);
         }
@@ -192,10 +171,6 @@ pub(in crate::invoice_repository) async fn run(
         return Err(CHANGED);
     }
     let details = json!({"plan_id":plan,"cleared":replacement.is_none(),"course_count":courses,"company_default_count":defaults});
-    sqlx::query(crate::admin_activity::HANDOFF)
-        .bind(&source)
-        .bind(details.to_string())
-        .execute(db)
-        .await?;
+    receipt_dao::reassigned(db, &source, details.to_string()).await?;
     Ok(json!({"course_count":courses,"company_default_count":defaults}))
 }

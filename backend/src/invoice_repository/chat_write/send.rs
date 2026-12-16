@@ -117,10 +117,7 @@ pub(super) async fn reply(db: &mut PgConnection, input: Reply) -> Result<Value> 
     if let Some(previous) = mentions::prior_reply(db, &actor, &send.client, &proposed).await? {
         return Ok(json!(previous));
     }
-    let already_recorded: bool =
-        sqlx::query_scalar("select exists(select from private.chat_write_mention_receipt)")
-            .fetch_one(&mut *db)
-            .await?;
+    let already_recorded = super::dao::Receipt::Mention.exists(db).await?;
     if already_recorded || in_use(db).await? {
         return Err(BAD);
     }
@@ -184,11 +181,7 @@ async fn actor(db: &mut PgConnection) -> Result<String> {
 }
 
 async fn in_use(db: &mut PgConnection) -> Result<bool> {
-    Ok(
-        sqlx::query_scalar("select exists(select from private.chat_write_message_receipt)")
-            .fetch_one(db)
-            .await?,
-    )
+    Ok(super::dao::Receipt::Message.exists(db).await?)
 }
 
 fn fingerprint_version(value: &str) -> Option<i32> {
@@ -235,22 +228,14 @@ pub(in crate::invoice_repository) async fn send_message(
         return Ok(message);
     }
     if document.is_some() {
-        let allowed: bool =
-            sqlx::query_scalar("select exists(select from private.chat_write_attached_document)")
-                .fetch_one(&mut *db)
-                .await?;
+        let allowed = super::dao::Receipt::Attachment.exists(db).await?;
         if !allowed {
             return Err(DENIED);
         }
     }
     // Once 30 messages are in the window the actor limit wins. Otherwise
     // this same batch includes every company message in the minute.
-    let events = sqlx::query_as::<_, (bool, Option<String>, bool)>(
-        "select protected,e.created_at::text,same_company
- from private.chat_write_send_times e order by e.created_at desc limit 30",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let events = super::dao::events(db).await?;
     let now = jiff::Timestamp::now();
     let (protected, _, _) = events.first().ok_or(DENIED)?;
     let nth = events.get(29).and_then(|r| r.1.as_deref());
@@ -263,8 +248,7 @@ pub(in crate::invoice_repository) async fn send_message(
     if reached(now, nth, 60)? || (*protected && reached(now, company, 60)?) {
         return Err(ReadError::RateLimited);
     }
-    sqlx::query("select user_id from private.chat_write_lock_members where user_id=auth.uid() and removed_at is null for share")
-        .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    super::dao::lock_member(db).await?.ok_or(DENIED)?;
     let signature = fingerprint(db, &author, &digest, None).await?;
     let message: String = crate::invoice_repository::request_keys::fresh()?;
     context(db, "luminovia.chat_write_message", &message).await?;

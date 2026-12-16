@@ -71,15 +71,8 @@ pub(super) async fn check(
         runs,
         defaults,
     };
-    let mut rows = sqlx::query_as::<_, (String, String, String)>(
-        "select o.kind,o.target_id::text,jsonb_path_query_array(o.scope,'strict $[*].table')::text
-         from private.deletion_operations o
-         where o.status<>'completed' or
-           (o.kind='organisation_contact' and o.target_id in ($1::text::uuid,$2::text::uuid))",
-    )
-    .bind(source)
-    .bind(replacement)
-    .fetch(db);
+    let mut rows = wire_read_dao::conflicts(db, source, replacement);
+
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
         let (kind, id, names) = row?;
         if handoff.conflicts(&kind, &id, &names)? {

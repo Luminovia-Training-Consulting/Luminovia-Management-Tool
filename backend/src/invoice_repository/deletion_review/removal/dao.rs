@@ -634,3 +634,14 @@ pub(super) async fn handoff(
         .await?
         .ok_or(DENIED)
 }
+
+pub(super) async fn issue(db: &mut PgConnection, operation: &str) -> Result<String> {
+    let (sql, args) = statement(
+        Query::insert()
+            .into_table(("private", "removal_permits"))
+            .columns(["operation_id", "actor_id"])
+            .values_panic([key(operation), actor()])
+            .returning(Query::returning().expr(text("id"))),
+    );
+    Ok(sqlx::query_scalar_with(sql, args).fetch_one(db).await?)
+}

@@ -20,21 +20,6 @@ pub(super) struct Key {
 #[serde(deny_unknown_fields)]
 pub(super) struct Empty {}
 
-// Only project public response fields. The search text and moderation context
-// must stay in their respective access-controlled views.
-macro_rules! thread_rows {
-    ($extra:literal,$filter:literal) => {
-        concat!(
-            "select t.id::text,t.title,t.category_id::text,t.category_label_de,t.category_label_en,
-                    t.owner_id::text,t.owner_name,t.locked,t.pinned,t.archived,t.accepted_post_id::text,
-                    t.subscribed,t.created_at::text,t.updated_at::text",
-            $extra,
-            " from private.forum_thread_facts t ",
-            $filter
-        )
-    };
-}
-
 fn thread_item(r: &PgRow) -> Result<Value> {
     Ok(json!({
         "id":r.try_get::<&str,_>("id")?,
@@ -61,18 +46,12 @@ pub(super) async fn list(db: &mut PgConnection, input: List) -> Result<Value> {
         return Err(BAD);
     }
     let search = crate::invoice_repository::text_case::Case::term(db, &search).await?;
-    let page = sqlx::query(thread_rows!(
-        "",
-        "where ($1 or not t.archived) and ($2::text is null or t.category_id=$2::text::uuid)
-         and ($3::text='' or strpos(lower(t.title),$3)>0 or exists(
-             select from private.forum_entries p where p.thread_id=t.id and p.deleted_at is null
-             and strpos(lower(p.content_text),$3)>0))
-         order by t.pinned desc,t.updated_at desc,t.id limit 200"
-    ))
-    .bind(input.p_include_archived.unwrap_or(false))
-    .bind(category)
-    .bind(search)
-    .fetch_all(&mut *db)
+    let page = wire_read_dao::list(
+        db,
+        input.p_include_archived.unwrap_or(false),
+        category.as_deref(),
+        &search,
+    )
     .await?;
     let mut result = page.iter().map(thread_item).collect::<Result<Vec<_>>>()?;
     attach_counts(db, &mut result).await?;

@@ -68,3 +68,18 @@ pub(super) async fn start_test(db: &mut PgConnection) -> Result<()> {
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
 }
+
+pub(super) async fn test_status(db: &mut PgConnection) -> Result<Option<PgRow>> {
+    let (s, a) = statement(
+        Query::select()
+            .expr(Expr::col(("t", "requested_by")).cast_as("text"))
+            .expr(Expr::col(("t", "settings_version")).cast_as("int"))
+            .expr(Expr::col(("t", "protocol")).cast_as("text"))
+            .expr(Expr::col(("t", "status")).cast_as("text"))
+            .expr(Expr::col(("c", "version")).cast_as("int"))
+            .from_as(("private", "relay_test"), "t")
+            .from_as(("private", "relay_config"), "c")
+            .lock_with_tables(sea_query::LockType::Update, ["t"]),
+    );
+    Ok(sqlx::query_with(s, a).fetch_optional(db).await?)
+}

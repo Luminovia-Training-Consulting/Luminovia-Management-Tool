@@ -7,6 +7,7 @@ use sqlx::PgConnection;
 mod assignments;
 mod contacts;
 mod create;
+mod dao;
 mod lms;
 
 type Result<T> = std::result::Result<T, ReadError>;

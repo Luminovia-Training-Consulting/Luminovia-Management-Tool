@@ -145,17 +145,7 @@ pub(super) async fn delete(db: &mut PgConnection, input: Message) -> Result<Valu
     let version = chat_effects::version(expected, true)?;
     let effect = Mutation::Delete(version);
     effect.begin(db, &message).await?;
-    let row = sqlx::query(
-        "update private.chat_write_delete_row
-       set body='',document_id=null,deleted_at=$1::text::timestamptz,content_version=$2
-       where content_version=$2 and deleted_at is null",
-    )
-    .bind(&action_time)
-    .bind(version)
-    .bind(expected)
-    .execute(&mut *db)
-    .await?;
-    if row.rows_affected() != 1 {
+    if super::dao::delete(db, &action_time, version, expected).await? != 1 {
         return Err(STALE);
     }
     effect.finish(db).await?;

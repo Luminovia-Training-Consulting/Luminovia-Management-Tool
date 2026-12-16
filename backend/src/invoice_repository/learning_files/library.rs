@@ -13,9 +13,7 @@ pub(super) async fn history(db: &mut PgConnection, p: History) -> Result<Value> 
     }
     let key = id(&p.p_resource_id)?;
     source(db, &key).await?;
-    let rows=sqlx::query("select revision,content::text,changed_at::text from private.learning_file_history
-        where resource_id=$1::text::uuid and ($2::int is null or revision<$2) order by revision desc limit 21")
-        .bind(key).bind(p.p_before).fetch_all(db).await?;
+    let rows = dao::history(db, &key, p.p_before).await?;
     let mut items = Vec::new();
     for r in rows {
         items.push(json!({"revision":r.try_get::<i32,_>("revision")?,"content":parse(text(&r,"content")?)?,"changed_at":instant(text(&r,"changed_at")?)?}));
@@ -33,11 +31,14 @@ pub(super) async fn usage(db: &mut PgConnection, p: Usage) -> Result<Value> {
     let s = source(db, &id(&p.p_resource_id)?).await?;
     // Four unique audiences per course and version. Row 101 proves
     // whether a 26th course exists even when every audience is present.
-    let rows=sqlx::query("select r.run_id::text,r.title,r.audience from private.learning_file_visible r
-        where r.organisation_id=$1::text::uuid and r.version_id=$2::text::uuid and r.category=$3 and (r.manager or r.teacher)
-        and ($4::text is null or r.run_id>$4::text::uuid) order by r.run_id limit 101")
-        .bind(text(&s,"org")?).bind(text(&s,"file")?).bind(text(&s,"category")?)
-        .bind(p.p_after.as_deref().map(id).transpose()?).fetch_all(db).await?;
+    let rows = dao::usage(
+        db,
+        text(&s, "org")?,
+        text(&s, "file")?,
+        text(&s, "category")?,
+        p.p_after.as_deref().map(id).transpose()?,
+    )
+    .await?;
     let mut groups = BTreeMap::new();
     for r in &rows {
         groups

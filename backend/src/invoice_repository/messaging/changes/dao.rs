@@ -1,17 +1,23 @@
 //! Persistence for personal message reactions and history.
+use crate::invoice_repository::builder::{statement, uuid};
+use sea_query::{Expr, ExprTrait, Keyword, Query};
 use sqlx::PgConnection;
 
 pub(super) async fn reaction_target_exists(
     db: &mut PgConnection,
     message: &str,
 ) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "select exists(select from private.messaging_message_keys
-          where id=$1::text::uuid and deleted_at is null)",
-    )
-    .bind(message)
-    .fetch_one(db)
-    .await
+    let (sql, args) = statement(
+        Query::select()
+            .column("id")
+            .from(("private", "messaging_message_keys"))
+            .and_where(Expr::col("id").eq(uuid(message)))
+            .and_where(Expr::col("deleted_at").is_null()),
+    );
+    Ok(sqlx::query_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .is_some())
 }
 
 pub(super) async fn write_reaction(
@@ -58,18 +64,25 @@ pub(super) async fn advance_hidden_generation(
     next: i64,
     clear: bool,
 ) -> Result<bool, sqlx::Error> {
-    let query = if clear {
-        "update private.messaging_write_clear set personal_history_cleared=true,
-             personal_archived=false,pinned=false,pinned_rank=null,manual_unread_at=null,
-             hidden_generation=$3 where room_id=$1::text::uuid and hidden_generation=$2"
+    let mut query = Query::update();
+    if clear {
+        query
+            .table(("private", "messaging_write_clear"))
+            .value("personal_history_cleared", true)
+            .value("personal_archived", false)
+            .value("pinned", false)
+            .value("pinned_rank", Expr::Keyword(Keyword::Null))
+            .value("manual_unread_at", Expr::Keyword(Keyword::Null));
     } else {
-        "update private.messaging_write_generation set hidden_generation=$3
-             where room_id=$1::text::uuid and hidden_generation=$2"
-    };
-    Ok(sqlx::query(query)
-        .bind(room)
-        .bind(previous)
-        .bind(next)
+        query.table(("private", "messaging_write_generation"));
+    }
+    let (sql, args) = statement(
+        query
+            .value("hidden_generation", next)
+            .and_where(Expr::col("room_id").eq(uuid(room)))
+            .and_where(Expr::col("hidden_generation").eq(previous)),
+    );
+    Ok(sqlx::query_with(sql, args)
         .execute(db)
         .await?
         .rows_affected()

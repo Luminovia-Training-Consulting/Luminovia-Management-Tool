@@ -13,12 +13,7 @@ pub(super) async fn read(db: &mut PgConnection, p: Run) -> Result<Value> {
     struct Counts {
         modules: Vec<serde::de::IgnoredAny>,
     }
-    let mut revisions = sqlx::query(
-        "select version,content::text,published_at::text from private.materials_revisions
-         order by version desc limit $1",
-    )
-    .bind(if a.staff { LIMIT } else { 1 })
-    .fetch(&mut *db);
+    let mut revisions = runtime_dao::revisions(db, a.staff);
     while let Some(row) = std::future::poll_fn(|cx| revisions.as_mut().poll_next(cx)).await {
         let row = row?;
         if history.len() == MAX_PAYMENTS {

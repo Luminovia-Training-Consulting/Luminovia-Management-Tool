@@ -70,28 +70,17 @@ impl Mentions {
         if self.sorted.is_empty() {
             return Ok(());
         }
-        let previous = sqlx::query_scalar::<_, String>(
-            "select distinct user_id::text from private.chat_write_mention_versions",
-        )
-        .fetch_all(&mut *db)
-        .await?
-        .into_iter()
-        .collect::<std::collections::HashSet<_>>();
+        let previous = super::dao::previous(db)
+            .await?
+            .into_iter()
+            .collect::<std::collections::HashSet<_>>();
         let first = self
             .sorted
             .iter()
             .map(String::as_str)
             .filter(|target| !previous.contains(*target))
             .collect::<Vec<_>>();
-        sqlx::query(
-            "insert into private.chat_write_mention_versions(message_id,version,user_id)
-            select $1::text::uuid,$2,target::uuid from unnest($3::text[]) target",
-        )
-        .bind(message)
-        .bind(version)
-        .bind(&self.sorted)
-        .execute(&mut *db)
-        .await?;
+        super::dao::mentions(db, message, version, &self.sorted).await?;
         if !first.is_empty() {
             crate::invoice_repository::notification_create::Notice::Mention { people: &first }
                 .insert(db, message)

@@ -32,14 +32,7 @@ pub(super) async fn lock(db: &mut PgConnection) -> Result<()> {
 }
 
 async fn order(db: &mut PgConnection) -> Result<Vec<String>> {
-    bounded(
-        sqlx::query_scalar(
-            "select id::text from private.messaging_rooms where pinned order by pinned_rank,id limit $1",
-        )
-        .bind(LIMIT)
-        .fetch_all(db)
-        .await?,
-    )
+    bounded(dao::Rooms::Pinned.list(db).await?)
 }
 
 pub(super) async fn list(db: &mut PgConnection, _: Empty) -> Result<Value> {
@@ -59,14 +52,7 @@ pub(super) async fn set(db: &mut PgConnection, p: Pin) -> Result<Value> {
         return Ok(Value::Null);
     }
     let rank = if p.p_pinned {
-        let ranks: Vec<i64> = bounded(
-            sqlx::query_scalar(
-                "select pinned_rank::bigint from private.messaging_pin_ranks where pinned_rank is not null limit $1",
-            )
-            .bind(LIMIT)
-            .fetch_all(&mut *db)
-            .await?,
-        )?;
+        let ranks = bounded(dao::ranks(db).await?)?;
         Some(
             ranks
                 .into_iter()
@@ -103,31 +89,13 @@ pub(super) async fn reorder(db: &mut PgConnection, p: Move) -> Result<Value> {
         Direction::Down => index + 1,
     };
     let neighbor = current.get(next).ok_or(BAD)?;
-    let rows: Vec<(String, Option<i64>)> = sqlx::query_as(
-        "select room_id::text,pinned_rank::bigint from private.messaging_write_pins
-         where room_id in ($1::text::uuid,$2::text::uuid) and pinned order by room_id for update",
-    )
-    .bind(&room)
-    .bind(neighbor)
-    .fetch_all(&mut *db)
-    .await?;
+    let rows = dao::lock_pair(db, &room, neighbor).await?;
     kind(db, &room).await?;
     kind(db, neighbor).await?;
     let [(a, Some(rank_a)), (b, Some(rank_b))] = rows.as_slice() else {
         return Err(ReadError::Conflict);
     };
-    let changed = sqlx::query(
-        "update private.messaging_write_pins m set pinned_rank=v.rank
-         from (values ($1::text::uuid,$2::bigint),($3::text::uuid,$4::bigint)) as v(id,rank)
-         where m.room_id=v.id and m.pinned",
-    )
-    .bind(a)
-    .bind(*rank_b)
-    .bind(b)
-    .bind(*rank_a)
-    .execute(db)
-    .await?;
-    if changed.rows_affected() != 2 {
+    if dao::swap(db, a, *rank_a, b, *rank_b).await? != 2 {
         return Err(ReadError::Conflict);
     }
     Ok(Value::Null)

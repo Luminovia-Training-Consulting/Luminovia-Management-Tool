@@ -61,12 +61,7 @@ pub(super) struct Export {
 }
 pub(super) async fn export(db: &mut PgConnection, p: Export) -> Result<Value> {
     let (start, end) = range(&p.p_from, &p.p_until)?;
-    let rows=sqlx::query("select id::text,title,kind,starts_at::text,ends_at::text,time_zone from (
- select id,title,'assignment' as kind,starts_at,ends_at,time_zone from private.planner_assigned
- union all select id,title,'private',starts_at,ends_at,time_zone from private.planner_personal where $3
- ) e where e.starts_at<$2::text::timestamptz and e.ends_at>$1::text::timestamptz
- order by e.starts_at,e.id limit 501")
- .bind(start).bind(end).bind(p.p_include_private).fetch_all(db).await?;
+    let rows = dao::calendar(db, start, end, p.p_include_private).await?;
     if rows.len() > 500 {
         return Err(BAD);
     }

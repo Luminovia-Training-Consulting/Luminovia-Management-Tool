@@ -20,9 +20,9 @@ pub(super) struct Producer {
 }
 
 macro_rules! producers {
-    ($($key:ident => ($view:literal, $role:ident, [$($q:expr),+]),)+) => {
+    ($($key:ident => ($view:literal, $role:ident, [$($q:expr),*]),)+) => {
         $(pub(super) const $key: Producer = Producer {
-            view: $view, role: $role, statements: &[$($q),+],
+            view: $view, role: $role, statements: &[$($q),*],
         };)+
         const WORKERS: &[Producer] = &[$($key),+];
     }
@@ -31,8 +31,8 @@ macro_rules! producers {
 producers! {
     IDENTITY => ("private.identity_journal_event", DIRECT, [sql::IDENTITY]),
     INTEGRATION => ("private.ciw_journal_event", SERVICE, [sql::INTEGRATION]),
-    REVIEW => ("private.deletion_journal_event", DIRECT, [sql::CONFIRMED, sql::HANDOFF]),
-    REMOVAL => ("private.removal_journal_event", DIRECT, [sql::COMPLETED, sql::ASSIGNMENT]),
+    REVIEW => ("private.deletion_journal_event", DIRECT, []),
+    REMOVAL => ("private.removal_journal_event", DIRECT, [sql::ASSIGNMENT]),
     PUBLICATION => ("portal_publication.journal_event", DIRECT, [sql::PUBLICATION]),
     FILES => ("private.file_worker_scan_audit", SERVICE, [sql::FILE_SCAN, sql::LEARNING_SCAN]),
     BILLING => ("private.billing_worker_audit", SERVICE, [sql::BILLING_SCAN]),
@@ -63,11 +63,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         &signature(sql::audits().map(|(_, q)| q)),
     )];
     for producer in WORKERS {
-        branches.push(branch(
-            producer.view,
-            producer.role,
-            &signature(producer.statements.iter().copied()),
-        ));
+        branches.push(branch(producer.view, producer.role, &producer.signatures()));
     }
     let cases = branches.join("\n ");
     Hook {
@@ -95,6 +91,31 @@ pub(super) fn mark(out: &mut impl Write, view: &str, login: &str) -> io::Result<
 }
 
 impl Producer {
+    fn signatures(&self) -> String {
+        let current = luminovia_backend::invoice_repository::deletion_audit_statements(self.view);
+        let signed = signature(self.statements.iter().chain(current.iter()).copied());
+        // Digest-only compatibility for the immediately preceding deletion
+        // writers. Both the trigger and the destination use these same gates.
+        let prior: &[&str] = match self.view {
+            "private.deletion_journal_event" => &[
+                "6d94bac48508a8870928230c664323158fe6b6d30060f6e992b973ce8654f392",
+                "ee22fa875d0569ff34eb7f61bf44358c4d832af0dc5b5f1dbe90e9879583c253",
+            ],
+            "private.removal_journal_event" => {
+                &["4bd809bcf28620b1365fd201e12e7b90693344cac1b57046c1766db0175cd325"]
+            }
+            _ => return signed,
+        };
+        let hashes = prior
+            .iter()
+            .map(|hash| format!("'{hash}'"))
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(
+            "({signed} or encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ({hashes}))"
+        )
+    }
+
     fn grantee(&self, login: &str) -> String {
         if self.role == SERVICE {
             "service_role".to_owned()
@@ -173,7 +194,7 @@ impl Producer {
             ),
             _ => return Err(io::Error::other("audit-only producer")),
         };
-        let signed = self.guard(login, &signature(self.statements.iter().copied()));
+        let signed = self.guard(login, &self.signatures());
         let fields = format!("id,actor_id,action,resource_id,created_at{kind}");
         writeln!(out, "create or replace view {view} with (security_barrier=true) as
  select {fields} from private.administration_activity where {signed} and ({guard}) with local check option;

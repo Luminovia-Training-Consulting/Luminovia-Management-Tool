@@ -62,7 +62,10 @@ pub(super) async fn extend_sessions(
 
 use super::Entry;
 use crate::invoice_repository::builder::{text, uuid, uuid_set};
-use crate::invoice_repository::{amendments, forecast, summary};
+use crate::invoice_repository::{
+    amendments,
+    forecast::dao::{Projection, signature, version_signatures},
+};
 use jiff::civil::Date;
 use sea_query::{
     Func, JoinType, PostgresQueryBuilder, SelectStatement, extension::postgres::PgFunc,
@@ -326,9 +329,14 @@ pub(in crate::invoice_repository) fn allowed(view: &str) -> &'static [&'static s
         ]
     });
     static V: LazyLock<[&str; 3]> =
-        LazyLock::new(|| [forecast::VERSIONS, summary::VERSIONS, &SQL[0]]);
-    static T: LazyLock<[&str; 3]> =
-        LazyLock::new(|| [forecast::CLAIMS, summary::INTERNAL, &SQL[2]]);
+        LazyLock::new(|| [&version_signatures()[0], &version_signatures()[1], &SQL[0]]);
+    static T: LazyLock<[&str; 3]> = LazyLock::new(|| {
+        [
+            signature(Projection::Forecast),
+            signature(Projection::Internal),
+            &SQL[2],
+        ]
+    });
     static P: LazyLock<[&str; 2]> = LazyLock::new(|| [&SQL[1], &SQL[2]]);
     match view {
         "forecast_versions_v2" => &*V,

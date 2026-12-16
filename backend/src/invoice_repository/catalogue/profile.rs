@@ -1,7 +1,7 @@
-#[path = "profile/wire_read_dao.rs"]
-mod wire_read_dao;
 #[path = "profile_dao.rs"]
 mod profile_dao;
+#[path = "profile/wire_read_dao.rs"]
+mod wire_read_dao;
 use super::*;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -215,8 +215,7 @@ async fn record_selection(
         .await?;
     } else if !selected {
         // Repeated removals are a no-op. Never present a verified link as removed.
-        if wire_read_dao::selected(db, scope, topic).await?
-        {
+        if wire_read_dao::selected(db, scope, topic).await? {
             return Err(STALE);
         }
     }
@@ -283,13 +282,7 @@ async fn withdraw(db: &mut PgConnection, key: &str, topic: &str) -> Result<()> {
             .await?;
         }
     }
-    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_DESELECT_STATE)
-        .bind(key)
-        .bind(topic)
-        .bind(next)
-        .bind(prior)
-        .fetch_one(&mut *db)
-        .await?;
-    sqlx::query("insert into private.deselect_events(user_id,topic_id,actor_id,action,version,evidence_id) values($1::text::uuid,$2::text::uuid,auth.uid(),'deselect',$3,$4::text::uuid)").bind(key).bind(topic).bind(next).bind(proof).execute(db).await?;
+    super::catalogue_activity_dao::withdraw_proof(db, key, topic, prior, next).await?;
+    profile_dao::withdrawal(db, key, topic, next, proof).await?;
     Ok(())
 }

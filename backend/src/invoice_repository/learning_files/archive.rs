@@ -12,9 +12,7 @@ pub(super) struct List {
 }
 pub(super) async fn list(db: &mut PgConnection, p: List) -> Result<Value> {
     let c = Cursor::new(p.p_before_at, p.p_before_id, p.p_limit, 50)?;
-    let rows=sqlx::query("select d.id::text,d.original_name,d.deleted_at::text from private.learning_file_personal d
-        where d.deleted_at is not null and ($1::text is null or (d.deleted_at,d.id)<($1::text::timestamptz,$2::text::uuid))
-        order by d.deleted_at desc,d.id desc limit $3").bind(c.at).bind(c.key).bind(c.limit).fetch_all(db).await?;
+    let rows = dao::archived(db, c).await?;
     let mut items = Vec::new();
     for r in rows {
         items.push(json!({"id":text(&r,"id")?,"original_name":text(&r,"original_name")?,"archived_at":instant(text(&r,"deleted_at")?)?}));
@@ -100,9 +98,12 @@ pub(super) async fn inspect(db: &mut PgConnection, p: Inspect) -> Result<Value> 
     {
         return Err(BAD);
     }
-    let rows=sqlx::query("select kind,id::text,version_id::text,version,original_name,audience,withdrawn from private.learning_file_retained f
-        where $1::text is null or (f.kind,f.id)>($1,$2::text::uuid) order by f.kind,f.id limit 51")
-        .bind(p.p_after_kind).bind(p.p_after_id.as_deref().map(id).transpose()?).fetch_all(&mut *db).await?;
+    let rows = dao::retained(
+        db,
+        p.p_after_kind,
+        p.p_after_id.as_deref().map(id).transpose()?,
+    )
+    .await?;
     let mut items = Vec::new();
     for r in rows.iter().take(50) {
         items.push(json!({"file_kind":text(r,"kind")?,"id":text(r,"id")?,"version_id":text(r,"version_id")?,

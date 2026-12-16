@@ -122,7 +122,7 @@ pub mod entry_worker;
 pub mod file_worker;
 pub mod identity_worker;
 pub mod launch_worker;
-pub use deletion_review::{DeletionReviewRequest, removal};
+pub use deletion_review::{DeletionReviewRequest, deletion_audit_statements, removal};
 mod mail_settings;
 pub use billing_upload::worker as billing_worker;
 pub use pwa::{BrandUpload, PwaRequest};

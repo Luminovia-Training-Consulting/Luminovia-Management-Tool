@@ -4,10 +4,7 @@
 use super::*;
 const EDGES: &str = include_str!("edges.txt");
 async fn immutable(db: &mut PgConnection) -> Result<BTreeSet<String>> {
-    let tables=checked(sqlx::query_scalar::<_,String>("select t.tgrelid::regclass::text from pg_catalog.pg_trigger t
- join pg_catalog.pg_proc f on f.oid=t.tgfoid where t.tgenabled in ('O','A') and (t.tgtype & 11)=11
- and f.pronamespace='private'::regnamespace and f.proname in ('immutable_delivery_evidence','immutable_assignment_amendment','immutable_accounting_record') limit 50001")
-        .fetch_all(db).await?)?;
+    let tables = dao::immutable(db).await?;
     Ok(tables.into_iter().collect())
 }
 async fn owned(

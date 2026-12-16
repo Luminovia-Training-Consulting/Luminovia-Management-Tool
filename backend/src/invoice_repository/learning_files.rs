@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 mod archive;
+pub(super) mod dao;
 mod library;
 pub(super) mod metadata;
 pub(super) mod publish;
@@ -82,10 +83,7 @@ fn editable(r: &PgRow) -> Result<bool> {
                 || (text(r, "ownership_kind")? == "company" && flag(r, "standard_file")?))))
 }
 async fn source(db: &mut PgConnection, key: &str) -> Result<PgRow> {
-    let row=sqlx::query("select r.*,r.run_id::text run,r.version_id::text file,r.organisation_id::text org,r.deleted_at::text deleted
-        from private.learning_file_visible r where r.id=$1::text::uuid and (r.manager or r.teacher)")
-        .bind(key).fetch_optional(db).await?.ok_or(DENIED)?;
-    Ok(row)
+    dao::source(db, key).await
 }
 async fn setting(db: &mut PgConnection, key: &str, value: &str) -> Result<()> {
     super::context_dao::named(db, &format!("luminovia.material_{key}"), value).await?;

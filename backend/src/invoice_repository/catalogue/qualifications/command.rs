@@ -72,7 +72,9 @@ impl Command {
         let cutoff = Timestamp::now()
             .checked_sub(jiff::SignedDuration::from_secs(60))
             .map_err(|_| INVALID)?;
-        if crate::invoice_repository::quota::reached(db, sqlx::query("select 1 from private.skill_write_events where created_at>$1::text::timestamptz limit 1 offset $2").bind(utc(cutoff)), 30).await?{return Err(ReadError::TooLarge)}
+        if super::dao::quota_reached(db, utc(cutoff), 30).await? {
+            return Err(ReadError::TooLarge);
+        }
         let old = wire_read_dao::topic(&mut *db, &self.user, &self.topic)
             .await?
             .ok_or(BAD)?;

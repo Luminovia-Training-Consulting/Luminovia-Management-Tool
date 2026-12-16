@@ -159,9 +159,7 @@ async fn lease(db: &mut PgConnection, args: Destinations, now: Timestamp) -> Res
     let (companies, aliases) = destinations(args)?;
     let expiry = after(now, -30 * 86400)?;
     local_context!(&mut *db, "webhook_expiry" => &expiry).await?;
-    sqlx::query("delete from private.webhook_stale where id in
-       (select id from private.webhook_queue where occurred_at<$1::text::timestamptz order by occurred_at,id limit 200 for update skip locked)")
-        .bind(expiry).execute(&mut *db).await?;
+    dao::expire(db, &expiry).await?;
     let earliest = after(now, -86400)?;
     let mut cursor: Option<(String, String)> = None;
     let ready = utc(now);
@@ -177,12 +175,17 @@ async fn lease(db: &mut PgConnection, args: Destinations, now: Timestamp) -> Res
                 return Err(INVALID);
             }
             let token = super::request_keys::fresh()?;
-            let row=sqlx::query("update private.webhook_queue set lease_token=$2::text::uuid,attempts=$3,available_at=$4::text::timestamptz
-             where id=(select id from private.webhook_queue where id=$1::text::uuid and attempts=$5
-               and state='pending' and available_at<=$6::text::timestamptz for update skip locked)")
-                .bind(id).bind(&token).bind(attempts+1).bind(after(Timestamp::now(),60)?).bind(attempts).bind(utc(now))
-                .execute(&mut *db).await?;
-            if row.rows_affected() == 1 {
+            if dao::claim(
+                db,
+                id,
+                &token,
+                attempts,
+                attempts + 1,
+                after(Timestamp::now(), 60)?,
+                &ready,
+            )
+            .await?
+            {
                 return Ok(json!({"id":id,"token":token,"destination":alias(r)?}));
             }
         }
@@ -263,9 +266,9 @@ async fn finish(db: &mut PgConnection, p: Finish) -> Result<Value> {
         return Err(BAD);
     }
     let observed = utc(Timestamp::now());
-    let Some(attempts)=sqlx::query_scalar::<_,i32>("select attempts from private.webhook_queue
-        where id=$1::text::uuid and lease_token=$2::text::uuid and state='pending' and available_at>$3::text::timestamptz for update")
-        .bind(&p.p_id).bind(&p.p_token).bind(observed).fetch_optional(&mut *db).await? else{return Ok(Value::Null)};
+    let Some(attempts) = dao::attempts(db, &p.p_id, &p.p_token, &observed).await? else {
+        return Ok(Value::Null);
+    };
     if !(1..=5).contains(&attempts) {
         return Err(INVALID);
     }

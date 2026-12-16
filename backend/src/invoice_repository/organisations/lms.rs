@@ -85,21 +85,13 @@ pub(super) async fn retained(db: &mut PgConnection, input: Company) -> Result<Va
         .await?
         .ok_or(DENIED)?;
     let premium: bool = source.try_get("premium_enabled")?;
-    let courses = sqlx::query(
-        "select r.id::text,r.title,r.archived_at::text,r.has_template
-        from private.organisation_retained_courses r order by r.title,r.id",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let courses = super::dao::courses(db).await?;
     let course_count = courses.len();
     let mut retained: HashMap<String, [u64; 7]> = HashMap::with_capacity(course_count);
     if course_count > 0 {
         // A single stream of anonymous facts bounds memory by the number
         // of courses, independently of enrolment and message volume.
-        let mut rows = sqlx::query_as::<_, (String, i32)>(
-            "select run_id::text,kind from private.organisation_retained_facts",
-        )
-        .fetch(&mut *db);
+        let mut rows = super::dao::facts(db);
         while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
             let (run, kind) = row?;
             let counts = retained.entry(run).or_default();

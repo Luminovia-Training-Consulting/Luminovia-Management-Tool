@@ -167,11 +167,11 @@ async fn import(db: &mut PgConnection, p: Input, group: bool) -> Result<Value> {
         .map(|row| entry(row, meta, group))
         .collect::<Result<Vec<_>>>()?;
     assessments::lock(db, &run, true).await?;
-    let (org,manager):(String,bool)=sqlx::query_as("select organisation_id::text,manager from private.assessment_course where staff and writable").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let (org, manager) = dao::scope(db).await?;
     crate::invoice_repository::context_dao::Lock::key(format!("h5p-bank-import:{}:{}", &org, hash))
         .acquire(&mut *db)
         .await?;
-    let existing=sqlx::query("select package_position::int,question_id::text,attribution::text,content::text from private.package_imports where package_sha256=$1 order by package_position limit 21").bind(hash).fetch_all(&mut *db).await?;
+    let existing = dao::existing(db, hash).await?;
     if !existing.is_empty() && existing.len() != items.len() {
         return Err(CONFLICT);
     }
@@ -185,35 +185,16 @@ async fn import(db: &mut PgConnection, p: Input, group: bool) -> Result<Value> {
         ensure(!title.is_empty())?;
         let mut contents = Vec::with_capacity(items.len());
         let mut credits = Vec::with_capacity(items.len());
-        let mut positions = Vec::with_capacity(items.len());
-        for (index, (question, attribution)) in items.iter().enumerate() {
+        for (question, attribution) in &items {
             keys.push(super::super::request_keys::fresh()?);
             contents.push(question.to_string());
             credits.push(attribution.to_string());
-            positions.push(index as i32 + 1);
         }
 
         // Separate statements are intentional. Each scoped view must see
         // the preceding writes, including the bank rows checked by audit.
-        let expected = keys.len() as u64;
-        let heads = sqlx::query(
-            "insert into private.package_write_heads(id,organisation_id,author_id,revision)
-            select q.id,$1::text::uuid,auth.uid(),1 from unnest($2::text[]::uuid[]) as q(id)",
-        )
-        .bind(&org)
-        .bind(&keys)
-        .execute(&mut *db)
-        .await?;
-        if heads.rows_affected() != expected {
-            return Err(CONFLICT);
-        }
-        let revisions=sqlx::query("insert into private.package_write_revisions(question_id,revision,content,topic,difficulty,archived,created_by)
-            select q.id,1,q.content::jsonb,$3,'introductory',false,auth.uid()
-            from unnest($1::text[]::uuid[],$2::text[]) as q(id,content)")
-            .bind(&keys).bind(contents).bind(title).execute(&mut *db).await?;
-        if revisions.rows_affected() != expected {
-            return Err(CONFLICT);
-        }
+        dao::insert(db, &keys, dao::Batch::Heads { org: &org }).await?;
+        dao::insert(db, &keys, dao::Batch::Revisions { contents, title }).await?;
         let audits =
             crate::invoice_repository::journal_dao::assess_lock_audit_course_question_bank_save(
                 &mut *db,
@@ -224,13 +205,16 @@ async fn import(db: &mut PgConnection, p: Input, group: bool) -> Result<Value> {
         if audits.rows_affected() != keys.len() as u64 {
             return Err(CONFLICT);
         }
-        let imported=sqlx::query("insert into private.package_write_imports(organisation_id,package_sha256,package_position,question_id,attribution,imported_by)
-            select $1::text::uuid,$2,q.pos,q.id,q.credit::jsonb,auth.uid()
-            from unnest($3::int[],$4::text[]::uuid[],$5::text[]) as q(pos,id,credit)")
-            .bind(&org).bind(hash).bind(positions).bind(&keys).bind(credits).execute(&mut *db).await?;
-        if imported.rows_affected() != expected {
-            return Err(CONFLICT);
-        }
+        dao::insert(
+            db,
+            &keys,
+            dao::Batch::Imports {
+                org: &org,
+                hash,
+                credits,
+            },
+        )
+        .await?;
     } else {
         for (n, (old, (question, attribution))) in existing.iter().zip(&items).enumerate() {
             if old.try_get::<i32, _>(0)? != n as i32 + 1

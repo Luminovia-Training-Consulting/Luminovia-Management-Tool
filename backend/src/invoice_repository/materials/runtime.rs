@@ -32,14 +32,7 @@ pub(super) async fn read(db: &mut PgConnection, p: Target) -> Result<Value> {
             "{:x}",
             Sha256::digest(format!("scorm-v1:{}:{key}:{}", a.run, a.actor).as_bytes())
         );
-        saved = sqlx::query_as::<_, (i32, String, i64)>(
-            "select revision::int,cmi::text,total_elapsed_cs::bigint from private.materials_resume
- where version_id=$1::text::uuid and item_id=$2",
-        )
-        .bind(key)
-        .bind(p.p_item_id)
-        .fetch_optional(db)
-        .await?;
+        saved = runtime_dao::resume(db, &key, p.p_item_id).await?;
     }
     let (revision, cmi, total) = saved.unwrap_or_else(|| (0, "{}".into(), 0));
     Ok(
@@ -122,14 +115,7 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         .ok_or(BAD)?
         .remove("cmi.core.session_time");
     check(p.p_expected_revision >= 0)?;
-    let saved: Option<(i32, String, i64, i64)> = sqlx::query_as(
-        "select revision::int,session_id::text,session_elapsed_cs::bigint,total_elapsed_cs::bigint
- from private.materials_do_runtime where version_id=$1::text::uuid and item_id=$2 for update",
-    )
-    .bind(&key)
-    .bind(&item)
-    .fetch_optional(&mut *db)
-    .await?;
+    let saved = runtime_dao::lock(db, &key, &item).await?;
     let (revision, previous, prior, total) = saved.unwrap_or_default();
     if revision != p.p_expected_revision {
         return Err(CONFLICT);
@@ -142,28 +128,25 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     };
     let total = total.checked_add(delta).ok_or(INVALID)?.min(3599999999);
     let next = revision.checked_add(1).ok_or(BAD)?;
-    let q = if revision == 0 {
-        sqlx::query("insert into private.materials_do_runtime(version_id,user_id,item_id,revision,cmi,session_id,session_elapsed_cs,total_elapsed_cs)
- values($1::text::uuid,auth.uid(),$2,$3,$4::text::jsonb,$5::text::uuid,$6,$7)")
-    } else {
-        sqlx::query("update private.materials_do_runtime set revision=$3,cmi=$4::text::jsonb,session_id=$5::text::uuid,session_elapsed_cs=$6,total_elapsed_cs=$7
- where version_id=$1::text::uuid and item_id=$2")
-    };
-    q.bind(&key)
-        .bind(&item)
-        .bind(next)
-        .bind(cmi.to_string())
-        .bind(session)
-        .bind(time)
-        .bind(total)
-        .execute(&mut *db)
-        .await?;
+    runtime_dao::save(
+        db,
+        &key,
+        &item,
+        runtime_dao::Snapshot {
+            revision: next,
+            cmi: cmi.to_string(),
+            session: &session,
+            time,
+            total,
+        },
+        revision == 0,
+    )
+    .await?;
     if matches!(
         cmi["cmi.core.lesson_status"].as_str(),
         Some("passed" | "completed")
     ) {
-        sqlx::query("insert into private.materials_do_completed(version_id,user_id,item_id) values($1::text::uuid,auth.uid(),$2) on conflict do nothing")
- .bind(key).bind(item).execute(db).await?;
+        runtime_dao::complete(db, &key, item).await?;
     }
     Ok(json!(next))
 }

@@ -232,8 +232,14 @@ pub(in crate::invoice_repository) fn allowed(view: &str) -> &'static [&'static s
     });
     static VERSIONS: LazyLock<[&'static str; 1]> = LazyLock::new(|| [&SQL[0]]);
     static TERMS: LazyLock<[&'static str; 1]> = LazyLock::new(|| [&SQL[1]]);
-    static PRICES: LazyLock<[&'static str; 2]> =
-        LazyLock::new(|| [&SQL[1], crate::invoice_repository::summary::PLATFORM]);
+    static PRICES: LazyLock<[&'static str; 2]> = LazyLock::new(|| {
+        [
+            &SQL[1],
+            crate::invoice_repository::forecast::dao::signature(
+                crate::invoice_repository::forecast::dao::Projection::Platform,
+            ),
+        ]
+    });
     match view {
         "commission_versions" => &*VERSIONS,
         "commission_terms" => &*TERMS,

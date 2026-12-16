@@ -159,11 +159,13 @@ pub(super) async fn scoped(
     )
     .await?;
     let result = operation(&row)?;
-    sqlx::query(crate::admin_activity::CONFIRMED)
-        .bind(&id)
-        .bind(json!({"kind":kind,"operation_id":result["operation_id"]}).to_string())
-        .execute(db)
-        .await?;
+    receipt_dao::record(
+        db,
+        receipt_dao::Phase::Confirmed,
+        &id,
+        json!({"kind":kind,"operation_id":result["operation_id"]}).to_string(),
+    )
+    .await?;
     Ok(result)
 }
 async fn fence(db: &mut PgConnection, s: &Scope) -> Result<String> {

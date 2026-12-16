@@ -57,24 +57,14 @@ pub(super) async fn choices(db: &mut PgConnection, input: Page) -> Result<Value>
 
     let after_id = input.p_after_id.as_deref().map(uuid).transpose()?;
     let cursor = if let Some(id) = after_id.as_deref() {
-        let name: String = sqlx::query_scalar(
-            "select sort_name from private.organisation_contact_options where id=$1::text::uuid
-             and strpos(sort_name,$2)>0",
-        )
-        .bind(id)
-        .bind(&term)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(CONFLICT)?;
-        Some(name)
+        let name = super::dao::contact_name(db, id, &term)
+            .await?
+            .ok_or(CONFLICT)?;
+        Some((name, id))
     } else {
         None
     };
-    let rows = sqlx::query(
-        "select c.id::text,c.name from private.organisation_contact_options c
-         where strpos(c.sort_name,$1)>0 and ($2::text is null or (c.sort_name,c.id)>($2,$3::text::uuid))
-         order by c.sort_name,c.id limit 101",
-    ).bind(&term).bind(cursor).bind(after_id).fetch_all(db).await?;
+    let rows = super::dao::choices(db, &term, cursor).await?;
     let next = if rows.len() > 100 {
         Some(rows[99].try_get::<&str, _>("id")?)
     } else {

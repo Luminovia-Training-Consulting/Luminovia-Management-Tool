@@ -10,6 +10,7 @@ mod attention;
 mod availability;
 mod calendar_effects;
 mod channels;
+mod dao;
 pub(super) mod inbox;
 mod invitations;
 mod planner;
@@ -124,13 +125,14 @@ async fn update(db: &mut PgConnection, input: Update<BTreeMap<String, bool>>) ->
         return Err(BAD);
     }
     let version = input.p_expected_version;
-    let (events,invoices):(bool,bool)=sqlx::query_as("select events,invoices from private.personal_write_notifications where version=$1 for update")
-        .bind(version).fetch_optional(&mut *db).await?.ok_or(STALE)?;
-    let changed=sqlx::query("update private.personal_write_notifications set chat=$1,forum=$2,job_updates=$3,reminders=$4,
-        events=$5,invoices=$6,version=$7,updated_at=$8::text::timestamptz,last_refresh_at=null where version=$9")
-        .bind(payload["chat"]).bind(payload["forum"]).bind(payload["job_updates"]).bind(payload["reminders"])
-        .bind(payload.get("events").copied().unwrap_or(events)).bind(payload.get("invoices").copied().unwrap_or(invoices))
-        .bind(version.checked_add(1).ok_or(BAD)?).bind(utc(Timestamp::now())).bind(version).execute(&mut *db).await?;
+    let changed = dao::notifications(
+        db,
+        &payload,
+        version,
+        version.checked_add(1).ok_or(BAD)?,
+        utc(Timestamp::now()),
+    )
+    .await?;
     if changed.rows_affected() != 1 {
         return Err(STALE);
     }
@@ -223,24 +225,16 @@ async fn palette(db: &mut PgConnection, p: Palette) -> Result<Value> {
     {
         return Err(BAD);
     }
-    let query = if previous == 0 {
-        "insert into private.personal_write_colors(user_id,personal_event_color,assignment_event_color,customer_event_color,version)
-            values(auth.uid(),$1,$2,$3,1)"
-    } else {
-        "update private.personal_write_colors set personal_event_color=$1,assignment_event_color=$2,customer_event_color=$3,version=$4,
-            updated_at=$5::text::timestamptz where version=$6"
-    };
-    let mut statement = sqlx::query(query)
-        .bind(p.p_personal_event_color)
-        .bind(p.p_assignment_event_color)
-        .bind(p.p_customer_event_color);
-    if previous > 0 {
-        statement = statement
-            .bind(previous.checked_add(1).ok_or(BAD)?)
-            .bind(utc(Timestamp::now()))
-            .bind(previous)
-    }
-    if statement.execute(&mut *db).await?.rows_affected() != 1 {
+    if dao::colors(
+        db,
+        p,
+        previous.checked_add(1).ok_or(BAD)?,
+        utc(Timestamp::now()),
+    )
+    .await?
+    .rows_affected()
+        != 1
+    {
         return Err(STALE);
     }
     colors(db, Empty {}).await

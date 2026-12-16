@@ -41,13 +41,7 @@ pub(super) async fn filters(db: &mut PgConnection, _: Empty) -> Result<Value> {
     for (room, key, label) in bounded(companies)? {
         facets.insert((room, "company", key), Some(label));
     }
-    let peers: Vec<(String, String, String, String)> = sqlx::query_as(
-        "select m.room_id::text,c.id::text,c.display_name,c.role from private.messaging_members m
-         join private.messaging_contacts c on c.id=m.user_id where m.active and not m.own limit $1",
-    )
-    .bind(LIMIT)
-    .fetch_all(db)
-    .await?;
+    let peers = dao::peers(db).await?;
     for (room, key, label, role) in bounded(peers)? {
         if label.trim_matches(' ').is_empty() {
             continue;

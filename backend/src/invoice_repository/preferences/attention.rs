@@ -67,18 +67,18 @@ pub(super) async fn save(db: &mut PgConnection, req: Update<Quiet>) -> Result<Va
         )
         .await?
     } else {
-        sqlx::query(
-            "update private.personal_write_attention set enabled=$1,starts_minute=$2,
- ends_minute=$3,time_zone=$4,version=$5,updated_at=$6::text::timestamptz where version=$7",
+        dao::quiet(
+            db,
+            dao::Quiet {
+                enabled,
+                start,
+                end,
+                zone: time_zone,
+                next: version.checked_add(1).ok_or(BAD)?,
+                at: utc(Timestamp::now()),
+                version,
+            },
         )
-        .bind(enabled)
-        .bind(start)
-        .bind(end)
-        .bind(time_zone)
-        .bind(version.checked_add(1).ok_or(BAD)?)
-        .bind(utc(Timestamp::now()))
-        .bind(version)
-        .execute(&mut *db)
         .await?
     };
     if changed.rows_affected() != 1 {
@@ -88,12 +88,7 @@ pub(super) async fn save(db: &mut PgConnection, req: Update<Quiet>) -> Result<Va
 }
 
 pub(super) async fn active(db: &mut PgConnection, now: Timestamp) -> Result<bool> {
-    let Some((start, end, zone)) = sqlx::query_as::<_, (i32, i32, String)>(
-        "select starts_minute,ends_minute,time_zone from private.personal_attention where enabled",
-    )
-    .fetch_optional(db)
-    .await?
-    else {
+    let Some((start, end, zone)) = dao::active(db).await? else {
         return Ok(false);
     };
     let local = TimeZone::get(&zone).map_err(|_| INVALID)?.to_datetime(now);

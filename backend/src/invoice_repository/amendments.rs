@@ -245,7 +245,6 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
     use super::commission;
     use super::earnings;
     use super::learning::assessment;
-    use super::learning_files::metadata;
     use super::materials::catalogue;
     use super::progress;
     use super::settlement::reconciliation;
@@ -259,10 +258,10 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
         "block_offer_slots" => &[super::planner_blocks::assignment::OFFER],
         "block_prior_windows" => &[super::planner_blocks::assignment::PRIOR],
         "notice_removal_details" => &[super::preferences::inbox::REMOVALS],
-        "learning_file_pin_versions" => &[metadata::PINS],
-        "learning_file_pinned_framework" => &[metadata::FRAMEWORK],
-        "learning_file_revisions" => &[metadata::VERSIONS],
-        "learning_file_metadata" => &[metadata::METADATA],
+        "learning_file_pin_versions"
+        | "learning_file_pinned_framework"
+        | "learning_file_revisions"
+        | "learning_file_metadata" => super::learning_files::dao::allowed(view),
         "assessment_own_allowances" => super::exams::dao::allowed(view),
         "assessment_time_history" => super::exams::dao::allowed(view),
         "progress_review_facts" => progress::signatures(),
@@ -287,11 +286,7 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
         "ws_repeat_candidates" => &[super::workspace::REPEAT_QUERY],
         "ws_pending_draws" => &[super::workspace::DRAW_QUERY, super::workspace::PROMPT_QUERY],
         "ws_prompt_facts_v2" => &[super::workspace::PROMPT_QUERY],
-        "forecast_active_sessions" => &[
-            forecast::SCHEDULE,
-            super::revenue::ANCHORS,
-            super::revenue::STARTS,
-        ],
+        "forecast_active_sessions" => forecast::dao::session_signatures(),
         "forecast_versions_v2"
         | "forecast_terms"
         | "staff_platform_versions"

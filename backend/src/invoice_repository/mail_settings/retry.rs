@@ -42,13 +42,7 @@ pub(super) async fn retry(db: &mut PgConnection, p: Input) -> Result<Value> {
     // Read after locking the delivery so a concurrent retry has committed
     // its receipt before this statement takes its snapshot. The left join
     // retains the original notice even when no retry has been recorded.
-    let mut history = sqlx::query(
-        "select n.id::text,n.user_id::text,n.kind,n.same_occurrence,
-                h.request_id::text,h.failed_at::text,h.actor_id=auth.uid() as own
-         from private.mail_retry_notice n
-         left join private.mail_retry_history h on h.outbox_id=n.outbox_id",
-    )
-    .fetch(&mut *db);
+    let mut history = dao::history(db);
     let mut notice = None;
     let mut retries = 0usize;
     while let Some(record) = std::future::poll_fn(|cx| history.as_mut().poll_next(cx)).await {

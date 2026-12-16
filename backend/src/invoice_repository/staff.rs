@@ -176,12 +176,8 @@ impl InvoiceRepository {
         if assignments && !ids.is_empty() {
             wire_read_dao::extend_sessions(&mut tx, &lecturer, &ids, end, &mut schedule).await?;
         }
-        let starts = super::period::earliest(
-            &mut tx,
-            super::revenue::STARTS,
-            ids.iter().map(|id| &id[..]).collect(),
-        )
-        .await?;
+        use super::forecast::dao::{Sessions, starts};
+        let starts = starts(&mut tx, Sessions::Claims(&ids)).await?;
         let expected = ids.len();
         let claims = if ids.is_empty() {
             vec![]

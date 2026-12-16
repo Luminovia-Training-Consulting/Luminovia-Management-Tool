@@ -43,13 +43,7 @@ pub(super) async fn reference(db: &mut PgConnection, p: Reference) -> Result<Val
     if current != p.p_revision || Some(current) == published {
         return Err(CONFLICT);
     }
-    sqlx::query(
-        "select id from private.package_wiki_templates where $1 or archived_at is null for share",
-    )
-    .bind(p.p_remove)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    dao::check(db, dao::Gate::Wiki { remove: p.p_remove }).await?;
     let r = crate::invoice_repository::projection_dao::package_wiki_scope()
         .row_optional(&mut *db)
         .await?
@@ -76,22 +70,11 @@ pub(super) async fn reference(db: &mut PgConnection, p: Reference) -> Result<Val
         )
         .await?;
     } else {
-        use crate::invoice_repository::wiki::{LINK_LIMIT, needs_link};
+        use crate::invoice_repository::wiki::needs_link;
         // Keep the idempotent target in the bounded snapshot without asking
         // PostgreSQL to compute a priority boolean sort. Rust decides whether
         // it was already linked and applies the cap to the remaining rows.
-        let links: Vec<String> = sqlx::query_scalar(
-            "(select template_id::text from private.package_wiki_links
-              where revision=$2 and template_id=$1::text::uuid limit 1)
-             union all
-             (select template_id::text from private.package_wiki_links
-              where revision=$2 and template_id<>$1::text::uuid limit $3)",
-        )
-        .bind(&template)
-        .bind(current)
-        .bind(LINK_LIMIT)
-        .fetch_all(&mut *db)
-        .await?;
+        let links = dao::links(db, &template, current).await?;
         if needs_link(&links, &template)? {
             crate::invoice_repository::insert_dao::package_wiki_links(db, page, current, template)
                 .await?;
