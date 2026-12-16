@@ -2,6 +2,7 @@
 use super::super::records::instant;
 use super::*;
 mod runs;
+mod wire_read_dao;
 
 #[derive(Deserialize)]
 #[serde(tag = "p_lookup", rename_all = "snake_case", deny_unknown_fields)]
@@ -42,13 +43,8 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             template,
         } => return export(db, &company, run.as_deref(), template.as_deref()).await,
         Query::Codes { after } => {
-            let codes = sqlx::query_as::<_, (String, String)>(
-                "select id::text,code from private.library_blocks b
- where ($1::text is null or b.id>$1::text::uuid) order by b.id limit 250",
-            )
-            .bind(after.as_deref().map(id).transpose()?)
-            .fetch_all(db)
-            .await?;
+            let after = after.as_deref().map(id).transpose()?;
+            let codes = wire_read_dao::codes(db, after.as_deref()).await?;
             list.extend(
                 codes
                     .into_iter()
@@ -57,11 +53,10 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
         }
         Query::Block { block } => {
             let key = id(&block)?;
-            let Some(row)=sqlx::query("select code,duration_days,duration_hours::float8,notes from private.library_blocks where id=$1::text::uuid")
- .bind(&key).fetch_optional(&mut *db).await? else{return Ok(Value::Null)};
-            let sources=sqlx::query("select s.id::text,file_name,sha256,page_count,content_pages,created_on::text,revision_on::text,is_primary
- from private.library_sources s where building_block_id=$1::text::uuid order by is_primary desc,s.revision_on desc,s.id limit 501")
- .bind(&key).fetch_all(db).await?;
+            let Some(row) = wire_read_dao::block(&mut *db, &key).await? else {
+                return Ok(Value::Null);
+            };
+            let sources = wire_read_dao::sources(db, &key).await?;
             if sources.len() > 500 {
                 return Err(ReadError::TooLarge);
             }
@@ -85,10 +80,9 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             return Ok(pair.map_or(Value::Null,|(block,source)|json!({"building_block_id":block,"building_block_source_id":source})));
         }
         Query::Templates { company, after } => {
-            let rows=sqlx::query("select t.id::text,title,description,syllabus,prerequisites,exam_required,archived_at::text,
- owner_organisation_id::text,building_block_id::text,building_block_source_id::text from private.library_templates t
- where ($1::text is null or t.id>$1::text::uuid) and ($2::text is null or owner_organisation_id=$2::text::uuid)
- order by t.id limit 50").bind(after.as_deref().map(id).transpose()?).bind(company.as_deref().map(id).transpose()?).fetch_all(&mut *db).await?;
+            let after = after.as_deref().map(id).transpose()?;
+            let company = company.as_deref().map(id).transpose()?;
+            let rows = wire_read_dao::templates(db, after.as_deref(), company.as_deref()).await?;
             return Ok(Value::Array(templates(db, rows).await?));
         }
         Query::Linked {
@@ -103,11 +97,9 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
                 time::OffsetDateTime::parse(at, &time::format_description::well_known::Rfc3339)
                     .map_err(|_| BAD)?;
             }
-            let runs=sqlx::query("select r.id::text,r.created_at::text,r.time_zone
- from private.library_linked_runs r
- where r.template_id=$1::text::uuid and ($2::text is null or r.created_at<$2::text::timestamptz or
- (r.created_at=$2::text::timestamptz and r.id>$3::text::uuid)) order by r.created_at desc,r.id limit 250")
- .bind(id(&template)?).bind(before_at).bind(before_id.as_deref().map(id).transpose()?).fetch_all(&mut *db).await?;
+            let template = id(&template)?;
+            let before_id = before_id.as_deref().map(id).transpose()?;
+            let runs = wire_read_dao::linked(db, &template, before_at.as_deref(), before_id.as_deref()).await?;
             let ids = runs
                 .iter()
                 .map(|r| text(r, "id"))
@@ -142,16 +134,8 @@ async fn export(
         (None, Some(template)) => id(template)?,
         (Some(run), None) => {
             let run = id(run)?;
-            let row=sqlx::query("select template_id::text,time_zone,delivery_type::text,teaching_language::text,venue,required
- from private.library_export_runs where id=$1::text::uuid and organisation_id=$2::text::uuid")
-             .bind(&run).bind(&company).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-            let slots = sqlx::query_as::<_, (String, String)>(
-                "select s.starts_at::text,s.ends_at::text from private.library_export_sessions s
- where course_run_id=$1::text::uuid order by s.starts_at,s.ends_at limit 61",
-            )
-            .bind(&run)
-            .fetch_all(&mut *db)
-            .await?;
+            let row = wire_read_dao::export_run(&mut *db, &run, &company).await?.ok_or(DENIED)?;
+            let slots = wire_read_dao::export_slots(&mut *db, &run).await?;
             if slots.len() > 60 {
                 return Err(ReadError::TooLarge);
             }
@@ -177,10 +161,9 @@ async fn export(
         }
         _ => return Err(BAD),
     };
-    let course=sqlx::query("select c.name,t.title,t.description,t.syllabus,t.prerequisites,t.exam_required from private.library_templates t
- join private.framework_companies c on c.listed and c.id=$2::text::uuid
- where t.id=$1::text::uuid and (t.owner_organisation_id=c.id or ($3 and t.owner_organisation_id is null))")
-     .bind(&key).bind(&company).bind(run.is_some()).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let course = wire_read_dao::export_course(&mut *db, &key, &company, run.is_some())
+        .await?
+        .ok_or(DENIED)?;
     let rows =
         crate::invoice_repository::projection_dao::library_export_topics_for_template_id(&key)
             .record_all::<(String, String, String)>(db)

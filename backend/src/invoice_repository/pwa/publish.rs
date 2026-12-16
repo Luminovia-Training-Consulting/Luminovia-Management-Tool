@@ -1,6 +1,7 @@
 //! Called only by the authenticated Files service after it has verified
 //! the user's identity and validated the complete image content.
 use super::*;
+mod wire_read_dao;
 const LOGO: &str = "/service/publish_academy_scanned_logo";
 const ICONS: &str = "/service/publish_academy_scanned_pwa_icon";
 const CHANGE: ReadError = ReadError::Conflict;
@@ -179,15 +180,7 @@ impl InvoiceRepository {
                 return Err(DENIED);
             }
         }
-        for guard in [
-            "select installation_id from private.pwa_publish_installation for share",
-            "select id from private.pwa_publish_actor for share",
-            "select role from private.pwa_publish_roles order by role for share",
-        ] {
-            if sqlx::query(guard).fetch_all(&mut *tx).await?.is_empty() {
-                return Err(DENIED);
-            }
-        }
+        wire_read_dao::guards(&mut tx).await?;
         let installation: String = crate::invoice_repository::projection_dao::pwa_publisher()
             .scalar_optional(&mut *tx)
             .await?

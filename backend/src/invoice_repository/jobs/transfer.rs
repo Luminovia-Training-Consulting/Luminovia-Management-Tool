@@ -20,6 +20,7 @@ use std::collections::BTreeSet;
 pub(super) mod market;
 mod offer;
 mod response;
+mod wire_read_dao;
 pub(super) use offer::Quote;
 pub(super) use response::{Response, respond};
 #[derive(Deserialize)]
@@ -64,8 +65,7 @@ async fn locks(
     job: &str,
     claim: &str,
 ) -> Result<()> {
-    sqlx::query("select id from private.handoff_write_people p where id=auth.uid() or id=any($1::text[]::uuid[]) order by p.id for share")
- .bind(vec![teacher,target,proposer]).fetch_all(&mut *db).await?;
+    wire_read_dao::lock_people(db, teacher, target, proposer).await?;
     for who in BTreeSet::from([teacher, target]) {
         crate::invoice_repository::context_dao::Lock::key(who)
             .acquire(&mut *db)
@@ -93,13 +93,7 @@ struct Person {
 }
 impl Source {
     async fn load(db: &mut PgConnection, check_notice: bool) -> Result<Option<Self>> {
-        let row=sqlx::query("select id::text,job_id::text,lecturer_id::text,status,currency,rate_unit,amount::text,total_amount::text,terms,terms_version,
- title,customer_name,location,delivery_type,time_zone,job_status,lifecycle_version,requires_contract,company_internal,capacity::int,
- organisation_id::text,own_lecturers_only,archived_at is not null archived,pricing_mode,customer::text,gross_amount::text,gross_total_amount::text,
- gross_currency,platform_percent::text,platform_total_amount::text,regular_percent::text,senior_percent::text,policy_version,
- platform_percent_override::text,platform_share_fixed_total::text,platform_share_per_teaching_day::text,training_components::text,training_creation_preset::text,
- ledger::text,booked_customer::text,booked_currency,booked_rate::text,booked_total::text,booked_percent::text,booked_platform::text,booked_net::text,booked_fee::text,
- invoiced,lecturer_id=auth.uid() as own from private.handoff_source").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let row = wire_read_dao::source(db).await?.ok_or(DENIED)?;
         if text(&row, "status")? != "confirmed"
             || text(&row, "job_status")? == "archived"
             || flag(&row, "archived")?
@@ -107,7 +101,7 @@ impl Source {
         {
             return Ok(None);
         }
-        let slots=sqlx::query("select id::text,starts_at::text,ends_at::text,released_at is not null released,mode,overrides_enabled,override_mode from private.handoff_dates d limit 501").fetch_all(db).await?;
+        let slots = wire_read_dao::dates(db).await?;
         if slots.len() > 500
             || slots
                 .iter()
@@ -230,18 +224,17 @@ pub(super) async fn propose(db: &mut PgConnection, p: Proposal) -> Result<Value>
     crate::invoice_repository::context_dao::Lock::actor("substitute-request:", &req)
         .acquire(&mut *db)
         .await?;
-    if let Some(prior)=sqlx::query("select id::text,original_claim_id::text,target_user_id::text,reason from private.handoff_write_offers where proposed_by=auth.uid() and request_id=$1::text::uuid")
- .bind(&req).fetch_optional(&mut *db).await?{
- if text(&prior,"original_claim_id")?!=claim||text(&prior,"target_user_id")?!=target||text(&prior,"reason")?!=reason{return Err(STALE)}
- return Ok(json!(text(&prior,"id")?))
- }
+    if let Some(prior) = wire_read_dao::prior(db, &req).await? {
+        if text(&prior, "original_claim_id")? != claim
+            || text(&prior, "target_user_id")? != target
+            || text(&prior, "reason")? != reason
+        {
+            return Err(STALE);
+        }
+        return Ok(json!(text(&prior, "id")?));
+    }
     scope(db, &claim).await?;
-    let (teacher, job, actor) = sqlx::query_as::<_, (String, String, String)>(
-        "select lecturer_id::text,job_id::text,auth.uid()::text from private.release_target",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    let (teacher, job, actor) = wire_read_dao::target(db).await?.ok_or(DENIED)?;
     if teacher == target {
         return Err(BAD);
     }

@@ -3,6 +3,8 @@
 use super::*;
 #[path = "assignment_dao.rs"]
 mod assignment_dao;
+#[path = "assignment/wire_read_dao.rs"]
+mod wire_read_dao;
 
 pub(super) struct Assignment {
     job: String,
@@ -34,8 +36,9 @@ pub(super) async fn capture(db: &mut PgConnection, op: &Operation) -> Result<Opt
     if capacity == 0 {
         return Err(INVALID);
     }
-    let lecturer=sqlx::query_scalar::<_,String>("select lecturer_id::text from public.job_claims where id=$1::text::uuid and job_id=$2::text::uuid")
-        .bind(&op.result.id).bind(&job).fetch_optional(&mut *db).await?.ok_or(CHANGED)?;
+    let lecturer = wire_read_dao::lecturer(db, &op.result.id, &job)
+        .await?
+        .ok_or(CHANGED)?;
     one(
         crate::invoice_repository::insert_dao::removal_assignment_capture(
             db,
@@ -61,9 +64,7 @@ impl Assignment {
                 .record_all::<(String, Option<String>)>(&mut *db)
                 .await?,
         )?;
-        let remaining=checked(sqlx::query_scalar::<_,String>(
-            "select lecturer_id::text from public.job_claims where job_id=$1::text::uuid and status='confirmed' order by created_at,id limit 50001")
-            .bind(&self.job).fetch_all(&mut *db).await?)?;
+        let remaining = checked(wire_read_dao::remaining(db, &self.job).await?)?;
         if !remaining.contains(&self.lecturer) {
             let removed = assignment_dao::remove_members(
                 db,
@@ -84,15 +85,9 @@ impl Assignment {
                 let next = crate::invoice_repository::ordered_rows::successor(db,sqlx::query(
                     "select lecturer_id::text,created_at::text,id::text from private.removal_assignment_successors where room_id=$1::text::uuid",
                 ).bind(&room)).await?;
-                one(sqlx::query(
-                    "update private.removal_assignment_owners set owner_id=$1::text::uuid
-                    where id=$2::text::uuid and owner_id=$3::text::uuid",
-                )
-                .bind(next)
-                .bind(room)
-                .bind(&self.lecturer)
-                .execute(&mut *db)
-                .await?)?;
+                one(
+                    wire_read_dao::change_owner(db, next.as_deref(), &room, &self.lecturer).await?,
+                )?;
             }
         }
         if self.status != "archived" {

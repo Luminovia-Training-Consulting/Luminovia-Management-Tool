@@ -406,15 +406,7 @@ pub(super) async fn copy(db: &mut PgConnection, p: Input) -> Result<Value> {
         if !overrides.is_empty() {
             return Err(CONFLICT);
         }
-        let count = sqlx::query(
-            "insert into private.copy_write_overrides(course_session_id,config)
-            select v.id::uuid,v.config::jsonb from unnest($1::text[],$2::text[]) v(id,config)",
-        )
-        .bind(&ids)
-        .bind(configs)
-        .execute(&mut *db)
-        .await?
-        .rows_affected();
+        let count = wire_read_dao::insert_overrides(&mut *db, &ids, configs).await?;
         if count != ids.len() as u64 {
             return Err(CONFLICT);
         }

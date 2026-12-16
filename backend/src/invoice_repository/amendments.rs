@@ -25,26 +25,69 @@ pub(super) enum TermsFor<'a> {
 
 pub(super) type Versions = BTreeMap<String, Option<i32>>;
 
+/// Enumerate visible revision numbers under the caller's transaction and scope.
 pub(super) async fn latest(db: &mut PgConnection, scope: ScopeFor<'_>) -> Result<Versions> {
-    let query = match scope {
-        ScopeFor::OwnJobs{actor,jobs} => sqlx::query(
-            "select v.id::text,v.version from private.discovery_versions v join private.discovery_owned_index o on o.id=v.id
-             where auth.uid()=$1::text::uuid and o.job_id=any($2::text[]::uuid[]) limit 50001"
-        ).bind(actor).bind(jobs),
-        ScopeFor::Dashboard(ids) => sqlx::query(
-            "select v.id::text,v.version from private.discovery_versions v join private.discovery_owned_index o on o.id=v.id
-             where o.id=any($1::text[]::uuid[]) limit 50001"
-        ).bind(ids),
-        ScopeFor::Confirmation(id) => sqlx::query(
-            "select id::text,version from private.discovery_versions where id=$1::text::uuid limit 50001"
-        ).bind(id),
-    };
-    reduce(db, query, 250).await
-}
+    use crate::invoice_repository::builder::{statement, uuid};
+    use sea_query::{Expr, ExprTrait, Func, JoinType, Query};
 
-pub(super) async fn reduce(
+    let mut query = Query::select().to_owned();
+    match scope {
+        ScopeFor::OwnJobs { actor, jobs } => {
+            query
+                .expr(Expr::col(("v", "id")).cast_as("text"))
+                .column(("v", "version"))
+                .from_as(("private", "discovery_versions"), "v")
+                .join_as(
+                    JoinType::InnerJoin,
+                    ("private", "discovery_owned_index"),
+                    "o",
+                    Expr::col(("o", "id")).equals(("v", "id")),
+                )
+                .and_where(Expr::from(Func::cust("auth.uid")).eq(uuid(actor)))
+                .and_where(Expr::col(("o", "job_id")).eq(
+                    sea_query::extension::postgres::PgFunc::any(
+                        Expr::val(jobs.to_vec()).cast_as("text[]").cast_as("uuid[]"),
+                    ),
+                ));
+        }
+        ScopeFor::Dashboard(ids) => {
+            query
+                .expr(Expr::col(("v", "id")).cast_as("text"))
+                .column(("v", "version"))
+                .from_as(("private", "discovery_versions"), "v")
+                .join_as(
+                    JoinType::InnerJoin,
+                    ("private", "discovery_owned_index"),
+                    "o",
+                    Expr::col(("o", "id")).equals(("v", "id")),
+                )
+                .and_where(
+                    Expr::col(("o", "id")).eq(sea_query::extension::postgres::PgFunc::any(
+                        Expr::val(ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>())
+                            .cast_as("text[]")
+                            .cast_as("uuid[]"),
+                    )),
+                );
+        }
+        ScopeFor::Confirmation(id) => {
+            query
+                .expr(Expr::col("id").cast_as("text"))
+                .column("version")
+                .from(("private", "discovery_versions"))
+                .and_where(Expr::col("id").eq(uuid(id)));
+        }
+    }
+    query.limit(50001);
+    let (sql, args) = statement(&query);
+    reduce(db, sqlx::query_with(sql, args), 250).await
+}
+pub(super) async fn reduce<'query>(
     db: &mut PgConnection,
-    query: sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
+    query: sqlx::query::Query<
+        'query,
+        sqlx::Postgres,
+        impl sqlx::IntoArguments<sqlx::Postgres> + 'query,
+    >,
     max_claims: usize,
 ) -> Result<Versions> {
     let mut rows = query.fetch(db);

@@ -118,12 +118,14 @@ pub(super) async fn current_extension(
     db: &mut PgConnection,
     user: &str,
 ) -> Result<Option<(i32, Timestamp)>> {
-    let row=super::super::ordered_rows::latest(db,sqlx::query("select version::int,due_at::text from private.coursework_extensions where user_id=$1::text::uuid").bind(user),"version").await?;
+    let (sql, args) = crate::invoice_repository::builder::statement(&wire_read_dao::extension(user));
+    let row = super::super::ordered_rows::latest(db, sqlx::query_with(sql, args), "version").await?;
     row.map(|r| Ok((n(&r, "version")?, stamp(text(&r, "due_at")?)?)))
         .transpose()
 }
 async fn extensions(db: &mut PgConnection) -> Result<Value> {
-    let rows=super::super::ordered_rows::first(db,sqlx::query("select e.user_id::text,e.version,e.due_at::text from private.coursework_extensions e order by e.user_id,e.version desc")).await?;
+    let (sql, args) = crate::invoice_repository::builder::statement(&wire_read_dao::extensions());
+    let rows = super::super::ordered_rows::first(db, sqlx::query_with(sql, args)).await?;
     let mut items = Vec::new();
     for r in rows {
         items.push(json!({"user_id":text(&r,"user_id")?,"version":n(&r,"version")?,"due_at":instant(text(&r,"due_at")?)?}));
@@ -166,15 +168,9 @@ async fn attempts(db: &mut PgConnection, s: &Scope, offset: i32) -> Result<Value
         .collect::<Result<Vec<_>>>()?;
     let mut reviews = BTreeMap::<String, PgRow>::new();
     if !ids.is_empty() {
-        let current = super::super::ordered_rows::first(
-            db,
-            sqlx::query(
-                "select attempt_id::text,version from private.coursework_reviews
-             where attempt_id=any($1::text[]::uuid[]) order by attempt_id,version desc",
-            )
-            .bind(ids),
-        )
-        .await?;
+        let (sql, args) =
+            crate::invoice_repository::builder::statement(&wire_read_dao::review_versions(&ids));
+        let current = super::super::ordered_rows::first(db, sqlx::query_with(sql, args)).await?;
         if !current.is_empty() {
             let attempts: Vec<String> = current
                 .iter()

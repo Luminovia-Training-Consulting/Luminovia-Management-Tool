@@ -1,3 +1,5 @@
+mod wire_read_dao;
+
 use super::*;
 use crate::invoice_repository::course_hooks::Milestone;
 pub(super) async fn save(db: &mut PgConnection, c: &Change<'_>) -> Result<Value> {
@@ -96,15 +98,11 @@ async fn share(db: &mut PgConnection, c: &Change<'_>) -> Result<(String, String,
 async fn remove(db: &mut PgConnection, c: &Change<'_>) -> Result<(String, String, String)> {
     let target = key(&c.data["id"])?;
     local_context!(&mut *db, "ws_resource" => &target).await?;
-    let (owner,version):(String,String)=sqlx::query_as("select ownership_kind::text,version_id::text from private.ws_lock_resource where removed_at is null for update").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let (owner, version) = wire_read_dao::lock_active(db).await?.ok_or(DENIED)?;
     crate::invoice_repository::row_dao::ws_lock_membership()
         .drain(&mut *db)
         .await?;
-    sqlx::query("select id from private.ws_files where id=$1::text::uuid and can_remove")
-        .bind(&target)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    wire_read_dao::removable(db, &target).await?.ok_or(DENIED)?;
     sqlx::query(crate::activity_facts_sql::REMOVE)
         .bind(&target)
         .bind(crate::invoice_repository::period::write_time())

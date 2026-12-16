@@ -2,11 +2,13 @@
 //! single authenticated snapshot. Only aggregate values leave this service.
 pub(super) mod assessment;
 mod report;
+mod wire_read_dao;
+use wire_read_dao::WireReadDao;
 use super::{
     InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError,
     analytics::Scope,
     parse_uuid_bytes,
-    period::{bounded, bounded_rows, date, elapsed, stamp, utc},
+    period::{bounded, date, elapsed, stamp, utc},
 };
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use report::{Course, Metrics};
@@ -79,10 +81,6 @@ const RUNS:&str="select id::text,title,organisation,class_name,customer_visible,
       or (created_at >= $6::text::timestamptz and created_at < $7::text::timestamptz
           and not exists(select from private.learning_slots s where s.course_run_id=r.id)))
  and (($2 and staff) or (archived_at is null and (($3 and teacher) or ($4 and company)))) limit $5";
-const SLOTS: &str = "select course_run_id::text,starts_at::text,ends_at::text from private.learning_slots where course_run_id=any($1::text[]::uuid[]) limit $2";
-const ROSTER: &str = "select course_run_id::text,user_id::text,status::text from private.learning_roster where course_run_id=any($1::text[]::uuid[]) limit $2";
-const MARKS: &str = "select course_run_id::text,register_status::text,state::text from private.learning_marks where course_run_id=any($1::text[]::uuid[]) and ends_at<=$3::text::timestamptz limit $2";
-const CERTS: &str = "select run_id::text from private.learning_certificates where run_id=any($1::text[]::uuid[]) limit $2";
 impl InvoiceRepository {
     pub async fn learning(
         &self,
@@ -128,8 +126,7 @@ impl InvoiceRepository {
             }
             period.load(&mut tx, &name).await?
         } else {
-            let clients:Vec<(String,String,bool)>=bounded(sqlx::query_as("select id::text,name,company from private.learning_clients order by name,id limit $1")
- .bind(MAX_PAYMENTS as i64+1).fetch_all(&mut *tx).await?)?;
+            let clients = WireReadDao(&mut tx).clients().await?;
             let organisations: Vec<_> = clients
                 .into_iter()
                 .map(|(id, name, company)| json!({"id":id,"name":name,"company":company}))
@@ -140,8 +137,6 @@ impl InvoiceRepository {
         serde_json::to_vec(&result).map_err(|_| ReadError::Invalid)
     }
 }
-type Triple = (String, String, String);
-type Mark = (String, Option<String>, String);
 impl Period {
     async fn load(&self, db: &mut PgConnection, name: &str) -> Result<Value, ReadError> {
         let zone = TimeZone::get(name).map_err(|_| ReadError::Invalid)?;
@@ -200,7 +195,7 @@ impl Period {
         }
         let mut ids: Vec<_> = courses.keys().cloned().collect();
         if !ids.is_empty() {
-            bounded_rows(db, sqlx::query(SLOTS).bind(&ids), |row| {
+            WireReadDao(db).slots(&ids, |row| {
                 let id: &str = row.try_get("course_run_id")?;
                 courses.get_mut(id).ok_or(ReadError::Invalid)?.add_slot(
                     stamp(row.try_get("starts_at")?)?,
@@ -223,26 +218,14 @@ impl Period {
         ids.sort_unstable_by(|a, b| cohorts[b].cmp(&cohorts[a]).then_with(|| b.cmp(a)));
         let mut people = HashSet::new();
         if !ids.is_empty() {
-            let roster: Vec<Triple> = bounded(
-                sqlx::query_as(ROSTER)
-                    .bind(&ids)
-                    .bind(limit)
-                    .fetch_all(&mut *db)
-                    .await?,
-            )?;
+            let roster = WireReadDao(db).roster(&ids).await?;
             for (id, user, state) in roster {
                 people.insert(user);
                 let m = &mut courses.get_mut(&id).ok_or(ReadError::Invalid)?.metrics;
                 m.enrolments += 1;
                 m.completions += usize::from(state == "completed");
             }
-            let certificates: Vec<String> = bounded(
-                sqlx::query_scalar(CERTS)
-                    .bind(&ids)
-                    .bind(limit)
-                    .fetch_all(&mut *db)
-                    .await?,
-            )?;
+            let certificates = WireReadDao(db).certificates(&ids).await?;
             for id in certificates {
                 courses
                     .get_mut(&id)
@@ -250,14 +233,7 @@ impl Period {
                     .metrics
                     .certificates += 1;
             }
-            let marks: Vec<Mark> = bounded(
-                sqlx::query_as(MARKS)
-                    .bind(&ids)
-                    .bind(limit)
-                    .bind(now.to_string())
-                    .fetch_all(&mut *db)
-                    .await?,
-            )?;
+            let marks = WireReadDao(db).marks(&ids, now.to_string()).await?;
             for (id, mark, state) in marks {
                 let m = &mut courses.get_mut(&id).ok_or(ReadError::Invalid)?.metrics;
                 match mark.as_deref().unwrap_or(&state) {
