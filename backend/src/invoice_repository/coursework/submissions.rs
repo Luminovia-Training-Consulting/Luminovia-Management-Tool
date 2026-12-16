@@ -1,4 +1,6 @@
 use super::*;
+mod wire_read_dao;
+pub use wire_read_dao::submission_intake_hooks;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Read {
@@ -54,11 +56,7 @@ pub(super) async fn set(db: &mut PgConnection, p: Settings) -> Result<Value> {
     .execute(&mut *db)
     .await?;
     if change.rows_affected() == 0 {
-        sqlx::query(crate::invoice_repository::business_activity::CREATED_CW_SETTINGS_INTAKE)
-            .bind(&s.run)
-            .bind(p.p_enabled)
-            .execute(&mut *db)
-            .await?;
+        wire_read_dao::create_settings(db, &s.run, p.p_enabled).await?;
     }
     audit(
         db,

@@ -59,6 +59,7 @@ mod course_ownership;
 mod course_series;
 pub use course_series::{copy_template_hooks, course_slot_hooks};
 mod coursework;
+pub use coursework::submission_intake_hooks;
 mod deletion_index;
 mod deletion_review;
 #[path = "delivery_activity.rs"]
@@ -113,8 +114,7 @@ mod plan;
 pub use plan::{plan_activity_hooks, plan_activity_signatures};
 mod planner_blocks;
 pub use planner_blocks::{
-    block_edit_template_hooks, block_load_template_hooks,
-    block_load_times_hooks,
+    block_edit_template_hooks, block_load_template_hooks, block_load_times_hooks,
 };
 mod png;
 mod portal;
@@ -149,7 +149,7 @@ pub use pwa::{BrandUpload, PwaRequest};
 mod invitations_admin;
 pub use invitations_admin::invitation_state_statements;
 mod reservations;
-pub use reservations::{reservation_hooks,reservation_signatures};
+pub use reservations::{reservation_hooks, reservation_signatures};
 mod role_admission;
 mod role_authority;
 mod search;
@@ -192,9 +192,9 @@ mod publication_material;
 pub mod scheduled;
 mod subject;
 pub use amendments::revision_statements;
-pub use jobs::{job_change_hooks, replanned_course_signatures};
 pub use jobs::{job_decision_hooks, job_decision_signatures};
 pub use jobs::{JOB_ROUTES, JobRequest, JobWrite, job_write_hooks};
+pub use jobs::{job_change_hooks, replanned_course_signatures};
 mod canonical;
 mod consent_effects;
 mod contracts;
@@ -206,6 +206,7 @@ pub use exchange::{
 };
 mod framework;
 mod preferences;
+pub use preferences::invitation_edit_activity_hooks;
 mod receipts;
 mod reminder_sources;
 pub use editor::{EDITOR_ROUTES, EditError};

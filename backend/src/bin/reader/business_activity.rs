@@ -63,6 +63,8 @@ fn hooks() -> impl Iterator<Item = &'static Hook> {
         .chain(luminovia_backend::invoice_repository::block_edit_template_hooks())
         .chain(luminovia_backend::invoice_repository::updated_ws_edit_settings_hooks())
         .chain(luminovia_backend::invoice_repository::announcement_archive_activity_hooks())
+        .chain(luminovia_backend::invoice_repository::submission_intake_hooks())
+        .chain(luminovia_backend::invoice_repository::invitation_edit_activity_hooks())
         .chain(luminovia_backend::invoice_repository::swap_hooks())
         .chain(luminovia_backend::invoice_repository::job_write_hooks())
         .chain(luminovia_backend::invoice_repository::job_change_hooks())
@@ -104,6 +106,34 @@ pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
         .collect()
 }
 
+// Exact writer fingerprints from 5690dec. During a rolling update the previous
+// API may still emit its own activity events after the installer has run.
+pub(super) const PREVIOUS_STEP_INSERT: &str = "b8be7fbd42e137a4ebaed1519bd9cb9a7573d5227ec8c74cfeb88b6ac0a8446f";
+fn prior_activity(table: &str) -> &'static [&'static str] {
+    match table {
+        "private.course_class_assignments" => &[
+            "610c52cadebac74f0c0b8ed3bbab4ba7cc52ce027daa8721ed8e435715808b7e",
+        ],
+        "private.course_exam_settings" => &[
+            "a850c791eb0f58f366f953a9d207fc6ddbe5bf2c5895e71bd4123f64c759bc9e",
+        ],
+        "private.learning_program_courses" => &[
+            "06bf556f0e49e136b08adeb8f937e1cdcb475ef8ea6945624e604475ca0d2ef9",
+            PREVIOUS_STEP_INSERT,
+        ],
+        "private.learning_program_members" => &[
+            "18fdbf1293a54d3a73ab4138696aa7789672efc38136abc7289f0ec5cbabe6da",
+        ],
+        "private.learning_programs" => &[
+            "b0c15d84753e46f6c48e50cc6fdacd43468f7eecbb3b6658da18249486f46ce4",
+            "018085350f6d942dda9e99b0a084a4a3076c8f1dd8d9079712e6cbc8d904df17",
+            "9483bbad2450a494342ea072f810668f92190ac7731a0c62883b422a940522cc",
+            "5ba3224c5a884d0db7abc7adce99d6a20e3ff1c25a0b42c4306f87ce25e9fcfc",
+        ],
+        _ => &[],
+    }
+}
+
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let writer = format!(
         "session_user='{login}'::name and current_user='authenticated'::name and pg_trigger_depth()=0"
@@ -123,6 +153,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         let hashes = commands
             .iter()
             .map(|q| format!("'{:x}'", Sha256::digest(q.as_bytes())))
+            .chain(prior_activity(table).iter().map(|hash| format!("'{hash}'")))
             .collect::<Vec<_>>()
             .join(",");
         let matched = format!("{fingerprint} in ({hashes})");

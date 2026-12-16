@@ -6,10 +6,18 @@ use std::io::{self, Write};
 #[path = "../../taxonomy_sql.rs"]
 mod queries;
 
+const OWNER_LOCK: &str = "select r.organisation_id::text,t.owner_organisation_id::text
+ from private.taxonomy_changed_runs r join private.taxonomy_run_templates t on t.id=r.template_id
+ where r.id=any($1::text[]::uuid[]) order by t.id for share of t";
+const TOPIC_LOCK: &str =
+    "select archived_at is null from private.taxonomy_selected_topics t
+ where t.id=any($1::text[]::uuid[]) order by t.id for share";
+
+
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let [typed_topics,typed_owner]=luminovia_backend::invoice_repository::taxonomy_lock_signatures();
-    let owner = queries::OWNER_LOCK;
-    let topics = queries::TOPIC_LOCK;
+    let owner = OWNER_LOCK;
+    let topics = TOPIC_LOCK;
     let actor = format!(
         "session_user='{login}'::name and current_user='authenticated'::name
  and current_setting('request.method',true)='POST' and auth.uid() is not null"
@@ -85,6 +93,7 @@ impl Hook {
             .chain((*table == "private.learning_program_courses").then(luminovia_backend::invoice_repository::path_step_signature))
             .chain((*table == "public.course_runs").then(|| luminovia_backend::invoice_repository::AcademyWrite::Publish.signature()))
             .map(|s| format!("'{:x}'", Sha256::digest(s.as_bytes())))
+            .chain((*table == "private.learning_program_courses").then(|| format!("'{}'", super::business_activity::PREVIOUS_STEP_INSERT)))
             .collect::<Vec<_>>()
             .join(",");
         writeln!(

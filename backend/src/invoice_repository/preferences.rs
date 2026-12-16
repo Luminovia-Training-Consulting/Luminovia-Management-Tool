@@ -13,6 +13,7 @@ mod channels;
 mod dao;
 pub(super) mod inbox;
 mod invitations;
+pub use invitations::invitation_edit_activity_hooks;
 mod planner;
 pub(super) mod series;
 pub(super) mod statement;

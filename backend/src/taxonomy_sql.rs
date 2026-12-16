@@ -1,10 +1,4 @@
 //! Exact statements used by both command handlers and the offline installer.
-pub(crate) const OWNER_LOCK: &str = "select r.organisation_id::text,t.owner_organisation_id::text
- from private.taxonomy_changed_runs r join private.taxonomy_run_templates t on t.id=r.template_id
- where r.id=any($1::text[]::uuid[]) order by t.id for share of t";
-pub(crate) const TOPIC_LOCK: &str =
-    "select archived_at is null from private.taxonomy_selected_topics t
- where t.id=any($1::text[]::uuid[]) order by t.id for share";
 // Topic writes
 pub(crate) const OWN_EXPERTISE: &str = "insert into private.own_expertise_links(user_id,topic_id) values(auth.uid(),$1::text::uuid) on conflict do nothing";
 pub(crate) const LECTURER: &str = "insert into private.catalogue_edit_expertise(user_id,topic_id) values($1::text::uuid,$2::text::uuid) on conflict do nothing";

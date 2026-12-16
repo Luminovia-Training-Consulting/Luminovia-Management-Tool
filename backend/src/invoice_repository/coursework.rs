@@ -19,6 +19,7 @@ mod reviews;
 mod scope_dao;
 mod submissions;
 use scope_dao::subject;
+pub use submissions::submission_intake_hooks;
 mod teams;
 
 type Result<T> = std::result::Result<T, ReadError>;
