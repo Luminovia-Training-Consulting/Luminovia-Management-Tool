@@ -1,5 +1,6 @@
 use super::*;
 use zeroize::Zeroizing;
+mod wire_read_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Input {
@@ -196,20 +197,16 @@ pub(super) async fn save(db: &mut PgConnection, p: Input) -> Result<Value> {
     }
     let next = version.checked_add(1).ok_or(CONFLICT)?;
     let old = oversight::configuration(db).await?;
-    let smtp = Transport::parse(&p.p_smtp, &old["smtp"], true)?;
-    let imap = Transport::parse(&p.p_imap, &old["imap"], false)?;
-    if let Some(secret) = smtp.credentials {
+    let mut smtp = Transport::parse(&p.p_smtp, &old["smtp"], true)?;
+    let mut imap = Transport::parse(&p.p_imap, &old["imap"], false)?;
+    if let Some(secret) = smtp.credentials.take() {
         rotate(db, true, secret).await?
     }
-    if let Some(secret) = imap.credentials {
+    if let Some(secret) = imap.credentials.take() {
         rotate(db, false, secret).await?
     }
-    let changed=sqlx::query("update private.mail_save_settings set version=$1,
- smtp_enabled=$2,smtp_host=$3,smtp_port=$4,smtp_security=$5,smtp_sender_email=$6,smtp_sender_name=$7,
- imap_enabled=$8,imap_host=$9,imap_port=$10,imap_security=$11,updated_by=auth.uid(),updated_at=$13::text::timestamptz where version=$12")
- .bind(next).bind(smtp.enabled).bind(&smtp.host).bind(smtp.port).bind(smtp.security).bind(&smtp.sender_email).bind(smtp.sender_name)
- .bind(imap.enabled).bind(&imap.host).bind(imap.port).bind(imap.security).bind(version).bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
-    if changed.rows_affected() != 1 {
+    let changed = wire_read_dao::update(db, &smtp, &imap, version, next).await?;
+    if changed != 1 {
         return Err(CONFLICT);
     }
     let details = json!({"smtp_enabled":smtp.enabled,"smtp_host":smtp.host,"smtp_sender_email":smtp.sender_email,"imap_enabled":imap.enabled,"imap_host":imap.host});

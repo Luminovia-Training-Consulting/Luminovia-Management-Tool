@@ -5,6 +5,7 @@
 use super::{BAD, DENIED, ReadError, Result, id, policy::Scope, select};
 use crate::invoice_repository::file_worker::{Verdict, digest};
 use sqlx::{PgConnection, Postgres, Row, Transaction};
+mod wire_read_dao;
 pub struct Scan<'a> {
     pub installation: &'a str,
     pub actor: &'a str,
@@ -126,10 +127,7 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: Scope) -> R
     )
     .await?;
     if state == "end" {
-        return sqlx::query_scalar("delete from private.learning_worker_lease returning id::text")
-            .fetch_optional(db)
-            .await?
-            .ok_or(DENIED);
+        return wire_read_dao::release(db).await?.ok_or(DENIED);
     }
     if lease.is_none() {
         crate::invoice_repository::context_dao::Lock::key("permanent-deletion")
@@ -179,7 +177,7 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: Scope) -> R
         {
             return Err(ReadError::Conflict);
         }
-        let token:String=sqlx::query_scalar("insert into private.learning_worker_lease(document_id,version_id) values($1::text::uuid,$2::text::uuid) returning id::text").bind(&doc).bind(&version).fetch_one(&mut *db).await?;
+        let token = wire_read_dao::acquire(db, &doc, &version).await?;
         local_context!(&mut *db, "scan_lease" => &token).await?;
         token
     };

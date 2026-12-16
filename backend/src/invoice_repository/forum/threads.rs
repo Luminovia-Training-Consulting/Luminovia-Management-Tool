@@ -1,5 +1,7 @@
 use super::*;
 
+mod wire_read_dao;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Metadata {
@@ -119,13 +121,7 @@ pub(super) async fn answer(db: &mut PgConnection, input: Answer) -> Result<Value
         return Err(DENIED);
     }
     if let Some(key) = &post {
-        let replies: Vec<(String, bool)> = sqlx::query_as(
-            "select id::text as post_key,deleted_at is null from private.forum_entries p
-        where thread_id=$1::text::uuid order by p.created_at,p.id limit 500",
-        )
-        .bind(&thread)
-        .fetch_all(&mut *db)
-        .await?;
+        let replies = wire_read_dao::replies(db, &thread).await?;
         if !replies.iter().skip(1).any(|(s, live)| s == key && *live) {
             return Err(BAD);
         }
@@ -155,13 +151,7 @@ pub(super) async fn subscribe(db: &mut PgConnection, input: Subscribe) -> Result
     context(db, &thread, "").await?;
     readable(db, &thread).await?;
     if input.p_subscribed.ok_or(DENIED)? {
-        sqlx::query(
-            "insert into private.forum_self_subscription(thread_id,user_id)
-        values($1::text::uuid,auth.uid()) on conflict do nothing",
-        )
-        .bind(thread)
-        .execute(db)
-        .await?;
+        wire_read_dao::subscribe(db, &thread).await?;
     } else {
         crate::invoice_repository::mutation_dao::delete_forum_self_subscription(db, thread).await?;
     }

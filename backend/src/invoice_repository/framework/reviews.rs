@@ -1,6 +1,7 @@
 //! Course review commands. All changes share the same serializable transaction
 //! with their audit event. Updating a stale document is a version conflict.
 use super::*;
+mod wire_read_dao;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Submit {
@@ -41,11 +42,9 @@ pub(super) async fn list(db: &mut PgConnection) -> Result<Value> {
     if ends.is_empty() {
         return Ok(json!([]));
     }
-    let courses=bounded(sqlx::query("select t.run_id::text,r.title,t.id::text as lecturer_id,t.display_name,v.id::text,v.rating::int,
-        v.comment,v.version,v.hidden,v.moderation_reason,v.deleted_at is not null as deleted
-        from private.review_teachers t join private.review_courses r on r.id=t.run_id
-        left join private.review_mine v on v.course_run_id=t.run_id and v.lecturer_id=t.id
-        where t.run_id=any($1::text[]::uuid[]) limit $2").bind(ends.keys().collect::<Vec<_>>()).bind(LIMIT).fetch_all(db).await?)?;
+    let courses = bounded(
+        wire_read_dao::courses(db, ends.keys().map(String::as_str).collect(), LIMIT as u64).await?,
+    )?;
     let mut items = BTreeMap::new();
     for c in courses {
         let run: &str = c.try_get("run_id")?;
@@ -90,38 +89,27 @@ pub(super) async fn submit(db: &mut PgConnection, s: Submit) -> Result<Value> {
     let comment = s.p_comment.trim_matches(' ');
     let next = s.p_version.checked_add(1).ok_or(BAD)?;
     let now = Timestamp::now();
-    let last = crate::invoice_repository::period::final_end(
-        db,
-        sqlx::query(
-            "select ends_at::text from private.review_dates where course_run_id=$1::text::uuid",
-        )
-        .bind(&run),
-    )
-    .await?;
+    let (sql, args) = wire_read_dao::ends(&run);
+    let last =
+        crate::invoice_repository::period::final_end(db, sqlx::query_with(sql, args)).await?;
     if last.ok_or(DENIED)? > now {
         return Err(DENIED);
     }
-    sqlx::query("select id from private.review_teachers where run_id=$1::text::uuid and id=$2::text::uuid and staff")
-        .bind(&run).bind(&teacher).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let query = if s.p_version == 0 {
-        "insert into private.evaluation_own(reviewer_id,course_run_id,lecturer_id,rating,comment)
-            values(auth.uid(),$1::text::uuid,$2::text::uuid,$3,$4) returning id::text"
-    } else {
-        "update private.evaluation_own set rating=$3,comment=$4,version=$5,deleted_at=null,updated_at=$6::text::timestamptz
-            where course_run_id=$1::text::uuid and lecturer_id=$2::text::uuid and version=$7 returning id::text"
-    };
-    let mut stmt = sqlx::query_scalar::<_, String>(query)
-        .bind(&run)
-        .bind(&teacher)
-        .bind(s.p_rating)
-        .bind(comment);
-    if s.p_version != 0 {
-        stmt = stmt.bind(next).bind(utc(now)).bind(s.p_version)
+    if !wire_read_dao::teacher(&mut *db, &run, &teacher).await? {
+        return Err(DENIED);
     }
-    let id = stmt
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(ReadError::Conflict)?;
+    let id = wire_read_dao::save(
+        &mut *db,
+        &run,
+        &teacher,
+        s.p_rating,
+        comment,
+        s.p_version,
+        next,
+        utc(now),
+    )
+    .await?
+    .ok_or(ReadError::Conflict)?;
     audit(
         db,
         &id,
@@ -134,8 +122,9 @@ pub(super) async fn submit(db: &mut PgConnection, s: Submit) -> Result<Value> {
 pub(super) async fn delete(db: &mut PgConnection, input: Delete) -> Result<Value> {
     let id = input.p_review_id;
     parse_uuid_bytes(&id).map_err(|_| BAD)?;
-    let version:i32=sqlx::query_scalar("select version from private.evaluation_own where id=$1::text::uuid and deleted_at is null for update")
-        .bind(&id).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let version = wire_read_dao::locked_version(&mut *db, &id)
+        .await?
+        .ok_or(DENIED)?;
     if version != input.p_version {
         return Err(ReadError::Conflict);
     }

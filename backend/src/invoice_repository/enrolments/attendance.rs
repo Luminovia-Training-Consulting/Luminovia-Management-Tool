@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 use crate::invoice_repository::enrolment_pins;
 use crate::invoice_repository::learning_notices::Notice;
 use jiff::{SignedDuration, Timestamp};
@@ -31,12 +32,9 @@ pub(super) async fn candidates(db: &mut PgConnection, q: Search) -> Result<Value
         return Err(BAD);
     }
     let mut rows = Vec::new();
-    for r in sqlx::query("select p.id::text,p.display_name,p.luminovia_user_id::text from private.enrol_people p
- where (strpos(lower(p.display_name),$1)>0 or strpos(lower(p.luminovia_user_id),$1)>0)
- and not exists(select from private.enrol_roster e where e.user_id=p.id and e.status in ('enrolled','completed'))
- order by p.display_name,p.luminovia_user_id limit 100").bind(term).fetch_all(db).await?{
- rows.push(json!({"user_id":text(&r,"id")?,"display_name":text(&r,"display_name")?,"luminovia_user_id":r.try_get::<Option<String>,_>("luminovia_user_id")?}));
- }
+    for r in wire_read_dao::candidates(db, &term).await? {
+        rows.push(json!({"user_id":text(&r,"id")?,"display_name":text(&r,"display_name")?,"luminovia_user_id":r.try_get::<Option<String>,_>("luminovia_user_id")?}));
+    }
     Ok(Value::Array(rows))
 }
 pub(super) async fn roster(db: &mut PgConnection, q: Course) -> Result<Value> {
@@ -51,13 +49,7 @@ pub(super) async fn roster(db: &mut PgConnection, q: Course) -> Result<Value> {
     Ok(Value::Array(rows))
 }
 async fn deadline(db: &mut PgConnection) -> Result<Option<Timestamp>> {
-    let first = crate::invoice_repository::period::first_session_start(
-        db,
-        sqlx::query(
-            "select starts_at::text from private.enrol_slots s where starts_at is not null",
-        ),
-    )
-    .await?;
+    let first = wire_read_dao::first_start(db).await?;
     first
         .map(|s| {
             s.checked_sub(SignedDuration::from_hours(7 * 24))
@@ -149,11 +141,7 @@ pub(super) async fn manage(db: &mut PgConnection, q: Change) -> Result<Value> {
     let previous = lock(db, &c, &person, false).await?;
     if status == "completed" {
         let observed = Timestamp::now();
-        let last = crate::invoice_repository::period::final_end(
-            db,
-            sqlx::query("select ends_at::text from private.enrol_slots where ends_at is not null"),
-        )
-        .await?;
+        let last = wire_read_dao::final_end(db).await?;
         if last.ok_or(BAD)? > observed {
             return Err(BAD);
         }

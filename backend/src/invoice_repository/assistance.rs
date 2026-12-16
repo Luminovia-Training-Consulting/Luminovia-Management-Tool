@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 mod bulletins;
 mod changes;
+pub use changes::wire_read_dao::support_activity_hooks;
 mod publish;
 mod rows;
 pub(super) mod tickets;

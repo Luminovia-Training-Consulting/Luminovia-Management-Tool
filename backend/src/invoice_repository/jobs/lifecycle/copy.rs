@@ -1,3 +1,4 @@
+mod wire_read_dao;
 use super::*;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -117,14 +118,8 @@ pub(super) async fn job(
         .await?;
     if charged {
         crate::invoice_repository::pricing::resolved_split(db).await?;
-        let saved=sqlx::query("insert into private.lifecycle_prices(job_id,organisation_id,gross_amount,gross_total_amount,platform_percent,platform_total_amount,
- lecturer_net_amount,lecturer_net_total_amount,currency,pricing_mode,regular_percent,senior_percent,policy_version,platform_percent_override,training_components,
- training_creation_preset,platform_share_per_teaching_day,platform_share_fixed_total)
- select $2::text::uuid,organisation_id,gross_amount,gross_total_amount,platform_percent,platform_total_amount,
- lecturer_net_amount,lecturer_net_total_amount,currency,pricing_mode,regular_percent,senior_percent,policy_version,platform_percent_override,training_components,
- training_creation_preset,platform_share_per_teaching_day,platform_share_fixed_total from private.lifecycle_prices where job_id=$1::text::uuid")
- .bind(key).bind(&target).execute(db).await?;
-        if saved.rows_affected() != 1 {
+        let saved = wire_read_dao::copy_prices(db, key, &target).await?;
+        if saved != 1 {
             return Err(DENIED);
         }
     }

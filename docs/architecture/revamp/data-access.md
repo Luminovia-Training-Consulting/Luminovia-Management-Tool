@@ -131,11 +131,11 @@ another. Individual files are also checked against their original baseline. Newl
 legacy files fail the audit until reviewed. A renamed file retains its
 original worklist and baseline. Review completed paths before deleting them.
 
-The current inventory has 2,650 explicit SQLx query prefixes in 633
-source files. Of these, 1,131 occur in 225 files named `dao.rs` or ending in
+The current inventory has 2,649 explicit SQLx query prefixes in 645
+source files. Of these, 1,166 occur in 238 files named `dao.rs` or ending in
 `_dao.rs`. The last column tracks the SQLx `query*_with` family. These
-markers alone cannot prove use of a builder. There are 1,081 builder call
-sites in the reviewed DAOs. The remaining 1,569 SQLx markers form the
+markers alone cannot prove use of a builder. There are 1,120 bound statement calls,
+including 1,116 in reviewed DAOs. The remaining 1,529 SQLx markers form the
 upper bound checked by the regression test.
 
 | Group | Builder calls | Other SQLx calls |
@@ -269,6 +269,11 @@ The offline seat inventory uses a typed builder to stream a single
 materialized snapshot for licence, account and reservation facts. The shared Academy DAO uses
 a closed set of relations for publication and instructor chat. A missing
 target denies access even if the remaining markers are empty.
+
+Support replies and internal notes use one bound statement to write the
+message and its business activity. The reader installer registers the current
+statement from that builder alongside the previous exact signature. Refresh
+the reader before updating the backend.
 
 The remaining four jobs calls write matching, briefing and publication
 changes and audit events. The installer fingerprints the activity statements.

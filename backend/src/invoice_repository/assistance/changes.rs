@@ -1,6 +1,8 @@
 //! Support mutations share a request ledger and one serialisation key per actor.
 #[path = "changes/dao.rs"]
 mod dao;
+#[path = "changes/wire_read_dao.rs"]
+pub(crate) mod wire_read_dao;
 use super::super::period::stamp;
 use super::*;
 
@@ -311,14 +313,7 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
         "reply" | "internal_note" => {
             keys(v, &["body"])?;
             internal = action == "internal_note";
-            sqlx::query(
-                crate::invoice_repository::business_activity::CREATED_ASSIST_UPDATE_MESSAGES,
-            )
-            .bind(&key)
-            .bind(text(v, "body", 12000)?)
-            .bind(internal)
-            .execute(&mut *db)
-            .await?;
+            wire_read_dao::message(db, &key, text(v, "body", 12000)?, internal).await?;
         }
         "status" | "reopen" => {
             keys(v, &["reason", "status"])?;

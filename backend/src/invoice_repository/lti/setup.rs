@@ -1,4 +1,5 @@
 use super::*;
+mod wire_read_dao;
 
 fn successor(version: i32) -> Result<i32> {
     version.checked_add(1).ok_or(STALE)
@@ -57,8 +58,18 @@ pub(super) async fn save(db: &mut PgConnection, s: Save) -> Result<Value> {
         if row.try_get::<i32, _>("version")? != s.p_expected_version {
             return Err(STALE);
         }
-        sqlx::query_scalar("update private.placement_save set title=$1,login_uri=$2,redirect_uri=$3,target_uri=$4,active=$5,version=$7 where version=$6 returning version")
- .bind(title).bind(s.p_login_uri).bind(s.p_redirect_uri).bind(s.p_target_uri).bind(s.p_active).bind(s.p_expected_version).bind(successor(s.p_expected_version)?).fetch_optional(&mut *db).await?.ok_or(STALE)?
+        wire_read_dao::save_update(
+            db,
+            title,
+            s.p_login_uri,
+            s.p_redirect_uri,
+            s.p_target_uri,
+            s.p_active,
+            s.p_expected_version,
+            successor(s.p_expected_version)?,
+        )
+        .await?
+        .ok_or(STALE)?
     } else {
         if s.p_expected_version != 0 {
             return Err(STALE);
@@ -73,8 +84,18 @@ pub(super) async fn save(db: &mut PgConnection, s: Save) -> Result<Value> {
         {
             return Err(BAD);
         }
-        sqlx::query_scalar("insert into private.placement_save(id,run_id,title,client_id,login_uri,redirect_uri,target_uri,active) values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,$7,$8) returning version")
- .bind(&reg).bind(&run).bind(title).bind(s.p_client_id).bind(s.p_login_uri).bind(s.p_redirect_uri).bind(s.p_target_uri).bind(s.p_active).fetch_one(&mut *db).await?
+        wire_read_dao::save_insert(
+            db,
+            &reg,
+            &run,
+            title,
+            s.p_client_id,
+            s.p_login_uri,
+            s.p_redirect_uri,
+            s.p_target_uri,
+            s.p_active,
+        )
+        .await?
     };
     audit(
         db,
@@ -145,21 +166,15 @@ pub(super) async fn advantage(db: &mut PgConnection, p: Advantage) -> Result<Val
         .transpose()?;
     // Removing the public key also disables grading. Replacing it
     // preserves the current setting under the same version predicate.
-    let sql = if key.is_some() {
-        "update private.placement_configure set tool_public_key=$1::text::jsonb,
-         nrps_enabled=$2,version=$3 where version=$4 returning version"
-    } else {
-        "update private.placement_configure set tool_public_key=$1::text::jsonb,
-         nrps_enabled=$2,ags_enabled=false,version=$3 where version=$4 returning version"
-    };
-    let next: i32 = sqlx::query_scalar(sql)
-        .bind(key.as_deref())
-        .bind(p.p_nrps)
-        .bind(successor(p.p_expected_version)?)
-        .bind(p.p_expected_version)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(STALE)?;
+    let next = wire_read_dao::advantage(
+        db,
+        key,
+        p.p_nrps,
+        successor(p.p_expected_version)?,
+        p.p_expected_version,
+    )
+    .await?
+    .ok_or(STALE)?;
     audit(
         db,
         &run,
@@ -175,8 +190,14 @@ pub(super) async fn ags(db: &mut PgConnection, p: Ags) -> Result<Value> {
     if p.p_expected_version < 1 {
         return Err(BAD);
     }
-    let next:i32=sqlx::query_scalar("update private.placement_configure set ags_enabled=$1,version=$3 where version=$2 and (not $1 or tool_public_key is not null) returning version")
- .bind(p.p_ags).bind(p.p_expected_version).bind(successor(p.p_expected_version)?).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+    let next = wire_read_dao::ags(
+        db,
+        p.p_ags,
+        p.p_expected_version,
+        successor(p.p_expected_version)?,
+    )
+    .await?
+    .ok_or(STALE)?;
     audit(
         db,
         &run,
@@ -197,8 +218,14 @@ pub(super) async fn selector(db: &mut PgConnection, p: Selector) -> Result<Value
         Value::String(s) if https(&s) => Some(s),
         _ => return Err(BAD),
     };
-    let next:i32=sqlx::query_scalar("update private.placement_configure set deep_link_uri=$1,version=$3 where version=$2 and ($1::text is null or tool_public_key is not null) returning version")
- .bind(uri.as_deref()).bind(p.p_expected_version).bind(successor(p.p_expected_version)?).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+    let next = wire_read_dao::selector(
+        db,
+        uri.clone(),
+        p.p_expected_version,
+        successor(p.p_expected_version)?,
+    )
+    .await?
+    .ok_or(STALE)?;
     audit(
         db,
         &run,
