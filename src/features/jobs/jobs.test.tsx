@@ -432,6 +432,51 @@ it("opens description and keeps a filled course schedule with its allocation", a
 });
 
 describe("job detail labels from the actor-scoped lifecycle", () => {
+  it("preserves an internal fee draft across the page and the single order editor", async () => {
+    mockDetailReads({
+      commission_access: {
+        can_manage_gross: true,
+        can_manage_own_course_pricing: false,
+        can_manage_client_memberships: false,
+      },
+      internal_course_price: { amount: 600, currency: "EUR" },
+      job_related_navigation: { course_id: null, rooms: [] },
+      training_block_review: null,
+    });
+    const client = setup(
+      "/jobs/job-a",
+      false,
+      { status: "filled", company_internal: true },
+      ["admin"],
+      ["jobs.manage"],
+    );
+    act(() => {
+      client.setQueryData(lifecycleKey, {
+        version: 2,
+        can_manage: true,
+        can_edit: false,
+        can_edit_metadata: true,
+        claims: [currentClaim],
+      });
+    });
+    const rate = await screen.findByLabelText("Honorarsatz");
+    await userEvent.clear(rate);
+    await userEvent.type(rate, "225");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Auftrag bearbeiten" }),
+    );
+    const editor = within(
+      await screen.findByRole("dialog", { name: "Auftrag bearbeiten" }),
+    );
+    await userEvent.click(
+      await editor.findByRole("button", {
+        name: "Preis und Honorar bearbeiten",
+      }),
+    );
+    expect(await editor.findByLabelText("Honorarsatz")).toHaveValue(225);
+    expect(document.querySelectorAll("#internal-fee-rate")).toHaveLength(1);
+  });
+
   it.each(["admin", "management"])(
     "opens corrections scoped to the confirmed job for %s",
     async (role) => {

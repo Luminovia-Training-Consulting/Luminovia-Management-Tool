@@ -46,12 +46,15 @@ it("uses the first local teaching day and saves only the matched internal course
   };
   const queryClient = new QueryClient();
   const affected = [
+    ["claims", "lecturer", "job", "job"],
+    ["finance", "lecturer", "earnings"],
     ["analytics", "lecturer", "staff"],
     ["lecturer-finance", "lecturer", "details"],
     ["finance-forecast", "lecturer"],
     ["internal-course-price", "lecturer", "job"],
   ];
   const unrelated = [
+    ["claims", "lecturer", "job", "other-job"],
     ["lecturer-finance", "lecturer", "accounts", ""],
     ["internal-course-price", "lecturer", "other-job"],
     ["analytics", "other-actor", "staff"],

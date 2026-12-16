@@ -32,7 +32,14 @@ import {
   topicsQuery,
   userRolesQuery,
 } from "../../lib/queries";
-import { lazy, Suspense, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { DismissiblePanel } from "../../components/dismissible-panel";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -238,9 +245,19 @@ export function JobDetail() {
   const { session } = useAuth();
   const online = useOnline();
   const client = useQueryClient();
+  // Move one mounted price form between the page and the editor. Switching
+  // sections must preserve typed rates, breaks and in-flight writes.
+  const [priceHost] = useState(() => document.createElement("div"));
+  const [priceSection, setPriceSection] = useState<HTMLDivElement | null>(null);
   const [pricingTarget, setPricingTarget] = useState<HTMLDivElement | null>(
     null,
   );
+  useLayoutEffect(() => {
+    const target = pricingTarget ?? priceSection;
+    if (!target) return;
+    target.appendChild(priceHost);
+    return () => priceHost.remove();
+  }, [priceHost, priceSection, pricingTarget]);
   const [editButtonTarget, setEditButtonTarget] =
     useState<HTMLDivElement | null>(null);
   const [openedOfferDiscussion, setOpenedOfferDiscussion] = useState(false);
@@ -890,15 +907,19 @@ export function JobDetail() {
           )}
         </div>
         <div className="section-stack job-detail-sections">
-          {ordinaryJob &&
-            permissions.data?.includes("jobs.manage") &&
-            (pricingTarget ? (
-              createPortal(<JobPricingPanel job={job} />, pricingTarget)
-            ) : (
-              <div className="panel job-detail-disclosures">
-                <JobPricingPanel job={job} />
-              </div>
-            ))}
+          {ordinaryJob && permissions.data?.includes("jobs.manage") && (
+            <>
+              <div
+                ref={setPriceSection}
+                hidden={!!pricingTarget}
+                className="panel job-detail-disclosures"
+              />
+              {createPortal(
+                <JobPricingPanel key={job.id} job={job} />,
+                priceHost,
+              )}
+            </>
+          )}
           {(description.trim() || trainingBlock || !companyDispatchOnly) && (
             <section className="panel job-detail-description">
               {description.trim() && (
@@ -951,7 +972,11 @@ export function JobDetail() {
               job={job}
               dispatchOnly={companyDispatchOnly}
               editButtonTarget={editButtonTarget}
-              pricingTargetRef={setPricingTarget}
+              pricingTargetRef={
+                permissions.data?.includes("jobs.manage")
+                  ? setPricingTarget
+                  : undefined
+              }
               correctionAction={correctionAction}
             />
           )}

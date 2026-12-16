@@ -141,26 +141,16 @@ where c.status in ('confirmed','cancelled') and (select operational from private
     ),
     Projection::new(
         "earning_session_inputs",
-        r#"select c.id as claim_id, s.starts_at,s.ends_at,s.released_at,x.session_id as superseded
-from public.job_claims c
-join public.jobs j on j.id=c.job_id and not j.company_internal
-join public.assignment_sessions s on s.claim_id=c.id
-left join private.assignment_session_supersessions x on x.session_id=s.id
-where c.status in ('confirmed','cancelled') and (select operational from private.reader_identity)
-  and (not j.company_internal or (c.status='confirmed' and internal.calculation->'fee'->>'total' is not null))
-  and (exists(select from private.reader_grants where permission='finance.manage')
-       or (exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) and c.lecturer_id=(select auth.uid())))"#,
+        r#"select c.claim_id, s.starts_at,s.ends_at,s.released_at,x.session_id as superseded
+from private.earning_base c
+join public.assignment_sessions s on s.claim_id=c.claim_id
+left join private.assignment_session_supersessions x on x.session_id=s.id"#,
     ),
     Projection::new(
         "earning_plan_inputs",
-        r#"select c.id as claim_id,s.id as session_id
-from public.job_claims c
-join public.jobs j on j.id=c.job_id and not j.company_internal
-join public.job_sessions s on s.job_id=c.job_id
-where c.status in ('confirmed','cancelled') and (select operational from private.reader_identity)
-  and (not j.company_internal or (c.status='confirmed' and internal.calculation->'fee'->>'total' is not null))
-  and (exists(select from private.reader_grants where permission='finance.manage')
-       or (exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) and c.lecturer_id=(select auth.uid())))"#,
+        r#"select c.claim_id,s.id as session_id
+from private.earning_base c
+join public.job_sessions s on s.job_id=c.job_id"#,
     ),
     Projection::new(
         "commission_base",

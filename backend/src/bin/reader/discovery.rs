@@ -79,8 +79,9 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "discovery_owned_amounts",
         r#"select c.id,c.job_id,j.company_internal,j.title,c.total_amount,c.currency,
- am.accepted->>'total_amount' revised,am.accepted->>'currency' revised_currency,am.version
+ coalesce(r.calculation->'fee'->>'total',am.accepted->>'total_amount') revised,am.accepted->>'currency' revised_currency,am.version
  from private.discovery_owned_index a join public.job_claims c on c.id=a.id join public.jobs j on j.id=c.job_id
+ left join private.internal_course_revenue r on r.job_id=c.job_id and c.status='confirmed' and exists(select from public.jobs internal where internal.id=c.job_id and internal.company_internal)
  left join private.assignment_amendments am on am.claim_id=c.id"#,
     ),
     Projection::new(
@@ -164,10 +165,11 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
     Projection::new(
         "discovery_revision_fee",
-        r#"select c.id,c.amount,c.total_amount,c.rate_unit,c.currency,c.terms,m.accepted->>'amount' as revised_amount,
- m.accepted->>'total_amount' as revised_total,m.accepted->>'rate_unit' as revised_unit,m.accepted->>'terms' as revised_terms,
+        r#"select c.id,c.amount,c.total_amount,c.rate_unit,c.currency,c.terms,coalesce(r.calculation->'fee'->>'total',m.accepted->>'amount') as revised_amount,
+ coalesce(r.calculation->'fee'->>'total',m.accepted->>'total_amount') as revised_total,case when r.calculation->'fee'->>'total' is not null then 'fixed_total' else m.accepted->>'rate_unit' end as revised_unit,m.accepted->>'terms' as revised_terms,
  l.training_snapshot,m.version,m.accepted->>'currency' as revised_currency
  from private.discovery_assignment v join public.job_claims c on c.id=v.id
+ left join private.internal_course_revenue r on r.job_id=c.job_id and c.status='confirmed' and exists(select from public.jobs internal where internal.id=c.job_id and internal.company_internal)
  left join private.assignment_amendments m on m.claim_id=c.id
  left join private.claim_revenue_ledger l on l.claim_id=c.id
  where c.lecturer_id=auth.uid() or exists(select from private.reader_grants where permission='finance.manage')"#,

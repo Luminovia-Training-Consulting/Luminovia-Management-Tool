@@ -123,12 +123,18 @@ function refreshInternalRevenue(
   client: QueryClient,
   actor: string,
   imported?: readonly Change[],
+  editedJob?: string,
 ) {
   const changedJobs = new Set(imported?.map(({ job_id }) => job_id));
   return client.invalidateQueries({
     predicate: ({ queryKey }) =>
       queryKey[1] === actor &&
       (queryKey[0] === "finance-forecast" ||
+        queryKey[0] === "finance" ||
+        (queryKey[0] === "claims" &&
+          queryKey[2] === "job" &&
+          typeof queryKey[3] === "string" &&
+          (editedJob === queryKey[3] || changedJobs.has(queryKey[3]))) ||
         matchesFinanceReport(queryKey) ||
         (queryKey[0] === "internal-course-price" &&
           typeof queryKey[2] === "string" &&
@@ -406,7 +412,7 @@ export function InternalCoursePrice({
       setUnitInput(undefined);
       setMaxInput(undefined);
       setBreakInput(undefined);
-      void refreshInternalRevenue(client, actor);
+      void refreshInternalRevenue(client, actor, undefined, job.id);
     },
   });
   if (current.isPending) return <Loading />;

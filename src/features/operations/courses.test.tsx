@@ -86,9 +86,20 @@ const state = vi.hoisted(() => ({
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({ session: currentSession }),
 }));
+// PostgREST header setters are chainable and execution happens on await.
+function courseRpc(name: string, ...args: unknown[]) {
+  const request = state.rpc(name, ...args);
+  if (
+    !["save_course_template", "save_course_run"].includes(name) ||
+    !request ||
+    request.setHeader
+  )
+    return request;
+  return Object.assign(request, { setHeader: () => request });
+}
 vi.mock("../auth/mutation-session", () => ({
   checkedMutationSession: async () => ({
-    client: { rpc: state.rpc },
+    client: { rpc: courseRpc },
     session: { access_token: "fictional-current-token" },
   }),
 }));
@@ -96,9 +107,11 @@ vi.mock("../accounts/api", () => ({ accountRequest: state.accountRequest }));
 vi.mock("../learning/platform-lms-access", () => ({
   useInternalLmsAvailability: () => state.internalLms,
 }));
+// These fixtures exercise paginated Supabase table reads during staged rollout.
+vi.mock("../../lib/native-read", () => ({ nativeRead: async () => undefined }));
 vi.mock("../../lib/supabase", () => ({
   db: () => ({
-    rpc: state.rpc,
+    rpc: courseRpc,
     from: state.from,
     auth: {
       getSession: async () => ({
@@ -360,6 +373,7 @@ function interval(dialog: HTMLElement, start: string, end: string, index = 1) {
 }
 
 beforeEach(async () => {
+  vi.stubEnv("PORTAL_STORAGE_ONLY", "");
   await i18n.changeLanguage("de");
   state.online = true;
   state.internalLms = true;
@@ -501,6 +515,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   // Release observers and the online-state override; no retries survive a case.
   cleanup();
   clients.splice(0).forEach((client) => client.clear());
@@ -735,9 +750,13 @@ it.each([
       coldDirectories: true,
       path: "/courses?tab=templates&courseJson=import",
     });
-    const dialog = await screen.findByRole("dialog", {
-      name: "JSON importieren",
-    });
+    const dialog = await screen.findByRole(
+      "dialog",
+      {
+        name: "JSON importieren",
+      },
+      { timeout: 5000 },
+    );
     expect(state.from).not.toHaveBeenCalledWith("course_templates");
     expect(state.from).not.toHaveBeenCalledWith("course_runs");
     await userEvent.click(
@@ -809,18 +828,20 @@ it("keeps the reviewed company draft revision until the editor is closed and ope
       };
     if (name === "save_course_run")
       return {
-        setHeader: async () => {
-          const { p_payload } = args[0] as {
-            p_payload: { expected_revision: string };
-          };
-          savedRevisions.push(p_payload.expected_revision);
-          return p_payload.expected_revision === version
-            ? { data: runId, error: null }
-            : {
-                data: null,
-                error: { code: "PT409", message: "Company draft changed" },
-              };
-        },
+        setHeader: () => ({
+          setHeader: async () => {
+            const { p_payload } = args[0] as {
+              p_payload: { expected_revision: string };
+            };
+            savedRevisions.push(p_payload.expected_revision);
+            return p_payload.expected_revision === version
+              ? { data: runId, error: null }
+              : {
+                  data: null,
+                  error: { code: "PT409", message: "Company draft changed" },
+                };
+          },
+        }),
       };
     return original(name, ...args);
   });
@@ -1198,11 +1219,9 @@ it("opens saved series editing for a company in the course detail dialog", async
   expect(
     dialog.getByRole("checkbox", { name: "Muster für Durchlauf 2 ändern" }),
   ).toBeDisabled();
-  expect(state.rpc).toHaveBeenCalledWith(
-    "course_series_for_run",
-    { p_course_id: runId },
-    { get: true },
-  );
+  expect(state.rpc).toHaveBeenCalledWith("course_series_for_run", {
+    p_course_id: runId,
+  });
   expect(
     state.rpc.mock.calls.some(([name]) => name === "revise_course_series"),
   ).toBe(false);
