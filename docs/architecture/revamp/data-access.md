@@ -708,6 +708,22 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed wiki, knowledge and forum access
+
+SeaQuery builds 24 views and 33 command targets. Wiki readers and editors
+resolve attachments against the selected published or draft revision.
+Topics, course links and training history retain organisation and module
+scope. Archived threads can disappear while reports remain visible to
+their authors and moderators. Subscription notifications match the
+selected thread and exclude the posting account.
+
+PostgreSQL 17 matched 10,560 local results against d004142 across 44
+readable views, 15 scenarios and 16 routes. Grants and revocations matched
+including activity and journal companions. Both builds passed 21 write
+checks covering replies, recipients, draft attachments, publishing,
+categories, module scope and forum audit actions. These synthetic checks
+did not retrieve files or deliver notifications.
+
 ### Typed delivery evidence and staff operations
 
 SeaQuery builds six evidence views, eight timesheet and favourite views
@@ -2012,7 +2028,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 665 files for review. The scanner matches in
+The current scan flagged 663 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

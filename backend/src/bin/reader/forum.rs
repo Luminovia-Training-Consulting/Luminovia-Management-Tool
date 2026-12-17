@@ -1,108 +1,255 @@
-//! The read policy for archived threads and the reporter/moderator inbox
-//! are deliberately independent. Reports can outlive a thread's visibility.
-use super::{Projection, commands::Commands};
+//! Reports may outlive thread visibility. The reporter/moderator inbox
+//! must therefore remain independent of the archived thread filter.
+use crate::{
+    Projection,
+    commands::{path, setting_uuid, uid},
+    reader_scope::grant,
+};
+use sea_query::{Expr, ExprTrait, JoinType::InnerJoin, Query, SelectStatement};
+#[path = "forum/write.rs"]
+mod write;
+pub(super) use write::commands;
 
+const CREATE: &str = "/rpc/create_forum_thread";
+const ADD: &str = "/rpc/add_forum_post";
+const EDIT: &str = "/rpc/edit_forum_post";
+const REPORT: &str = "/rpc/report_forum_post";
 pub(super) const PROJECTIONS: &[Projection] = &[
-    Projection::new(
-        "forum_actor",
-        r#"select a.id,
- exists(select from private.reader_roles where role in ('admin','owner','management','senior_lecturer','lecturer')) staff,
- exists(select from private.reader_grants where permission='forum.moderate') moderator,
- nullif(current_setting('luminovia.forum_thread',true),'')::uuid thread_key,
- nullif(current_setting('luminovia.forum_post',true),'')::uuid post_key,
- nullif(current_setting('luminovia.forum_report',true),'')::uuid report_key
- from private.reader_identity a where a.operational"#,
-    ),
-    Projection::new(
-        "forum_visible",
-        r#"select t.id,t.title,t.category_id,t.owner_id,t.locked,t.pinned,t.archived,t.accepted_post_id,t.created_at,t.updated_at,t.metadata_version
- from public.forum_threads t cross join private.forum_actor a
- where a.staff and (not t.archived or t.owner_id=a.id or a.moderator)"#,
-    ),
-    Projection::new(
-        "forum_entries",
-        r#"select p.id,p.thread_id,p.author_id,u.display_name author_name,p.content,p.content_text,p.created_at,p.edited_at,p.deleted_at,p.version
- from public.forum_posts p join private.forum_visible t on t.id=p.thread_id join public.profiles u on u.id=p.author_id"#,
-    ),
-    Projection::new(
-        "forum_thread_facts",
-        r#"select t.id,t.title,t.category_id,c.label_de category_label_de,c.label_en category_label_en,t.owner_id,u.display_name owner_name,
- t.locked,t.pinned,t.archived,t.accepted_post_id,
- exists(select from public.forum_subscriptions s where s.thread_id=t.id and s.user_id=auth.uid()) subscribed,t.created_at,t.updated_at
- from private.forum_visible t join public.knowledge_categories c on c.id=t.category_id join public.profiles u on u.id=t.owner_id"#,
-    ),
-    Projection::new(
-        "forum_live_post_facts",
-        r#"select p.thread_id from public.forum_posts p join private.forum_visible v on v.id=p.thread_id
- where p.deleted_at is null and current_setting('request.path',true) in('/rpc/forum_threads_list','/rpc/forum_thread')"#,
-    ),
-    Projection::new(
-        "forum_cases",
-        r#"select r.id,r.post_id,p.thread_id,r.reason,r.status,u.display_name reporter_name,r.created_at
- from public.forum_reports r join public.forum_posts p on p.id=r.post_id join public.profiles u on u.id=r.reporter_id
- cross join private.forum_actor a where a.staff and (r.reporter_id=a.id or a.moderator)"#,
-    ),
-    Projection::new(
+    built_view!("forum_actor", actor()),
+    built_view!("forum_visible", visible()),
+    built_view!("forum_entries", entries()),
+    built_view!("forum_thread_facts", facts()),
+    built_view!("forum_live_post_facts", live()),
+    built_view!("forum_cases", cases()),
+    built_view!(
         "forum_own_cases",
-        r#"select r.id,r.post_id,r.created_at from public.forum_reports r join private.forum_actor a on a.staff and r.reporter_id=a.id
- where current_setting('request.path',true)='/rpc/report_forum_post'"#,
+        own(
+            "forum_reports",
+            "reporter_id",
+            ["id", "post_id", "created_at"],
+            path().eq(REPORT)
+        )
     ),
-    Projection::new(
+    built_view!(
         "forum_own_posts",
-        r#"select p.id,p.thread_id,p.client_id,p.request_hash,p.created_at from public.forum_posts p join private.forum_actor a on a.staff and p.author_id=a.id
- where current_setting('request.path',true) in ('/rpc/add_forum_post','/rpc/create_forum_thread')"#,
+        own(
+            "forum_posts",
+            "author_id",
+            ["id", "thread_id", "client_id", "request_hash", "created_at"],
+            path().is_in([ADD, CREATE])
+        )
     ),
-    Projection::new(
+    built_view!(
         "forum_own_revisions",
-        r#"select r.created_at from public.forum_post_revisions r join private.forum_actor a on a.staff and r.editor_id=a.id
- where current_setting('request.path',true)='/rpc/edit_forum_post'"#,
+        own(
+            "forum_post_revisions",
+            "editor_id",
+            ["created_at"],
+            path().eq(EDIT)
+        )
     ),
-    Projection::new(
-        "forum_recipients",
-        r#"select s.user_id,s.thread_id from public.forum_subscriptions s join public.profiles p on p.id=s.user_id and p.active
- join private.forum_visible t on t.id=s.thread_id join private.forum_actor a on a.thread_key=t.id
- where current_setting('request.path',true)='/rpc/add_forum_post' and s.user_id<>a.id and not t.locked and not t.archived"#,
-    ),
+    built_view!("forum_recipients", recipients()),
 ];
 
-pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
-    c.install("forum_lock_","exists(select from private.forum_actor where staff) and current_setting('request.path',true) in ('/rpc/create_forum_thread','/rpc/add_forum_post','/rpc/edit_forum_post','/rpc/delete_forum_post','/rpc/accept_forum_answer','/rpc/edit_forum_thread_metadata')",&[
- ("profile","id","public.profiles","id=auth.uid() and active","select,update(id)"),
- ("roles","user_id,role","public.user_roles","user_id=auth.uid()","select,update(user_id)"),
- ("category","id","public.knowledge_categories","kind='forum' and not archived","select,update(id)"),
- ("thread","id,owner_id,locked,archived,category_id,metadata_version,accepted_post_id","public.forum_threads","id=(select thread_key from private.forum_actor) and (not archived or owner_id=auth.uid() or (select moderator from private.forum_actor))","select,update(id)"),
- ("post","id,author_id,version,content,deleted_at","public.forum_posts","id=(select post_key from private.forum_actor) and thread_id=(select thread_key from private.forum_actor) and thread_id in (select id from private.forum_visible) and (author_id=auth.uid() or (select moderator from private.forum_actor))","select,update(id)")
- ])?;
-    c.install("forum_new_","exists(select from private.forum_actor where staff)",&[
- ("thread","id,title,category_id,owner_id","public.forum_threads","current_setting('request.path',true)='/rpc/create_forum_thread' and owner_id=auth.uid()","insert(title,category_id,owner_id),select(id)"),
- ("post","id,thread_id,author_id,client_id,content,content_text,request_hash","public.forum_posts","current_setting('request.path',true) in ('/rpc/create_forum_thread','/rpc/add_forum_post') and author_id=auth.uid() and thread_id=(select thread_key from private.forum_actor) and thread_id in (select id from private.forum_visible where not archived and not locked)","insert(thread_id,author_id,client_id,content,content_text,request_hash),select(id)"),
- ("report","id,post_id,reporter_id,reason","public.forum_reports","current_setting('request.path',true)='/rpc/report_forum_post' and reporter_id=auth.uid() and post_id=(select post_key from private.forum_actor) and post_id in (select id from private.forum_entries where deleted_at is null)","insert(post_id,reporter_id,reason),select(id)"),
- ("revision","post_id,version,editor_id,previous_content","public.forum_post_revisions","current_setting('request.path',true) in ('/rpc/edit_forum_post','/rpc/delete_forum_post') and editor_id=auth.uid() and post_id=(select post_key from private.forum_actor) and post_id in (select id from private.forum_lock_post)","insert"),
- ("notice","user_id,kind,resource_id,created_at,read_at,id","public.notifications","current_setting('request.path',true)='/rpc/add_forum_post' and kind='forum_reply' and (user_id,resource_id) in (select user_id,thread_id from private.forum_recipients)","insert(user_id,kind,resource_id),select(user_id,kind,resource_id,id,created_at),update(created_at,read_at)")
- ])?;
-    c.install("forum_self_","exists(select from private.forum_actor where staff) and current_setting('request.path',true) in ('/rpc/create_forum_thread','/rpc/subscribe_forum_thread')",&[
- ("subscription","thread_id,user_id","public.forum_subscriptions","user_id=auth.uid() and thread_id=(select thread_key from private.forum_actor) and thread_id in (select id from private.forum_visible)","select,insert,delete")
- ])?;
-    c.install("forum_edit_","exists(select from private.forum_actor where staff)",&[
- ("metadata","title,category_id,metadata_version,updated_at","public.forum_threads","current_setting('request.path',true)='/rpc/edit_forum_thread_metadata' and id=(select thread_key from private.forum_actor) and ((owner_id=auth.uid() and not locked and not archived) or (select moderator from private.forum_actor))","select(metadata_version),update(title,category_id,metadata_version,updated_at)"),
- ("post","content,content_text,version,edited_at","public.forum_posts","current_setting('request.path',true)='/rpc/edit_forum_post' and id=(select post_key from private.forum_actor) and author_id=auth.uid() and deleted_at is null and thread_id=(select thread_key from private.forum_actor) and thread_id in (select id from private.forum_visible where not archived and not locked)","select(version),update(content,content_text,version,edited_at)"),
- ("tombstone","content,content_text,version,deleted_at","public.forum_posts","current_setting('request.path',true)='/rpc/delete_forum_post' and id=(select post_key from private.forum_actor) and thread_id=(select thread_key from private.forum_actor) and ((author_id=auth.uid() and thread_id in (select id from private.forum_visible where not archived and not locked)) or (select moderator from private.forum_actor))","select(version),update(content,content_text,version,deleted_at)"),
- ("activity","updated_at","public.forum_threads","current_setting('request.path',true) in ('/rpc/add_forum_post','/rpc/edit_forum_post') and id=(select thread_key from private.forum_actor) and not locked and not archived","update(updated_at)"),
- ("cleanup","accepted_post_id,updated_at","public.forum_threads","current_setting('request.path',true)='/rpc/delete_forum_post' and id=(select thread_key from private.forum_actor) and ((not archived and not locked) or (select moderator from private.forum_actor))","update(accepted_post_id,updated_at)")
- ])?;
-    c.install("forum_select_","current_setting('request.path',true)='/rpc/accept_forum_answer' and exists(select from private.forum_actor where staff)",&[
- ("answer","accepted_post_id,updated_at","public.forum_threads","id=(select thread_key from private.forum_actor) and (owner_id=auth.uid() or (select moderator from private.forum_actor))","update(accepted_post_id,updated_at)")
- ])?;
-    c.install("forum_moderate_","exists(select from private.forum_actor where moderator)",&[
- ("thread","locked,pinned,archived,updated_at","public.forum_threads","current_setting('request.path',true)='/rpc/moderate_forum_thread' and id=(select thread_key from private.forum_actor)","select,update(locked,pinned,archived,updated_at)"),
- ("report","id,status,handled_by","public.forum_reports","current_setting('request.path',true)='/rpc/resolve_forum_report' and id=(select report_key from private.forum_actor)","select(id),update(status,handled_by)")
- ])?;
-    c.install("forum_log_","actor_id=auth.uid() and exists(select from private.forum_actor where staff or moderator)",&[
- ("events","actor_id,action,resource_id,details","public.audit_events",r#"(current_setting('request.path',true),action,resource_id) in (
- ('/rpc/accept_forum_answer','forum.answer_selected',(select thread_key from private.forum_actor)),
- ('/rpc/edit_forum_thread_metadata','forum.thread_metadata_updated',(select thread_key from private.forum_actor)),
- ('/rpc/delete_forum_post','forum.post_deleted',(select post_key from private.forum_actor)),
- ('/rpc/resolve_forum_report','forum.report_reviewed',(select report_key from private.forum_actor)),
- ('/rpc/moderate_forum_thread','forum.thread_moderated',(select thread_key from private.forum_actor)))"#,"insert")
- ])
+fn col(alias: &'static str, k: &'static str) -> Expr {
+    Expr::col((alias, k))
+}
+fn actor() -> SelectStatement {
+    Query::select()
+        .column("id")
+        .expr_as(crate::knowledge::staff(), "staff")
+        .expr_as(grant("forum.moderate"), "moderator")
+        .expr_as(setting_uuid("luminovia.forum_thread"), "thread_key")
+        .expr_as(setting_uuid("luminovia.forum_post"), "post_key")
+        .expr_as(setting_uuid("luminovia.forum_report"), "report_key")
+        .from(("private", "reader_identity"))
+        .and_where(Expr::col("operational"))
+        .take()
+}
+fn visible() -> SelectStatement {
+    Query::select()
+        .columns(
+            [
+                "id",
+                "title",
+                "category_id",
+                "owner_id",
+                "locked",
+                "pinned",
+                "archived",
+                "accepted_post_id",
+                "created_at",
+                "updated_at",
+                "metadata_version",
+            ]
+            .map(|k| ("t", k)),
+        )
+        .from_as(("public", "forum_threads"), "t")
+        .from_as(("private", "forum_actor"), "a")
+        .and_where(col("a", "staff"))
+        .and_where(
+            col("t", "archived")
+                .not()
+                .or(col("t", "owner_id").equals(("a", "id")))
+                .or(col("a", "moderator")),
+        )
+        .take()
+}
+fn posts() -> SelectStatement {
+    Query::select()
+        .from_as(("public", "forum_posts"), "p")
+        .join_as(
+            InnerJoin,
+            ("private", "forum_visible"),
+            "t",
+            col("t", "id").equals(("p", "thread_id")),
+        )
+        .take()
+}
+fn entries() -> SelectStatement {
+    posts()
+        .columns([("p", "id"), ("p", "thread_id"), ("p", "author_id")])
+        .expr_as(col("u", "display_name"), "author_name")
+        .columns(
+            [
+                "content",
+                "content_text",
+                "created_at",
+                "edited_at",
+                "deleted_at",
+                "version",
+            ]
+            .map(|k| ("p", k)),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "profiles"),
+            "u",
+            col("u", "id").equals(("p", "author_id")),
+        )
+        .take()
+}
+fn facts() -> SelectStatement {
+    let subscribed = Query::select()
+        .expr(1)
+        .from_as(("public", "forum_subscriptions"), "s")
+        .and_where(col("s", "thread_id").equals(("t", "id")))
+        .and_where(col("s", "user_id").eq(uid()))
+        .take();
+    Query::select()
+        .columns([("t", "id"), ("t", "title"), ("t", "category_id")])
+        .expr_as(col("c", "label_de"), "category_label_de")
+        .expr_as(col("c", "label_en"), "category_label_en")
+        .column(("t", "owner_id"))
+        .expr_as(col("u", "display_name"), "owner_name")
+        .columns(["locked", "pinned", "archived", "accepted_post_id"].map(|k| ("t", k)))
+        .expr_as(Expr::exists(subscribed), "subscribed")
+        .columns([("t", "created_at"), ("t", "updated_at")])
+        .from_as(("private", "forum_visible"), "t")
+        .join_as(
+            InnerJoin,
+            ("public", "knowledge_categories"),
+            "c",
+            col("c", "id").equals(("t", "category_id")),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "profiles"),
+            "u",
+            col("u", "id").equals(("t", "owner_id")),
+        )
+        .take()
+}
+fn live() -> SelectStatement {
+    posts()
+        .column(("p", "thread_id"))
+        .and_where(col("p", "deleted_at").is_null())
+        .and_where(path().is_in(["/rpc/forum_threads_list", "/rpc/forum_thread"]))
+        .take()
+}
+fn cases() -> SelectStatement {
+    Query::select()
+        .columns([
+            ("r", "id"),
+            ("r", "post_id"),
+            ("p", "thread_id"),
+            ("r", "reason"),
+            ("r", "status"),
+        ])
+        .expr_as(col("u", "display_name"), "reporter_name")
+        .column(("r", "created_at"))
+        .from_as(("public", "forum_reports"), "r")
+        .join_as(
+            InnerJoin,
+            ("public", "forum_posts"),
+            "p",
+            col("p", "id").equals(("r", "post_id")),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "profiles"),
+            "u",
+            col("u", "id").equals(("r", "reporter_id")),
+        )
+        .join_as(
+            sea_query::JoinType::CrossJoin,
+            ("private", "forum_actor"),
+            "a",
+            Expr::val(true),
+        )
+        .and_where(col("a", "staff"))
+        .and_where(
+            col("r", "reporter_id")
+                .equals(("a", "id"))
+                .or(col("a", "moderator")),
+        )
+        .take()
+}
+fn own<const N: usize>(
+    table: &'static str,
+    owner: &'static str,
+    fields: [&'static str; N],
+    route: Expr,
+) -> SelectStatement {
+    Query::select()
+        .columns(fields.map(|k| ("e", k)))
+        .from_as(("public", table), "e")
+        .join_as(
+            InnerJoin,
+            ("private", "forum_actor"),
+            "a",
+            col("a", "staff").and(col("e", owner).equals(("a", "id"))),
+        )
+        .and_where(route)
+        .take()
+}
+fn recipients() -> SelectStatement {
+    Query::select()
+        .columns([("s", "user_id"), ("s", "thread_id")])
+        .from_as(("public", "forum_subscriptions"), "s")
+        .join_as(
+            InnerJoin,
+            ("public", "profiles"),
+            "p",
+            col("p", "id")
+                .equals(("s", "user_id"))
+                .and(col("p", "active")),
+        )
+        .join_as(
+            InnerJoin,
+            ("private", "forum_visible"),
+            "t",
+            col("t", "id").equals(("s", "thread_id")),
+        )
+        .join_as(
+            InnerJoin,
+            ("private", "forum_actor"),
+            "a",
+            col("a", "thread_key").equals(("t", "id")),
+        )
+        .and_where(path().eq(ADD))
+        .and_where(col("s", "user_id").ne(col("a", "id")))
+        .and_where(col("t", "locked").not())
+        .and_where(col("t", "archived").not())
+        .take()
 }
