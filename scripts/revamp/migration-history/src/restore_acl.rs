@@ -1,11 +1,7 @@
 //! Canonicalize PostgreSQL's one-dimensional aclitem[] output without a connection.
 use serde::Deserialize;
-use std::{
-    collections::BTreeMap,
-    io::{self, Read},
-};
+use std::{collections::BTreeMap, io};
 
-const MAX_INPUT: u64 = 64 * 1024 * 1024;
 const MAX_DESCRIPTORS: usize = 200_000;
 const MAX_GRANTS: usize = 1_000_000;
 
@@ -245,23 +241,75 @@ fn classes(inputs: &[Descriptor]) -> io::Result<Vec<usize>> {
     Ok(classes)
 }
 
-pub(crate) fn run() -> io::Result<()> {
-    let mut body = Vec::new();
-    io::stdin()
-        .lock()
-        .take(MAX_INPUT + 1)
-        .read_to_end(&mut body)?;
-    if body.len() as u64 > MAX_INPUT {
-        return Err(invalid());
+// Compare complete reports with equivalent ACL spellings. Do not ignore
+// differences in owners, row order, function settings or unknown fields.
+pub(crate) fn compare(
+    mut actual: serde_json::Value,
+    mut expected: serde_json::Value,
+) -> io::Result<()> {
+    let mut descriptors = Vec::new();
+    let mut indexes = BTreeMap::new();
+    let mut slots = Vec::new();
+    for summary in [&mut actual, &mut expected] {
+        let map = summary.as_object_mut().ok_or_else(invalid)?;
+        if !map.contains_key("tables") || !map.contains_key("functions") {
+            return Err(invalid());
+        }
+        for (field, rows) in map {
+            let kind = match field.as_str() {
+                "tables" => Kind::Relation,
+                "functions" => Kind::Function,
+                _ => continue,
+            };
+            for row in rows.as_array_mut().ok_or_else(invalid)? {
+                if slots.len() >= 2 * MAX_DESCRIPTORS {
+                    return Err(invalid());
+                }
+                let owner = row["owner"].as_str().ok_or_else(invalid)?.to_owned();
+                let slot = row.get_mut("acl").ok_or_else(invalid)?;
+                let acl =
+                    serde_json::from_value::<Option<String>>(slot.take()).map_err(|_| invalid())?;
+                let key = (field.as_str(), owner, acl);
+                let idx = *indexes.entry(key).or_insert_with_key(|(_, owner, acl)| {
+                    descriptors.push(Descriptor {
+                        owner: owner.clone(),
+                        acl: acl.clone(),
+                        kind,
+                    });
+                    descriptors.len() - 1
+                });
+                slots.push((slot, idx));
+            }
+        }
     }
-    let inputs: Vec<Descriptor> = serde_json::from_slice(&body).map_err(|_| invalid())?;
-    serde_json::to_writer(io::stdout().lock(), &classes(&inputs)?).map_err(io::Error::other)
+    let ids = classes(&descriptors)?;
+    for (slot, idx) in slots {
+        *slot = ids[idx].into();
+    }
+    if actual != expected {
+        return Err(io::Error::other("restored database summary mismatch"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn compares_entire_report_with_only_acl_normalized() {
+        let expected =
+            json!({"tables":[],"functions":[{"owner":"owner","acl":null}],"policies":["strict"]});
+        let mut actual = expected.clone();
+        actual["functions"][0]["acl"] = json!("{=X/owner,owner=X/owner}");
+        compare(actual.clone(), expected.clone()).unwrap();
+        actual["policies"] = json!([]);
+        assert!(compare(actual, expected.clone()).is_err());
+        let mut missing = expected.clone();
+        missing["functions"][0]["acl"] = json!("{}");
+        assert!(compare(missing, expected).is_err());
+    }
 
     fn item(acl: Option<&str>, kind: &str) -> Descriptor {
         serde_json::from_value(json!({"acl":acl,"owner":"owner","kind":kind})).unwrap()

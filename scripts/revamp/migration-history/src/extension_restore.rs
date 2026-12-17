@@ -1,14 +1,13 @@
 //! Reapply settings only to genuine extension functions. Catalog identity
 //! argument text is compared as data and never concatenated into DDL.
+mod container;
+mod installer;
+pub(crate) mod isolated;
 mod targets;
 use crate::restore_settings::{data, identifier};
 use sea_query::{ColumnDef, Expr, ExprTrait, Func, PostgresQueryBuilder, Query, Table};
 use serde::Deserialize;
-use std::{
-    collections::BTreeMap,
-    fmt::Write as _,
-    io::{self, Read, Write},
-};
+use std::{collections::BTreeMap, fmt::Write as _, io};
 
 const LIMIT: u64 = 8 * 1024 * 1024;
 
@@ -27,6 +26,7 @@ enum CatalogRow {
 struct Source {
     schema: String,
     name: String,
+    #[serde(alias = "arguments")]
     args: String,
     #[serde(deserialize_with = "crate::restore_settings::nullable")]
     configuration: Option<Vec<String>>,
@@ -247,18 +247,6 @@ fn render_plan(input: &Input) -> io::Result<String> {
     }
     output.push_str("COMMIT;\n");
     Ok(output)
-}
-
-pub(crate) fn plan() -> io::Result<()> {
-    let mut data = Vec::new();
-    io::stdin().lock().take(LIMIT + 1).read_to_end(&mut data)?;
-    if data.len() as u64 > LIMIT {
-        return Err(invalid());
-    }
-    let input: Input = serde_json::from_slice(&data).map_err(|_| invalid())?;
-    io::stdout()
-        .lock()
-        .write_all(render_plan(&input)?.as_bytes())
 }
 
 #[cfg(test)]

@@ -3,12 +3,10 @@
 use serde_json::{Value, json};
 use std::{
     fs::File,
-    io::{self, Read, Write},
+    io::{self, Read},
     path::Path,
-    process::{Command, Stdio},
-    sync::mpsc,
-    thread,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    process::Command,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 const LIMIT: usize = 16_384;
@@ -71,56 +69,10 @@ fn text(path: &Path, limit: usize) -> io::Result<String> {
     Ok(value)
 }
 
-fn exchange(mut command: Command, input: Vec<u8>, timeout: Duration) -> io::Result<Value> {
-    let deadline = Instant::now() + timeout;
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| invalid())?;
-    let result = (|| {
-        let mut stdin = child.stdin.take().ok_or_else(invalid)?;
-        let stdout = child.stdout.take().ok_or_else(invalid)?;
-        let (send, receive) = mpsc::channel();
-        // Both native commands consume a complete request before answering.
-        // Cover blocked writes, oversized replies and a hung exit with one deadline.
-        thread::Builder::new()
-            .spawn(move || {
-                if stdin.write_all(&input).is_err() {
-                    return;
-                }
-                drop(stdin);
-                let mut bytes = Vec::new();
-                if stdout
-                    .take(LIMIT as u64 + 1)
-                    .read_to_end(&mut bytes)
-                    .is_ok()
-                    && bytes.len() <= LIMIT
-                {
-                    let _ = send.send(bytes);
-                }
-            })
-            .map_err(|_| invalid())?;
-        let bytes = receive
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .map_err(|_| invalid())?;
-        while Instant::now() < deadline {
-            match child.try_wait().map_err(|_| invalid())? {
-                Some(status) if status.success() => {
-                    return serde_json::from_slice(&bytes).map_err(|_| invalid());
-                }
-                Some(_) => return Err(invalid()),
-                None => thread::sleep(Duration::from_millis(5)),
-            }
-        }
-        Err(invalid())
-    })();
-    if result.is_err() {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    result
+fn exchange(command: Command, input: Vec<u8>, timeout: Duration) -> io::Result<Value> {
+    let bytes =
+        crate::bounded_command::exchange(command, input, timeout, LIMIT).map_err(|_| invalid())?;
+    serde_json::from_slice(&bytes).map_err(|_| invalid())
 }
 
 #[cfg(target_os = "linux")]

@@ -8,8 +8,7 @@ import {dirname, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {candidateDatabaseImage, createIsolatedDatabase} from "../restore-check.mjs";
 import {collectCommand} from "../backup.mjs";
-import {backupAgeSeconds, restoreComplete} from "./restore_complete.mjs";
-import {installExtensionRecovery} from "./extension_recovery.mjs";
+import {backupAgeSeconds, installExtensionRecovery, restoreComplete} from "./restore_complete.mjs";
 import {migrationPlanner} from "../../../scripts/migration-history.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -40,7 +39,6 @@ try {
         source,
         recovery.versions,
         recovery,
-        temporary,
     );
     await source.sql(
         "create schema extensions; create extension pgcrypto with schema extensions; create extension btree_gist with schema extensions; create extension pg_net; create extension supabase_vault; alter function net.http_get(text,jsonb,jsonb,integer) set search_path=net; alter function vault.create_secret(text,text,text,uuid) set search_path='';",

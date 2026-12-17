@@ -2,17 +2,16 @@
  * Decrypt and verify a complete recovery set in private scratch paths. Restore databases/files into isolated resources and clean up only resources owned by this drill.
  */
 import assert from "node:assert/strict";
-import {execFile} from "node:child_process";
 import {createHash, randomUUID} from "node:crypto";
 import {constants} from "node:fs";
 import {lstat, mkdir, open, readFile, rename, rm} from "node:fs/promises";
 import {dirname, resolve} from "node:path";
 import {performance} from "node:perf_hooks";
 import {fileURLToPath, pathToFileURL} from "node:url";
-import {isDeepStrictEqual, promisify} from "node:util";
+import {isDeepStrictEqual} from "node:util";
 import {createIsolatedDatabase} from "../restore-check.mjs";
 import {collectCommand} from "../backup.mjs";
-import {canonicalizePrivileges, installExtensionRecovery, restoreExtensionFunctionSettings,} from "./extension_recovery.mjs";
+import {migrationPlanner} from "../../../scripts/migration-history.mjs";
 import {verifyRecoveredCredentials, verifyRestoredRecoveryInventory} from "./postgres_recovery_witness.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -29,16 +28,8 @@ async function databaseSummary() {
             constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     } catch (error) {
         if (error.code !== "ENOENT") throw error;
-        const checkout = resolve(here, "../../..");
-        const manifest = "scripts/revamp/migration-history/Cargo.toml";
-        assert((await lstat(resolve(checkout, manifest))).isFile(), "Missing local capture planner");
-        const env = {CARGO_PROFILE_DEV_DEBUG: "0", CARGO_INCREMENTAL: "0"};
-        for (const key of ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME", "TMPDIR"])
-            if (process.env[key]) env[key] = process.env[key];
-        const {stdout} = await promisify(execFile)("cargo", [
-            "run", "--quiet", "--locked", "--manifest-path", manifest, "--", "capture-plan",
-        ], {cwd: checkout, env, timeout: 300000, encoding: "buffer", maxBuffer: planLimit});
-        bytes = stdout;
+        const plan = await collectCommand(migrationPlanner(), ["capture-plan"], {environment: {}});
+        bytes = Buffer.from(plan + "\n");
     }
     if (file) {
         try {
@@ -53,13 +44,18 @@ async function databaseSummary() {
         "Database capture plan does not match the reviewed release");
     const {summary} = JSON.parse(bytes.toString("utf8"));
     assert(typeof summary === "string" && summary.trim(), "Missing database summary");
-    return summary;
+    return createHash("sha256").update(summary).digest("hex");
+}
+
+export async function installExtensionRecovery(database, requested, recovery) {
+    return JSON.parse(await collectCommand(migrationPlanner(), ["install-restore-extensions"], {
+        input: JSON.stringify({container: database.name, requested, recovery}),
+    }));
 }
 
 // The local Rust planner validates all database settings before creating
 // the first database. Pass only database metadata, never globals or archives.
 async function databasePlans(database, sources) {
-    const {migrationPlanner} = await import("../../../scripts/migration-history.mjs");
     const planner = migrationPlanner();
     const query = await collectCommand(planner, ["restore-databases"], {environment: {}});
     const rows = await database.sql(query);
@@ -149,7 +145,7 @@ export async function restoreComplete({
                                       }) {
     const nativeVerificationStartedAt = new Date().toISOString();
     const nativeVerificationStart = performance.now();
-    const summarySQL = await databaseSummary();
+    const summaryDigest = await databaseSummary();
     const privateRoot = resolve(here, "../../../.local/hostinger");
     await mkdir(privateRoot, {recursive: true, mode: 0o700});
     const temporary = resolve(privateRoot, "complete-restore-" + randomUUID());
@@ -197,7 +193,6 @@ export async function restoreComplete({
             database,
             sourceVersions,
             recovery,
-            temporary,
         );
         const globals = await readFile(resolve(temporary, "globals.sql"), "utf8");
         assert(
@@ -249,37 +244,13 @@ export async function restoreComplete({
                 {errorFile: diagnostic},
             );
             await database.sql(plan.finish);
-            await restoreExtensionFunctionSettings(
-                database,
-                source.summary,
-                source.name,
-            );
-            const restored = JSON.parse(
-                await collectCommand(
-                    "docker",
-                    [
-                        "exec",
-                        "-i",
-                        database.name,
-                        "psql",
-                        "-U",
-                        "supabase_admin",
-                        "-d",
-                        source.name,
-                        "-X",
-                        "-qAt",
-                        "-v",
-                        "ON_ERROR_STOP=1",
-                    ],
-                    {input: summarySQL},
-                ),
-            );
-            const expectedSummary = structuredClone(source.summary);
-            await canonicalizePrivileges(database, restored, expectedSummary);
-            assert(
-                isDeepStrictEqual(restored, expectedSummary),
-                "Restored all-database table counts/RLS/policies/function permissions/database settings/extensions differ.",
-            );
+            const evidence = await collectCommand(migrationPlanner(), ["verify-restored-database"], {
+                input: JSON.stringify({
+                    container: database.name, database: source.name,
+                    expected: source.summary, summaryDigest,
+                }),
+            });
+            assert.equal(evidence, "verified", "Restored database verification failed.");
         }
         const actualGlobals = await collectCommand("docker", [
             "exec",

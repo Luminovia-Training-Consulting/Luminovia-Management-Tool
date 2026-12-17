@@ -72,17 +72,19 @@ pub(crate) fn databases() -> String {
     sql
 }
 
-fn restore(db: &Database, existing: bool) -> io::Result<Value> {
+pub(crate) fn database_name(name: &str) -> io::Result<String> {
     // libpq interprets connection strings specially when passed to --dbname.
-    if db.name.contains('=')
-        || db.name.starts_with("postgresql://")
-        || db.name.starts_with("postgres://")
-        || db.settings.connection_limit < -1
-        || db.encoding != "UTF8"
-    {
+    if name.contains('=') || name.starts_with("postgresql://") || name.starts_with("postgres://") {
         return Err(invalid());
     }
-    let name = identifier(&db.name)?;
+    identifier(name)
+}
+
+fn restore(db: &Database, existing: bool) -> io::Result<Value> {
+    if db.settings.connection_limit < -1 || db.encoding != "UTF8" {
+        return Err(invalid());
+    }
+    let name = database_name(&db.name)?;
     let owner = identifier(&db.owner)?;
     let mut prepare = String::new();
     if !existing {

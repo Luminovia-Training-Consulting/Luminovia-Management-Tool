@@ -68,6 +68,8 @@ trap - EXIT
 
 Transfer and activate the reviewed release together. Do not copy the query from a recovered archive or adjust a failed digest. For desktop recovery from a trusted source checkout, install Cargo and the locked tool dependencies. The helper runs the same command from its own checkout only when the sibling artifact is absent. Both paths verify the digest before unpacking.
 
+For an isolated restore, Rust binds the installer versions and file bytes to the checked-in catalogue. It checks the restore container's UUID label, named test volume, network isolation, port bindings and privilege state, then addresses the container by immutable ID. The installer sends regular files through a tar pipe to Docker. No unpacked installer directory is created on the host. A different catalogue requires explicit review and a rebuilt tool. The Rust verifier compares each complete database report after normalizing only equivalent table and routine grants. The summary query must match the pinned capture plan.
+
 The complete desktop rehearsal also uses the trusted checkout's Rust planner for image evidence, database metadata, extension settings, ACLs and the streamed journal comparison. Prepare its offline cache with `cargo +1.100.1 fetch --locked --manifest-path scripts/revamp/migration-history/Cargo.toml`. A standalone copy of the JavaScript launcher and query bundle is insufficient. New reports use the shared PostgreSQL catalog for database comments. An older archive cannot supply a comment omitted at capture time.
 
 Before activating the strict systemd sandbox, create the root-owned 0700 directories:
