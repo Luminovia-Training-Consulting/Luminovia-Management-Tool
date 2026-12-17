@@ -1,77 +1,13 @@
-use crate::commands::{path, setting_uuid, uid};
-use crate::reader_scope::{grant, teaching_role};
+use crate::commands::{path, setting_uuid};
+use crate::reader_scope::{grant, material_learner, material_teacher};
 use sea_query::extension::postgres::PgBinOper;
 use sea_query::{Asterisk, Expr, ExprTrait, Func, JoinType, Query, SelectStatement};
 fn exists(q: SelectStatement) -> Expr {
     Expr::exists(q)
 }
 pub(super) fn reader_materials_scope() -> SelectStatement {
-    let teacher_claim = exists(
-        Query::select()
-            .expr(Expr::val(1))
-            .from_as(("public", "jobs"), "j")
-            .join_as(
-                JoinType::InnerJoin,
-                ("public", "job_claims"),
-                "c",
-                Expr::col(("c", "job_id")).equals(("j", "id")),
-            )
-            .and_where(Expr::col(("j", "course_run_id")).equals(("r", "id")))
-            .and_where(Expr::col(("c", "lecturer_id")).eq(uid()))
-            .and_where(Expr::col(("c", "status")).eq("confirmed"))
-            .and_where(teaching_role())
-            .and_where(
-                Expr::exists(
-                    Query::select()
-                        .expr(Expr::val(1))
-                        .from_as(("private", "reader_company_blocks"), "b")
-                        .and_where(
-                            Expr::col(("b", "organisation_id")).equals(("r", "organisation_id")),
-                        )
-                        .take(),
-                )
-                .not(),
-            )
-            .and_where(
-                Expr::col(("i", "edition")).eq("internal").or(exists(
-                    Query::select()
-                        .expr(Expr::val(1))
-                        .from_as(("private", "academy_course_instructors"), "t")
-                        .and_where(Expr::col(("t", "course_id")).equals(("r", "id")))
-                        .and_where(Expr::col(("t", "claim_id")).equals(("c", "id")))
-                        .and_where(Expr::col(("t", "instructor_id")).eq(uid()))
-                        .and_where(Expr::col(("t", "released_at")).is_null())
-                        .take(),
-                )),
-            )
-            .take(),
-    );
-    let learner = exists(
-        Query::select()
-            .expr(Expr::val(1))
-            .from_as(("public", "course_enrolments"), "e")
-            .join_as(
-                JoinType::InnerJoin,
-                ("public", "user_roles"),
-                "u",
-                Expr::col(("u", "user_id"))
-                    .equals(("e", "user_id"))
-                    .and(Expr::col(("u", "role")).eq("participant")),
-            )
-            .join_as(
-                JoinType::InnerJoin,
-                ("private", "company_participant_memberships"),
-                "m",
-                Expr::col(("m", "user_id"))
-                    .equals(("e", "user_id"))
-                    .and(Expr::col(("m", "organisation_id")).equals(("r", "organisation_id")))
-                    .and(Expr::col(("m", "status")).eq("active")),
-            )
-            .and_where(Expr::col(("e", "user_id")).eq(uid()))
-            .and_where(Expr::col(("e", "course_run_id")).equals(("r", "id")))
-            .and_where(Expr::col(("e", "status")).is_in(["enrolled", "completed"]))
-            .take(),
-    );
+    let teacher_claim = material_teacher();
+    let learner = material_learner();
     let installation_premium = exists(
         Query::select()
             .expr(1)

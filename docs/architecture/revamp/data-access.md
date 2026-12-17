@@ -708,6 +708,30 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Learning files and enrolment revisions
+
+The installer builds 16 more file projections, 25 command definitions and
+two enrolment projections with SeaQuery. Shared teacher and learner predicates
+now govern both materials and file access. Permission to view one resource
+does not bypass historical storage fences. With the optional website registry
+installed, enquiry attachments are excluded from personal and course lists.
+
+Rust selects the latest curriculum and policy revisions under the existing
+course lock. An authorized course with no revisions returns one empty pair.
+A missing authorization returns no row. Only an insert can pin a completion
+policy. The installer uses a typed catalogue check for both enrolment hooks,
+including function digest, execution settings and original or recognized
+guard shapes. Trigger DDL and compatibility predicates remain until all
+other callers have been verified.
+
+Local PostgreSQL 17 comparisons against `c1e3673` covered 90 enrolment
+cases, 36 file role and route combinations, and 32 file lifecycle cases.
+Additional checks distinguished empty and denied scopes and tested website
+attachment exclusion. Isolated fixture functions with fixture-specific hashes
+accepted repeat installation and the preceding installer. The check rejected
+a wrong digest, disabled trigger, changed security mode, altered search path
+and unknown condition for each hook. Production functions were not inspected.
+
 ### Course materials and lesson history
 
 The materials installer now builds the remaining 12 read projections and

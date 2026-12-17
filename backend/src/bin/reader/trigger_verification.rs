@@ -4,7 +4,7 @@ use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, Query, SelectStatem
 
 use crate::trigger_catalogue::signature_hash;
 
-fn role_check(login: &str, check: Expr) -> String {
+pub(super) fn role_check(login: &str, check: Expr) -> String {
     // The empty regrole cast aborts the installer transaction on false or NULL.
     let role: Expr = Expr::case(check, login.to_owned()).finally("").into();
     Query::select()

@@ -2,39 +2,13 @@
 use super::Projection;
 use std::io::{self, Write};
 
+#[path = "learning_history/pins.rs"]
+mod pins;
+#[path = "learning_history/verify.rs"]
+mod verify;
 pub(super) const PROJECTIONS: &[Projection] = &[
-    Projection::new(
-        "learning_pin_scope",
-        r#"with target as (
- select nullif(current_setting('luminovia.pin_run',true),'')::uuid run_id,
- nullif(current_setting('luminovia.pin_learner',true),'')::uuid learner_id,
- current_setting('luminovia.pin_status',true) status,
- current_setting('luminovia.pin_operation',true) operation,
- current_setting('request.path',true) route
- from private.reader_identity a where a.operational or a.participant
- )
- select t.run_id,t.learner_id,t.operation
- from target t where t.status in ('enrolled','completed') and t.operation in ('insert-v1','update-v1')
- and ((t.route='/rpc/manage_course_enrolment' and exists(
- select from private.enrol_target e where e.id=t.run_id and e.person=t.learner_id))
- or (t.route='/rpc/assign_company_participant_courses' and t.status='enrolled' and exists(
- select from private.participant_target a join public.course_runs r on r.id=t.run_id and r.organisation_id=a.org and r.archived_at is null
- where a.target=t.learner_id and r.id=any(nullif(current_setting('luminovia.participant_runs',true),'')::uuid[])))
- or (t.route in ('/rpc/enrol_learning_program','/rpc/start_learning_program_course')
- and t.operation='insert-v1' and t.status='enrolled'
- and exists(select from private.paths_activation a where a.run=t.run_id)
- and exists(select from private.paths_person p where p.id=t.learner_id)
- and exists(select from private.paths_actor where writable)))"#,
-    ),
-    Projection::new(
-        "learning_pin_versions",
-        r#"select v.content,v.completion_policy from private.learning_pin_scope t
-left join lateral (
- select c.version content,null::integer completion_policy from private.course_content_revisions c where c.course_run_id=t.run_id
- union all
- select null::integer,p.version from private.course_completion_policies p where p.run_id=t.run_id and t.operation='insert-v1'
-) v on true"#,
-    ),
+    built_view!("learning_pin_scope", pins::scope()),
+    built_view!("learning_pin_versions", pins::versions()),
 ];
 
 struct Hook {
@@ -95,14 +69,14 @@ pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     const PROBE: &str = "luminovia_learning_pin_check";
     const TABLE: &str = "public.course_enrolments";
-    for Hook {
-        event,
-        name,
-        routine,
-        definition,
-        guard,
-    } in HOOKS
-    {
+    for hook in HOOKS {
+        let Hook {
+            event,
+            name,
+            routine,
+            guard,
+            ..
+        } = hook;
         let condition = format!(
             "(session_user='{login}'::name and current_user='authenticated'::name and pg_trigger_depth()=0 and ({ROW}) and ({guard})) is not true"
         );
@@ -111,6 +85,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         let prior = super::writers::prior_pin_guard(original);
         const PRIOR: &str = "luminovia_learning_pin_prior_check";
         const LEGACY: &str = "luminovia_learning_pin_legacy_check";
+        let verification = verify::enrolment(login, TABLE, hook, [PROBE, LEGACY, PRIOR]);
         writeln!(
             out,
             r#"create trigger {LEGACY} {event} on {TABLE} for each row
@@ -119,16 +94,7 @@ create trigger {PRIOR} {event} on {TABLE} for each row
 when ({prior}) execute function private.{routine}();
 create trigger {PROBE} {event} on {TABLE} for each row
 when ({condition}) execute function private.{routine}();
-select (case when exists(select from pg_trigger t join pg_proc p on p.oid=t.tgfoid
- join pg_language l on l.oid=p.prolang join pg_trigger probe on probe.tgrelid=t.tgrelid and probe.tgname in ('{PROBE}','{LEGACY}','{PRIOR}')
- where t.tgrelid='{TABLE}'::regclass and t.tgname='{name}' and not t.tgisinternal and t.tgenabled='O'
- and t.tgfoid=to_regprocedure('private.{routine}()') and l.lanname='plpgsql'
- and p.prokind='f' and p.provolatile='v' and p.proparallel='u' and not p.proretset and not p.proisstrict
- and p.prorettype='trigger'::regtype and p.prosecdef and p.proconfig=array['search_path=""']::text[]
- and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='{definition}'
- and (pg_get_triggerdef(t.oid)=$expected$CREATE TRIGGER {name} {event} ON {TABLE} FOR EACH ROW EXECUTE FUNCTION private.{routine}()$expected$
- or pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(probe.oid),'CREATE TRIGGER '||probe.tgname||' ','CREATE TRIGGER {name} ')))
- then '{login}' else '' end)::regrole;
+{verification};
 drop trigger {PRIOR} on {TABLE};
 drop trigger {PROBE} on {TABLE};
 drop trigger {LEGACY} on {TABLE};
@@ -138,4 +104,37 @@ comment on trigger {name} on {TABLE} is 'Luminovia Rust enrolment pins v1';"#
         )?;
     }
     Ok(())
+}
+
+#[test]
+fn pin_verification_is_bound_to_each_routine_and_its_approved_guards() {
+    let mut output = Vec::new();
+    install(&mut output, "pin_writer").unwrap();
+    let installer = String::from_utf8(output).unwrap();
+    for hook in HOOKS {
+        let line = installer
+            .lines()
+            .find(|line| line.contains(hook.definition))
+            .unwrap();
+        assert!(line.contains(&format!("private.{}()", hook.routine)));
+        assert!(line.contains(&format!("CREATE TRIGGER {} {}", hook.name, hook.event)));
+        for required in [
+            "tgisinternal",
+            "tgenabled",
+            "prosecdef",
+            "proconfig",
+            "provolatile",
+            "proparallel",
+            "proisstrict",
+            "proretset",
+            "pg_get_triggerdef",
+            "pg_get_functiondef",
+            "luminovia_learning_pin_legacy_check",
+            "luminovia_learning_pin_prior_check",
+            "luminovia_learning_pin_check",
+        ] {
+            assert!(line.contains(required), "{} lacks {required}", hook.name);
+        }
+        assert!(line.ends_with("THEN 'pin_writer' ELSE '' END) AS regrole);"));
+    }
 }
