@@ -708,6 +708,29 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed Academy reader
+
+The Academy, profile and upload modules now construct 47 additional
+views and 21 command groups with SeaQuery. The existing seat and exam
+candidate builders remain in place. Upload status allows an optional
+session or room filter. Retries and writes require an exact match,
+including nulls, on both dimensions. The retry projection discloses a
+storage path only for an owned, unfenced document and matching intake.
+
+Local PostgreSQL 17 fixtures compared the previous reader at 0415d94
+with the new definitions. The generated Academy views had matching
+column names, order, types and grants. Across 41 routes, 129 readable
+views returned 5,289 matching results. Both versions passed 11 allowed
+and 11 rejected writes and 16 additional cases covering uploader,
+release, membership, exam audience, premium and licence checks.
+
+The exact staffing query returned eight boundaries in a fixture with
+one course interval and three overlapping commitments. Only the lesson
+start carried a timestamp. An adjacent event and a zero-length event
+contributed no boundaries. A direct read and a modified query disclosed
+no private boundaries. This comparison used synthetic data on an
+isolated server. Deployment still requires applying the reader definitions.
+
 ### Typed learning packages and LTI
 
 The four reader modules for packages, uploads, LTI placements and launches
@@ -2161,7 +2184,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 637 files for review. The scanner matches in
+The current scan flagged 634 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

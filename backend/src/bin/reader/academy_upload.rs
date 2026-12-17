@@ -1,93 +1,538 @@
 //! Intake rows are tied to the active installation release and the exact
 //! metadata target. Only a retry by its uploader can recover a storage path.
-use super::{Projection, commands::Commands};
+use super::{
+    Projection,
+    commands::{
+        Commands, distinct, filtered_member, member, path, scalar_field, setting, setting_uuid, uid,
+    },
+};
+use sea_query::{
+    Expr, ExprTrait, Func,
+    JoinType::{InnerJoin, LeftJoin},
+    Query, SelectStatement,
+};
+const MATERIAL: &str = "/rpc/reserve_academy_course_material";
+const ATTENDANCE: &str = "/rpc/reserve_academy_attendance_pdf";
+const CHAT: &str = "/rpc/reserve_academy_course_chat_file";
+const EXAM: &str = "/rpc/reserve_academy_student_exam_pdf";
+const KEY: &str = "/rpc/reserve_academy_answer_key_pdf";
+const RESERVE: [&str; 5] = [CHAT, ATTENDANCE, MATERIAL, EXAM, KEY];
+const MATERIAL_STATUS: &str = "/rpc/academy_course_material_status";
+const ATTENDANCE_STATUS: &str = "/rpc/academy_attendance_upload_status";
+const CHAT_STATUS: &str = "/rpc/course_chat_upload_status";
+const SCOPE: &str = "academy_upload_scope";
+const INTAKE: &str = "academy_course_material_intake";
 pub(super) const PROJECTIONS: &[Projection] = &[
-    Projection::new(
-        "academy_upload_scope",
-        r#"with request as (
- select a.id actor,a.operational,a.participant,current_setting('request.path',true) route,
- nullif(current_setting('luminovia.academy_upload_target',true),'')::uuid target
- from private.reader_identity a where a.operational or a.participant
- ), selected as (
- select c.id,c.organisation_id,c.installed_release,c.edition='internal' internal,c.premium,c.manager,c.teacher,c.client,c.learner,
- k.route,k.actor,k.operational,k.participant,s.id session_id,r.id room_id,
- exists(select from private.course_exam_settings e where e.run_id=c.id and e.required) exam,
- c.client and not exists(select from private.reader_roles where role in ('management','lecturer','senior_lecturer')) exam_client
- from request k
- left join public.chat_rooms r on r.id=k.target and r.kind='participant_course' and k.route in ('/rpc/course_chat_upload_status','/rpc/reserve_academy_course_chat_file')
- left join public.course_sessions s on s.id=k.target and k.route in ('/rpc/academy_attendance_upload_status','/rpc/reserve_academy_attendance_pdf')
- join private.learning_file_context c on c.id=case
- when k.route in ('/rpc/course_chat_upload_status','/rpc/reserve_academy_course_chat_file') then r.course_run_id
- when k.route in ('/rpc/academy_attendance_upload_status','/rpc/reserve_academy_attendance_pdf') then s.course_run_id
- when k.route in ('/rpc/academy_course_material_status','/rpc/reserve_academy_course_material','/rpc/reserve_academy_student_exam_pdf','/rpc/reserve_academy_answer_key_pdf') then k.target end
- where c.writable and (c.edition<>'internal' or k.route='/rpc/course_chat_upload_status')
- )
- select a.id,a.organisation_id,a.installed_release,a.internal,a.session_id,a.room_id,a.route,x.purpose
- from selected a cross join (values('material'),('student_exam'),('exam_staff'),('attendance_evidence'),('course_chat')) x(purpose)
- where (x.purpose='material' and a.route in ('/rpc/academy_course_material_status','/rpc/reserve_academy_course_material') and a.operational and (a.manager or a.teacher or a.client))
- or (x.purpose in ('student_exam','exam_staff') and a.operational and a.exam
- and (a.route='/rpc/academy_course_material_status' or (a.premium and ((x.purpose='student_exam' and a.route='/rpc/reserve_academy_student_exam_pdf')
- or (x.purpose='exam_staff' and a.route='/rpc/reserve_academy_answer_key_pdf'))))
- and (a.manager or a.teacher or (a.exam_client and x.purpose='student_exam')))
- or (x.purpose='attendance_evidence' and a.operational and a.session_id is not null and (a.manager or a.teacher or a.exam_client)
- and (a.premium or a.route='/rpc/academy_attendance_upload_status'))
- or (x.purpose='course_chat' and a.premium and a.room_id is not null
- and exists(select from public.chat_members m where m.room_id=a.room_id and m.user_id=a.actor and m.removed_at is null)
- and (a.manager or a.teacher or (a.internal and a.client)
- or (a.learner and ((a.internal and a.participant) or (not a.internal and exists(select from auth.users u where u.id=a.actor and u.email_confirmed_at is not null))))))"#,
-    ),
-    Projection::new(
-        "academy_upload_status",
-        r#"select d.owner_id,d.uploaded_by,d.scope,d.kind,d.room_id,d.job_id,d.original_name,d.mime_type,d.size_bytes,d.status,d.created_at,
- v.sha256,a.internal,a.purpose,v.status version_status,x.expected_sha256,v.mime_type version_mime
- from private.academy_upload_scope a join public.documents d on d.owner_id=auth.uid() and d.uploaded_by=auth.uid() and d.deleted_at is null
- and d.id::text=current_setting('luminovia.academy_upload_doc',true)
- join public.document_versions v on v.document_id=d.id and v.id=d.current_version_id and v.version=1 and v.id::text=current_setting('luminovia.academy_upload_version',true)
- left join private.academy_course_material_intake x on not a.internal and x.version_id=v.id and x.run_id=a.id and x.release_commit=a.installed_release and x.purpose=a.purpose
- and (a.room_id is null or x.room_id=a.room_id) and (a.session_id is null or x.session_id=a.session_id)
- where a.route in ('/rpc/course_chat_upload_status','/rpc/academy_attendance_upload_status','/rpc/academy_course_material_status')
- and (a.internal or (x.version_id is not null and v.uploaded_by=auth.uid()))
- and ((a.room_id is not null and d.room_id=a.room_id and d.scope='room' and d.kind='chat' and d.message_only)
- or (a.room_id is null and d.scope='personal' and d.kind='material'))
- and not exists(select from private.learning_file_fences f where f.id=d.id)"#,
-    ),
-    Projection::new(
-        "academy_upload_prior",
-        r#"select v.id version_id,v.document_id,x.run_id,x.release_commit,x.expected_sha256,x.purpose,x.session_id,x.room_id,
- d.id is not null available,v.version::int,v.original_name,v.mime_type,v.size_bytes,case when d.id is not null and x.version_id is not null then v.object_path end object_path,
- v.status,v.sha256,d.room_id document_room,d.kind,d.scope,d.message_only,d.current_version_id=v.id current_version
- from private.academy_upload_scope a join public.document_versions v on v.uploaded_by=auth.uid() and v.client_id::text=current_setting('luminovia.academy_upload_client',true)
- left join public.documents d on d.id=v.document_id and d.owner_id=auth.uid() and d.uploaded_by=auth.uid() and d.deleted_at is null and d.job_id is null
- and not exists(select from private.learning_file_fences f where f.id=d.id)
- left join private.academy_course_material_intake x on x.version_id=v.id and x.run_id=a.id and x.purpose=a.purpose and x.release_commit=a.installed_release
- and x.room_id is not distinct from a.room_id and x.session_id is not distinct from a.session_id
- where not a.internal and a.route in ('/rpc/reserve_academy_course_chat_file','/rpc/reserve_academy_attendance_pdf','/rpc/reserve_academy_course_material',
- '/rpc/reserve_academy_student_exam_pdf','/rpc/reserve_academy_answer_key_pdf')"#,
-    ),
+    built_view!("academy_upload_scope", scope()),
+    built_view!("academy_upload_status", status()),
+    built_view!("academy_upload_prior", prior()),
 ];
+fn col(a: &'static str, k: &'static str) -> Expr {
+    Expr::col((a, k))
+}
+fn selected() -> SelectStatement {
+    let request = Query::select()
+        .expr_as(col("a", "id"), "actor")
+        .columns([("a", "operational"), ("a", "participant")])
+        .expr_as(path(), "route")
+        .expr_as(setting_uuid("luminovia.academy_upload_target"), "target")
+        .from_as(("private", "reader_identity"), "a")
+        .and_where(col("a", "operational").or(col("a", "participant")))
+        .take();
+    let room = col("k", "route").is_in([CHAT_STATUS, CHAT]);
+    let session = col("k", "route").is_in([ATTENDANCE_STATUS, ATTENDANCE]);
+    let run = Expr::case(room.clone(), col("r", "course_run_id"))
+        .case(session.clone(), col("s", "course_run_id"))
+        .case(
+            col("k", "route").is_in([MATERIAL_STATUS, MATERIAL, EXAM, KEY]),
+            col("k", "target"),
+        );
+    let exam = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("private", "course_exam_settings"), "e")
+            .and_where(col("e", "run_id").equals(("c", "id")))
+            .and_where(col("e", "required"))
+            .take(),
+    );
+    let staff = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("private", "reader_roles"))
+            .and_where(Expr::col("role").is_in(["management", "lecturer", "senior_lecturer"]))
+            .take(),
+    );
+    Query::select()
+        .columns([
+            ("c", "id"),
+            ("c", "organisation_id"),
+            ("c", "installed_release"),
+        ])
+        .expr_as(col("c", "edition").eq("internal"), "internal")
+        .columns([
+            ("c", "premium"),
+            ("c", "manager"),
+            ("c", "teacher"),
+            ("c", "client"),
+            ("c", "learner"),
+            ("k", "route"),
+            ("k", "actor"),
+            ("k", "operational"),
+            ("k", "participant"),
+        ])
+        .expr_as(col("s", "id"), "session_id")
+        .expr_as(col("r", "id"), "room_id")
+        .expr_as(exam, "exam")
+        .expr_as(col("c", "client").and(staff.not()), "exam_client")
+        .from_subquery(request, "k")
+        .join_as(
+            LeftJoin,
+            ("public", "chat_rooms"),
+            "r",
+            col("r", "id")
+                .equals(("k", "target"))
+                .and(col("r", "kind").eq("participant_course"))
+                .and(room),
+        )
+        .join_as(
+            LeftJoin,
+            ("public", "course_sessions"),
+            "s",
+            col("s", "id").equals(("k", "target")).and(session),
+        )
+        .join_as(
+            InnerJoin,
+            ("private", "learning_file_context"),
+            "c",
+            col("c", "id").eq(run),
+        )
+        .and_where(col("c", "writable"))
+        .and_where(
+            col("c", "edition")
+                .ne("internal")
+                .or(col("k", "route").eq(CHAT_STATUS)),
+        )
+        .take()
+}
+fn a(k: &'static str) -> Expr {
+    col("a", k)
+}
+fn chat_access() -> Expr {
+    let member = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("public", "chat_members"), "m")
+            .and_where(col("m", "room_id").eq(a("room_id")))
+            .and_where(col("m", "user_id").eq(a("actor")))
+            .and_where(col("m", "removed_at").is_null())
+            .take(),
+    );
+    let confirmed = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("auth", "users"), "u")
+            .and_where(col("u", "id").eq(a("actor")))
+            .and_where(col("u", "email_confirmed_at").is_not_null())
+            .take(),
+    );
+    let learner = a("learner").and(
+        a("internal")
+            .and(a("participant"))
+            .or(a("internal").not().and(confirmed)),
+    );
+    a("premium")
+        .and(a("room_id").is_not_null())
+        .and(member)
+        .and(
+            a("manager")
+                .or(a("teacher"))
+                .or(a("internal").and(a("client")))
+                .or(learner),
+        )
+}
+fn scope() -> SelectStatement {
+    let purpose = || col("x", "column1");
+    let staff = || a("manager").or(a("teacher"));
+    let material = purpose()
+        .eq("material")
+        .and(a("route").is_in([MATERIAL_STATUS, MATERIAL]))
+        .and(staff().or(a("client")));
+    let exam_route = purpose()
+        .eq("student_exam")
+        .and(a("route").eq(EXAM))
+        .or(purpose().eq("exam_staff").and(a("route").eq(KEY)));
+    let exam = purpose()
+        .is_in(["student_exam", "exam_staff"])
+        .and(a("exam"))
+        .and(
+            a("route")
+                .eq(MATERIAL_STATUS)
+                .or(a("premium").and(exam_route)),
+        )
+        .and(staff().or(a("exam_client").and(purpose().eq("student_exam"))));
+    let attendance = purpose()
+        .eq("attendance_evidence")
+        .and(a("session_id").is_not_null())
+        .and(staff().or(a("exam_client")))
+        .and(a("premium").or(a("route").eq(ATTENDANCE_STATUS)));
+    let operational = a("operational").and(material.or(exam).or(attendance));
+    Query::select()
+        .columns([
+            ("a", "id"),
+            ("a", "organisation_id"),
+            ("a", "installed_release"),
+            ("a", "internal"),
+            ("a", "session_id"),
+            ("a", "room_id"),
+            ("a", "route"),
+        ])
+        .expr_as(purpose(), "purpose")
+        .from_subquery(selected(), "a")
+        .from_values(
+            [
+                "material",
+                "student_exam",
+                "exam_staff",
+                "attendance_evidence",
+                "course_chat",
+            ],
+            "x",
+        )
+        .and_where(operational.or(purpose().eq("course_chat").and(chat_access())))
+        .take()
+}
+fn owned() -> Expr {
+    col("d", "owner_id")
+        .eq(uid())
+        .and(col("d", "uploaded_by").eq(uid()))
+        .and(col("d", "deleted_at").is_null())
+}
+fn unfenced() -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("private", "learning_file_fences"), "f")
+            .and_where(col("f", "id").equals(("d", "id")))
+            .take(),
+    )
+    .not()
+}
+fn client_version() -> Expr {
+    col("v", "uploaded_by").eq(uid()).and(
+        col("v", "client_id")
+            .cast_as("text")
+            .eq(setting("luminovia.academy_upload_client")),
+    )
+}
+fn matches_intake(t: &'static str) -> Expr {
+    col(t, "version_id")
+        .equals(("v", "id"))
+        .and(col(t, "run_id").eq(a("id")))
+        .and(col(t, "release_commit").eq(a("installed_release")))
+        .and(col(t, "purpose").eq(a("purpose")))
+}
+fn exact(t: &'static str) -> Expr {
+    matches_intake(t)
+        .and(distinct(col(t, "room_id"), a("room_id")).not())
+        .and(distinct(col(t, "session_id"), a("session_id")).not())
+}
+fn status() -> SelectStatement {
+    let optional = |field| a(field).is_null().or(col("x", field).eq(a(field)));
+    let chat = a("room_id")
+        .is_not_null()
+        .and(col("d", "room_id").eq(a("room_id")))
+        .and(col("d", "scope").eq("room"))
+        .and(col("d", "kind").eq("chat"))
+        .and(col("d", "message_only"));
+    let material = a("room_id")
+        .is_null()
+        .and(col("d", "scope").eq("personal"))
+        .and(col("d", "kind").eq("material"));
+    Query::select()
+        .columns(
+            [
+                "owner_id",
+                "uploaded_by",
+                "scope",
+                "kind",
+                "room_id",
+                "job_id",
+                "original_name",
+                "mime_type",
+                "size_bytes",
+                "status",
+                "created_at",
+            ]
+            .map(|k| ("d", k)),
+        )
+        .columns([("v", "sha256"), ("a", "internal"), ("a", "purpose")])
+        .expr_as(col("v", "status"), "version_status")
+        .column(("x", "expected_sha256"))
+        .expr_as(col("v", "mime_type"), "version_mime")
+        .from_as(("private", SCOPE), "a")
+        .join_as(
+            InnerJoin,
+            ("public", "documents"),
+            "d",
+            owned().and(
+                col("d", "id")
+                    .cast_as("text")
+                    .eq(setting("luminovia.academy_upload_doc")),
+            ),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            col("v", "document_id")
+                .equals(("d", "id"))
+                .and(col("v", "id").equals(("d", "current_version_id")))
+                .and(col("v", "version").eq(1))
+                .and(
+                    col("v", "id")
+                        .cast_as("text")
+                        .eq(setting("luminovia.academy_upload_version")),
+                ),
+        )
+        .join_as(
+            LeftJoin,
+            ("private", INTAKE),
+            "x",
+            a("internal")
+                .not()
+                .and(matches_intake("x"))
+                .and(optional("room_id"))
+                .and(optional("session_id")),
+        )
+        .and_where(a("route").is_in([CHAT_STATUS, ATTENDANCE_STATUS, MATERIAL_STATUS]))
+        .and_where(
+            a("internal").or(col("x", "version_id")
+                .is_not_null()
+                .and(col("v", "uploaded_by").eq(uid()))),
+        )
+        .and_where(chat.or(material))
+        .and_where(unfenced())
+        .take()
+}
+fn prior() -> SelectStatement {
+    let available = col("d", "id").is_not_null();
+    Query::select()
+        .expr_as(col("v", "id"), "version_id")
+        .columns([
+            ("v", "document_id"),
+            ("x", "run_id"),
+            ("x", "release_commit"),
+            ("x", "expected_sha256"),
+            ("x", "purpose"),
+            ("x", "session_id"),
+            ("x", "room_id"),
+        ])
+        .expr_as(available.clone(), "available")
+        .expr_as(col("v", "version").cast_as("int"), "version")
+        .columns([
+            ("v", "original_name"),
+            ("v", "mime_type"),
+            ("v", "size_bytes"),
+        ])
+        .expr_as(
+            Expr::case(
+                available.and(col("x", "version_id").is_not_null()),
+                col("v", "object_path"),
+            ),
+            "object_path",
+        )
+        .columns([("v", "status"), ("v", "sha256")])
+        .expr_as(col("d", "room_id"), "document_room")
+        .columns([("d", "kind"), ("d", "scope"), ("d", "message_only")])
+        .expr_as(
+            col("d", "current_version_id").equals(("v", "id")),
+            "current_version",
+        )
+        .from_as(("private", SCOPE), "a")
+        .join_as(
+            InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            client_version(),
+        )
+        .join_as(
+            LeftJoin,
+            ("public", "documents"),
+            "d",
+            col("d", "id")
+                .equals(("v", "document_id"))
+                .and(owned())
+                .and(col("d", "job_id").is_null())
+                .and(unfenced()),
+        )
+        .join_as(LeftJoin, ("private", INTAKE), "x", exact("x"))
+        .and_where(a("internal").not())
+        .and_where(a("route").is_in(RESERVE))
+        .take()
+}
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
-    c.install("academy_upload_lock_","exists(select from private.academy_actor where statement_timestamp()<expires_at) and current_setting('request.path',true) in
- ('/rpc/reserve_academy_course_chat_file','/rpc/reserve_academy_attendance_pdf','/rpc/reserve_academy_course_material','/rpc/reserve_academy_student_exam_pdf','/rpc/reserve_academy_answer_key_pdf','/rpc/check_academy_logo_write','/rpc/check_academy_pwa_icon_write')",&[
- ("installation","singleton","private.installation_identity","singleton and edition<>'internal'","select,update(singleton)"),
- ("profile","id","public.profiles","id=auth.uid() and active","select,update(id)"),
- ("roles","user_id,role","public.user_roles","user_id=auth.uid()","select,update(user_id)"),
- ("logo","version","private.academy_public_logo","singleton and current_setting('request.path',true)='/rpc/check_academy_logo_write' and (select admin from private.academy_actor)","select"),
- ("icon","version","private.academy_pwa_icon","singleton and current_setting('request.path',true)='/rpc/check_academy_pwa_icon_write' and (select admin from private.academy_actor)","select")
- ])?;
-    c.install("academy_upload_lock_","exists(select from private.academy_upload_scope where not internal and route in
- ('/rpc/reserve_academy_course_chat_file','/rpc/reserve_academy_attendance_pdf','/rpc/reserve_academy_course_material','/rpc/reserve_academy_student_exam_pdf','/rpc/reserve_academy_answer_key_pdf'))",&[
- ("course","id","public.course_runs","id in(select id from private.academy_upload_scope)","select,update(id)"),
- ("company","id","public.organisations","id in(select organisation_id from private.academy_upload_scope)","select,update(id)"),
- ("client","user_id","public.client_organisation_memberships","user_id=auth.uid() and organisation_id in(select organisation_id from private.academy_upload_scope)","select,update(user_id)"),
- ("session","id","public.course_sessions","id in(select session_id from private.academy_upload_scope)","select,update(id)"),
- ("participant","user_id","private.company_participant_memberships","user_id=auth.uid() and status='active' and organisation_id in(select organisation_id from private.academy_upload_scope where room_id is not null)","select,update(user_id)"),
- ("enrolment","user_id","public.course_enrolments","user_id=auth.uid() and status in ('enrolled','completed') and course_run_id in(select id from private.academy_upload_scope where room_id is not null)","select,update(user_id)"),
- ("room","id","public.chat_rooms","id in(select room_id from private.academy_upload_scope)","select,update(id)"),
- ("member","user_id","public.chat_members","room_id in(select room_id from private.academy_upload_scope) and user_id=auth.uid() and removed_at is null","select,update(user_id)"),
- ("intake","version_id,run_id,release_commit,expected_sha256,purpose,session_id,room_id","private.academy_course_material_intake",
- "exists(select from private.academy_upload_scope a join public.document_versions v on v.uploaded_by=auth.uid() and v.client_id::text=current_setting('luminovia.academy_upload_client',true)
- join public.documents d on d.id=v.document_id and d.current_version_id=v.id and d.owner_id=auth.uid() and d.uploaded_by=auth.uid() and d.deleted_at is null
- where a.id=academy_course_material_intake.run_id and a.installed_release=academy_course_material_intake.release_commit and a.purpose=academy_course_material_intake.purpose
- and a.session_id is not distinct from academy_course_material_intake.session_id and a.room_id is not distinct from academy_course_material_intake.room_id and v.id=academy_course_material_intake.version_id)","insert")
- ])
+    const LOGO: &str = "/rpc/check_academy_logo_write";
+    const ICON: &str = "/rpc/check_academy_pwa_icon_write";
+    let lock = "academy_upload_lock_";
+    let live = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("private", "academy_actor"))
+            .and_where(Expr::col("expires_at").gt(Func::cust("pg_catalog.statement_timestamp")))
+            .take(),
+    );
+    let user = || Expr::col("user_id").eq(uid());
+    let admin = |route: &'static str| {
+        Expr::col("singleton")
+            .and(path().eq(route))
+            .and(scalar_field("academy_actor", "admin"))
+    };
+    c.install_built(
+        lock,
+        live.and(path().is_in(RESERVE.into_iter().chain([LOGO, ICON]))),
+        &[
+            (
+                "installation",
+                "singleton",
+                "private.installation_identity",
+                Expr::col("singleton").and(Expr::col("edition").ne("internal")),
+                "select,update(singleton)",
+            ),
+            (
+                "profile",
+                "id",
+                "public.profiles",
+                Expr::col("id").eq(uid()).and(Expr::col("active")),
+                "select,update(id)",
+            ),
+            (
+                "roles",
+                "user_id,role",
+                "public.user_roles",
+                user(),
+                "select,update(user_id)",
+            ),
+            (
+                "logo",
+                "version",
+                "private.academy_public_logo",
+                admin(LOGO),
+                "select",
+            ),
+            (
+                "icon",
+                "version",
+                "private.academy_pwa_icon",
+                admin(ICON),
+                "select",
+            ),
+        ],
+    )?;
+    let reserve = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("private", SCOPE))
+            .and_where(Expr::col("internal").not())
+            .and_where(Expr::col("route").is_in(RESERVE))
+            .take(),
+    );
+    let room =
+        |target, source| filtered_member(target, SCOPE, source, Expr::col("room_id").is_not_null());
+    let intake = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("private", SCOPE), "a")
+            .join_as(
+                InnerJoin,
+                ("public", "document_versions"),
+                "v",
+                client_version(),
+            )
+            .join_as(
+                InnerJoin,
+                ("public", "documents"),
+                "d",
+                col("d", "id")
+                    .equals(("v", "document_id"))
+                    .and(col("d", "current_version_id").equals(("v", "id")))
+                    .and(owned()),
+            )
+            .and_where(exact(INTAKE))
+            .take(),
+    );
+    c.install_built(
+        lock,
+        reserve,
+        &[
+            (
+                "course",
+                "id",
+                "public.course_runs",
+                member("id", SCOPE, "id"),
+                "select,update(id)",
+            ),
+            (
+                "company",
+                "id",
+                "public.organisations",
+                member("id", SCOPE, "organisation_id"),
+                "select,update(id)",
+            ),
+            (
+                "client",
+                "user_id",
+                "public.client_organisation_memberships",
+                user().and(member("organisation_id", SCOPE, "organisation_id")),
+                "select,update(user_id)",
+            ),
+            (
+                "session",
+                "id",
+                "public.course_sessions",
+                member("id", SCOPE, "session_id"),
+                "select,update(id)",
+            ),
+            (
+                "participant",
+                "user_id",
+                "private.company_participant_memberships",
+                user()
+                    .and(Expr::col("status").eq("active"))
+                    .and(room("organisation_id", "organisation_id")),
+                "select,update(user_id)",
+            ),
+            (
+                "enrolment",
+                "user_id",
+                "public.course_enrolments",
+                user()
+                    .and(Expr::col("status").is_in(["enrolled", "completed"]))
+                    .and(room("course_run_id", "id")),
+                "select,update(user_id)",
+            ),
+            (
+                "room",
+                "id",
+                "public.chat_rooms",
+                member("id", SCOPE, "room_id"),
+                "select,update(id)",
+            ),
+            (
+                "member",
+                "user_id",
+                "public.chat_members",
+                member("room_id", SCOPE, "room_id")
+                    .and(user())
+                    .and(Expr::col("removed_at").is_null()),
+                "select,update(user_id)",
+            ),
+            (
+                "intake",
+                "version_id,run_id,release_commit,expected_sha256,purpose,session_id,room_id",
+                "private.academy_course_material_intake",
+                intake,
+                "insert",
+            ),
+        ],
+    )
 }

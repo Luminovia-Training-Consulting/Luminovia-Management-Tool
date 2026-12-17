@@ -31,13 +31,11 @@ git grep -cE '\bProjection::new\(|\bc\.install\(' -- 'backend/src/bin/reader/*.r
 ```
 
 Der frühere Schätzwert von 428 lässt sich ohne dieselbe Abfrage und Revision
-nicht direkt vergleichen. Die obige Zählung ergab 385 Treffer bei 8b86fb5
-und 328 bei 8e15731. Nach der Umstellung der Lernpakete und LTI verbleiben
-284 Treffer. Sie verteilen sich auf folgende Arbeitspakete.
+nicht direkt vergleichen. Die obige Zählung ergab 385 Treffer bei 8b86fb5, 328 bei 8e15731 und 284 bei 0415d94. Nach der Umstellung der Academy
+verbleiben 216 Treffer. Sie verteilen sich auf folgende Arbeitspakete.
 
 | Paket | Module | Treffer |
 | --- | --- | ---: |
-| Academy und Profile | academy, academy_profile, academy_upload | 68 |
 | Lernpfade und Teilnahme | pathways, workspace, participants | 107 |
 | Aufgaben und Prüfungen | coursework, assessments, assistance, exams, grading | 101 |
 | Löschung, Ereignisse und Registrierungen | deletion_index, activity_facts, access, ordering, website_registry | 8 |
@@ -176,6 +174,7 @@ Für jeden Punkt einen datierten Beleg mit Commit, Umgebung, Prüfbefehl, Ergebn
 - Die Exporte für Objekte, Rechte und Abhängigkeiten laufen jetzt über Rust. Die beiden bisherigen SQL-Dateien wurden nach [lokalen Vergleichen](closeout-database.md) entfernt. Damit verblieben 12 SQL-Dateien und 741 Dateien mit Treffern im Textscan.
 - Nach dem Vergleich der 17 Academy-Abschnitte verblieben 11 SQL-Dateien und 739 Dateien mit Texttreffern. Zu diesem Zeitpunkt schützte die Kurs-Testdatei beide historischen Installationsreihenfolgen.
 - Die Supabase-Demodaten und die leere Initialisierungsdatei wurden mit dem ungenutzten Entwicklungsprofil und seinem Reset-Skript entfernt. Danach verblieben acht SQL-Dateien. Die sieben eingebundenen Upstream-Skripte bleiben bis zum geprüften Ersatz erhalten.
+- [Academy, Profile und Uploads](data-access.md#typed-academy-reader) verwenden typisierte Builder für 47 weitere Ansichten und 21 Gruppen von Schreibregeln. Lokale PostgreSQL-17-Vergleiche decken auch die geschützte Kalenderabfrage, delegierte Rollen und den erneuten Dateizugriff ab.
 - [Lernpakete, LTI und xAPI](data-access.md#typed-learning-packages-and-lti) verwenden 27 typisierte Ansichten und 66 Befehlsziele. Der xAPI-Export prüft die tatsächliche Abfrage des Rust-DAO. Lokal wurden acht Ereignisarten, gesperrte Zugriffe und die Zeilengrenze geprüft. Für die Umstellung müssen die Reader-Ansichten auf PostgreSQL 17 aktualisiert werden.
 - [Integration, Kursverwaltung und Aufträge](data-access.md#typed-portal-and-order-access) verwenden weitere 45 typisierte Ansichten und 72 Befehlsziele. Der Paketbau übergibt das Prüfen und Bereitstellen der Cargo-Quellen an Rust.
 - [Benachrichtigungen und Veröffentlichungen](data-access.md#typed-notification-and-publication-checks) nutzen typisierte Filter für 17 Quellen. Lokal stimmten 180 Leseergebnisse und alle geprüften Rechte überein. Beide Versionen bestanden je sechs Schreibprüfungen. Die Trigger sind weiterhin vorhanden.
