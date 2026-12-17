@@ -18,10 +18,54 @@ pub(super) fn function(login: &str, signature: &str, hash: &str) -> String {
     role_check(login, signature_hash(source.into()).eq(hash))
 }
 
-fn trigger_definition() -> Expr {
+fn definition(alias: &'static str) -> Expr {
     Func::cust("pg_catalog.pg_get_triggerdef")
-        .arg(Expr::col(("t", "oid")))
+        .arg(Expr::col((alias, "oid")))
         .into()
+}
+/// Compare the installed trigger to its original definition or to a
+/// PostgreSQL-normalized probe on the same table, with only its name changed.
+pub(super) fn verified_probe<const N: usize>(
+    table: &str,
+    name: &str,
+    routine: &str,
+    original: &str,
+    probes: [&'static str; N],
+) -> SelectStatement {
+    use sea_query::JoinType::InnerJoin;
+    let probe_name = Expr::val("CREATE TRIGGER ")
+        .concatenate(Expr::col(("probe", "tgname")).cast_as("text"))
+        .concatenate(" ");
+    let normalized = Func::cust("pg_catalog.replace")
+        .arg(definition("probe"))
+        .arg(probe_name)
+        .arg(format!("CREATE TRIGGER {name} "));
+    let accepted = definition("t")
+        .eq(original.to_owned())
+        .or(definition("t").eq(normalized));
+    let expected = Func::cust("pg_catalog.to_regprocedure").arg(format!("private.{routine}()"));
+    Query::select()
+        .expr(1)
+        .from_as(("pg_catalog", "pg_trigger"), "t")
+        .join_as(
+            InnerJoin,
+            ("pg_catalog", "pg_trigger"),
+            "probe",
+            Expr::col(("probe", "tgrelid"))
+                .equals(("t", "tgrelid"))
+                .and(Expr::col(("probe", "tgname")).is_in(probes)),
+        )
+        .and_where(Expr::col(("t", "tgrelid")).eq(Expr::val(table.to_owned()).cast_as("regclass")))
+        .and_where(Expr::col(("t", "tgname")).eq(name.to_owned()))
+        .and_where(Expr::col(("t", "tgisinternal")).not())
+        .and_where(Expr::col(("t", "tgenabled")).eq("O"))
+        .and_where(Expr::col(("t", "tgfoid")).eq(expected))
+        .and_where(accepted)
+        .take()
+}
+
+fn trigger_definition() -> Expr {
+    definition("t")
 }
 
 fn trigger_comment() -> Expr {

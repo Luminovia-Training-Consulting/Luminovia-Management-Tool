@@ -1,7 +1,12 @@
 //! Exact command guards cover only work performed in the signed calendar
 //! handlers. Other writers retain both calendar conflict hooks.
-use super::commands::Commands;
+use super::commands::{Commands, path, setting, uid};
+use crate::{
+    trigger_catalogue::signature_hash,
+    trigger_verification::{role_check, verified_probe},
+};
 use luminovia_backend::invoice_repository::CalendarCommand::{self, *};
+use sea_query::{BinOper, Expr, ExprTrait, Func, Query};
 use std::io::{self, Write};
 
 // Historical text is only used to reproduce installed v1 trigger definitions.
@@ -27,30 +32,55 @@ fn previous_wire(command: CalendarCommand) -> &'static str {
 }
 
 pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
-    let previous = previous_wire(LockProfile);
-    let profile = LockProfile.signature();
-    let gate=format!("current_user='authenticated' and current_setting('request.method',true)='POST'
-        and current_setting('request.path',true) in('/rpc/save_lecturer_availability','/rpc/remove_lecturer_availability','/rpc/apply_json_calendar_commands')
-        and exists(select from private.personal_capabilities) and current_query() collate \"C\" in ($lock${previous}$lock$,$lock${profile}$lock$)");
-    // UPDATE(id) is required for FOR SHARE. The exact SELECT gate and local
-    // check option keep the view from being usable as a profile write API.
-    c.install(
+    let request = Expr::custom_keyword("CURRENT_USER")
+        .eq("authenticated")
+        .and(setting("request.method").eq("POST"));
+    let mut capabilities = Query::select()
+        .expr(1)
+        .from(("private", "personal_capabilities"))
+        .take();
+    let command = Expr::from(Func::cust("pg_catalog.current_query"))
+        .binary(BinOper::Custom("COLLATE"), Expr::col("C"));
+    let gate = request
+        .clone()
+        .and(path().is_in([SAVE, "/rpc/remove_lecturer_availability", BATCH]))
+        .and(Expr::exists(capabilities.clone()))
+        .and(command.is_in([previous_wire(LockProfile), LockProfile.signature()]));
+    // FOR SHARE requires UPDATE(id). Only the two exact lock commands may see a row.
+    c.install_built(
         "calendar_",
-        &gate,
+        gate,
         &[(
             "locked_profile",
             "id",
             "public.profiles",
-            "id=auth.uid() and active",
+            Expr::col("id").eq(uid()).and(Expr::col("active")),
             "select,update(id)",
         )],
     )?;
-    c.install("calendar_","current_user='authenticated' and current_setting('request.method',true)='POST'
-        and current_setting('request.path',true) in('/rpc/save_lecturer_availability','/rpc/apply_json_calendar_commands')
-        and exists(select from private.personal_capabilities where staff)",&[
-        ("confirmed","starts_at,ends_at","public.assignment_sessions a",
-         "a.lecturer_id=auth.uid() and a.released_at is null and exists(select from public.job_claims c where c.id=a.claim_id and c.status='confirmed')","select")
-    ])
+    capabilities.and_where(Expr::col("staff"));
+    let claim = Query::select()
+        .expr(1)
+        .from_as(("public", "job_claims"), "c")
+        .and_where(Expr::col(("c", "id")).equals(("a", "claim_id")))
+        .and_where(Expr::col(("c", "status")).eq("confirmed"))
+        .take();
+    c.install_built(
+        "calendar_",
+        request
+            .and(path().is_in([SAVE, BATCH]))
+            .and(Expr::exists(capabilities)),
+        &[(
+            "confirmed",
+            "starts_at,ends_at",
+            "public.assignment_sessions a",
+            Expr::col(("a", "lecturer_id"))
+                .eq(uid())
+                .and(Expr::col(("a", "released_at")).is_null())
+                .and(Expr::exists(claim)),
+            "select",
+        )],
+    )
 }
 
 struct Hook {
@@ -198,18 +228,21 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         };
         let old_body = definition(&previous.join(" or "));
         let body = definition(&commands.join(" or "));
+        let source = Func::cust("pg_catalog.pg_get_functiondef").arg(Expr::col(("t", "tgfoid")));
+        let mut probe = verified_probe(
+            &format!("public.{table}"),
+            name,
+            routine,
+            &format!("CREATE TRIGGER {name} {shape} {call}"),
+            [PROBE, PREVIOUS],
+        );
+        probe.and_where(signature_hash(source.into()).eq(*digest));
+        let verification = role_check(login, Expr::exists(probe));
         writeln!(
             out,
             r#"create trigger {PREVIOUS} {old_body};
 create trigger {PROBE} {body};
-select (case when exists(
- select from pg_trigger t join pg_trigger probe on probe.tgrelid=t.tgrelid and probe.tgname in ('{PROBE}','{PREVIOUS}')
- where t.tgrelid='public.{table}'::regclass and t.tgname='{name}' and not t.tgisinternal and t.tgenabled='O'
- and t.tgfoid=to_regprocedure('private.{routine}()')
- and encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex')='{digest}'
- and (pg_get_triggerdef(t.oid)=$expected$CREATE TRIGGER {name} {shape} {call}$expected$
- or pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(probe.oid),'CREATE TRIGGER '||probe.tgname||' ','CREATE TRIGGER {name} ')))
- then '{login}' else '' end)::regrole;
+{verification};
 drop trigger {PREVIOUS} on public.{table};
 drop trigger {PROBE} on public.{table};
 create or replace trigger {name} {body};

@@ -708,6 +708,25 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### LTI worker and calendar access
+
+The LTI installer now builds 36 views with SeaQuery. The session view has
+two definitions. Without auth.sessions it returns no rows and grants no
+update privilege. Local PostgreSQL 17 fixtures matched the previous column
+types, options and grants in both configurations. Fifty comparisons with
+sessions covered all twelve operations, including invalid proof, a different
+installation, obsolete token versions and missing scopes.
+
+Calendar profile locks and confirmed assignment reads use typed gates.
+The two exact lock commands still use the C collation. Thirty-two local
+checks per installer covered request methods, routes, lock commands and
+released or unconfirmed assignments. The shared trigger verifier compares
+the installed definition with the original or a normalized probe. Six
+calendar and seventeen learning hooks passed with synthetic routines.
+The previous calendar command strings remain necessary for existing
+trigger definitions. These checks do not prove live LTI interoperability
+or authorize removing production triggers.
+
 ### Company integration and webhook delivery
 
 Rust builds 22 company integration views, the signed audit source and four
@@ -1580,7 +1599,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 681 files for review. The scanner matches in
+The current scan flagged 680 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

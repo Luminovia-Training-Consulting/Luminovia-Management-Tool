@@ -147,6 +147,11 @@ Für jeden Punkt einen datierten Beleg mit Commit, Umgebung, Prüfbefehl, Ergebn
 - Die Exporte für Objekte, Rechte und Abhängigkeiten laufen jetzt über Rust. Die beiden bisherigen SQL-Dateien wurden nach [lokalen Vergleichen](closeout-database.md) entfernt. Damit verblieben 12 SQL-Dateien und 741 Dateien mit Treffern im Textscan.
 - Nach dem Vergleich der 17 Academy-Abschnitte verblieben 11 SQL-Dateien und 739 Dateien mit Texttreffern. Zu diesem Zeitpunkt schützte die Kurs-Testdatei beide historischen Installationsreihenfolgen.
 - Die Supabase-Demodaten und die leere Initialisierungsdatei wurden mit dem ungenutzten Entwicklungsprofil und seinem Reset-Skript entfernt. Danach verblieben acht SQL-Dateien. Die sieben eingebundenen Upstream-Skripte bleiben bis zum geprüften Ersatz erhalten.
+- Rust erzeugt [36 LTI-Ansichten und die Kalenderzugriffsregeln](data-access.md#lti-worker-and-calendar-access)
+  mit SeaQuery. Lokal bestanden 151 Reader- und 12 DAO-Tests. Unter PostgreSQL 17 stimmten
+  beide Sitzungsvarianten, 50 LTI-Fälle und 32 Kalenderfälle mit dem bisherigen Stand überein.
+  Die gemeinsame Prüfung für sechs Kalender- und 17 Lerntrigger lief mit synthetischen Routinen.
+  Ein echter Start über ein externes Lernsystem und der Produktionsabgleich bleiben offen.
 - Die [Firmenintegration und Webhooks](data-access.md#company-integration-and-webhook-delivery)
   nutzen 27 typisiert erzeugte Ansichten einschließlich der signaturgeschützten Journalquelle.
   Lokal bestanden 150 Reader- und 12 DAO-Tests. Unter PostgreSQL 17 stimmten 21 Integrationsfälle,
