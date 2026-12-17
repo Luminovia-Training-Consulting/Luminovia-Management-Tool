@@ -708,6 +708,25 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Calendar and training blocks
+
+The calendar and training block installers build 25 projections and 30
+command definitions with SeaQuery. An authorized course can have a hidden
+template. Subscription digests remain restricted to the owner's command
+connection. Original imports and internal documents require both management
+conditions. Offer eligibility is materialized once per offer and still uses
+the database statement clock for publication deadlines. This is a typed
+installer change. The database still evaluates these access conditions.
+
+A local PostgreSQL 17 comparison against `e934c1b` checked metadata and
+grants on 58 views in both writer configurations and 55 route and role
+scenarios. Authenticated checks covered private appointments, global events,
+responses and document release. For the two statement-protected window
+views, separate parameter-bound queries used the fixture schema names.
+Twelve states covered company membership, restrictions, invitations and
+confirmed assignments. The prior reservation start and assignment end
+remained distinct. A changed offer query returned no rows.
+
 ### Customer receivables
 
 The reader installer builds the ten receivable projections and 22 command
@@ -1311,7 +1330,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 698 files for review. The scanner matches in
+The current scan flagged 696 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
