@@ -360,6 +360,8 @@ mod training;
 mod trigger_catalogue;
 #[path = "reader/trigger_inventory.rs"]
 mod trigger_inventory;
+#[path = "reader/trigger_verification.rs"]
+mod trigger_verification;
 #[path = "reader/webhook_worker.rs"]
 mod webhook_worker;
 #[path = "reader/wiki.rs"]

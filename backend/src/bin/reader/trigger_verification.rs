@@ -1,0 +1,182 @@
+//! Preflight checks for trigger installation and its versioned seals.
+use sea_query::extension::postgres::PgExpr;
+use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, Query, SelectStatement};
+
+use crate::trigger_catalogue::signature_hash;
+
+fn role_check(login: &str, check: Expr) -> String {
+    // The empty regrole cast aborts the installer transaction on false or NULL.
+    let role: Expr = Expr::case(check, login.to_owned()).finally("").into();
+    Query::select()
+        .expr(role.cast_as("regrole"))
+        .to_string(PostgresQueryBuilder)
+}
+
+pub(super) fn function(login: &str, signature: &str, hash: &str) -> String {
+    let source = Func::cust("pg_catalog.pg_get_functiondef")
+        .arg(Expr::val(format!("private.{signature}")).cast_as("regprocedure"));
+    role_check(login, signature_hash(source.into()).eq(hash))
+}
+
+fn trigger_definition() -> Expr {
+    Func::cust("pg_catalog.pg_get_triggerdef")
+        .arg(Expr::col(("t", "oid")))
+        .into()
+}
+
+fn trigger_comment() -> Expr {
+    Func::cust("pg_catalog.obj_description")
+        .arg(Expr::col(("t", "oid")))
+        .arg("pg_trigger")
+        .into()
+}
+
+/// Only compile-time installer descriptors may supply table and event names.
+pub(super) struct Trigger {
+    pub table: &'static str,
+    pub name: &'static str,
+    pub event: &'static str,
+    pub function: &'static str,
+    pub guard: Guard,
+}
+pub(super) enum Guard {
+    // All claim functions are pinned together before any trigger is replaced.
+    Claim {
+        financial: bool,
+    },
+    Commission {
+        digest: &'static str,
+    },
+    Effect {
+        digest: &'static str,
+        legacy: Option<(&'static str, &'static str)>,
+    },
+}
+impl Trigger {
+    fn seal(&self, login: &str) -> Expr {
+        let version = if matches!(self.guard, Guard::Commission { .. }) {
+            1
+        } else {
+            2
+        };
+        Expr::val(format!("Luminovia Rust {} {login} v{version} ", self.name))
+            .concatenate(signature_hash(trigger_definition()))
+    }
+    fn row(&self) -> SelectStatement {
+        Query::select()
+            .from_as(("pg_catalog", "pg_trigger"), "t")
+            .and_where(Expr::col(("t", "tgrelid")).eq(Expr::val(self.table).cast_as("regclass")))
+            .and_where(Expr::col(("t", "tgname")).eq(self.name))
+            .take()
+    }
+    pub(super) fn verify(&self, login: &str, original_when: &str) -> String {
+        let shape = format!(
+            "CREATE TRIGGER {} {} ON {} FOR EACH ROW",
+            self.name, self.event, self.table
+        );
+        let call = format!("EXECUTE FUNCTION private.{}()", self.function);
+        let mut accepted = trigger_definition().eq(format!("{shape}{original_when} {call}"));
+        let (digest, legacy) = match self.guard {
+            Guard::Claim { financial } => {
+                (None, financial.then_some(("claim_ledger", "allocation")))
+            }
+            Guard::Commission { digest } => (Some(digest), None),
+            Guard::Effect { digest, legacy } => (Some(digest), legacy),
+        };
+        if let Some((flag, marker)) = legacy {
+            // Reference text only, matching the old PostgreSQL deparser exactly.
+            let prior = format!(
+                "{shape} WHEN (((SESSION_USER <> '{login}'::name) OR (current_setting('luminovia.{flag}'::text, true) IS DISTINCT FROM 'rust-v1'::text))) {call}"
+            );
+            accepted = accepted.or(trigger_comment()
+                .eq(format!("Luminovia Rust {marker} v1"))
+                .and(trigger_definition().eq(prior)));
+        }
+        let has_shape: Expr = Func::cust("pg_catalog.starts_with")
+            .arg(trigger_definition())
+            .arg(format!("{shape} WHEN "))
+            .into();
+        accepted = accepted.or(has_shape.and(trigger_comment().eq(self.seal(login))));
+        let mut check = self.row();
+        check
+            .expr(Expr::val(1))
+            .and_where(Expr::col(("t", "tgisinternal")).not())
+            .and_where(Expr::col(("t", "tgenabled")).eq("O"))
+            .and_where(
+                Expr::col(("t", "tgfoid"))
+                    .eq(Expr::val(format!("private.{}()", self.function)).cast_as("regprocedure")),
+            );
+        if let Some(hash) = digest {
+            let body = Func::cust("pg_catalog.pg_get_functiondef").arg(Expr::col(("t", "tgfoid")));
+            check.and_where(signature_hash(body.into()).eq(hash));
+        }
+        role_check(login, Expr::exists(check.and_where(accepted).take()))
+    }
+    pub(super) fn comment(&self, login: &str) -> String {
+        self.row()
+            .expr(
+                Func::cust("pg_catalog.format")
+                    .arg(format!("comment on trigger %I on {} is %L", self.table))
+                    .arg(self.name)
+                    .arg(self.seal(login)),
+            )
+            .to_string(PostgresQueryBuilder)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::{Guard, Trigger, function};
+    fn claim(financial: bool) -> Trigger {
+        Trigger {
+            table: "public.job_claims",
+            name: "claim_guard",
+            event: "BEFORE INSERT",
+            function: "check_claim_capacity",
+            guard: Guard::Claim { financial },
+        }
+    }
+    #[test]
+    fn preflights_fail_closed_and_legacy_seals_are_opt_in() {
+        let login = "claim_fixture";
+        let hash = "a".repeat(64);
+        let check = function(login, "check_claim_capacity()", &hash);
+        for term in [
+            "pg_catalog.pg_get_functiondef",
+            "pg_catalog.sha256",
+            "regprocedure",
+            &hash,
+            "ELSE ''",
+            "regrole",
+        ] {
+            assert!(check.contains(term), "{check}");
+        }
+        let plain = claim(false).verify(login, "");
+        let legacy = claim(true).verify(login, "");
+        assert!(legacy.contains("rust-v1") && legacy.contains("Luminovia Rust allocation v1"));
+        assert!(!plain.contains("rust-v1"));
+        for sql in [plain, legacy] {
+            for term in [
+                "tgfoid",
+                "tgisinternal",
+                "tgenabled",
+                "public.job_claims",
+                "pg_catalog.starts_with",
+                "Luminovia Rust claim_guard claim_fixture v2 ",
+                "ELSE ''",
+                "regrole",
+            ] {
+                assert!(sql.contains(term), "{sql}");
+            }
+            assert!(!sql.ends_with(';'));
+        }
+    }
+
+    #[test]
+    fn comment_renders_a_quoted_identifier_and_a_shared_seal() {
+        let sql = claim(false).comment("claim_fixture");
+        assert!(sql.contains("comment on trigger %I on public.job_claims is %L"));
+        assert!(sql.contains("Luminovia Rust claim_guard claim_fixture v2 "));
+        assert!(sql.contains("pg_catalog.pg_get_triggerdef"));
+        assert!(!sql.contains("\\gexec"));
+    }
+}

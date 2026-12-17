@@ -134,15 +134,14 @@ const HOOKS: &[(&str, &str, &str, bool)] = &[
     ),
 ];
 
-#[path = "verification.rs"]
-mod verification;
+use crate::trigger_verification::{self, Guard, Trigger};
 
 use crate::commands::{path, setting};
 use luminovia_backend::invoice_repository::{IntakeWrite, JobCommand, RecordedWrite};
 use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, QueryBuilder};
 
 fn signed(previous: &str, current: &str) -> Expr {
-    verification::signature_hash(Func::cust("pg_catalog.current_query").into()).is_in([
+    crate::trigger_catalogue::signature_hash(Func::cust("pg_catalog.current_query").into()).is_in([
         activity_fingerprint(previous),
         activity_fingerprint(current),
     ])
@@ -221,14 +220,25 @@ fn guard(login: &str, financial: bool) -> String {
 }
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     for &(signature, hash) in SIGNATURES {
-        writeln!(out, "{};", verification::function(login, signature, hash))?;
+        writeln!(
+            out,
+            "{};",
+            trigger_verification::function(login, signature, hash)
+        )?;
     }
     let admission = guard(login, false);
     let financial = guard(login, true);
     for &(name, event, func, legacy) in HOOKS {
-        let verify = verification::trigger(login, name, event, func, legacy);
+        let trigger = Trigger {
+            table: "public.job_claims",
+            name,
+            event,
+            function: func,
+            guard: Guard::Claim { financial: legacy },
+        };
+        let verify = trigger.verify(login, "");
         let predicate = if legacy { &financial } else { &admission };
-        let seal = verification::comment(login, name);
+        let seal = trigger.comment(login);
         writeln!(
             out,
             r#"{verify};

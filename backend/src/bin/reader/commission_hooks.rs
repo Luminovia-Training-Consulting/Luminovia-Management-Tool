@@ -4,52 +4,79 @@ use std::io::{self, Write};
 // SHA-256 of the previous writer commands, retained only for rolling upgrades.
 const PRIOR_INSERT: &str = "49a87de5b3d48beb6d4e31f4f82335dc5c54a7003af63e892825ecf176ea288d";
 const PRIOR_UPDATE: &str = "15cd3febbfb46abef3847d8c7178e95de8c521ae829cecf706e06160882acba8";
+use crate::{
+    commands::{path, setting},
+    trigger_catalogue::signature_hash,
+    trigger_verification::{Guard, Trigger},
+};
+use luminovia_backend::invoice_repository::{activity_fingerprint, commission_quote_signatures};
+use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, QueryBuilder};
+fn cleared() -> Expr {
+    let [insert, update] = commission_quote_signatures();
+    let allowed = signature_hash(Func::cust("pg_catalog.current_query").into()).is_in([
+        activity_fingerprint(insert),
+        activity_fingerprint(update),
+        PRIOR_INSERT.to_owned(),
+        PRIOR_UPDATE.to_owned(),
+    ]);
+    path()
+        .is_in([
+            "/rpc/set_job_commission",
+            "/rpc/set_job_commission_daily",
+            "/rpc/set_job_commission_fixed_total",
+        ])
+        .and(setting("luminovia.offer_split").eq("rust-v1"))
+        .and(
+            Expr::col(("new", "job_id"))
+                .cast_as("text")
+                .eq(setting("luminovia.commission_job")),
+        )
+        .and(
+            Expr::col(("new", "organisation_id"))
+                .cast_as("text")
+                .eq(setting("luminovia.commission_org")),
+        )
+        .and(Expr::col(("new", "pricing_mode")).eq("role_split"))
+        .and(allowed)
+}
+fn render(expr: Expr) -> String {
+    let mut output = String::new();
+    PostgresQueryBuilder.prepare_expr(&expr, &mut output);
+    output
+}
 pub(super) fn cleared_rate() -> String {
-    let [insert, update] = luminovia_backend::invoice_repository::commission_quote_signatures();
-    let allowed = crate::participant_hooks::rolling_fingerprint(
-        &[insert, update],
-        &[PRIOR_INSERT, PRIOR_UPDATE],
-    );
-    format!(
-        r#"current_setting('request.path',true) in ('/rpc/set_job_commission','/rpc/set_job_commission_daily','/rpc/set_job_commission_fixed_total')
- and current_setting('luminovia.offer_split',true)='rust-v1'
- and new.job_id::text=current_setting('luminovia.commission_job',true)
- and new.organisation_id::text=current_setting('luminovia.commission_org',true)
- and new.pricing_mode='role_split'
- and {allowed}"#
-    )
+    render(cleared())
 }
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
-    let handled = cleared_rate();
-    for &(name, event, func, digest) in HOOKS {
+    let handled = Expr::custom_keyword("SESSION_USER")
+        .eq(Expr::val(login).cast_as("name"))
+        .and(Expr::custom_keyword("CURRENT_USER").eq(Expr::val("authenticated").cast_as("name")))
+        .and(Expr::from(Func::cust("pg_catalog.pg_trigger_depth")).eq(0))
+        .and(cleared());
+    let predicate = render(handled.is_not(true));
+    for &(name, event, function, digest) in HOOKS {
         let table = TABLE;
-        let shape = format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");
-        let call = format!("EXECUTE FUNCTION private.{func}()");
-        let seal = format!(
-            "'Luminovia Rust {name} {login} v1 '||encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex')"
-        );
+        let trigger = Trigger {
+            table,
+            name,
+            event,
+            function,
+            guard: Guard::Commission { digest },
+        };
+        let verify = trigger.verify(login, "");
+        let seal = trigger.comment(login);
         writeln!(
             out,
-            r#"select (case when exists(select from pg_trigger t where t.tgrelid='{table}'::regclass
- and t.tgname='{name}' and not t.tgisinternal and t.tgenabled='O'
- and t.tgfoid='private.{func}()'::regprocedure
- and encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex')='{digest}'
- and (pg_get_triggerdef(t.oid)=$expected${shape} {call}$expected$
- or (starts_with(pg_get_triggerdef(t.oid),$start${shape} WHEN $start$)
- and obj_description(t.oid,'pg_trigger')=({seal}))))
- then '{login}' else '' end)::regrole;
+            r#"{verify};
 create or replace trigger {name} {event} on {table} for each row
- when ((session_user='{login}'::name and current_user='authenticated'::name and pg_trigger_depth()=0
- and {handled}) is not true)
- {call};
-select format('comment on trigger {name} on {table} is %L',{seal})
- from pg_trigger t where t.tgrelid='{table}'::regclass and t.tgname='{name}'
+ when ({predicate})
+ EXECUTE FUNCTION private.{function}();
+{seal}
  \gexec"#
         )?;
     }
     Ok(())
 }
-
 const TABLE: &str = "private.job_commission_offers";
 const HOOKS: &[(&str, &str, &str, &str)] = &[
     (
@@ -76,12 +103,15 @@ pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
 fn quote_gate_retains_previous_and_current_writers_under_the_same_scope() {
     let gate = cleared_rate();
     let current = luminovia_backend::invoice_repository::commission_quote_signatures();
-    assert!(
-        gate.contains(&crate::participant_hooks::rolling_fingerprint(
-            &current,
-            &[PRIOR_INSERT, PRIOR_UPDATE]
-        ))
-    );
+    let gate = gate.as_str();
+    for pin in current
+        .map(activity_fingerprint)
+        .iter()
+        .map(String::as_str)
+        .chain([PRIOR_INSERT, PRIOR_UPDATE])
+    {
+        assert_eq!(gate.matches(pin).count(), 1);
+    }
     for scope in [
         "luminovia.commission_job",
         "luminovia.commission_org",

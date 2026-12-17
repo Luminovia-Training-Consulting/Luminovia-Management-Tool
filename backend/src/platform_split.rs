@@ -272,6 +272,39 @@ mod tests {
         assert_eq!(COURSE.fixed(0).unwrap().lecturer, COURSE);
     }
     #[test]
+    fn equivalent_fixed_daily_and_percentage_quotes_agree_to_the_cent() {
+        let schedule = Schedule {
+            teaching_days: 10,
+            elapsed_micros: 180_000_000_000,
+        };
+        // A 4,000.00 course, including full platform retention and full payout.
+        let course = Budget {
+            rate: 400_000,
+            total: 400_000,
+        };
+        for (daily, basis_points) in [(0, 0), (25_000, 6_250), (30_000, 7_500), (40_000, 10_000)] {
+            let fee = course
+                .lecturer_daily(daily, RateUnit::Course, schedule)
+                .unwrap();
+            let platform = course.total - daily * 10;
+            let fixed = course.fixed(platform).unwrap();
+            let per_day = course
+                .daily(platform / 10, RateUnit::Course, schedule)
+                .unwrap();
+            assert_eq!(fixed, per_day);
+            assert_eq!(fee, fixed.lecturer);
+            assert_eq!(
+                fee.total,
+                lecturer_share(course.total, basis_points).unwrap()
+            );
+            assert_eq!(fee.total + fixed.platform_total, course.total);
+        }
+        // A half-cent is rounded only once, on the lecturer side.
+        assert_eq!(lecturer_share(101, 5_000), Ok(51));
+        assert_eq!(earned_share(101, 50), Ok(4_950));
+    }
+
+    #[test]
     fn daily_preserves_exact_total_and_uses_agreed_units() {
         let budget = Budget {
             rate: 4000,

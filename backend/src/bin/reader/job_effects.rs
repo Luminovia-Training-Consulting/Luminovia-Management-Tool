@@ -182,7 +182,8 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     ] {
         writeln!(
             out,
-            "select (case when encode(sha256(convert_to(pg_get_functiondef('private.{name}(uuid)'::regprocedure),'UTF8')),'hex')='{digest}' then '{login}' else '' end)::regrole;"
+            "{};",
+            crate::trigger_verification::function(login, &format!("{name}(uuid)"), digest)
         )?;
     }
     guard(out, login, EFFECTS)
@@ -255,31 +256,26 @@ pub(super) fn guard_retaining(
     } else {
         String::new()
     };
-    let shape = format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");
-    let call = format!("EXECUTE FUNCTION private.{function}()");
-    let old=legacy.map(|(flag,marker)|format!(
-        r#"or (obj_description(t.oid,'pg_trigger')='Luminovia Rust {marker} v1'
- and pg_get_triggerdef(t.oid)=$v1${shape} WHEN (((SESSION_USER <> '{login}'::name) OR (current_setting('luminovia.{flag}'::text, true) IS DISTINCT FROM 'rust-v1'::text))) {call}$v1$)"#)).unwrap_or_default();
-    let seal = format!(
-        "'Luminovia Rust {name} {login} v2 '||encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex')"
-    );
+    let trigger = crate::trigger_verification::Trigger {
+        table,
+        event,
+        name,
+        function,
+        guard: crate::trigger_verification::Guard::Effect {
+            digest,
+            legacy: *legacy,
+        },
+    };
+    let verify = trigger.verify(login, &original_when);
+    let seal = trigger.comment(login);
     writeln!(
         out,
-        r#"select (case when exists(select from pg_trigger t where t.tgrelid='{table}'::regclass
- and t.tgname='{name}' and not t.tgisinternal and t.tgenabled='O'
- and t.tgfoid=to_regprocedure('private.{function}()')
- and encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex')='{digest}'
- and (pg_get_triggerdef(t.oid)=$original${shape}{original_when} {call}$original$
- {old}
- or (starts_with(pg_get_triggerdef(t.oid),$start${shape} WHEN $start$)
- and obj_description(t.oid,'pg_trigger')=({seal}))))
- then '{login}' else '' end)::regrole;
+        r#"{verify};
 create or replace trigger {name} {event} on {table} for each row
  when ({retained}((session_user='{login}'::name and current_user='authenticated'::name
  and pg_trigger_depth()=0 and ({handled})) {scheduled}) is not true)
- {call};
-select format('comment on trigger {name} on {table} is %L',{seal})
- from pg_trigger t where t.tgrelid='{table}'::regclass and t.tgname='{name}'
+ EXECUTE FUNCTION private.{function}();
+{seal}
  \gexec"#
     )
 }

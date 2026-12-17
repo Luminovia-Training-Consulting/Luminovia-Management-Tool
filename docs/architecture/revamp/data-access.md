@@ -657,6 +657,29 @@ three bound statements under the authenticated role on both definitions
 preserved explicit zero, numeric internal fees and the agreed amount when
 no internal fee was present. Modified statements did not disclose fees.
 
+### Commercial records and commission changes
+
+The reader installer builds ten commercial projections and three command
+definitions with SeaQuery. Contract acknowledgements require a document
+version and a matching owner and digest. Spending queries retain the original
+distinction between a JSON key that is present with value false and one
+that is absent. Only confirmed claims enter the corresponding spend view.
+
+Claim, commission and job-effect triggers now share a catalogue verifier.
+The claim installer checks the function set before changing any trigger.
+Commission and job effects check the bound routine digest per trigger.
+Versioned seals, previous-release markers and stock conditions remain
+specific to the trigger family. PostgreSQL still executes the trigger DDL
+and guards. The commission predicate also protects public rate clearance.
+
+Local PostgreSQL 17 checks against 14823fe compared 14 views across 14
+states with and without a writer. Fresh replay and an upgrade from the
+bb322746 data fixture both exercised the old installer, replacement and
+repeat installation for 25 trigger definitions. Separate recording fixtures
+covered 64 commission and 74 claim cases. Rust tests compare equivalent
+day rates, fixed totals and percentages, including full retention, full
+payout and half-cent rounding. None of these fixtures use production data.
+
 ### Claim triggers and installed catalogue evidence
 
 SeaQuery now builds the 22 routine fingerprint checks, six trigger checks,
@@ -1220,7 +1243,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 705 files for review. The scanner matches in
+The current scan flagged 703 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
