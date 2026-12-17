@@ -1,110 +1,51 @@
 //! Access-filtered source rows. No aggregate or status calculation in the views.
 use super::Projection;
+#[path = "learning/history.rs"]
+mod history;
+#[path = "learning/identity.rs"]
+mod identity;
+#[path = "learning/pins.rs"]
+mod pins;
+#[path = "learning/roster.rs"]
+mod roster;
+#[path = "learning/runs.rs"]
+mod runs;
+
 pub(super) const PROJECTIONS: &[Projection] = &[
-    Projection::new(
-        "learning_actor",
-        r#"select p.time_zone,exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) as personal,
- exists(select from private.reader_grants where permission='courses.manage') as staff from public.profiles p
- cross join private.installation_identity i left join private.platform_lms_settings s on s.singleton=i.singleton
- where p.id=auth.uid() and (select operational from private.reader_identity) and (i.edition<>'internal' or s.enabled)"#,
-    ),
-    Projection::new(
-        "learning_organisations",
-        r#"select o.id,o.name,i.edition,
- exists(select from private.reader_lms_clients x where x.organisation_id=o.id) as company
- from public.organisations o cross join private.reader_installation i
- where o.archived_at is null and exists(select from private.learning_actor)
- and ((i.edition='internal' and exists(select from private.company_premium_settings s
- where s.organisation_id=o.id and s.enabled and s.activation))
- or (i.edition<>'internal' and i.starts_at<=statement_timestamp() and statement_timestamp()<i.grace_until
- and i.licensed_release=i.installed_release and i.modules='["lms"]'::jsonb))"#,
-    ),
-    Projection::new(
-        "learning_teachers",
-        r#"select j.course_run_id from public.jobs j
- join public.job_claims c on c.job_id=j.id join public.course_runs r on r.id=j.course_run_id
- join private.learning_organisations o on o.id=r.organisation_id
- where c.status='confirmed' and c.lecturer_id=auth.uid()
- and exists(select from private.learning_actor where personal)
- and not exists(select from private.company_lecturer_blocks b
- where b.organisation_id=o.id and b.lecturer_id=c.lecturer_id and b.blocked)
- and (o.edition='internal' or exists(select from private.academy_course_instructors t
- where t.course_id=r.id and t.instructor_id=c.lecturer_id and t.claim_id=c.id and t.released_at is null))"#,
-    ),
-    Projection::new(
-        "learning_clients",
-        r#"select o.id,o.name,o.company
- from private.learning_organisations o cross join private.learning_actor a where a.staff or o.company"#,
-    ),
-    Projection::new(
-        "learning_runs_v2",
-        r#"select r.id,r.organisation_id,r.published,r.archived_at,r.created_at,t.title,
- a.staff,teacher.assigned as teacher,o.company,exists(select from private.reader_customer_runs cr where cr.id=r.id) as customer_visible,
- case when a.staff or o.company or exists(select from private.reader_customer_runs cr where cr.id=r.id) then o.name end as organisation,
- case when a.staff or o.company or exists(select from private.reader_customer_runs cr where cr.id=r.id) then cl.name end as class_name
- from public.course_runs r join public.course_templates t on t.id=r.template_id
- join private.learning_organisations o on o.id=r.organisation_id cross join private.learning_actor a
- cross join lateral (select exists(select from private.learning_teachers x where x.course_run_id=r.id) as assigned) teacher
- left join private.course_class_assignments link on link.course_id=r.id and link.organisation_id=o.id
- left join private.course_classes cl on cl.id=link.class_id and cl.organisation_id=o.id
- where a.staff or (r.archived_at is null and (o.company or teacher.assigned))"#,
-    ),
-    Projection::new(
-        "learning_slots",
-        r#"select s.course_run_id,s.starts_at,s.ends_at from public.course_sessions s
- join private.learning_runs_v2 r on r.id=s.course_run_id"#,
-    ),
-    Projection::new(
-        "learning_roster",
-        r#"select e.course_run_id,e.user_id,e.status,r.staff,r.teacher
- from public.course_enrolments e join private.learning_runs_v2 r on r.id=e.course_run_id
- where e.status in ('enrolled','completed') and exists(select from public.profiles p
- join public.user_roles u on u.user_id=p.id and u.role='participant'
- join private.company_participant_memberships m on m.user_id=p.id
- where p.id=e.user_id and p.active and m.organisation_id=r.organisation_id and m.status='active')"#,
-    ),
-    Projection::new(
-        "learning_certificates",
-        r#"select c.run_id from private.course_completion_records c
- join private.learning_roster e on e.course_run_id=c.run_id and e.user_id=c.user_id where c.revoked_at is null"#,
-    ),
-    Projection::new(
-        "learning_marks",
-        r#"select s.course_run_id,s.ends_at,m.register_status,m.state
- from public.course_sessions s join private.course_attendance m on m.session_id=s.id
- join private.learning_roster e on e.course_run_id=s.course_run_id and e.user_id=m.user_id"#,
-    ),
-    Projection::new(
-        "learning_quizzes",
-        r#"select q.run_id,q.user_id,q.score,q.passed from private.course_quiz_attempts q
- join private.learning_roster e on e.course_run_id=q.run_id and e.user_id=q.user_id where e.staff or e.teacher"#,
-    ),
-    Projection::new(
-        "learning_grade_history",
-        r#"select g.run_id,g.user_id,g.revision,g.grade_percent from private.learning_roster e
- join private.course_gradebook_revisions g on g.run_id=e.course_run_id and g.user_id=e.user_id
- where e.staff or e.teacher"#,
-    ),
-    Projection::new(
+    built_view!("learning_actor", identity::learning_actor()),
+    built_view!("learning_organisations", identity::learning_organisations()),
+    built_view!("learning_teachers", identity::learning_teachers()),
+    built_view!("learning_clients", runs::learning_clients()),
+    built_view!("learning_runs_v2", runs::learning_runs_v2()),
+    built_view!("learning_slots", runs::learning_slots()),
+    built_view!("learning_roster", roster::learning_roster()),
+    built_view!("learning_certificates", roster::learning_certificates()),
+    built_view!("learning_marks", roster::learning_marks()),
+    built_view!("learning_quizzes", history::learning_quizzes()),
+    built_view!("learning_grade_history", history::learning_grade_history()),
+    built_view!(
         "learning_submission_history",
-        r#"select a.run_id,t.user_id,t.id attempt_id,v.version,v.state from private.course_assignments a
- join private.course_assignment_attempts t on t.assignment_id=a.id
- join private.learning_roster e on e.course_run_id=a.run_id and e.user_id=t.user_id
- left join private.course_assignment_reviews v on v.attempt_id=t.id and v.state<>'draft'
- where e.staff or e.teacher"#,
+        history::learning_submission_history()
     ),
-    Projection::new(
-        "learning_pin_numbers",
-        "select p.run_id,p.revision from private.lms_course_competency_pins p
- where exists(select from private.learning_roster e where e.course_run_id=p.run_id and (e.staff or e.teacher))",
-    ),
-    Projection::new(
+    built_view!("learning_pin_numbers", pins::learning_pin_numbers()),
+    built_view!(
         "learning_pinned_decisions",
-        r#"select d.run_id,d.user_id,d.competency_id,pin.revision from private.learning_roster e
- join public.course_runs r on r.id=e.course_run_id
- join private.lms_course_competency_pins pin on pin.run_id=r.id
- join private.lms_competency_frameworks f on f.id=pin.framework_id and f.organisation_id=r.organisation_id
- join private.lms_competency_decisions d on d.run_id=r.id and d.user_id=e.user_id and d.pin_revision=pin.revision
- where e.staff or e.teacher"#,
+        pins::learning_pinned_decisions()
     ),
 ];
+
+#[test]
+fn learning_run_names_share_the_access_check_without_widening_run_scope() {
+    use sea_query::PostgresQueryBuilder;
+    let sql = runs::learning_runs_v2().to_string(PostgresQueryBuilder);
+    assert_eq!(
+        sql.matches(r#""private"."reader_customer_runs""#).count(),
+        1
+    );
+    assert!(sql.contains(r#"THEN "o"."name" END) AS "organisation""#));
+    assert!(sql.contains(r#"THEN "cl"."name" END) AS "class_name""#));
+    let gate = sql.rsplit_once(" WHERE ").unwrap().1;
+    assert!(gate.contains(r#""r"."archived_at" IS NULL"#));
+    assert!(gate.contains(r#""access"."assigned""#));
+    assert!(!gate.contains("customer_visible"));
+}

@@ -3,6 +3,8 @@
 use std::io::{self, Write};
 #[path = "paper_dao.rs"]
 mod paper_dao;
+#[path = "write_dao.rs"]
+mod write_dao;
 
 pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()> {
     if login.is_empty()
@@ -77,11 +79,17 @@ pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()>
  revoke all on private.learning_worker_{name} from public,anon,authenticated,service_role;
  grant select on private.learning_worker_{name} to service_role;")?;
     }
-    for (name, fields, table, restriction, permissions) in DEFINITIONS {
+    for write_dao::Access {
+        name,
+        query,
+        grants: permissions,
+    } in write_dao::definitions()
+    {
+        let query = query.to_string(sea_query::PostgresQueryBuilder);
         writeln!(
             out,
             "create or replace view private.learning_worker_{name} with (security_barrier=true) as
- select {fields} from {table} where {restriction} with local check option;
+ {query} with local check option;
  revoke all on private.learning_worker_{name} from public,anon,authenticated,service_role;
  grant {permissions} on private.learning_worker_{name} to service_role;"
         )?;
@@ -191,7 +199,6 @@ const WINDOW: &str = r#"select w.actor,w.run_id,w.version_id,w.assignment_id,w.i
  and (allowance.revision is null or x.revision>allowance.revision))
  and exists(select from private.course_submissions t where t.version_id=w.version_id and t.withdrawn_at is null)"#;
 
-
 const AUTHORIZED: &str = r#"select w.* from private.learning_worker_facts w where
  case w.kind
  when 'portfolio_evidence' then w.verified and (exists(select from public.user_roles u where u.user_id=w.actor and u.role in ('owner','admin','management','lecturer','senior_lecturer','client'))
@@ -216,50 +223,3 @@ const AUTHORIZED: &str = r#"select w.* from private.learning_worker_facts w wher
  and not exists(select from private.deletion_operations op where (op.kind='document' and op.target_id=d.id) or (op.kind='account' and op.status<>'completed' and op.target_id in(d.owner_id,d.uploaded_by)))
  and not exists(select from public.document_versions stored join private.deletion_storage_fences f on f.path=stored.object_path where stored.document_id=d.id and f.bucket in ('portal-clean','portal-quarantine'))))
  else false end"#;
-
-type Definition = (
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static str,
-);
-const DEFINITIONS:&[Definition]=&[
-("installation","singleton","private.installation_identity","installation_id in(select installation_id from private.learning_worker_scope)","select,update(singleton)"),
-("platform","singleton","private.platform_lms_settings","singleton and exists(select from private.learning_worker_scope where edition='internal' and run_id is not null)","select,update(singleton)"),
-("identity","id","auth.users","id in(select actor from private.learning_worker_scope)","select,update(id)"),
-("profile","id","public.profiles","id in(select actor from private.learning_worker_scope)","select,update(id)"),
-("roles","user_id,role","public.user_roles","user_id in(select actor from private.learning_worker_scope)","select,update(user_id)"),
-("course","id","public.course_runs","id in(select run_id from private.learning_worker_scope)","select,update(id)"),
-("company","id","public.organisations","id in(select r.organisation_id from private.learning_worker_scope w join public.course_runs r on r.id=w.run_id)","select,update(id)"),
-("premium","organisation_id","private.company_premium_settings","organisation_id in(select r.organisation_id from private.learning_worker_scope w join public.course_runs r on r.id=w.run_id where w.edition='internal')","select,update(organisation_id)"),
-("client","user_id","public.client_organisation_memberships","exists(select from private.learning_worker_facts w where w.actor=user_id and w.organisation_id=client_organisation_memberships.organisation_id)","select,update(user_id)"),
-("participant","user_id","private.company_participant_memberships","exists(select from private.learning_worker_facts w where w.actor=user_id and w.organisation_id=company_participant_memberships.organisation_id)","select,update(user_id)"),
-("enrolment","user_id","public.course_enrolments","exists(select from private.learning_worker_scope where actor=user_id and run_id=course_run_id)","select,update(user_id)"),
-("room","id","public.chat_rooms","id in(select room_id from private.learning_worker_scope)","select,update(id)"),
-("member","user_id","public.chat_members","exists(select from private.learning_worker_scope w where w.actor=user_id and w.room_id=chat_members.room_id)","select,update(user_id)"),
-("session","id","public.course_sessions","id in(select session_id from private.learning_worker_scope)","select,update(id)"),
-("portfolio","version_id","private.learning_portfolio_uploads","version_id in(select version_id from private.learning_worker_scope)","select,update(version_id)"),
-("h5p","version_id","private.course_h5p_packages","version_id in(select version_id from private.learning_worker_scope)","select,update(version_id)"),
-("scorm","version_id","private.course_scorm_packages","version_id in(select version_id from private.learning_worker_scope)","select,update(version_id)"),
-("submission","version_id","private.course_submissions","version_id in(select version_id from private.learning_worker_scope)","select,update(version_id)"),
-("academy","version_id","private.academy_course_material_intake","version_id in(select version_id from private.learning_worker_scope)","select,update(version_id)"),
-("lease","id,document_id,version_id","private.deletion_upload_leases",
-"exists(select from private.learning_worker_scope w where w.document_id=deletion_upload_leases.document_id and w.version_id=deletion_upload_leases.version_id
- and (w.lease=deletion_upload_leases.id or (w.lease is null and w.outcome='scanning' and exists(select from private.learning_worker_authorized a where a.digest=a.expected_sha256))))",
-"select,update(id),insert(document_id,version_id),delete"),
-("document","id,status","public.documents",
-"deleted_at is null and exists(select from private.learning_worker_authorized w where w.document_id=documents.id and w.version_id=documents.current_version_id
- and (w.outcome='scan_error' or w.digest=w.expected_sha256)
- and ((w.lease is null and w.outcome='scanning') or exists(select from private.learning_worker_lease)))","select,update(status)"),
-("version","id,status,sha256,scanner_version","public.document_versions",
-"exists(select from private.learning_worker_authorized w join private.learning_worker_document d on d.id=w.document_id
- join private.learning_worker_lease l on l.id=w.lease where w.version_id=document_versions.id and w.document_id=document_versions.document_id
- and (document_versions.status in ('scanning','quarantined','scan_error') or (document_versions.status=w.outcome and document_versions.sha256=w.digest and document_versions.scanner_version is not null)))",
-"select,update(status,sha256,scanner_version)"),
-("audit","actor_id,action,resource_id","public.audit_events",
-"exists(select from private.learning_worker_authorized w join private.learning_worker_document d on d.id=w.document_id and d.status=w.outcome
- join private.learning_worker_version v on v.id=w.version_id and v.status=w.outcome and v.sha256=w.digest and v.scanner_version=w.scanner
- where w.document_id=audit_events.resource_id and w.actor=audit_events.actor_id and ((w.outcome='clean' and action in('document.format_validated','document.scan_clean'))
- or (w.outcome='rejected' and action='document.scan_rejected')))","insert")
-];

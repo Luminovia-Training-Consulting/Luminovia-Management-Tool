@@ -708,6 +708,21 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Learning overview and scan worker writes
+
+Fourteen learning projections use typed SeaQuery builders. Customer visibility
+controls organisation and class names separately from run access. Revision
+history queries still require the approved statement. The learning file worker
+builds 23 row-lock and write projections through a typed DAO. A held lease can
+be released after revocation while result writes require current authorization.
+
+Local PostgreSQL 17 fixtures compared column metadata and grants, with 43
+learning checks including bound history requests and 45 worker comparisons.
+Changed history statements returned no rows. Rollback tests exercised lease
+release and denied document changes after revocation. The reader suite passed
+139 tests and the DAO audit suite passed 12. Worker scope, eligibility and
+window sources still require migration and live verification.
+
 ### Upload status, course reminders and learning effects
 
 Four projections and seven command definitions now use typed builders.
@@ -1478,7 +1493,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 687 files for review. The scanner matches in
+The current scan flagged 686 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
