@@ -76,6 +76,8 @@ mod changes;
 mod channels;
 #[path = "reader/chat.rs"]
 mod chat;
+#[path = "reader/chat_trigger.rs"]
+mod chat_trigger;
 #[path = "reader/chat_effects.rs"]
 mod chat_effects;
 #[path = "reader/chat_history.rs"]

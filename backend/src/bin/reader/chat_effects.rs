@@ -4,7 +4,7 @@ mod dao;
 use crate::commands::{path, setting, uid};
 pub(super) use dao::commands;
 use dao::effect;
-use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, Query, QueryBuilder};
+use sea_query::{Expr, ExprTrait, Func};
 use std::io::{self, Write};
 
 const MARKER: &str = "Luminovia Rust chat effects v1";
@@ -27,14 +27,7 @@ fn send() -> Expr {
     effect()
         .eq("send")
         .and(new("sender_id").eq(uid()))
-        .and(path().is_in([
-            "/rpc/send_message",
-            "/rpc/send_message_with_mentions",
-            "/rpc/send_chat_reply",
-            "/rpc/send_course_chat_message",
-            "/rpc/send_course_chat_attachment",
-            "/rpc/import_chat_message_drafts",
-        ]))
+        .and(path().is_in(crate::chat_write::SEND_ROUTES))
         .and(matches_setting("client_id", "luminovia.chat_write_request"))
         .and(matches_setting("room_id", "luminovia.chat_write_room"))
 }
@@ -87,56 +80,6 @@ fn hidden() -> Expr {
     new("user_id").eq(uid()).and(hide.or(clear))
 }
 
-// Validate the installed trigger before replacing it. The stock transition
-// is compared to PostgreSQL's deparsed text, never executed as an expression.
-fn verify(
-    login: &str,
-    table: &'static str,
-    name: &'static str,
-    event: &'static str,
-    func: &'static str,
-) -> String {
-    let shape = format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");
-    let stock = if name == "chat_archive_soft_deleted" {
-        " WHEN (((new.deleted_at IS NOT NULL) AND (old.deleted_at IS NULL)))"
-    } else {
-        ""
-    };
-    let definition =
-        || Expr::from(Func::cust("pg_catalog.pg_get_triggerdef").arg(Expr::col("oid")));
-    let original = definition().eq(format!("{shape}{stock} EXECUTE FUNCTION private.{func}()"));
-    let installed = Expr::from(
-        Func::cust("pg_catalog.obj_description")
-            .arg(Expr::col("oid"))
-            .arg("pg_trigger"),
-    )
-    .eq(MARKER)
-    .and(Expr::from(
-        Func::cust("pg_catalog.starts_with")
-            .arg(definition())
-            .arg(format!("{shape} WHEN ")),
-    ));
-    let trigger = Query::select()
-        .expr(Expr::val(1))
-        .from(("pg_catalog", "pg_trigger"))
-        .and_where(Expr::col("tgrelid").eq(Expr::val(table).cast_as("regclass")))
-        .and_where(Expr::col("tgname").eq(name))
-        .and_where(Expr::col("tgisinternal").not())
-        .and_where(Expr::col("tgenabled").eq("O"))
-        .and_where(
-            Expr::col("tgfoid")
-                .eq(Func::cust("pg_catalog.to_regprocedure").arg(format!("private.{func}()"))),
-        )
-        .and_where(original.or(installed))
-        .take();
-    let role: Expr = Expr::case(Expr::exists(trigger), login.to_owned())
-        .finally("")
-        .into();
-    Query::select()
-        .expr(role.cast_as("regrole"))
-        .to_string(PostgresQueryBuilder)
-}
-
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     for (name, event, func, condition) in [
         (
@@ -184,7 +127,6 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
                 matches_setting("id", "luminovia.chat_effect_target"),
             )
         };
-        let check = verify(login, table, name, event, func);
         let native = Expr::custom_keyword("SESSION_USER")
             .eq(Expr::val(login.to_owned()).cast_as("name"))
             .and(dao::gate("rust-v1"))
@@ -198,16 +140,14 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         } else {
             fallback
         };
-        let mut predicate = String::new();
-        PostgresQueryBuilder.prepare_expr(&guard, &mut predicate);
-        writeln!(
-            out,
-            "{check};
-create or replace trigger {name} {event} on {table} for each row
- when ({predicate})
- execute function private.{func}();
-comment on trigger {name} on {table} is '{MARKER}';"
-        )?;
+        crate::chat_trigger::ChatTrigger {
+            table,
+            name,
+            event,
+            func,
+            marker: MARKER,
+        }
+        .install(out, login, &guard)?;
     }
     Ok(())
 }

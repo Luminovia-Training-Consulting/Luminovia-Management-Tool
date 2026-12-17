@@ -640,6 +640,24 @@ pins. The taxonomy installer adds current DAO signatures separately and
 keeps the previous ordering. The old avatar, enrolment and taxonomy SQL
 modules have been removed. This change does not drop installed triggers.
 
+### Chat message writes
+
+The nine writer projections and 15 write definitions for messages,
+attachments, mentions, replies and revisions now use SeaQuery. Shared route
+lists bind receipt lookup, timing windows and mutation gates. The installer
+checks the installed trigger identity and state using the same builder
+for ciphertext and transactional effects. Fixed trigger DDL remains in
+`reader/chat_trigger.rs`. Unmarked writers still use the stock functions.
+
+Local PostgreSQL 17 verification against `82059eb` covered 24 views,
+ten routes and ten synthetic states. ACLs, types, view options and
+surrounding installation output matched. The test included 48 authenticated
+write attempts and eight edit and moderation checks. Two instrumented
+ciphertext triggers matched their prior firing behavior in 33 scenarios
+on both upgrade and fresh installation. Reinstallation succeeded and a
+disabled trigger was rejected. This verifies dispatch, not encryption
+inside the production trigger functions.
+
 ### Chat archives and transactional effects
 
 The eleven archive projections, five archive command groups and six
@@ -877,7 +895,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 720 files for review. The scanner matches in
+The current scan flagged 719 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
