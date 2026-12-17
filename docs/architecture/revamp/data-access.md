@@ -657,6 +657,23 @@ three bound statements under the authenticated role on both definitions
 preserved explicit zero, numeric internal fees and the agreed amount when
 no internal fee was present. Modified statements did not disclose fees.
 
+### Course drafts, job creation and assignment
+
+The reader installer builds 15 projections and 41 command definitions with
+SeaQuery. Four derived journal/activity views inherit the same gates. Course
+drafts are owner-bound. Editing uses the template owner's organisation and
+the organisation in the draft payload. Created courses use the actual run's
+organisation. Commercial presets require gross-price access as well as a
+management route. Assignment follows emergency replacements with a distinct
+recursive union so a cycle cannot keep adding previously visited jobs.
+
+An isolated PostgreSQL 17 comparison against fdf2774 covered 60 views with
+and without the command login. It checked columns, grants, view options and
+bidirectional row differences across 18 paths and 13 fixture states, including
+archived sources and revoked visibility. The SQL scanner still flags test
+assertions on rendered statements in these modules. These checks cover
+installer behavior on synthetic data, not installed permissions on KVM 1.
+
 ### Personal fee precedence and handoffs
 
 The Rust fee resolver now chooses the internal fixed total, selected amendment
