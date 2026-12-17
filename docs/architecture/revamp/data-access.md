@@ -693,6 +693,21 @@ drafts, internal assignments and attempts to change the personal fee.
 The fixture distinguished a missing run from an intact previous import.
 This verifies read and write boundaries on synthetic data only.
 
+### Course tools, learning and operational plans
+
+Sixteen planning projections and twelve lock or write definitions use
+SeaQuery. Staff selection checks active assignments, visibility and
+teaching roles. For admins, any assigned role may supply the jobs grant.
+Outline files require matching ownership, a clean version and a valid
+lowercase SHA-256 digest. Class links and contact notes remain restricted
+to the corresponding lock views. Exam and quiz facts are editor-scoped.
+
+Local PostgreSQL 17 fixtures compared all 28 definitions with `ccf5d37`
+in both writer configurations. Forty cases varied role, grant, edition,
+course, document and assessment state. Authenticated checks covered private
+workflows, mismatched creators, secondary roles, malformed digests and
+restricted contacts. No installed data was involved.
+
 ### Customer receivables
 
 The reader installer builds the ten receivable projections and 22 command
@@ -1296,7 +1311,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 699 files for review. The scanner matches in
+The current scan flagged 698 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
