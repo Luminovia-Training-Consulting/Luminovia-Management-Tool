@@ -640,6 +640,24 @@ pins. The taxonomy installer adds current DAO signatures separately and
 keeps the previous ordering. The old avatar, enrolment and taxonomy SQL
 modules have been removed. This change does not drop installed triggers.
 
+### Document access and retained files
+
+The reader now builds all fifteen file access projections and five lock
+and audit definitions with SeaQuery. Request documents retain a left join
+so an unavailable version yields no metadata. The material and readiness
+projections share the pending deletion check with separate lists of
+protected identifiers. Typed projections add the optional website attachment
+exclusion to the statement before rendering. Literal projections still
+use the legacy suffix until they are ported.
+
+Local PostgreSQL 17 verification against `dde6c12` compared 21 views
+including the journal across twelve requests and thirteen synthetic
+states. Both the writer profile with the website registry and the read-only
+profile without it matched for rows, ordered columns, types and grants.
+Another 32 authenticated audit attempts and 40 exam and retention checks
+covered actor and resource mismatches, extra time, superseded versions,
+archival, premium activation and the 100 MiB file limit.
+
 ### File verification receipts
 
 The reader installer no longer substitutes scanner receipts into query
@@ -948,7 +966,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 718 files for review. The scanner matches in
+The current scan flagged 717 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

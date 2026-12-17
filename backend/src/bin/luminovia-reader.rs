@@ -4,10 +4,8 @@
 // and installation. The name belongs to the static reader registry.
 macro_rules! built_view {
     ($name:literal, $statement:expr $(,)?) => {{
-        static QUERY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-            let query: sea_query::SelectStatement = $statement;
-            query.to_string(sea_query::PostgresQueryBuilder)
-        });
+        static QUERY: std::sync::LazyLock<crate::RenderedProjection> =
+            std::sync::LazyLock::new(|| crate::RenderedProjection::new($name, $statement));
         crate::Projection::built($name, &QUERY)
     }};
 }
@@ -379,9 +377,27 @@ use std::io::{self, Write};
 #[path = "reader/ordering.rs"]
 mod ordering;
 
+// Render both installation profiles from one statement. Adding the guard to the
+// AST keeps it outside disjunctions and before any ordering or limit clauses.
+struct RenderedProjection {
+    base: String,
+    guarded: Option<String>,
+}
+
+impl RenderedProjection {
+    fn new(name: &str, mut query: sea_query::SelectStatement) -> Self {
+        let base = query.to_string(sea_query::PostgresQueryBuilder);
+        let guarded = website_registry::protects(name).then(|| {
+            query.and_where(website_registry::attachment_guard())
+                .to_string(sea_query::PostgresQueryBuilder)
+        });
+        Self { base, guarded }
+    }
+}
+
 enum ProjectionRows {
     Literal(&'static str),
-    Built(&'static std::sync::LazyLock<String>),
+    Built(&'static std::sync::LazyLock<RenderedProjection>),
 }
 struct Projection {
     name: &'static str,
@@ -391,13 +407,20 @@ impl Projection {
     const fn new(name: &'static str, rows: &'static str) -> Self {
         Self { name, source: ProjectionRows::Literal(rows) }
     }
-    const fn built(name: &'static str, query: &'static std::sync::LazyLock<String>) -> Self {
+    const fn built(name: &'static str, query: &'static std::sync::LazyLock<RenderedProjection>) -> Self {
         Self { name, source: ProjectionRows::Built(query) }
     }
     fn rows(&self) -> &'static str {
         match self.source {
             ProjectionRows::Literal(rows) => rows,
-            ProjectionRows::Built(query) => query.as_str(),
+            ProjectionRows::Built(query) => &query.base,
+        }
+    }
+    fn excluding_attachments(&self) -> Option<std::borrow::Cow<'static, str>> {
+        match self.source {
+            ProjectionRows::Built(query) => query.guarded.as_deref().map(Into::into),
+            ProjectionRows::Literal(rows) => website_registry::protects(self.name)
+                .then(|| website_registry::excluding_attachments(rows).into()),
         }
     }
     fn emit(&self, out: &mut impl Write, login: &str) -> io::Result<()> {
@@ -1035,35 +1058,13 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
             writeln!(out, r"\else")?;
             view.emit_rows(&mut out, &login, &website_registry::empty_enquiries())?;
             writeln!(out, r"\endif")?;
-        } else if matches!(
-            view.name,
-            "training_outlines"
-                | "portable_clean_files"
-                | "learning_file_documents"
-                | "materials_resources"
-                | "timed_exam_source"
-                | "enrol_welcome_files"
-                | "academy_exam_candidates"
-                | "ws_exam_files"
-                | "book_documents"
-                | "filing_visible"
-                | "filing_shared"
-                | "filing_delivery"
-                | "filing_evidence"
-                | "comment_teaching_outline"
-                | "access_file_exam"
-                | "notice_course_files"
-        ) {
+        } else if let Some(guarded) = view.excluding_attachments() {
             writeln!(
                 out,
                 r"select to_regclass('private.website_enquiry_attachments') is not null as website_registry \gset
 \if :website_registry"
             )?;
-            view.emit_rows(
-                &mut out,
-                &login,
-                &website_registry::excluding_attachments(view.rows()),
-            )?;
+            view.emit_rows(&mut out, &login, &guarded)?;
             writeln!(out, r"\else")?;
             view.emit(&mut out, &login)?;
             writeln!(out, r"\endif")?;

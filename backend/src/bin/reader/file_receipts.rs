@@ -3,7 +3,7 @@
 use luminovia_backend::file_verification::{
     ACADEMY_FORMAT, FILE_VALIDATION_RECEIPT, SCANNER_PREFIX,
 };
-use sea_query::{Expr, ExprTrait, Query, extension::postgres::PgBinOper};
+use sea_query::{Expr, ExprTrait, Func, Query, extension::postgres::PgBinOper};
 
 const CUSTOMER_EDITIONS: [&str; 2] = ["customer-managed", "customer-self-hosted"];
 
@@ -73,6 +73,35 @@ pub(super) fn chat_attachment(internal: Expr, run: Expr, receipt: Expr) -> Expr 
         .and(Expr::col(("v", "sha256")).is_not_null())
         .and(unfenced())
         .and(internal.or(external))
+}
+
+/// Include the entire resource scope when a pending deletion contains a resource entry.
+pub(super) fn material_deletion<const N: usize>(
+    targets: [(&'static str, &'static str); N],
+) -> Expr {
+    let course_resources = Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_function(
+                Func::cust("pg_catalog.jsonb_array_elements").arg(Expr::col(("op", "scope"))),
+                "e",
+            )
+            .and_where(
+                Expr::col("e")
+                    .binary(PgBinOper::CastJsonField, "table")
+                    .eq("private.course_resources"),
+            )
+            .take(),
+    );
+    let related_target = Expr::col(("op", "target_id")).is_in(targets.map(Expr::col));
+    Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", "deletion_operations"), "op")
+            .and_where(Expr::col(("op", "status")).ne("completed"))
+            .and_where(related_target.or(course_resources))
+            .take(),
+    )
 }
 
 #[cfg(test)]

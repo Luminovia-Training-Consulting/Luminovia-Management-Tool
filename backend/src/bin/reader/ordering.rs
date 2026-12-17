@@ -125,14 +125,14 @@ pub(super) fn ordered<'a>(groups: &[&'a [Projection]]) -> io::Result<Vec<&'a Pro
 
 #[test]
 fn quoted_builder_dependencies_precede_their_consumers() {
-    static CONSUMER: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-        sea_query::Query::select()
-            .column("run_id")
-            .from(("private", "exam_source"))
-            .to_string(sea_query::PostgresQueryBuilder)
-    });
     let views = [
-        Projection::built("exam_reader", &CONSUMER),
+        built_view!(
+            "exam_reader",
+            sea_query::Query::select()
+                .column("run_id")
+                .from(("private", "exam_source"))
+                .take()
+        ),
         Projection::new("exam_source", ""),
         Projection::new("dashboard_reader", ""),
     ];

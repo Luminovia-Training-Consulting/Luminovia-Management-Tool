@@ -1,7 +1,7 @@
 //! File projections used by the readiness reader. Keep all document exclusion
 //! and ownership checks in the typed query so callers cannot broaden scope.
 use sea_query::{
-    Expr, ExprTrait, Func, JoinType, Query, SelectStatement, extension::postgres::PgBinOper,
+    Expr, ExprTrait, JoinType, Query, SelectStatement, extension::postgres::PgBinOper,
 };
 
 pub(super) fn start_job_files() -> SelectStatement {
@@ -251,43 +251,17 @@ pub(super) fn start_materials() -> SelectStatement {
         )
         .and_where(not_exists_doc("accounting_customer_invoices"))
         .and_where(not_exists_doc("accounting_customer_credit_notes"))
-        .and_where(material_deletion().not())
+        .and_where(
+            crate::file_receipts::material_deletion([
+                ("x", "id"),
+                ("v", "id"),
+                ("r", "id"),
+                ("d", "id"),
+                ("d", "owner_id"),
+                ("d", "uploaded_by"),
+                ("r", "organisation_id"),
+            ])
+            .not(),
+        )
         .take()
-}
-
-fn material_deletion() -> Expr {
-    let course_resources = Expr::exists(
-        Query::select()
-            .expr(Expr::val(1))
-            .from_function(
-                Func::cust("pg_catalog.jsonb_array_elements").arg(Expr::col(("op", "scope"))),
-                "e",
-            )
-            .and_where(
-                Expr::col("e")
-                    .binary(PgBinOper::CastJsonField, "table")
-                    .eq("private.course_resources"),
-            )
-            .take(),
-    );
-    let related_target = Expr::col(("op", "target_id")).is_in(
-        [
-            ("x", "id"),
-            ("v", "id"),
-            ("r", "id"),
-            ("d", "id"),
-            ("d", "owner_id"),
-            ("d", "uploaded_by"),
-            ("r", "organisation_id"),
-        ]
-        .map(Expr::col),
-    );
-    Expr::exists(
-        Query::select()
-            .expr(Expr::val(1))
-            .from_as(("private", "deletion_operations"), "op")
-            .and_where(Expr::col(("op", "status")).ne("completed"))
-            .and_where(related_target.or(course_resources))
-            .take(),
-    )
 }
