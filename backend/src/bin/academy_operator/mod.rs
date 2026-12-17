@@ -14,6 +14,8 @@ use contract::{Result, Terms, require, validate_terms};
 mod licence;
 mod licence_dao;
 mod profile_dao;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) mod recovery;
 mod session_dao;
 mod status;
 mod status_dao;

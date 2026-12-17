@@ -32,6 +32,16 @@ async fn main() {
         }
         return;
     }
+    if args.first().is_some_and(|s| s == "--recovery") {
+        match academy_operator::recovery::run(&args[1..]) {
+            Ok(receipt) => println!("{receipt}"),
+            Err(reason) => {
+                eprintln!("{reason}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if let [mode] = args.as_slice() {
         if mode == "--browser-inventory" {
             if let Err(reason) = academy_registry::sbom_build::run() {

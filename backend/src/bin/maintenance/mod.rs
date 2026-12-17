@@ -4,14 +4,14 @@ pub(crate) mod alerts;
 pub(crate) mod auth_events;
 pub(crate) mod baseline;
 mod chat;
+#[cfg(target_os = "linux")]
+pub(crate) mod checkpoint;
 mod dao;
 pub(crate) mod database_dao;
 #[cfg(target_os = "linux")]
-pub(crate) mod checkpoint;
+pub(crate) mod database_socket;
 #[cfg(target_os = "linux")]
 pub(crate) mod update_backup;
-#[cfg(target_os = "linux")]
-pub(crate) mod database_socket;
 use dao::Batch;
 pub(crate) mod edge_groups;
 pub(crate) mod health_policy;
@@ -28,13 +28,16 @@ pub(crate) mod preflight;
 mod provision;
 pub(crate) mod publication;
 pub(crate) mod push;
+pub(crate) mod recovery_key;
 #[cfg(unix)]
 pub(crate) mod relay_env;
 pub(crate) mod release_health;
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) mod reset_live;
+mod retention;
 pub(crate) mod runtime_images;
 mod schedule_dao;
 mod scheduler;
-mod retention;
 #[cfg(target_os = "linux")]
 pub(crate) mod setup;
 pub(crate) use provision::emit;
