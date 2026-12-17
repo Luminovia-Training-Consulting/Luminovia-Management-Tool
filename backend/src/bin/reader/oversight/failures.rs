@@ -47,19 +47,7 @@ pub(super) fn oversight_failures() -> SelectStatement {
         .and_where(Expr::col(("d", "state")).is_in(["failed", "uncertain"]))
         .and_where(Expr::col(("d", "finished_at")).is_not_null())
         .and_where(scalar_field("oversight_actor", "mail"))
-        .and_where(Expr::col(("n", "kind")).is_in([
-            "session_reminder",
-            "course_preparation_updated",
-            "course_question",
-            "course_answer",
-            "course_resource_shared",
-            "course_quiz_published",
-            "course_attendance_updated",
-            "course_schedule_changed",
-            "academy_course_enrolled",
-            "course_completion_issued",
-            "course_completion_revoked",
-        ]))
+        .and_where(Expr::col(("n", "kind")).is_in(crate::channels::course_mail_kinds()))
         .take()
 }
 

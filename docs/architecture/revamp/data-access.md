@@ -708,6 +708,24 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed delivery settings and mail writer
+
+Six delivery and retry views and eighteen command targets use SeaQuery.
+Mail diagnostics and retries share eleven eligible event kinds. Email
+and push inserts require the reminder occurrence to match. Push also
+requires the active device and its current consent generation. The mail
+writer uses a typed privilege probe and the enclosing installer transaction.
+This removes duplicate transaction boundaries while retaining the lock
+timeout and the restricted Vault grants.
+
+PostgreSQL 17 matched 816 results against c3d02a4f across 17 scenarios,
+three routes and sixteen readable views. Each build passed scoped device
+and quiet-hour updates and eight outbox insertion tests. The local Vault
+fixture used test tables and a stub create_secret function. It rejected
+ten invalid role configurations per build and passed six SMTP and IMAP
+reference checks per build, including stale and wrong-purpose references.
+No real credentials, delivery providers or production settings were used.
+
 ### Typed course and assignment notices
 
 The remaining eight learning and eighteen assignment projections use
@@ -1915,7 +1933,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 678 files for review. The scanner matches in
+The current scan flagged 676 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
