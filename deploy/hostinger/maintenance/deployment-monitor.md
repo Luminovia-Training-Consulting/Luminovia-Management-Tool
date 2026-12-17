@@ -35,12 +35,23 @@ The monitor can observe a release but cannot install it. Frontend, Auth and
 REST probes run concurrently against the fixed HTTPS origin. Redirects and
 HTTP proxies are disabled. The release check and all probe bodies are bounded.
 
-The packaged systemd service calls Rust directly. Hosts with the previous
-unit copied into `/etc/systemd/system` use a launcher at the original Python
-path until the unit is replaced. It executes only the monitor subcommand.
-Both paths use the same lock, status file, incident identity and restart
-cooldown. Keep one timer. Stop the timer and let any running observation
-finish before replacing the unit. Do not remove the private status file.
+The native package contains the direct Rust service and the existing timer.
+Before updating a host with a copied Python unit, stop the timer and let any
+running observation finish. On an existing native installation, replace the
+unit with the reviewed native service from the installed package, reload
+systemd and verify the effective command, including local overrides. Use
+the installation steps below. Keep one timer and preserve the private status
+file, incident identity and restart cooldown.
+
+The updated storage controller checks the effective service before downtime
+and again before retiring a recorded launcher. The Rust verifier accepts a
+single direct invocation with `--deployment-monitor --once`, optionally
+followed by `--recover-stateless`. A stale configuration, a Python or shell
+wrapper or additional commands require operator review. Absent and masked
+services stay inactive. Only the exact historical launcher with a recorded
+installation path can be removed. Locally changed scripts remain untouched.
+Older controllers may leave an unused launcher on disk. Check the actual
+unit when upgrading those hosts.
 
 For a verified schema 4 or 5 installation, use these commands for local status
 and one diagnostic observation. Only `--status` is offline and it requires a

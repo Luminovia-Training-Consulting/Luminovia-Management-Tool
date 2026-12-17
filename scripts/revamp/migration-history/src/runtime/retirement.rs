@@ -98,6 +98,8 @@ pub(super) fn plan(input: &Value) -> io::Result<Value> {
             return Err(io::Error::other("inconsistent delivery worker inventory"));
         }
     }
+    // Only the two transitional Edge profiles retain the standalone monitor.
+    paths.remove("deploy/hostinger/maintenance/deployment_monitor.py");
     super::owners::storage_paths(paths.into_iter())?;
     let owners = super::owners::declarations(if delivery { 2 } else { 1 })?;
     Ok(json!({"omit":omit,"owners":owners}))

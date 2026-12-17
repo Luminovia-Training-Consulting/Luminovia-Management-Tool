@@ -235,13 +235,14 @@ function fixture(t) {
     return {root, put, release};
 }
 
-test("Edge-free releases require the Rust monitor even when legacy monitor inputs exist", (t) => {
+test("native packages retire the Python monitor while keeping installed unit paths", (t) => {
     const {root, put} = fixture(t);
     const dir = "deploy/hostinger/maintenance/";
-    const launcher = dir + "native-monitor-launcher.py";
     const unit = dir + "luminovia-deployment-monitor-native.service";
     const monitor = dir + "deployment_monitor.py";
     const service = dir + "luminovia-deployment-monitor.service";
+    const timer = dir + "luminovia-deployment-monitor.timer";
+    const launcher = dir + "native-monitor-launcher.py";
     const upstream = "deploy/hostinger/supabase/upstream/volumes/api/envoy/";
     put(upstream + "untracked.yaml", "unexpected");
     put(upstream + "cds.yaml", "legacy functions cluster");
@@ -261,8 +262,10 @@ test("Edge-free releases require the Rust monitor even when legacy monitor input
     }
     assert.equal(files.get(monitor), join(root, monitor));
     assert.equal(files.get(service), join(root, service));
-    assert.throws(() => collectRuntimeFiles(root, new Map(), true), /native-monitor-launcher/);
-    put(launcher, readFileSync(join(repositoryRoot, launcher)));
+    assert.equal(files.get(timer), join(root, timer));
+    assert.equal(transitional.get(monitor), join(root, monitor));
+    assert.equal(transitional.get(service), join(root, service));
+    assert.throws(() => collectRuntimeFiles(root, new Map(), true), {code: "ENOENT", path: join(root, unit)});
     put(unit, readFileSync(join(repositoryRoot, unit)));
     for (const file of [monitor, service, "scripts/mail-relay.py", "deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc"]) {
         rmSync(join(root, file));
@@ -274,12 +277,19 @@ test("Edge-free releases require the Rust monitor even when legacy monitor input
     assert(native.has(upstream + "envoy.yaml"));
     assert(!native.has(upstream + "cds.yaml"));
     assert(!native.has(upstream + "lds.template.yaml"));
-    assert.equal(native.get(monitor), join(root, launcher));
+    assert(!native.has(monitor));
     assert.equal(native.get(service), join(root, unit));
+    assert.equal(native.get(timer), join(root, timer));
+    assert(![...native.values()].includes(join(root, launcher)));
     assert.match(readFileSync(native.get(service), "utf8"), /ExecStart=.*rust\/luminovia-maintenance --deployment-monitor/);
-    assert.match(readFileSync(native.get(monitor), "utf8"), /os\.execv\(binary,/);
     assert(!native.has("scripts/mail-relay.py"));
     assert(!native.has("deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc"));
+
+    put(launcher, "old launcher from a previous checkout");
+    put(monitor, "legacy monitor from a previous checkout");
+    const rebuilt = new Map();
+    collectRuntimeFiles(root, rebuilt, true);
+    assert.deepEqual(rebuilt, native);
 });
 
 test("database bootstrap inventory matches the checked-in mounts and excludes development files", () => {

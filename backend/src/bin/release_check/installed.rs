@@ -236,12 +236,15 @@ mod linux {
                     if !relay {
                         return Err("installation_profile_mismatch");
                     }
-                    // Earlier native packages included the disabled reset tool.
-                    // It may be present in upgrade evidence, never in the candidate.
+                    // Earlier packages included reset tools and a Python monitor launcher.
+                    // Accept these only in historical installation evidence.
                     let previous = files
                         .iter()
                         .filter_map(Value::as_str)
-                        .filter(|path| !native_inputs::LEGACY_RESET.contains(path));
+                        .filter(|path| {
+                            !native_inputs::LEGACY_RESET.contains(path)
+                                && *path != "deploy/hostinger/maintenance/deployment_monitor.py"
+                        });
                     native_inputs::validate(previous, Some(compose))
                         .map_err(|_| "installation_profile_mismatch")?;
                 }

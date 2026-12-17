@@ -133,12 +133,13 @@ fn runtime(profile: &str) -> io::Result<Value> {
         }
     }
     for &path in OPTIONAL_FILES {
-        // Preserve the installed systemd paths, including the thin launcher
-        // used by hosts whose service definition predates the native monitor.
+        // Native packages replace the Python unit with the native unit. Keep
+        // the Python monitor only in non-native packages; installed historical
+        // inventories are checked independently by the runtime owner code.
+        if native && path == "deploy/hostinger/maintenance/deployment_monitor.py" {
+            continue;
+        }
         let source = match (native, path) {
-            (true, "deploy/hostinger/maintenance/deployment_monitor.py") => {
-                Some("deploy/hostinger/maintenance/native-monitor-launcher.py")
-            }
             (true, "deploy/hostinger/maintenance/luminovia-deployment-monitor.service") => {
                 Some("deploy/hostinger/maintenance/luminovia-deployment-monitor-native.service")
             }
@@ -255,16 +256,36 @@ mod tests {
             }
             let monitor = files
                 .iter()
-                .find(|r| r[0] == "deploy/hostinger/maintenance/deployment_monitor.py")
-                .unwrap();
-            assert_eq!(monitor[2], !native);
-            assert_eq!(
-                monitor[1]
-                    .as_str()
-                    .unwrap()
-                    .ends_with("native-monitor-launcher.py"),
-                native
-            );
+                .find(|r| r[0] == "deploy/hostinger/maintenance/deployment_monitor.py");
+            if native {
+                assert!(monitor.is_none());
+                assert!(files.contains(&json!([
+                    "deploy/hostinger/maintenance/luminovia-deployment-monitor.service",
+                    "deploy/hostinger/maintenance/luminovia-deployment-monitor-native.service",
+                    false
+                ])));
+                assert!(files.contains(&json!([
+                    "deploy/hostinger/maintenance/luminovia-deployment-monitor.timer",
+                    "deploy/hostinger/maintenance/luminovia-deployment-monitor.timer",
+                    false
+                ])));
+            } else {
+                let monitor = monitor.unwrap();
+                assert_eq!(
+                    monitor,
+                    &json!([
+                        "deploy/hostinger/maintenance/deployment_monitor.py",
+                        "deploy/hostinger/maintenance/deployment_monitor.py",
+                        true
+                    ])
+                );
+                for path in [
+                    "deploy/hostinger/maintenance/luminovia-deployment-monitor.service",
+                    "deploy/hostinger/maintenance/luminovia-deployment-monitor.timer",
+                ] {
+                    assert!(files.contains(&json!([path, path, true])));
+                }
+            }
         }
         assert!(runtime("unknown").is_err());
     }

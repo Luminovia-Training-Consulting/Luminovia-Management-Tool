@@ -78,6 +78,9 @@ MIGRATION_STATEMENT_TIMEOUT_MS = 180_000
 MIGRATION_TRANSACTION_TIMEOUT_MS = 240_000
 MIGRATION_BATCH_TIMEOUT_SECONDS = 900
 CAPTURE_PLAN = "deploy/hostinger/backups/database-queries.json"
+MONITOR_SCRIPT = "deploy/hostinger/maintenance/deployment_monitor.py"
+MONITOR_SERVICE = "deploy/hostinger/maintenance/luminovia-deployment-monitor.service"
+MONITOR_LAUNCHER_HASH = "93c1adfd6b26b41faeeba123454dbd332bf6b78653ef75857a514e98bd066a66"
 OLD_SUMMARY = "deploy/hostinger/backups/database-summary.sql"
 OLD_SUMMARY_HASH = "3d61275808ecf0a67d10887f7a1435aa75603a4c8f0e597728b8966c31ba109b"
 NATIVE_COMPOSE_RETIREMENTS = {
@@ -2686,9 +2689,20 @@ class NativeRelease:
             "/run/luminovia-storage-verifier", *args,
         ]
 
+    def verify_monitor_unit(self, stage):
+        facts = self.host.command([
+            "systemctl", "show", "--all", "--property=LoadState,NeedDaemonReload,ExecStart",
+            "luminovia-deployment-monitor.service",
+        ], timeout=10)
+        if self.verify_storage_facts(stage, facts.decode("utf-8"), "--verify-monitor-unit") != b"native-monitor-unit-v1\n":
+            raise UpdateError("native_monitor_unit_review_required")
+
     def verify_baseline(self, stage, manifest):
         if manifest["migrations"] or not check_prefix(manifest, ()):
             raise UpdateError("storage_only_requires_migration_free_release")
+        inputs = {item["path"] for item in manifest["files"]}
+        if MONITOR_SERVICE in inputs and MONITOR_SCRIPT not in inputs:
+            self.verify_monitor_unit(stage)
         # Bind the deployed Caddyfile to the candidate API's own registry.
         # Reject missing, unhandled or misrouted calls before any downtime.
         gateway = (Path(stage) / "deploy/hostinger/Caddyfile").read_text(encoding="utf-8")
@@ -3748,7 +3762,7 @@ class Updater:
         return assets
 
     # Capture the complete rollback map before atomically replacing any runtime source.
-    def copy_runtime(self, tree, manifest, rollback, original, *, omitted, deferred, delivery_only=False):
+    def copy_runtime(self, tree, manifest, rollback, original, *, omitted, deferred, delivery_only=False, native=None):
         retirements = []
         if self.native_only and self.native_only.storage_only:
             previous = self.state.get("installedEdgeHashes", {})
@@ -3765,6 +3779,13 @@ class Updater:
             # recorded installation. Local changes never match the old pin.
             if CAPTURE_PLAN in incoming and OLD_SUMMARY in installed:
                 candidates[OLD_SUMMARY] = OLD_SUMMARY_HASH
+            if MONITOR_SCRIPT in installed and MONITOR_SCRIPT not in incoming and MONITOR_SERVICE in incoming:
+                # Check the effective unit again under the update lock before
+                # retiring only the known launcher, never an edited monitor.
+                if not native:
+                    raise UpdateError("native_monitor_unit_review_required")
+                native.verify_monitor_unit(tree)
+                candidates[MONITOR_SCRIPT] = MONITOR_LAUNCHER_HASH
             native_compose = self.native_compose_tree(tree)
             for name, expected in deferred.items():
                 if name in NATIVE_COMPOSE_RETIREMENTS and (
@@ -4122,7 +4143,7 @@ class Updater:
                     self.native_only.unchanged()
                 runtime_mutated = True
                 self.copy_runtime(stage, manifest, rollback, original, omitted=omitted, deferred=deferred,
-                                  delivery_only=bool(native and native.delivery_only))
+                                  delivery_only=bool(native and native.delivery_only), native=native)
                 # Reconcile both services that remained running while writers
                 # stopped; normal up preserves unchanged containers.
                 self.compose("backend", ["up", "-d", "--wait", "db", "mailpit"])

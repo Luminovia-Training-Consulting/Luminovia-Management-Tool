@@ -66,7 +66,6 @@ fn host_tool(path: &str) -> bool {
                 | "maintenance/pg_preflight.py"
                 | "maintenance/atomic_recovery.py"
                 | "backups/complete_backup.py"
-                | "maintenance/deployment_monitor.py"
         )
     )
 }

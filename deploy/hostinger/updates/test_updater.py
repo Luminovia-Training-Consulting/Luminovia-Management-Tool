@@ -399,7 +399,7 @@ class MigrationTests(unittest.TestCase):
             gateway = stage / "deploy/hostinger/Caddyfile"
             gateway.parent.mkdir(parents=True)
             gateway.write_text("fixture")
-            manifest = {"migrations": [], "installedMigrationPrefix": u.KVM_PREFIX}
+            manifest = {"files": [], "migrations": [], "installedMigrationPrefix": u.KVM_PREFIX}
             for unexpected in [b"", b"unexpected", None, b"\xff"]:
                 def verify(_stage, payload, action):
                     if action == "--verify-storage-routes":
@@ -980,6 +980,40 @@ class InstallationTests(unittest.TestCase):
             facts = ({"deploy/hostinger/Caddyfile": True}, [], [(path, True)])
             with self.assertRaisesRegex(u.UpdateError, "inconsistent_native_activation_plan"):
                 host.activation_plan("stage", native, facts, False, [], False, "old")
+
+    def test_monitor_retirement_requires_unit_review_inventory_and_exact_launcher(self):
+        for recorded, edited, allowed in ((True, False, True), (False, False, True),
+                                          (True, True, True), (True, False, False)):
+            with self.subTest(recorded=recorded, edited=edited, allowed=allowed), tempfile.TemporaryDirectory() as directory:
+                host = FakeUpdater(instance(directory))
+                host.native_only = SimpleNamespace(storage_only=True, no_edge=True)
+                host.state["installedRuntimeFiles"] = [u.MONITOR_SCRIPT] if recorded else []
+                tree = Path(directory) / "incoming"
+                service = tree / u.MONITOR_SERVICE
+                service.parent.mkdir(parents=True)
+                service.write_bytes(b"unit")
+                script = host.source / u.MONITOR_SCRIPT
+                script.parent.mkdir(parents=True, exist_ok=True)
+                script.write_bytes(b"edited" if edited else b"fixture")
+                saved = Path(directory) / "old"
+                def review(stage):
+                    self.assertEqual(stage, tree)
+                    if not allowed:
+                        raise u.UpdateError("unit review failed")
+                with patch.object(u, "MONITOR_LAUNCHER_HASH", hashlib.sha256(b"fixture").hexdigest()):
+                    def activate():
+                        host.copy_runtime(tree, {"files": [{"path": u.MONITOR_SERVICE}]}, saved, {},
+                                          omitted=set(), deferred={}, native=SimpleNamespace(verify_monitor_unit=review))
+                    if allowed:
+                        activate()
+                    else:
+                        with self.assertRaisesRegex(u.UpdateError, "unit review failed"):
+                            activate()
+                if recorded and allowed and not edited:
+                    self.assertFalse(script.exists())
+                    self.assertEqual((saved / u.MONITOR_SCRIPT).read_bytes(), b"fixture")
+                else:
+                    self.assertEqual(script.read_bytes(), b"edited" if edited else b"fixture")
 
     def test_older_native_compose_manifest_can_still_ship_its_initializers(self):
         with tempfile.TemporaryDirectory() as directory:

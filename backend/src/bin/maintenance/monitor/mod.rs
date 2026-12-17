@@ -8,6 +8,7 @@ mod health;
 mod installed;
 mod notify;
 mod recovery;
+pub(crate) mod unit;
 
 use jiff::Timestamp;
 use serde_json::{Value, json};

@@ -216,7 +216,6 @@ mod tests {
                 "deploy/hostinger/Caddyfile",
                 "deploy/hostinger/compose.yml",
                 "deploy/hostinger/updates/updater.py",
-                "deploy/hostinger/maintenance/deployment_monitor.py",
             ]
             .map(String::from),
         );
@@ -247,6 +246,7 @@ mod tests {
             "supabase/functions/files/index.ts",
             "deploy/hostinger/selfhost/runtime/index.ts",
             "deploy/hostinger/legacy/worker.py",
+            "deploy/hostinger/maintenance/deployment_monitor.py",
             "deploy/hostinger/legacy/worker.PYC",
             "deploy/hostinger/legacy/worker.mjs",
             "deploy/hostinger/legacy/worker.sql",
