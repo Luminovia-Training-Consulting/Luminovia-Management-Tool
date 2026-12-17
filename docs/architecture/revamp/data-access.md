@@ -657,6 +657,23 @@ three bound statements under the authenticated role on both definitions
 preserved explicit zero, numeric internal fees and the agreed amount when
 no internal fee was present. Modified statements did not disclose fees.
 
+### Directory, account administration and class placement
+
+SeaQuery now builds 19 read projections and 49 command definitions for the
+catalogue and class placement. The placement join keeps the assignment
+version visible to an authorised teacher while withholding class details
+until disclosure. A write requires a manager or client, the selected run and
+its organisation. Unassigning a class remains possible. Self-service expertise
+edits still require an authenticated POST and exclude verified links.
+
+On PostgreSQL 17, the installer output was compared with 347756f for 70
+views including two journal projections. Both command-login modes matched
+on grants, column metadata and row sets over 10 paths, 11 fixture states
+and three alternate target combinations. Authenticated checks covered
+disclosure, fenced courses, own-account restrictions, directory notes,
+expertise access, valid assignment and removal, and rejected cross-company
+or wrong-run writes. This was an isolated fixture with synthetic records.
+
 ### Course drafts, job creation and assignment
 
 The reader installer builds 15 projections and 41 command definitions with
@@ -1130,7 +1147,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 709 files for review. The scanner matches in
+The current scan flagged 708 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
