@@ -649,8 +649,20 @@ delivery-slot join. The reader still applies its conditional website
 attachment guard when the optional registry exists. A subsequent change replaced the final nine readiness
 projections, bringing all 21 to typed builders. Installation now renders
 the optional website attachment exclusion once for 16 projections and
-uses a typed empty UUID result when enquiries are unavailable. Readiness
-write policies and other installation wrappers still need conversion.
+uses a typed empty UUID result when enquiries are unavailable. The 12 readiness
+write groups now build their route and row predicates with SeaQuery.
+The offline installer renders a group predicate once and reuses a buffer
+for the row predicates. The shared installer still emits PostgreSQL DDL
+for updatable security-barrier views, check options, journal companions
+and fixed column privileges. Other command groups still use literal
+predicates. PostgreSQL continues to enforce these access controls.
+
+Local PostgreSQL 17 verification against `ac7a78a` compared 34 writable
+views and the signed audit companion across 14 paths and four actor states.
+Writer-enabled and read-only installations matched in column metadata,
+grants and view options. All 44 authenticated write attempts across both
+versions and modes had the expected outcomes, including cross-user and
+wrong-route denials. These checks used synthetic data.
 
 A separate local PostgreSQL 17 run against `6b56083` compared those nine
 views across 13 states (117 bidirectional comparisons, including column
@@ -810,7 +822,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 724 files for review. The scanner matches in
+The current scan flagged 723 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

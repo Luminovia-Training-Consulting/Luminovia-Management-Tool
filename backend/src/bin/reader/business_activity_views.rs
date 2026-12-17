@@ -373,7 +373,7 @@ pub(crate) fn activity_view(
     gate: &str,
     permission: &str,
     name: &str,
-    (_, fields, table, restriction, permissions): super::super::commands::Definition,
+    (_, fields, table, restriction, permissions): super::super::commands::Definition<&str>,
     enabled: bool,
 ) -> io::Result<()> {
     type Shape = (&'static str, &'static str, &'static str);

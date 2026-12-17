@@ -2,13 +2,12 @@
 //! offline installer sees these descriptors. HTTP data never enters the DDL.
 use std::io::{self, Write};
 
-pub(super) type Definition = (
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static str,
-);
+use sea_query::{Expr, PostgresQueryBuilder, QueryBuilder};
+
+// Only the row restriction varies. Relation, column and grant descriptors
+// are fixed at compile time, including in the signed journal companions.
+pub(super) type Definition<R = &'static str> =
+    (&'static str, &'static str, &'static str, R, &'static str);
 
 pub(super) struct Commands<'a, W> {
     out: &'a mut W,
@@ -49,40 +48,117 @@ impl<'a, W: Write> Commands<'a, W> {
         permission: &str,
         definitions: &[Definition],
     ) -> io::Result<()> {
-        for &(suffix, fields, table, restriction, permissions) in definitions {
-            let name = format!("{prefix}{suffix}");
-            self.reserve(&name)?;
-            let gate = &self.gate;
-            writeln!(
-                self.out,
-                "create or replace view private.{name} with (security_barrier=true) as
+        for &definition in definitions {
+            self.install_one(prefix, permission, definition)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn install_built(
+        &mut self,
+        prefix: &'static str,
+        permission: Expr,
+        definitions: &[Definition<Expr>],
+    ) -> io::Result<()> {
+        let mut gate = String::new();
+        PostgresQueryBuilder.prepare_expr(&permission, &mut gate);
+        let mut row = String::new();
+        for (suffix, fields, table, restriction, permissions) in definitions {
+            row.clear();
+            PostgresQueryBuilder.prepare_expr(restriction, &mut row);
+            self.install_one(prefix, &gate, (suffix, fields, table, &row, permissions))?;
+        }
+        Ok(())
+    }
+
+    fn install_one(
+        &mut self,
+        prefix: &str,
+        permission: &str,
+        (suffix, fields, table, restriction, permissions): Definition<&str>,
+    ) -> io::Result<()> {
+        let name = format!("{prefix}{suffix}");
+        self.reserve(&name)?;
+        let gate = &self.gate;
+        writeln!(
+            self.out,
+            "create or replace view private.{name} with (security_barrier=true) as
                 select {fields} from {table}
                 where {gate} and ({permission}) and ({restriction}) with local check option;
                 revoke all on private.{name} from public,anon,service_role,authenticated;"
-            )?;
-            super::admin_activity::source(
+        )?;
+        super::admin_activity::source(
+            self.out,
+            gate,
+            permission,
+            &name,
+            (suffix, fields, table, restriction, permissions),
+            self.enabled,
+        )?;
+        super::writers::activity_view(
+            self.out,
+            gate,
+            permission,
+            &name,
+            (suffix, fields, table, restriction, permissions),
+            self.enabled,
+        )?;
+        if self.enabled {
+            writeln!(
                 self.out,
-                gate,
-                permission,
-                &name,
-                (suffix, fields, table, restriction, permissions),
-                self.enabled,
+                "grant {permissions} on private.{name} to authenticated;"
             )?;
-            super::writers::activity_view(
-                self.out,
-                gate,
-                permission,
-                &name,
-                (suffix, fields, table, restriction, permissions),
-                self.enabled,
-            )?;
-            if self.enabled {
-                writeln!(
-                    self.out,
-                    "grant {permissions} on private.{name} to authenticated;"
-                )?;
-            }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sea_query::ExprTrait;
+
+    #[test]
+    fn built_commands_keep_the_login_gate_outside_both_disjunctions() {
+        let definitions = [
+            (
+                "first",
+                "id",
+                "public.profiles",
+                Expr::col("active").or(Expr::col("staff")),
+                "select",
+            ),
+            (
+                "second",
+                "id",
+                "public.profiles",
+                Expr::col("active"),
+                "select",
+            ),
+        ];
+        for login in [None, Some("writer")] {
+            let mut out = Vec::new();
+            let mut commands = Commands::new(&mut out, login);
+            let permission = Expr::col("manager").or(Expr::col("lecturer"));
+            commands
+                .install_built("sample_", permission, &definitions)
+                .unwrap();
+            assert!(commands.reserve("sample_first").is_err());
+            let text = String::from_utf8(out).unwrap();
+            let gate = if login.is_some() {
+                "session_user='writer'::name"
+            } else {
+                "false"
+            };
+            for restriction in [r#""active" OR "staff""#, r#""active""#] {
+                assert!(text.contains(&format!(
+                    r#"where {gate} and ("manager" OR "lecturer") and ({restriction}) with local check option;"#
+                )), "{text}");
+            }
+            assert_eq!(
+                text.matches("grant select on").count(),
+                if login.is_some() { 2 } else { 0 }
+            );
+        }
     }
 }

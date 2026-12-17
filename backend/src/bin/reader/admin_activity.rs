@@ -40,7 +40,7 @@ pub(super) fn source(
     login: &str,
     permission: &str,
     name: &str,
-    (_, fields, table, restriction, grants): Definition,
+    (_, fields, table, restriction, grants): Definition<&str>,
     enabled: bool,
 ) -> io::Result<()> {
     let mut statements = audits()
