@@ -191,6 +191,28 @@ class FakeUpdater(u.Updater):
 
 
 # Archive cases exercise actual temporary bytes and dangerous entries before installation writes.
+class NativeSocketTests(unittest.TestCase):
+    def test_operator_pin_and_guard_protocol(self):
+        release = object.__new__(u.NativeRelease)
+        release.socket_logins = ("luminovia_reader",)
+        release.guard_digest = "a" * 64
+        guard = SimpleNamespace(parents=[], lstat=lambda: SimpleNamespace(
+            st_uid=0, st_nlink=1, st_mode=0o100700))
+        with patch.object(u, "Path", return_value=guard), patch.object(u, "digest") as digest, patch.object(release, "host", create=True) as host:
+            digest.return_value = "b" * 64
+            with self.assertRaises(u.UpdateError):
+                release.check_socket()
+            host.command.assert_not_called()
+            digest.return_value = release.guard_digest
+            host.command.return_value = b""
+            with self.assertRaises(u.UpdateError):
+                release.check_socket()
+            host.command.return_value = b"native-database-socket-v1\n"
+            release.check_socket()
+            host.command.assert_called_with(
+                [str(guard), "--database-socket", "--check", "luminovia_reader"], timeout=120)
+
+
 class ArchiveTests(unittest.TestCase):
     def test_real_archive_verifies_every_byte_without_extractall(self):
         with tempfile.TemporaryDirectory() as directory:

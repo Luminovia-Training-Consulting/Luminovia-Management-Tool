@@ -1,4 +1,4 @@
-# Optional only after native-database.py --prepare and operator approval.
+# Optional only after the Rust socket guard runs --prepare and operator approval.
 # Compose replaces command lists. Keep these options aligned with selfhost/compose.yml.
 services:
   db:

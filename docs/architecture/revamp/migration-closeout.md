@@ -15,8 +15,8 @@ Die zehn Aufgaben stehen im [Aufgabenregister](control/tasks.json). Der lokale P
 | [MIG-04 · Installation und Update](closeout-install.md) | Worker 4 | Neuinstallation sowie Update eines unterstützten Releases mit Testdaten. Konten, Rechte, Dateien, Finanzen, Journale und ausstehende Jobs abgleichen. Schema 5 mit geprüftem Bootstrap belegen. |
 | [MIG-05 · Datenbank](closeout-database.md) | Worker 5 | Installierten Katalog, effektive Rechte und externe oder dynamische Aufrufer prüfen. Alte Routinen und Adapter erst nach Ersatz und Nutzungsnachweis entfernen. |
 | [MIG-06 · Betriebswerkzeuge](closeout-ops.md) | Worker 6 | Updater, Paketbau, Monitoring, Reset, Backup, Recovery und Academy-Offboarding auf native Werkzeuge umstellen. Den H5P-Player und Browsercode im Frontend erhalten. |
-| MIG-07 · 7 SQL-Dateien | Worker 5 | Die verbleibenden 7 der ursprünglich 15 SQL-Dateien ersetzen und aus allen Verbrauchern entfernen. Neuinstallation und Update erneut prüfen. |
-| MIG-08 · Ältere Supabase-Komponenten | Worker 1 und 3 | Edge-Dienste, alte Auth-, Storage- und RPC-Adapter in allen Paketen und Installationsprofilen ablösen. |
+| MIG-07 · Eigene SQL-Quellen | Worker 5 | Eigene SQL-Quellen und Altpfade durch Rust-DAOs ersetzen. Neuinstallation und Update prüfen. Unveränderte Supabase-Dateien bleiben erhalten. |
+| MIG-08 · Ältere Supabase-Komponenten | Worker 1 und 3 | Eigene Edge-Dienste, Auth-, Storage- und RPC-Adapter sowie eigene Backend-Worker in JavaScript, TypeScript und Python durch Rust ersetzen. Unveränderte Supabase-Komponenten und Frontend bleiben ausgenommen. |
 | MIG-09 · Übergangspfade | Worker 2 und 6 | Alle Ausweichpfade für alte Aufrufer, Paketformate und Worker inventarisieren. Umschaltung und kontrollierte Ablehnung veralteter Aufrufe prüfen, dann Kompatibilitätscode entfernen. |
 | [MIG-10 · KVM 1](retained-data.md) | Integration und Datenbetrieb | Datenübernahme einschließlich Storage und fachlicher Zuordnung vollständig abgleichen. Installiertes Release, effektive Rechte und laufende Dienste auf der einzigen Produktionsinstanz bestätigen. |
 
@@ -75,21 +75,14 @@ Für jedes Arbeitspaket gelten die [Kriterien zur Framework- und DAO-Auswahl](da
 
 Der Rust-Paketbau liefert die SeaQuery-Abfragen als geprüftes Abfragepaket aus. Bei einem Wechsel wird die alte SQL-Datei nur bei nachgewiesener Installation und unverändertem Inhalt entfernt. Der [lokale Datenbanktest](closeout-install.md) prüfte die Erstbefüllung mit 784 Migrationen und das Update von 18 auf 784 mit Testdaten. Die vollständige Installation einschließlich Dienste, das Update einer repräsentativen Bestandskopie und der KVM-1-Abgleich bleiben offen.
 
-## Sieben eigenständige SQL-Dateien verbleiben
+## Sieben unveränderte Supabase-Initialisierer außerhalb des Migrationsumfangs
 
 Der Paketbau und die Aktivierung verwenden dieselbe Liste der drei optionalen Initialisierer. Der [lokale Konfigurationstest](../../../backend/examples/selfhost_check/standalone.rs) prüft anhand des Paketmanifests, dass nach dem Anwenden der Overlays nur die vier vorgesehenen Quellen an ihren bisherigen Zielen eingebunden sind. Die sieben Dateien gehören zum geprüften Supabase-Quellstand. Ob auf KVM 1 Dienste oder externe Aufrufer die optionalen Datenbankobjekte nutzen, bleibt zu prüfen.
 
-Gezählt mit `git ls-files` und Endung `.sql`. Die ersten sieben Pfade sind relativ zu `deploy/hostinger/supabase/upstream/`. Die Zuständigkeiten beschreiben die fachliche Abnahme. Die Tageshonorar-Prüfung wurde nach dem Vergleich aller 5.768 Fälle durch einen Rust-Test ersetzt.
+Alle mit `git ls-files '*.sql'` erfassten Dateien liegen unter `deploy/hostinger/supabase/upstream/volumes/db/`. Die folgende Tabelle dokumentiert den Ersatz eigener Dateien.
 
-| Datei | Zuständigkeit | Ersatz und Nachweis vor Entfernung |
+| Eigene Quelle | Zuständigkeit | Nachweis |
 | --- | --- | --- |
-| `volumes/db/_supabase.sql` | Supabase-Betrieb | Die Sicherungsprüfung und das PostgreSQL-Upgrade benötigen die Systemdatenbank. Bereitstellung und Eigentümer im unterstützten Bootstrap nachweisen. |
-| `volumes/db/jwt.sql` | Auth-Betrieb | JWT-Laufzeit über unterstützte Konfiguration setzen und Tokenablauf prüfen. |
-| `volumes/db/logs.sql` | Supabase-Betrieb | Profil 5 läuft laut Compose ohne Logflare und dieses Skript. Vor Entfernung die Nutzung von `_analytics` in anderen Profilen prüfen. |
-| `volumes/db/pooler.sql` | Supabase-Betrieb | Profil 5 enthält weder Supavisor noch dieses Skript. Externe Pooler und die Nutzung von `_supavisor` in anderen Profilen prüfen. |
-| `volumes/db/realtime.sql` | Supabase-Betrieb | Schema `_realtime` und Zustellung an berechtigte Abonnenten nachweisen. |
-| `volumes/db/roles.sql` | Sicherheitsbetrieb | Rollen und Geheimnisse über unterstützte Provisionierung setzen, effektive Rechte und Anmeldung prüfen. |
-| `volumes/db/webhooks.sql` | Backend und Betrieb | Profil 5 lässt den Initialisierer aus. Vor Entfernung alle installierten `pg_net`-Aufrufer und Zustellpfade mit dem Rust-Webhook-Worker abgleichen. |
 | `backend/examples/catalogue_inventory.rs` | Datenbetrieb | SQL-Datei nach bytegleichem Vergleich auf drei Testdatenbanken entfernt. |
 | [`catalogue_dependencies.rs`](../../../backend/examples/catalogue_dependencies.rs) | Datenbetrieb | Der Rust-Export ersetzt die SQL-Datei. Alle Kanten mit dem historischen Export auf derselben Testdatenbank vergleichen. |
 | `backend/examples/catalogue_access.rs` | Sicherheitsbetrieb | SQL-Exporter entfernt. Drei lokale Vergleiche der Berechtigungsmatrix waren bytegleich. |
@@ -97,7 +90,7 @@ Gezählt mit `git ls-files` und Endung `.sql`. Die ersten sieben Pfade sind rela
 | Academy-Export (SQL-Testdatei entfernt) | Qualitätssicherung | Der Datenbanktest nutzt den Rust-Operator und dessen Filter. Die Abfragen stehen in `backend/src/bin/academy_export/*_dao.rs`. |
 | Tageshonorar-Test (entfernt) | Finanzen | Ersetzt durch `backend/tests/platform_daily.rs`. Alle 5.768 Fälle stimmen mit der PostgreSQL-17-Referenz überein. |
 
-Sieben Datenbankdateien sind direkt in `deploy/hostinger/supabase/upstream/docker-compose.yml` eingebunden. Für technische Supabase-Initialisierung vor einer Entfernung sowohl Neuinstallation als auch Aktualisierung mit Bestandsdaten nachweisen. Zusätzlich enthält `supabase/migration-history.gz` **784 SQL-Manifesteinträge**. `scripts/migration-history.mjs`, `scripts/revamp/migration-history/src/sources.rs` und `scripts/academy-installation.mjs` verwenden das Archiv. Zuerst einen geprüften aktuellen Ausgangsstand für Installation, Aktualisierung und Testaufbau schaffen. Dann Archiv, alte Wiederholungswege und Referenzen gemeinsam ablösen.
+Sieben Datenbankdateien sind direkt in `deploy/hostinger/supabase/upstream/docker-compose.yml` eingebunden. Zusätzlich enthält `supabase/migration-history.gz` **784 SQL-Manifesteinträge**. `scripts/migration-history.mjs`, `scripts/revamp/migration-history/src/sources.rs` und `scripts/academy-installation.mjs` verwenden das Archiv. Zuerst einen geprüften aktuellen Ausgangsstand für Installation, Aktualisierung und Testaufbau schaffen. Dann Archiv, alte Wiederholungswege und Referenzen gemeinsam ablösen.
 
 Der Paketbau übernimmt die geprüften Startdateien aus Rust. Im Verzeichnis `scripts/revamp/migration-history` führt `cargo test --locked --test optional_services -- --ignored` diese Inhalte in einem lokalen Testcluster aus. Für den vollständigen Webhook-Test mit installiertem `pg_net` vor dem Aufruf `LUMINOVIA_TEST_PG_NET=1` setzen. Dann prüft der Test auch den Ereignistrigger `issue_pg_net_access`. Ohne Erweiterung prüft er nur Schema und Funktionsdefinition des Webhook-Skripts. Beide Varianten liefen lokal mit PostgreSQL 17. Der Abgleich der installierten Profile auf KVM 1 steht aus.
 

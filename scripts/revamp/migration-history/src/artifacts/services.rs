@@ -56,7 +56,6 @@ const COMMON: &[&str] = &[
     "native-removal-auth.yml",
     "native-database.conf",
     "native-database.md",
-    "native-database.py",
     "native-database.yml",
     "native-mail.yml",
     "luminovia-finance.service.d/mail-admin.conf",

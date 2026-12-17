@@ -2142,6 +2142,7 @@ class NativeRelease:
         self.units.extend(self.timers)
         if "webhook" in self.deliveries:
             self.units.append("luminovia-webhook.service")
+        self.guard_digest = env.get("PORTAL_RUST_DB_GUARD_SHA256", "")
         self.socket_logins = ()
         if self.database_socket(env):
             for name in self.SCHEDULES:
@@ -2157,9 +2158,8 @@ class NativeRelease:
         # supply its own replacement for the program executed as root.
         files = {f["path"]: f["sha256"] for f in manifest["files"]}
         prefix = "deploy/hostinger/finance/native-database."
-        self.guard_digest = files.get(prefix + "py")
         overlay = self.host.source / (prefix + "yml")
-        if (not self.guard_digest or overlay.is_symlink() or not overlay.is_file()
+        if (not re.fullmatch(r"[a-f0-9]{64}", self.guard_digest) or overlay.is_symlink() or not overlay.is_file()
                 or digest(overlay) != files.get(prefix + "yml")):
             raise UpdateError("native_database_socket_review_required")
         self.check_socket()
@@ -2182,7 +2182,7 @@ class NativeRelease:
     def check_socket(self):
         if not self.socket_logins:
             return
-        guard = Path("/usr/local/libexec/luminovia-native-database.py")
+        guard = Path("/usr/local/libexec/luminovia-native-database")
         try:
             for directory in guard.parents:
                 info = directory.lstat()
@@ -2192,7 +2192,9 @@ class NativeRelease:
             if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1
                     or stat.S_IMODE(info.st_mode) != 0o700 or digest(guard) != self.guard_digest):
                 raise UpdateError("unsafe_native_database_guard")
-            self.host.command(["/usr/bin/python3", "-I", str(guard), "--check", *self.socket_logins], timeout=120)
+            result = self.host.command([str(guard), "--database-socket", "--check", *self.socket_logins], timeout=120)
+            if result != b"native-database-socket-v1\n":
+                raise UpdateError("invalid_native_database_guard_response")
         except (OSError, UpdateError) as error:
             raise UpdateError("native_database_socket_check_failed") from error
 

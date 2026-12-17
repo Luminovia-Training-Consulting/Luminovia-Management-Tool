@@ -6,6 +6,8 @@ pub(crate) mod baseline;
 mod chat;
 mod dao;
 pub(crate) mod database_dao;
+#[cfg(target_os = "linux")]
+pub(crate) mod database_socket;
 use dao::Batch;
 pub(crate) mod edge_groups;
 pub(crate) mod health_policy;

@@ -10,7 +10,7 @@ directories, a server password, or a copy of the self-host environment.
 ## Prerequisites
 
 * Review the base Compose command and the pinned image against
-  `native-database.py`. The guard is for the default x86-64 KVM project,
+  `backend/src/bin/maintenance/database_socket/server.rs`. The guard is for the default x86-64 KVM project,
   rootful Docker without user namespace mapping, port 5432, database
   `postgres` and the existing socket at `/var/run/postgresql`. It discovers
   the PostgreSQL UID from the running container. The Linux client group is
@@ -32,9 +32,15 @@ directories, a server password, or a copy of the self-host environment.
   services. Keep all normal users, the Edge runtime and Docker-facing
   services out of it. Follow the individual Rust provisioning instructions
   for each NOINHERIT login and its private password file.
-* Stage the reviewed helper as root-owned, mode 0700, outside the mutable
-  source tree, at `/usr/local/libexec/luminovia-native-database.py`.
-  Run it only from a root operator session with isolated Python. It reads
+* Before updating a socket-enabled host, install a separately reviewed Linux
+  build of `luminovia-maintenance` (feature `finance-db`) as a regular
+  root-owned file, mode 0700, at `/usr/local/libexec/luminovia-native-database`.
+  Pin its independently verified lowercase SHA-256 in the private
+  `selfhost.env` as `PORTAL_RUST_DB_GUARD_SHA256`. Review the overlay
+  comment change against the installed file and reconcile the approved
+  overlay before the update. A missing pin or changed overlay blocks updates
+  with `PORTAL_RUST_DB_SOCKET=1`. Never promote a staged binary automatically.
+  Use PostgreSQL 17 psql in the database container. The Rust guard reads
   selected metadata through the fixed local Docker socket and prints no
   credentials. The guard performs no grants, authentication changes or
   service activation.
@@ -49,7 +55,7 @@ directories, a server password, or a copy of the self-host environment.
    the option. The following example illustrates two logins.
 
    ```sh
-   python3 -I /usr/local/libexec/luminovia-native-database.py --prepare luminovia_reader luminovia_command
+   /usr/local/libexec/luminovia-native-database --database-socket --prepare luminovia_reader luminovia_command
    ```
 
    Preparation requires a healthy base container. It creates a closed,
@@ -90,8 +96,8 @@ dedicated login in the managed runtime inventory. The updater includes
 `luminovia_maintenance` and `luminovia_publication` for their enabled timers.
 
 The updater only runs `--check`. It never prepares, opens or repairs the
-gate. It requires the installed helper and overlay to match the reviewed
-release and blocks automatic database configuration or image changes.
+gate. It checks the helper against the operator pin and the overlay against
+the release manifest and blocks automatic database configuration or image changes.
 Rehearse those changes under separate operator maintenance behind a closed
 gate, then repeat handover. The isolated database image probe strips the
 additional socket option and mounts only copies of data and configuration.
