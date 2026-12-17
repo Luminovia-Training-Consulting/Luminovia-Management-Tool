@@ -76,14 +76,19 @@ fn trigger_comment() -> Expr {
 }
 
 /// Only compile-time installer descriptors may supply table and event names.
-pub(super) struct Trigger {
-    pub table: &'static str,
-    pub name: &'static str,
-    pub event: &'static str,
-    pub function: &'static str,
-    pub guard: Guard,
+pub(super) struct Trigger<'a> {
+    pub table: &'a str,
+    pub name: &'a str,
+    pub event: &'a str,
+    pub function: &'a str,
+    pub guard: Guard<'a>,
 }
-pub(super) enum Guard {
+pub(super) enum Guard<'a> {
+    Participant {
+        digest: &'a str,
+        args: &'a str,
+        marker: &'a str,
+    },
     Activity {
         digest: &'static str,
         key: &'static str,
@@ -101,14 +106,15 @@ pub(super) enum Guard {
         legacy: Option<(&'static str, &'static str)>,
     },
 }
-impl Trigger {
+impl Trigger<'_> {
     fn seal(&self, login: &str) -> Expr {
-        let (label, version) = match self.guard {
-            Guard::Activity { .. } => ("business activity", 1),
-            Guard::Commission { .. } => (self.name, 1),
-            _ => (self.name, 2),
+        let (label, version, owner) = match self.guard {
+            Guard::Activity { .. } => ("business activity", 1, login),
+            Guard::Commission { .. } => (self.name, 1, login),
+            Guard::Participant { marker, .. } => (self.name, 1, marker),
+            _ => (self.name, 2, login),
         };
-        Expr::val(format!("Luminovia Rust {label} {login} v{version} "))
+        Expr::val(format!("Luminovia Rust {label} {owner} v{version} "))
             .concatenate(signature_hash(trigger_definition()))
     }
     fn row(&self) -> SelectStatement {
@@ -124,12 +130,14 @@ impl Trigger {
             self.name, self.event, self.table
         );
         let args = match self.guard {
+            Guard::Participant { args, .. } => args.to_owned(),
             Guard::Activity { key, filter, .. } => format!("'{key}', '{filter}'"),
             _ => String::new(),
         };
         let call = format!("EXECUTE FUNCTION private.{}({args})", self.function);
         let mut accepted = trigger_definition().eq(format!("{shape}{original_when} {call}"));
         let (digest, legacy) = match self.guard {
+            Guard::Participant { digest, .. } => (Some(digest), None),
             Guard::Claim { financial } => {
                 (None, financial.then_some(("claim_ledger", "allocation")))
             }
@@ -179,7 +187,7 @@ impl Trigger {
 #[cfg(test)]
 mod tests {
     use super::{Guard, Trigger, function};
-    fn claim(financial: bool) -> Trigger {
+    fn claim(financial: bool) -> Trigger<'static> {
         Trigger {
             table: "public.job_claims",
             name: "claim_guard",

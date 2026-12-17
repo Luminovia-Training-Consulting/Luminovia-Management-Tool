@@ -17,6 +17,26 @@ pub(super) fn worker_fingerprint(prior: &[&'static str], queries: &[&str]) -> St
     command_gate(historical(prior).chain(current(queries)))
 }
 
+pub(super) fn signed_worker(prior: &[&'static str], queries: &[&str]) -> sea_query::Expr {
+    use sea_query::{ExprTrait, Func};
+    assert!(!prior.is_empty() || !queries.is_empty());
+    let pins = historical(prior)
+        .chain(current(queries))
+        .map(Cow::into_owned);
+    crate::trigger_catalogue::signature_hash(Func::cust("pg_catalog.current_query").into())
+        .is_in(pins)
+}
+
+pub(super) fn worker_session(login: &str, service: bool) -> sea_query::Expr {
+    use sea_query::{Expr, ExprTrait};
+    if service {
+        return crate::worker_login::worker_session(login);
+    }
+    Expr::custom_keyword("SESSION_USER")
+        .eq(Expr::val(login).cast_as("name"))
+        .and(Expr::custom_keyword("CURRENT_USER").eq(Expr::custom_keyword("SESSION_USER")))
+}
+
 fn current<'a>(queries: &'a [&'a str]) -> impl Iterator<Item = Cow<'static, str>> + 'a {
     queries.iter().map(|q| Cow::Owned(activity_fingerprint(q)))
 }
@@ -105,26 +125,26 @@ impl Trigger<'_> {
         } else {
             format!(" WHEN ({original})")
         };
-        let shape = format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");
-        let call = format!("EXECUTE FUNCTION private.{function}({args})");
-        let seal = format!(
-            "'Luminovia Rust {name} {marker} v1 '||encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex')"
-        );
+        let trigger = crate::trigger_verification::Trigger {
+            table,
+            event,
+            name,
+            function,
+            guard: crate::trigger_verification::Guard::Participant {
+                digest,
+                args,
+                marker,
+            },
+        };
+        let verification = trigger.verify(login, &previous);
+        let comment = trigger.comment(login);
         writeln!(
             out,
-            r#"select (case when exists(select from pg_trigger t where t.tgrelid='{table}'::regclass
- and t.tgname='{name}' and not t.tgisinternal and t.tgenabled='O'
- and t.tgfoid='private.{function}()'::regprocedure
- and encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex')='{digest}'
- and (pg_get_triggerdef(t.oid)=$original${shape}{previous} {call}$original$
- or (starts_with(pg_get_triggerdef(t.oid),$start${shape} WHEN $start$)
- and obj_description(t.oid,'pg_trigger')=({seal}))))
- then '{login}' else '' end)::regrole;
+            r#"{verification};
 create or replace trigger {name} {event} on {table} for each row
  when ({retained}(pg_trigger_depth()=0 and ({eligible})) is not true)
- {call};
-select format('comment on trigger {name} on {table} is %L',{seal})
- from pg_trigger t where t.tgrelid='{table}'::regclass and t.tgname='{name}'
+ EXECUTE FUNCTION private.{function}({args});
+{comment}
  \gexec"#
         )
     }

@@ -48,7 +48,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     }
 
     let restriction = membership::audit();
-    crate::audit_producers::IDENTITY.direct_source(out, login, restriction.clone())?;
+    crate::audit_producers::IDENTITY.source(out, login, restriction.clone())?;
     let audit = Query::select()
         .columns(["actor_id", "action", "resource_id", "details"])
         .from(("public", "audit_events"))

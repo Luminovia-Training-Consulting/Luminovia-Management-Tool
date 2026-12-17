@@ -133,26 +133,9 @@ revoke all on private.removal_assignment_links from public,anon,authenticated,se
  and id in(select job_id from private.removal_assignment_release) with local check option"#,
             "select,update(status,capacity)",
         ),
-        (
-            "audit",
-            r#"select actor_id,action,resource_id,details from public.audit_events a
- where a.actor_id=auth.uid() and a.action='assignment.deletion.applied' and exists(
- select from private.removal_assignment_release x join public.jobs j on j.id=x.job_id
- where j.status<>'archived' and x.job_id=a.resource_id and a.details->>'operation_id'=x.operation_id::text
- and jsonb_typeof(a.details->'remaining_confirmed')='number'
- and a.details-'operation_id'-'remaining_confirmed'='{}'::jsonb) with local check option"#,
-            "insert(actor_id,action,resource_id,details)",
-        ),
     ] {
         writeln!(out,"create or replace view private.removal_assignment_{name} with(security_barrier=true) as {query};
  revoke all on private.removal_assignment_{name} from public,anon,authenticated,service_role,\"{login}\";")?;
-        if name == "audit" {
-            super::audit_producers::REMOVAL.source(
-                out,
-                login,
-                query,
-            )?;
-        }
         if !grants.is_empty() {
             writeln!(
                 out,
@@ -160,5 +143,61 @@ revoke all on private.removal_assignment_links from public,anon,authenticated,se
             )?;
         }
     }
-    Ok(())
+    use sea_query::{
+        Expr, ExprTrait, Func, JoinType, PostgresQueryBuilder, Query,
+        extension::postgres::PgBinOper,
+    };
+    let details = Expr::col(("a", "details"));
+    let released = Query::select()
+        .expr(1)
+        .from_as(("private", "removal_assignment_release"), "x")
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "jobs"),
+            "j",
+            Expr::col(("j", "id")).equals(("x", "job_id")),
+        )
+        .and_where(Expr::col(("j", "status")).ne("archived"))
+        .and_where(Expr::col(("x", "job_id")).equals(("a", "resource_id")))
+        .and_where(
+            details
+                .clone()
+                .binary(PgBinOper::CastJsonField, "operation_id")
+                .eq(Expr::col(("x", "operation_id")).cast_as("text")),
+        )
+        .and_where(
+            Func::cust("pg_catalog.jsonb_typeof")
+                .arg(
+                    details
+                        .clone()
+                        .binary(PgBinOper::GetJsonField, "remaining_confirmed"),
+                )
+                .eq("number"),
+        )
+        .and_where(
+            details
+                .sub("operation_id")
+                .sub("remaining_confirmed")
+                .eq(Expr::val("{}").cast_as("jsonb")),
+        )
+        .take();
+    let filter = Expr::col(("a", "actor_id"))
+        .eq(crate::commands::uid())
+        .and(Expr::col(("a", "action")).eq("assignment.deletion.applied"))
+        .and(Expr::exists(released));
+    let audit = Query::select()
+        .columns(["actor_id", "action", "resource_id", "details"])
+        .from_as(("public", "audit_events"), "a")
+        .and_where(filter.clone())
+        .to_string(PostgresQueryBuilder);
+    writeln!(
+        out,
+        r#"create or replace view private.removal_assignment_audit with(security_barrier=true) as {audit} with local check option;
+ revoke all on private.removal_assignment_audit from public,anon,authenticated,service_role,"{login}";"#
+    )?;
+    super::audit_producers::REMOVAL.source(out, login, filter)?;
+    writeln!(
+        out,
+        r#"grant insert(actor_id,action,resource_id,details) on private.removal_assignment_audit to "{login}";"#
+    )
 }

@@ -204,19 +204,46 @@ insert into portal_publication.schedule(family) values ('course'),('job');"#
  where e.course_run_id=t.target and (e.course_content_version is null or e.course_content_version=r.version)) with local check option"#,
         "select,update(course_content_version)",
     )?;
-    view(w, "audit", AUDIT_ROWS, "insert")?;
+    let audit = sea_query::Query::select()
+        .columns(["actor_id", "action", "resource_id", "details"])
+        .from_as(("public", "audit_events"), "a")
+        .and_where(audit_filter())
+        .to_string(sea_query::PostgresQueryBuilder);
+    view(
+        w,
+        "audit",
+        &format!("{audit} with local check option"),
+        "insert",
+    )?;
     audit_views(w)?;
     super::job_views::install(w)?;
     writeln!(w, "commit;")
 }
-const AUDIT_ROWS: &str = r#"select actor_id,action,resource_id,details from public.audit_events a
- where exists(select from portal_publication.target t where t.target=a.resource_id
- and ((a.actor_id is null and ((t.family='course' and a.action='course.content.review_blocked') or
- (t.family='job' and a.action='job.publication.blocked'))) or (a.actor_id=t.actor and
- ((t.family='course' and a.action='course.content.published') or (t.family='job' and a.action='job.lifecycle.published')))))
- with local check option"#;
+fn audit_filter() -> sea_query::Expr {
+    use sea_query::{Expr, ExprTrait, Query};
+    let event = |family: &str, action: &str| {
+        Expr::col(("t", "family"))
+            .eq(family)
+            .and(Expr::col(("a", "action")).eq(action))
+    };
+    let blocked = Expr::col(("a", "actor_id")).is_null().and(
+        event("course", "course.content.review_blocked")
+            .or(event("job", "job.publication.blocked")),
+    );
+    let published = Expr::col(("a", "actor_id")).equals(("t", "actor")).and(
+        event("course", "course.content.published").or(event("job", "job.lifecycle.published")),
+    );
+    Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("portal_publication", "target"), "t")
+            .and_where(Expr::col(("t", "target")).equals(("a", "resource_id")))
+            .and_where(blocked.or(published))
+            .take(),
+    )
+}
 fn audit_views(w: &mut impl Write) -> io::Result<()> {
-    audit_producers::PUBLICATION.source(w, LOGIN, AUDIT_ROWS)?;
+    audit_producers::PUBLICATION.source(w, LOGIN, audit_filter())?;
     audit_producers::PUBLICATION.target(w, LOGIN)?;
     audit_producers::install(w, LOGIN)
 }

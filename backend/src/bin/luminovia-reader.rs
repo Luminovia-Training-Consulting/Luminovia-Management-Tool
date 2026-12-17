@@ -14,6 +14,8 @@ macro_rules! built_view {
 mod exam_papers;
 #[path = "common/outline_dao.rs"]
 mod outline_dao;
+#[path = "common/statement_digest.rs"]
+mod statement_digest;
 #[path = "common/training_dao.rs"]
 mod training_dao;
 #[path = "reader/academy.rs"]

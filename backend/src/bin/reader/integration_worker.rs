@@ -68,12 +68,7 @@ pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()>
         view(out, name, &query, rights)?;
     }
     view(out, "audit", &audit::audit(), "insert")?;
-    view(
-        out,
-        "journal_source",
-        &audit::journal(login)?,
-        "insert(actor_id,action,resource_id,details),select(id,actor_id,action,resource_id,created_at)",
-    )?;
+    crate::audit_producers::INTEGRATION.source(out, login, audit::restriction())?;
     for (name, query, rights) in [
         ("rooms", audit::rooms(), "select,update(id)"),
         (

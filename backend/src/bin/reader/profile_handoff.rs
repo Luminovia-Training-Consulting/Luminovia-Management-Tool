@@ -141,12 +141,19 @@ fn ready(login: &str, key: &str) -> String {
                 .or(Expr::exists(profile).not()),
         )
         .take();
-    check(gate.and(Expr::exists(incompatible).not()).and(auth_hook(
+    check(
+        gate.and(Expr::exists(incompatible).not())
+            .and(password_hook()),
+    )
+}
+
+pub(super) fn password_hook() -> Expr {
+    auth_hook(
         "portal_z_password_setup_after_auth_change",
         "AFTER INSERT OR UPDATE",
         "track_auth_account_password_setup",
         PASSWORD,
-    )))
+    )
 }
 
 /// Disabling profile provisioning on a site that has handed off signup would

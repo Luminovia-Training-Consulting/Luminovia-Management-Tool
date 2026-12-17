@@ -1,4 +1,6 @@
 use super::participant_hooks::{Trigger, worker_fingerprint};
+use crate::participant_hooks::{signed_worker, worker_session};
+use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
 use std::io::{self, Write};
 const PUSH_PINS: &[&str] = &[
     "323322292cd21d2b6e90039262d13038f52f1df5a9c0767f42a233153f1d14dc",
@@ -34,11 +36,27 @@ pub(super) fn install(out: &mut impl Write, login: &str, push: bool) -> io::Resu
     let eligible = format!("{role} and {}", delivery_fingerprint(push));
     // Pin only the legacy definition chain that registered delivery actions.
     // Never invoke the legacy audit policy during native provisioning.
-    let actions = states
-        .iter()
-        .map(|s| format!("'{argument}{s}'"))
-        .collect::<Vec<_>>()
-        .join(",");
+    let actions = states.iter().map(|state| format!("{argument}{state}"));
+    let signed = if push {
+        signed_worker(
+            PUSH_PINS,
+            &luminovia_backend::invoice_repository::mail_worker::relay_signatures().push,
+        )
+    } else {
+        signed_worker(
+            WEBHOOK_PINS,
+            &[luminovia_backend::invoice_repository::webhook_finish_signature()],
+        )
+    };
+    let rows = Query::select()
+        .columns(["id", "action", "resource_id", "created_at"])
+        .from(("private", "administration_activity"))
+        .and_where(worker_session(login, push))
+        .and_where(signed)
+        .and_where(Expr::col("actor_id").is_null())
+        .and_where(Expr::col("action").is_in(actions))
+        .and_where(Expr::col("resource_id").is_not_null())
+        .to_string(PostgresQueryBuilder);
     let list = states
         .iter()
         .map(|s| format!("'{s}'::text"))
@@ -51,9 +69,7 @@ pub(super) fn install(out: &mut impl Write, login: &str, push: bool) -> io::Resu
         out,
         r#"
 create or replace view private.{view} with(security_barrier=true) as
- select id,action,resource_id,created_at from private.administration_activity
- where session_user='{login}'::name and {eligible} and actor_id is null
- and action in ({actions}) and resource_id is not null with local check option;
+ {rows} with local check option;
  revoke all on private.{view} from public,anon,authenticated,service_role;
  grant insert(id,action,resource_id,created_at),select(id) on private.{view} to {grantee};"#
     )?;

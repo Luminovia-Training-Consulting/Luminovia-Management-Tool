@@ -2,7 +2,7 @@ use crate::commands::member;
 use sea_query::extension::postgres::PgBinOper;
 use sea_query::{Expr, ExprTrait, Query, SelectStatement};
 
-fn restriction() -> Expr {
+pub(super) fn restriction() -> Expr {
     let details = |field| Expr::col("details").binary(PgBinOper::CastJsonField, field);
     let target = Query::select()
         .columns(["issued_by", "course"])
@@ -30,24 +30,6 @@ pub(super) fn audit() -> SelectStatement {
         .from(("public", "audit_events"))
         .and_where(restriction())
         .take()
-}
-pub(super) fn journal(login: &str) -> std::io::Result<SelectStatement> {
-    let command = crate::audit_producers::INTEGRATION.service_command()?;
-    Ok(Query::select()
-        .columns([
-            "id",
-            "actor_id",
-            "action",
-            "resource_id",
-            "details",
-            "created_at",
-        ])
-        .from(("public", "audit_events"))
-        .and_where(crate::worker_login::worker_session(login))
-        .and_where(Expr::from(sea_query::Func::cust("pg_catalog.pg_trigger_depth")).eq(0))
-        .and_where(command)
-        .and_where(restriction())
-        .take())
 }
 pub(super) fn rooms() -> SelectStatement {
     Query::select()

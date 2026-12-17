@@ -1,15 +1,6 @@
 //! Read-only catalogue queries for trigger installation and inventory.
+pub(super) use crate::statement_digest::signature_hash;
 use sea_query::{Expr, ExprTrait, Func, JoinType::InnerJoin, Order, Query, SelectStatement};
-pub(super) fn signature_hash(source: Expr) -> Expr {
-    Expr::from(
-        Func::cust("pg_catalog.encode")
-            .arg(
-                Func::cust("pg_catalog.sha256")
-                    .arg(Func::cust("pg_catalog.convert_to").arg(source).arg("UTF8")),
-            )
-            .arg("hex"),
-    )
-}
 
 fn scalar(query: SelectStatement) -> Expr {
     Expr::SubQuery(None, Box::new(query.into()))

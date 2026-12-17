@@ -6,6 +6,8 @@ use crate::participant_hooks::{Trigger, fingerprint, worker_fingerprint};
 use luminovia_backend::invoice_repository::identity_worker::identity_transition_signatures;
 use luminovia_backend::invoice_repository::mail_worker::relay_signatures;
 
+use crate::participant_hooks::{signed_worker, worker_session};
+use sea_query::{Expr, ExprTrait, Func, JoinType, PostgresQueryBuilder, Query};
 use std::io::{self, Write};
 
 // SHA-256 of the exact pre-DAO wire statements from c01753d. Scope these
@@ -110,23 +112,49 @@ pub(super) fn paired(out: &mut impl Write, login: &str, h: &Hook) -> io::Result<
     } else {
         render(api, &old_worker)
     };
+    let journal = Func::cust("pg_catalog.to_regclass").arg("private.journal_event");
+    let description = Func::cust("pg_catalog.obj_description")
+        .arg(journal)
+        .arg("pg_class");
+    let owner = Func::cust("pg_catalog.substring")
+        .arg(description)
+        .arg("^Luminovia Rust audit producer v1 ([a-z_][a-z0-9_]{0,62})$");
+    let state_api = Query::select()
+        .expr_as(
+            Func::coalesce([Expr::from(owner), Expr::val(login)]),
+            "state_api",
+        )
+        .to_string(PostgresQueryBuilder);
+    let relation = format!("private.{table}");
+    let original = format!(
+        "CREATE TRIGGER {name} AFTER {event} ON {relation} FOR EACH ROW EXECUTE FUNCTION private.{routine}()"
+    );
+    let mut probe = crate::trigger_verification::verified_probe(
+        &relation,
+        name,
+        routine,
+        &original,
+        [
+            "luminovia_state_v1",
+            "luminovia_state_mixed",
+            "luminovia_state_prior",
+            "luminovia_state_legacy_worker",
+            "luminovia_state_next",
+        ],
+    );
+    let body = Func::cust("pg_catalog.pg_get_functiondef").arg(Expr::col(("t", "tgfoid")));
+    probe.and_where(crate::trigger_catalogue::signature_hash(body.into()).eq(*digest));
+    let verification = crate::trigger_verification::role_check(login, Expr::exists(probe));
     writeln!(
         out,
-        r#"select coalesce(substring(obj_description(to_regclass('private.journal_event'),'pg_class')
- from '^Luminovia Rust audit producer v1 ([a-z_][a-z0-9_]{{0,62}})$'),'{login}') as state_api \gset
+        r#"{state_api} \gset
 create trigger luminovia_state_v1 after {event} on private.{table} for each row
  when ((session_user=:'state_api'::name and {original_gate}) is not true) execute function private.{routine}();
 create trigger luminovia_state_mixed {mixed};
 create trigger luminovia_state_prior {prior};
 create trigger luminovia_state_legacy_worker {prior_worker};
 create trigger luminovia_state_next {handler};
-select (case when exists(select from pg_trigger t where t.tgrelid='private.{table}'::regclass and t.tgname='{name}'
- and t.tgenabled='O' and not t.tgisinternal and t.tgfoid='private.{routine}()'::regprocedure
- and encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex')='{digest}'
- and (pg_get_triggerdef(t.oid)=$original$CREATE TRIGGER {name} AFTER {event} ON private.{table} FOR EACH ROW EXECUTE FUNCTION private.{routine}()$original$
- or exists(select from pg_trigger p where p.tgrelid=t.tgrelid and p.tgname in('luminovia_state_v1','luminovia_state_mixed','luminovia_state_prior','luminovia_state_legacy_worker','luminovia_state_next')
- and pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(p.oid),'CREATE TRIGGER '||p.tgname||' ','CREATE TRIGGER {name} '))))
- then '{login}' else '' end)::regrole;
+{verification};
 drop trigger luminovia_state_v1 on private.{table};
 drop trigger luminovia_state_mixed on private.{table};
 drop trigger luminovia_state_prior on private.{table};
@@ -145,7 +173,14 @@ pub(crate) fn install(out: &mut impl Write, login: &str, mail: bool) -> io::Resu
             SERVICE,
             "service_role".to_owned(),
             "relay_scope",
-            "('mail.delivery_accepted','mail.delivery_failed','mail.delivery_suppressed','mail.delivery_uncertain','mail.smtp_tested','mail.imap_tested')",
+            &[
+                "mail.delivery_accepted",
+                "mail.delivery_failed",
+                "mail.delivery_suppressed",
+                "mail.delivery_uncertain",
+                "mail.smtp_tested",
+                "mail.imap_tested",
+            ][..],
             &[
                 prior::FINISHED,
                 prior::SUPPRESSED,
@@ -159,7 +194,13 @@ pub(crate) fn install(out: &mut impl Write, login: &str, mail: bool) -> io::Resu
             LOGIN,
             format!(r#""{login}""#),
             "identity_scope",
-            "('account.creation_failed','account.invitation.reserved','account.invitation.sent','account.invitation.failed','invitation.delivery_rejected')",
+            &[
+                "account.creation_failed",
+                "account.invitation.reserved",
+                "account.invitation.sent",
+                "account.invitation.failed",
+                "invitation.delivery_rejected",
+            ][..],
             &[prior::CREATE_FAILED, prior::INVITED][..],
         )
     };
@@ -175,14 +216,21 @@ pub(crate) fn install(out: &mut impl Write, login: &str, mail: bool) -> io::Resu
             "company_participant_invitation_dispatches",
         ));
     }
-    let signature = worker_fingerprint(queries, &signed);
+    let scope = Query::select().expr(1).from(("private", scope)).take();
+    let rows = Query::select()
+        .columns(["actor_id", "action", "resource_id"])
+        .from(("private", "administration_activity"))
+        .and_where(worker_session(login, mail))
+        .and_where(Expr::from(Func::cust("pg_catalog.pg_trigger_depth")).eq(0))
+        .and_where(signed_worker(queries, &signed))
+        .and_where(Expr::col("action").is_in(labels.iter().copied()))
+        .and_where(Expr::exists(scope))
+        .to_string(PostgresQueryBuilder);
     crate::delivery_events::verify_activity(out, login)?;
     writeln!(
         out,
         r#"create or replace view {view} with(security_barrier=true) as
- select actor_id,action,resource_id from private.administration_activity where session_user='{login}'::name
- and {role} and pg_trigger_depth()=0 and {signature} and action in {labels} and exists(select from private.{scope})
- with local check option;
+ {rows} with local check option;
  revoke all on {view} from public,anon,authenticated,service_role;
  grant insert(actor_id,action,resource_id) on {view} to {grantee};"#
     )?;
@@ -194,15 +242,30 @@ pub(crate) fn install(out: &mut impl Write, login: &str, mail: bool) -> io::Resu
         paired(out, login, h)?;
     }
     if !mail {
-        let dispatch = fingerprint(identity_transition_signatures(
-            "company_participant_invitation_dispatches",
-        ));
+        let dispatch = Query::select()
+            .columns([("d", "id"), ("d", "actor_id")])
+            .from_as(
+                ("private", "company_participant_invitation_dispatches"),
+                "d",
+            )
+            .join_as(
+                JoinType::InnerJoin,
+                ("private", "identity_scope"),
+                "s",
+                Expr::col(("s", "request_id"))
+                    .equals(("d", "id"))
+                    .and(Expr::col(("s", "op")).is_in(["claim", "dispatch"])),
+            )
+            .and_where(worker_session(login, false))
+            .and_where(signed_worker(
+                &[],
+                identity_transition_signatures("company_participant_invitation_dispatches"),
+            ))
+            .to_string(PostgresQueryBuilder);
         writeln!(
             out,
             r#"create or replace view private.identity_dispatch_origin with(security_barrier=true) as
- select d.id,d.actor_id from private.company_participant_invitation_dispatches d
- join private.identity_scope s on s.request_id=d.id and s.op in('claim','dispatch')
- where session_user='{login}'::name and current_user=session_user and {dispatch};
+ {dispatch};
  revoke all on private.identity_dispatch_origin from public,anon,authenticated,service_role;
  grant select on private.identity_dispatch_origin to "{login}";"#
         )?;
@@ -279,10 +342,18 @@ fn transition_views_keep_the_exact_c01753d_writer_lists() {
         let (_, definition) = ddl
             .split_once(&format!("create or replace view {view} with"))
             .unwrap();
-        let (prefix, _) = definition.split_once(" and action in ").unwrap();
-        let gate = &prefix[prefix
-            .find("encode(sha256(convert_to(current_query()")
-            .unwrap()..];
+        // Recreate only the historical wire encoding of the ordered pins.
+        let (prefix, _) = definition.split_once(" AND \"action\" IN ").unwrap();
+        let pins = prefix
+            .split_once("'hex') IN (")
+            .unwrap()
+            .1
+            .strip_suffix(')')
+            .unwrap();
+        let gate = format!(
+            "encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ({})",
+            pins.replace(", ", ",")
+        );
         assert_eq!(format!("{:x}", Sha256::digest(gate)), expected, "{view}");
     }
 }
