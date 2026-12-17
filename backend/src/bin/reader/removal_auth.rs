@@ -1,49 +1,170 @@
 //! Grant only the creation instant of the already authorized account.
-//! A denied query returns no row; an absent account returns one NULL.
+//! A denied query returns no row. An absent account returns one NULL.
+use crate::commands::{path, setting, uid};
 use luminovia_backend::invoice_repository::removal::fence;
+use sea_query::{
+    Expr, ExprTrait, Func, JoinType, PostgresQueryBuilder, Query, SelectStatement, UnionType,
+    extension::postgres::PgBinOper,
+};
 use std::io::{self, Write};
+
+fn c(alias: &'static str, field: &'static str) -> Expr {
+    Expr::col((alias, field))
+}
+
+fn restricted_roles(worker: &str, reviewer: &str) -> SelectStatement {
+    let legacy = Query::select()
+        .expr(1)
+        .from(("pg_catalog", "pg_roles"))
+        .and_where(Expr::col("rolname").eq("luminovia_removal_auth"))
+        .take();
+    let access = |function, rights| {
+        Expr::from(
+            Func::cust(function)
+                .arg(c("r", "oid"))
+                .arg("auth.users")
+                .arg(rights),
+        )
+    };
+    Query::select()
+        .expr(crate::profile_handoff::required(
+            Func::cust("pg_catalog.count").arg(c("r", "oid")).eq(2),
+        ))
+        .from_as(("pg_catalog", "pg_roles"), "r")
+        .and_where(c("r", "rolname").is_in([worker, reviewer]))
+        .and_where(c("r", "rolcanlogin"))
+        .and_where(Expr::exists(legacy).not())
+        .and_where(
+            access(
+                "pg_catalog.has_any_column_privilege",
+                "SELECT,INSERT,UPDATE",
+            )
+            .not(),
+        )
+        .and_where(access("pg_catalog.has_table_privilege", "DELETE,TRUNCATE").not())
+        .take()
+}
+
+pub(super) fn active_manager(actor: Expr) -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("public", "profiles"), "a")
+            .join_as(
+                JoinType::InnerJoin,
+                ("public", "user_roles"),
+                "r",
+                c("r", "user_id").equals(("a", "id")),
+            )
+            .join_as(
+                JoinType::InnerJoin,
+                ("public", "role_permissions"),
+                "p",
+                c("p", "role").equals(("r", "role")),
+            )
+            .and_where(c("a", "active"))
+            .and_where(c("a", "id").eq(actor))
+            .and_where(c("p", "permission").eq("users.roles.manage"))
+            .take(),
+    )
+}
+
+fn plan() -> Expr {
+    let snapshot = |key| c("d", "snapshot").binary(PgBinOper::GetJsonField, key);
+    Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("private", "deletion_plans"), "d")
+            .and_where(c("d", "id").equals(("o", "plan_id")))
+            .and_where(c("d", "actor_id").equals(("o", "actor_id")))
+            .and_where(c("d", "kind").equals(("o", "kind")))
+            .and_where(c("d", "target_id").equals(("o", "target_id")))
+            .and_where(snapshot("scope").equals(("o", "scope")))
+            .and_where(snapshot("blockers").eq(Expr::val("[]").cast_as("jsonb")))
+            .and_where(
+                snapshot("hashes")
+                    .binary(PgBinOper::CastJsonField, "auth.users")
+                    .binary(PgBinOper::Regex, "^[0-9a-f]{64}$"),
+            )
+            .take(),
+    )
+}
+
+fn identity(reviewer: &str, worker: &str) -> SelectStatement {
+    let execution = Query::select()
+        .column(("o", "target_id"))
+        .from_as(("private", "removal_operations"), "o")
+        .and_where(crate::participant_hooks::worker_session(worker, false))
+        .and_where(path().eq("/rpc/deletion_execution"))
+        .and_where(
+            c("o", "id")
+                .cast_as("text")
+                .eq(setting("luminovia.removal_operation")),
+        )
+        .and_where(c("o", "kind").eq("account"))
+        .and_where(c("o", "authority").eq("admin"))
+        .and_where(c("o", "actor_id").eq(uid()))
+        .and_where(c("o", "target_id").ne(uid()))
+        .and_where(c("o", "status").is_in(["pending", "failed"]))
+        .and_where(c("o", "target_rank").between(0, 3))
+        .and_where(plan())
+        .and_where(active_manager(c("o", "actor_id")))
+        .take();
+    let targets = Query::select()
+        .column("id")
+        .from(("private", "deletion_account_target"))
+        .and_where(crate::participant_hooks::worker_session(reviewer, false))
+        .and_where(path().is_in(["/rpc/deletion_preview", "/rpc/deletion_confirm"]))
+        .union(UnionType::All, execution)
+        .take();
+    let internal = Query::select()
+        .expr(1)
+        .from(("private", "installation_identity"))
+        .and_where(Expr::col("singleton"))
+        .and_where(Expr::col("edition").eq("internal"))
+        .take();
+    // Legacy readers interpret NULL as absence. A present user must never
+    // match their approved digest, even when the profile has been removed.
+    Query::select()
+        .expr_as(
+            Expr::case(c("u", "id").is_not_null(), Expr::val("").cast_as("text"))
+                .finally(Option::<String>::None),
+            "fingerprint",
+        )
+        .expr_as(c("u", "created_at"), "identity_created_at")
+        .from_subquery(targets, "target")
+        .join_as(
+            JoinType::LeftJoin,
+            ("auth", "users"),
+            "u",
+            c("u", "id").equals(("target", "id")),
+        )
+        .and_where(
+            c("target", "id")
+                .cast_as("text")
+                .eq(setting("luminovia.removal_account")),
+        )
+        .and_where(c("target", "id").ne(uid()))
+        .and_where(
+            c("u", "id")
+                .is_null()
+                .or(c("u", "created_at").is_not_null()),
+        )
+        .and_where(Expr::exists(internal))
+        .take()
+}
 
 pub(super) fn install(out: &mut impl Write, reviewer: &str, worker: &str) -> io::Result<()> {
     if !fence::valid(worker) || !fence::valid(reviewer) || worker == reviewer {
         return Err(io::Error::other("expected distinct dedicated logins"));
     }
+    let roles = restricted_roles(worker, reviewer).to_string(PostgresQueryBuilder);
+    let rows = identity(reviewer, worker).to_string(PostgresQueryBuilder);
     writeln!(
         out,
-        r#"
-select 1/(case when count(*)=2 then 1 else 0 end)
- from pg_roles r where r.rolname in ('{worker}','{reviewer}') and r.rolcanlogin
- and not exists(select from pg_roles where rolname='luminovia_removal_auth')
- and not has_any_column_privilege(r.oid,'auth.users','SELECT,INSERT,UPDATE')
- and not has_table_privilege(r.oid,'auth.users','DELETE,TRUNCATE');
-create or replace view private.removal_account_identity with(security_barrier=true) as
- -- Existing readers must reject a present account until their upgrade.
- -- They interpret NULL as absence. Empty text cannot match an approved digest.
- select case when u.id is not null then ''::text end as fingerprint,
- u.created_at as identity_created_at
- from (
-   select t.id from private.deletion_account_target t
-   where session_user='{reviewer}'::name and current_user=session_user
-     and current_setting('request.path',true) in ('/rpc/deletion_preview','/rpc/deletion_confirm')
-   union all
-   select o.target_id from private.removal_operations o
-   where session_user='{worker}'::name and current_user=session_user
-     and current_setting('request.path',true)='/rpc/deletion_execution'
-     and o.id::text=current_setting('luminovia.removal_operation',true)
-     and o.kind='account' and o.authority='admin' and o.actor_id=auth.uid() and o.target_id<>auth.uid()
-     and o.status in ('pending','failed') and o.target_rank between 0 and 3
-     and exists(select from private.deletion_plans d where d.id=o.plan_id
-       and d.actor_id=o.actor_id and d.kind=o.kind and d.target_id=o.target_id
-       and d.snapshot->'scope'=o.scope and d.snapshot->'blockers'='[]'::jsonb
-       and d.snapshot->'hashes'->>'auth.users' ~ '^[0-9a-f]{{64}}$')
-     and exists(select from public.profiles a join public.user_roles r on r.user_id=a.id
-       join public.role_permissions p on p.role=r.role
-       where a.active and a.id=o.actor_id and p.permission='users.roles.manage')
- ) target left join auth.users u on u.id=target.id
- where target.id::text=current_setting('luminovia.removal_account',true)
- and target.id<>auth.uid() and (u.id is null or u.created_at is not null)
- and exists(select from private.installation_identity where singleton and edition='internal');
+        r#"{roles};
+create or replace view private.removal_account_identity with(security_barrier=true) as {rows};
 revoke all on private.removal_account_identity from public,anon,authenticated,service_role;
-grant select on private.removal_account_identity to "{reviewer}","{worker}";
-"#
+grant select on private.removal_account_identity to "{reviewer}","{worker}";"#
     )
 }

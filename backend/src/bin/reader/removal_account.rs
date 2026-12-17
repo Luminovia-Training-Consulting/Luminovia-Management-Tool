@@ -2,16 +2,6 @@
 //! grants on source tables or mutations through the preview login.
 use std::io::{self, Write};
 
-pub(super) const OPERATION: &str = r#"
- or (o.kind='account' and o.authority='admin' and o.target_id<>auth.uid()
- and o.target_rank between 0 and 3 and o.organisation_id is null
- and exists(select from public.profiles a join public.user_roles u on u.user_id=a.id
- join public.role_permissions r on r.role=u.role
- where a.id=auth.uid() and a.active and r.permission='users.roles.manage')
- and exists(select from public.user_roles u where u.user_id=auth.uid()
- and (u.role='admin' or (u.role='management' and o.target_rank<2)
- or (u.role in ('lecturer','senior_lecturer','client') and o.target_rank=0))))"#;
-
 pub(super) const REVIEW: &str = r#"
  union all
  select e.id,e.target,e.kind from private.deletion_execution_context e

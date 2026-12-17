@@ -35,7 +35,7 @@ pub(super) fn validate_login(login: &str) -> io::Result<()> {
     Ok(())
 }
 
-fn restricted(login: &str) -> SelectStatement {
+fn restricted(login: &str, bypass_rls: bool) -> SelectStatement {
     let mut role = Query::select();
     role.expr(1)
         .from_as(("pg_catalog", "pg_roles"), "r")
@@ -47,15 +47,26 @@ fn restricted(login: &str) -> SelectStatement {
         "rolcreaterole",
         "rolcreatedb",
         "rolreplication",
-        "rolbypassrls",
     ] {
         role.and_where(Expr::col(("r", flag)).not());
     }
+    let bypass = Expr::col(("r", "rolbypassrls"));
+    role.and_where(if bypass_rls { bypass } else { bypass.not() });
     role
 }
 
 /// Dedicated workers may neither inherit nor delegate their role.
 pub(super) fn standalone(login: &str) -> SelectStatement {
+    isolated(login, false)
+}
+
+/// The removal executor must pass additional object-level checks before
+/// receiving any grants. Never use this for ordinary service workers.
+pub(super) fn removal(login: &str) -> SelectStatement {
+    isolated(login, true)
+}
+
+fn isolated(login: &str, bypass_rls: bool) -> SelectStatement {
     let membership = Query::select()
         .expr(1)
         .from_as(("pg_catalog", "pg_auth_members"), "m")
@@ -65,7 +76,7 @@ pub(super) fn standalone(login: &str) -> SelectStatement {
                 .or(Expr::col(("m", "roleid")).equals(("r", "oid"))),
         )
         .take();
-    let mut role = restricted(login);
+    let mut role = restricted(login, bypass_rls);
     role.and_where(Expr::exists(membership).not());
     role
 }
@@ -102,7 +113,7 @@ fn eligible(login: &str) -> SelectStatement {
                 .or(Expr::col(("m", "admin_option"))),
         )
         .take();
-    let mut role = restricted(login);
+    let mut role = restricted(login, false);
     role.and_where(Expr::from(
         Func::cust("pg_catalog.pg_has_role")
             .arg(Expr::col(("r", "oid")))
@@ -141,7 +152,6 @@ fn mail_requires_the_service_boundary_and_denies_direct_vault_access() {
             "rolcreaterole",
             "rolcreatedb",
             "rolreplication",
-            "rolbypassrls",
             "pg_has_role",
             "admin_option",
             "inherit_option",

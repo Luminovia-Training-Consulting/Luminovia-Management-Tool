@@ -1,8 +1,209 @@
 //! Offline operator commands. No worker has role administration, DDL, or a
 //! grant to delete from a physical table.
+use crate::commands::{path, setting, uid};
 use luminovia_backend::invoice_repository::removal::fence;
+use sea_query::{
+    Expr, ExprTrait, Func, JoinType, PostgresQueryBuilder, Query, SelectStatement,
+    extension::postgres::PgBinOper,
+};
 use sqlx::{Connection, postgres::PgConnectOptions};
 use std::io::{self, Write};
+
+fn c(alias: &'static str, field: &'static str) -> Expr {
+    Expr::col((alias, field))
+}
+fn namespaces<const N: usize>(schemas: [&str; N]) -> Expr {
+    c("c", "relnamespace").is_in(schemas.map(|s| Expr::val(s).cast_as("regnamespace")))
+}
+
+fn preflight(worker: &str) -> String {
+    let schemas = ["private", "auth", "storage", "public"];
+    let creates = Query::select()
+        .expr(1)
+        .from_as(("pg_catalog", "pg_namespace"), "n")
+        .and_where(c("n", "nspname").is_in(schemas))
+        .and_where(
+            Func::cust("pg_catalog.has_schema_privilege")
+                .arg(c("r", "oid"))
+                .arg(c("n", "oid"))
+                .arg("CREATE")
+                .into(),
+        )
+        .take();
+    let writable = Query::select()
+        .expr(1)
+        .from_as(("pg_catalog", "pg_class"), "c")
+        .and_where(namespaces(schemas))
+        .and_where(
+            c("c", "relowner").equals(("r", "oid")).or(c("c", "relkind")
+                .is_in(["r", "p", "f"])
+                .and(
+                    Func::cust("pg_catalog.has_table_privilege")
+                        .arg(c("r", "oid"))
+                        .arg(c("c", "oid"))
+                        .arg("DELETE,TRUNCATE"),
+                )),
+        )
+        .take();
+    let mut role = crate::worker_login::removal(worker);
+    role.and_where(
+        Expr::from(
+            Func::cust("pg_catalog.has_database_privilege")
+                .arg(c("r", "oid"))
+                .arg(Func::cust("pg_catalog.current_database"))
+                .arg("CREATE"),
+        )
+        .not(),
+    )
+    .and_where(Expr::exists(creates).not())
+    .and_where(Expr::exists(writable).not())
+    .and_where(
+        Expr::from(
+            Func::cust("pg_catalog.has_column_privilege")
+                .arg(c("r", "oid"))
+                .arg("private.deletion_operations")
+                .arg("scope")
+                .arg("INSERT,UPDATE"),
+        )
+        .not(),
+    );
+    crate::trigger_verification::role_check(worker, Expr::exists(role))
+}
+
+fn grants(reviewer: &str, worker: &str) -> [String; 3] {
+    let inherits = |acl| {
+        Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_function(Func::cust("pg_catalog.aclexplode").arg(acl), "g")
+                .and_where(c("g", "grantee").eq(Expr::val(reviewer).cast_as("regrole")))
+                .and_where(c("g", "privilege_type").eq("SELECT"))
+                .take(),
+        )
+    };
+    let relation = || c("c", "oid").cast_as("regclass");
+    let base = || {
+        Query::select()
+            .from_as(("pg_catalog", "pg_class"), "c")
+            .and_where(namespaces(["private", "public"]))
+            .and_where(c("c", "relkind").is_in(["r", "p"]))
+            .take()
+    };
+    let tables = base()
+        .expr(
+            Func::cust("pg_catalog.format")
+                .arg("grant select on %s to %I")
+                .arg(relation())
+                .arg(worker),
+        )
+        .and_where(inherits(c("c", "relacl")))
+        .to_string(PostgresQueryBuilder);
+    let columns = base()
+        .expr(
+            Func::cust("pg_catalog.format")
+                .arg("grant select(%I) on %s to %I")
+                .arg(c("a", "attname"))
+                .arg(relation())
+                .arg(worker),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("pg_catalog", "pg_attribute"),
+            "a",
+            c("a", "attrelid").equals(("c", "oid")),
+        )
+        .and_where(c("a", "attnum").gt(0))
+        .and_where(c("a", "attisdropped").not())
+        .and_where(inherits(c("a", "attacl")))
+        .to_string(PostgresQueryBuilder);
+    let locks = Query::select()
+        .expr(
+            Func::cust("pg_catalog.format")
+                .arg("grant update on %s to %I")
+                .arg(relation())
+                .arg(worker),
+        )
+        .from_as(("pg_catalog", "pg_class"), "c")
+        .and_where(namespaces(["private"]))
+        .and_where(c("c", "relkind").eq("v"))
+        .and_where(c("c", "relname").binary(PgBinOper::Regex, "^deletion_lock_[0-9]+$"))
+        .and_where(
+            Func::cust("pg_catalog.has_table_privilege")
+                .arg(reviewer)
+                .arg(c("c", "oid"))
+                .arg("UPDATE")
+                .into(),
+        )
+        .and_where(
+            Func::cust("pg_catalog.pg_relation_is_updatable")
+                .arg(c("c", "oid"))
+                .arg(false)
+                .eq(0),
+        )
+        .to_string(PostgresQueryBuilder);
+    [tables, columns, locks]
+}
+
+fn account() -> Expr {
+    let role = c("u", "role");
+    let rank = c("o", "target_rank");
+    let permitted = Query::select()
+        .expr(1)
+        .from_as(("public", "user_roles"), "u")
+        .and_where(c("u", "user_id").eq(uid()))
+        .and_where(
+            role.clone()
+                .eq("admin")
+                .or(role.clone().eq("management").and(rank.clone().lt(2)))
+                .or(role
+                    .is_in(["lecturer", "senior_lecturer", "client"])
+                    .and(rank.clone().eq(0))),
+        )
+        .take();
+    c("o", "kind")
+        .eq("account")
+        .and(c("o", "authority").eq("admin"))
+        .and(c("o", "target_id").ne(uid()))
+        .and(rank.between(0, 3))
+        .and(c("o", "organisation_id").is_null())
+        .and(crate::removal_auth::active_manager(uid()))
+        .and(Expr::exists(permitted))
+}
+
+fn operations(worker: &str, accounts: bool) -> SelectStatement {
+    let mut kinds = c("o", "kind").is_not_in(["payment", "account"]);
+    if accounts {
+        kinds = kinds.or(account());
+    }
+    Query::select()
+        .column(sea_query::Asterisk)
+        .from_as(("private", "deletion_operations"), "o")
+        .and_where(crate::participant_hooks::worker_session(worker, false))
+        .and_where(path().eq("/rpc/deletion_execution"))
+        .and_where(
+            c("o", "id")
+                .cast_as("text")
+                .eq(setting("luminovia.removal_operation")),
+        )
+        .and_where(c("o", "actor_id").eq(uid()))
+        .and_where(kinds)
+        .take()
+}
+
+fn permits() -> SelectStatement {
+    let operation = Query::select()
+        .expr(1)
+        .from_as(("private", "removal_operations"), "o")
+        .and_where(c("o", "id").equals(("p", "operation_id")))
+        .take();
+    Query::select()
+        .columns(["id", "operation_id", "actor_id"])
+        .from_as(("private", "deletion_permits"), "p")
+        .and_where(c("p", "actor_id").eq(uid()))
+        .and_where(Expr::exists(operation))
+        .take()
+}
+
 fn invalid() -> io::Error {
     io::Error::other("expected distinct dedicated review and execution logins")
 }
@@ -42,27 +243,22 @@ pub(super) fn install(
     let condition = fence::condition(worker).ok_or_else(invalid)?;
     let base = fence::BASE;
     let original = fence::ORIGINAL;
-    let account = if accounts {
-        super::removal_account::OPERATION
-    } else {
-        ""
-    };
+    let role = preflight(worker);
+    let [tables, columns, locks] = grants(reviewer, worker);
+    let operations = operations(worker, accounts).to_string(PostgresQueryBuilder);
+    let permits = permits().to_string(PostgresQueryBuilder);
+    let mode = Query::select()
+        .expr_as(accounts, "enabled")
+        .and_where(Expr::custom_keyword("CURRENT_USER").eq(Expr::custom_keyword("SESSION_USER")))
+        .and_where(Expr::custom_keyword("SESSION_USER").is_in([worker, reviewer]))
+        .to_string(PostgresQueryBuilder);
     writeln!(
         out,
         r#"\set ON_ERROR_STOP 1
 begin;
 set local search_path='';
 set local lock_timeout='3s';
-select (case when exists(select from pg_roles r where r.rolname='{worker}' and r.rolcanlogin and r.rolbypassrls
- and not(r.rolsuper or r.rolinherit or r.rolcreaterole or r.rolcreatedb or r.rolreplication)
- and not exists(select from pg_auth_members m where m.member=r.oid or m.roleid=r.oid)
- and not has_database_privilege(r.oid,current_database(),'CREATE')
- and not exists(select from pg_namespace n where n.nspname in ('private','auth','storage','public') and has_schema_privilege(r.oid,n.oid,'CREATE'))
- and not exists(select from pg_class c where c.relnamespace in ('auth'::regnamespace,'public'::regnamespace,'private'::regnamespace,'storage'::regnamespace)
- and (c.relowner=r.oid or (c.relkind in ('r','p','f') and has_table_privilege(r.oid,c.oid,'DELETE,TRUNCATE'))))
- and not has_column_privilege(r.oid,'private.deletion_operations','scope','INSERT')
- and not has_column_privilege(r.oid,'private.deletion_operations','scope','UPDATE'))
- then '{worker}' else '' end)::regrole;
+{role};
 -- Preserve the existing checks for other roles, unrelated operations and completed identities.
 with src as (select pg_get_functiondef('private.deletion_row_fenced(text,jsonb)'::regprocedure) def)
  select case when encode(sha256(convert_to(def,'UTF8')),'hex')='{base}'
@@ -77,34 +273,22 @@ grant select(bucket_id,name) on storage.objects to "{worker}";
 grant select(id,actor_id,operation_id,expires_at),update(id) on private.deletion_permits to "{worker}";
 grant insert(actor_id,action,resource_id,details) on public.audit_events to "{worker}";
 -- Review data only. Do not copy insert, delete, plan administration or handover.
-select format('grant select on %s to %I',c.oid::regclass,'{worker}')
- from pg_class c where c.relnamespace in ('private'::regnamespace,'public'::regnamespace)
- and c.relkind in ('r','p') and exists(select from aclexplode(c.relacl) g where g.grantee='{reviewer}'::regrole and g.privilege_type='SELECT')
+{tables}
 \gexec
-select format('grant select(%I) on %s to %I',a.attname,c.oid::regclass,'{worker}')
- from pg_attribute a join pg_class c on c.oid=a.attrelid
- where a.attnum>0 and not a.attisdropped and c.relnamespace in ('private'::regnamespace,'public'::regnamespace)
- and c.relkind in ('r','p') and exists(select from aclexplode(a.attacl) g where g.grantee='{reviewer}'::regrole and g.privilege_type='SELECT')
+{columns}
 \gexec
-select format('grant update on %s to %I',c.oid::regclass,'{worker}')
- from pg_class c where c.relnamespace='private'::regnamespace and c.relkind='v' and c.relname ~ '^deletion_lock_[0-9]+$'
- and has_table_privilege('{reviewer}',c.oid,'UPDATE') and pg_relation_is_updatable(c.oid,false)=0
+{locks}
 \gexec
 grant update(id) on public.profiles,public.organisations to "{worker}";
 grant update(user_id) on public.user_roles,public.client_organisation_memberships to "{worker}";
 create or replace view private.removal_operations with(security_barrier=true) as
- select * from private.deletion_operations o where session_user='{worker}' and current_user=session_user
- and current_setting('request.path',true)='/rpc/deletion_execution'
- and o.id::text=current_setting('luminovia.removal_operation',true) and o.actor_id=auth.uid()
- and (o.kind not in ('payment','account'){account}) with local check option;
+ {operations} with local check option;
 create or replace view private.removal_account_mode with(security_barrier=true) as
- select {accounts} as enabled where current_user=session_user
- and session_user in ('{worker}','{reviewer}');
+ {mode};
 revoke all on private.removal_account_mode from public,anon,authenticated,service_role;
 grant select on private.removal_account_mode to "{worker}","{reviewer}";
 create or replace view private.removal_permits with(security_barrier=true) as
- select id,operation_id,actor_id from private.deletion_permits p where actor_id=auth.uid()
- and exists(select from private.removal_operations o where o.id=p.operation_id) with local check option;
+ {permits} with local check option;
 revoke all on private.removal_operations,private.removal_permits from public,anon,authenticated,service_role;
 grant select,update(applied) on private.removal_operations to "{worker}";
 grant select,insert(actor_id,operation_id),delete on private.removal_permits to "{worker}";
