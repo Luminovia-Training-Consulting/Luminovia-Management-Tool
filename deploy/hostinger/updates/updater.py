@@ -2861,6 +2861,7 @@ class Updater:
         self.opener = urllib.request.build_opener(SafeRedirect())
         self.maintenance = self.www / "maintenance.enabled"
         self.database_probes = None
+        self.checkpoint_pin = None
         self._queries = None
         self.native_only = None
         self.verify_relay = False
@@ -3055,7 +3056,7 @@ class Updater:
 
     # Match the public build URL and publishable-key digest to this instance's configuration.
     def verify_public_build(self, manifest):
-        env = read_environment(self.private / "selfhost.env", unique=("PORTAL_RUST_DB_GUARD_SHA256", "PORTAL_RUST_REMOVAL_", *NativeOnly.INGRESS, *NativeOnly.DELIVERY_FLAGS))
+        env = read_environment(self.private / "selfhost.env", unique=("PORTAL_RUST_CHECKPOINT_SHA256", "PORTAL_RUST_DB_GUARD_SHA256", "PORTAL_RUST_REMOVAL_", *NativeOnly.INGRESS, *NativeOnly.DELIVERY_FLAGS))
         expected = env.get("SUPABASE_PUBLISHABLE_KEY", "")
         url = env.get("SUPABASE_PUBLIC_URL", "")
         if not expected.startswith("sb_publishable_") or not url.startswith("https://"):
@@ -3935,13 +3936,51 @@ class Updater:
         specification.loader.exec_module(module)
         return module
 
-    # Delegate physical capture to the verified helper.
-    def create_checkpoint(self, tree):
-        return self.runtime_helper(tree, "atomic_recovery").create_checkpoint(self)
+    def checkpoint_owner(self, env):
+        # A previous controller still imports the v1 adapter from its release.
+        # Once the operator pins v2 there is no downgrade on error or retry.
+        pin = env.get("PORTAL_RUST_CHECKPOINT_SHA256")
+        if self.state.get("checkpointOwner", "runtime-checkpoint-v2") != "runtime-checkpoint-v2":
+            raise UpdateError("unknown_checkpoint_owner")
+        if pin is None:
+            if "checkpointOwner" in self.state:
+                raise UpdateError("native_checkpoint_required")
+            return None
+        guard = NativeRelease.database_guard(pin)
+        if self.command([guard, "--runtime-checkpoint-version"], timeout=15) != b"runtime-checkpoint-v2\n":
+            raise UpdateError("native_checkpoint_program_required")
+        return pin
 
-    # Delegate rollback with the public API fenced and explicit checks of the previous runtime/health.
+    def checkpoint_step(self, action, expected, identity=None):
+        guard = NativeRelease.database_guard(self.checkpoint_pin)
+        request = {"action": action, "id": identity, "backup": self.state["lastBackup"],
+                   "no_edge": "functions" not in self.writers(), "public_unblocked": False}
+        result = json.loads(self.command([guard, "--runtime-checkpoint"],
+                                         data=json.dumps(request).encode(), timeout=1200))
+        if (not isinstance(result, dict) or result.get("status") != expected
+                or not isinstance(result.get("id"), str) or not re.fullmatch(r"[a-f0-9]{32}", result["id"])
+                or (identity is not None and result["id"] != identity)):
+            raise UpdateError("invalid_native_checkpoint_receipt")
+        return result["id"]
+
+    def create_checkpoint(self, tree):
+        if self.checkpoint_pin is None:
+            return self.runtime_helper(tree, "atomic_recovery").create_checkpoint(self)
+        return self.checkpoint_step("capture", "complete")
+
     def restore_checkpoint(self, tree, checkpoint, *, public_unblocked, restart_old_runtime, verify_health):
-        return self.runtime_helper(tree, "atomic_recovery").restore_checkpoint(self, checkpoint, public_unblocked=public_unblocked, restart_old_runtime=restart_old_runtime, verify_health=verify_health)
+        if public_unblocked is not False:
+            raise UpdateError("automatic_data_restore_forbidden_after_public_unblock")
+        if self.checkpoint_pin is None:
+            return self.runtime_helper(tree, "atomic_recovery").restore_checkpoint(
+                self, checkpoint, public_unblocked=False, restart_old_runtime=restart_old_runtime,
+                verify_health=verify_health)
+        self.compose("backend", ["stop", *self.writers(), "db", "mailpit"])
+        self.compose("web", ["stop", "web"])
+        self.checkpoint_step("restore", "data_restored_pending_health", checkpoint)
+        if restart_old_runtime() is False or verify_health() is False:
+            raise UpdateError("old_runtime_private_health_failed")
+        self.checkpoint_step("confirm", "restored", checkpoint)
 
     def verify_postgres_guard(self, tree, pin):
         guard = NativeRelease.database_guard(pin)
@@ -4128,6 +4167,7 @@ class Updater:
             mode, controller_changed, recreate_web, runtime_files, inventory = self.activation_plan(
                 stage, native, facts, recovering, pending, runtime_changed, old_target)
             if mode == "full":
+                self.checkpoint_pin = self.checkpoint_owner(env)
                 if self.native_only and self.native_only.storage_only:
                     self.database_probes = DatabaseProbes(native)
                 self.preflight_space(stage)
@@ -4149,6 +4189,8 @@ class Updater:
                     native.stop()
                 backup = self.backup(commit)
                 self.state["lastBackup"] = str(backup)
+                if self.checkpoint_pin is not None:
+                    self.state["checkpointOwner"] = "runtime-checkpoint-v2"
                 atomic_json(self.state_file, self.state)
                 rollback = backup / "runtime-before"
                 private_directory(rollback)
@@ -4202,6 +4244,8 @@ class Updater:
                     native.resume()
                 if self.native_only:
                     self.native_only.unchanged()
+                if self.checkpoint_pin is not None:
+                    self.checkpoint_step("release", "released", checkpoint)
                 public_unblocked = True
                 self.maintenance.unlink(missing_ok=True)
             self.health(env, (stage / "site/index.html").read_bytes(), **health_options)

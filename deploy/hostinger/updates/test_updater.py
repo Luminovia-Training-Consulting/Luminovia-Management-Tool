@@ -194,6 +194,65 @@ class FakeUpdater(u.Updater):
 
 
 # Archive cases exercise actual temporary bytes and dangerous entries before installation writes.
+class NativeCheckpointTests(unittest.TestCase):
+    def test_owner_requires_explicit_pin_and_rejects_downgrade(self):
+        with tempfile.TemporaryDirectory() as root:
+            host = u.Updater(root)
+            self.assertIsNone(host.checkpoint_owner({}))
+            host.state["checkpointOwner"] = "runtime-checkpoint-v3"
+            with self.assertRaisesRegex(u.UpdateError, "unknown_checkpoint_owner"):
+                host.checkpoint_owner({"PORTAL_RUST_CHECKPOINT_SHA256": "a" * 64})
+            host.state["checkpointOwner"] = "runtime-checkpoint-v2"
+            with self.assertRaises(u.UpdateError):
+                host.checkpoint_owner({})
+            with patch.object(u.NativeRelease, "database_guard", return_value="/guard"), patch.object(host, "command") as command:
+                command.return_value = b"old"
+                env = {"PORTAL_RUST_CHECKPOINT_SHA256": "a" * 64}
+                with self.assertRaises(u.UpdateError):
+                    host.checkpoint_owner(env)
+                command.return_value = b"runtime-checkpoint-v2\n"
+                self.assertEqual(host.checkpoint_owner(env), "a" * 64)
+                command.assert_called_with(["/guard", "--runtime-checkpoint-version"], timeout=15)
+
+    def test_checkpoint_rejects_mismatched_receipt_without_loading_any_python_adapter(self):
+        with tempfile.TemporaryDirectory() as root:
+            host = u.Updater(root)
+            host.checkpoint_pin = "a" * 64
+            host.state["lastBackup"] = root
+            with patch.object(u.NativeRelease, "database_guard", return_value="/guard"), patch.object(host, "command") as command, patch.object(host, "runtime_helper") as legacy:
+                command.return_value = json.dumps({"id": "a" * 32, "status": "complete"})
+                token = host.create_checkpoint(None)
+                self.assertEqual(token, "a" * 32)
+                self.assertEqual(command.call_args.args[0], ["/guard", "--runtime-checkpoint"])
+                command.return_value = json.dumps({"id": "b" * 32, "status": "released"})
+                with self.assertRaises(u.UpdateError):
+                    host.checkpoint_step("release", "released", token)
+                command.side_effect = u.UpdateError("failed")
+                with self.assertRaises(u.UpdateError):
+                    host.create_checkpoint(None)
+                legacy.assert_not_called()
+
+    def test_conditional_restore_waits_for_private_health_and_never_accepts_public_writes(self):
+        with tempfile.TemporaryDirectory() as root:
+            host = u.Updater(root)
+            host.checkpoint_pin = "a" * 64
+            for unblocked, healthy in [(True, True), (False, False), (False, True)]:
+                calls = []
+                def restore():
+                    host.restore_checkpoint(None, "b" * 32, public_unblocked=unblocked,
+                        restart_old_runtime=lambda: calls.append("start"),
+                        verify_health=lambda: calls.append("health") or healthy)
+                with patch.object(host, "compose", side_effect=lambda kind, args: calls.append(kind)), patch.object(
+                    host, "checkpoint_step", side_effect=lambda action, *_: calls.append(action)):
+                    if unblocked or not healthy:
+                        with self.assertRaises(u.UpdateError):
+                            restore()
+                    else:
+                        restore()
+                expected = ["backend", "web", "restore", "start", "health"]
+                self.assertEqual(calls, [] if unblocked else expected + (["confirm"] if healthy else []))
+
+
 class NativeSocketTests(unittest.TestCase):
     def test_engine_change_uses_only_the_pinned_binary_and_private_input(self):
         image = "supabase/postgres:17.12@sha256:" + "a" * 64

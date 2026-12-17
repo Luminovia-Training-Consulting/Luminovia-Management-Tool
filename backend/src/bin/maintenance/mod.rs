@@ -7,11 +7,17 @@ mod chat;
 mod dao;
 pub(crate) mod database_dao;
 #[cfg(target_os = "linux")]
+pub(crate) mod checkpoint;
+#[cfg(target_os = "linux")]
 pub(crate) mod database_socket;
 use dao::Batch;
 pub(crate) mod edge_groups;
 pub(crate) mod health_policy;
 mod history_dao;
+#[cfg(target_os = "linux")]
+mod host_files;
+#[cfg(target_os = "linux")]
+mod host_services;
 pub(crate) mod ingress;
 #[cfg(target_os = "linux")]
 pub(crate) mod monitor;

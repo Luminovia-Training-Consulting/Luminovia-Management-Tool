@@ -99,13 +99,17 @@ fn cli() -> Command {
 }
 
 #[cfg(not(test))]
-pub(super) async fn docker(args: &[&str], input: Option<&str>, seconds: u64) -> Result<String> {
+pub(in crate::maintenance) async fn docker(
+    args: &[&str],
+    input: Option<&str>,
+    seconds: u64,
+) -> Result<String> {
     let mut cmd = cli();
     cmd.args(args);
     run(cmd, input, seconds, false).await
 }
 
-pub(super) async fn copy(source: &Path, dest: &Path, seconds: u64) -> Result<()> {
+pub(in crate::maintenance) async fn copy(source: &Path, dest: &Path, seconds: u64) -> Result<()> {
     let mut cmd = Command::new("/usr/bin/cp");
     cmd.args(["-a", "--reflink=auto", "--"])
         .arg(source.join("."))

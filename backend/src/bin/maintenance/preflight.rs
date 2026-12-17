@@ -31,15 +31,17 @@ mod filesystem;
 #[cfg(target_os = "linux")]
 mod process;
 #[cfg(target_os = "linux")]
-mod workers;
+use super::host_services as workers;
 #[cfg(target_os = "linux")]
 pub(crate) use engine::{check_plan, execute};
 #[cfg(all(target_os = "linux", not(test)))]
-use process::docker;
+pub(super) use process::docker;
 #[cfg(all(target_os = "linux", test))]
 mod fixture;
 #[cfg(all(target_os = "linux", test))]
-use fixture::docker;
+pub(super) use fixture::docker;
+#[cfg(target_os = "linux")]
+pub(super) use process::copy;
 
 #[derive(Default)]
 struct Fingerprint {

@@ -10,7 +10,14 @@ pub(super) struct State {
     pub candidate: String,
 }
 tokio::task_local! {pub(super) static STATE:RefCell<State>;}
-pub(super) async fn docker(args: &[&str], _: Option<&str>, _: u64) -> Result<String> {
+pub(in crate::maintenance) async fn docker(
+    args: &[&str],
+    _: Option<&str>,
+    _: u64,
+) -> Result<String> {
+    if let Some(result) = crate::maintenance::checkpoint::fixture::reply(args) {
+        return result;
+    }
     STATE.with(|slot|{
     let mut s=slot.borrow_mut();
     let original="a".repeat(64);
@@ -20,8 +27,11 @@ pub(super) async fn docker(args: &[&str], _: Option<&str>, _: u64) -> Result<Str
     s.log.push(args[0].to_owned());
     let last=*args.last().unwrap();
     match args{
-        ["ps","--filter",..]=>Ok(if s.fault=="orphan"{"old"}else{""}.into()),
-        ["inspect","--format","{{.State.Running}}",_]=>Ok("false".into()),
+        ["ps","--all","--quiet",..]=>Ok(if s.fault=="orphan"{"old"}else{""}.into()),
+        ["inspect","--type=container","--format",fields,name] if fields.contains(".State.Running")=>{
+            let service=name.strip_prefix("luminovia-supabase-").unwrap().strip_suffix("-1").unwrap();
+            Ok(json!({"project":"luminovia-supabase","service":service,"id":"d".repeat(64),"running":false,"paused":false,"health":null}).to_string())
+        }
         ["inspect","--type=container",..] if last=="luminovia-supabase-db-1" =>Ok(json!({
             "project":"luminovia-supabase","service":"db","id":original,
             "health":if s.stopped{"starting"}else{"healthy"},

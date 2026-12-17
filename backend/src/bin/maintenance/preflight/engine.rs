@@ -345,10 +345,10 @@ mod tests {
             fs::write(root.join("www/maintenance.enabled"), b"1").unwrap();
             fs::write(root.join("data/postgres/PG_VERSION"), b"17").unwrap();
             let backup = root.join("private/update-backups/fresh");
-            fs::write(
-                backup.join("manifest.json"),
-                json!({"status":"complete","createdAt":jiff::Timestamp::now().to_string()})
-                    .to_string(),
+            fs::set_permissions(&backup, fs::Permissions::from_mode(0o700)).unwrap();
+            crate::maintenance::host_files::save(
+                &backup.join("manifest.json"),
+                &json!({"status":"complete","createdAt":jiff::Timestamp::now().to_string()}),
             )
             .unwrap();
             let image = format!("supabase/postgres:17.12.0.000@sha256:{}", "a".repeat(64));
