@@ -708,6 +708,26 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Delivery, attendance and lesson signatures
+
+The reader uses SeaQuery for six delivery projections, 17 attendance
+projections and 27 command definitions. The existing typed attendance evidence
+projection remains in place. Course membership alone never grants instructor
+access to every session. A confirmed, unreleased assignment must match both
+session boundaries and the customer job. The listing exposes city and country
+without the full venue address. The reader keeps separate scopes for signed
+history and signing a new revision. PostgreSQL still enforces the licence
+window, organisational access, and the final scheduled-end check on inserts.
+
+On PostgreSQL 17, fixtures compared 52 views against `c9e0555` with and
+without the writer. Column names, types, view options and grants matched.
+Six roles across ten routes and 22 further licence, assignment and access
+cases produced matching results. In both versions an isolated insert into
+the signing view succeeded for a valid senior lecturer. The check option
+rejected early signatures, the wrong session, organisation, teacher or
+route, a blocked teacher, a released assignment and a cancelled claim.
+These are local view checks with a fixture writer, not a production audit.
+
 ### Evaluations, feedback and attendance
 
 The reader uses typed builders for 26 evaluation, feedback and class rating
@@ -1379,7 +1399,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 691 files for review. The scanner matches in
+The current scan flagged 690 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
