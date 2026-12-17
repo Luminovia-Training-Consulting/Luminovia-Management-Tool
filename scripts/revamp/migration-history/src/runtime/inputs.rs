@@ -7,6 +7,8 @@ use super::{
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, io, path::Path};
 
+const MAIL_DESTINATION: &str = "deploy/hostinger/notification-mail/worker.py";
+const MAIL_SOURCE: &str = "scripts/notification-mail-worker.py";
 const DATABASE: &str = "deploy/hostinger/supabase/upstream/volumes/db/";
 const ENVOY: &str = "deploy/hostinger/supabase/upstream/volumes/api/envoy";
 const REQUIRED_FILES: &[&str] = &[
@@ -62,16 +64,19 @@ pub(crate) fn bootstrap(root: &Path, profile: &str) -> io::Result<()> {
 }
 
 fn runtime(profile: &str) -> io::Result<Value> {
-    let native = match profile {
-        "native" => true,
-        "mixed" | "storage-edge" => false,
+    // Edge ingress and background delivery can be retired independently.
+    let (native, bundle_delivery) = match profile {
+        "native" => (true, false),
+        "storage-edge-native-delivery" => (false, false),
+        "mixed" | "storage-edge" => (false, true),
         _ => return Err(invalid()),
     };
     let mut files = Vec::new();
     let mut seen = BTreeSet::new();
     let mut add = |file: &str, source: &str, optional: bool| -> io::Result<()> {
         if !release_paths::allowed::<true>(file)
-            || !release_paths::allowed::<true>(source)
+            || !(release_paths::allowed::<true>(source)
+                || (file == MAIL_DESTINATION && source == MAIL_SOURCE))
             || !seen.insert(file.to_owned())
         {
             return Err(invalid());
@@ -113,7 +118,24 @@ fn runtime(profile: &str) -> io::Result<Value> {
             add(path, path, true)?;
         }
     }
-    Ok(json!({"gateway":(!native).then_some(ENVOY),"files":files}))
+    if bundle_delivery {
+        // Use the same inventory the verifier checks after packaging. The
+        // bundler produces JS and provenance, never copy them from disk.
+        for &path in super::delivery_workers().ok_or_else(invalid)? {
+            match path {
+                MAIL_DESTINATION => add(path, MAIL_SOURCE, false)?,
+                p if p.ends_with(".service")
+                    || p.ends_with(".timer")
+                    || p.ends_with("/worker.env.example") =>
+                {
+                    add(p, p, false)?
+                }
+                p if p.ends_with("/worker.mjs") || p.ends_with("/provenance.json") => (),
+                _ => return Err(invalid()),
+            }
+        }
+    }
+    Ok(json!({"gateway":(!native).then_some(ENVOY),"files":files,"bundleDelivery":bundle_delivery}))
 }
 
 pub(crate) fn run(profile: &str) -> io::Result<()> {
@@ -146,10 +168,35 @@ mod tests {
     }
     #[test]
     fn runtime_profiles_separate_edge_reset_and_native_monitor() {
-        for profile in ["mixed", "storage-edge", "native"] {
+        for profile in [
+            "mixed",
+            "storage-edge",
+            "storage-edge-native-delivery",
+            "native",
+        ] {
             let plan = runtime(profile).unwrap();
             let files = plan["files"].as_array().unwrap();
             let native = profile == "native";
+            let legacy_delivery = matches!(profile, "mixed" | "storage-edge");
+            assert_eq!(plan["bundleDelivery"], legacy_delivery);
+            let worker_files: Vec<_> = files
+                .iter()
+                .filter(|row| {
+                    super::super::delivery_workers()
+                        .unwrap()
+                        .contains(&row[0].as_str().unwrap())
+                })
+                .collect();
+            assert_eq!(worker_files.len(), if legacy_delivery { 7 } else { 0 });
+            for row in worker_files {
+                assert_eq!(row[2], false);
+                if row[0] == MAIL_DESTINATION {
+                    assert_eq!(row[1], MAIL_SOURCE);
+                } else {
+                    assert_eq!(row[0], row[1]);
+                    assert!(!row[0].as_str().unwrap().ends_with(".mjs"));
+                }
+            }
             assert_eq!(plan["gateway"].is_null(), native);
             for &path in LEGACY_RESET {
                 assert_eq!(files.iter().any(|r| r[0] == path), profile == "mixed");

@@ -10,6 +10,8 @@ Im Kompatibilitätsprofil muss der Benachrichtigungsdienst zum konfigurierten Ve
 
 ## Prüfstand nach Paketprofil
 
+Der [Rust-Planer](../../../scripts/revamp/migration-history/src/runtime/inputs.rs) verwendet für die Dateiauswahl dasselbe Verzeichnis wie die Paketprüfung. Nur `mixed` und `storage-edge` übernehmen die sieben Quelldateien der bisherigen Zustellung und fordern den Bau der JavaScript-Worker an. Bei `storage-edge-native-delivery` bleibt der Edge-Eingang aktiv, die Zustellung übernimmt Rust. Bei `native` entfallen beide Altpfade. Das Paketwerkzeug prüft die Entscheidung gegen die gewählten Schalter. Diese Auswahl belegt noch keine laufenden Dienste auf KVM 1.
+
 | Schema | Versand und Relay | Lokal geprüft |
 | --- | --- | --- |
 | 1 | Kompatibilitätsprofil ohne garantierte Übernahme der Zustellung | Die unveränderte Basisdatei mit Python-Relay wird von beiden nativen Prüfungen abgelehnt. |

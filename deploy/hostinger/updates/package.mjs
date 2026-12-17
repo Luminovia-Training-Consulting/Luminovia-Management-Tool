@@ -28,7 +28,8 @@ function addRuntimeInputs(sourceRoot, collected, entries) {
     const pending = new Map();
     for (const [file, input, optional] of entries) {
         safePath(file);
-        safePath(input);
+        if (input !== "scripts/notification-mail-worker.py" || file !== "deploy/hostinger/notification-mail/worker.py")
+            safePath(input);
         const source = join(sourceRoot, input);
         if (optional && !existsSync(source)) continue;
         plainFile(source, sourceRoot);
@@ -54,24 +55,20 @@ export function collectBootstrapFiles(sourceRoot, collected, nativeCompose) {
     return verified;
 }
 
-export function collectRuntimeFiles(sourceRoot, collected, noEdge, storageOnly = noEdge) {
-    const profile = noEdge ? "native" : storageOnly ? "storage-edge" : "mixed";
-    const {gateway, files} = checkoutPlanner("release-inputs", {}, profile);
+export function collectRuntimeFiles(sourceRoot, collected, noEdge, storageOnly = noEdge, deliveryOnly = noEdge) {
+    const profile = noEdge ? "native" : !storageOnly ? "mixed" :
+        deliveryOnly ? "storage-edge-native-delivery" : "storage-edge";
+    const {gateway, files, bundleDelivery} = checkoutPlanner("release-inputs", {}, profile);
+    if (bundleDelivery !== !deliveryOnly || (noEdge && !storageOnly))
+        throw new Error("Inconsistent runtime delivery profile.");
     const pending = new Map();
     if (gateway) collectTree(sourceRoot, gateway, gateway, pending);
     addRuntimeInputs(sourceRoot, pending, files);
     for (const file of pending.keys())
         if (collected.has(file)) throw new Error("Duplicate release path.");
     for (const [file, source] of pending) collected.set(file, source);
+    return bundleDelivery;
 }
-
-const WORKER_FILES = [
-    ...["notification-mail", "notification-push"].flatMap((kind) => [
-        `deploy/hostinger/${kind}/luminovia-${kind}.service`,
-        `deploy/hostinger/${kind}/luminovia-${kind}.timer`,
-        `deploy/hostinger/${kind}/worker.env.example`,
-    ]),
-];
 
 // The finite worker has no proxy option. Excluding an unused optional proxy
 // implementation avoids native Kerberos/runtime npm dependencies. Standard
@@ -945,7 +942,7 @@ export function createRelease(options) {
         collected,
     );
     const bootstrap = collectBootstrapFiles(sourceRoot, collected, nativeCompose);
-    collectRuntimeFiles(sourceRoot, collected, noEdge, storageOnly);
+    const bundleDelivery = collectRuntimeFiles(sourceRoot, collected, noEdge, storageOnly, deliveryOnly);
     for (const kind of [
         "invite",
         "recovery",
@@ -1019,17 +1016,7 @@ export function createRelease(options) {
         stage = `/proc/${process.pid}/fd/${stageDescriptor}`;
         const stagedArchive = join(stage, "cms-release.tar.gz");
         const stagedManifest = join(stage, "cms-release.json");
-        if (!deliveryOnly) {
-            for (const file of WORKER_FILES) {
-                plainFile(join(sourceRoot, file), sourceRoot);
-                collected.set(file, join(sourceRoot, file));
-            }
-            collected.set(
-                "deploy/hostinger/notification-mail/worker.py",
-                join(sourceRoot, "scripts/notification-mail-worker.py"),
-            );
-        }
-        const generated = deliveryOnly ? new Map() : workerArtifacts(sourceRoot, tracked);
+        const generated = bundleDelivery ? workerArtifacts(sourceRoot, tracked) : new Map();
         if (!rust) generated.set(PLAN_PATH, checkoutCapturePlan());
         if (!storageOnly && collected.has("deploy/hostinger/reset-live.py"))
             generated.set(RESET_PLAN_PATH, resetQueries());
