@@ -158,9 +158,24 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
     )?;
     // The writer can retire only withdrawals with a matching lecturer.
     // Leave the original hook active on any inconsistent historical row.
-    c.guard("release_retired", "exists(select from private.release_target t
-        where not exists(select from private.assignment_withdrawals w where w.claim_id=t.id and w.status='pending')
-          and not exists(select from private.job_substitutions s where s.original_claim_id=t.id and s.status='pending'))")?;
+    use sea_query::{Expr, ExprTrait, Query};
+    let pending = |table: &'static str, key: &'static str| {
+        Expr::exists(
+            Query::select()
+                .expr(Expr::val(1))
+                .from_as(("private", table), "pending")
+                .and_where(Expr::col(("pending", key)).equals(("t", "id")))
+                .and_where(Expr::col(("pending", "status")).eq("pending"))
+                .take(),
+        )
+    };
+    let retired = Query::select()
+        .expr(Expr::val(1))
+        .from_as(("private", "release_target"), "t")
+        .and_where(pending("assignment_withdrawals", "claim_id").not())
+        .and_where(pending("job_substitutions", "original_claim_id").not())
+        .take();
+    c.guard("release_retired", Expr::exists(retired))?;
     c.install("release_write_","exists(select from private.release_target)",&[
  ("claims","id,status","public.job_claims","id=(select id from private.release_target)","select,update(status)"),
  ("jobs","id,status,capacity,lifecycle_version,claim_deadline","public.jobs","id=(select job_id from private.release_target)","select,update(capacity,status,lifecycle_version,claim_deadline)"),

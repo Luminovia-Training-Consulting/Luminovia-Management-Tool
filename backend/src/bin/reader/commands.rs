@@ -42,6 +42,20 @@ pub(super) fn selected_uuid(column: Expr, name: &'static str) -> Expr {
     column.eq(PgFunc::any(optional_setting(name).cast_as("uuid[]")))
 }
 
+/// Preserve the single decision row contract, including NULL on missing input.
+pub(super) fn allowed(relation: &'static str) -> Expr {
+    Expr::SubQuery(
+        None,
+        Box::new(
+            Query::select()
+                .column("allowed")
+                .from(("private", relation))
+                .take()
+                .into(),
+        ),
+    )
+}
+
 pub(super) fn member(column: &'static str, relation: &'static str, field: &'static str) -> Expr {
     Expr::col(column).in_subquery(
         Query::select()
@@ -93,13 +107,24 @@ impl<'a, W: Write> Commands<'a, W> {
         }
         Ok(())
     }
-    pub(super) fn guard(&mut self, name: &str, permission: &str) -> io::Result<()> {
+    fn writer_login(&self) -> Expr {
+        self.login.as_ref().map_or_else(
+            || Expr::val(false),
+            |login| {
+                Expr::custom_keyword("SESSION_USER").eq(Expr::val(login.clone()).cast_as("name"))
+            },
+        )
+    }
+
+    pub(super) fn guard(&mut self, name: &'static str, permission: Expr) -> io::Result<()> {
         self.reserve(name)?;
-        let gate = &self.gate;
+        let rows = Query::select()
+            .expr_as(self.writer_login().and(permission), "allowed")
+            .to_string(PostgresQueryBuilder);
         writeln!(
             self.out,
             "create or replace view private.{name} with (security_barrier=true) as
-        select {gate} and ({permission}) as allowed;
+        {rows};
         revoke all on private.{name} from public,anon,service_role,authenticated;
         grant select on private.{name} to authenticated;"
         )
@@ -123,13 +148,9 @@ impl<'a, W: Write> Commands<'a, W> {
         mut query: sea_query::SelectStatement,
     ) -> io::Result<()> {
         self.reserve(name)?;
-        let gate = self.login.as_ref().map_or_else(
-            || Expr::val(false),
-            |login| {
-                Expr::custom_keyword("SESSION_USER").eq(Expr::val(login.clone()).cast_as("name"))
-            },
-        );
-        let rows = query.and_where(gate).to_string(PostgresQueryBuilder);
+        let rows = query
+            .and_where(self.writer_login())
+            .to_string(PostgresQueryBuilder);
         writeln!(
             self.out,
             "create or replace view private.{name} with (security_barrier=true) as
@@ -204,6 +225,24 @@ impl<'a, W: Write> Commands<'a, W> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn writer_decisions_gate_every_alternative_and_disable_without_login() {
+        for (login, gate) in [
+            (None, "FALSE"),
+            (Some("writer"), "SESSION_USER = CAST('writer' AS name)"),
+        ] {
+            let mut out = Vec::new();
+            let mut commands = Commands::new(&mut out, login);
+            let decision = allowed("pricing_admin").or(allowed("company_admin"));
+            commands.guard("test_writer", decision).unwrap();
+            assert!(commands.reserve("test_writer").is_err());
+            let rendered = String::from_utf8(out).unwrap();
+            assert!(rendered.contains(&format!(
+                r#"SELECT {gate} AND ((SELECT "allowed" FROM "private"."pricing_admin") OR (SELECT "allowed" FROM "private"."company_admin")) AS "allowed""#
+            )), "{rendered}");
+        }
+    }
 
     #[test]
     fn built_commands_keep_the_login_gate_outside_both_disjunctions() {

@@ -85,11 +85,18 @@ pub(super) const PROJECTIONS: &[Projection] = &[
 pub(super) fn commands(
     access: &mut super::commands::Commands<'_, impl std::io::Write>,
 ) -> std::io::Result<()> {
+    use sea_query::{Expr, ExprTrait, Query};
+    let staff_jobs = Query::select()
+        .expr(Expr::val(1))
+        .from(("private", "exchange_scope"))
+        .and_where(Expr::col("staff"))
+        .and_where(Expr::col("jobs"))
+        .take();
     access.guard(
         "import_writer",
-        "(select allowed from private.pricing_writer)
-        and exists(select from private.exchange_scope where staff and jobs)
-        and exists(select from private.reader_grants where permission='finance.manage')",
+        super::commands::allowed("pricing_writer")
+            .and(Expr::exists(staff_jobs))
+            .and(super::reader_scope::grant("finance.manage")),
     )?;
     let definitions: &[super::commands::Definition] = &[
         (

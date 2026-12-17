@@ -113,14 +113,14 @@ from private.training_commercial_presets where archived_at is null and (select a
 pub(super) fn commands(
     access: &mut super::commands::Commands<'_, impl std::io::Write>,
 ) -> std::io::Result<()> {
-    access.guard(
-        "pricing_writer",
-        "(select allowed from private.pricing_admin)",
-    )?;
-    access.guard(
-        "commission_writer",
-        "exists(select from private.pricing_capabilities where gross or price_own)",
-    )?;
+    use sea_query::{Expr, ExprTrait, Query};
+    access.guard("pricing_writer", super::commands::allowed("pricing_admin"))?;
+    let capability = Query::select()
+        .expr(Expr::val(1))
+        .from(("private", "pricing_capabilities"))
+        .and_where(Expr::col("gross").or(Expr::col("price_own")))
+        .take();
+    access.guard("commission_writer", Expr::exists(capability))?;
     let definitions: &[super::commands::Definition] = &[
         (
             "commission_job",

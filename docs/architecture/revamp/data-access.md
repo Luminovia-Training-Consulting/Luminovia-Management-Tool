@@ -640,6 +640,25 @@ pins. The taxonomy installer adds current DAO signatures separately and
 keeps the previous ordering. The old avatar, enrolment and taxonomy SQL
 modules have been removed. This change does not drop installed triggers.
 
+### Document administration and writer decisions
+
+All twelve document administration projections and 23 command definitions
+use typed builders. Personal labels are scoped to the current user. Historical
+versions referenced by contracts or invoices still protect the document.
+Internal attendance resources and Academy scans use distinct write predicates.
+
+The shared decision installer accepts a SeaQuery expression for each of
+the four standalone gates covering pricing, commission, course import and
+claim release. It applies the writer login to the entire predicate and
+returns false when the writer is disabled. Other command installers can
+still take literal predicates.
+
+Local PostgreSQL 17 verification against `f9da30f` compared 42 views in
+both writer modes across eleven requests and nine synthetic states. Ordered
+columns, types, view options, grants and unrelated installation output
+matched. Separate checks covered 64 authenticated write attempts, 44
+writer decisions, six historical reference cases and four label reads.
+
 ### Document access and retained files
 
 The reader now builds all fifteen file access projections and five lock
