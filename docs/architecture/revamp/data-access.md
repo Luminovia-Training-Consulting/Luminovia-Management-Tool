@@ -708,6 +708,27 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Shared deletion preview and execution queries
+
+The execution installer no longer generates three preview scripts and
+parses SQL fragments out of them. Preview and execution call the same
+typed actor, document and inventory builders. Execution appends only the
+confirmed branches. Both relation lists (132 and 162 entries) feed the
+same catalogue pipeline. Only preview emits key-column and lock grants.
+The isolated reviewer preflight and platform plan receipts use SeaQuery.
+
+On a synthetic PostgreSQL 17 schema with 232 distinct inventory tables,
+the previous and current installers produced identical results for 775
+column-grant and view entries and two scoped document reads. The fixture
+also checked account, document and audit visibility, confirmation fences,
+one accepted plan receipt and eight rejected variants. Separate execution
+checks ran with account removal enabled and disabled. All 177 reader tests
+and 12 DAO scanner tests passed locally.
+
+Dynamic view DDL, database-side row digests, other review projections and
+installed KVM 1 verification remain open. The fixture does not establish
+the production catalogue or the contents of production data.
+
 ### Account references and execution access
 
 The account installer uses SeaQuery for role checks, guarded profile and
@@ -719,7 +740,7 @@ the Rust comparison against the live constraint inventory are unchanged.
 
 Execution authorization, context, actor branches and the extra confirmed
 material projection use typed queries. Preview definitions, catalogue CTEs
-and the reviewer digest gate still come from the offline preview emitter.
+and the reviewer digest gate now share the builders described above.
 PostgreSQL still formats dynamic DDL and produces the existing row digests
 at the access boundary. These are outstanding migration surfaces.
 
@@ -1712,7 +1733,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 684 files for review. The scanner matches in
+The current scan flagged 686 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

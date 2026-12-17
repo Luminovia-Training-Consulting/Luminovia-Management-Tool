@@ -5,22 +5,15 @@ use std::io::{self, Write};
 
 pub(crate) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     super::validate(login)?;
+    let check = super::reviewer_check(login);
+    let review_actor =
+        super::preview::review_actor(login).to_string(sea_query::PostgresQueryBuilder);
     writeln!(
         out,
         r#"
-select (case when exists(select from pg_roles r where r.rolname='{login}' and r.rolcanlogin and r.rolbypassrls
- and not(r.rolsuper or r.rolinherit or r.rolcreaterole or r.rolcreatedb or r.rolreplication)
- and not exists(select from pg_auth_members m where m.member=r.oid or m.roleid=r.oid)
- and has_table_privilege(r.oid,'private.deletion_plans','SELECT')) then '{login}' else '' end)::regrole;
+{check};
 create or replace view private.deletion_review_actor with(security_barrier=true) as
- select p.id,nullif(current_setting('luminovia.review_id',true),'')::uuid target,
- current_setting('luminovia.review_kind',true) kind,
- exists(select from public.user_roles u join public.role_permissions r on r.role=u.role
- where u.user_id=p.id and u.role in ('admin','owner') and r.permission='users.manage') as admin
- from public.profiles p where p.active and p.id=auth.uid() and session_user='{login}'::name and current_user=session_user
- and current_setting('request.path',true) in ('/rpc/deletion_preview','/rpc/deletion_confirm')
- and exists(select from public.user_roles u where u.user_id=p.id and u.role in ('admin','owner','management','lecturer','senior_lecturer','client'))
- and exists(select from private.installation_identity where singleton and edition='internal');
+ {review_actor};
 revoke all on private.deletion_review_actor from public,anon,authenticated,service_role;
 
 create or replace view private.deletion_block_label with(security_barrier=true) as
