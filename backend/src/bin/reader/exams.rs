@@ -81,7 +81,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and exists(select from private.company_participant_memberships m where m.user_id=p.id and m.organisation_id=c.organisation_id and m.status='active') eligible) active
  where c.manager or c.teacher or (c.client and t.published_at is not null and r.score is not null and active.eligible)"#,
     ),
-    Projection::built("timed_student_versions", &TIMED_STUDENT_VERSIONS),
+    built_view!("timed_student_versions", crate::exam_papers::versions(crate::exam_papers::Scope::Learner)),
     // A separate storage guard prevents draft metadata from being disclosed
     // outside a live paper. This intermediate has no direct reader grant.
     Projection::new(
@@ -130,7 +130,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and (exists(select from private.reader_roles where role in ('lecturer','senior_lecturer'))
  or (exists(select from private.reader_roles where role='admin') and exists(select from private.reader_grants where permission='jobs.manage')))))"#,
     ),
-    Projection::built("timed_paper_versions", &TIMED_PAPER_VERSIONS),
+    built_view!("timed_paper_versions", crate::exam_papers::versions(crate::exam_papers::Scope::Preparation)),
     Projection::new(
         "timed_owned_pdf",
         r#"select x.version_id from private.timed_writer c join private.course_exam_documents x
@@ -236,11 +236,3 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  "select,insert(run_id,version_id,audience,created_by),update(removed_at)")
  ])
 }
-
-static TIMED_STUDENT_VERSIONS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    crate::exam_papers::versions(crate::exam_papers::Scope::Learner).to_string(sea_query::PostgresQueryBuilder)
-});
-
-static TIMED_PAPER_VERSIONS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    crate::exam_papers::versions(crate::exam_papers::Scope::Preparation).to_string(sea_query::PostgresQueryBuilder)
-});

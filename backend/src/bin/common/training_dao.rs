@@ -168,6 +168,35 @@ impl Scope {
             .take()
     }
 
+    pub(crate) fn start_delivery_slots(self) -> SelectStatement {
+        Query::select()
+            .columns([("d", "run_id"), ("s", "id"), ("o", "config")])
+            .from_as(
+                (
+                    match self {
+                        Self::Alerts => "portal_alerts",
+                        Self::Readiness => "private",
+                    },
+                    "start_delivery",
+                ),
+                "d",
+            )
+            .join_as(
+                JoinType::InnerJoin,
+                ("public", "course_sessions"),
+                "s",
+                Expr::col(("s", "course_run_id")).equals(("d", "run_id")),
+            )
+            .join_as(
+                JoinType::LeftJoin,
+                ("private", "training_session_delivery"),
+                "o",
+                Expr::col(("o", "course_session_id")).equals(("s", "id")),
+            )
+            .and_where(Expr::col(("d", "defaults")).is_not_null())
+            .take()
+    }
+
     pub(crate) fn start_contacts(self) -> SelectStatement {
         Query::select()
             .expr_as(Expr::col(("r", "id")), "run_id")

@@ -57,7 +57,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "select t.revision,t.extra_minutes from private.course_exam_time_revisions t
  join private.assessment_clock a on a.run_id=t.run_id where t.participant_id=auth.uid()",
     ),
-    Projection::built("assessment_paper_versions", &ASSESSMENT_PAPER_VERSIONS),
+    built_view!("assessment_paper_versions", crate::exam_papers::versions(crate::exam_papers::Scope::Assessment)),
     // Only the learner's own current submission may be locked. Paper
     // versions are separate and never authorize a submission file.
     Projection::new(
@@ -178,7 +178,3 @@ fn written(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
  and (learner_id,exam_revision) in(select learner_id,exam_revision from private.assess_text_submitted)","select,insert,update(released_at,released_by)"),
  ])
 }
-
-static ASSESSMENT_PAPER_VERSIONS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    crate::exam_papers::versions(crate::exam_papers::Scope::Assessment).to_string(sea_query::PostgresQueryBuilder)
-});

@@ -172,25 +172,7 @@ insert into portal_alerts.schedule default values;"#
     view(
         w,
         "training_outlines",
-        r#"select r.id as run_id,t.lecturer_id
- from portal_alerts.target r join private.course_teaching_outlines t on t.course_run_id=r.id
- join public.document_versions v on v.id=t.version_id and v.uploaded_by=t.lecturer_id
- join public.documents d on d.id=v.document_id and d.scope='personal' and d.kind='material'
- where d.owner_id=t.lecturer_id and d.uploaded_by=t.lecturer_id and d.deleted_at is null
- and v.status='clean' and v.sha256 ~ '^[0-9a-f]{64}$'
- and not exists(select from private.deletion_operations op where (op.kind='document' and op.target_id=d.id)
- or (op.status<>'completed' and ((op.kind='account' and op.target_id in (d.owner_id,d.uploaded_by))
- or (op.kind='job' and op.target_id=d.job_id) or (op.kind='chat_room' and op.target_id=d.room_id))))
- and not exists(select from public.document_versions dv join private.deletion_storage_fences fence
- on fence.path=dv.object_path and fence.bucket in ('portal-clean','portal-quarantine') where dv.document_id=d.id)
- and not exists(select from private.company_invoice_intakes where document_id=d.id and status='pending')
- and not exists(select from private.support_attachments where document_id=d.id)
- and not exists(select from private.accounting_customer_invoices where document_id=d.id)
- and not exists(select from private.accounting_customer_credit_notes where document_id=d.id)
- and (exists(select from private.installation_identity where edition='internal')
- or (not exists(select from private.course_exam_documents x join public.document_versions dv on dv.id=x.version_id where dv.document_id=d.id)
- and not exists(select from private.academy_course_material_intake x join public.document_versions dv on dv.id=x.version_id
- where x.purpose in ('student_exam','exam_staff','attendance_evidence') and dv.document_id=d.id)))"#,
+        &crate::outline_dao::training_outlines(Scope::Alerts).to_string(PostgresQueryBuilder),
         "",
     )?;
     view(

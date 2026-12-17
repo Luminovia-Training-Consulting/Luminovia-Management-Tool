@@ -71,23 +71,7 @@ pub(super) fn start_delivery() -> SelectStatement {
 }
 
 pub(super) fn start_delivery_slots() -> SelectStatement {
-    Query::select()
-        .columns([("d", "run_id"), ("s", "id"), ("o", "config")])
-        .from_as(("portal_alerts", "start_delivery"), "d")
-        .join_as(
-            JoinType::InnerJoin,
-            ("public", "course_sessions"),
-            "s",
-            Expr::col(("s", "course_run_id")).equals(("d", "run_id")),
-        )
-        .join_as(
-            JoinType::LeftJoin,
-            ("private", "training_session_delivery"),
-            "o",
-            Expr::col(("o", "course_session_id")).equals(("s", "id")),
-        )
-        .and_where(Expr::col(("d", "defaults")).is_not_null())
-        .take()
+    crate::training_dao::Scope::Alerts.start_delivery_slots()
 }
 
 pub(super) fn start_settings() -> SelectStatement {

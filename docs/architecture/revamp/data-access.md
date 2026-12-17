@@ -640,6 +640,23 @@ pins. The taxonomy installer adds current DAO signatures separately and
 keeps the previous ordering. The old avatar, enrolment and taxonomy SQL
 modules have been removed. This change does not drop installed triggers.
 
+### Course management and staffing visibility
+
+Typed SeaQuery builders now supply 13 management and readiness inputs in
+`reader/training.rs` and 12 start-of-course inputs in `reader/readiness.rs`.
+The alert worker and reader share the outline eligibility checks and
+delivery-slot join. The reader still applies its conditional website
+attachment guard when the optional registry exists. The remaining
+readiness projections and installation wrappers still need review.
+
+Local PostgreSQL 17 verification against `55b6aff` compared both directions
+with duplicate preservation for 25 reader views and the alert outline
+across eight synthetic states (208 comparisons). The fixture included
+UUID run identifiers, overlapping availability, partial cover, senior
+lecturers, separate admin and permission roles, released sessions,
+document fences and Academy restrictions. Column metadata and emitted
+grant statements matched. This does not verify installed production ACLs.
+
 ### Exam papers and course readiness
 
 The reader and the course-start worker now share typed builders under

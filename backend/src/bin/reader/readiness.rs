@@ -1,20 +1,18 @@
 //! Access-filtered course and daily assignment facts. No caller-supplied SQL.
 use super::{Projection, commands::Commands};
+#[path = "readiness_dao.rs"]
+mod dao;
+#[path = "readiness_actor.rs"]
+mod actor;
+#[path = "readiness_allocations.rs"]
+mod allocations;
+#[path = "readiness_delivery.rs"]
+mod delivery;
+#[path = "readiness_policies.rs"]
+mod policies;
 pub(super) const PROJECTIONS: &[Projection] = &[
-    Projection::new(
-        "start_actor",
-        r#"select p.id,p.display_name,p.time_zone,
- exists(select from private.reader_grants where permission='courses.manage') manager,
- exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) lecturer,
- i.edition='internal' internal,nullif(current_setting('luminovia.start_run',true),'')::uuid target
- from public.profiles p join private.reader_identity a on a.id=p.id and a.operational cross join private.reader_installation i"#,
-    ),
-    Projection::new(
-        "start_allowed",
-        r#"select r.id,r.organisation_id,r.archived_at,r.time_zone,r.delivery_type,r.venue,r.template_id,r.published
- from public.course_runs r cross join private.start_actor a where a.internal and (a.manager or (a.lecturer and exists(
- select from public.jobs j join public.job_claims c on c.job_id=j.id where j.course_run_id=r.id and c.lecturer_id=a.id and c.status='confirmed')))"#,
-    ),
+    built_view!("start_actor", actor::start_actor()),
+    built_view!("start_allowed", actor::start_allowed()),
     Projection::new(
         "start_run_index_v2",
         r#"select r.id,r.organisation_id,r.time_zone,r.delivery_type,t.title,case when vis.id is not null then o.name end organisation_name,
@@ -33,53 +31,14 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and exists(select from private.reader_lms_clients x where x.organisation_id=r.organisation_id)
  and (r.published or publication.visible is not null)))"#,
     ),
-    Projection::new(
-        "start_run_times",
-        "select s.course_run_id,s.starts_at,s.ends_at from public.course_sessions s join private.start_run_index_v2 r on r.id=s.course_run_id",
-    ),
-    Projection::new(
-        "start_staff",
-        "select p.id,p.display_name name from public.profiles p where p.active and (select manager and internal from private.start_actor) and exists(select from public.user_roles u join public.role_permissions x using(role) where u.user_id=p.id and x.permission='courses.manage')",
-    ),
-    Projection::new(
-        "start_policies",
-        r#"select s.course_run_id,person.display_name responsible,backup.display_name backup,s.version,
- case when a.manager then person.id end responsible_id,case when a.manager then backup.id end backup_id
- from private.course_start_policies s join private.start_allowed r on r.id=s.course_run_id cross join private.start_actor a
- left join public.profiles person on person.id=s.responsible_user_id and person.active and exists(select from public.user_roles u join public.role_permissions x using(role) where u.user_id=person.id and x.permission='courses.manage')
- left join public.profiles backup on backup.id=s.backup_user_id and backup.active and exists(select from public.user_roles u join public.role_permissions x using(role) where u.user_id=backup.id and x.permission='courses.manage')"#,
-    ),
-    Projection::new(
-        "start_allocations",
-        r#"select j.course_run_id run_id,c.lecturer_id,s.id,s.starts_at,s.ends_at,r.time_zone
- from public.jobs j join public.job_claims c on c.job_id=j.id join public.assignment_sessions s on s.claim_id=c.id
- join public.profiles p on p.id=c.lecturer_id and p.active join public.course_runs r on r.id=j.course_run_id cross join private.start_actor a
- where a.internal and (r.id in(select id from private.start_allowed) or (r.id=a.target and c.lecturer_id=a.id and current_setting('request.path',true) in('/rpc/mark_course_day_prepared','/rpc/set_course_access_prepared')))
- and j.status<>'archived' and c.status='confirmed' and s.released_at is null
- and (exists(select from public.user_roles u where u.user_id=p.id and u.role in('lecturer','senior_lecturer'))
- or (exists(select from public.user_roles u where u.user_id=p.id and u.role='admin')
- and exists(select from public.user_roles u join public.role_permissions x using(role) where u.user_id=p.id and x.permission='jobs.manage')))"#,
-    ),
-    Projection::new(
-        "start_delivery",
-        r#"select r.id run_id,r.time_zone,r.delivery_type,r.venue,s.meeting_url,l.url,l.company_platform,d.defaults,d.overrides_enabled
- from public.course_runs r left join private.course_readiness_settings s on s.course_run_id=r.id
- left join private.course_meeting_links l on l.course_run_id=r.id left join private.training_course_delivery d on d.course_run_id=r.id
- where r.archived_at is null and (r.id in(select id from private.start_run_index_v2) or (current_setting('request.path',true)='/rpc/set_course_access_prepared' and exists(select from private.start_allocations x where x.run_id=r.id and x.lecturer_id=auth.uid())))"#,
-    ),
-    Projection::new(
-        "start_delivery_slots",
-        "select d.run_id,s.id,o.config from private.start_delivery d join public.course_sessions s on s.course_run_id=d.run_id left join private.training_session_delivery o on o.course_session_id=s.id where d.defaults is not null",
-    ),
-    Projection::new(
-        "start_settings",
-        "select s.course_run_id,s.version,s.materials_required,s.customer_required,s.contact_required,s.agreement_required,s.instructions_required,s.instructions,s.instruction_version,s.meeting_url,s.preparation_deadline,s.confirmed_schedule,s.confirmed_staffing from private.course_readiness_settings s join private.readiness_runs r on r.id=s.course_run_id",
-    ),
-    Projection::new(
-        "start_tasks",
-        r#"select t.course_run_id,t.id,t.title,t.required,t.responsible_user_id,p.display_name responsible_name,t.due_at,t.completed_at,t.version,t.created_at
- from private.course_readiness_tasks t join private.readiness_runs r on r.id=t.course_run_id join public.profiles p on p.id=t.responsible_user_id where t.archived_at is null"#,
-    ),
+    built_view!("start_run_times", dao::start_run_times()),
+    built_view!("start_staff", dao::start_staff()),
+    built_view!("start_policies", policies::start_policies()),
+    built_view!("start_allocations", allocations::start_allocations()),
+    built_view!("start_delivery", delivery::start_delivery()),
+    built_view!("start_delivery_slots", crate::training_dao::Scope::Readiness.start_delivery_slots()),
+    built_view!("start_settings", dao::start_settings()),
+    built_view!("start_tasks", dao::start_tasks()),
     Projection::new(
         "start_people",
         r#"select x.run_id,p.id,p.display_name,
@@ -94,10 +53,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  left join private.training_outlines m on m.run_id=x.run_id and m.lecturer_id=p.id
  left join public.document_versions v on v.id=o.version_id and m.lecturer_id is not null"#,
     ),
-    Projection::new(
-        "start_jobs",
-        "select j.course_run_id,j.id,j.title,j.created_at from public.jobs j join private.reader_visible_jobs v on v.id=j.id join private.readiness_runs r on r.id=j.course_run_id",
-    ),
+    built_view!("start_jobs", dao::start_jobs()),
     Projection::new(
         "start_teaching",
         r#"select s.id,s.starts_at,s.ends_at,c.id claim_id,j.id job_id,j.title,j.time_zone,j.delivery_type,r.id course_run_id,
@@ -123,10 +79,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  left join private.course_workspace_settings w on w.run_id=r.id left join private.company_dispatch_settings d on d.organisation_id=o.id
  where r.id in(select id from private.start_run_index_v2) or r.id in(select course_run_id from private.start_teaching where customer)"#,
     ),
-    Projection::new(
-        "start_preparation",
-        "select run_id,done from private.course_preparation_items where run_id in(select course_run_id from private.start_teaching)",
-    ),
+    built_view!("start_preparation", dao::start_preparation()),
     Projection::new(
         "start_meeting_target",
         r#"select r.id,r.organisation_id,a.internal

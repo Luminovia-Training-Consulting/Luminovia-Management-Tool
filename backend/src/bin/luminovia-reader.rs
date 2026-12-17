@@ -1,7 +1,21 @@
 //! Emit an atomic, dependency-ordered set of read projections. The schema
 //! owner pipes this into psql. The API process has no installation privilege.
+// Render typed projections once and reuse them for dependency discovery
+// and installation. The name belongs to the static reader registry.
+macro_rules! built_view {
+    ($name:literal, $statement:expr $(,)?) => {{
+        static QUERY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+            let query: sea_query::SelectStatement = $statement;
+            query.to_string(sea_query::PostgresQueryBuilder)
+        });
+        crate::Projection::built($name, &QUERY)
+    }};
+}
+
 #[path = "common/exam_papers.rs"]
 mod exam_papers;
+#[path = "common/outline_dao.rs"]
+mod outline_dao;
 #[path = "common/training_dao.rs"]
 mod training_dao;
 #[path = "reader/academy.rs"]
