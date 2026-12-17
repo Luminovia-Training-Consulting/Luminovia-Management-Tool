@@ -104,6 +104,9 @@ pub(super) async fn check(
             .with(
                 db,
                 [
+                    // This point lookup expands a large view graph. Avoid JIT
+                    // compilation while the transaction holds the lecturer lock.
+                    Marker::text("jit", "off"),
                     Marker::identifier("luminovia.claim_job", job),
                     Marker::identifier("luminovia.claim_person", person),
                     Marker::identifier("luminovia.claim_request", request),

@@ -335,24 +335,24 @@ async fn context_lock_scope() {
     local_context!(&mut *tx,"test_marker"=>@identifier:actor.to_uppercase())
         .await
         .unwrap();
-    async fn marker(db: &mut PgConnection) -> Option<String> {
-        let (sql, args) = statement(
-            Query::select().expr(
-                Func::cust("current_setting")
-                    .arg("luminovia.test_marker")
-                    .arg(true),
-            ),
-        );
+    async fn marker(db: &mut PgConnection, key: &str) -> Option<String> {
+        let (sql, args) =
+            statement(Query::select().expr(Func::cust("current_setting").arg(key).arg(true)));
         sqlx::query_scalar_with(sql, args)
             .fetch_one(db)
             .await
             .unwrap()
     }
-    assert_eq!(marker(&mut tx).await.as_deref(), Some(actor.as_str()));
+    assert_eq!(
+        marker(&mut tx, "luminovia.test_marker").await.as_deref(),
+        Some(actor.as_str())
+    );
+    let original_jit = marker(&mut tx, "jit").await;
     Lock::actor("job-request:", ":suffix")
-        .acquire(&mut tx)
+        .with(&mut tx, [Marker::text("jit", "off")])
         .await
         .unwrap();
+    assert_eq!(marker(&mut tx, "jit").await.as_deref(), Some("off"));
     async fn try_lock(db: &mut PgConnection, actor: &str) -> bool {
         let (sql, args) = statement(
             Query::select().expr(
@@ -370,6 +370,12 @@ async fn context_lock_scope() {
     }
     assert!(!try_lock(&mut peer, &actor).await);
     tx.rollback().await.unwrap();
+    assert_eq!(marker(&mut conn, "jit").await, original_jit);
     assert!(try_lock(&mut peer, &actor).await);
-    assert!(marker(&mut conn).await.unwrap_or_default().is_empty());
+    assert!(
+        marker(&mut conn, "luminovia.test_marker")
+            .await
+            .unwrap_or_default()
+            .is_empty()
+    );
 }

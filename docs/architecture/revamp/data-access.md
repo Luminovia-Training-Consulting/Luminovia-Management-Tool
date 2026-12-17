@@ -657,6 +657,32 @@ three bound statements under the authenticated role on both definitions
 preserved explicit zero, numeric internal fees and the agreed amount when
 no internal fee was present. Modified statements did not disclose fees.
 
+### Claim admission and concurrent assignments
+
+The reader installer builds the claim context, training windows and job lock
+with SeaQuery. The two callable views compare the UTF-8 bytes of the current
+statement with the DAO statement and retain a separate previous-release
+digest per view. The issuer, request and route gates still apply. The private
+context returns scoped facts. Rust checks admission, folds the earliest
+start and latest previous end, and decides whether a position is occupied.
+The installer still emits PostgreSQL view DDL and retains the existing
+write-trigger protections. These changes do not retire those triggers.
+
+The existing lecturer lock call sets JIT off locally for the remainder of
+the transaction. This avoids compilation stalls on the expanded views when
+statistics are missing. In a small synthetic PostgreSQL 17 fixture, three
+runs per mode gave median lock-plus-window times of 1919 ms with JIT enabled
+and 14 ms disabled before ANALYZE. After ANALYZE the medians were 15 ms
+and 17 ms respectively. These include client startup and are not production
+benchmarks. The DAO transaction test checks restoration after rollback.
+
+Against 64267bc the fixture compared the original backend statements across
+23 scenarios, including cyclic replacements, assignments, imports and plan
+authorization. Column metadata, grants, row sets and surrounding installer
+output matched. Modified queries and a different session identity returned
+no rows. Two concurrent sessions verified lock contention and reacquisition
+after release on both installations.
+
 ### Marketplace visibility and invitation management
 
 The installer uses SeaQuery for 11 audience projections, seven marketplace
