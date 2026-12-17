@@ -640,6 +640,24 @@ pins. The taxonomy installer adds current DAO signatures separately and
 keeps the previous ordering. The old avatar, enrolment and taxonomy SQL
 modules have been removed. This change does not drop installed triggers.
 
+### Course imports, pricing and commission
+
+Typed SeaQuery expressions now define the 12 import and 14 pricing read
+projections and the predicates for 29 import and 12 financial commands.
+Active lecturers and senior lecturers are discoverable across companies by
+authorized staff. Company rosters, blocks, submitted requests and memberships
+have separate scopes. Internal revenue edits require a confirmed claim.
+Commission edits exclude jobs with claims or training block imports.
+
+Local PostgreSQL 17 fixtures compared the generated views with f22a4c3.
+Both writer configurations retained column order, types, ACLs and view options
+across 75 views including journal and guard views. Eight scenarios per
+configuration returned identical multisets in both directions. Authenticated
+updates to an eligible job and confirmed internal revenue succeeded, as did
+inserting one's own receipt. A foreign receipt failed the check option.
+The isolated fixture substituted its own session login for the writer.
+This does not establish the installed grants or data state on KVM 1.
+
 ### Document administration and writer decisions
 
 All twelve document administration projections and 23 command definitions
@@ -993,7 +1011,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 717 files for review. The scanner matches in
+The current scan flagged 716 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
