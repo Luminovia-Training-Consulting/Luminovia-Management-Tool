@@ -1,93 +1,739 @@
+//! Package download and import facts never expose scanner receipts or keys.
 use super::{Projection, commands::Commands};
+use crate::commands::{Definition, filtered_member, member, path, scalar_field, setting, uid};
+use sea_query::{
+    Expr, ExprTrait, Func,
+    JoinType::{CrossJoin, InnerJoin, LeftJoin},
+    Query, SelectStatement, UnionType,
+};
+use std::io::{self, Write};
+
 pub(super) const PROJECTIONS: &[Projection] = &[
-    Projection::new(
-        "package_imports",
-        r#"select i.package_sha256,i.package_position,i.question_id,i.attribution,r.content
- from private.lms_h5p_question_imports i join private.assessment_course a on a.organisation_id=i.organisation_id and a.staff and a.writable
- left join private.course_bank_question_revisions r on r.question_id=i.question_id and r.revision=1
- where current_setting('request.path',true) in ('/rpc/course_h5p_collection_import','/rpc/course_h5p_question_import')"#,
-    ),
-    Projection::new(
-        "package_download",
-        r#"select a.edition,v.size_bytes::bigint bytes,v.original_name,c.sha256,c.status,c.mime_type,c.scanner_version,c.document_status,c.kind,p.expected_sha256,p.h5p
- from private.materials_course a cross join private.materials_clean c join public.document_versions v on v.id=c.id
- join (select version_id,true h5p,practice standard,expected_sha256 from private.materials_h5p where published_at is not null and withdrawn_at is null and current_setting('request.path',true)='/rpc/course_h5p_download'
- union all select version_id,false,playback='static',expected_sha256 from private.materials_scorm where published_at is not null and withdrawn_at is null and current_setting('request.path',true)='/rpc/course_scorm_download') p on p.version_id=c.id
- where (a.staff or a.learner) and (p.standard or a.premium) and c.id::text=current_setting('luminovia.package_version',true)"#,
-    ),
-    Projection::new(
-        "package_attachment",
-        r#"select a.edition,e.round_number,v.size_bytes::bigint bytes,v.sha256,v.status,v.mime_type,v.scanner_version,d.status document_status,d.kind,u.expected_sha256
- from private.assessment_course a join private.lms_peer_entries e on e.run_id=a.id join private.lms_peer_rounds r on r.run_id=e.run_id and r.round_number=e.round_number
- join private.learning_portfolio_uploads u on u.version_id=e.attachment_version
- join public.document_versions v on v.id=u.version_id and v.uploaded_by=e.user_id
- join private.learning_file_documents d on d.id=v.document_id and d.current_version_id=v.id and d.owner_id=e.user_id and d.unfenced and d.deleted_at is null
- where current_setting('request.path',true)='/rpc/course_peer_feedback_attachment' and v.id::text=current_setting('luminovia.package_version',true)
- and exists(select from public.profiles p join public.user_roles role on role.user_id=p.id and role.role='participant'
- join private.company_participant_memberships m on m.user_id=p.id and m.status='active' and m.organisation_id=a.organisation_id
- join public.course_enrolments enrol on enrol.user_id=p.id and enrol.course_run_id=a.id and enrol.status in ('enrolled','completed') where p.id=e.user_id and p.active)
- and (a.staff or (a.learner and (e.user_id=auth.uid() or (r.stage='reviewing' and e.approved and exists(
- select from private.lms_peer_matches x join private.lms_peer_entries reviewer on reviewer.id=x.reviewer_entry
- where x.author_entry=e.id and x.run_id=e.run_id and x.round_number=e.round_number and reviewer.user_id=auth.uid())))))"#,
-    ),
-    Projection::new(
-        "package_wiki_scope",
-        r#"select t.owner_organisation_id,a.courses,exists(select from private.reader_roles where role='client') client,
- t.building_block_id is not null building_block,exists(select from public.course_runs r where r.template_id=t.id and r.organisation_id is not null) company_run,
- exists(select from private.reader_lms_clients where organisation_id=t.owner_organisation_id) owned,
- t.owner_organisation_id is null and exists(select from private.reader_lms_clients c where
- exists(select from public.course_runs r where r.template_id=t.id and r.organisation_id=c.organisation_id)
- and not exists(select from public.course_runs r where r.template_id=t.id and r.organisation_id is distinct from c.organisation_id)) exclusive_client,
- exists(select from public.course_runs r join public.jobs j on j.course_run_id=r.id join public.job_claims claim on claim.job_id=j.id
- where r.template_id=t.id and (t.owner_organisation_id is null or t.owner_organisation_id=r.organisation_id)
- and exists(select from private.reader_roles where role in ('lecturer','senior_lecturer'))
- and not exists(select from private.reader_company_blocks b where b.organisation_id=r.organisation_id)
- and claim.lecturer_id=a.id and claim.status='confirmed') current_teacher,
- exists(select from public.course_runs r join private.learning_file_context f on f.id=r.id and f.learner and f.premium
- where r.template_id=t.id and (t.owner_organisation_id is null or t.owner_organisation_id=r.organisation_id)
- and exists(select from private.reader_roles where role in ('lecturer','senior_lecturer'))) learner
- from public.course_templates t cross join private.knowledge_actor a where a.staff and current_setting('request.path',true)='/rpc/manage_wiki_course_template'
- and t.id::text=current_setting('luminovia.wiki_template',true)"#,
-    ),
+    built_view!("package_imports", package_imports()),
+    built_view!("package_download", package_download()),
+    built_view!("package_attachment", package_attachment()),
+    built_view!("package_wiki_scope", package_wiki_scope()),
 ];
-pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
-    c.install("package_write_","current_setting('request.path',true) in ('/rpc/course_h5p_question_import','/rpc/course_h5p_collection_import') and exists(select from private.assessment_course where staff and writable)",&[
- ("heads","id,organisation_id,author_id,revision","private.course_bank_questions","author_id=auth.uid() and revision=1 and organisation_id in(select organisation_id from private.assessment_course)","select,insert"),
- ("revisions","question_id,revision,content,topic,difficulty,archived,created_by","private.course_bank_question_revisions","created_by=auth.uid() and revision=1 and not archived and difficulty='introductory' and question_id in(select id from private.package_write_heads)","insert"),
- ("imports","organisation_id,package_sha256,package_position,question_id,attribution,imported_by","private.lms_h5p_question_imports","imported_by=auth.uid() and organisation_id in(select organisation_id from private.assessment_course) and question_id in(select id from private.package_write_heads)","insert")
- ])?;
-    c.install(
+
+fn package_imports() -> SelectStatement {
+    Query::select()
+        .columns([
+            ("i", "package_sha256"),
+            ("i", "package_position"),
+            ("i", "question_id"),
+            ("i", "attribution"),
+            ("r", "content"),
+        ])
+        .from_as(("private", "lms_h5p_question_imports"), "i")
+        .join_as(
+            InnerJoin,
+            ("private", "assessment_course"),
+            "a",
+            Expr::col(("a", "organisation_id"))
+                .equals(("i", "organisation_id"))
+                .and(Expr::col(("a", "staff")))
+                .and(Expr::col(("a", "writable"))),
+        )
+        .join_as(
+            LeftJoin,
+            ("private", "course_bank_question_revisions"),
+            "r",
+            Expr::col(("r", "question_id"))
+                .equals(("i", "question_id"))
+                .and(Expr::col(("r", "revision")).eq(1)),
+        )
+        .and_where(path().is_in([
+            "/rpc/course_h5p_collection_import",
+            "/rpc/course_h5p_question_import",
+        ]))
+        .take()
+}
+
+fn package_download() -> SelectStatement {
+    let published = |table: &'static str, route: &'static str, h5p: bool, standard: Expr| {
+        Query::select()
+            .column("version_id")
+            .expr_as(Expr::val(h5p), "h5p")
+            .expr_as(standard, "standard")
+            .column("expected_sha256")
+            .from(("private", table))
+            .and_where(Expr::col("published_at").is_not_null())
+            .and_where(Expr::col("withdrawn_at").is_null())
+            .and_where(path().eq(route))
+            .take()
+    };
+    let packages = published(
+        "materials_h5p",
+        "/rpc/course_h5p_download",
+        true,
+        Expr::col("practice"),
+    )
+    .union(
+        UnionType::All,
+        published(
+            "materials_scorm",
+            "/rpc/course_scorm_download",
+            false,
+            Expr::col("playback").eq("static"),
+        ),
+    )
+    .take();
+    Query::select()
+        .column(("a", "edition"))
+        .expr_as(Expr::col(("v", "size_bytes")).cast_as("bigint"), "bytes")
+        .column(("v", "original_name"))
+        .columns([
+            ("c", "sha256"),
+            ("c", "status"),
+            ("c", "mime_type"),
+            ("c", "scanner_version"),
+            ("c", "document_status"),
+            ("c", "kind"),
+            ("p", "expected_sha256"),
+            ("p", "h5p"),
+        ])
+        .from_as(("private", "materials_course"), "a")
+        .join_as(
+            CrossJoin,
+            ("private", "materials_clean"),
+            "c",
+            Expr::val(true),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            Expr::col(("v", "id")).equals(("c", "id")),
+        )
+        .join_subquery(
+            InnerJoin,
+            packages,
+            "p",
+            Expr::col(("p", "version_id")).equals(("c", "id")),
+        )
+        .and_where(Expr::col(("a", "staff")).or(Expr::col(("a", "learner"))))
+        .and_where(Expr::col(("p", "standard")).or(Expr::col(("a", "premium"))))
+        .and_where(
+            Expr::col(("c", "id"))
+                .cast_as("text")
+                .eq(setting("luminovia.package_version")),
+        )
+        .take()
+}
+
+fn package_attachment() -> SelectStatement {
+    let participant = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("public", "profiles"), "p")
+            .join_as(
+                InnerJoin,
+                ("public", "user_roles"),
+                "role",
+                Expr::col(("role", "user_id"))
+                    .equals(("p", "id"))
+                    .and(Expr::col(("role", "role")).eq("participant")),
+            )
+            .join_as(
+                InnerJoin,
+                ("private", "company_participant_memberships"),
+                "m",
+                Expr::col(("m", "user_id"))
+                    .equals(("p", "id"))
+                    .and(Expr::col(("m", "status")).eq("active"))
+                    .and(Expr::col(("m", "organisation_id")).equals(("a", "organisation_id"))),
+            )
+            .join_as(
+                InnerJoin,
+                ("public", "course_enrolments"),
+                "enrol",
+                Expr::col(("enrol", "user_id"))
+                    .equals(("p", "id"))
+                    .and(Expr::col(("enrol", "course_run_id")).equals(("a", "id")))
+                    .and(Expr::col(("enrol", "status")).is_in(["enrolled", "completed"])),
+            )
+            .and_where(Expr::col(("p", "id")).equals(("e", "user_id")))
+            .and_where(Expr::col(("p", "active")))
+            .take(),
+    );
+    let peer_review = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("private", "lms_peer_matches"), "x")
+            .join_as(
+                InnerJoin,
+                ("private", "lms_peer_entries"),
+                "reviewer",
+                Expr::col(("reviewer", "id")).equals(("x", "reviewer_entry")),
+            )
+            .and_where(Expr::col(("x", "author_entry")).equals(("e", "id")))
+            .and_where(Expr::col(("x", "run_id")).equals(("e", "run_id")))
+            .and_where(Expr::col(("x", "round_number")).equals(("e", "round_number")))
+            .and_where(Expr::col(("reviewer", "user_id")).eq(uid()))
+            .take(),
+    );
+    Query::select()
+        .column(("a", "edition"))
+        .column(("e", "round_number"))
+        .expr_as(Expr::col(("v", "size_bytes")).cast_as("bigint"), "bytes")
+        .columns([
+            ("v", "sha256"),
+            ("v", "status"),
+            ("v", "mime_type"),
+            ("v", "scanner_version"),
+        ])
+        .expr_as(Expr::col(("d", "status")), "document_status")
+        .columns([("d", "kind"), ("u", "expected_sha256")])
+        .from_as(("private", "assessment_course"), "a")
+        .join_as(
+            InnerJoin,
+            ("private", "lms_peer_entries"),
+            "e",
+            Expr::col(("e", "run_id")).equals(("a", "id")),
+        )
+        .join_as(
+            InnerJoin,
+            ("private", "lms_peer_rounds"),
+            "r",
+            Expr::col(("r", "run_id"))
+                .equals(("e", "run_id"))
+                .and(Expr::col(("r", "round_number")).equals(("e", "round_number"))),
+        )
+        .join_as(
+            InnerJoin,
+            ("private", "learning_portfolio_uploads"),
+            "u",
+            Expr::col(("u", "version_id")).equals(("e", "attachment_version")),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            Expr::col(("v", "id"))
+                .equals(("u", "version_id"))
+                .and(Expr::col(("v", "uploaded_by")).equals(("e", "user_id"))),
+        )
+        .join_as(
+            InnerJoin,
+            ("private", "learning_file_documents"),
+            "d",
+            Expr::col(("d", "id"))
+                .equals(("v", "document_id"))
+                .and(Expr::col(("d", "current_version_id")).equals(("v", "id")))
+                .and(Expr::col(("d", "owner_id")).equals(("e", "user_id")))
+                .and(Expr::col(("d", "unfenced")))
+                .and(Expr::col(("d", "deleted_at")).is_null()),
+        )
+        .and_where(path().eq("/rpc/course_peer_feedback_attachment"))
+        .and_where(
+            Expr::col(("v", "id"))
+                .cast_as("text")
+                .eq(setting("luminovia.package_version")),
+        )
+        .and_where(participant)
+        .and_where(
+            Expr::col(("a", "staff")).or(Expr::col(("a", "learner")).and(
+                Expr::col(("e", "user_id"))
+                    .eq(uid())
+                    .or(Expr::col(("r", "stage"))
+                        .eq("reviewing")
+                        .and(Expr::col(("e", "approved")))
+                        .and(peer_review)),
+            )),
+        )
+        .take()
+}
+
+fn package_wiki_scope() -> SelectStatement {
+    let client = crate::reader_scope::role("client");
+    let teaching_run = || {
+        Expr::col(("r", "template_id"))
+            .equals(("t", "id"))
+            .and(
+                Expr::col(("t", "owner_organisation_id"))
+                    .is_null()
+                    .or(Expr::col(("t", "owner_organisation_id")).equals(("r", "organisation_id"))),
+            )
+            .and(crate::reader_scope::teaching_role())
+    };
+    let company_run = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("public", "course_runs"), "r")
+            .and_where(Expr::col(("r", "template_id")).equals(("t", "id")))
+            .and_where(Expr::col(("r", "organisation_id")).is_not_null())
+            .take(),
+    );
+    let owned = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("private", "reader_lms_clients"))
+            .and_where(Expr::col("organisation_id").equals(("t", "owner_organisation_id")))
+            .take(),
+    );
+    let exclusive_client = Expr::col(("t", "owner_organisation_id"))
+        .is_null()
+        .and(Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_as(("private", "reader_lms_clients"), "c")
+                .and_where(Expr::exists(
+                    Query::select()
+                        .expr(1)
+                        .from_as(("public", "course_runs"), "r")
+                        .and_where(Expr::col(("r", "template_id")).equals(("t", "id")))
+                        .and_where(
+                            Expr::col(("r", "organisation_id")).equals(("c", "organisation_id")),
+                        )
+                        .take(),
+                ))
+                .and_where(
+                    Expr::exists(
+                        Query::select()
+                            .expr(1)
+                            .from_as(("public", "course_runs"), "r")
+                            .and_where(Expr::col(("r", "template_id")).equals(("t", "id")))
+                            .and_where(crate::commands::distinct(
+                                Expr::col(("r", "organisation_id")),
+                                Expr::col(("c", "organisation_id")),
+                            ))
+                            .take(),
+                    )
+                    .not(),
+                )
+                .take(),
+        ));
+    let current_teacher = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("public", "course_runs"), "r")
+            .join_as(
+                InnerJoin,
+                ("public", "jobs"),
+                "j",
+                Expr::col(("j", "course_run_id")).equals(("r", "id")),
+            )
+            .join_as(
+                InnerJoin,
+                ("public", "job_claims"),
+                "claim",
+                Expr::col(("claim", "job_id"))
+                    .equals(("j", "id"))
+                    .and(Expr::col(("claim", "lecturer_id")).equals(("a", "id")))
+                    .and(Expr::col(("claim", "status")).eq("confirmed")),
+            )
+            .and_where(teaching_run())
+            .and_where(
+                Expr::exists(
+                    Query::select()
+                        .expr(1)
+                        .from_as(("private", "reader_company_blocks"), "b")
+                        .and_where(
+                            Expr::col(("b", "organisation_id")).equals(("r", "organisation_id")),
+                        )
+                        .take(),
+                )
+                .not(),
+            )
+            .take(),
+    );
+    let learner = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("public", "course_runs"), "r")
+            .join_as(
+                InnerJoin,
+                ("private", "learning_file_context"),
+                "f",
+                Expr::col(("f", "id"))
+                    .equals(("r", "id"))
+                    .and(Expr::col(("f", "learner")))
+                    .and(Expr::col(("f", "premium"))),
+            )
+            .and_where(teaching_run())
+            .take(),
+    );
+    Query::select()
+        .column(("t", "owner_organisation_id"))
+        .column(("a", "courses"))
+        .expr_as(client, "client")
+        .expr_as(
+            Expr::col(("t", "building_block_id")).is_not_null(),
+            "building_block",
+        )
+        .expr_as(company_run, "company_run")
+        .expr_as(owned, "owned")
+        .expr_as(exclusive_client, "exclusive_client")
+        .expr_as(current_teacher, "current_teacher")
+        .expr_as(learner, "learner")
+        .from_as(("public", "course_templates"), "t")
+        .join_as(
+            CrossJoin,
+            ("private", "knowledge_actor"),
+            "a",
+            Expr::val(true),
+        )
+        .and_where(Expr::col(("a", "staff")))
+        .and_where(path().eq("/rpc/manage_wiki_course_template"))
+        .and_where(
+            Expr::col(("t", "id"))
+                .cast_as("text")
+                .eq(setting("luminovia.wiki_template")),
+        )
+        .take()
+}
+
+pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    let imports = [
+        "/rpc/course_h5p_question_import",
+        "/rpc/course_h5p_collection_import",
+    ];
+    let assessment_staff = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("private", "assessment_course"))
+            .and_where(Expr::col("staff"))
+            .and_where(Expr::col("writable"))
+            .take(),
+    );
+    let definitions: [Definition<Expr>; 3] = [
+        (
+            "heads",
+            "id,organisation_id,author_id,revision",
+            "private.course_bank_questions",
+            Expr::col("author_id")
+                .eq(uid())
+                .and(Expr::col("revision").eq(1))
+                .and(member(
+                    "organisation_id",
+                    "assessment_course",
+                    "organisation_id",
+                )),
+            "select,insert",
+        ),
+        (
+            "revisions",
+            "question_id,revision,content,topic,difficulty,archived,created_by",
+            "private.course_bank_question_revisions",
+            Expr::col("created_by")
+                .eq(uid())
+                .and(Expr::col("revision").eq(1))
+                .and(Expr::col("archived").eq(false))
+                .and(Expr::col("difficulty").eq("introductory"))
+                .and(member("question_id", "package_write_heads", "id")),
+            "insert",
+        ),
+        (
+            "imports",
+            "organisation_id,package_sha256,package_position,question_id,attribution,imported_by",
+            "private.lms_h5p_question_imports",
+            Expr::col("imported_by")
+                .eq(uid())
+                .and(member(
+                    "organisation_id",
+                    "assessment_course",
+                    "organisation_id",
+                ))
+                .and(member("question_id", "package_write_heads", "id")),
+            "insert",
+        ),
+    ];
+    c.install_built(
         "package_write_",
-        "current_setting('request.path',true)='/rpc/report_course_xapi_delivery'",
-        &[(
-            "status",
-            "run_id,through,reported_at,submitted,retries,failure",
-            "private.course_xapi_delivery_status",
-            "run_id in(select id from private.assessment_course where writable and manager)",
-            "select,insert,update(through,reported_at,submitted,retries,failure)",
-        )],
+        path().is_in(imports).and(assessment_staff),
+        &definitions,
     )?;
-    c.install("package_academy_","current_setting('request.path',true) in ('/rpc/academy_create_course_draft','/rpc/academy_learning_action') and exists(select from private.reader_installation where edition<>'internal' and starts_at<=statement_timestamp() and expires_at>statement_timestamp() and licensed_release=installed_release)",&[
- ("installation","singleton","private.installation_identity","singleton","select,update(singleton)"),
- ("profile","id","public.profiles","id=auth.uid() and active","select,update(id)"),
- ("roles","role,user_id","public.user_roles","user_id=auth.uid()","select,update(user_id)")
- ])?;
-    c.install("package_academy_","current_setting('request.path',true)='/rpc/academy_create_course_draft' and exists(select from private.package_academy_profile) and exists(select from private.editor_actor where manager)",&[
- ("drafts","actor_id,request_id,request_digest,run_id","private.academy_course_draft_requests","actor_id=auth.uid()","select,insert"),
- ("companies","id","public.organisations","archived_at is null","select,update(id)")
- ])?;
-    c.install("package_academy_","current_setting('request.path',true)='/rpc/academy_learning_action' and exists(select from private.package_academy_profile)",&[
- ("members","user_id","private.company_participant_memberships","user_id=auth.uid() and status='active' and organisation_id in(select organisation_id from private.ws_writer)","select,update(user_id)"),
- ("enrolled","user_id","public.course_enrolments","user_id=auth.uid() and status in ('enrolled','completed') and course_run_id in(select id from private.ws_writer where learner)","select,update(user_id)"),
- ("preparation","actor_id,request_id,course_id,item_id,digest","private.academy_preparation_requests","actor_id=auth.uid() and exists(select from private.ws_writer where manager and operation='preparation_create')","select,insert")
- ])?;
-    c.install("package_wiki_","current_setting('request.path',true)='/rpc/manage_wiki_course_template' and exists(select from private.knowledge_actor where staff)",&[
- ("profile","id","public.profiles","id=auth.uid() and active","select,update(id)"),
- ("roles","user_id","public.user_roles","user_id=auth.uid() and role='client'","select,update(user_id)"),
- ("members","organisation_id","public.client_organisation_memberships","user_id=auth.uid() and removed_at is null","select,update(organisation_id)"),
- ("companies","id","public.organisations","archived_at is null and id in(select organisation_id from private.dashboard_memberships)","select,update(id)"),
- ("pages","id,current_version,published_version","public.wiki_pages","not archived and id::text=current_setting('luminovia.wiki_target',true) and (owner_id=auth.uid() or (select wiki from private.knowledge_actor))","select,update(id)"),
- ("templates","id,archived_at","public.course_templates","id::text=current_setting('luminovia.wiki_template',true)","select,update(id)"),
- ("links","page_id,revision,template_id","private.wiki_revision_course_templates","exists(select from private.package_wiki_pages p where p.id=page_id and p.current_version=revision and p.published_version is distinct from p.current_version)","select,insert,delete")
- ])
+
+    let xapi_status: [Definition<Expr>; 1] = [(
+        "status",
+        "run_id,through,reported_at,submitted,retries,failure",
+        "private.course_xapi_delivery_status",
+        filtered_member(
+            "run_id",
+            "assessment_course",
+            "id",
+            Expr::col("writable").and(Expr::col("manager")),
+        ),
+        "select,insert,update(through,reported_at,submitted,retries,failure)",
+    )];
+    c.install_built(
+        "package_write_",
+        path().eq("/rpc/report_course_xapi_delivery"),
+        &xapi_status,
+    )?;
+
+    let academy_active = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("private", "reader_installation"))
+            .and_where(Expr::col("edition").ne("internal"))
+            .and_where(
+                Expr::col("starts_at")
+                    .lte(Expr::from(Func::cust("pg_catalog.statement_timestamp"))),
+            )
+            .and_where(
+                Expr::col("expires_at")
+                    .gt(Expr::from(Func::cust("pg_catalog.statement_timestamp"))),
+            )
+            .and_where(Expr::col("licensed_release").equals("installed_release"))
+            .take(),
+    );
+    let academy_definitions: [Definition<Expr>; 3] = [
+        (
+            "installation",
+            "singleton",
+            "private.installation_identity",
+            Expr::col("singleton"),
+            "select,update(singleton)",
+        ),
+        (
+            "profile",
+            "id",
+            "public.profiles",
+            Expr::col("id").eq(uid()).and(Expr::col("active")),
+            "select,update(id)",
+        ),
+        (
+            "roles",
+            "role,user_id",
+            "public.user_roles",
+            Expr::col("user_id").eq(uid()),
+            "select,update(user_id)",
+        ),
+    ];
+    c.install_built(
+        "package_academy_",
+        path()
+            .is_in([
+                "/rpc/academy_create_course_draft",
+                "/rpc/academy_learning_action",
+            ])
+            .and(academy_active),
+        &academy_definitions,
+    )?;
+
+    let draft_request = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("private", "package_academy_profile"))
+            .take(),
+    )
+    .and(Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("private", "editor_actor"))
+            .and_where(Expr::col("manager"))
+            .take(),
+    ));
+    let draft_definitions: [Definition<Expr>; 2] = [
+        (
+            "drafts",
+            "actor_id,request_id,request_digest,run_id",
+            "private.academy_course_draft_requests",
+            Expr::col("actor_id").eq(uid()),
+            "select,insert",
+        ),
+        (
+            "companies",
+            "id",
+            "public.organisations",
+            Expr::col("archived_at").is_null(),
+            "select,update(id)",
+        ),
+    ];
+    c.install_built(
+        "package_academy_",
+        path()
+            .eq("/rpc/academy_create_course_draft")
+            .and(draft_request),
+        &draft_definitions,
+    )?;
+
+    let learning_profile = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("private", "package_academy_profile"))
+            .take(),
+    );
+    let learning_definitions: [Definition<Expr>; 3] = [
+        (
+            "members",
+            "user_id",
+            "private.company_participant_memberships",
+            Expr::col("user_id")
+                .eq(uid())
+                .and(Expr::col("status").eq("active"))
+                .and(member("organisation_id", "ws_writer", "organisation_id")),
+            "select,update(user_id)",
+        ),
+        (
+            "enrolled",
+            "user_id",
+            "public.course_enrolments",
+            Expr::col("user_id")
+                .eq(uid())
+                .and(Expr::col("status").is_in(["enrolled", "completed"]))
+                .and(filtered_member(
+                    "course_run_id",
+                    "ws_writer",
+                    "id",
+                    Expr::col("learner"),
+                )),
+            "select,update(user_id)",
+        ),
+        (
+            "preparation",
+            "actor_id,request_id,course_id,item_id,digest",
+            "private.academy_preparation_requests",
+            Expr::col("actor_id").eq(uid()).and(Expr::exists(
+                Query::select()
+                    .expr(1)
+                    .from(("private", "ws_writer"))
+                    .and_where(Expr::col("manager"))
+                    .and_where(Expr::col("operation").eq("preparation_create"))
+                    .take(),
+            )),
+            "select,insert",
+        ),
+    ];
+    c.install_built(
+        "package_academy_",
+        path()
+            .eq("/rpc/academy_learning_action")
+            .and(learning_profile),
+        &learning_definitions,
+    )?;
+
+    let wiki_scope = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("private", "knowledge_actor"))
+            .and_where(Expr::col("staff"))
+            .take(),
+    );
+    let wiki_definitions: [Definition<Expr>; 7] = [
+        (
+            "profile",
+            "id",
+            "public.profiles",
+            Expr::col("id").eq(uid()).and(Expr::col("active")),
+            "select,update(id)",
+        ),
+        (
+            "roles",
+            "user_id",
+            "public.user_roles",
+            Expr::col("user_id")
+                .eq(uid())
+                .and(Expr::col("role").eq("client")),
+            "select,update(user_id)",
+        ),
+        (
+            "members",
+            "organisation_id",
+            "public.client_organisation_memberships",
+            Expr::col("user_id")
+                .eq(uid())
+                .and(Expr::col("removed_at").is_null()),
+            "select,update(organisation_id)",
+        ),
+        (
+            "companies",
+            "id",
+            "public.organisations",
+            Expr::col("archived_at").is_null().and(member(
+                "id",
+                "dashboard_memberships",
+                "organisation_id",
+            )),
+            "select,update(id)",
+        ),
+        (
+            "pages",
+            "id,current_version,published_version",
+            "public.wiki_pages",
+            Expr::col("archived")
+                .eq(false)
+                .and(
+                    Expr::col("id")
+                        .cast_as("text")
+                        .eq(setting("luminovia.wiki_target")),
+                )
+                .and(
+                    Expr::col("owner_id")
+                        .eq(uid())
+                        .or(scalar_field("knowledge_actor", "wiki")),
+                ),
+            "select,update(id)",
+        ),
+        (
+            "templates",
+            "id,archived_at",
+            "public.course_templates",
+            Expr::col("id")
+                .cast_as("text")
+                .eq(setting("luminovia.wiki_template")),
+            "select,update(id)",
+        ),
+        (
+            "links",
+            "page_id,revision,template_id",
+            "private.wiki_revision_course_templates",
+            Expr::exists(
+                Query::select()
+                    .expr(1)
+                    .from_as(("private", "package_wiki_pages"), "p")
+                    .and_where(
+                        Expr::col(("p", "id"))
+                            .equals(("wiki_revision_course_templates", "page_id")),
+                    )
+                    .and_where(
+                        Expr::col(("p", "current_version"))
+                            .equals(("wiki_revision_course_templates", "revision")),
+                    )
+                    .and_where(crate::commands::distinct(
+                        Expr::col(("p", "published_version")),
+                        Expr::col(("p", "current_version")),
+                    ))
+                    .take(),
+            ),
+            "select,insert,delete",
+        ),
+    ];
+    c.install_built(
+        "package_wiki_",
+        path()
+            .eq("/rpc/manage_wiki_course_template")
+            .and(wiki_scope),
+        &wiki_definitions,
+    )
+}
+
+#[test]
+fn package_views_and_writes_keep_publication_and_scoped_access() {
+    use sea_query::PostgresQueryBuilder;
+    let imports = package_imports().to_string(PostgresQueryBuilder);
+    let downloads = package_download().to_string(PostgresQueryBuilder);
+    let attachment = package_attachment().to_string(PostgresQueryBuilder);
+    let wiki = package_wiki_scope().to_string(PostgresQueryBuilder);
+    assert!(imports.contains("course_h5p_question_import"));
+    assert!(downloads.contains("materials_h5p"));
+    assert!(downloads.contains("materials_scorm"));
+    assert!(downloads.contains("luminovia.package_version"));
+    assert!(attachment.contains("lms_peer_matches"));
+    assert!(attachment.contains("AS \"document_status\""));
+    assert!(attachment.contains("company_participant_memberships"));
+    assert!(attachment.contains("reviewing"));
+    assert!(wiki.contains("exclusive_client"));
+    assert!(wiki.contains("reader_company_blocks"));
+    assert!(wiki.contains("learning_file_context"));
+
+    let mut output = Vec::new();
+    let mut access = Commands::new(&mut output, Some("package_writer_fixture"));
+    commands(&mut access).unwrap();
+    let sql = String::from_utf8(output).unwrap();
+    assert!(sql.contains("package_write_heads"));
+    assert!(sql.contains("academy_learning_action"));
+    assert!(sql.contains("package_wiki_links"));
+    assert!(sql.contains("select,insert,delete"));
 }

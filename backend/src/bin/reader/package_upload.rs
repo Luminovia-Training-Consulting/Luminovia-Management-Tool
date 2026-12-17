@@ -1,116 +1,352 @@
 //! Package reservations use standard LMS access. Learner submissions use
 //! premium course access and require current enrolment for uploads.
-use super::{Projection, commands::Commands};
+use super::{
+    Projection,
+    commands::{path, setting_uuid, uid},
+};
+use sea_query::{
+    Expr, ExprTrait,
+    JoinType::{InnerJoin, LeftJoin},
+    Query, SelectStatement, UnionType,
+};
+#[path = "package_upload/download.rs"]
+mod download;
+#[path = "package_upload/write.rs"]
+mod write;
+pub(super) use write::commands;
+
+const H5P: &str = "/rpc/reserve_course_h5p_package";
+const SCORM: &str = "/rpc/reserve_course_scorm_package";
+const H5P_STATUS: &str = "/rpc/course_h5p_upload_status";
+const SCORM_STATUS: &str = "/rpc/course_scorm_upload_status";
+const EXAM: &str = "/rpc/reserve_course_exam_submission";
+const ASSIGNMENT: &str = "/rpc/reserve_course_assignment_submission";
+const SUBMISSIONS: [&str; 3] = ["/rpc/reserve_course_submission", EXAM, ASSIGNMENT];
+const STATUS: &str = "/rpc/course_submission_status";
+const ACCESS: &str = "/rpc/course_submission_access";
 pub(super) const PROJECTIONS: &[Projection] = &[
-    Projection::new(
-        "upload_scope",
-        r#"select c.id,c.organisation_id,c.edition='internal' internal,
- current_setting('request.path',true) route,
- nullif(current_setting('luminovia.upload_version',true),'')::uuid version_id,
- nullif(current_setting('luminovia.upload_client',true),'')::uuid client_id,
- c.staff,c.learner,c.premium
- from private.materials_course c where c.writable and (
- (c.staff and current_setting('request.path',true) in('/rpc/reserve_course_h5p_package','/rpc/reserve_course_scorm_package','/rpc/course_h5p_upload_status','/rpc/course_scorm_upload_status'))
- or (c.premium and c.learner and current_setting('request.path',true) in('/rpc/reserve_course_submission','/rpc/reserve_course_assignment_submission','/rpc/reserve_course_exam_submission','/rpc/course_submission_status')
- and exists(select from private.coursework_actor where id=c.id and status='enrolled')))"#,
-    ),
-    Projection::new(
-        "upload_own",
-        r#"select v.id,v.document_id,v.client_id,v.version,v.original_name,v.mime_type,v.size_bytes,v.object_path,v.status,v.sha256,
- d.owner_id=auth.uid() and d.current_version_id=v.id and d.deleted_at is null and not exists(select from private.learning_file_fences f where f.id=d.id) live,
- d.kind
- from private.upload_scope s join public.document_versions v on v.uploaded_by=auth.uid() and (v.client_id=s.client_id or v.id=s.version_id)
- join public.documents d on d.id=v.document_id"#,
-    ),
-    Projection::new(
-        "upload_packages",
-        r#"select x.version_id,x.run_id,x.expected_sha256,x.withdrawn_at from private.upload_scope s
- join private.course_h5p_packages x on x.version_id=s.version_id join private.upload_own v on v.id=x.version_id and v.live and v.kind='h5p_package'
- where s.route in('/rpc/reserve_course_h5p_package','/rpc/course_h5p_upload_status')
- union all select x.version_id,x.run_id,x.expected_sha256,x.withdrawn_at from private.upload_scope s
- join private.course_scorm_packages x on x.version_id=s.version_id join private.upload_own v on v.id=x.version_id and v.live and v.kind='scorm_package'
- where s.route in('/rpc/reserve_course_scorm_package','/rpc/course_scorm_upload_status')"#,
-    ),
-    Projection::new(
-        "upload_package_metadata",
-        r#"select d.id,d.owner_id,d.uploaded_by,d.scope,d.kind,d.room_id,d.job_id,d.original_name,d.mime_type,
- d.size_bytes,d.status,d.client_id,d.current_version_id,d.created_at,d.deleted_at,d.message_only,x.expected_sha256
- from private.upload_packages x
- join private.upload_scope s on s.id=x.run_id and s.route in('/rpc/course_h5p_upload_status','/rpc/course_scorm_upload_status')
- join public.documents d on d.current_version_id=x.version_id and d.owner_id=auth.uid() where x.withdrawn_at is null"#,
-    ),
-    Projection::new(
-        "upload_retry",
-        r#"select v.id,v.document_id,v.original_name,v.mime_type,v.size_bytes,v.object_path,v.status,
- x.expected_sha256,x.assignment_id,x.assignment_version,x.is_exam
- from private.upload_scope s join private.upload_own v on v.client_id=s.client_id
- left join private.course_submissions x on x.version_id=v.id and x.run_id=s.id and x.withdrawn_at is null
- and v.live and v.version=1 and v.kind='participant_submission'
- where s.route in('/rpc/reserve_course_submission','/rpc/reserve_course_exam_submission','/rpc/reserve_course_assignment_submission')"#,
-    ),
-    Projection::new(
-        "upload_submission_status",
-        r#"select d.id,d.owner_id,d.uploaded_by,d.scope,d.kind,d.room_id,d.job_id,d.original_name,d.mime_type,d.size_bytes,d.status,d.current_version_id,d.created_at,d.deleted_at,
- x.assignment_id,x.is_exam,v.sha256
- from private.upload_scope s join private.upload_own v on v.id=s.version_id and v.live and v.version=1 and v.kind='participant_submission'
- join public.documents d on d.id=v.document_id join private.course_submissions x on x.version_id=v.id and x.run_id=s.id and x.withdrawn_at is null
- where s.route='/rpc/course_submission_status'"#,
-    ),
-    Projection::new(
-        "upload_exam_submitted",
-        r#"select e.run_id from private.upload_scope s join private.course_exam_results e on e.run_id=s.id
- and e.participant_id=auth.uid() and e.submitted_at is not null where s.route='/rpc/reserve_course_exam_submission'"#,
-    ),
-    Projection::new(
-        "upload_download",
-        r#"select v.id version_id,v.original_name name,v.mime_type,v.size_bytes,v.sha256,c.staff or c.client review
- from private.coursework_scope c join private.course_submissions x on x.run_id=c.id and x.withdrawn_at is null
- join public.document_versions v on v.id=x.version_id and v.version=1 and v.status='clean' and v.sha256=x.expected_sha256
- join public.documents d on d.id=v.document_id and d.current_version_id=v.id and d.status='clean' and d.deleted_at is null
- and v.object_path=d.owner_id::text||'/'||d.id::text||'/'||v.id::text
- where current_setting('request.path',true)='/rpc/course_submission_access'
- and v.id=nullif(current_setting('luminovia.upload_version',true),'')::uuid
- and not exists(select from private.learning_file_fences f where f.id=d.id)
- and (
-    x.assignment_id is null or exists(
-        select from private.course_assignment_attempts a
-        where a.file_version_id=v.id and a.assignment_id=x.assignment_id
-        and (
-            c.staff or (c.learner and (
-                d.owner_id=auth.uid() or exists(
-                    select from private.course_assignment_team_members m
-                    where m.team_id=a.team_id and m.assignment_id=a.assignment_id and m.user_id=auth.uid()
-                )
-            ))
-        )
-    )
- )
- and (not x.is_exam or ((c.staff or d.owner_id=auth.uid()) and exists(select from private.course_exam_results e where e.run_id=c.id and e.submitted_version_id=v.id)))
- and (x.assignment_id is not null or x.is_exam or d.owner_id=auth.uid() or c.manager
- or ((c.teacher or c.client) and exists(select from private.coursework_roster r where r.user_id=d.owner_id)))"#,
-    ),
+    built_view!("upload_scope", scope()),
+    built_view!("upload_own", own()),
+    built_view!("upload_packages", packages()),
+    built_view!("upload_package_metadata", metadata()),
+    built_view!("upload_retry", retry()),
+    built_view!("upload_submission_status", status()),
+    built_view!("upload_exam_submitted", exam()),
+    built_view!("upload_download", download::query()),
 ];
 
-pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
-    c.install("upload_lock_","exists(select from private.upload_scope where route like '/rpc/reserve%')",&[
- ("installation","singleton","private.installation_identity","singleton","select,update(singleton)"),
- ("run","id","public.course_runs","id in(select id from private.upload_scope) and archived_at is null","select,update(id)"),
- ("company","id","public.organisations","id in(select organisation_id from private.upload_scope) and archived_at is null","select,update(id)"),
- ("platform","enabled","private.platform_lms_settings","enabled","select,update(enabled)"),
- ("premium","organisation_id","private.company_premium_settings","organisation_id in(select organisation_id from private.upload_scope) and enabled and activation","select,update(organisation_id)"),
- ("account","id,email_confirmed_at","auth.users","id=auth.uid()","select,update(id)"),
- ("profile","id","public.profiles","id=auth.uid() and active","select,update(id)"),
- ("roles","user_id,role","public.user_roles","user_id=auth.uid()","select,update(user_id)"),
- ("client","user_id","public.client_organisation_memberships","user_id=auth.uid() and removed_at is null and organisation_id in(select organisation_id from private.upload_scope)","select,update(user_id)"),
- ("members","user_id","private.company_participant_memberships","user_id=auth.uid() and status='active' and organisation_id in(select organisation_id from private.upload_scope)","select,update(user_id)"),
- ("enrolled","user_id","public.course_enrolments","user_id=auth.uid() and status='enrolled' and course_run_id in(select id from private.upload_scope)","select,update(user_id)")
- ])?;
-    c.install("upload_new_","exists(select from private.upload_scope s join private.upload_own v on v.id=s.version_id and v.client_id=s.client_id and v.live and v.version=1)",&[
- ("h5p","version_id,run_id,expected_sha256","private.course_h5p_packages","(run_id,version_id) in(select id,version_id from private.upload_scope where route='/rpc/reserve_course_h5p_package') and version_id in(select id from private.upload_own where kind='h5p_package')","insert"),
- ("scorm","version_id,run_id,expected_sha256","private.course_scorm_packages","(run_id,version_id) in(select id,version_id from private.upload_scope where route='/rpc/reserve_course_scorm_package') and version_id in(select id from private.upload_own where kind='scorm_package')","insert"),
- ("submission","version_id,run_id,expected_sha256,is_exam,assignment_id,assignment_version","private.course_submissions","version_id in(select id from private.upload_own where kind='participant_submission') and (run_id,version_id) in(select id,version_id from private.upload_scope where route in('/rpc/reserve_course_submission','/rpc/reserve_course_exam_submission','/rpc/reserve_course_assignment_submission')) and is_exam=(current_setting('request.path',true)='/rpc/reserve_course_exam_submission') and (assignment_id is not null)=(current_setting('request.path',true)='/rpc/reserve_course_assignment_submission') and (assignment_id is null or (assignment_id,assignment_version) in(select id,published_version from private.coursework_definitions))","insert")
- ])?;
-    c.install("upload_review_","current_setting('request.path',true)='/rpc/course_submission_access'",&[
- ("audit","actor_id,action,resource_id","public.audit_events","actor_id=auth.uid() and action='course_submissions.review_accessed' and resource_id in(select version_id from private.upload_download where review)","insert")
- ])
+fn col(alias: &'static str, field: &'static str) -> Expr {
+    Expr::col((alias, field))
+}
+fn scope() -> SelectStatement {
+    let staff = col("c", "staff").and(path().is_in([H5P, SCORM, H5P_STATUS, SCORM_STATUS]));
+    let learner = col("c", "premium")
+        .and(col("c", "learner"))
+        .and(path().is_in(SUBMISSIONS.into_iter().chain([STATUS])))
+        .and(Expr::exists(
+            Query::select()
+                .expr(1)
+                .from(("private", "coursework_actor"))
+                .and_where(Expr::col("id").equals(("c", "id")))
+                .and_where(Expr::col("status").eq("enrolled"))
+                .take(),
+        ));
+    Query::select()
+        .columns([("c", "id"), ("c", "organisation_id")])
+        .expr_as(col("c", "edition").eq("internal"), "internal")
+        .expr_as(path(), "route")
+        .expr_as(setting_uuid("luminovia.upload_version"), "version_id")
+        .expr_as(setting_uuid("luminovia.upload_client"), "client_id")
+        .columns([("c", "staff"), ("c", "learner"), ("c", "premium")])
+        .from_as(("private", "materials_course"), "c")
+        .and_where(col("c", "writable"))
+        .and_where(staff.or(learner))
+        .take()
+}
+fn unfenced() -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("private", "learning_file_fences"))
+            .and_where(Expr::col("id").equals(("d", "id")))
+            .take(),
+    )
+    .not()
+}
+fn own() -> SelectStatement {
+    let live = col("d", "owner_id")
+        .eq(uid())
+        .and(col("d", "current_version_id").equals(("v", "id")))
+        .and(col("d", "deleted_at").is_null())
+        .and(unfenced());
+    Query::select()
+        .columns(
+            [
+                "id",
+                "document_id",
+                "client_id",
+                "version",
+                "original_name",
+                "mime_type",
+                "size_bytes",
+                "object_path",
+                "status",
+                "sha256",
+            ]
+            .map(|f| ("v", f)),
+        )
+        .expr_as(live, "live")
+        .column(("d", "kind"))
+        .from_as(("private", "upload_scope"), "s")
+        .join_as(
+            InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            col("v", "uploaded_by").eq(uid()).and(
+                col("v", "client_id")
+                    .equals(("s", "client_id"))
+                    .or(col("v", "id").equals(("s", "version_id"))),
+            ),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "documents"),
+            "d",
+            col("d", "id").equals(("v", "document_id")),
+        )
+        .take()
+}
+fn packages() -> SelectStatement {
+    let branch = |table: &'static str, kind: &'static str, routes: [&'static str; 2]| {
+        Query::select()
+            .columns(["version_id", "run_id", "expected_sha256", "withdrawn_at"].map(|f| ("x", f)))
+            .from_as(("private", "upload_scope"), "s")
+            .join_as(
+                InnerJoin,
+                ("private", table),
+                "x",
+                col("x", "version_id").equals(("s", "version_id")),
+            )
+            .join_as(
+                InnerJoin,
+                ("private", "upload_own"),
+                "v",
+                col("v", "id")
+                    .equals(("x", "version_id"))
+                    .and(col("v", "live"))
+                    .and(col("v", "kind").eq(kind)),
+            )
+            .and_where(col("s", "route").is_in(routes))
+            .take()
+    };
+    branch("course_h5p_packages", "h5p_package", [H5P, H5P_STATUS])
+        .union(
+            UnionType::All,
+            branch(
+                "course_scorm_packages",
+                "scorm_package",
+                [SCORM, SCORM_STATUS],
+            ),
+        )
+        .take()
+}
+fn document() -> SelectStatement {
+    Query::select()
+        .columns(
+            [
+                "id",
+                "owner_id",
+                "uploaded_by",
+                "scope",
+                "kind",
+                "room_id",
+                "job_id",
+                "original_name",
+                "mime_type",
+                "size_bytes",
+                "status",
+            ]
+            .map(|f| ("d", f)),
+        )
+        .take()
+}
+fn timestamps(q: &mut SelectStatement) -> &mut SelectStatement {
+    q.columns(["current_version_id", "created_at", "deleted_at"].map(|f| ("d", f)))
+}
+fn metadata() -> SelectStatement {
+    timestamps(document().column(("d", "client_id")))
+        .columns([("d", "message_only"), ("x", "expected_sha256")])
+        .from_as(("private", "upload_packages"), "x")
+        .join_as(
+            InnerJoin,
+            ("private", "upload_scope"),
+            "s",
+            col("s", "id")
+                .equals(("x", "run_id"))
+                .and(col("s", "route").is_in([H5P_STATUS, SCORM_STATUS])),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "documents"),
+            "d",
+            col("d", "current_version_id")
+                .equals(("x", "version_id"))
+                .and(col("d", "owner_id").eq(uid())),
+        )
+        .and_where(col("x", "withdrawn_at").is_null())
+        .take()
+}
+fn live_submission() -> Expr {
+    col("v", "live")
+        .and(col("v", "version").eq(1))
+        .and(col("v", "kind").eq("participant_submission"))
+}
+fn submission() -> Expr {
+    col("x", "version_id")
+        .equals(("v", "id"))
+        .and(col("x", "run_id").equals(("s", "id")))
+        .and(col("x", "withdrawn_at").is_null())
+}
+fn retry() -> SelectStatement {
+    // Keep the reservation visible even if the submission has been withdrawn.
+    Query::select()
+        .columns(
+            [
+                "id",
+                "document_id",
+                "original_name",
+                "mime_type",
+                "size_bytes",
+                "object_path",
+                "status",
+            ]
+            .map(|f| ("v", f)),
+        )
+        .columns(
+            [
+                "expected_sha256",
+                "assignment_id",
+                "assignment_version",
+                "is_exam",
+            ]
+            .map(|f| ("x", f)),
+        )
+        .from_as(("private", "upload_scope"), "s")
+        .join_as(
+            InnerJoin,
+            ("private", "upload_own"),
+            "v",
+            col("v", "client_id").equals(("s", "client_id")),
+        )
+        .join_as(
+            LeftJoin,
+            ("private", "course_submissions"),
+            "x",
+            submission().and(live_submission()),
+        )
+        .and_where(col("s", "route").is_in(SUBMISSIONS))
+        .take()
+}
+fn status() -> SelectStatement {
+    timestamps(&mut document())
+        .columns([("x", "assignment_id"), ("x", "is_exam"), ("v", "sha256")])
+        .from_as(("private", "upload_scope"), "s")
+        .join_as(
+            InnerJoin,
+            ("private", "upload_own"),
+            "v",
+            col("v", "id")
+                .equals(("s", "version_id"))
+                .and(live_submission()),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "documents"),
+            "d",
+            col("d", "id").equals(("v", "document_id")),
+        )
+        .join_as(
+            InnerJoin,
+            ("private", "course_submissions"),
+            "x",
+            submission(),
+        )
+        .and_where(col("s", "route").eq(STATUS))
+        .take()
+}
+fn exam() -> SelectStatement {
+    Query::select()
+        .column(("e", "run_id"))
+        .from_as(("private", "upload_scope"), "s")
+        .join_as(
+            InnerJoin,
+            ("private", "course_exam_results"),
+            "e",
+            col("e", "run_id")
+                .equals(("s", "id"))
+                .and(col("e", "participant_id").eq(uid()))
+                .and(col("e", "submitted_at").is_not_null()),
+        )
+        .and_where(col("s", "route").eq(EXAM))
+        .take()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sea_query::PostgresQueryBuilder;
+
+    #[test]
+    fn download_checks_attempt_exam_and_storage_fences_independently() {
+        let sql = download::query().to_string(PostgresQueryBuilder);
+        for guard in [
+            "course_assignment_attempts",
+            "course_assignment_team_members",
+            "submitted_version_id",
+            "learning_file_fences",
+            "coursework_roster",
+            "expected_sha256",
+            "object_path",
+            "luminovia.upload_version",
+            ACCESS,
+        ] {
+            assert!(sql.contains(guard), "missing {guard}");
+        }
+        let projection = sql.split_once(" FROM ").unwrap().0;
+        for secret in ["object_path", "owner_id", "team_id"] {
+            assert!(!projection.contains(secret));
+        }
+    }
+
+    #[test]
+    fn reservation_locks_and_submission_modes_stay_separate() {
+        let mut bytes = Vec::new();
+        commands(&mut super::super::commands::Commands::new(
+            &mut bytes,
+            Some("course_writer"),
+        ))
+        .unwrap();
+        let sql = String::from_utf8(bytes).unwrap();
+        let rules = sql
+            .split_once("create or replace view private.upload_new_submission ")
+            .unwrap()
+            .1
+            .split_once("with local check option")
+            .unwrap()
+            .0;
+        for predicate in [
+            EXAM,
+            ASSIGNMENT,
+            "participant_submission",
+            "assignment_version",
+            "published_version",
+            "coursework_definitions",
+        ] {
+            assert!(rules.contains(predicate), "missing {predicate}");
+        }
+        assert!(!rules.contains(H5P) && !rules.contains(SCORM));
+        assert!(sql.contains(
+            "grant select,update(user_id) on private.upload_lock_enrolled to authenticated;"
+        ));
+    }
 }

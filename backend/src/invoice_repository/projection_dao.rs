@@ -146,6 +146,21 @@ fn build(
     let (sql, args) = statement(&q);
     Projection(sql.into_sql_str(), args)
 }
+/// The export reader checks the exact statement SQLx sends, including the
+/// bound LIMIT. Keep it tied to the same typed projection as the caller.
+pub fn placement_facts_signature() -> &'static str {
+    static EXPORT: LazyLock<Projection> = LazyLock::new(placement_statement_facts);
+    EXPORT.sql()
+}
+
+#[test]
+fn export_pin_tracks_the_bound_projection() {
+    let query = placement_statement_facts();
+    assert_eq!(placement_facts_signature(), query.sql());
+    assert!(query.sql().ends_with("LIMIT $1"));
+    assert_eq!(query.1.0.0.len(), 1);
+}
+
 const ROW_BOUND: u64 = super::MAX_PAYMENTS as u64 + 1;
 macro_rules! projections {
     ($(

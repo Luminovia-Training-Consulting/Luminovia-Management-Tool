@@ -6,6 +6,7 @@ mod insert_dao;
 mod mutation_dao;
 mod pricing;
 mod projection_dao;
+pub use projection_dao::placement_facts_signature;
 mod row_dao;
 pub use pricing::{PRICING_ROUTES, PricingRequest,commission_quote_signatures};
 mod academy_activity_dao;

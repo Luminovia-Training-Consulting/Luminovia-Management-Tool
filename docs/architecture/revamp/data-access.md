@@ -708,6 +708,32 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed learning packages and LTI
+
+The four reader modules for packages, uploads, LTI placements and launches
+use typed builders for 27 views and 66 command targets. A missing Auth
+sessions table still results in a zero-row session view. The separately
+privileged xAPI identity installer retains its role checks and technical
+DDL. This change does not grant access to the identity key.
+
+The old xAPI statement guard compared the wire query with a stale string.
+The current SQLx projection uses quoted identifiers and a bound limit.
+The reader now pins the digest of that very projection. The view and
+the attempt selection each cap output at 2,001 rows. Rust rejects more
+than 2,000 events. The answer expansion uses PostgreSQL 17 JSON_TABLE
+with ordinality. Deploy the matching reader definitions on PostgreSQL 17
+before relying on the export. An application binary alone cannot update
+existing view definitions.
+
+Local PostgreSQL 17 checks compared 2,528 results over 32 routes,
+409 additional access cases and 46 writes per version against 8e15731.
+The column shapes and grants matched. The actual bound DAO query returned
+no rows on the old guard. With the new guard, all eight event types matched
+the old approved export. A modified query, missing membership, lack of
+management rights and disabled premium access produced no events. Additional
+cases covered reordered, short, nullable and zero-based quiz draws and
+the server-side cap with a higher bound supplied by the caller.
+
 ### Typed portal and order access
 
 The reader uses SeaQuery for 39 projections and 28 command targets in
@@ -2135,7 +2161,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 639 files for review. The scanner matches in
+The current scan flagged 637 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
