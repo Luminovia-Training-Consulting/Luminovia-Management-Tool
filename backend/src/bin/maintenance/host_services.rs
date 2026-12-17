@@ -102,6 +102,15 @@ async fn without_edge() -> Result<(), &'static str> {
     Ok(())
 }
 
+pub(super) async fn backup_source(no_edge: bool) -> Result<String, &'static str> {
+    stopped(no_edge).await?;
+    let db = inspect(BACKEND, "db", None).await?;
+    if !db.ready() {
+        return Err("update_backup_database_unavailable");
+    }
+    Ok(db.id)
+}
+
 pub(super) async fn stopped(no_edge: bool) -> Result<(), &'static str> {
     if no_edge {
         without_edge().await?;

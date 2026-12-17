@@ -3702,6 +3702,19 @@ class Updater:
 
     # Create this attempt's fresh bounded recovery backup; remove incomplete artifacts.
     def backup(self, commit):
+        if self.checkpoint_pin is not None:
+            guard = NativeRelease.database_guard(self.checkpoint_pin)
+            request = {"commit": commit, "no_edge": "functions" not in self.writers()}
+            receipt = json.loads(self.command([guard, "--update-backup"],
+                                              data=json.dumps(request).encode(), timeout=6000))
+            if (not isinstance(receipt, dict) or receipt.get("status") != "complete"
+                    or receipt.get("commit") != commit or not isinstance(receipt.get("directory"), str)
+                    or not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-" + re.escape(commit[:12]) + r"-[a-f0-9]{8}", receipt["directory"])):
+                raise UpdateError("invalid_native_backup_receipt")
+            return self.private / "update-backups" / receipt["directory"]
+        return self.legacy_backup(commit)
+
+    def legacy_backup(self, commit):
         root = self.private / "update-backups"
         private_directory(root)
         complete = sorted((path for path in root.iterdir() if path.is_dir() and not path.is_symlink() and (path / "manifest.json").is_file()), key=lambda path: path.name)
@@ -3949,6 +3962,8 @@ class Updater:
         guard = NativeRelease.database_guard(pin)
         if self.command([guard, "--runtime-checkpoint-version"], timeout=15) != b"runtime-checkpoint-v2\n":
             raise UpdateError("native_checkpoint_program_required")
+        if self.command([guard, "--update-backup-version"], timeout=15) != b"update-backup-v1\n":
+            raise UpdateError("native_update_backup_program_required")
         return pin
 
     def checkpoint_step(self, action, expected, identity=None):

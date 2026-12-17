@@ -9,6 +9,8 @@ pub(crate) mod database_dao;
 #[cfg(target_os = "linux")]
 pub(crate) mod checkpoint;
 #[cfg(target_os = "linux")]
+pub(crate) mod update_backup;
+#[cfg(target_os = "linux")]
 pub(crate) mod database_socket;
 use dao::Batch;
 pub(crate) mod edge_groups;

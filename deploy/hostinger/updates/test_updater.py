@@ -211,8 +211,30 @@ class NativeCheckpointTests(unittest.TestCase):
                 with self.assertRaises(u.UpdateError):
                     host.checkpoint_owner(env)
                 command.return_value = b"runtime-checkpoint-v2\n"
+                with self.assertRaisesRegex(u.UpdateError, "native_update_backup_program_required"):
+                    host.checkpoint_owner(env)
+                command.side_effect = [b"runtime-checkpoint-v2\n", b"update-backup-v1\n"]
                 self.assertEqual(host.checkpoint_owner(env), "a" * 64)
-                command.assert_called_with(["/guard", "--runtime-checkpoint-version"], timeout=15)
+                command.assert_called_with(["/guard", "--update-backup-version"], timeout=15)
+
+    def test_native_backup_constrains_receipt_and_never_retries_legacy(self):
+        with tempfile.TemporaryDirectory() as root:
+            host = u.Updater(root)
+            host.checkpoint_pin = "a" * 64
+            commit = "b" * 40
+            directory = "20260810T121212Z-" + commit[:12] + "-12345678"
+            receipt = {"directory": directory, "commit": commit, "status": "complete"}
+            with patch.object(u.NativeRelease, "database_guard", return_value="/guard"), \
+                    patch.object(host, "legacy_backup") as legacy, patch.object(host, "command") as command:
+                command.return_value = json.dumps(receipt).encode()
+                self.assertEqual(host.backup(commit), host.private / "update-backups" / directory)
+                self.assertEqual(command.call_args.args[0], ["/guard", "--update-backup"])
+                self.assertEqual(json.loads(command.call_args.kwargs["data"]), {"commit": commit, "no_edge": False})
+                for change in ({"commit": "c" * 40}, {"directory": "../" + directory}, {"status": "partial"}):
+                    command.return_value = json.dumps(receipt | change).encode()
+                    with self.assertRaisesRegex(u.UpdateError, "invalid_native_backup_receipt"):
+                        host.backup(commit)
+                legacy.assert_not_called()
 
     def test_checkpoint_rejects_mismatched_receipt_without_loading_any_python_adapter(self):
         with tempfile.TemporaryDirectory() as root:

@@ -13,7 +13,7 @@ use std::{
 const MIN_FREE: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_METADATA: u64 = 16 * 1024 * 1024;
 
-fn private_dir(path: &Path) -> bool {
+pub(super) fn private_dir(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|info| {
         info.is_dir()
             && !info.file_type().is_symlink()
@@ -22,7 +22,7 @@ fn private_dir(path: &Path) -> bool {
     })
 }
 
-fn no_symlink_path(path: &Path) -> bool {
+pub(super) fn no_symlink_path(path: &Path) -> bool {
     if !path.is_absolute() {
         return false;
     }
@@ -269,6 +269,25 @@ pub(super) fn space(path: &Path, bytes: u64) -> Result<(), &'static str> {
         return Err("insufficient_space_for_atomic_runtime_recovery");
     }
     Ok(())
+}
+
+pub(super) fn root_request<T: serde::de::DeserializeOwned>(
+    invalid: &'static str,
+) -> Result<T, &'static str> {
+    if !rustix::process::geteuid().is_root() {
+        return Err(invalid);
+    }
+    let mut input = Vec::new();
+    if std::io::stdin()
+        .lock()
+        .take(16385)
+        .read_to_end(&mut input)
+        .map_err(|_| invalid)?
+        > 16384
+    {
+        return Err(invalid);
+    }
+    serde_json::from_slice(&input).map_err(|_| invalid)
 }
 
 #[cfg(test)]

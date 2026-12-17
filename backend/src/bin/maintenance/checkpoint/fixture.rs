@@ -89,6 +89,8 @@ async fn controller_rehearses_both_profiles_and_resumes_after_partial_stop() {
     for (no_edge, fault) in [
         (true, ""),
         (false, ""),
+        (true, "release"),
+        (false, "release"),
         (true, "owner"),
         (true, "writer"),
         (true, "stop"),
@@ -130,6 +132,12 @@ async fn controller_rehearses_both_profiles_and_resumes_after_partial_stop() {
             fault,
         };
         HOST.scope(RefCell::new(state), async {
+            let source = backup_source(root, no_edge).await;
+            if matches!(fault, "owner" | "writer" | "orphan") {
+                assert!(source.is_err());
+            } else {
+                assert_eq!(source.unwrap().1, identify("luminovia-supabase-db-1").2);
+            }
             let request = |action, id| Request {
                 backup: backup.clone(),
                 action,
@@ -139,12 +147,22 @@ async fn controller_rehearses_both_profiles_and_resumes_after_partial_stop() {
             };
             let result = run(root, request(Action::Capture, None)).await;
             HOST.with(|s| assert!(!s.borrow().offline && !s.borrow().paused));
-            if !fault.is_empty() {
+            if !fault.is_empty() && fault != "release" {
                 assert!(result.is_err());
                 return;
             }
             let record = result.unwrap();
             assert_eq!(record.mounts.len(), if no_edge { 6 } else { 7 });
+            assert!(released_checkpoint(&backup).is_err());
+            if fault == "release" {
+                run(root, request(Action::Release, Some(record.id.clone())))
+                    .await
+                    .unwrap();
+                released_checkpoint(&backup).unwrap();
+                fs::write(backup.join("rollback-state/unknown"), b"preserve").unwrap();
+                assert!(released_checkpoint(&backup).is_err());
+                return;
+            }
             fs::write(root.join("data/postgres/item"), b"candidate").unwrap();
             let restore = || request(Action::Restore, Some(record.id.clone()));
             assert!(run(root, restore()).await.is_err());
@@ -154,6 +172,7 @@ async fn controller_rehearses_both_profiles_and_resumes_after_partial_stop() {
             });
             let pending = run(root, restore()).await.unwrap();
             assert_eq!(pending.status, Status::DataRestoredPendingHealth);
+            assert!(released_checkpoint(&backup).is_err());
             assert_eq!(
                 fs::read(root.join("data/postgres/item")).unwrap(),
                 b"preserve"

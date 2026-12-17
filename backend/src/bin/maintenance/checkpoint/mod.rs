@@ -13,12 +13,12 @@ use fingerprint::{Fingerprint, fingerprint};
 use mounts::Mount;
 use serde::{Deserialize, Serialize};
 use std::{
-    io::{self, Read},
+    io,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
-const ROOT: &str = "/opt/luminovia-portal";
+pub(super) const ROOT: &str = "/opt/luminovia-portal";
 const INVALID: &str = "invalid_runtime_checkpoint";
 const FORMAT: &str = "luminovia-atomic-runtime-checkpoint-v2";
 type Outcome<T> = Result<T, &'static str>;
@@ -37,14 +37,14 @@ enum Status {
 
 #[derive(Deserialize, Serialize, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-struct Fence {
+pub(super) struct Fence {
     device: u64,
     inode: u64,
     changed: i64,
     nanos: i64,
 }
 
-fn fence(root: &Path) -> Outcome<Fence> {
+pub(super) fn fence(root: &Path) -> Outcome<Fence> {
     files::gate(root)?;
     let m = root
         .join("www/maintenance.enabled")
@@ -287,21 +287,60 @@ async fn run(root: &Path, request: Request) -> Outcome<Record> {
     }
 }
 
-pub(crate) async fn execute() -> Outcome<()> {
-    if !rustix::process::geteuid().is_root() {
-        return Err(INVALID);
-    }
-    let mut input = Vec::new();
-    if io::stdin()
-        .lock()
-        .take(16385)
-        .read_to_end(&mut input)
-        .map_err(|_| INVALID)?
-        > 16384
+// A failed candidate is retained for operator review even after a successful restore.
+pub(super) fn released_checkpoint(backup: &Path) -> Outcome<()> {
+    let dir = backup.join("rollback-state");
+    let copies = dir.join("copies");
+    if !files::private_dir(&dir)
+        || !files::private_dir(&copies)
+        || std::fs::read_dir(&dir).map_err(|_| INVALID)?.count() != 3
     {
         return Err(INVALID);
     }
-    let request = serde_json::from_slice(&input).map_err(|_| INVALID)?;
+    let record: Record =
+        serde_json::from_slice(&files::read(&dir.join("manifest.json"))?).map_err(|_| INVALID)?;
+    let owner: String =
+        serde_json::from_slice(&files::read(&dir.join(".owner"))?).map_err(|_| INVALID)?;
+    let expected: Vec<_> = mounts::MOUNTS
+        .iter()
+        .filter(|m| !record.no_edge || m.2 != "functions")
+        .map(|m| m.0)
+        .collect();
+    if record.format != FORMAT
+        || record.status != Status::Released
+        || record.failed_data_preserved
+        || owner != record.id
+        || owner.len() != 32
+        || !owner
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        || record.backup != backup
+        || record.root.join("private/update-backups") != backup.parent().ok_or(INVALID)?
+        || record.mounts.len() != expected.len()
+        || std::fs::read_dir(&copies).map_err(|_| INVALID)?.count() != expected.len()
+    {
+        return Err(INVALID);
+    }
+    for (entry, id) in record.mounts.iter().zip(expected) {
+        if entry.mount.id != id
+            || entry.fingerprint.is_none()
+            || !copies.join(id).symlink_metadata().is_ok_and(|m| m.is_dir())
+        {
+            return Err(INVALID);
+        }
+    }
+    Ok(())
+}
+
+pub(super) async fn backup_source(root: &Path, no_edge: bool) -> Outcome<(Fence, String)> {
+    let gate = fence(root)?;
+    let id = services::backup_source(no_edge).await?;
+    mounts::inventory(root, no_edge).await?;
+    Ok((gate, id))
+}
+
+pub(crate) async fn execute() -> Outcome<()> {
+    let request = files::root_request(INVALID)?;
     let record = run(Path::new(ROOT), request).await?;
     let result = serde_json::json!({"id":record.id,"status":record.status});
     serde_json::to_writer(io::stdout().lock(), &result).map_err(|_| INVALID)
