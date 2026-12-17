@@ -708,6 +708,31 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Course materials and lesson history
+
+The materials installer now builds the remaining 12 read projections and
+23 command definitions with SeaQuery. The existing resource projection is
+shared with welcome resources. The database enforces licence and membership
+boundaries, draft visibility, the learner's pinned curriculum revision and
+the separation of H5P and SCORM progress between users.
+
+Rust removes the pagination lookahead before it loads signed lesson content.
+Only sessions eligible for a signature at the request cutoff need revision
+numbers. A read-only page skips that query entirely. The DAO requests the
+newest number per eligible session in one batch, separately from visible
+history. A replacement lecturer can therefore submit the next revision
+without reading the predecessor's private receipt. The signing path requests
+a single number under its existing locks. An isolated DAO test covers the
+timestamp and identifier cursor, a read-only page without a revision table,
+and a later page with a hidden prior history.
+
+Local PostgreSQL 17 fixtures compared the reader with `c4a70dc`. All 39
+installed definitions matched on column metadata, grants and options
+in both writer configurations. Thirty role and route combinations and
+26 lifecycle cases covered blocked teachers, licence expiry, read-only
+grace periods, withdrawal and file deletion fences. Both approved catalogue
+queries returned the scoped source and rejected altered statements.
+
 ### Delivery, attendance and lesson signatures
 
 The reader uses SeaQuery for six delivery projections, 17 attendance
@@ -1399,7 +1424,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 690 files for review. The scanner matches in
+The current scan flagged 689 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
