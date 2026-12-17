@@ -708,6 +708,24 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Accounting, settlements and learning progress
+
+The reader builds 42 projections and 25 command definitions through SeaQuery.
+Company invoice access still masks claim identifiers and difference reasons,
+including for a user with gross access viewing the company register. Claim
+positions remain one-based. The progress context binds the selected course
+and learner to the request. Workspace and academy learning actions share
+the completion status scope. Confirmation requires an additional jobs grant.
+
+Local PostgreSQL 17 fixtures compared the reader against `ad77f42` with
+and without the writer. Column names, types, view options and grants matched
+for 70 views including generated command companions. The comparison covered
+100 role, route and subject combinations, ten finance access cases and
+three closeout cases including duplicate quiz attempts and follow-up tasks.
+The installer uses typed expressions. PostgreSQL still evaluates the access
+predicates and expands JSON arrays. These checks do not verify deployed
+policies or production data.
+
 ### Calendar and training blocks
 
 The calendar and training block installers build 26 projections and 30
@@ -1338,7 +1356,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 696 files for review. The scanner matches in
+The current scan flagged 693 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
