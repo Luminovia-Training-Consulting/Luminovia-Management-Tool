@@ -103,6 +103,12 @@ fn compose_only_mounts_the_pinned_database_bootstrap() {
         .filter(|name| name.starts_with("volumes/db/") && name.ends_with(".sql"))
         .collect::<BTreeSet<_>>();
     assert_eq!(inputs.len(), 7, "review database bootstrap changes");
+    let native_inputs = BTreeSet::from([
+        "volumes/db/_supabase.sql".to_owned(),
+        "volumes/db/jwt.sql".to_owned(),
+        "volumes/db/realtime.sql".to_owned(),
+        "volumes/db/roles.sql".to_owned(),
+    ]);
     for (path, prefix) in [
         ("selfhost/compose.yml", "../supabase/upstream/"),
         ("supabase/upstream/docker-compose.yml", "./"),
@@ -110,6 +116,9 @@ fn compose_only_mounts_the_pinned_database_bootstrap() {
         ("selfhost/compose.override.yml", ""),
     ] {
         let file = deployment().join(path);
+        if path == "selfhost/compose.override.yml" && !file.exists() {
+            continue;
+        }
         let text = fs::read_to_string(&file).unwrap();
         let mut mounted = BTreeSet::new();
         let mut db = false;
@@ -148,7 +157,12 @@ fn compose_only_mounts_the_pinned_database_bootstrap() {
                 "{path}: {source}"
             );
         }
-        if !prefix.is_empty() {
+        if path == "selfhost/compose.yml" {
+            assert!(
+                mounted == inputs || mounted == native_inputs,
+                "{path}: {mounted:?}"
+            );
+        } else if !prefix.is_empty() {
             assert_eq!(mounted, inputs, "{path}");
         }
     }

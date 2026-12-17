@@ -5,7 +5,7 @@ After=docker.service
 [Service]
 Type=exec
 User=root
-ExecStart=/usr/bin/python3 -IB /opt/luminovia-portal/source/deploy/hostinger/reset-live.py --serve-web-request
+ExecStart=/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance --reset-live --serve-web-request
 StandardInput=socket
 StandardOutput=journal
 StandardError=journal

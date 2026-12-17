@@ -153,28 +153,61 @@ mod tests {
     const BASE: &str = include_str!("../../../../../deploy/hostinger/selfhost/compose.yml");
     const WEB: &str = include_str!("../../../../../deploy/hostinger/compose.yml");
 
+    fn transitional_base() -> String {
+        let mut base = BASE.to_owned();
+        if !base.contains("\n  functions:\n") {
+            let functions_block = concat!(
+                "  # Portal Edge handlers use user JWTs for business permissions and separate server-only keys.\n",
+                "  functions:\n",
+                "    image: supabase/edge-runtime:v1.79.1@sha256:185b4039d8e8ffe0a3a41b425bd299a51100a590d04e05aa4c2be1d66d09cb5d\n",
+                "    volumes:\n",
+                "      - /home/deno/functions/main\n",
+                "      - deno-cache:/root/.cache/deno\n",
+            );
+            base = base.replacen(
+                "  # Private API-key/routing boundary forwards only approved application services.\n  api-gw:\n",
+                &format!("{functions_block}  # Private API-key/routing boundary forwards only approved application services.\n  api-gw:\n"),
+                1,
+            );
+            if !base.contains("  deno-cache: null\n") {
+                base.push_str("  deno-cache: null\n");
+            }
+        }
+        if !base.contains("\n  mail-relay:\n") {
+            base = base.replacen(
+                "  # Transactional source",
+                "  mail-relay:\n    image: python:3.13.18-alpine3.25@sha256:db8e2df4e2c2fda5756b27db844d5e68876ea07635c67f0a38b42db3a8c396b8\n  # Transactional source",
+                1,
+            );
+        }
+        base
+    }
+
     #[test]
     fn actual_native_and_transitional_mounts_are_accepted() {
         let relay = include_str!("../../../../../backend/src/bin/maintenance/native-relay.yml");
         let health = include_str!("../../../../../backend/src/bin/maintenance/native-health.yml");
-        let mut inputs = vec![BASE.to_owned(), relay.to_owned()];
-        for profile in ["4", "5"] {
-            if profile == "5" {
-                inputs.push(health.to_owned());
-            }
-            let rendered = crate::compose::render(std::ffi::OsStr::new(profile), &inputs).unwrap();
-            collect(&rendered, WEB, profile == "5").unwrap();
-        }
+        let legacy = transitional_base();
+        let rendered_4 =
+            crate::compose::render(std::ffi::OsStr::new("4"), &[legacy, relay.to_owned()]).unwrap();
+        collect(&rendered_4, WEB, false).unwrap();
+        let rendered_5 = crate::compose::render(
+            std::ffi::OsStr::new("5"),
+            &[BASE.to_owned(), relay.to_owned(), health.to_owned()],
+        )
+        .unwrap();
+        collect(&rendered_5, WEB, true).unwrap();
     }
 
     #[test]
     fn reject_incomplete_and_extra_initializers() {
+        let legacy = transitional_base();
         let minimal = "services:\n  db:\n    image: test\n";
         assert!(check_database_mounts(minimal, false).is_err());
         assert!(check_database_mounts(minimal, true).is_err());
         assert!(check_database_mounts(&format!("{minimal}    volumes: [extra]\n"), false).is_err());
-        assert!(collect(BASE, WEB, false).is_ok());
-        assert!(collect(&format!("{BASE}include: [override.yml]\n"), WEB, false).is_err());
+        assert!(collect(&legacy, WEB, false).is_ok());
+        assert!(collect(&format!("{legacy}include: [override.yml]\n"), WEB, false).is_err());
         let standalone = OPTIONAL_SERVICE_MOUNTS
             .iter()
             .fold(BASE.to_owned(), |body, mount| {

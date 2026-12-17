@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 if [[ "${1:-}" == "reset-live" ]]; then
   shift
-  exec python3 -I deploy/hostinger/reset-live.py "$@"
+  exec cargo run --quiet --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --reset-live "$@"
 fi
 if ! command -v node >/dev/null 2>&1; then
   echo 'Node.js >=22.12 and Docker are required. See docs/README.md.' >&2

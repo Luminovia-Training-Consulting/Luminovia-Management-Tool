@@ -191,11 +191,12 @@ mod tests {
     #[test]
     fn schedule_batch_matches_controller_pin() {
         use sha2::{Digest, Sha256};
-        let controller = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../deploy/hostinger/updates/updater.py");
+        let controller =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin/updater/config.rs");
         let text = std::fs::read_to_string(controller).unwrap();
         let digest = format!("{:x}", Sha256::digest(render()));
-        let grant = format!("SCHEDULE_QUERY_SHA256 = \"{digest}\"");
+        let grant = format!("    \"{digest}\";");
+        assert!(text.contains("pub(crate) const SCHEDULE_QUERY_SHA256: &str ="));
         assert_eq!(text.lines().filter(|line| *line == grant).count(), 1);
     }
 

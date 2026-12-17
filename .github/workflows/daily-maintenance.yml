@@ -32,9 +32,10 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version-file: ".node-version"
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
       - name: Require the existing maintenance App
         env:
           APP_ID: ${{ vars.MAINTENANCE_APP_ID }}
@@ -55,7 +56,7 @@ jobs:
         run: test "$APP_SLUG" = "luminovia-portal-maintenance"
       - env:
           GH_TOKEN: ${{ steps.maintenance-app-token.outputs.token }}
-        run: node deploy/hostinger/maintenance/promote.mjs signature-probe
+        run: cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates signature-probe
   discover:
     # Discover candidates from public source without changing main or the VPS.
     if: inputs.signature_probe_only != true
@@ -70,13 +71,14 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version-file: ".node-version"
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
       - id: scan
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node deploy/hostinger/maintenance/daily-updates.mjs scan --output "$RUNNER_TEMP/maintenance-plan/plan.json"
+        run: cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates scan --output "$RUNNER_TEMP/maintenance-plan/plan.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: maintenance-plan
@@ -105,6 +107,7 @@ jobs:
         run: |
           rustup toolchain install 1.100.1 --profile minimal --no-self-update
           cargo +1.100.1 build --locked --manifest-path scripts/revamp/migration-history/Cargo.toml --bin migration-history --target-dir "$RUNNER_TEMP/proof-verifier"
+          echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
           echo "LUMINOVIA_PG_PROOF_VERIFIER=$RUNNER_TEMP/proof-verifier/debug/migration-history" >> "$GITHUB_ENV"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -123,7 +126,7 @@ jobs:
         run: |
           mkdir -m 700 "$RUNNER_TEMP/selfhost-baseline"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/selfhost-baseline"
-          node deploy/hostinger/maintenance/daily-updates.mjs apply --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --component "$COMPONENT_ID"
+          cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates apply --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --component "$COMPONENT_ID"
       - if: steps.apply.outputs.changed == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -145,14 +148,14 @@ jobs:
         env:
           BASELINE_COMMIT: ${{ needs.discover.outputs.base }}
         run: |
-          node deploy/hostinger/maintenance/selfhost-candidate-check.mjs --run --baseline-root "$RUNNER_TEMP/selfhost-baseline" --baseline-commit "$BASELINE_COMMIT" --proof-output "$RUNNER_TEMP/postgres-candidate-proof.json"
-          node deploy/hostinger/maintenance/daily-updates.mjs capture-proof --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --input "$RUNNER_TEMP/postgres-candidate-proof.json"
+          cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates candidate-check --run --baseline-root "$RUNNER_TEMP/selfhost-baseline" --baseline-commit "$BASELINE_COMMIT" --proof-output "$RUNNER_TEMP/postgres-candidate-proof.json"
+          cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates capture-proof --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --input "$RUNNER_TEMP/postgres-candidate-proof.json"
       - if: always()
         name: Record only explicit component outcome
         env:
           COMPONENT_ID: ${{ matrix.id }}
           CANDIDATE_STATUS: ${{ steps.apply.outcome == 'success' && (steps.apply.outputs.changed != 'true' || (steps.dependencies.outcome == 'success' && steps.application.outcome == 'success' && steps.selfhost.outcome == 'success')) && 'passed' || 'failed' }}
-        run: node deploy/hostinger/maintenance/daily-updates.mjs export --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --component "$COMPONENT_ID" --status "$CANDIDATE_STATUS" --output "$RUNNER_TEMP/maintenance-result/result.json"
+        run: cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates export --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --component "$COMPONENT_ID" --status "$CANDIDATE_STATUS" --output "$RUNNER_TEMP/maintenance-result/result.json"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -191,7 +194,7 @@ jobs:
         run: |
           mkdir -m 700 "$RUNNER_TEMP/selfhost-baseline"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/selfhost-baseline"
-          node deploy/hostinger/maintenance/daily-updates.mjs assemble --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --results "$RUNNER_TEMP/maintenance-components"
+          cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates assemble --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --results "$RUNNER_TEMP/maintenance-components"
       - if: steps.assemble.outputs.changed == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -210,10 +213,10 @@ jobs:
         env:
           BASELINE_COMMIT: ${{ needs.discover.outputs.base }}
         run: |
-          node deploy/hostinger/maintenance/selfhost-candidate-check.mjs --run --baseline-root "$RUNNER_TEMP/selfhost-baseline" --baseline-commit "$BASELINE_COMMIT" --proof-output "$RUNNER_TEMP/postgres-candidate-proof.json"
-          node deploy/hostinger/maintenance/daily-updates.mjs capture-proof --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --input "$RUNNER_TEMP/postgres-candidate-proof.json"
+          cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates candidate-check --run --baseline-root "$RUNNER_TEMP/selfhost-baseline" --baseline-commit "$BASELINE_COMMIT" --proof-output "$RUNNER_TEMP/postgres-candidate-proof.json"
+          cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates capture-proof --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --input "$RUNNER_TEMP/postgres-candidate-proof.json"
       - if: steps.assemble.outputs.changed == 'true'
-        run: node deploy/hostinger/maintenance/daily-updates.mjs export --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --component combined --output "$RUNNER_TEMP/maintenance-combined/result.json"
+        run: cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates export --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --component combined --output "$RUNNER_TEMP/maintenance-combined/result.json"
       - if: steps.assemble.outputs.changed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -254,7 +257,7 @@ jobs:
         run: |
           mkdir -m 700 "$RUNNER_TEMP/selfhost-baseline"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/selfhost-baseline"
-          node deploy/hostinger/maintenance/daily-updates.mjs assemble --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --results "$RUNNER_TEMP/maintenance-components" --selection first
+          cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates assemble --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --results "$RUNNER_TEMP/maintenance-components" --selection first
       - if: steps.assemble.outputs.changed == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -273,10 +276,10 @@ jobs:
         env:
           BASELINE_COMMIT: ${{ needs.discover.outputs.base }}
         run: |
-          node deploy/hostinger/maintenance/selfhost-candidate-check.mjs --run --baseline-root "$RUNNER_TEMP/selfhost-baseline" --baseline-commit "$BASELINE_COMMIT" --proof-output "$RUNNER_TEMP/postgres-candidate-proof.json"
-          node deploy/hostinger/maintenance/daily-updates.mjs capture-proof --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --input "$RUNNER_TEMP/postgres-candidate-proof.json"
+          cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates candidate-check --run --baseline-root "$RUNNER_TEMP/selfhost-baseline" --baseline-commit "$BASELINE_COMMIT" --proof-output "$RUNNER_TEMP/postgres-candidate-proof.json"
+          cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates capture-proof --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --input "$RUNNER_TEMP/postgres-candidate-proof.json"
       - if: steps.assemble.outputs.changed == 'true'
-        run: node deploy/hostinger/maintenance/daily-updates.mjs export --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --component combined --output "$RUNNER_TEMP/maintenance-fallback/result.json"
+        run: cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates export --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --component combined --output "$RUNNER_TEMP/maintenance-fallback/result.json"
       - if: steps.assemble.outputs.changed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -299,9 +302,6 @@ jobs:
           ref: ${{ needs.discover.outputs.base }}
           persist-credentials: false
       - *build-pg-proof-verifier
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version-file: ".node-version"
       - if: needs.combined.result == 'success' && needs.combined.outputs.changed == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -334,4 +334,4 @@ jobs:
         if: (needs.combined.result == 'success' && needs.combined.outputs.changed == 'true') || (needs.combined.result == 'failure' && needs.fallback.result == 'success' && needs.fallback.outputs.changed == 'true')
         env:
           GH_TOKEN: ${{ steps.maintenance-app-token.outputs.token }}
-        run: node deploy/hostinger/maintenance/promote.mjs promote "$RUNNER_TEMP/maintenance-selected/result.json"
+        run: cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates promote "$RUNNER_TEMP/maintenance-selected/result.json"

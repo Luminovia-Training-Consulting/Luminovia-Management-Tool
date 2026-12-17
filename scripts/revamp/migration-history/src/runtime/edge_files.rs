@@ -50,7 +50,7 @@ fn collect(
             return Ok(());
         }
         let path = format!("{prefix}/{name}");
-        if !release_paths::allowed::<true>(&path) {
+        if !release_paths::allowed::<false>(&path) {
             return Err(io::Error::other("Unsafe release path"));
         }
         if path == "supabase/functions/course-documents/vendor-source.ts" {

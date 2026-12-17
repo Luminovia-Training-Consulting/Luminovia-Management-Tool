@@ -346,6 +346,7 @@ jobs:
         run: |
           rustup toolchain install 1.100.1 --profile minimal --no-self-update
           cargo +1.100.1 fetch --locked --manifest-path scripts/revamp/migration-history/Cargo.toml
+          echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
       - name: Install official age tools for the encrypted recovery drill
         if: needs.scope.outputs.profile == 'full'
         run: sudo apt-get update -qq && sudo apt-get install -y age
@@ -385,12 +386,12 @@ jobs:
       - name: Restore a fictional complete encrypted backup in isolation
         if: needs.scope.outputs.profile == 'full'
         shell: bash
-        run: node deploy/hostinger/backups/test_complete_restore.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+        run: cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Complete isolated native selfhost verification
         if: needs.scope.outputs.profile == 'full'
         env:
           BASELINE_COMMIT: ${{ steps.baseline.outputs.commit }}
-        run: node deploy/hostinger/maintenance/selfhost-candidate-check.mjs --run --baseline-root "$RUNNER_TEMP/selfhost-baseline" --baseline-commit "$BASELINE_COMMIT" --proof-output "$RUNNER_TEMP/postgres-candidate-proof.json"
+        run: cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates candidate-check --run --baseline-root "$RUNNER_TEMP/selfhost-baseline" --baseline-commit "$BASELINE_COMMIT" --proof-output "$RUNNER_TEMP/postgres-candidate-proof.json"
   preview-package:
     name: PR preview package
     needs: [quality, coverage, verify, verify-selfhost, verify-browser, scope]
@@ -506,7 +507,7 @@ jobs:
           export RUSTUP_TOOLCHAIN=1.100.1
           # The exact same-run Typecheck gate already passed before this release job.
           npx vite build
-          node deploy/hostinger/updates/package.mjs --commit "$GITHUB_SHA" --output "$RUNNER_TEMP/cms-release"
+          cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-updater -- --package-release --commit "$GITHUB_SHA" --output "$RUNNER_TEMP/cms-release"
       - name: Publish immutable update after verification
         env:
           GH_TOKEN: ${{ github.token }}

@@ -160,6 +160,9 @@ fn read(root: &Path, path: &str) -> String {
         .replace("\r\n", "\n")
 }
 fn scan(root: &Path, dir: &Path, found: &mut BTreeSet<String>) {
+    if !dir.exists() {
+        return;
+    }
     for entry in fs::read_dir(dir).unwrap() {
         let entry = entry.unwrap();
         let path = entry.path();
@@ -178,19 +181,20 @@ fn scan(root: &Path, dir: &Path, found: &mut BTreeSet<String>) {
                 .to_str()
                 .unwrap()
                 .replace('\\', "/");
-            let source = read(root, &file);
-            for _ in source.match_indices("Deno.serve(") {
-                assert!(found.insert(file.clone()), "additional listener in {file}");
-            }
+            found.insert(file);
         }
     }
 }
 fn check_entries(root: &Path, families: &BTreeSet<&str>) {
-    let mut found = BTreeSet::new();
-    scan(root, &root.join("supabase/functions"), &mut found);
-    let mut expected = BTreeSet::new();
+    let mut remaining = BTreeSet::new();
+    scan(root, &root.join("supabase/functions"), &mut remaining);
+    assert!(
+        remaining.is_empty(),
+        "retired Edge function sources still present: {remaining:?}"
+    );
+    let mut retired_entrypoints = BTreeSet::new();
     for family in families {
-        expected.insert(format!("supabase/functions/{family}/index.ts"));
+        retired_entrypoints.insert(format!("supabase/functions/{family}/index.ts"));
     }
     for name in LEGACY {
         let path = format!("supabase/functions/{name}/legacy.ts");
@@ -198,11 +202,11 @@ fn check_entries(root: &Path, families: &BTreeSet<&str>) {
             retired::HISTORICAL.contains(&path.as_str()),
             "no retirement entry for {path}"
         );
-        expected.insert(path);
+        retired_entrypoints.insert(path);
     }
-    assert_eq!(found, expected, "Deno listener inventory changed");
     let mut baseline: Vec<_> = native::BOOTSTRAP
         .iter()
+        .filter(|(name, _)| !native::MIXED_ONLY.contains(name))
         .map(|(name, _)| format!("deploy/hostinger/supabase/upstream/volumes/db/{name}"))
         .collect();
     baseline.extend(
@@ -210,8 +214,9 @@ fn check_entries(root: &Path, families: &BTreeSet<&str>) {
             .map(|p| format!("deploy/hostinger/{p}")),
     );
     let inputs = baseline.iter().map(String::as_str);
-    native::inventory(inputs.clone(), None).expect("positive package control");
-    for file in found {
+    native::inventory(inputs.clone(), Some(true)).expect("positive package control");
+    native::inventory(inputs.clone(), None).expect("positive default package control");
+    for file in retired_entrypoints {
         assert!(
             retired::HISTORICAL.contains(&file.as_str())
                 || edge::GROUPS
@@ -220,20 +225,24 @@ fn check_entries(root: &Path, families: &BTreeSet<&str>) {
             "unclassified {file}"
         );
         assert!(
-            native::inventory(inputs.clone().chain([file.as_str()]), None).is_err(),
+            native::inventory(inputs.clone().chain([file.as_str()]), Some(true)).is_err(),
             "native package accepted {file}"
         );
     }
-    let calendar = read(root, "supabase/functions/calendar-feed/index.ts");
+    let calendar = read(root, "backend/src/bin/calendar/mod.rs");
     assert!(
-        calendar.contains("if (storageOnly) {")
-            && calendar.contains("status: 503,")
-            && calendar.contains(
-                "} else {\n    const {serveLegacyCalendarFeed} = await import(\"./legacy.ts\");"
-            )
+        calendar.contains("direct::snapshot(pool, hash)")
+            && !calendar.contains("calendar_subscription_snapshot")
     );
-    let company = read(root, "supabase/functions/company-integration/index.ts");
-    assert!(company.contains("if (!nativeWorkerEnabled(\"integration\")) {\n  await import(\"./legacy.ts\");\n} else {") && company.contains("\"company_integration_http\""));
+    let company = read(
+        root,
+        "backend/src/invoice_repository/integration_worker/http.rs",
+    );
+    assert!(
+        company.contains("company_integration::decide_route")
+            && !company.contains("integration_course_index")
+            && !company.contains("integration_course_operation")
+    );
 }
 fn verify(root: &Path) {
     let caddy = read(root, "deploy/hostinger/Caddyfile");
@@ -276,8 +285,9 @@ fn verify(root: &Path) {
     }
     let overlay = read(root, "deploy/hostinger/selfhost/compose.native.yml");
     assert!(
-        overlay.contains("  functions:\n    profiles:\n      - deno\n")
-            && overlay.contains("./envoy/cds.native.yaml:/etc/envoy/cds.yaml:ro")
+        overlay.contains("./envoy/cds.native.yaml:/etc/envoy/cds.yaml:ro")
+            && (!overlay.contains("  functions:")
+                || overlay.contains("  functions:\n    profiles:\n      - deno\n"))
     );
     let clusters = read(root, "deploy/hostinger/selfhost/envoy/cds.native.yaml");
     assert!(clusters.ends_with("    name: functions\n    connect_timeout: 5s\n    type: STATIC\n    load_assignment:\n      cluster_name: functions\n      endpoints: []\n"));
@@ -296,7 +306,7 @@ fn verify(root: &Path) {
         );
     }
     println!(
-        "11 native families, {} socket matchers, 13 excluded Deno listeners, recovery 410, NO_EDGE 404, {} unversioned POST paths",
+        "11 native families, {} socket matchers, retired Deno listeners, recovery 410, NO_EDGE 404, {} unversioned POST paths",
         ROUTES.len(),
         gateway::posts(&groups).len()
     );
@@ -352,12 +362,13 @@ mod company_integration;
 #[cfg(test)]
 mod legacy_routes {
     use super::{
+        BTreeSet,
         company_integration::{Method, Operation, RouteDecision, decide_route},
-        read, root,
+        read, root, scan,
     };
 
     #[test]
-    fn both_legacy_bindings_are_confined_to_the_compatibility_branch() {
+    fn both_legacy_bindings_are_retired_in_favor_of_native_rust_handlers() {
         let root = root();
         for (name, old_operations, target, required) in [
             (
@@ -373,13 +384,19 @@ mod legacy_routes {
                 "company_integration::decide_route",
             ),
         ] {
-            let old = read(&root, &format!("supabase/functions/{name}/legacy.ts"));
-            let adapter = read(&root, &format!("supabase/functions/{name}/index.ts"));
+            let mut remaining = BTreeSet::new();
+            scan(
+                &root,
+                &root.join(format!("supabase/functions/{name}")),
+                &mut remaining,
+            );
+            assert!(
+                remaining.is_empty(),
+                "legacy edge scripts remain: {remaining:?}"
+            );
             let rust = read(&root, target);
             assert!(rust.contains(required));
-            assert_eq!(adapter.matches("import(\"./legacy.ts\")").count(), 1);
             for op in old_operations {
-                assert!(old.contains(&format!("\"{op}\"")));
                 assert!(!rust.contains(op));
             }
         }
@@ -411,13 +428,20 @@ mod legacy_routes {
         };
         assert!(!same_facts(original, changed));
         let rendered = render(original, 0).unwrap();
-        let legacy = read(&root(), "supabase/functions/calendar-feed/handler.ts");
         for property in [
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
             "CLASS:PRIVATE",
             "TRANSP:OPAQUE",
             "REFRESH-INTERVAL;VALUE=DURATION:PT1H",
+            "DTSTART:20261025T003000Z",
+            "DTEND:20261025T013000Z",
+            "X-LUMINOVIA-TIME-ZONE:Europe/Berlin",
         ] {
-            assert!(legacy.contains(property) && rendered.lines().any(|line| line == property));
+            assert!(
+                rendered.lines().any(|line| line == property),
+                "missing wire property {property}"
+            );
         }
         assert!(
             rendered.contains("UID:private.c07c53ca-88d7-4609-ac99-d8413c200667@luminovia.org")
@@ -426,8 +450,7 @@ mod legacy_routes {
     }
     #[test]
     fn integration_result_codes_agree_with_the_legacy_contract() {
-        use super::company_integration::{ResultStatus::*, map_result};
-        let handler = read(&root(), "supabase/functions/company-integration/handler.ts");
+        use super::company_integration::{RequestError, ResultStatus::*, map_result};
         for (result, code, error) in [
             (NotFound, 404, "not_found"),
             (Conflict, 409, "enrolment_unavailable"),
@@ -436,13 +459,25 @@ mod legacy_routes {
             (RateLimited, 429, "rate_limited"),
             (Outage, 503, "integration_unavailable"),
         ] {
-            assert!(handler.contains(&format!("respond({code}, {{ error: \"{error}\" }}")));
             let status = map_result(result);
             assert_eq!(status.http, code);
             assert_eq!(status.error, Some(error));
             assert_eq!(status.retry_after, (code == 429).then_some("60"));
         }
-        assert_eq!(map_result(Ok).http, 200);
+        let ok = map_result(Ok);
+        assert_eq!(ok.http, 200);
+        assert_eq!(ok.error, None);
+        assert_eq!(ok.retry_after, None);
+        assert_eq!(RequestError::InvalidQuery.response_status().http, 400);
+        assert_eq!(
+            RequestError::InvalidQuery.response_status().error,
+            Some("invalid_query")
+        );
+        assert_eq!(RequestError::InvalidRequest.response_status().http, 400);
+        assert_eq!(
+            RequestError::InvalidRequest.response_status().error,
+            Some("invalid_request")
+        );
     }
 
     #[test]

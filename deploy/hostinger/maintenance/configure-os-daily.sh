@@ -9,9 +9,9 @@ if [[ ${1:-} != --apply || $(id -u) != 0 ]]; then
   exit 0
 fi
 
-backup_program=/opt/luminovia-portal/source/deploy/hostinger/backups/complete_backup.py
-test -f "$backup_program"
-/usr/bin/python3 "$backup_program" --check-fresh --max-age-hours 26
+backup_program=/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance
+test -x "$backup_program"
+"$backup_program" --complete-backup --check-fresh --max-age-hours 26
 
 private_root=/opt/luminovia-portal/private/os-updates
 install -d -m 0700 "$private_root"
@@ -46,7 +46,7 @@ set -euo pipefail
 [[ ! -e /run/luminovia-reboot-pending ]] || exit 0
 # ExecStartPre may have waited behind another maintenance task. This read-only
 # check does not acquire locks, and now runs under the already-held global lock.
-/usr/bin/python3 /opt/luminovia-portal/source/deploy/hostinger/backups/complete_backup.py --check-fresh --max-age-hours 26
+/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance --complete-backup --check-fresh --max-age-hours 26
 # Refresh now instead of relying on the independently randomised list timer.
 apt-get update -q -o APT::Update::Error-Mode=any
 exec /usr/lib/apt/apt.systemd.daily install
@@ -55,7 +55,7 @@ chmod 0755 /usr/local/sbin/luminovia-apt-upgrade
 cat > /etc/systemd/system/apt-daily-upgrade.service.d/luminovia-coordination.conf <<'EOF'
 [Service]
 # The backup acquires global→application locks itself. Run before apt's flock.
-ExecStartPre=/usr/bin/python3 /opt/luminovia-portal/source/deploy/hostinger/backups/complete_backup.py --ensure-fresh --max-age-hours 26
+ExecStartPre=/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance --complete-backup --ensure-fresh --max-age-hours 26
 ExecStart=
 ExecStart=/usr/bin/flock --wait 1800 /run/lock/luminovia-maintenance.lock /usr/local/sbin/luminovia-apt-upgrade
 Nice=10
@@ -67,7 +67,7 @@ cat > /usr/local/sbin/luminovia-required-reboot <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 [[ -e /run/reboot-required ]] || exit 0
-/usr/bin/python3 /opt/luminovia-portal/source/deploy/hostinger/backups/complete_backup.py --check-fresh --max-age-hours 26
+/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance --complete-backup --check-fresh --max-age-hours 26
 umask 077
 : > /run/luminovia-reboot-pending
 if ! systemctl --no-block reboot; then
@@ -90,7 +90,7 @@ ConditionPathExists=/run/reboot-required
 Type=simple
 User=root
 UMask=0077
-ExecStartPre=/usr/bin/python3 /opt/luminovia-portal/source/deploy/hostinger/backups/complete_backup.py --ensure-fresh --max-age-hours 26
+ExecStartPre=/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance --complete-backup --ensure-fresh --max-age-hours 26
 ExecStart=/usr/bin/flock --wait 1800 /run/lock/luminovia-maintenance.lock /usr/local/sbin/luminovia-required-reboot
 TimeoutStartSec=45min
 TimeoutStopSec=20s

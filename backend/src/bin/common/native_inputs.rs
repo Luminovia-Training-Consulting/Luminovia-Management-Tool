@@ -56,13 +56,16 @@ pub(super) const LEGACY_RESET: &[&str] = &[
     "deploy/hostinger/luminovia-web-reset@.service",
 ];
 
-// Host lifecycle tools are not application workers. A new Python file
-// must never silently become part of a native application release.
+// Host lifecycle tools are not application workers. A new Python or shell
+// script must never silently become part of a native application release.
 fn host_tool(path: &str) -> bool {
     matches!(
         path.strip_prefix("deploy/hostinger/"),
         Some(
-            "updates/updater.py" | "maintenance/atomic_recovery.py" | "backups/complete_backup.py"
+            "updates/updater.py"
+                | "maintenance/atomic_recovery.py"
+                | "maintenance/configure-os-daily.sh"
+                | "backups/complete_backup.py"
         )
     )
 }
@@ -118,6 +121,9 @@ pub(super) fn inventory<'a>(
             || path.split('/').any(|p| matches!(p, "" | "." | ".."))
             || path.contains(['\\', '\0'])
             || (extension.as_deref() == Some("py") && !host_tool(path))
+            || (extension.as_deref() == Some("sh")
+                && !host_tool(path)
+                && !path.starts_with("deploy/hostinger/supabase/upstream/"))
             || compressed_sql(path, extension.as_deref())
             || path.starts_with("deploy/hostinger/supabase/upstream/dev/")
             || path.starts_with("deploy/hostinger/selfhost/runtime/")
@@ -265,6 +271,10 @@ mod tests {
                 "deploy/hostinger/compose.yml",
                 "deploy/hostinger/supabase/upstream/volumes/api/envoy/docker-entrypoint.sh",
                 "deploy/hostinger/supabase/upstream/volumes/api/envoy/envoy.yaml",
+                "deploy/hostinger/updates/updater.py",
+                "deploy/hostinger/maintenance/atomic_recovery.py",
+                "deploy/hostinger/maintenance/configure-os-daily.sh",
+                "deploy/hostinger/backups/complete_backup.py",
             ]);
             assert!(inventory(paths.clone(), Some(standalone)).is_ok());
             for unexpected in [
@@ -275,6 +285,13 @@ mod tests {
                 "deploy/hostinger/other/seed.SQL.XZ",
                 "deploy/hostinger/other/seed.sql.zst",
                 "deploy/hostinger/other/seed.psql.bz2",
+                "deploy/hostinger/other/unexpected.py",
+                "deploy/hostinger/other/unexpected.mjs",
+                "deploy/hostinger/other/unexpected.js",
+                "deploy/hostinger/other/unexpected.ts",
+                "deploy/hostinger/other/unexpected.sh",
+                "deploy/hostinger/maintenance/extra.sh",
+                "deploy/hostinger/selfhost/custom.sh",
             ] {
                 assert!(
                     inventory(paths.clone().chain([unexpected]), Some(standalone)).is_err(),
@@ -282,5 +299,31 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn validate_accepts_standalone_native_layout_by_default() {
+        let scripts: Vec<_> = BOOTSTRAP
+            .iter()
+            .filter(|(file, _)| !MIXED_ONLY.contains(file))
+            .map(|(file, _)| format!("{DB}{file}"))
+            .collect();
+        let notices = [
+            format!("{NOTICES}LICENSE-DejaVu.txt"),
+            format!("{NOTICES}README.md"),
+        ];
+        let paths = scripts.iter().chain(&notices).map(String::as_str).chain([
+            CATALOGUE,
+            "deploy/hostinger/Caddyfile",
+            "deploy/hostinger/compose.yml",
+            "deploy/hostinger/selfhost/compose.native.yml",
+            "deploy/hostinger/selfhost/envoy/cds.native.yaml",
+            "deploy/hostinger/finance/native-mail-admin.yml",
+            "deploy/hostinger/maintenance/configure-os-daily.sh",
+            "deploy/hostinger/supabase/upstream/volumes/api/envoy/docker-entrypoint.sh",
+        ]);
+        assert!(validate(paths.clone(), None).is_ok());
+        assert!(validate(paths.clone(), Some(true)).is_ok());
+        assert!(validate(paths, Some(false)).is_err());
     }
 }

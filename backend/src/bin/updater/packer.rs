@@ -456,7 +456,7 @@ fn random_hex(bytes_len: usize) -> Result<String, String> {
 }
 
 /// Limit archive paths to the fixed app allowlist with UTF-16 code-unit bounds.
-fn safe_path(name: &str) -> Result<(), String> {
+fn safe_path_profile(name: &str, strict_native: bool) -> Result<(), String> {
     if name.is_empty()
         || name.len() > release_paths::MAX_PATH * 3
         || name.encode_utf16().count() > release_paths::MAX_PATH
@@ -472,10 +472,19 @@ fn safe_path(name: &str) -> Result<(), String> {
     {
         return Err("Unsafe release path.".to_owned());
     }
-    if !release_paths::allowed::<true>(name) {
+    let in_allowlist = if strict_native {
+        release_paths::allowed::<true>(name)
+    } else {
+        release_paths::allowed::<false>(name)
+    };
+    if !in_allowlist {
         return Err("Release path is outside the application allowlist.".to_owned());
     }
     Ok(())
+}
+
+fn safe_path(name: &str) -> Result<(), String> {
+    safe_path_profile(name, false)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1192,12 +1201,9 @@ fn collect_runtime_files(
         "deploy/hostinger/supabase/images.lock.json",
         "deploy/hostinger/supabase/upstream-provenance.json",
         "deploy/hostinger/supabase/UPSTREAM_LICENSE",
-        "deploy/hostinger/updates/updater.py",
         "deploy/hostinger/updates/luminovia-update.service",
         "deploy/hostinger/updates/luminovia-update.timer",
-        "deploy/hostinger/maintenance/atomic_recovery.py",
         "deploy/hostinger/maintenance/configure-os-daily.sh",
-        "deploy/hostinger/backups/complete_backup.py",
         "deploy/hostinger/backups/extension-recovery.json",
     ];
     const OPTIONAL_FILES: &[&str] = &[
@@ -1209,6 +1215,9 @@ fn collect_runtime_files(
         "deploy/hostinger/maintenance/luminovia-deployment-monitor.timer",
     ];
     const LEGACY_RUNTIME_INPUTS: &[&str] = &[
+        "deploy/hostinger/updates/updater.py",
+        "deploy/hostinger/maintenance/atomic_recovery.py",
+        "deploy/hostinger/backups/complete_backup.py",
         "scripts/mail-relay.py",
         "deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc",
     ];
@@ -1216,7 +1225,7 @@ fn collect_runtime_files(
     let mut entries: Vec<(String, String, bool)> = Vec::new();
     let mut seen = BTreeSet::new();
     let mut push_entry = |file: &str, src: &str, optional: bool| -> Result<(), String> {
-        safe_path(file)?;
+        safe_path_profile(file, native)?;
         if !seen.insert(file.to_owned()) {
             return Err("Duplicate release path.".to_owned());
         }
@@ -4163,7 +4172,7 @@ fn create_release(options: ReleaseOptions) -> Result<ReleaseResult, String> {
                     .collect();
                 runtime_inputs.insert("paths".to_owned(), Value::Array(paths));
             } else {
-                if native_compose {
+                if native_compose && collected.contains_key("deploy/hostinger/updates/updater.py") {
                     runtime_inputs.insert(
                         "nativeController".to_owned(),
                         Value::String(reviewed_str(
@@ -4173,17 +4182,17 @@ fn create_release(options: ReleaseOptions) -> Result<ReleaseResult, String> {
                     );
                 }
                 drop(reviewed_bytes);
+                checked_inputs.remove(COMPOSE_FILE);
+                collected.remove(COMPOSE_FILE);
+                if native_compose {
+                    collected.remove("deploy/hostinger/selfhost/compose.native.yml");
+                }
                 let paths: Vec<Value> = collected
                     .keys()
                     .filter(|p| !p.starts_with("site/"))
                     .map(|p| Value::String(p.clone()))
                     .collect();
                 runtime_inputs.insert("paths".to_owned(), Value::Array(paths));
-                checked_inputs.remove(COMPOSE_FILE);
-                collected.remove(COMPOSE_FILE);
-                if native_compose {
-                    collected.remove("deploy/hostinger/selfhost/compose.native.yml");
-                }
             }
             let gateway_str = std::str::from_utf8(
                 checked_inputs
@@ -4245,7 +4254,7 @@ fn create_release(options: ReleaseOptions) -> Result<ReleaseResult, String> {
     let mut configured_bundle = false;
 
     for name in &all_paths {
-        safe_path(name)?;
+        safe_path_profile(name, no_edge)?;
         let (data, expected_size, mode) = if let Some(bytes) = generated.get(name) {
             (bytes.clone(), bytes.len() as u64, 0o644u32)
         } else {
@@ -4509,20 +4518,14 @@ mod tests {
         ]
     }
 
+    const HTTP_ECE_LICENSE_FIXTURE: &[u8] = include_bytes!(
+        "../../../../deploy/hostinger/notification-push/licenses/http_ece-LICENSE.txt"
+    );
+
     fn extract_database_volumes() -> String {
-        let raw = fs::read_to_string(repo_root().join(COMPOSE_FILE))
-            .unwrap()
-            .replace("\r\n", "\n");
-        let (_, db_tail) = raw.split_once("\n  db:\n").unwrap();
-        let (_, vol_tail) = db_tail.split_once("    volumes:\n").unwrap();
         let mut out = String::from("    volumes:\n");
-        for line in vol_tail.lines() {
-            if line.starts_with("      - ") {
-                out.push_str(line);
-                out.push('\n');
-            } else {
-                break;
-            }
+        for mount in database_mounts::MOUNTS {
+            out.push_str(&format!("      - {mount}\n"));
         }
         out
     }
@@ -4753,26 +4756,55 @@ mod tests {
                 self.put(name, "# fictional selected runtime fixture\n");
             }
             for name in deployment_monitor_files() {
-                self.put(name, fs::read(repo_root().join(name)).unwrap());
+                self.put(name, "# fictional deployment monitor fixture\n");
             }
-            let repo_copies = [
-                "package.json",
-                "src/lib/canonical-png.ts",
+            self.put(
                 "deploy/hostinger/selfhost/compose.native.yml",
+                fs::read(repo_root().join("deploy/hostinger/selfhost/compose.native.yml")).unwrap(),
+            );
+            self.put(
+                "package.json",
+                r#"{"name":"luminovia-fixture","private":true}"#,
+            );
+            self.put(
                 "package-lock.json",
-                "scripts/mail-relay.py",
+                serde_json::to_string(&json!({
+                    "name": "luminovia-fixture",
+                    "lockfileVersion": 3,
+                    "packages": {
+                        "node_modules/web-push": {
+                            "version": "4.0.0"
+                        }
+                    }
+                }))
+                .unwrap(),
+            );
+            self.put(
+                "src/lib/canonical-png.ts",
+                "export const canonicalPng = () => new Uint8Array();\n",
+            );
+            self.put("scripts/mail-relay.py", "# fictional mail relay fixture\n");
+            self.put(
                 "scripts/notification-mail-worker.py",
+                "# fictional notification mail worker fixture\n",
+            );
+            self.put(
                 "scripts/notification-push-worker.mjs",
+                "export default {};\n",
+            );
+            self.put(
                 "deploy/hostinger/notification-push/licenses/http_ece-LICENSE.txt",
+                HTTP_ECE_LICENSE_FIXTURE,
+            );
+            for name in [
                 "deploy/hostinger/notification-mail/luminovia-notification-mail.service",
                 "deploy/hostinger/notification-mail/luminovia-notification-mail.timer",
                 "deploy/hostinger/notification-mail/worker.env.example",
                 "deploy/hostinger/notification-push/luminovia-notification-push.service",
                 "deploy/hostinger/notification-push/luminovia-notification-push.timer",
                 "deploy/hostinger/notification-push/worker.env.example",
-            ];
-            for name in repo_copies {
-                self.put(name, fs::read(repo_root().join(name)).unwrap());
+            ] {
+                self.put(name, "# fictional worker unit fixture\n");
             }
             for kind in ["service", "timer"] {
                 self.put(
@@ -4977,10 +5009,17 @@ mod tests {
             monitor.as_str(),
             service.as_str(),
             "scripts/mail-relay.py",
+            "scripts/notification-mail-worker.py",
+            "scripts/notification-push-worker.mjs",
+            "deploy/hostinger/updates/updater.py",
+            "deploy/hostinger/maintenance/atomic_recovery.py",
+            "deploy/hostinger/backups/complete_backup.py",
             "deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc",
         ] {
             fs::remove_file(f.root.join(file)).unwrap();
         }
+        fs::remove_dir_all(f.root.join("supabase/functions")).unwrap();
+        fs::remove_dir_all(f.root.join("deploy/hostinger/selfhost/runtime")).unwrap();
         let mut native = BTreeMap::new();
         assert!(!collect_runtime_files(&f.root, &mut native, true, true, true).unwrap());
         for file in reset {
@@ -4991,6 +5030,9 @@ mod tests {
         assert!(!native.contains_key(&format!("{upstream}cds.yaml")));
         assert!(!native.contains_key(&format!("{upstream}lds.template.yaml")));
         assert!(!native.contains_key(&monitor));
+        assert!(!native.contains_key("deploy/hostinger/updates/updater.py"));
+        assert!(!native.contains_key("deploy/hostinger/maintenance/atomic_recovery.py"));
+        assert!(!native.contains_key("deploy/hostinger/backups/complete_backup.py"));
         assert_eq!(native.get(&service), Some(&f.root.join(&unit)));
         assert_eq!(native.get(&timer), Some(&f.root.join(&timer)));
         assert!(!native.values().any(|p| p == &f.root.join(&launcher)));
@@ -5026,7 +5068,10 @@ mod tests {
             })
             .collect();
         mounted.sort();
-        assert_eq!(mounted, database_files());
+        assert!(
+            mounted == database_files() || mounted == native_database_files(),
+            "unexpected database mounts in {COMPOSE_FILE}: {mounted:?}"
+        );
 
         let root = fs::canonicalize(repo_root()).unwrap();
         for native_compose in [false, true] {
@@ -5565,7 +5610,15 @@ mod tests {
         let mut expected = BTreeMap::new();
         for name in names {
             let target = format!("supabase/functions/course-documents/{name}");
-            let bytes = fs::read(repo_root().join(&target)).unwrap();
+            let bytes = match name {
+                "assets/DejaVuSans.ttf" => {
+                    fs::read(repo_root().join("backend/src/assets/DejaVuSans.ttf")).unwrap()
+                }
+                "assets/LICENSE-DejaVu.txt" => {
+                    fs::read(repo_root().join("backend/src/assets/LICENSE-DejaVu.txt")).unwrap()
+                }
+                _ => format!("// fictional course-documents fixture: {name}\n").into_bytes(),
+            };
             f.put(&target, &bytes);
             expected.insert(target, bytes);
         }
@@ -5684,11 +5737,11 @@ mod tests {
         );
         assert!(ok_f.release().is_ok());
 
-        // Real self-host router source passes scan
+        // Fictional self-host router source passes scan
         let router_f = Fixture::new();
         router_f.put(
             "deploy/hostinger/selfhost/runtime/index.ts",
-            fs::read(repo_root().join("deploy/hostinger/selfhost/runtime/index.ts")).unwrap(),
+            "Deno.serve(() => new Response('fictional router fixture', { status: 200 }));\n",
         );
         assert!(router_f.release().is_ok());
 

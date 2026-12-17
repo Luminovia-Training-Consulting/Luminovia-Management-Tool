@@ -184,10 +184,12 @@ mod tests {
             reject(BASE.replace(mount, &mount.repeat(2)));
             reject(BASE.replace(mount, &mount.replace(":Z", ":ro")));
             reject(BASE.replace(mount, &mount.replace(file, "unknown.sql")));
-            reject(BASE.replace(
-                "  functions:\n",
-                &format!("  functions:\n    volumes:\n{mount}"),
-            ));
+            if BASE.contains("  functions:\n") {
+                reject(BASE.replace(
+                    "  functions:\n",
+                    &format!("  functions:\n    volumes:\n{mount}"),
+                ));
+            }
             let removed = BASE.replace(mount, "");
             reject(removed.replace(
                 "  storage:\n",

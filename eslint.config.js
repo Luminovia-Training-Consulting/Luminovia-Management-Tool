@@ -7,8 +7,7 @@ import refresh from "eslint-plugin-react-refresh";
 
 export default tseslint.config(
     {
-        // The complete runner uses Deno lint for Edge source; pinned upstream source
-        // and generated/private files are excluded from local JS lint rules.
+        // Pinned upstream source and generated/private files are excluded from local JS lint rules.
         ignores: [
             "dist",
             "deploy/lms-content/h5p/dist",
@@ -16,7 +15,6 @@ export default tseslint.config(
             "coverage",
             ".local",
             "node_modules",
-            "supabase/functions",
             "deploy/hostinger/supabase/upstream",
             "playwright-report",
             "test-results",
@@ -25,7 +23,7 @@ export default tseslint.config(
     js.configs.recommended,
     ...tseslint.configs.recommended,
     {
-        files: ["scripts/**/*.mjs", "deploy/hostinger/**/*.mjs", "deploy/lms-content/h5p/{build,download,serve}.mjs", "*.{js,ts}"],
+        files: ["scripts/**/*.mjs", "deploy/lms-content/h5p/{build,download}.mjs", "*.{js,ts}"],
         // Maintenance and test programs run in Node, not in the browser.
         languageOptions: {globals: globals.node},
     },
@@ -36,11 +34,6 @@ export default tseslint.config(
     {
         files: ["deploy/lms-content/h5p/virtual-files.js"],
         languageOptions: {globals: globals.serviceworker},
-    },
-    {
-        files: ["scripts/local-capture.mjs"],
-        // This tool also includes code that Playwright executes inside the page.
-        languageOptions: {globals: {...globals.node, ...globals.browser}},
     },
     {
         files: ["src/**/*.{ts,tsx}"],

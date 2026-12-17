@@ -8,9 +8,7 @@ After=network-online.target docker.service
 Type=oneshot
 User=root
 WorkingDirectory=/opt/luminovia-portal
-Environment=PYTHONDONTWRITEBYTECODE=1
-Environment=PYTHONUNBUFFERED=1
-ExecStart=/usr/bin/flock --nonblock --conflict-exit-code 0 /run/lock/luminovia-maintenance.lock /usr/bin/python3 /opt/luminovia-portal/control/updater.py --once
+ExecStart=/usr/bin/flock --nonblock --conflict-exit-code 0 /run/lock/luminovia-maintenance.lock /opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-updater --once
 TimeoutStartSec=25min
 UMask=0077
 NoNewPrivileges=true

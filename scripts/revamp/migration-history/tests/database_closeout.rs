@@ -119,26 +119,14 @@ fn archived_sources_match_committed_manifests_and_the_checkout() {
 
 #[test]
 fn legacy_rpc_adapter_imports_cannot_expand_unreviewed() {
-    let known = BTreeSet::from([
-        "_shared/service-rpc.ts",
-        "accounts/index.ts",
-        "course-documents/index.ts",
-        "files/index.ts",
-        "invite-lecturer/index.ts",
-        "learning-lti/index.ts",
-        "mail-admin/index.ts",
-    ]);
     for path in tracked() {
-        let Some(rel) = path.strip_prefix("supabase/functions/") else {
-            continue;
-        };
-        if !rel.ends_with(".ts") || rel.ends_with("_test.ts") || known.contains(rel) {
-            continue;
-        }
-        let text = fs::read_to_string(root().join(&path)).unwrap();
         assert!(
-            !text.contains("rpc-client-legacy"),
-            "unexpected legacy RPC reference in {path}"
+            !path.starts_with("supabase/functions/") && path != "supabase/functions",
+            "unexpected legacy Edge function file in checkout: {path}"
+        );
+        assert!(
+            !path.to_ascii_lowercase().ends_with(".py"),
+            "unexpected Python file in checkout: {path}"
         );
     }
 }
@@ -155,8 +143,8 @@ fn summary_commands_and_consumers_share_one_reviewed_digest() {
     };
     let reset = sha256(&run("reset-plan"));
     for consumer in [
-        "deploy/hostinger/reset-live.py",
-        "deploy/hostinger/updates/package.mjs",
+        "backend/src/bin/maintenance/reset_live.rs",
+        "backend/src/bin/updater/packer.rs",
     ] {
         assert!(
             fs::read_to_string(root().join(consumer))
@@ -171,15 +159,20 @@ fn summary_commands_and_consumers_share_one_reviewed_digest() {
         release["summary"].as_str().unwrap().as_bytes(),
         run("database-summary")
     );
-    let updater = fs::read_to_string(root().join("deploy/hostinger/updates/updater.py")).unwrap();
     let subset = sha256(&serde_json::to_vec(&release["updater"]).unwrap());
-    assert!(updater.contains(&format!("UPDATER_PLAN_SHA256 = \"{subset}\"")));
+    for consumer in [
+        "backend/src/bin/maintenance/reset_live.rs",
+        "backend/src/bin/updater/migration.rs",
+    ] {
+        let source = fs::read_to_string(root().join(consumer)).unwrap();
+        assert!(
+            source.contains("UPDATER_PLAN_SHA256") && source.contains(&subset),
+            "stale updater pin in {consumer}"
+        );
+    }
     let digest = sha256(&bytes);
     for consumer in [
-        "deploy/hostinger/backups/complete_backup.py",
         "backend/src/bin/maintenance/preflight/catalogue.rs",
-        "deploy/hostinger/backups/restore_complete.mjs",
-        "deploy/hostinger/updates/package.mjs",
         "scripts/revamp/migration-history/src/runtime/owners.rs",
     ] {
         let source = fs::read_to_string(root().join(consumer)).unwrap();

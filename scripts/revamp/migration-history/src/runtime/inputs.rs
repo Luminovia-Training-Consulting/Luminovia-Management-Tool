@@ -29,12 +29,9 @@ const REQUIRED_FILES: &[&str] = &[
     "deploy/hostinger/supabase/images.lock.json",
     "deploy/hostinger/supabase/upstream-provenance.json",
     "deploy/hostinger/supabase/UPSTREAM_LICENSE",
-    "deploy/hostinger/updates/updater.py",
     "deploy/hostinger/updates/luminovia-update.service",
     "deploy/hostinger/updates/luminovia-update.timer",
-    "deploy/hostinger/maintenance/atomic_recovery.py",
     "deploy/hostinger/maintenance/configure-os-daily.sh",
-    "deploy/hostinger/backups/complete_backup.py",
     "deploy/hostinger/backups/extension-recovery.json",
 ];
 const OPTIONAL_FILES: &[&str] = &[
@@ -46,6 +43,9 @@ const OPTIONAL_FILES: &[&str] = &[
     "deploy/hostinger/maintenance/luminovia-deployment-monitor.timer",
 ];
 const LEGACY_RUNTIME_INPUTS: &[&str] = &[
+    "deploy/hostinger/updates/updater.py",
+    "deploy/hostinger/maintenance/atomic_recovery.py",
+    "deploy/hostinger/backups/complete_backup.py",
     "scripts/mail-relay.py",
     "deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc",
 ];
@@ -87,9 +87,16 @@ fn runtime(profile: &str) -> io::Result<Value> {
     };
     let mut files = Vec::new();
     let mut seen = BTreeSet::new();
+    let path_allowed = |p: &str| {
+        if native {
+            release_paths::allowed::<true>(p)
+        } else {
+            release_paths::allowed::<false>(p)
+        }
+    };
     let mut add = |file: &str, source: &str, optional: bool| -> io::Result<()> {
-        if !release_paths::allowed::<true>(file)
-            || !(release_paths::allowed::<true>(source)
+        if !path_allowed(file)
+            || !(path_allowed(source)
                 || file.strip_prefix(TEMPLATE_DEST).is_some_and(|name| {
                     AUTH_TEMPLATES.contains(&name)
                         && source.strip_prefix(TEMPLATE_SOURCE) == Some(name)

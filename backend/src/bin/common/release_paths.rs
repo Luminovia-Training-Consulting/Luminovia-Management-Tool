@@ -5,9 +5,10 @@ pub(crate) const MAX_PATH: usize = 250;
 
 pub(crate) fn allowed<const NEW_PACKAGE: bool>(name: &str) -> bool {
     let site = name.starts_with("site/");
+    let historical = !NEW_PACKAGE
+        && (name == "scripts/mail-relay.py" || name.starts_with("supabase/functions/"));
     if !(site
-        || name == "scripts/mail-relay.py"
-        || name.starts_with("supabase/functions/")
+        || historical
         || name.starts_with("supabase/migrations/")
         || name.starts_with("deploy/hostinger/"))
     {
@@ -41,9 +42,7 @@ mod tests {
         for name in [
             "site/index.html",
             "deploy/hostinger/rust/luminovia-maintenance",
-            "supabase/functions/files/index.ts",
             "supabase/migrations/step.sql",
-            "scripts/mail-relay.py",
             "site/example.env",
         ] {
             assert!(allowed::<true>(name) && allowed::<false>(name), "{name:?}");
@@ -79,6 +78,8 @@ mod tests {
     fn new_builds_enforce_the_packagers_stricter_policy() {
         for name in [
             "deploy/hostinger/.env.example",
+            "supabase/functions/files/index.ts",
+            "scripts/mail-relay.py",
             "site/two words",
             "site/x\n",
             "site/a\x7fb",

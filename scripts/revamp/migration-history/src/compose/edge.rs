@@ -24,6 +24,22 @@ pub(super) fn service_header(line: &str) -> bool {
 /// Remove only the reviewed Edge functions service and Deno cache volume.
 /// Database healthcheck transformations are intentionally handled elsewhere.
 pub(super) fn remove(source: &str) -> io::Result<String> {
+    if source.match_indices(START).count() == 0
+        && source.match_indices("\n  functions:\n").count() == 0
+    {
+        if source.lines().any(|line| {
+            line.strip_prefix("  functions:")
+                .is_some_and(|tail| tail.trim().is_empty())
+        }) || source.contains("/home/deno/functions/")
+            || source.contains("deno-cache")
+            || source.contains("supabase/edge-runtime")
+        {
+            return Err(io::Error::other(
+                "Deno functions references remain in native compose",
+            ));
+        }
+        return Ok(source.to_owned());
+    }
     let Some((first, _)) = source.match_indices(START).next() else {
         return Err(boundary_error());
     };

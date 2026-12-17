@@ -11,11 +11,12 @@ mod tests {
 
     #[test]
     fn history_read_matches_the_controllers_exact_grant() {
-        let controller = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../deploy/hostinger/updates/updater.py");
+        let controller =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin/updater/config.rs");
         let text = std::fs::read_to_string(controller).unwrap();
         let digest = format!("{:x}", Sha256::digest(render()));
-        let grant = format!("STORAGE_HISTORY_QUERY_SHA256 = \"{digest}\"");
+        let grant = format!("    \"{digest}\";");
+        assert!(text.contains("pub(crate) const STORAGE_HISTORY_QUERY_SHA256: &str ="));
         assert_eq!(text.lines().filter(|line| *line == grant).count(), 1);
     }
 }

@@ -7,9 +7,8 @@ After=network-online.target docker.service
 Type=oneshot
 User=root
 WorkingDirectory=/opt/luminovia-portal
-ExecStart=/usr/bin/python3 -I /opt/luminovia-portal/source/deploy/hostinger/maintenance/deployment_monitor.py --once --recover-stateless
+ExecStart=/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance --deployment-monitor --once --recover-stateless
 TimeoutStartSec=5min
-Environment=PYTHONUNBUFFERED=1
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true

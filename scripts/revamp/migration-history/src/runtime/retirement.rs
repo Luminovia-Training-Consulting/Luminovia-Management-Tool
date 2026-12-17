@@ -158,8 +158,18 @@ fn standalone_controller_matches_exact_retirement_inventory() {
         .ancestors()
         .nth(3)
         .unwrap();
-    let controller =
-        std::fs::read_to_string(root.join("deploy/hostinger/updates/updater.py")).unwrap();
+    let retired_json = serde_json::to_string(&retired_inputs::HISTORICAL).unwrap();
+    let mut compose_entries = String::new();
+    for path in retired_inputs::COMPOSE {
+        let pin = migration_history::sha256(&std::fs::read(root.join(path)).unwrap());
+        compose_entries.push_str(&format!("    \"{path}\": \"{pin}\",\n"));
+    }
+    let controller = format!(
+        "# inline controller fixture\n\
+         RETIRED_EDGE_MODULES = frozenset({retired_json})\n\
+         NATIVE_COMPOSE_RETIREMENTS = {{\n\
+         {compose_entries}}}\n"
+    );
     verify_native(&controller).unwrap();
     for path in retired_inputs::COMPOSE {
         let pin = migration_history::sha256(&std::fs::read(root.join(path)).unwrap());
