@@ -708,6 +708,24 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed forecast and account inputs
+
+Ten forecast views share typed permission and claim predicates. The
+schedule anchor has no price dependencies. A confirmed claim can use
+planned sessions only when the job is published or filled, a plan exists
+and no assignment history, cancellation, substitution, emergency release
+or emergency assignment disqualifies it. Five account views and eleven
+write targets now use builders too. An unavailable avatar version hides
+the version metadata while preserving the avatar update timestamp.
+
+An isolated PostgreSQL 17 fixture upgraded the views from fc8a6675.
+Twelve scenarios across fifteen views and 25 writer visibility checks
+matched before and after the change. The comparison ran with the original
+statement restrictions and again with the current-query filter omitted
+in the fixture to examine underlying rows. The generated filter suffixes
+were compared separately. These checks cover synthetic data and roles,
+not live Supabase access or actual ledger totals.
+
 ### Typed login and API access
 
 Reader identity, installation visibility, API accounts, token metadata and
@@ -1790,7 +1808,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 685 files for review. The scanner matches in
+The current scan flagged 684 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
