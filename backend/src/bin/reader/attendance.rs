@@ -1,6 +1,118 @@
 //! Each operation sees only its current run, assignments and people. Revision
 //! and report scopes are separate from the ability to create a new signature.
 use super::{Projection, commands::Commands};
+use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement, UnionType};
+
+fn attendance_evidence() -> SelectStatement {
+    let mut internal = Query::select()
+        .column(("e", "id"))
+        .expr_as(Expr::col(("r", "id")), "resource_id")
+        .expr_as(Expr::col(("v", "id")), "version_id")
+        .expr_as(Expr::col(("v", "original_name")), "name")
+        .column(("e", "attached_at"))
+        .from_as(("private", "att_session"), "t")
+        .join_as(
+            JoinType::InnerJoin,
+            ("private", "course_attendance_evidence"),
+            "e",
+            Expr::col(("e", "session_id")).equals(("t", "id")),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("private", "course_resources"),
+            "r",
+            Expr::col(("r", "id"))
+                .equals(("e", "resource_id"))
+                .and(Expr::col(("r", "run_id")).equals(("t", "run_id")))
+                .and(Expr::col(("r", "removed_at")).is_null()),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            Expr::col(("v", "id"))
+                .equals(("e", "version_id"))
+                .and(Expr::col(("v", "id")).equals(("r", "version_id")))
+                .and(Expr::col(("v", "status")).eq("clean")),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "documents"),
+            "d",
+            Expr::col(("d", "id"))
+                .equals(("v", "document_id"))
+                .and(Expr::col(("d", "deleted_at")).is_null()),
+        )
+        .and_where(Expr::col(("t", "route")).eq("/rpc/course_session_register"))
+        .and_where(Expr::col(("t", "edition")).eq("internal"))
+        .and_where(Expr::col(("t", "premium")))
+        .take();
+    let external = Query::select()
+        .column(("e", "id"))
+        .expr_as(
+            Expr::val(Option::<String>::None).cast_as("uuid"),
+            "resource_id",
+        )
+        .expr_as(Expr::col(("v", "id")), "version_id")
+        .expr_as(Expr::col(("v", "original_name")), "name")
+        .column(("e", "attached_at"))
+        .from_as(("private", "att_session"), "t")
+        .join_as(
+            JoinType::InnerJoin,
+            ("private", "course_attendance_evidence"),
+            "e",
+            Expr::col(("e", "session_id"))
+                .equals(("t", "id"))
+                .and(Expr::col(("e", "source")).eq("academy_scan")),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("private", "academy_course_material_intake"),
+            "x",
+            Expr::col(("x", "run_id"))
+                .equals(("t", "run_id"))
+                .and(Expr::col(("x", "session_id")).equals(("e", "session_id")))
+                .and(Expr::col(("x", "version_id")).equals(("e", "version_id")))
+                .and(Expr::col(("x", "purpose")).eq("attendance_evidence")),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            Expr::col(("v", "id"))
+                .equals(("x", "version_id"))
+                .and(Expr::col(("v", "sha256")).equals(("x", "expected_sha256")))
+                .and(Expr::col(("v", "status")).eq("clean"))
+                .and(Expr::col(("v", "version")).eq(1)),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "documents"),
+            "d",
+            Expr::col(("d", "id"))
+                .equals(("v", "document_id"))
+                .and(Expr::col(("d", "current_version_id")).equals(("v", "id")))
+                .and(Expr::col(("d", "status")).eq("clean"))
+                .and(Expr::col(("d", "deleted_at")).is_null()),
+        )
+        .and_where(Expr::col(("t", "route")).eq("/rpc/course_session_register"))
+        .and_where(
+            Expr::col(("t", "edition"))
+                .ne("internal")
+                .or(Expr::col(("t", "premium")).not()),
+        )
+        .and_where(crate::file_receipts::accepted(Expr::col(("t", "edition"))))
+        .and_where(Expr::col(("v", "mime_type")).eq("application/pdf"))
+        .and_where(Expr::col(("d", "mime_type")).eq("application/pdf"))
+        .and_where(Expr::col(("d", "scope")).eq("personal"))
+        .and_where(Expr::col(("d", "kind")).eq("material"))
+        .and_where(Expr::col(("d", "owner_id")).equals(("v", "uploaded_by")))
+        .and_where(Expr::col(("d", "uploaded_by")).equals(("v", "uploaded_by")))
+        .and_where(crate::outline_dao::deletion_operation().not())
+        .and_where(crate::outline_dao::storage_fence().not())
+        .take();
+    internal.union(UnionType::All, external).take()
+}
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "att_keys",
@@ -128,30 +240,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join private.company_participant_memberships m on m.user_id=p.id and m.organisation_id=t.organisation_id and m.status='active'
  where p.id=a.user_id and p.active))"#,
     ),
-    Projection::new(
-        "att_evidence",
-        r#"select e.id,r.id resource_id,v.id version_id,v.original_name name,e.attached_at
- from private.att_session t join private.course_attendance_evidence e on e.session_id=t.id
- join private.course_resources r on r.id=e.resource_id and r.run_id=t.run_id and r.removed_at is null
- join public.document_versions v on v.id=e.version_id and v.id=r.version_id and v.status='clean'
- join public.documents d on d.id=v.document_id and d.deleted_at is null
- where t.route='/rpc/course_session_register' and t.edition='internal' and t.premium
- union all select e.id,null::uuid,v.id,v.original_name,e.attached_at
- from private.att_session t join private.course_attendance_evidence e on e.session_id=t.id and e.source='academy_scan'
- join private.academy_course_material_intake x on x.run_id=t.run_id and x.session_id=e.session_id and x.version_id=e.version_id and x.purpose='attendance_evidence'
- join public.document_versions v on v.id=x.version_id and v.sha256=x.expected_sha256 and v.status='clean' and v.version=1
- join public.documents d on d.id=v.document_id and d.current_version_id=v.id and d.status='clean' and d.deleted_at is null
- where t.route='/rpc/course_session_register' and (t.edition<>'internal' or not t.premium)
- and (__FILE_RECEIPT__
- or (t.edition in ('customer-managed','customer-self-hosted') and __ACADEMY_RECEIPT__))
- and v.mime_type='application/pdf' and d.mime_type='application/pdf' and d.scope='personal' and d.kind='material'
- and d.owner_id=v.uploaded_by and d.uploaded_by=v.uploaded_by
- and not exists(select from private.deletion_operations op where (op.kind='document' and op.target_id=d.id)
- or (op.status<>'completed' and ((op.kind='account' and op.target_id in (d.owner_id,d.uploaded_by))
- or (op.kind='job' and op.target_id=d.job_id) or (op.kind='chat_room' and op.target_id=d.room_id))))
- and not exists(select from public.document_versions dv join private.deletion_storage_fences fence
- on fence.path=dv.object_path and fence.bucket in ('portal-clean','portal-quarantine') where dv.document_id=d.id)"#,
-    ),
+    built_view!("att_evidence", attendance_evidence()),
     Projection::new(
         "att_completions",
         r#"select r.user_id from private.course_completion_records r

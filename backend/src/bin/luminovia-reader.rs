@@ -154,6 +154,8 @@ mod expenses;
 mod feed;
 #[path = "reader/feedback.rs"]
 mod feedback;
+#[path = "reader/file_receipts.rs"]
+mod file_receipts;
 #[path = "reader/file_worker.rs"]
 mod file_worker;
 #[path = "reader/files_admin.rs"]
@@ -402,25 +404,6 @@ impl Projection {
         self.emit_rows(out, login, self.rows())
     }
     fn emit_rows(&self, out: &mut impl Write, login: &str, rows: &str) -> io::Result<()> {
-        // Storage guards must reject untrusted versions before their paths
-        // or names cross the database boundary. Use the worker's receipts,
-        // keeping the edition restriction explicit in each scoped view.
-        let expanded;
-        let rows = if rows.contains("__FILE_RECEIPT__") {
-            use luminovia_backend::file_verification::{
-                ACADEMY_FORMAT, FILE_VALIDATION_RECEIPT, SCANNER_PREFIX,
-            };
-            let current = format!(
-                "v.scanner_version like '{SCANNER_PREFIX}%' or v.scanner_version='{FILE_VALIDATION_RECEIPT}'"
-            );
-            let legacy = format!("v.scanner_version='{ACADEMY_FORMAT}'");
-            expanded = rows
-                .replace("__FILE_RECEIPT__", &current)
-                .replace("__ACADEMY_RECEIPT__", &legacy);
-            expanded.as_str()
-        } else {
-            rows
-        };
         let name = self.name;
         writeln!(
             out,

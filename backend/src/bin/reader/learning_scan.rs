@@ -1,4 +1,6 @@
 use super::Projection;
+use crate::commands::{setting, uid};
+use sea_query::{Expr, ExprTrait, Func, JoinType, Query, SelectStatement};
 #[path = "learning_scan/service.rs"]
 mod service;
 pub(super) use service::service_views;
@@ -24,16 +26,74 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where case when x.client then exists(select from private.dashboard_memberships m where m.organisation_id=x.organisation_id)
  else exists(select from private.reader_grants where permission='organisations.manage') and exists(select from private.reader_grants where permission='contracts.manage') end"#,
     ),
-    Projection::new(
-        "scan_contract",
-        r#"select to_jsonb(d) document,v.status,v.scanner_version,v.sha256
- from private.scan_company a join private.organisation_contract_files f using(organisation_id)
- join public.organisations o on o.id=f.organisation_id join public.documents d on d.id=f.document_id and d.current_version_id=f.version_id
- join public.document_versions v on v.id=f.version_id and v.document_id=d.id
- where d.id::text=current_setting('luminovia.scan_doc',true) and v.id::text=current_setting('luminovia.scan_version',true)
- and (not a.client or (f.shared_with_company and v.uploaded_by=auth.uid()))
- and d.kind='organisation_contract' and d.deleted_at is null and not exists(select from private.learning_file_fences x where x.id=d.id)
- and ((d.status<>'clean' and o.archived_at is null) or (f.retained_at is not null and d.status='clean' and v.status='clean' and v.mime_type='application/pdf'
- and v.version=1 and v.sha256=f.expected_sha256 and (__FILE_RECEIPT__)))"#,
-    ),
+    built_view!("scan_contract", scan_contract()),
 ];
+
+fn scan_contract() -> SelectStatement {
+    let retained = Expr::col(("f", "retained_at"))
+        .is_not_null()
+        .and(Expr::col(("d", "status")).eq("clean"))
+        .and(Expr::col(("v", "status")).eq("clean"))
+        .and(Expr::col(("v", "mime_type")).eq("application/pdf"))
+        .and(Expr::col(("v", "version")).eq(1))
+        .and(Expr::col(("v", "sha256")).equals(("f", "expected_sha256")))
+        .and(crate::file_receipts::current());
+    Query::select()
+        .expr_as(
+            Func::cust("pg_catalog.to_jsonb").arg(Expr::col("d")),
+            "document",
+        )
+        .columns([("v", "status"), ("v", "scanner_version"), ("v", "sha256")])
+        .from_as(("private", "scan_company"), "a")
+        .join_as(
+            JoinType::InnerJoin,
+            ("private", "organisation_contract_files"),
+            "f",
+            Expr::col(("f", "organisation_id")).equals(("a", "organisation_id")),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "organisations"),
+            "o",
+            Expr::col(("o", "id")).equals(("f", "organisation_id")),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "documents"),
+            "d",
+            Expr::col(("d", "id"))
+                .equals(("f", "document_id"))
+                .and(Expr::col(("d", "current_version_id")).equals(("f", "version_id"))),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            Expr::col(("v", "id"))
+                .equals(("f", "version_id"))
+                .and(Expr::col(("v", "document_id")).equals(("d", "id"))),
+        )
+        .and_where(
+            Expr::col(("d", "id"))
+                .cast_as("text")
+                .eq(setting("luminovia.scan_doc")),
+        )
+        .and_where(
+            Expr::col(("v", "id"))
+                .cast_as("text")
+                .eq(setting("luminovia.scan_version")),
+        )
+        .and_where(Expr::col(("a", "client")).not().or(
+            Expr::col(("f", "shared_with_company")).and(Expr::col(("v", "uploaded_by")).eq(uid())),
+        ))
+        .and_where(Expr::col(("d", "kind")).eq("organisation_contract"))
+        .and_where(Expr::col(("d", "deleted_at")).is_null())
+        .and_where(crate::file_receipts::unfenced())
+        .and_where(
+            Expr::col(("d", "status"))
+                .ne("clean")
+                .and(Expr::col(("o", "archived_at")).is_null())
+                .or(retained),
+        )
+        .take()
+}

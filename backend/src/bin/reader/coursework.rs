@@ -1,6 +1,45 @@
 //! Course, assignment, round and actor are bound independently. Learner views
 //! never expose peer identities, draft reviews or internal review notes.
 use super::{Projection, commands::Commands};
+use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
+
+fn coursework_attachments() -> SelectStatement {
+    Query::select()
+        .columns([("v", "id"), ("d", "owner_id"), ("v", "mime_type")])
+        .from_as(("private", "learning_portfolio_uploads"), "u")
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            Expr::col(("v", "id"))
+                .equals(("u", "version_id"))
+                .and(Expr::col(("v", "sha256")).equals(("u", "expected_sha256")))
+                .and(Expr::col(("v", "status")).eq("clean")),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "documents"),
+            "d",
+            Expr::col(("d", "id"))
+                .equals(("v", "document_id"))
+                .and(Expr::col(("d", "current_version_id")).equals(("v", "id")))
+                .and(Expr::col(("v", "uploaded_by")).equals(("d", "owner_id"))),
+        )
+        .join_as(
+            JoinType::CrossJoin,
+            ("private", "coursework_scope"),
+            "s",
+            Expr::val(true),
+        )
+        .and_where(Expr::col(("d", "kind")).eq("portfolio_evidence"))
+        .and_where(Expr::col(("d", "status")).eq("clean"))
+        .and_where(Expr::col(("d", "deleted_at")).is_null())
+        .and_where(Expr::col(("v", "mime_type")).is_in(["application/pdf", "text/plain"]))
+        .and_where(crate::file_receipts::unfenced())
+        .and_where(crate::file_receipts::accepted(Expr::col(("s", "edition"))))
+        .take()
+}
+
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "coursework_scope",
@@ -93,16 +132,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         r#"select r.round_number,r.prompt,r.stage,r.assignment_rubric,r.scoring_rubric
  from private.lms_peer_rounds r join private.coursework_scope s on s.id=r.run_id where s.staff or s.learner"#,
     ),
-    Projection::new(
-        "coursework_attachments",
-        r#"select v.id,d.owner_id,v.mime_type from private.learning_portfolio_uploads u
- join public.document_versions v on v.id=u.version_id and v.sha256=u.expected_sha256 and v.status='clean'
- join public.documents d on d.id=v.document_id and d.current_version_id=v.id and v.uploaded_by=d.owner_id
- cross join private.coursework_scope s where d.kind='portfolio_evidence' and d.status='clean' and d.deleted_at is null
- and v.mime_type in ('application/pdf','text/plain') and not exists(select from private.learning_file_fences f where f.id=d.id)
- and (__FILE_RECEIPT__
- or (s.edition in ('customer-managed','customer-self-hosted') and __ACADEMY_RECEIPT__))"#,
-    ),
+    built_view!("coursework_attachments", coursework_attachments()),
     Projection::new(
         "coursework_entries",
         r#"select e.id,e.body,e.approved,e.revision,e.attachment_version,f.mime_type

@@ -189,20 +189,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  left join public.course_templates t on t.id=r.template_id left join public.profiles p on p.id=s.teacher_id
  where s.entry_id in(select id from private.paths_entries)"#,
     ),
-    Projection::new(
-        "paths_files",
-        r#"select v.id,v.original_name,d.owner_id from private.learning_portfolio_uploads u
- join public.document_versions v on v.id=u.version_id join public.documents d on d.id=v.document_id and d.current_version_id=v.id
- cross join private.paths_actor a where d.owner_id=v.uploaded_by and d.kind='portfolio_evidence' and d.status='clean'
- and v.status='clean' and v.sha256=u.expected_sha256 and d.deleted_at is null
- and (__FILE_RECEIPT__
- or (__ACADEMY_RECEIPT__ and a.edition in ('customer-managed','customer-self-hosted')))
- and not exists(select from private.deletion_operations op where (op.kind='document' and op.target_id=d.id)
- or (op.status<>'completed' and ((op.kind='account' and op.target_id in(d.owner_id,d.uploaded_by))
- or (op.kind='job' and op.target_id=d.job_id) or (op.kind='chat_room' and op.target_id=d.room_id))))
- and (d.owner_id=a.id or exists(select from private.paths_shared s join private.learning_portfolio_evidence x
- on x.entry_id=s.entry_id and x.revision=s.revision where s.owner_id=d.owner_id and x.version_id=v.id))"#,
-    ),
+    built_view!("paths_files", paths_files()),
     Projection::new(
         "paths_evidence",
         r#"select l.entry_id,l.revision,l.version_id,f.original_name from private.learning_portfolio_evidence l
@@ -352,4 +339,57 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  ("exceptions","program_id,user_id,position,revision,active,reason,decided_by","private.learning_program_path_exceptions","program_id in(select id from private.paths_selected where manager) and user_id=(select person from private.paths_actor) and (select staff from private.paths_actor)","select,insert"),
  ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and resource_id in(select id from private.paths_selected where manager) and action in ('learning.program.saved','learning.program.prerequisite_changed','learning.program.curriculum_changed','learning.program.prerequisite_exception')","insert")
  ])
+}
+
+fn paths_files() -> sea_query::SelectStatement {
+    use sea_query::{Expr, ExprTrait, JoinType, Query};
+    let shares = Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", "paths_shared"), "s")
+            .join_as(
+                JoinType::InnerJoin,
+                ("private", "learning_portfolio_evidence"),
+                "x",
+                Expr::col(("x", "entry_id"))
+                    .equals(("s", "entry_id"))
+                    .and(Expr::col(("x", "revision")).equals(("s", "revision"))),
+            )
+            .and_where(Expr::col(("s", "owner_id")).equals(("d", "owner_id")))
+            .and_where(Expr::col(("x", "version_id")).equals(("v", "id")))
+            .take(),
+    );
+    Query::select()
+        .columns([("v", "id"), ("v", "original_name"), ("d", "owner_id")])
+        .from_as(("private", "learning_portfolio_uploads"), "u")
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            Expr::col(("v", "id")).equals(("u", "version_id")),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "documents"),
+            "d",
+            Expr::col(("d", "id"))
+                .equals(("v", "document_id"))
+                .and(Expr::col(("d", "current_version_id")).equals(("v", "id"))),
+        )
+        .join_as(
+            JoinType::CrossJoin,
+            ("private", "paths_actor"),
+            "a",
+            Expr::val(true),
+        )
+        .and_where(Expr::col(("d", "owner_id")).equals(("v", "uploaded_by")))
+        .and_where(Expr::col(("d", "kind")).eq("portfolio_evidence"))
+        .and_where(Expr::col(("d", "status")).eq("clean"))
+        .and_where(Expr::col(("v", "status")).eq("clean"))
+        .and_where(Expr::col(("v", "sha256")).equals(("u", "expected_sha256")))
+        .and_where(Expr::col(("d", "deleted_at")).is_null())
+        .and_where(crate::file_receipts::accepted(Expr::col(("a", "edition"))))
+        .and_where(crate::outline_dao::deletion_operation().not())
+        .and_where(Expr::col(("d", "owner_id")).equals(("a", "id")).or(shares))
+        .take()
 }

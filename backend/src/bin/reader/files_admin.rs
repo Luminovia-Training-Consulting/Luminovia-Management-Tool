@@ -1,6 +1,11 @@
 //! Strict registries take precedence over ordinary ownership. A personal
 //! annotation is always joined by both document and authenticated account.
-use super::{Projection, commands::Commands};
+use super::{
+    Projection,
+    commands::{Commands, uid},
+};
+use crate::file_receipts;
+use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "book_documents",
@@ -162,26 +167,99 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and (c.manager or c.teacher or (c.client and (a.internal or not exists(select from private.reader_roles where role in ('management','lecturer','senior_lecturer')))))"#,
     ),
     // Academy uploads are dedicated evidence and cannot be ordinary course materials.
-    Projection::new(
-        "filing_evidence",
-        r#"select c.id run_id,c.internal,c.session_key session_id,d.id document_id,v.id version_id
- from private.filing_course c join public.document_versions v on v.id=c.version_key
- join public.documents d on d.id=v.document_id and d.current_version_id=v.id
- where d.owner_id=auth.uid() and d.uploaded_by=auth.uid() and d.deleted_at is null and d.scope='personal' and d.kind='material'
- and d.status='clean' and v.status='clean' and v.sha256 is not null and d.mime_type='application/pdf' and v.mime_type='application/pdf'
- and not exists(select from private.learning_file_fences f where f.id=d.id)
- and not exists(select from private.support_attachments x where x.document_id=d.id)
- and not exists(select from private.accounting_customer_invoices x where x.document_id=d.id)
- and not exists(select from private.accounting_customer_credit_notes x where x.document_id=d.id)
- and not exists(select from private.company_invoice_intakes x where x.document_id=d.id and x.status='pending')
- and (c.internal or (v.uploaded_by=auth.uid() and v.version=1
- and (__FILE_RECEIPT__
- or (c.edition in ('customer-managed','customer-self-hosted') and __ACADEMY_RECEIPT__))
- and exists(select from private.academy_course_material_intake x
- where x.run_id=c.id and x.session_id=c.session_key and x.version_id=v.id and x.purpose='attendance_evidence'
- and x.expected_sha256=v.sha256 and x.release_commit=c.installed_release)))"#,
-    ),
+    built_view!("filing_evidence", filing_evidence()),
 ];
+
+fn filing_evidence() -> SelectStatement {
+    let not_exists =
+        |schema: &'static str, table: &'static str, alias: &'static str, column: &'static str| {
+            Expr::not(Expr::exists(
+                Query::select()
+                    .expr(Expr::val(1))
+                    .from_as((schema, table), alias)
+                    .and_where(Expr::col((alias, column)).equals(("d", "id")))
+                    .take(),
+            ))
+        };
+    let intake = Query::select()
+        .expr(Expr::val(1))
+        .from_as(("private", "academy_course_material_intake"), "x")
+        .and_where(Expr::col(("x", "run_id")).equals(("c", "id")))
+        .and_where(Expr::col(("x", "session_id")).equals(("c", "session_key")))
+        .and_where(Expr::col(("x", "version_id")).equals(("v", "id")))
+        .and_where(Expr::col(("x", "purpose")).eq("attendance_evidence"))
+        .and_where(Expr::col(("x", "expected_sha256")).equals(("v", "sha256")))
+        .and_where(Expr::col(("x", "release_commit")).equals(("c", "installed_release")))
+        .take();
+    Query::select()
+        .expr_as(Expr::col(("c", "id")), "run_id")
+        .columns([("c", "internal")])
+        .expr_as(Expr::col(("c", "session_key")), "session_id")
+        .expr_as(Expr::col(("d", "id")), "document_id")
+        .expr_as(Expr::col(("v", "id")), "version_id")
+        .from_as(("private", "filing_course"), "c")
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            Expr::col(("v", "id")).equals(("c", "version_key")),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "documents"),
+            "d",
+            Expr::col(("d", "id"))
+                .equals(("v", "document_id"))
+                .and(Expr::col(("d", "current_version_id")).equals(("v", "id"))),
+        )
+        .and_where(Expr::col(("d", "owner_id")).eq(uid()))
+        .and_where(Expr::col(("d", "uploaded_by")).eq(uid()))
+        .and_where(Expr::col(("d", "deleted_at")).is_null())
+        .and_where(Expr::col(("d", "scope")).eq("personal"))
+        .and_where(Expr::col(("d", "kind")).eq("material"))
+        .and_where(Expr::col(("d", "status")).eq("clean"))
+        .and_where(Expr::col(("v", "status")).eq("clean"))
+        .and_where(Expr::col(("v", "sha256")).is_not_null())
+        .and_where(Expr::col(("d", "mime_type")).eq("application/pdf"))
+        .and_where(Expr::col(("v", "mime_type")).eq("application/pdf"))
+        .and_where(file_receipts::unfenced())
+        .and_where(not_exists(
+            "private",
+            "support_attachments",
+            "x",
+            "document_id",
+        ))
+        .and_where(not_exists(
+            "private",
+            "accounting_customer_invoices",
+            "x",
+            "document_id",
+        ))
+        .and_where(not_exists(
+            "private",
+            "accounting_customer_credit_notes",
+            "x",
+            "document_id",
+        ))
+        .and_where(Expr::not(Expr::exists(
+            Query::select()
+                .expr(Expr::val(1))
+                .from_as(("private", "company_invoice_intakes"), "x")
+                .and_where(Expr::col(("x", "document_id")).equals(("d", "id")))
+                .and_where(Expr::col(("x", "status")).eq("pending"))
+                .take(),
+        )))
+        .and_where(
+            Expr::col(("c", "internal"))
+                .eq(true)
+                .or(Expr::col(("v", "uploaded_by"))
+                    .eq(uid())
+                    .and(Expr::col(("v", "version")).eq(1))
+                    .and(file_receipts::accepted(Expr::col(("c", "edition"))))
+                    .and(Expr::exists(intake))),
+        )
+        .take()
+}
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
     c.install("filing_","exists(select from private.filing_actor where route not in ('/rpc/document_index','/rpc/file_delivery_metadata','/rpc/document_discovery','/rpc/unified_search','/rpc/export_chat_archive','/rpc/read_chat_archive'))",&[
  ("actor_lock","id","public.profiles","id=auth.uid() and active","select,update(id)"),

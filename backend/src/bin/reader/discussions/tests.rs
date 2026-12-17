@@ -1,4 +1,7 @@
 use super::*;
+use luminovia_backend::file_verification::{
+    ACADEMY_FORMAT, FILE_VALIDATION_RECEIPT, SCANNER_PREFIX,
+};
 use sea_query::PostgresQueryBuilder;
 
 #[test]

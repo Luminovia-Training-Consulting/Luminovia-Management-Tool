@@ -1,21 +1,6 @@
 //! Course chat has distinct read-only company access and active poster
 //! membership. Inspection is a separate, audited administrative path.
 use super::{Projection, commands::Commands};
-use luminovia_backend::file_verification::{
-    ACADEMY_FORMAT, FILE_VALIDATION_RECEIPT, SCANNER_PREFIX,
-};
-use sea_query::{Expr, ExprTrait};
-
-fn file_receipt() -> Expr {
-    Expr::col(("v", "scanner_version"))
-        .like(format!("{SCANNER_PREFIX}%"))
-        .or(Expr::col(("v", "scanner_version")).eq(FILE_VALIDATION_RECEIPT))
-}
-
-fn academy_receipt() -> Expr {
-    Expr::col(("v", "scanner_version")).eq(ACADEMY_FORMAT)
-}
-
 #[path = "discussions/identity.rs"]
 mod identity;
 #[path = "discussions/inspection.rs"]

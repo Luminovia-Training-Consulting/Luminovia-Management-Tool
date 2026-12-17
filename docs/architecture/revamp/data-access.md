@@ -640,6 +640,23 @@ pins. The taxonomy installer adds current DAO signatures separately and
 keeps the previous ordering. The old avatar, enrolment and taxonomy SQL
 modules have been removed. This change does not drop installed triggers.
 
+### File verification receipts
+
+The reader installer no longer substitutes scanner receipts into query
+text. Eight projection builders use the shared Rust receipt predicates
+alongside the two course discussion views. The retained contract path
+requires a current receipt. Academy format receipts remain limited to
+customer-managed and customer-self-hosted installations. Chat attachment
+metadata and download access share the same version, sender, checksum,
+intake and deletion checks. Their route and user gates remain separate.
+
+PostgreSQL 17 comparisons covered all ten projections in 19 synthetic
+states, both with the website attachment registry guard and without it.
+The fixture included revoked portfolio shares, hidden messages, stale
+versions, wrong uploaders, deletion fences and unknown receipts. Columns,
+types and grants matched in both writer modes. The reader test suite also
+checks receipt scope and deletion guards across these ten projections.
+
 ### Task visibility and course discussions
 
 The ten task projections, thirteen discussion projections and eighteen

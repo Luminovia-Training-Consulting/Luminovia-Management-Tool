@@ -1,7 +1,5 @@
 //! Company course chat inspection and scoped message/file projections.
-use sea_query::{
-    Expr, ExprTrait, JoinType, Query, SelectStatement, extension::postgres::PgBinOper,
-};
+use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
 
 pub(super) fn discussion_inspection() -> SelectStatement {
     let premium = Query::select()
@@ -115,14 +113,6 @@ pub(super) fn discussion_messages() -> SelectStatement {
         .take()
 }
 pub(super) fn discussion_files() -> SelectStatement {
-    let customer = Expr::exists(
-        Query::select()
-            .expr(Expr::val(1))
-            .from(("private", "reader_installation"))
-            .and_where(Expr::col("edition").is_in(["customer-managed", "customer-self-hosted"]))
-            .take(),
-    );
-    let receipt = super::file_receipt().or(super::academy_receipt().and(customer));
     Query::select()
         .expr_as(Expr::col(("m", "id")), "message_id")
         .expr_as(Expr::col(("v", "id")), "version_id")
@@ -145,42 +135,10 @@ pub(super) fn discussion_files() -> SelectStatement {
                 .equals(("d", "current_version_id"))
                 .and(Expr::col(("v", "document_id")).equals(("d", "id"))),
         )
-        .and_where(Expr::col(("d", "deleted_at")).is_null())
-        .and_where(Expr::col(("d", "scope")).eq("room"))
-        .and_where(Expr::col(("d", "kind")).eq("chat"))
-        .and_where(Expr::col(("d", "message_only")))
-        .and_where(Expr::col(("d", "status")).eq("clean"))
-        .and_where(Expr::col(("v", "version")).eq(1))
-        .and_where(Expr::col(("v", "status")).eq("clean"))
-        .and_where(Expr::col(("v", "sha256")).is_not_null())
-        .and_where(
-            Expr::exists(
-                Query::select()
-                    .expr(Expr::val(1))
-                    .from_as(("private", "learning_file_fences"), "f")
-                    .and_where(Expr::col(("f", "id")).equals(("d", "id")))
-                    .take(),
-            )
-            .not(),
-        )
-        .and_where(
-            Expr::col(("m", "internal")).or(Expr::col(("v", "sha256"))
-                .binary(PgBinOper::Regex, "^[0-9a-f]{64}$")
-                .and(receipt)
-                .and(Expr::col(("d", "uploaded_by")).equals(("m", "sender_id")))
-                .and(Expr::col(("d", "owner_id")).equals(("m", "sender_id")))
-                .and(Expr::col(("v", "uploaded_by")).equals(("m", "sender_id")))
-                .and(Expr::exists(
-                    Query::select()
-                        .expr(Expr::val(1))
-                        .from_as(("private", "academy_course_material_intake"), "x")
-                        .and_where(Expr::col(("x", "version_id")).equals(("v", "id")))
-                        .and_where(Expr::col(("x", "purpose")).eq("course_chat"))
-                        .and_where(Expr::col(("x", "room_id")).equals(("m", "room_id")))
-                        .and_where(Expr::col(("x", "run_id")).equals(("m", "course_run_id")))
-                        .and_where(Expr::col(("x", "expected_sha256")).equals(("v", "sha256")))
-                        .take(),
-                ))),
-        )
+        .and_where(crate::file_receipts::chat_attachment(
+            Expr::col(("m", "internal")),
+            Expr::col(("m", "course_run_id")),
+            crate::file_receipts::installed(),
+        ))
         .take()
 }

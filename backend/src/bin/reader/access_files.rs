@@ -1,6 +1,8 @@
 //! Every grant is bound to the exact signed-in request and selected revision.
 //! Only the three legacy path-bearing contracts project storage keys.
 use super::{Projection, commands::Commands};
+#[path = "access_files/verified.rs"]
+mod verified;
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "access_file_keys",
@@ -34,47 +36,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and exists(select from private.client_request_briefs b cross join lateral jsonb_array_elements(b.content->'documents') item
  where b.request_id=r.id and item->>'version_id'=a.version_key::text)"#,
     ),
-    Projection::new(
-        "access_file_portfolio",
-        r#"select v.id version_id,v.original_name,v.mime_type,v.size_bytes,v.sha256
- from private.access_file_keys a join private.learning_portfolio_evidence link on link.version_id=a.version_key and link.revision=a.revision
- join private.learning_portfolio_entries e on e.id=link.entry_id and e.deleted_at is null and e.archived_at is null
- join private.learning_portfolio_uploads u on u.version_id=link.version_id
- join public.document_versions v on v.id=u.version_id and v.uploaded_by=e.owner_id and v.sha256=u.expected_sha256 and v.status='clean'
- join public.documents d on d.id=v.document_id and d.current_version_id=v.id and d.owner_id=e.owner_id and d.kind='portfolio_evidence'
- and d.status='clean' and d.deleted_at is null
- where a.route='/rpc/learning_portfolio_evidence_access' and not exists(select from private.learning_file_fences f where f.id=d.id)
- and (__FILE_RECEIPT__
- or (__ACADEMY_RECEIPT__ and a.edition in ('customer-managed','customer-self-hosted')))
- and ((a.kind='own' and e.id=a.target and e.owner_id=a.id)
- or (a.kind='shared' and exists(select from private.learning_portfolio_shares s
- join private.paths_instructor t on t.run=s.course_id
- join private.paths_learners l on l.run=s.course_id and l.learner=e.owner_id
- where s.id=a.target and s.entry_id=e.id and s.revision=a.revision and s.teacher_id=a.id and s.revoked_at is null)))"#,
-    ),
-    Projection::new(
-        "access_file_chat",
-        r#"select v.id version_id,v.original_name,v.mime_type,v.size_bytes,v.sha256,v.object_path,
- r.id run_id,r.organisation_id
- from private.access_file_keys a join public.messages m on m.id=a.target and m.deleted_at is null
- join public.chat_rooms room on room.id=m.room_id and room.kind='participant_course'
- join public.course_runs r on r.id=room.course_run_id
- join public.documents d on d.id=m.document_id and d.room_id=m.room_id and d.deleted_at is null
- join public.document_versions v on v.id=a.version_key and v.id=d.current_version_id and v.document_id=d.id
- where a.route='/rpc/course_chat_attachment_access' and d.scope='room' and d.kind='chat' and d.message_only and d.status='clean'
- and v.version=1 and v.status='clean' and v.sha256 is not null and not exists(select from private.learning_file_fences f where f.id=d.id)
- and ((a.internal and a.admin and a.org=r.organisation_id)
- or (a.org is null and not exists(select from private.chat_hidden_messages h where h.message_id=m.id and h.user_id=a.id)
- and exists(select from private.learning_file_context c where c.id=r.id and c.premium and
- ((a.internal and c.client) or (exists(select from public.chat_members cm where cm.room_id=room.id and cm.user_id=a.id and cm.removed_at is null)
- and (c.manager or c.teacher or (c.learner and ((a.internal and a.participant) or
- (not a.internal and exists(select from auth.users u where u.id=a.id and u.email_confirmed_at is not null))))))))))
- and (a.internal or (v.sha256 ~ '^[0-9a-f]{64}$' and (__FILE_RECEIPT__ or (__ACADEMY_RECEIPT__
- and a.edition in ('customer-managed','customer-self-hosted')))
- and d.uploaded_by=m.sender_id and d.owner_id=m.sender_id and v.uploaded_by=m.sender_id
- and exists(select from private.academy_course_material_intake x where x.version_id=v.id and x.purpose='course_chat'
- and x.room_id=m.room_id and x.run_id=r.id and x.expected_sha256=v.sha256)))"#,
-    ),
+    built_view!("access_file_portfolio", verified::portfolio()),
+    built_view!("access_file_chat", verified::chat()),
     Projection::new(
         "access_file_retained_run",
         r#"select r.id,o.id org from private.access_file_keys a
@@ -162,20 +125,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and not exists(select from private.course_resources x join public.document_versions u on u.id=x.version_id where u.document_id=d.id and x.removed_at is null)
  and not exists(select from private.course_exam_documents x join public.document_versions u on u.id=x.version_id where u.document_id=d.id and (x.audience<>'exam_staff' or x.run_id<>c.id))))))"#,
     ),
-    Projection::new(
-        "access_file_scan",
-        r#"select v.id,d.id document_id,v.original_name,v.object_path,v.sha256,v.mime_type
- from private.access_file_keys a join private.course_attendance_evidence e on e.id=a.target and e.source='academy_scan'
- join public.course_sessions s on s.id=e.session_id join private.learning_file_context c on c.id=s.course_run_id and c.premium
- join private.academy_course_material_intake x on x.run_id=c.id and x.session_id=e.session_id and x.version_id=e.version_id and x.purpose='attendance_evidence'
- join public.document_versions v on v.id=x.version_id and v.sha256=x.expected_sha256 and v.status='clean' and v.version=1
- join public.documents d on d.id=v.document_id and d.current_version_id=v.id and d.status='clean' and d.deleted_at is null
- where a.route='/rpc/course_document_access' and a.kind='attendance_evidence' and not a.internal and (c.manager or c.teacher or c.client)
- and (__FILE_RECEIPT__
- or (a.edition in ('customer-managed','customer-self-hosted') and __ACADEMY_RECEIPT__))
- and v.mime_type='application/pdf' and d.mime_type='application/pdf' and d.scope='personal' and d.kind='material'
- and d.owner_id=v.uploaded_by and d.uploaded_by=v.uploaded_by and not exists(select from private.learning_file_fences f where f.id=d.id)"#,
-    ),
+    built_view!("access_file_scan", verified::scan()),
     Projection::new(
         "access_file_brand",
         r#"select b.name,b.short_name,b.theme_color,r.name release_name,r.short_name release_short_name,r.theme_color release_color
