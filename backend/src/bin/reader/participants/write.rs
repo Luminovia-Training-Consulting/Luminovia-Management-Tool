@@ -1,0 +1,431 @@
+use super::{ACCEPT, ASSIGN, CLASS, INVITE, PROFILE, REMOVE, TARGET, WRITABLE, participant};
+use crate::commands::{Commands, member, path, scalar_field, setting, uid};
+use sea_query::{Expr, ExprTrait, Query, extension::postgres::PgFunc};
+use std::io::{self, Write};
+
+pub(crate) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    edit(c)?;
+    locks(c)?;
+    change(c)?;
+    invite(c)?;
+    class(c)?;
+    profile(c)?;
+    assign(c)
+}
+fn col(k: &'static str) -> Expr {
+    Expr::col(k)
+}
+fn actor(k: &'static str) -> Expr {
+    col(k).eq(uid())
+}
+fn exists(view: &'static str) -> Expr {
+    Expr::exists(Query::select().expr(1).from(("private", view)).take())
+}
+fn org(view: &'static str) -> Expr {
+    scalar_field(view, "org")
+}
+fn target(view: &'static str) -> Expr {
+    scalar_field(view, "target")
+}
+fn live(view: &'static str) -> Expr {
+    col("id").eq(org(view)).and(col("archived_at").is_null())
+}
+fn selected(view: &'static str) -> Expr {
+    // Scalar row comparison must reject multiple decisions.
+    Expr::tuple([col("organisation_id"), col("user_id")]).eq(Expr::from(
+        Query::select()
+            .columns(["org", "target"])
+            .from(("private", view))
+            .take(),
+    ))
+}
+fn active(view: &'static str) -> Expr {
+    selected(view).and(col("status").eq("active"))
+}
+fn roster() -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("private", "participant_roster"))
+            .and_where(col("id").eq(target(WRITABLE)))
+            .take(),
+    )
+}
+fn pair(k: &'static str) -> Expr {
+    actor(k).or(col(k).eq(target(WRITABLE))).and(roster())
+}
+fn audit(action: &'static str) -> Expr {
+    actor("actor_id").and(col("action").eq(action))
+}
+fn runs(k: &'static str) -> Expr {
+    member(k, "participant_assign_runs", "id")
+}
+fn chat() -> Expr {
+    member("room_id", "participant_assign_rooms", "id").and(col("user_id").eq(target(TARGET)))
+}
+fn edit(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    c.install_built(
+        "participant_edit_",
+        path()
+            .eq("/rpc/set_company_participant_reference")
+            .and(exists(TARGET)),
+        &[
+            (
+                "platform",
+                "enabled",
+                "private.platform_lms_settings",
+                col("enabled"),
+                "select,update(enabled)",
+            ),
+            (
+                "company",
+                "id",
+                "public.organisations",
+                live(TARGET),
+                "select,update(id)",
+            ),
+            (
+                "membership",
+                concat!(
+                    "organisation_id,user_id,version,company_reference,",
+                    "company_reference_written_by,",
+                    "company_reference_written_version",
+                ),
+                "private.company_participant_memberships",
+                active(TARGET),
+                concat!(
+                    "select,update(version,company_reference,",
+                    "company_reference_written_by,",
+                    "company_reference_written_version)",
+                ),
+            ),
+            (
+                "audit",
+                "actor_id,action,resource_id,details",
+                "public.audit_events",
+                audit("company.participant_reference_changed")
+                    .and(col("resource_id").eq(org(TARGET))),
+                "insert",
+            ),
+        ],
+    )
+}
+fn locks(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    c.install_built(
+        "participant_lock_",
+        exists(WRITABLE),
+        &[
+            (
+                "platform",
+                "enabled",
+                "private.platform_lms_settings",
+                col("enabled").and(scalar_field(WRITABLE, "edition").eq("internal")),
+                "select,update(enabled)",
+            ),
+            (
+                "installation",
+                "singleton",
+                "private.installation_identity",
+                col("singleton").and(col("edition").ne("internal")),
+                "select,update(singleton)",
+            ),
+            (
+                "company",
+                "id",
+                "public.organisations",
+                live(WRITABLE),
+                "select,update(id)",
+            ),
+            (
+                "people",
+                "id",
+                "public.profiles",
+                pair("id"),
+                "select,update(id)",
+            ),
+            (
+                "roles",
+                "user_id,role",
+                "public.user_roles",
+                pair("user_id").and(path().eq(CLASS)),
+                "select,update(user_id)",
+            ),
+            (
+                "client",
+                "organisation_id",
+                "public.client_organisation_memberships",
+                col("organisation_id")
+                    .eq(org(WRITABLE))
+                    .and(actor("user_id"))
+                    .and(col("removed_at").is_null()),
+                "select,update(organisation_id)",
+            ),
+        ],
+    )
+}
+fn change(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    c.install_built(
+        "participant_change_",
+        path()
+            .is_in([REMOVE, ACCEPT])
+            .and(exists("participant_writer")),
+        &[
+            (
+                "receipt",
+                "actor_id,request_id,organisation_id,user_id,command,result",
+                "private.company_participant_membership_commands",
+                actor("actor_id").and(
+                    col("request_id").eq(setting("luminovia.participant_request").cast_as("uuid")),
+                ),
+                "select,insert",
+            ),
+            (
+                "membership",
+                concat!(
+                    "organisation_id,user_id,version,status,joined_at,",
+                    "removed_at,invitation_id,link_request_id",
+                ),
+                "private.company_participant_memberships",
+                selected(WRITABLE).and(participant(target(WRITABLE))),
+                "select,update(version,status,joined_at,removed_at)",
+            ),
+            (
+                "email",
+                "id,created_at",
+                "public.invitation_requests",
+                path()
+                    .eq(ACCEPT)
+                    .and(col("organisation_id").eq(org(WRITABLE)))
+                    .and(col("requested_role").eq("participant"))
+                    .and(col("status").eq("sent"))
+                    .and(member(
+                        "id",
+                        "participant_change_membership",
+                        "invitation_id",
+                    )),
+                "select",
+            ),
+            (
+                "link",
+                "id,status,expires_at",
+                "private.company_participant_link_requests",
+                path().eq(ACCEPT).and(actor("target_user_id")).and(member(
+                    "id",
+                    "participant_change_membership",
+                    "link_request_id",
+                )),
+                "select,update(status)",
+            ),
+            (
+                "enrolments",
+                "course_run_id,user_id,status,updated_at",
+                "public.course_enrolments",
+                path()
+                    .eq(REMOVE)
+                    .and(col("user_id").eq(target(WRITABLE)))
+                    .and(
+                        col("course_run_id").in_subquery(
+                            Query::select()
+                                .column("id")
+                                .from(("public", "course_runs"))
+                                .and_where(col("organisation_id").eq(org(WRITABLE)))
+                                .take(),
+                        ),
+                    ),
+                "select,update(status,updated_at)",
+            ),
+            (
+                "audit",
+                "actor_id,action,resource_id,details",
+                "public.audit_events",
+                actor("actor_id")
+                    .and(col("action").is_in([
+                        "company.participant_link_accepted",
+                        "company.participant_membership_removed",
+                    ]))
+                    .and(col("resource_id").eq(org(WRITABLE))),
+                "insert",
+            ),
+        ],
+    )
+}
+fn invite(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    c.install_built(
+        "participant_invite_",
+        path().eq(INVITE).and(exists(WRITABLE)),
+        &[
+            (
+                "prior",
+                "request_id,organisation_id,luminovia_user_id,created_at",
+                "private.company_participant_link_requests",
+                actor("requested_by"),
+                "select",
+            ),
+            (
+                "candidate",
+                "id",
+                "public.profiles",
+                col("id")
+                    .ne(uid())
+                    .and(col("active"))
+                    .and(col("luminovia_user_id").eq(setting("luminovia.participant_code")))
+                    .and(participant(Expr::col(("profiles", "id")))),
+                "select",
+            ),
+            (
+                "link",
+                concat!(
+                    "id,organisation_id,requested_by,request_id,",
+                    "luminovia_user_id,target_user_id,status,expires_at",
+                ),
+                "private.company_participant_link_requests",
+                actor("requested_by")
+                    .and(col("organisation_id").eq(org(WRITABLE)))
+                    .and(col("target_user_id").is_null().or(member(
+                        "target_user_id",
+                        "participant_invite_candidate",
+                        "id",
+                    ))),
+                "select(id),insert",
+            ),
+            (
+                "membership",
+                concat!(
+                    "organisation_id,user_id,version,status,joined_at,",
+                    "removed_at,invited_by,invitation_id,link_request_id",
+                ),
+                "private.company_participant_memberships",
+                col("organisation_id").eq(org(WRITABLE)).and(member(
+                    "user_id",
+                    "participant_invite_candidate",
+                    "id",
+                )),
+                concat!(
+                    "select,insert,update(version,status,joined_at,",
+                    "removed_at,invited_by,invitation_id,",
+                    "link_request_id)",
+                ),
+            ),
+        ],
+    )
+}
+fn class(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    c.install_built(
+        "participant_class_",
+        path().eq(CLASS).and(roster()),
+        &[
+            (
+                "membership",
+                "version,class_id",
+                "private.company_participant_memberships",
+                active(WRITABLE),
+                "select,update(version,class_id)",
+            ),
+            (
+                "options",
+                "id",
+                "private.course_classes",
+                col("organisation_id").eq(org(WRITABLE)),
+                "select,update(id)",
+            ),
+            (
+                "audit",
+                "actor_id,action,resource_id,details",
+                "public.audit_events",
+                audit("company.participant_class_changed")
+                    .and(col("resource_id").eq(org(WRITABLE))),
+                "insert",
+            ),
+        ],
+    )
+}
+fn profile(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    c.install_built(
+        "participant_profile_",
+        path().eq(PROFILE).and(exists("participant_profile")),
+        &[
+            (
+                "write",
+                "id,display_name,locale,time_zone",
+                "public.profiles",
+                col("id").eq(target(TARGET)),
+                "select,update(display_name,locale,time_zone)",
+            ),
+            (
+                "audit",
+                "actor_id,action,resource_id,details",
+                "public.audit_events",
+                audit("account.profile_updated").and(col("resource_id").eq(target(TARGET))),
+                "insert",
+            ),
+        ],
+    )
+}
+fn assign(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    c.install_built(
+        "participant_assign_",
+        path().eq(ASSIGN).and(exists(TARGET)),
+        &[
+            (
+                "runs",
+                "id",
+                "public.course_runs",
+                col("organisation_id")
+                    .eq(org(TARGET))
+                    .and(col("archived_at").is_null())
+                    .and(col("id").eq(PgFunc::any(
+                        setting("luminovia.participant_runs").cast_as("uuid[]"),
+                    ))),
+                "select,update(id)",
+            ),
+            (
+                "membership",
+                "user_id",
+                "private.company_participant_memberships",
+                active(TARGET),
+                "select,update(user_id)",
+            ),
+            (
+                "enrolments",
+                concat!(
+                    "course_run_id,user_id,status,enrolled_by,",
+                    "updated_at,course_content_version,",
+                    "course_completion_policy_version",
+                ),
+                "public.course_enrolments",
+                runs("course_run_id").and(col("user_id").eq(target(TARGET))),
+                "select,insert,update(status,updated_at,course_content_version)",
+            ),
+            (
+                "audit",
+                "actor_id,action,resource_id,details",
+                "public.audit_events",
+                audit("course.enrolment.changed").and(runs("resource_id")),
+                "insert",
+            ),
+            (
+                "rooms",
+                "id,course_run_id",
+                "public.chat_rooms",
+                col("kind")
+                    .eq("participant_course")
+                    .and(runs("course_run_id")),
+                "select,update(id)",
+            ),
+            (
+                "origins",
+                "room_id,user_id,assignment,manual,unknown",
+                "private.participant_chat_origins",
+                chat(),
+                "select,insert,update(assignment,manual,unknown)",
+            ),
+            (
+                "members",
+                "room_id,user_id,removed_at,joined_at",
+                "public.chat_members",
+                chat(),
+                "select,insert,update(removed_at,joined_at)",
+            ),
+        ],
+    )
+}

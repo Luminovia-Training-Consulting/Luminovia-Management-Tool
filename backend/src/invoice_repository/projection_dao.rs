@@ -153,6 +153,19 @@ pub fn placement_facts_signature() -> &'static str {
     EXPORT.sql()
 }
 
+/// Only the exact projection used by the Rust quiz scorer can read answer keys.
+pub fn workspace_scoring_signature() -> &'static str {
+    static SCORING: LazyLock<Projection> = LazyLock::new(ws_scoring);
+    SCORING.sql()
+}
+
+#[test]
+fn quiz_pin_tracks_the_private_projection() {
+    let scoring = ws_scoring();
+    assert_eq!(workspace_scoring_signature(), scoring.sql());
+    assert!(scoring.1.0.0.is_empty());
+}
+
 #[test]
 fn export_pin_tracks_the_bound_projection() {
     let query = placement_statement_facts();

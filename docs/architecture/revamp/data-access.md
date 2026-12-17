@@ -708,6 +708,33 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed pathways, workspace and participants
+
+These three reader modules use typed builders for 92 more projections
+and 15 groups of commands. The invitation acceptance path takes both
+actor and target from the verified learner. A pending invitation stays
+visible during the licence grace period. Membership writes require a
+writable installation. Hidden company files retain management controls
+without exposing the version identifier or digest.
+
+The old quiz scoring guard expected a hand-written projection. SQLx now
+sends the typed projection with quoted identifiers and an explicit cast.
+The reader compares the statement digest with the signature produced by
+the scoring DAO. Install the matching reader definitions on PostgreSQL 17
+with the application. The prompt expansion uses JSON_TABLE with
+ordinality. Learners see only their drawn prompts and no answer keys
+or question bank identifiers. The scoring query is private to the backend.
+
+Local PostgreSQL 17 comparisons against caec6bf covered 197 definitions,
+including their grants and column layout, and 2,816 matching results from
+176 readable views across 16 routes. Each version passed 17 permitted and
+17 denied writes and 28 targeted checks. A separate test sent the actual
+scoring statement. The old guard returned no rows. The new guard returned
+the published quiz for the enrolled learner and denied modified statements,
+unpublished quizzes, removed enrolments and inactive premium access.
+The staff and learner prompt checks used the bound draw query. These
+fixtures exercise reader behaviour independently of production data.
+
 ### Typed Academy reader
 
 The Academy, profile and upload modules now construct 47 additional
@@ -2184,7 +2211,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 634 files for review. The scanner matches in
+The current scan flagged 632 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
