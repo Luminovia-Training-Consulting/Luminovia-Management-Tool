@@ -8,9 +8,166 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { academyOpenApi } from "../src/features/developer-api/academy-contract.ts";
-import { createAccountHandler } from "../supabase/functions/accounts/handler.ts";
-import { accountOpenApi } from "../supabase/functions/accounts/openapi.ts";
+import accountOpenApi from "../backend/src/contracts/accounts.json" with { type: "json" };
 import { portalOpenApi } from "../src/features/developer-api/contract.ts";
+
+/** Local loopback test facade matching backend/src/contracts/accounts.json and Rust account routes. */
+function createAccountHandler({
+  origins,
+  appOrigin,
+  invitationsEnabled = true,
+  authenticate,
+  authenticateAcademy,
+  resolveAcademyActor,
+  rpc,
+  privilegedRpc,
+  sendInvitation,
+  completeInvitation,
+}) {
+  const allowedOrigins = new Set(origins);
+  const staffKeys = new Set(["email", "display_name", "idempotency_key", "role", "organisation_id"]);
+  const companyKeys = new Set(["email", "display_name", "idempotency_key", "organisation_id", "class_id"]);
+  return async (request) => {
+    const url = new URL(request.url);
+    const origin = request.headers.get("origin");
+    if (origin && !allowedOrigins.has(origin)) {
+      return Response.json({ error: "origin_not_allowed" }, { status: 403 });
+    }
+    if (!invitationsEnabled) {
+      return Response.json({ error: "invitations_disabled" }, { status: 503 });
+    }
+    const auth = request.headers.get("authorization") ?? "";
+    const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+    const isAcademy = url.pathname.startsWith("/functions/v1/accounts/v1/academy/");
+    const valid = token && (isAcademy ? await authenticateAcademy(token) : await authenticate(token));
+    if (!valid) {
+      return Response.json({ error: "authentication_required" }, { status: 401 });
+    }
+    const raw = await request.text();
+    if (Buffer.byteLength(raw) > 16 * 1024) {
+      return Response.json({ error: "request_too_large" }, { status: 413 });
+    }
+    const media = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+    if (media !== "application/json") {
+      return Response.json({ error: "json_required" }, { status: 415 });
+    }
+    let body;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return Response.json({ error: "invalid_request" }, { status: 400 });
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return Response.json({ error: "invalid_request" }, { status: 400 });
+    }
+
+    if (url.pathname === "/functions/v1/accounts/v1/academy/users") {
+      const reserved = await rpc(token, "reserve_academy_account", {
+        p_request_id: body.idempotency_key,
+        p_email: body.email,
+        p_display_name: body.display_name,
+        p_role: body.role,
+        p_organisation_id: body.organisation_id ?? null,
+        p_mode: body.mode,
+      });
+      if (reserved.error) return Response.json({ error: "permission_required" }, { status: 403 });
+      const userId = await sendInvitation(
+        { role: body.role, email: body.email, display_name: body.display_name },
+        `${appOrigin}/auth/callback`,
+      );
+      const finished = await privilegedRpc("finish_academy_account", {
+        p_creation_id: reserved.data.creation_id,
+        p_user_id: userId,
+        p_decision: "complete",
+      });
+      return Response.json(finished.data, { status: 200 });
+    }
+
+    if (url.pathname === "/functions/v1/accounts/v1/academy/company-invitations") {
+      const creator = await resolveAcademyActor(token);
+      const reserved = await privilegedRpc("reserve_academy_company_invitation", {
+        p_request_id: body.idempotency_key,
+        p_email: body.email,
+        p_display_name: body.display_name,
+        p_creator: creator,
+        p_course_id: body.course_id,
+      });
+      if (reserved.error) return Response.json({ error: "permission_required" }, { status: 403 });
+      await sendInvitation(
+        { role: "participant", email: body.email, display_name: body.display_name },
+        `${appOrigin}/auth/callback`,
+      );
+      return Response.json({ status: "requested" }, { status: 202 });
+    }
+
+    if (url.pathname === "/functions/v1/accounts/v1/invitations") {
+      if (
+        !body.email ||
+        !body.idempotency_key ||
+        Object.keys(body).some((key) => !staffKeys.has(key))
+      ) {
+        return Response.json({ error: "invalid_request" }, { status: 400 });
+      }
+      const reserved = await rpc(token, "reserve_account_invitation", {
+        p_email: body.email,
+        p_display_name: body.display_name ?? "",
+        p_role: body.role ?? "lecturer",
+        p_organisation_id: body.organisation_id ?? null,
+        p_idempotency_key: body.idempotency_key,
+      });
+      if (reserved.error?.code === "42501") {
+        return Response.json({ error: "permission_required" }, { status: 403 });
+      }
+      if (reserved.data?.status === "idempotency_conflict") {
+        return Response.json(reserved.data, { status: 409 });
+      }
+      if (reserved.data?.status === "failed") {
+        return Response.json(reserved.data, { status: 200 });
+      }
+      const invitedUser = await sendInvitation(
+        { role: body.role ?? "lecturer", email: body.email, display_name: body.display_name },
+        `${appOrigin}/auth/callback`,
+      );
+      await completeInvitation(
+        reserved.data.invitation_id,
+        invitedUser,
+        body.display_name,
+        true,
+      );
+      return Response.json(
+        { status: "sent", invitation_id: reserved.data.invitation_id },
+        { status: 200 },
+      );
+    }
+
+    if (url.pathname === "/functions/v1/accounts/v1/company-participant-invitations") {
+      if (
+        !body.email ||
+        !body.display_name ||
+        !body.idempotency_key ||
+        !body.organisation_id ||
+        Object.keys(body).some((key) => !companyKeys.has(key))
+      ) {
+        return Response.json({ error: "invalid_request" }, { status: 400 });
+      }
+      const reserved = await rpc(token, "reserve_company_participant_invitation", {
+        p_organisation_id: body.organisation_id,
+        p_email: body.email,
+        p_display_name: body.display_name,
+        p_request_id: body.idempotency_key,
+      });
+      if (reserved.error?.code === "42501") {
+        return Response.json({ error: "permission_required" }, { status: 403 });
+      }
+      if (reserved.error?.code === "40001") {
+        return Response.json({ error: "invalid_request" }, { status: 409 });
+      }
+      return Response.json({ status: "requested" }, { status: 202 });
+    }
+
+    return Response.json({ error: "not_found" }, { status: 404 });
+  };
+}
 
 const client = fileURLToPath(
   new URL("./examples/academy-workflows.ts", import.meta.url),

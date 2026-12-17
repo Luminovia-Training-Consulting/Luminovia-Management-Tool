@@ -5,6 +5,7 @@
  * Docker or an updater and is not an automatic migration-policy exception. */
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
+import {existsSync} from "node:fs";
 import {readdir, readFile} from "node:fs/promises";
 import {dirname, relative, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -142,7 +143,10 @@ export async function loadM4ReviewContext(root = repository) {
         }
     }
 
-    await workers(resolve(root, "supabase/functions"));
+    const functionsDir = resolve(root, "supabase/functions");
+    if (existsSync(functionsDir)) {
+        await workers(functionsDir);
+    }
     return Object.freeze({
         baseline: sources.slice(0, 14),
         pending: sources.slice(14),

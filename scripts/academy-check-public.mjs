@@ -162,7 +162,7 @@ export async function checkAcademyPublic(
   let handoffDigest;
   let plan;
   let files;
-  let standard = false;
+  let standard;
   try {
     ({ target, sha256: handoffDigest } = verifyAcademyRuntimeHandoff(
       handoff,

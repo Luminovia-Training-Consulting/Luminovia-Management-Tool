@@ -1,8 +1,7 @@
 /** Native PostgreSQL checks for exact private assets and the versioned public preview. */
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
-import { deflateSync } from "node:zlib";
-import { crc32 } from "../supabase/functions/files/avatar.ts";
+import { crc32, deflateSync } from "node:zlib";
 import { configureAcademyCourseAccess, prepareAcademyInstallation } from "./testing/academy-installation.mjs";
 import { signAcademyLicence } from "./academy-licence.mjs";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";

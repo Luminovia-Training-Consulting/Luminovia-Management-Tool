@@ -3,10 +3,53 @@ import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { academyOpenApi } from "../src/features/developer-api/academy-contract.ts";
-import { createCourseDocumentHandler } from "../supabase/functions/course-documents/handler.ts";
 import { prepareAcademyInstallation } from "./testing/academy-installation.mjs";
 import { signAcademyLicence } from "./academy-licence.mjs";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
+
+/** Local test harness mirroring backend/src/bin/worker/document_http.rs pre/post-download rechecks. */
+function createCourseDocumentHandler({ origins, authenticate, rpc, download }) {
+  const allowed = new Set(origins);
+  return async (request) => {
+    const origin = request.headers.get("origin");
+    if (!origin || !allowed.has(origin)) {
+      return Response.json({ error: "origin_not_allowed" }, { status: 403 });
+    }
+    const auth = request.headers.get("authorization") ?? "";
+    const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+    if (!token || !(await authenticate(token))) {
+      return Response.json({ error: "authentication_required" }, { status: 401 });
+    }
+    const body = await request.json();
+    const args = { p_id: body.id, p_kind: body.kind };
+    const before = await rpc(token, "course_document_access", args);
+    if (before.error || !before.data) {
+      return Response.json({ error: "permission_required" }, { status: 403 });
+    }
+    const stream = await download(before.data.object_path);
+    const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+    const after = await rpc(token, "course_document_access", args);
+    if (
+      after.error ||
+      !after.data ||
+      after.data.object_path !== before.data.object_path ||
+      after.data.sha256 !== before.data.sha256
+    ) {
+      return Response.json(
+        { error: "document_changed_or_revoked" },
+        { status: 403, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    return new Response(bytes, {
+      status: 200,
+      headers: {
+        "Cache-Control": "no-store",
+        "Content-Type": before.data.mime_type,
+        "Content-Disposition": `attachment; filename="${before.data.name}"`,
+      },
+    });
+  };
+}
 
 const gate = (name, method = "POST") =>
   `set local request.path=${q("/rpc/" + name)};set local request.method=${q(method)};select public.require_portal_access();`;

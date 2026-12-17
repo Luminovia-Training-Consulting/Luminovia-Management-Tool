@@ -40,48 +40,53 @@ vi.mock("../auth/auth-context", () => ({
 }));
 vi.mock("../../lib/supabase", () => ({
   db: () => ({
-    from: () => {
-      let single = false;
-      const query: Record<string, unknown> = {};
-      query.select = (fields: string) => {
-        state.select(fields);
-        return query;
+    rpc: (name: string, args: Record<string, unknown>) => {
+      if (name !== "document_index") throw new Error(`Unexpected RPC ${name}`);
+      const single = args.p_lookup === "documents";
+      const result = {
+        setHeader() {
+          return this;
+        },
+        abortSignal(signal: AbortSignal) {
+          state.signals.push(signal);
+          return this;
+        },
+        then(
+          onFulfilled?: (value: unknown) => unknown,
+          onRejected?: (reason: unknown) => unknown,
+        ) {
+          if (single) {
+            state.read("attachment");
+          } else {
+            state.read("list");
+            if (args.before_at || args.before_id) {
+              state.pageFilter({
+                before_at: args.before_at,
+                before_id: args.before_id,
+              });
+            }
+          }
+          state.select(args);
+          const file = {
+            id: "file",
+            original_name: state.name,
+            status: state.status,
+            current_version_id: "reviewed-version",
+          };
+          const payload = state.hold
+            ? new Promise<never>(() => undefined)
+            : Promise.resolve({
+                data: state.error
+                  ? null
+                  : single
+                    ? [file]
+                    : (state.pages?.shift() ?? [file]),
+                error: state.error,
+              });
+          return payload.then(onFulfilled, onRejected);
+        },
       };
-      for (const method of ["eq", "is", "order", "range", "lte"])
-        query[method] = () => query;
-      query.or = (filter: string) => {
-        state.pageFilter(filter);
-        return query;
-      };
-      query.maybeSingle = () => {
-        single = true;
-        return query;
-      };
-      query.abortSignal = (signal: AbortSignal) => {
-        state.signals.push(signal);
-        return query;
-      };
-      query.then = (resolve: (value: unknown) => unknown) => {
-        state.read(single ? "attachment" : "list");
-        const file = {
-          id: "file",
-          original_name: state.name,
-          status: state.status,
-          current_version_id: "reviewed-version",
-        };
-        const response = state.hold
-          ? new Promise<never>(() => undefined)
-          : Promise.resolve({
-              data: state.error
-                ? null
-                : single
-                  ? file
-                  : (state.pages?.shift() ?? [file]),
-              error: state.error,
-            });
-        return response.then(resolve);
-      };
-      return query;
+      return result;
     },
   }),
 }));
@@ -146,10 +151,18 @@ it("shares duplicate attachment metadata and avoids repeated settled-file loads 
     "list",
   ]);
   expect(state.select).toHaveBeenCalledTimes(2);
-  for (const [fields] of state.select.mock.calls) {
-    expect(fields.split(",")).toContain("current_version_id");
-    expect(fields).not.toMatch(/\*|client_id|message_only/);
-  }
+  expect(state.select).toHaveBeenCalledWith({
+    p_lookup: "documents",
+    ids: ["file"],
+  });
+  expect(state.select).toHaveBeenCalledWith({
+    p_lookup: "page",
+    owner: undefined,
+    kind: undefined,
+    job: undefined,
+    before_at: undefined,
+    before_id: undefined,
+  });
   await advance(20000);
   expect(state.read).toHaveBeenCalledTimes(2);
   await advance(40000);
@@ -171,9 +184,10 @@ it("seeks older scoped files past a full REST page without truncating timestamp 
   expect(
     await client.fetchQuery(documentsQuery("actor-a", "owner", "certificate")),
   ).toEqual([...first, older]);
-  expect(state.pageFilter).toHaveBeenCalledExactlyOnceWith(
-    `created_at.lt.${instant},id.lt.${first.at(-1)?.id}`,
-  );
+  expect(state.pageFilter).toHaveBeenCalledExactlyOnceWith({
+    before_at: instant,
+    before_id: first.at(-1)?.id,
+  });
   expect(state.signals).toHaveLength(2);
 });
 it("rejects a repeated page before polling or retry can request it again", async () => {

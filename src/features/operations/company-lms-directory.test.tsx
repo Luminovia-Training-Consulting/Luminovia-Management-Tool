@@ -142,6 +142,28 @@ async function setup(
   });
   fake.rpc.mockImplementation((name: string, args: Record<string, unknown>) => {
     const response = (data: unknown) => ({ data, error: null });
+    if (name === "organisation_directory") {
+      if (args.p_lookup === "memberships") {
+        expect(args.user).toBe("actor");
+        const result = Promise.resolve(
+          response(memberships.map((organisation_id) => ({ organisation_id }))),
+        );
+        return Object.assign(result, { abortSignal: () => result });
+      }
+      if (args.p_lookup === "companies") {
+        const sorted = [...projected].sort((a, b) =>
+          a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
+        );
+        const result = Promise.resolve(
+          response(
+            args.after
+              ? sorted.filter(({ id }) => id > String(args.after))
+              : sorted,
+          ),
+        );
+        return Object.assign(result, { abortSignal: () => result });
+      }
+    }
     if (name === "installation_capabilities")
       return {
         abortSignal: async () =>
@@ -382,6 +404,7 @@ it.each(["classes", "participants", "instructorRatings"])(
       `/lms?view=${view}`,
     );
     expect(fake.rpc.mock.calls.map(([name]) => name)).toEqual([
+      "organisation_directory",
       "client_organisations",
     ]);
   },
@@ -393,7 +416,9 @@ it("keeps all company controls unavailable when the current account has no membe
     await screen.findByText("Für dieses Konto ist kein Unternehmen verfügbar."),
   ).toBeVisible();
   expect(screen.queryByRole("combobox", { name: "Unternehmen" })).toBeNull();
-  expect(fake.rpc).not.toHaveBeenCalled();
+  expect(fake.rpc.mock.calls).toEqual([
+    ["organisation_directory", { p_lookup: "memberships", user: "actor" }],
+  ]);
 });
 
 it("uses the only current membership for ratings and drops extra company projection rows", async () => {
@@ -429,6 +454,7 @@ it("waits for the current membership projection and never mounts cached company 
   );
   expect(screen.queryByText("Unternehmen: Alte Zuordnung")).toBeNull();
   expect(fake.rpc.mock.calls.map(([name]) => name)).toEqual([
+    "organisation_directory",
     "client_organisations",
   ]);
   finishProjection();

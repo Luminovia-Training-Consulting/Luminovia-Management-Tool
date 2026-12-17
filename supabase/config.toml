@@ -392,7 +392,7 @@ authorization_url_path = "/oauth/consent"
 allow_dynamic_registration = false
 
 [edge_runtime]
-enabled = true
+enabled = false
 # Supported request policies: `oneshot`, `per_worker`.
 # `per_worker` (default) — enables hot reload during local development.
 # `oneshot` — fallback mode if hot reload causes issues (e.g. in large repos or with symlinks).
@@ -401,25 +401,6 @@ policy = "per_worker"
 inspector_port = 8083
 # The Deno major version to use.
 deno_version = 2
-
-[functions.mail-admin]
-verify_jwt = true
-
-[functions.calendar-feed]
-# Owner-issued revocable capability; the handler performs its own live checks.
-verify_jwt = false
-
-[functions.human-login]
-# Password verification and rate limits are enforced by the credential handler/Auth.
-verify_jwt = false
-
-[functions.files]
-# Local CLI cannot exempt individual methods of a worker. Every private file operation
-# still requires an allowed Origin and a current Auth user inside the handler.
-verify_jwt = false
-
-[functions.course-documents]
-static_files = ["./functions/course-documents/assets/DejaVuSans.ttf"]
 
 # [edge_runtime.secrets]
 # secret_key = "env(SECRET_VALUE)"
@@ -451,14 +432,3 @@ enabled = true
 # formatted with uppercase keywords, indent 2, max width 180, trailing commas,
 # and column/key alignment. Set to "null" to emit raw, unformatted SQL.
 # format_options = "{\"keywordCase\":\"upper\",\"indent\":2,\"maxWidth\":180,\"commaStyle\":\"trailing\"}"
-
-[functions.company-integration]
-verify_jwt = false
-
-[functions.portal-api]
-# The handler verifies native sessions through Auth and routes account API tokens to the scoped database dispatcher.
-verify_jwt = false
-
-[functions.learning-lti]
-# JWKS is public. The worker validates browser Auth and origin, and separately verifies tool assertions and scoped service tokens.
-verify_jwt = false

@@ -18,7 +18,7 @@ async function packMigrations(directory) {
       result = execFileSync("cargo", ["run", "--quiet", "--locked", "--manifest-path", cargoManifest,
         "--", "zip", directory, output], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1024 * 1024 });
     } catch (error) {
-      throw new Error(String(error.stderr || error.stdout || error.message));
+      throw new Error(String(error.stderr || error.stdout || error.message), { cause: error });
     }
     const metadata = JSON.parse(result.trim());
     const bytes = await readFile(join(output, `migrations-${metadata.fingerprint}.zip`));

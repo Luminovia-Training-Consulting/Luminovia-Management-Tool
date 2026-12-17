@@ -89,10 +89,11 @@ fn restore(job: Drill<'_>) -> Result<()> {
     // Fixed reviewed service installation. No executable can be selected
     // by a ciphertext set or pin. The service bounds the complete drill.
     let exe = std::env::current_exe().map_err(|_| IO)?;
-    let mut node = Command::new("node");
-    let checkout = if exe == Path::new(INSTALL) {
-        node.env("LUMINOVIA_INSTALLED_READER", "1");
-        Path::new("/opt/luminovia-recovery/source")
+    let mut cmd = if exe == Path::new(INSTALL) {
+        let checkout = Path::new("/opt/luminovia-recovery/source");
+        let mut child = Command::new(checkout.join("deploy/hostinger/rust/luminovia-maintenance"));
+        child.env("LUMINOVIA_INSTALLED_READER", "1");
+        child
     } else {
         // Source drills only run the launcher adjacent to this reviewed build.
         let root = exe.ancestors().nth(6).ok_or(IO)?;
@@ -104,11 +105,24 @@ fn restore(job: Drill<'_>) -> Result<()> {
         }) {
             return Err("unrecognized_recovery_installation");
         }
-        node.env_remove("LUMINOVIA_INSTALLED_READER");
-        root
+        let mut child = Command::new("cargo");
+        child
+            .arg("run")
+            .arg("--quiet")
+            .arg("--locked")
+            .arg("--manifest-path")
+            .arg(root.join("backend/Cargo.toml"))
+            .arg("--features")
+            .arg("finance-db,calendar-api")
+            .arg("--bin")
+            .arg("luminovia-maintenance")
+            .arg("--");
+        child.env_remove("LUMINOVIA_INSTALLED_READER");
+        child
     };
-    let status = node
-        .arg(checkout.join("deploy/hostinger/backups/restore_complete.mjs"))
+    let status = cmd
+        .arg("--restore-ops")
+        .arg("complete")
         .arg("--backup")
         .arg(job.source)
         .arg("--identity")

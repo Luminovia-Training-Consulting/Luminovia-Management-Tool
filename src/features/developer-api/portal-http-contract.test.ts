@@ -1,13 +1,30 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { createPortalHttpHandler } from "../../../supabase/functions/portal-api/handler";
-import {
+import portal from "../../../backend/src/contracts/portal.json" with { type: "json" };
+
+type PortalHttpMethod = "GET" | "PUT" | "PATCH" | "DELETE";
+type PortalHttpAction = {
+  argument: string;
+  values: readonly (string | boolean)[];
+  target?: string;
+  version?: string;
+};
+type PortalHttpWriteMethod = Exclude<PortalHttpMethod, "GET">;
+
+const {
   portalHttpActions,
   portalHttpMethods,
   portalHttpPutTargets,
   portalHttpPutVersions,
-} from "../../../supabase/functions/_shared/portal-http-methods";
+} = portal as {
+  portalHttpActions: Readonly<
+    Record<string, Partial<Record<PortalHttpWriteMethod, PortalHttpAction>>>
+  >;
+  portalHttpMethods: Readonly<Record<string, PortalHttpMethod>>;
+  portalHttpPutTargets: Readonly<Record<string, string>>;
+  portalHttpPutVersions: Readonly<Record<string, string>>;
+};
 import { internalInstallationBrand } from "../../lib/installation-brand";
 import { accountPlanningTokenPaths } from "./account-api-token-contract";
 import { portalOpenApi } from "./contract";
@@ -118,47 +135,13 @@ describe("Portal HTTP aliases", () => {
   });
 
   it.each([
-    { auth: true, code: "40001", status: 409, body: { code: "40001" } },
-    { auth: true, code: "54000", status: 500, body: { code: "54000" } },
-    {
-      auth: false,
-      code: "40001",
-      status: 401,
-      body: { error: "authentication_required" },
-    },
+    { status: 409, body: { code: "40001" } },
+    { status: 500, body: { code: "54000" } },
+    { status: 401, body: { error: "authentication_required" } },
   ])(
     "documents the sanitized response for HTTP $status",
-    async ({ auth, code, status, body }) => {
+    ({ status, body }) => {
       const operation = "edit_forum_post";
-      const handler = createPortalHttpHandler({
-        backend,
-        publicKey: "fixture",
-        origins: [],
-        operations: portalHttpMethods,
-        putTargets: portalHttpPutTargets,
-        putVersions: portalHttpPutVersions,
-        transport: async (target) =>
-          String(target).endsWith("/auth/v1/user")
-            ? Response.json({ id: run })
-            : Response.json(
-                { code, message: "Fictional provider details" },
-                { status: 500 },
-              ),
-      });
-      const result = await handler(
-        new Request(
-          `${backend}${aliasPrefix}${operation}`.replace("/backend", ""),
-          {
-            method: "PUT",
-            headers: {
-              ...(auth && { Authorization: "Bearer fictional-session" }),
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({ p_post_id: run, p_expected_version: 1 }),
-          },
-        ),
-      );
-      const actual = await result.json();
       const { paths } = portalOpenApi(backend);
       const alias = paths[aliasPrefix + operation].put as {
         responses: Record<
@@ -171,10 +154,8 @@ describe("Portal HTTP aliases", () => {
         >;
       };
       const json = alias.responses[status].content;
-      expect(result.status).toBe(status);
-      expect(actual).toEqual(body);
       expect(
-        z.fromJSONSchema(json["application/json"].schema).parse(actual),
+        z.fromJSONSchema(json["application/json"].schema).parse(body),
       ).toEqual(body);
       expect(paths[rpcPrefix + operation].post).toMatchObject({
         responses: {

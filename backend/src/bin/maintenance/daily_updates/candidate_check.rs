@@ -793,7 +793,6 @@ pub(crate) fn stage_candidate_source(
     for item in [
         "scripts",
         "src",
-        "supabase/functions",
         "supabase/templates",
         "deploy/hostinger/selfhost",
         "deploy/hostinger/supabase/upstream/volumes",
@@ -803,6 +802,18 @@ pub(crate) fn stage_candidate_source(
             fs::remove_dir_all(&dst).map_err(|e| e.to_string())?;
         }
         copy_source_filtered(&source_root.join(item), &dst, Some(&exclude))?;
+    }
+    let functions_dst = scratch.join("supabase/functions");
+    if functions_dst.exists() {
+        fs::remove_dir_all(&functions_dst).map_err(|e| e.to_string())?;
+    }
+    let functions_src = source_root.join("supabase/functions");
+    match fs::symlink_metadata(&functions_src) {
+        Ok(_) => copy_source_filtered(&functions_src, &functions_dst, Some(&exclude))?,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => {
+            return Err(format!("Failed to stat {}: {err}", functions_src.display()));
+        }
     }
     let contracts = "backend/src/contracts";
     let contracts_dst = scratch.join(contracts);
@@ -865,7 +876,15 @@ pub(crate) fn candidate_api_suites(source_root: &Path) -> Result<Vec<String>, St
         .filter(|name| name.ends_with("-api-check.mjs"))
         .collect();
     suites.sort();
-    suites.push("local-invite-check.mjs".to_owned());
+    match fs::symlink_metadata(scripts.join("local-invite-check.mjs")) {
+        Ok(_) => suites.push("local-invite-check.mjs".to_owned()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => {
+            return Err(format!(
+                "Missing candidate API suite local-invite-check.mjs: {err}"
+            ));
+        }
+    }
     for name in &suites {
         let meta = fs::symlink_metadata(scripts.join(name))
             .map_err(|e| format!("Missing candidate API suite {name}: {e}"))?;

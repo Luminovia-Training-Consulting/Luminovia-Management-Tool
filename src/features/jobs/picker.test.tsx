@@ -91,16 +91,20 @@ function mockPicker() {
     response(
       name === "get_my_permissions"
         ? state.permissions
-        : name === "chat_contacts"
-          ? []
-          : name === "create_chat_group"
-            ? "room"
-            : {
-                items: args.p_cursor ? [second] : [first],
-                has_more: !args.p_cursor,
-                next_cursor: args.p_cursor ? null : cursor,
-                selected: args.p_selected_id ? first : null,
-              },
+        : name === "session_directory"
+          ? args?.p_lookup === "roles"
+            ? []
+            : null
+          : name === "chat_contacts"
+            ? []
+            : name === "create_chat_group"
+              ? "room"
+              : {
+                  items: args.p_cursor ? [second] : [first],
+                  has_more: !args.p_cursor,
+                  next_cursor: args.p_cursor ? null : cursor,
+                  selected: args.p_selected_id ? first : null,
+                },
     ),
   );
 }
@@ -422,7 +426,7 @@ it("the Files upload dialog never loads jobs for browsing/personal uploads and c
       expect.any(Function),
     ),
   );
-  expect(state.from.mock.calls).toEqual([["user_roles"]]);
+  expect(state.from).not.toHaveBeenCalled();
 });
 it("topic group creation does not request offers and participant creation submits the real job binding after course validation", async () => {
   mockPicker();

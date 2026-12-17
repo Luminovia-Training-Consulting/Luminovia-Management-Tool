@@ -44,19 +44,7 @@ install_trivy() {
 }
 
 scan_dependencies() {
-  local npm_status=0 status=0
-  npm audit --package-lock-only --audit-level=low || npm_status=$?
-  install_trivy || return 1
-  node scripts/security-runtime-inventory.mjs edge-sbom > "$scratch/edge.cdx.json" || return 1
-  "${trivy[@]}" sbom --scanners vuln --ignorefile /dev/null --exit-code "$findings_code" \
-    --format json --output "$scratch/edge-vulnerabilities.json" "$scratch/edge.cdx.json" || status=$?
-  if [[ "$status" != 0 && "$status" != "$findings_code" ]]; then
-    printf 'Edge advisory scan did not complete (exit %s).\n' "$status" >&2
-    return 1
-  fi
-  node scripts/security-runtime-inventory.mjs verify-edge-report \
-    "$scratch/edge.cdx.json" "$scratch/edge-vulnerabilities.json" || return 1
-  [[ "$npm_status" == 0 && "$status" == 0 ]]
+  npm audit --package-lock-only --audit-level=low
 }
 
 scan_images() {

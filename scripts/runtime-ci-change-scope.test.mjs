@@ -94,7 +94,8 @@ test("ordinary frontend and static changes use standard acceptance, including mi
 test("backend, private access, shared state, tooling and unknown paths always require full acceptance", () => {
     for (const path of [
         "supabase/migrations/20261116120000_change.sql",
-        "supabase/functions/invite/index.ts",
+        "supabase/templates/invite.html",
+        "backend/src/bin/luminovia-worker.rs",
         "deploy/hostinger/supabase/images.lock.json",
         ".github/workflows/ci.yml",
         ".github/rulesets/checks.json",
@@ -459,7 +460,7 @@ test("main, manual, missing events and unrecognized event types always use full 
 });
 
 test("requested profiles, labels and supplied changed paths cannot replace the actual risky merge diff", () => {
-    const fixture = mergeGit({diff: "supabase/functions/invite/index.ts\0"});
+    const fixture = mergeGit({diff: "backend/src/bin/luminovia-worker.rs\0"});
     const result = detectChangeScope({
         ...draftEvent().options,
         eventName: "pull_request",

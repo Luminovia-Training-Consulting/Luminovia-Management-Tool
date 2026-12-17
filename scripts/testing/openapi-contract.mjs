@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {z} from "zod";
-import {accountOpenApi} from "../../supabase/functions/accounts/openapi.ts";
+import accountOpenApi from "../../backend/src/contracts/accounts.json" with {type: "json"};
 import {portalOpenApi} from "../../src/features/developer-api/contract.ts";
 
 const {paths} = portalOpenApi("https://portal.example.invalid");

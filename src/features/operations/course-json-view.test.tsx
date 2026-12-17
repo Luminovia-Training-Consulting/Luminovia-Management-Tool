@@ -20,10 +20,12 @@ import { CourseJsonViewButton } from "./course-json-view";
 const app = vi.hoisted(() => ({
   checked: vi.fn(),
   rpc: vi.fn(),
+  nativeRpc: vi.fn(),
   setHeader: vi.fn(),
   abortSignal: vi.fn(),
   download: vi.fn(),
 }));
+vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc: app.nativeRpc }) }));
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "reader" } } }),
 }));
@@ -141,34 +143,26 @@ it("keeps exam planning and portable topic labels in the owned template export",
     prerequisites: "None",
     exam_required: true,
   };
-  const query = {
-    select: vi.fn().mockReturnThis(),
-    eq: vi.fn().mockReturnThis(),
-    limit: vi.fn().mockReturnThis(),
-    setHeader: vi.fn().mockReturnThis(),
-    abortSignal: vi.fn().mockReturnThis(),
-    single: vi.fn().mockResolvedValue({
-      data: {
-        ...template,
-        course_template_topics: [
-          {
-            topics: { ...topic, id: "source-topic", aliases: ["source alias"] },
-          },
-        ],
-        planning_budget: { total_amount: 950 },
-      },
-      error: null,
-    }),
-  };
-  const from = vi.fn().mockReturnValue(query);
+  const from = vi.fn();
   app.checked.mockResolvedValue({
     client: { rpc: app.rpc, from },
     session: { access_token: "fictional-current-token" },
   });
-  app.abortSignal.mockResolvedValue({
-    data: [{ id: companyId, name: "Fictional company" }],
+  const response = Promise.resolve({
+    data: {
+      format: "luminovia.course",
+      version: 1,
+      organisation_name: "Fictional company",
+      course: { ...template, topics: [topic] },
+    },
     error: null,
   });
+  app.nativeRpc.mockReturnValue(
+    Object.assign(response, {
+      setHeader: app.setHeader,
+      abortSignal: app.abortSignal,
+    }),
+  );
   renderExport({ templateId: run, organisationId: companyId });
   fireEvent.click(
     screen.getByRole("button", { name: "Download course template as JSON" }),
@@ -184,17 +178,16 @@ it("keeps exam planning and portable topic labels in the owned template export",
       `luminovia-course-${run}.json`,
     ),
   );
-  expect(query.eq.mock.calls).toEqual([
-    ["id", run],
-    ["owner_organisation_id", companyId],
-  ]);
-  expect(app.rpc).toHaveBeenCalledWith("client_organisations");
-  expect(query.select).toHaveBeenCalledWith(
-    "title,description,syllabus,prerequisites,exam_required,course_template_topics(topics(kind,label_de,label_en))",
-  );
-  expect(query.limit).toHaveBeenCalledWith(51, {
-    referencedTable: "course_template_topics",
+  expect(app.nativeRpc).toHaveBeenCalledWith("course_library", {
+    p_lookup: "export",
+    company: companyId,
+    template: run,
   });
+  expect(app.setHeader).toHaveBeenCalledWith(
+    "Authorization",
+    "Bearer fictional-current-token",
+  );
+  expect(from).not.toHaveBeenCalled();
 });
 
 it("exports the owned schedule as a package the company import reader can reopen", async () => {
@@ -210,43 +203,32 @@ it("exports the owned schedule as a package the company import reader can reopen
     prerequisites: "None",
     exam_required: true,
   };
-  const query = {
-    select: vi.fn().mockReturnThis(),
-    eq: vi.fn().mockReturnThis(),
-    order: vi.fn().mockReturnThis(),
-    limit: vi.fn().mockReturnThis(),
-    setHeader: vi.fn().mockReturnThis(),
-    abortSignal: vi.fn().mockReturnThis(),
-    single: vi.fn().mockResolvedValue({
-      data: {
-        id: run,
-        organisation_id: companyId,
-        time_zone: view.time_zone,
-        delivery_type: view.delivery_type,
-        teaching_language: "de",
-        venue: "https://example.invalid/private",
-        course_templates: {
-          ...course,
-          course_template_topics: [
-            { topics: { ...topic, id: "source-topic" } },
-          ],
-          private_file_id: "private",
-        },
-        course_sessions: [{ ...session, attendance: "present" }],
-        customers: [{ other_company: true }],
-      },
-      error: null,
-    }),
-  };
-  const from = vi.fn().mockReturnValue(query);
+  const from = vi.fn();
   app.checked.mockResolvedValue({
     client: { rpc: app.rpc, from },
     session: { access_token: "fictional-current-token" },
   });
-  app.abortSignal.mockResolvedValue({
-    data: [{ id: companyId, name: "Fictional company" }],
+  const response = Promise.resolve({
+    data: {
+      format: "luminovia.course",
+      version: 1,
+      organisation_name: "Fictional company",
+      course: { ...course, topics: [topic] },
+      run: {
+        time_zone: view.time_zone,
+        delivery_type: view.delivery_type,
+        teaching_language: "de",
+        sessions: [session],
+      },
+    },
     error: null,
   });
+  app.nativeRpc.mockReturnValue(
+    Object.assign(response, {
+      setHeader: app.setHeader,
+      abortSignal: app.abortSignal,
+    }),
+  );
   renderExport({ run, organisationId: companyId });
   fireEvent.click(
     screen.getByRole("button", { name: "Export course for import" }),
@@ -270,17 +252,12 @@ it("exports the owned schedule as a package the company import reader can reopen
     },
   });
   expect(companyCourseJsonRejection(reopened)).toBeUndefined();
-  expect(from).toHaveBeenCalledWith("course_runs");
-  expect(query.eq.mock.calls).toEqual([
-    ["id", run],
-    ["organisation_id", companyId],
-  ]);
-  expect(query.limit).toHaveBeenCalledWith(61, {
-    referencedTable: "course_sessions",
+  expect(app.nativeRpc).toHaveBeenCalledWith("course_library", {
+    p_lookup: "export",
+    company: companyId,
+    run,
   });
-  expect(query.limit).toHaveBeenCalledWith(51, {
-    referencedTable: "course_templates.course_template_topics",
-  });
+  expect(from).not.toHaveBeenCalled();
 });
 
 it("refuses a company package before reading the course when current membership is missing", async () => {
@@ -289,7 +266,16 @@ it("refuses a company package before reading the course when current membership 
     client: { rpc: app.rpc, from },
     session: { access_token: "fictional-current-token" },
   });
-  app.abortSignal.mockResolvedValue({ data: [], error: null });
+  const response = Promise.resolve({
+    data: null,
+    error: { code: "42501", message: "forbidden" },
+  });
+  app.nativeRpc.mockReturnValue(
+    Object.assign(response, {
+      setHeader: app.setHeader,
+      abortSignal: app.abortSignal,
+    }),
+  );
   const select = renderExport({ run, organisationId: companyId });
   fireEvent.click(
     screen.getByRole("button", { name: "Export course for import" }),
@@ -306,8 +292,26 @@ it("refuses a company package before reading the course when current membership 
 });
 
 it("keeps the next company course export available while an abandoned export finishes", async () => {
-  const directory = {
-    data: [{ id: companyId, name: "Fictional company" }],
+  const pkg = {
+    data: {
+      format: "luminovia.course",
+      version: 1,
+      organisation_name: "Fictional company",
+      course: {
+        title: view.title,
+        description: view.description,
+        syllabus: view.syllabus,
+        prerequisites: "None",
+        exam_required: true,
+        topics: [],
+      },
+      run: {
+        time_zone: view.time_zone,
+        delivery_type: view.delivery_type,
+        teaching_language: "de",
+        sessions: [session],
+      },
+    },
     error: null,
   };
   const from = vi.fn();
@@ -315,10 +319,14 @@ it("keeps the next company course export available while an abandoned export fin
     client: { rpc: app.rpc, from },
     session: { access_token: "fictional-current-token" },
   });
-  let finish!: (result: typeof directory) => void;
-  app.abortSignal.mockReturnValueOnce(
-    new Promise((resolve) => {
-      finish = resolve;
+  let finish!: (result: typeof pkg) => void;
+  const pending = new Promise<typeof pkg>((resolve) => {
+    finish = resolve;
+  });
+  app.nativeRpc.mockReturnValueOnce(
+    Object.assign(pending, {
+      setHeader: app.setHeader,
+      abortSignal: app.abortSignal,
     }),
   );
   const select = renderExport({ run, organisationId: companyId });
@@ -335,7 +343,7 @@ it("keeps the next company course export available while an abandoned export fin
   ).toBeEnabled();
 
   await act(async () => {
-    finish(directory);
+    finish(pkg);
   });
   expect(screen.queryByRole("alert")).toBeNull();
   expect(from).not.toHaveBeenCalled();

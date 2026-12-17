@@ -23,7 +23,6 @@ const requiredChecks = [
     ["Actual isolated selfhost image compatibility", 15368],
     ["PR metadata", 15368],
     ["CodeQL (javascript-typescript)", 15368],
-    ["CodeQL (python)", 15368],
     ["CodeQL (actions)", 15368],
     ["Dependency review", 15368],
     ["CodeQL", 57789],
@@ -95,7 +94,7 @@ function assertPolicy({history, review, checks}) {
     ]);
 }
 
-test("main source grants only Carina a PR-only review exception and preserves all fifteen checks/signatures", () => {
+test("main source grants only Carina a PR-only review exception and preserves all fourteen checks/signatures", () => {
     assertPolicy(readPolicies());
 });
 
@@ -202,9 +201,9 @@ for (const [name, mutate] of [
             ).integration_id = 15368),
     ],
     [
-        "duplicate status instead of the fifteenth context",
+        "duplicate status instead of the fourteenth context",
         (p) =>
-            (p.checks.rules[0].parameters.required_status_checks[14] =
+            (p.checks.rules[0].parameters.required_status_checks[13] =
                 structuredClone(
                     p.checks.rules[0].parameters.required_status_checks[0],
                 )),

@@ -221,7 +221,7 @@ function EventForm({
           String(error.code),
         )
       )
-        throw new Error("event_changed");
+        throw new Error("event_changed", { cause: error });
       throw error;
     }
   }

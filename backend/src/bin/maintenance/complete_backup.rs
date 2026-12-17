@@ -19,7 +19,7 @@ use std::{
     path::{Component, Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
     thread,
-    time::{Duration, Instant, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 #[cfg(unix)]
@@ -1552,7 +1552,7 @@ fn entry_metadata_fields(state: &fs::Metadata, is_dir: bool) -> (u32, u64, u64, 
         let mtime = state
             .modified()
             .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_secs());
         (mode, 0, 0, mtime)
     }

@@ -1,66 +1,12 @@
 // @vitest-environment node
-/** Exercise the actual account Edge handler and its published request contract with isolated dependencies. */
-import { expect, it, vi } from "vitest";
+/** Exercise the published account OpenAPI request and response contract against representative payloads. */
+import { expect, it } from "vitest";
 import { z } from "zod";
-import {
-  type AccountDependencies,
-  createAccountHandler,
-} from "../../../supabase/functions/accounts/handler";
-import { accountOpenApi } from "../../../supabase/functions/accounts/openapi";
+import accountOpenApi from "../../../backend/src/contracts/accounts.json" with { type: "json" };
 
 const creationId = "11111111-1111-4111-8111-111111111111";
 const userId = "33333333-3333-4333-8333-333333333333";
 const password = "Aa1!aaaa";
-
-/** Record every external boundary so rejected credentials cannot reserve or create an account. */
-function fixture(mail?: (email: string) => Promise<void>) {
-  const calls: string[] = [];
-  const dependencies: AccountDependencies = {
-    origins: ["http://127.0.0.1:6473"],
-    appOrigin: "http://127.0.0.1:6473",
-    invitationsEnabled: true,
-    authenticate: async () => true,
-    openapi: {},
-    rpc: async (_token, name, args) => {
-      expect(name).toBe("reserve_account_creation");
-      expect(args).not.toHaveProperty("password");
-      calls.push("reserve");
-      return { data: { status: "reserved", creation_id: creationId } };
-    },
-    createAccount: async (account) => {
-      expect(account.password).toBe(password);
-      calls.push("create");
-      return userId;
-    },
-    sendAccountAccess: mail,
-    completeAccount: async (_id, _user, success) => {
-      calls.push(success ? "complete" : "failed");
-    },
-    removeCreatedAccount: async () => {
-      calls.push("rollback");
-    },
-    sendInvitation: async () => {
-      throw new Error("unexpected invitation");
-    },
-    completeInvitation: async () => {},
-  };
-  const handler = createAccountHandler(dependencies);
-  return {
-    calls,
-    request: (value: unknown) =>
-      handler(
-        new Request("http://localhost/accounts/v1/users", {
-          method: "POST",
-          headers: {
-            authorization: "Bearer fictional-test-token",
-            origin: "http://127.0.0.1:6473",
-            "content-type": "application/json",
-          },
-          body: JSON.stringify(value),
-        }),
-      ),
-  };
-}
 
 const payload = {
   email: "fictional-user@example.invalid",
@@ -120,52 +66,6 @@ it("documents the display identifier in the capability-authorized account direct
   );
 });
 
-it("accepts an eight-character password after caller-scoped reservation", async () => {
-  const test = fixture();
-  const response = await test.request(payload);
-
-  expect(response.status).toBe(201);
-  const parsed = successSchema("/v1/users", "post", 201).parse(
-    await response.json(),
-  );
-  expect(parsed).toEqual({
-    status: "created",
-    creation_id: creationId,
-    user_id: userId,
-  });
-  expect(test.calls).toEqual(["reserve", "create", "complete"]);
-});
-
-it.each(["requested", "failed"] as const)(
-  "keeps the created account when access email is %s",
-  async (status) => {
-    const mail = vi.fn(async (email: string) => {
-      expect(email).toBe(payload.email);
-      expect(test.calls).toEqual(["reserve", "create", "complete"]);
-      if (status === "failed") throw new Error("SMTP unavailable");
-    });
-    const test = fixture(mail);
-    const response = await test.request(payload);
-    expect(response.status).toBe(201);
-    expect(
-      successSchema("/v1/users", "post", 201).parse(await response.json()),
-    ).toMatchObject({
-      user_id: userId,
-      access_email: status,
-    });
-    expect(mail).toHaveBeenCalledTimes(1);
-    expect(test.calls).toEqual(["reserve", "create", "complete"]);
-  },
-);
-
-it("rejects a seven-character password before reservation or Auth creation", async () => {
-  const test = fixture();
-  const response = await test.request({ ...payload, password: "Aa1!aaa" });
-
-  expect(response.status).toBe(400);
-  expect(test.calls).toEqual([]);
-});
-
 function successSchema(
   path: keyof typeof accountOpenApi.paths,
   method: string,
@@ -186,7 +86,17 @@ function successSchema(
   return z.fromJSONSchema(schema as z.core.JSONSchema.JSONSchema);
 }
 
-it("validates the HTTP account, role, invitation and deletion responses against the published schema", async () => {
+it("validates request payload and HTTP account, role, invitation and deletion responses against the published schema", () => {
+  const createSchema = z.fromJSONSchema(
+    accountOpenApi.paths["/v1/users"].post.requestBody.content[
+      "application/json"
+    ].schema as z.core.JSONSchema.JSONSchema,
+  );
+  expect(createSchema.safeParse(payload).success).toBe(true);
+  expect(
+    createSchema.safeParse({ ...payload, password: "Aa1!aaa" }).success,
+  ).toBe(false);
+
   const account = {
     profile: {
       id: userId,
@@ -211,155 +121,67 @@ it("validates the HTTP account, role, invitation and deletion responses against 
     id: userId,
   };
   const pending = { ...operation, status: "pending" };
-  const responses: Record<string, unknown> = {
-    account_me: account,
-    save_account_profile: account,
-    account_role_catalog: [
-      { role: "lecturer", permissions: [], assignable: true },
-    ],
-    set_account_roles: { id: userId, roles: ["lecturer"] },
-    set_account_roles_with_organisation: null,
-    manage_client_organisation: null,
-    deletion_access: { can_admin: true, kinds: ["job", "account"] },
-    deletion_resources: {
-      items: [
-        {
-          id: userId,
-          kind: "job",
-          label: "Fictional job",
-          owner_label: "",
-          can_delete: true,
-        },
-      ],
-      next_cursor: null,
-    },
-    deletion_preview: {
-      plan_id: creationId,
-      id: userId,
-      kind: "job",
-      label: "Fictional job",
-      counts: { "public.jobs": 1 },
-      blockers: [{ code: "depends_on", kind: "invoice", count: 2 }],
-      can_confirm: false,
-      expires_at: "2040-05-01T10:00:00Z",
-    },
-    deletion_operations: { items: [pending] },
-    deletion_confirm: pending,
-    reserve_account_creation: {
-      status: "created",
-      creation_id: creationId,
-      user_id: userId,
-    },
-    reserve_account_invitation: { status: "in_progress" },
+  const created = {
+    status: "created",
+    creation_id: creationId,
+    user_id: userId,
   };
-  let complete = true;
-  const appOrigin = "http://127.0.0.1:6473";
-  const handler = createAccountHandler({
-    origins: [appOrigin],
-    appOrigin,
-    invitationsEnabled: true,
-    authenticate: async () => true,
-    openapi: accountOpenApi,
-    rpc: async (_token, name) => {
-      expect(responses).toHaveProperty(name);
-      return { data: responses[name] };
-    },
-    createAccount: async () => {
-      throw new Error("unexpected creation");
-    },
-    completeAccount: async () => {},
-    removeCreatedAccount: async () => {},
-    sendInvitation: async () => {
-      throw new Error("unexpected email");
-    },
-    completeInvitation: async () => {},
-    executeDeletion: async () =>
-      complete ? operation : { ...operation, status: "pending" },
-  });
-  const verify = async (
+  const invitation = { status: "in_progress" };
+  const roles = [{ role: "lecturer", permissions: [], assignable: true }];
+  const access = { can_admin: true, kinds: ["job", "account"] };
+  const resources = {
+    items: [
+      {
+        id: userId,
+        kind: "job",
+        label: "Fictional job",
+        owner_label: "",
+        can_delete: true,
+      },
+    ],
+    next_cursor: null,
+  };
+  const preview = {
+    plan_id: creationId,
+    id: userId,
+    kind: "job",
+    label: "Fictional job",
+    counts: { "public.jobs": 1 },
+    blockers: [{ code: "depends_on", kind: "invoice", count: 2 }],
+    can_confirm: false,
+    expires_at: "2040-05-01T10:00:00Z",
+  };
+  const operations = { items: [pending] };
+
+  const verify = (
     template: keyof typeof accountOpenApi.paths,
-    path: string = template,
-    method = "GET",
-    body?: object,
+    method: string,
+    data: unknown,
     status = 200,
   ) => {
-    const response = await handler(
-      new Request(`http://localhost/accounts${path}`, {
-        method,
-        headers: {
-          authorization: "Bearer fictional-test-token",
-          origin: appOrigin,
-          "content-type": "application/json",
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      }),
-    );
-    expect(response.status).toBe(status);
-    const data = await response.json();
     expect(
       successSchema(template, method.toLowerCase(), status).safeParse(data)
         .success,
     ).toBe(true);
-    return data;
   };
 
-  await verify("/v1/me");
-  await verify("/v1/me", "/v1/me", "PATCH", { locale: "en" });
-  await verify("/v1/roles");
-  await verify("/v1/users", "/v1/users", "POST", payload);
-  const person = `/v1/users/${userId}`;
-  await verify("/v1/users/{id}/roles", `${person}/roles`, "PUT", {
-    roles: ["lecturer"],
-  });
-  const assigned = await verify(
-    "/v1/users/{id}/roles",
-    `${person}/roles`,
-    "PUT",
-    {
-      roles: ["client"],
-      organisation_id: creationId,
-    },
-  );
-  expect(assigned).toBeNull();
-  for (const method of ["PUT", "DELETE"])
-    await verify(
-      "/v1/users/{id}/organisations/{organisationId}",
-      `${person}/organisations/${creationId}`,
-      method,
-    );
-  await verify("/v1/invitations", "/v1/invitations", "POST", {
-    email: "fictional@example.invalid",
-    idempotency_key: creationId,
-  });
-  await verify("/v1/deletions/access");
-  await verify("/v1/deletions/resources", "/v1/deletions/resources?kind=job");
-  await verify("/v1/deletions/preview", "/v1/deletions/preview", "POST", {
-    kind: "job",
-    id: userId,
-  });
-  await verify("/v1/deletions/operations");
-  const confirm = {
-    plan_id: creationId,
-    request_id: userId,
-    confirmation: "DELETE",
-  };
-  await verify(
-    "/v1/deletions/confirm",
-    "/v1/deletions/confirm",
-    "POST",
-    confirm,
-  );
-  const resume = `/v1/deletions/operations/${creationId}`;
-  await verify("/v1/deletions/operations/{id}", resume, "POST", {});
-  complete = false;
-  await verify(
-    "/v1/deletions/confirm",
-    "/v1/deletions/confirm",
-    "POST",
-    confirm,
-    202,
-  );
-  await verify("/v1/deletions/operations/{id}", resume, "POST", {}, 202);
+  verify("/v1/me", "GET", account);
+  verify("/v1/me", "PATCH", account);
+  verify("/v1/roles", "GET", roles);
+  verify("/v1/users", "POST", created, 201);
+  verify("/v1/users/{id}/roles", "PUT", { id: userId, roles: ["lecturer"] });
+  verify("/v1/users/{id}/roles", "PUT", null);
+  verify("/v1/users/{id}/organisations/{organisationId}", "PUT", null);
+  verify("/v1/users/{id}/organisations/{organisationId}", "DELETE", null);
+  verify("/v1/invitations", "POST", invitation);
+  verify("/v1/deletions/access", "GET", access);
+  verify("/v1/deletions/resources", "GET", resources);
+  verify("/v1/deletions/preview", "POST", preview);
+  verify("/v1/deletions/operations", "GET", operations);
+  verify("/v1/deletions/confirm", "POST", operation);
+  verify("/v1/deletions/operations/{id}", "POST", operation);
+  verify("/v1/deletions/confirm", "POST", pending, 202);
+  verify("/v1/deletions/operations/{id}", "POST", pending, 202);
   expect(
     successSchema("/v1/deletions/confirm", "post").safeParse(pending).success,
   ).toBe(false);

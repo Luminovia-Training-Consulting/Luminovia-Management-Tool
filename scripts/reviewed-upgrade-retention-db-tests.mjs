@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { gunzipSync } from "node:zlib";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { migrationPlanner, withMigrationWorkspace } from "./migration-history.mjs";
@@ -14,10 +14,6 @@ import {
   withTestDatabase,
 } from "./testing/database.mjs";
 
-const updaterPath = fileURLToPath(
-  new URL("../deploy/hostinger/updates/updater.py", import.meta.url),
-);
-
 const {updater: queries} = JSON.parse(execFileSync(migrationPlanner(), ["capture-plan"], {
   encoding: "utf8", env: {},
 }));
@@ -26,36 +22,26 @@ const {bootstrap} = JSON.parse(execFileSync(migrationPlanner(), ["maintenance-qu
   encoding: "utf8", env: {},
 }));
 
-// Use the same inventory and transaction envelope as the installed controller.
-function pendingCommands(paths, history) {
-  const compressed = execFileSync(
-    "python3",
-    [
-      "-B",
-      "-c",
-      `import gzip,importlib.util,json,sys
-from pathlib import Path
-spec=importlib.util.spec_from_file_location('reviewed_controller',sys.argv[1])
-u=importlib.util.module_from_spec(spec);spec.loader.exec_module(u)
-r=json.load(sys.stdin)
-manifest = {'migrations': [{'version': Path(path).name[:14], 'path': path} for path in r['paths']]}
-updater = u.Updater(r['scratch'])
-pending = updater.migration_inventory('/', manifest, u.Updater.parse_history(r['history']), operator_reviewed=True)
-payload=json.dumps([[version, u.migration_sql(source, version, name, operator_reviewed=True, queries=r['queries'])] for version, name, source in pending]).encode()
-sys.stdout.buffer.write(gzip.compress(payload,compresslevel=1))`,
-      updaterPath,
-    ],
-    {
-      input: JSON.stringify({
-        paths,
-        history,
-        queries,
-        scratch: "/nonexistent-luminovia-upgrade-fixture",
-      }),
-      maxBuffer: 16 * 1024 * 1024,
-    },
+// Use the Rust migration planner's transaction and history envelope.
+async function pendingCommands(tree, names, historyOutput) {
+  const applied = new Set(
+    historyOutput
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map((line) => JSON.parse(line).version),
   );
-  return JSON.parse(gunzipSync(compressed, { maxOutputLength: 32 * 1024 * 1024 }).toString("utf8"));
+  const sources = new Map();
+  for (const name of names) {
+    if (applied.has(name.slice(0, 14))) continue;
+    const source = await readFile(join(tree, "supabase", "migrations", name), "utf8");
+    const wrapped = execFileSync(
+      migrationPlanner(),
+      ["maintenance-replay", name, "240000"],
+      { input: source, encoding: "utf8", env: {}, maxBuffer: 32 * 1024 * 1024 },
+    );
+    sources.set(name, wrapped);
+  }
+  return sources;
 }
 
 // The installed updater reads actual files from a release tree. Reuse
@@ -82,14 +68,11 @@ const runUpgrade = (tree) => withTestDatabase(
     await sql(bootstrap);
     const history = () => sql(queries.history);
     const apply = async (names) => {
-      const paths = names.map((name) => join(tree, "supabase", "migrations", name));
-      const commands = pendingCommands(paths, await history());
-      if (commands.length) {
-        const sources = new Map(commands);
-        assert.equal(sources.size, commands.length, "Duplicate updater version");
+      const sources = await pendingCommands(tree, names, await history());
+      if (sources.size) {
         await replayFixtureHistory(container, database, { sources });
       }
-      return commands.length;
+      return sources.size;
     };
     if (process.argv.includes("--fresh")) {
       assert.equal(await apply(files), files.length);

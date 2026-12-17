@@ -37,6 +37,8 @@ use std::{
 
 #[cfg(unix)]
 use rustix::fs::{FlockOperation, flock};
+#[cfg(unix)]
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 
 const MAX_STATE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_ACTIVATION_PLAN_BYTES: usize = 10 * 1024 * 1024;

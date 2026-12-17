@@ -12,7 +12,69 @@ import { setTimeout } from "node:timers/promises";
 import { connect as connectTls } from "node:tls";
 import { promisify } from "node:util";
 import { academyOpenApi } from "../../src/features/developer-api/academy-contract.ts";
-import { serveAcademyPwaAsset } from "../../supabase/functions/files/academy-pwa-assets.ts";
+
+const pwaImageVariants = new Set(["icon_192", "icon_512", "maskable_512"]);
+
+/** Mirror the public Rust asset gateway for PWA manifest and icon requests. */
+async function serveAcademyPwaAsset(method, searchParams, loaders) {
+  if (method !== "GET" && method !== "HEAD") return null;
+  const mode = searchParams.get("mode");
+  if (mode !== "academy-pwa-manifest" && mode !== "academy-pwa-image") {
+    return null;
+  }
+  const headers = {
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+  };
+  if (mode === "academy-pwa-manifest") {
+    const entries = [...searchParams.entries()];
+    const brand = entries.length === 1 ? await loaders.manifest() : null;
+    if (!brand) return { status: 404, headers, body: Buffer.alloc(0) };
+    const manifest = {
+      id: "/",
+      start_url: "/",
+      scope: "/",
+      display: "standalone",
+      name: brand.name,
+      short_name: brand.short_name,
+      description: brand.name,
+      theme_color: brand.theme_color,
+      background_color: "#f8f5ee",
+      icons: [
+        { sizes: "192x192", type: "image/png", src: `/backend/functions/v1/files?mode=academy-pwa-image&variant=icon_192&version=${brand.version}` },
+        { sizes: "512x512", type: "image/png", src: `/backend/functions/v1/files?mode=academy-pwa-image&variant=icon_512&version=${brand.version}` },
+        { sizes: "512x512", purpose: "maskable", type: "image/png", src: `/backend/functions/v1/files?mode=academy-pwa-image&variant=maskable_512&version=${brand.version}` },
+      ],
+    };
+    return {
+      status: 200,
+      headers: { ...headers, "Content-Type": "application/manifest+json; charset=utf-8" },
+      body: Buffer.from(JSON.stringify(manifest), "utf8"),
+    };
+  }
+  const variant = searchParams.get("variant");
+  const versionRaw = searchParams.get("version");
+  const expectedParams = versionRaw === null ? 2 : 3;
+  const version =
+    versionRaw === null
+      ? null
+      : /^[1-9][0-9]{0,9}$/.test(versionRaw) && Number(versionRaw) <= 0x7fffffff
+        ? Number(versionRaw)
+        : NaN;
+  const encoded =
+    pwaImageVariants.has(variant) &&
+    [...searchParams.entries()].length === expectedParams &&
+    !Number.isNaN(version)
+      ? await loaders.image(variant, version)
+      : null;
+  if (!encoded) return { status: 404, headers, body: Buffer.alloc(0) };
+  return {
+    status: 200,
+    headers: { ...headers, "Content-Type": "image/png" },
+    body: Buffer.from(encoded, "base64"),
+  };
+}
 
 const exec = promisify(execFile);
 const [binary, browser, manifestFile, origin, localPort, envoyBinary] =
@@ -149,8 +211,8 @@ const upstream = createServer(async (request, response) => {
       },
     );
     if (asset) {
-      response.writeHead(asset.status, Object.fromEntries(asset.headers));
-      response.end(Buffer.from(await asset.arrayBuffer()));
+      response.writeHead(asset.status, asset.headers);
+      response.end(asset.body);
       return;
     }
   }

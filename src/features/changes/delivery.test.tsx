@@ -104,8 +104,10 @@ beforeEach(async () => {
   state.online = true;
   state.download.mockReset();
   state.rpc.mockReset();
-  state.rpc.mockImplementation((name: string) => {
+  state.rpc.mockImplementation((name: string, args?: { p_lookup?: string }) => {
     if (name === "get_my_permissions") return response([]);
+    if (name === "session_directory" && args?.p_lookup === "roles")
+      return response(state.roles);
     if (name === "delivery_session") return response(item);
     if (name === "delivery_history")
       return response({
@@ -138,8 +140,10 @@ const lesson: LessonLogItem = {
 
 it("links from the default class log and signs the reviewed input against its server version", async () => {
   let current = lesson;
-  state.rpc.mockImplementation((name: string) => {
+  state.rpc.mockImplementation((name: string, args?: { p_lookup?: string }) => {
     if (name === "get_my_permissions") return response([]);
+    if (name === "session_directory" && args?.p_lookup === "roles")
+      return response(state.roles);
     if (name === "course_lesson_log_list")
       return response({ items: [current], has_more: false });
     if (name === "course_lesson_log_detail") return response(current);
@@ -287,8 +291,10 @@ it("shows historical events in the time zone of their recorded revision", async 
 });
 
 it("recovers from a session that became unavailable after the lecturer opened the list", async () => {
-  state.rpc.mockImplementation((name: string) => {
+  state.rpc.mockImplementation((name: string, args?: { p_lookup?: string }) => {
     if (name === "get_my_permissions") return response([]);
+    if (name === "session_directory" && args?.p_lookup === "roles")
+      return response(state.roles);
     if (name === "delivery_sessions")
       return response({ items: [item], has_more: false });
     if (name === "delivery_session")
@@ -347,10 +353,10 @@ it("groups progress by course and local teaching day using confirmed minutes", a
   };
   const other = { ...submitted, title: "Another fictional course" };
   const respond = state.rpc.getMockImplementation()!;
-  state.rpc.mockImplementation((name: string) =>
+  state.rpc.mockImplementation((name: string, args: unknown) =>
     name === "delivery_sessions"
       ? response({ items: [confirmed, later, other], has_more: true })
-      : respond(name),
+      : respond(name, args),
   );
   mount("/delivery?view=evidence");
 
@@ -383,8 +389,10 @@ it("retains the selected audience and page when returning from a delivery record
     title: "Earlier page",
   };
   state.rpc.mockImplementation(
-    (name: string, args?: { p_before_id?: string }) => {
+    (name: string, args?: { p_before_id?: string; p_lookup?: string }) => {
       if (name === "get_my_permissions") return response(["courses.manage"]);
+      if (name === "session_directory" && args?.p_lookup === "roles")
+        return response(state.roles);
       if (name === "delivery_sessions")
         return args?.p_before_id === firstPageItem.session_id
           ? response({ items: [item], has_more: false })
@@ -596,7 +604,7 @@ it("downloads a fresh authorized page with exact times, stable codes and escaped
   let refresh = false;
   state.rpc.mockImplementation(
     (name: string, args: { p_before_id?: string }) => {
-      if (name !== "delivery_sessions") return respond(name);
+      if (name !== "delivery_sessions") return respond(name, args);
       if (args.p_before_id === session)
         return response({
           items: [refresh ? refreshed : secondPage],
@@ -646,8 +654,8 @@ it("discards the cached list if the current export read is denied", async () => 
   const user = userEvent.setup();
   const respond = state.rpc.getMockImplementation()!;
   let revoked = false;
-  state.rpc.mockImplementation((name: string) => {
-    if (name !== "delivery_sessions") return respond(name);
+  state.rpc.mockImplementation((name: string, args: unknown) => {
+    if (name !== "delivery_sessions") return respond(name, args);
     return revoked
       ? response(null, { code: "42501" })
       : response({ items: [item], has_more: false });
@@ -677,7 +685,7 @@ it("does not download a delayed response after switching views", async () => {
   });
   const page = { items: [item], has_more: false };
   state.rpc.mockImplementation((name: string, args: { p_scope?: string }) => {
-    if (name !== "delivery_sessions") return respond(name);
+    if (name !== "delivery_sessions") return respond(name, args);
     if (args.p_scope === "customer")
       return response({ items: [], has_more: false });
     if (!delay) return response(page);
@@ -710,10 +718,10 @@ it("does not download a delayed response after switching views", async () => {
 it("labels the export in German and disables it while offline", async () => {
   await i18n.changeLanguage("de");
   const respond = state.rpc.getMockImplementation()!;
-  state.rpc.mockImplementation((name: string) =>
+  state.rpc.mockImplementation((name: string, args: unknown) =>
     name === "delivery_sessions"
       ? response({ items: [item], has_more: false })
-      : respond(name),
+      : respond(name, args),
   );
   state.online = false;
   mount("/delivery?view=evidence");

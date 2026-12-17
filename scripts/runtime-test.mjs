@@ -291,82 +291,9 @@ try {
             "--omit=dev",
             "--audit-level=low",
         ]);
-        const functions = join(scratch, "supabase/functions");
-        const handlerTests = [];
-        const entries = [];
-
-        /** Discovers delivered Edge entry points and tests recursively so new functions do not silently escape verification. */
-        function find(path) {
-            for (const entry of readdirSync(path, {withFileTypes: true})) {
-                const child = join(path, entry.name);
-                if (entry.isDirectory()) find(child);
-                else if (entry.name.endsWith("_test.ts")) handlerTests.push(child);
-                else if (entry.name === "index.ts") entries.push(child);
-            }
-        }
-
-        if (existsSync(functions)) find(functions);
-        // Pinned npm: imports and control-character rejection are intentional here.
-        // Promise-shaped test doubles may be async without awaiting real I/O; keep
-        // require-await active on production Edge source and relax it only in tests.
-        if (entries.length)
-            await step("Edge source lint", process.execPath, [
-                join(scratch, "node_modules/deno/bin.cjs"),
-                "lint",
-                "--rules-exclude=no-import-prefix,no-control-regex",
-                "--ignore=**/*_test.ts",
-                functions,
-            ]);
-        if (handlerTests.length) {
-            await step("Edge-Test-Lint", process.execPath, [
-                join(scratch, "node_modules/deno/bin.cjs"),
-                "lint",
-                "--rules-exclude=no-import-prefix,no-control-regex,require-await",
-                ...handlerTests,
-            ]);
-            await step("Edge-Unit-Tests", process.execPath, [
-                join(scratch, "node_modules/deno/bin.cjs"),
-                "test",
-                "--allow-env",
-                `--allow-read=${join(functions, "course-documents/assets")}`,
-                ...handlerTests,
-            ]);
-        }
-        // One Deno invocation checks the entire set and reuses the shared
-        // dependency graph across entry points.
-        if (entries.length)
-            await step("Edge type checks", process.execPath, [
-                join(scratch, "node_modules/deno/bin.cjs"),
-                "check",
-                ...entries.sort(),
-            ]);
-        // Keep release/update safety in the same local command as application QA.
-        await step("SMTP-Benachrichtigungsschutz", "python3", [
-            "-W",
-            "error::ResourceWarning",
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
-            "scripts",
-            "-p",
-            "test_notification_mail_worker.py",
-        ]);
-        await step("Private SMTP relay boundaries", "python3", [
-            "-W",
-            "error::ResourceWarning",
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
-            "scripts",
-            "-p",
-            "test_mail_relay.py",
-        ]);
         // These checks use fixtures and owned proxy containers, never the hosted VM.
         const hosting = join(scratch, "deploy/hostinger");
-        const academyRecovery = existsSync(join(scratch, "deploy/academy/test_recovery.py"));
-        if (academyRecovery || existsSync(join(hosting, "backups"))) {
+        if (existsSync(join(hosting, "backups"))) {
             // The crypto fixtures otherwise skip successfully when their tools are
             // absent. Require real age binaries before claiming complete local QA.
             for (const [label, binary] of [
@@ -380,65 +307,15 @@ try {
                     );
             }
         }
-        if (academyRecovery)
-            await step("Academy encrypted transfer and recovery", "python3", [
-                "-m", "unittest", "discover", "-s", "deploy/academy", "-p", "test_*.py",
-            ]);
         if (existsSync(hosting)) {
-            if (existsSync(join(hosting, "test_reset_live.py"))) {
-                await step("Operator reset guards and recovery", "python3", [
-                    join(hosting, "test_reset_live.py"),
-                ]);
-            }
-            for (const area of ["updates", "maintenance", "backups"])
-                if (existsSync(join(hosting, area)))
-                    await step(`Update and recovery safeguards ${area}`, "python3", [
-                        "-m",
-                        "unittest",
-                        "discover",
-                        "-s",
-                        `deploy/hostinger/${area}`,
-                        "-p",
-                        "test_*.py",
-                    ]);
-            const coursePdfTest = "course-documents.test.mjs";
-            const releaseTests = [
-                ...readdirSync(hosting)
-                    .filter((name) => /^reviewed-.*\.test\.mjs$/.test(name))
-                    .map((name) => `deploy/hostinger/${name}`),
-                ...readdirSync(join(hosting, "updates"))
-                    .filter((name) => name.endsWith(".test.mjs"))
-                    .map((name) => `deploy/hostinger/updates/${name}`),
-                ...readdirSync(join(hosting, "selfhost"))
-                    .filter((name) => name.endsWith(".test.mjs") && name !== coursePdfTest)
-                    .map((name) => `deploy/hostinger/selfhost/${name}`),
-                ...(existsSync(join(hosting, "backups"))
-                    ? readdirSync(join(hosting, "backups"))
-                        .filter((name) => name.endsWith(".test.mjs"))
-                        .map((name) => `deploy/hostinger/backups/${name}`)
-                    : []),
-                ...(existsSync(join(hosting, "maintenance"))
-                    ? readdirSync(join(hosting, "maintenance"))
-                        .filter((name) => name.endsWith(".test.mjs"))
-                        .map((name) => `deploy/hostinger/maintenance/${name}`)
-                    : []),
-            ].sort();
-            await step(
-                "Release packages and reviewed migration plans",
-                process.execPath,
-                ["--test", ...releaseTests],
-            );
             await rustCheck("Private self-hosted gateway routes", "run", "selfhost_check", ["--", "--gateway-routing"]);
-            // Exercise the shipped font in the pinned, read-only Edge Runtime.
-            await step("Self-hosted Edge Runtime course PDF", process.execPath, [
-                "--test", `deploy/hostinger/selfhost/${coursePdfTest}`,
-            ]);
             await step("Caddy access and private boundaries", process.execPath, [
                 "scripts/hostinger-caddy-check.mjs",
             ]);
-            if (existsSync(join(hosting, "backups/test_complete_restore.mjs")))
-                await step("Complete encrypted PostgreSQL and file recovery", process.execPath, [
-                    "deploy/hostinger/backups/test_complete_restore.mjs",
+            if (existsSync(join(hosting, "backups")))
+                await step("Complete encrypted PostgreSQL and file recovery", "cargo", [
+                    "test", "--locked", "--manifest-path", "backend/Cargo.toml",
+                    "--features", "finance-db,calendar-api", "--bin", "luminovia-maintenance",
                 ]);
         }
     }
@@ -526,8 +403,9 @@ try {
             await rustCheck("Owned QA load measurement", "run", "qa_load");
         else
             console.log("QA load exercise disabled. Set LUMINOVIA_QA_LOAD_SESSIONS to 15 or 25 to measure the owned stack.");
-        await step("Real Edge invitation and Mailpit", process.execPath, [
-            "scripts/local-invite-check.mjs",
+        await step("Real invitation and Mailpit", "cargo", [
+            "run", "--quiet", "--locked", "--manifest-path", "backend/Cargo.toml",
+            "--features", "finance-db", "--bin", "luminovia-ops", "--", "--local-invite-check",
         ]);
     }
     if (phase.browser) {
@@ -716,7 +594,7 @@ evidence.completedAt = new Date().toISOString();
 saveEvidence();
 privateWrite(
     join(artifacts, "RESULT.txt"),
-    `PASS\nPhase: ${phase.phase}\nStages: ${phase.stages.join(", ")}\n${phase.externalGates.length ? `Delegated required gates: ${phase.externalGates.join(", ")}\n` : ""}${phase.phase === "system" ? "Browser/build/PWA acceptance was not run in this phase.\n" : phase.phase === "browser" ? "System SQL/API/Edge/operational acceptance was not run in this phase.\n" : phase.externalGates.length ? "Selected phase acceptance passed; delegated CI gates are listed above.\n" : "Complete local acceptance.\n"}Project: ${project}\nCompleted: ${new Date().toISOString()}\nDevelopment database and object volumes were not targeted.\n`,
+    `PASS\nPhase: ${phase.phase}\nStages: ${phase.stages.join(", ")}\n${phase.externalGates.length ? `Delegated required gates: ${phase.externalGates.join(", ")}\n` : ""}${phase.phase === "system" ? "Browser/build/PWA acceptance was not run in this phase.\n" : phase.phase === "browser" ? "System SQL/API/operational acceptance was not run in this phase.\n" : phase.externalGates.length ? "Selected phase acceptance passed; delegated CI gates are listed above.\n" : "Complete local acceptance.\n"}Project: ${project}\nCompleted: ${new Date().toISOString()}\nDevelopment database and object volumes were not targeted.\n`,
 );
 console.log(
     phase.phase === "all" && phase.externalGates.length === 0

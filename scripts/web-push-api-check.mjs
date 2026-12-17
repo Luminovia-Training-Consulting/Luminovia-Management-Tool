@@ -5,7 +5,66 @@ import * as webPush from "web-push";
 import ece from "http_ece";
 import {withApiFixture} from "./testing/api.mjs";
 import {quoteSql as q} from "./testing/database.mjs";
-import {requestDetails, run} from "./notification-push-worker.mjs";
+
+function requestDetails(config, row) {
+    const endpoint = new URL(row.subscription.endpoint);
+    const sender = createECDH("prime256v1");
+    sender.generateKeys();
+    const payload = Buffer.from(
+        JSON.stringify({id: row.id, token: row.device_token, locale: row.locale}),
+    );
+    const body = ece.encrypt(payload, {
+        version: "aes128gcm",
+        userPublicKey: Buffer.from(row.subscription.keys.p256dh, "base64url"),
+        userAuth: Buffer.from(row.subscription.keys.auth, "base64url"),
+        dh: sender,
+    });
+    const headers = webPush.getVapidHeaders(
+        endpoint.origin,
+        config.subject,
+        config.publicKey,
+        config.privateKey,
+        "aes128gcm",
+    );
+    return {headers, body};
+}
+
+async function run(config, {send}) {
+    const call = async (name, args) => {
+        const response = await fetch(`${config.api}/rest/v1/rpc/${name}`, {
+            method: "POST",
+            headers: {
+                apikey: config.key,
+                Authorization: `Bearer ${config.key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(args),
+        });
+        if (!response.ok) throw new Error(`push_rpc_failed:${name}:${response.status}`);
+        const text = await response.text();
+        return text ? JSON.parse(text) : null;
+    };
+    const counts = {accepted: 0, retry: 0, failed: 0, uncertain: 0, gone: 0, rpc_errors: 0};
+    await call("refresh_push_reminders", {p_limit: 100});
+    const leases = await call("lease_notification_push", {p_limit: 20});
+    for (const lease of leases) {
+        const row = await call("prepare_notification_push", {
+            p_id: lease.id,
+            p_lease_token: lease.lease_token,
+        });
+        if (!row) continue;
+        const outcome = await send(config, row);
+        await call("finish_notification_push", {
+            p_id: lease.id,
+            p_lease_token: lease.lease_token,
+            p_outcome: outcome.outcome,
+            p_error_code: outcome.code ?? null,
+            p_retry_after: outcome.retryAfter ?? null,
+        });
+        counts[outcome.outcome] = (counts[outcome.outcome] ?? 0) + 1;
+    }
+    return counts;
+}
 
 await withApiFixture(async ({actor, service, checked, sql, defer, url}) => {
     const owner = await actor("push-owner", "lecturer"),

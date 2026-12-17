@@ -24,9 +24,12 @@ const writer = {login: "ordinary-writer", id: 30, type: "User"};
 // GitHub's real GraphQL Bot login is bare; REST includes the [bot] suffix.
 const dependabot = {login: "dependabot[bot]", id: 49699333, type: "Bot"};
 const started = "2026-11-16T04:00:00Z";
-const browserCheck = "Isolated browser acceptance";
-// Native branch rules retain fifteen contexts. Browser execution is additional
-// current-run acceptance evidence, not a replacement or sixteenth branch rule.
+const browserChecks = [
+    "Isolated browser acceptance (desktop-chromium)",
+    "Isolated browser acceptance (mobile-chromium)",
+];
+// Native branch rules retain fourteen contexts. Browser execution is additional
+// current-run acceptance evidence, not a replacement or fifteenth branch rule.
 const names = [
     "Build",
     "Typecheck",
@@ -39,7 +42,6 @@ const names = [
     "PR preview package",
     "PR metadata",
     "CodeQL (javascript-typescript)",
-    "CodeQL (python)",
     "CodeQL (actions)",
     "Dependency review",
     "CodeQL",
@@ -91,7 +93,7 @@ function nativeRules() {
 }
 
 function checksFor(sha = head) {
-    return [...names, browserCheck].map((name, index) => ({
+    return [...names, ...browserChecks].map((name, index) => ({
         id: index + 1,
         name,
         head_sha: sha,
@@ -182,7 +184,7 @@ function pushResponse(overrides = {}) {
 }
 
 function analysesFor(sha = merge) {
-    return ["javascript-typescript", "python", "actions"].map(
+    return ["javascript-typescript", "actions"].map(
         (language, index) => ({
             id: 300 + index,
             category: "/language:" + language,
@@ -226,10 +228,10 @@ function acceptanceJobs(sha = head, runId = 100) {
             "Actual isolated selfhost image compatibility",
             "Complete isolated native selfhost verification",
         ],
-        [
-            browserCheck,
-            "Complete isolated desktop, mobile and built-PWA acceptance",
-        ],
+        ...browserChecks.map((name) => [
+            name,
+            "Complete isolated browser acceptance",
+        ]),
     ].map(([name, step], index) => ({
         id: 7001 + index,
         run_id: runId,
@@ -471,8 +473,8 @@ async function blocked(options, reason) {
     return source;
 }
 
-test("all fifteen independently named checks and expected Apps must succeed", () => {
-    assert.equal(names.length, 15);
+test("all fourteen independently named checks and expected Apps must succeed", () => {
+    assert.equal(names.length, 14);
     assert.deepEqual(evaluateChecks(checksFor(), head), {eligible: true});
     for (const name of names) {
         const checks = checksFor();
@@ -551,7 +553,7 @@ test("newest check attempts and all additional checks remain authoritative", () 
         true,
     );
 });
-test("the live strict fifteen-check signature and independent-review contract is compulsory", async () => {
+test("the live strict fourteen-check signature and independent-review contract is compulsory", async () => {
     assert.equal(evaluateNativePolicy(nativeRules()).eligible, true);
     const changes = [
         (rules) => rules.pop(),
@@ -643,7 +645,7 @@ test("every required check belongs to the selected workflow suite and latest exa
         "PR preview package",
         "PR metadata",
         "Dependency review",
-        browserCheck,
+        ...browserChecks,
     ]) {
         const checks = checksFor();
         checks.find((check) => check.name === name).check_suite.id = 999;
@@ -668,7 +670,7 @@ test("every required check belongs to the selected workflow suite and latest exa
             );
 });
 test("CodeQL analyses bind exact test-merge, category, owning workflow and zero findings", async () => {
-    for (let i = 0; i < 3; i++)
+    for (let i = 0; i < 2; i++)
         for (const change of [
             (analyses) => analyses.splice(i, 1),
             (analyses) => (analyses[i].commit_sha = head),
@@ -794,36 +796,38 @@ test("all candidates including admin authors require independent current-head ap
     );
 });
 
-test("the fifteen native rule contexts cannot substitute for a separate current browser check", async () => {
+test("the fourteen native rule contexts cannot substitute for separate current browser checks", async () => {
     assert.equal(
         nativeRules().at(-1).parameters.required_status_checks.length,
-        15,
+        14,
     );
     assert.equal(checksFor().length, 16);
-    await blocked(
-        {
-            checks: checksFor().filter((check) => check.name !== browserCheck),
-            jobs: acceptanceJobs().slice(0, 2),
-        },
-        "acceptance-job-provenance",
-    );
-    for (const change of [
-        (check) => (check.head_sha = base),
-        (check) => (check.status = "queued"),
-        (check) => (check.conclusion = "failure"),
-        (check) => (check.conclusion = "skipped"),
-    ]) {
+    for (const browserCheck of browserChecks) {
+        await blocked(
+            {
+                checks: checksFor().filter((check) => check.name !== browserCheck),
+                jobs: acceptanceJobs().filter((job) => job.name !== browserCheck),
+            },
+            "acceptance-job-provenance",
+        );
+        for (const change of [
+            (check) => (check.head_sha = base),
+            (check) => (check.status = "queued"),
+            (check) => (check.conclusion = "failure"),
+            (check) => (check.conclusion = "skipped"),
+        ]) {
+            const checks = checksFor();
+            change(checks.find((check) => check.name === browserCheck));
+            await blocked({checks}, "additional-checks");
+        }
         const checks = checksFor();
-        change(checks.find((check) => check.name === browserCheck));
-        await blocked({checks}, "additional-checks");
+        checks.find((check) => check.name === browserCheck).app.id = 999;
+        await blocked({checks}, "acceptance-job-provenance");
     }
-    const checks = checksFor();
-    checks.find((check) => check.name === browserCheck).app.id = 999;
-    await blocked({checks}, "acceptance-job-provenance");
 });
 
 test("green contexts cannot substitute for missing, skipped, failed or ambiguous actual acceptance steps", async () => {
-    for (const index of [0, 1, 2]) {
+    for (const index of [0, 1, 2, 3]) {
         for (const change of [
             (job) => {
                 job.steps = [];
@@ -861,7 +865,7 @@ test("green contexts cannot substitute for missing, skipped, failed or ambiguous
 });
 
 test("full acceptance jobs must bind the selected canonical run, head, name and exact check URL", async () => {
-    for (const index of [0, 1, 2]) {
+    for (const index of [0, 1, 2, 3]) {
         for (const change of [
             (job) => {
                 job.run_id = 101;
@@ -940,7 +944,7 @@ test("missing, invalid or future acceptance attempts cannot authorize a native m
             "acceptance-job-provenance",
         );
     }
-    for (const index of [0, 1, 2]) {
+    for (const index of [0, 1, 2, 3]) {
         for (const run_attempt of [undefined, null, "1", 0, -1, 1.5, 2]) {
             const jobs = acceptanceJobs();
             jobs[index].run_attempt = run_attempt;
@@ -981,7 +985,7 @@ test("all Actions job pages and the final inspection remain authoritative before
         /Invalid or incomplete GitHub response/,
     );
     assert.deepEqual(changing.writes(), []);
-    for (const index of [1, 2]) {
+    for (const index of [1, 2, 3]) {
         const bad = structuredClone(jobs);
         bad[index].steps[0].conclusion = "skipped";
         await blocked({jobInspections: [jobs, bad]}, "acceptance-steps");
@@ -989,7 +993,7 @@ test("all Actions job pages and the final inspection remain authoritative before
 });
 
 test("only the currently selected check URL counts, including after a same-run retry", async () => {
-    for (const name of ["verify", browserCheck]) {
+    for (const name of ["verify", ...browserChecks]) {
         const checks = checksFor();
         checks.push({...checks.find((check) => check.name === name), id: 400});
         await blocked({checks}, "acceptance-job-provenance");
@@ -1009,22 +1013,19 @@ test("only the currently selected check URL counts, including after a same-run r
     }
 });
 
-test("the exact legacy native step remains accepted while duplicate aliases and invalid CI IDs fail closed", async () => {
-    const jobs = acceptanceJobs();
-    jobs[1].steps[0].name =
+test("retired native step aliases, duplicate acceptance steps and invalid CI IDs fail closed", async () => {
+    const retired = acceptanceJobs();
+    retired[1].steps[0].name =
         'Run node deploy/hostinger/maintenance/selfhost-candidate-check.mjs --run --baseline-root "$RUNNER_TEMP/selfhost-baseline" --baseline-commit "$(git rev-parse HEAD^)" --proof-output "$RUNNER_TEMP/postgres-candidate-proof.json"';
-    assert.equal(
-        (await inspectPullRequest(fixture({jobs}).request, 31, catalogue))
-            .eligible,
-        true,
-    );
-    jobs[1].steps.push({
+    await blocked({jobs: retired}, "acceptance-steps");
+    const duplicate = acceptanceJobs();
+    duplicate[1].steps.push({
         name: "Complete isolated native selfhost verification",
         number: 8,
         status: "completed",
         conclusion: "success",
     });
-    await blocked({jobs}, "acceptance-steps");
+    await blocked({jobs: duplicate}, "acceptance-steps");
     for (const id of [undefined, null, "100", -1, 0]) {
         const source = fixture({
             runs: {"ci.yml": [run("ci.yml", pull(), {id})]},
@@ -1633,46 +1634,48 @@ test("HTTP errors, redirects, invalid JSON and hostile paths cannot expose token
 });
 
 /** Split PR acceptance must retain exact browser execution provenance even
- * though the server's unchanged fifteen-context rule delegates it to preview. */
+ * though the server's unchanged fourteen-context rule delegates it to preview. */
 test("split browser evidence cannot reuse a foreign suite, source, producer or skipped check", async () => {
-    for (const [change, reason] of [
-        [
-            (check) => {
-                check.check_suite.id = 9999;
-            },
-            "check-suite-provenance",
-        ],
-        [
-            (check) => {
-                check.head_sha = merge;
-            },
-            "additional-checks",
-        ],
-        [
-            (check) => {
-                check.app.id = 9999;
-            },
-            "acceptance-job-provenance",
-        ],
-        [
-            (check) => {
-                check.conclusion = "skipped";
-            },
-            "additional-checks",
-        ],
-    ]) {
-        const checks = checksFor();
-        change(
-            checks.find((check) => check.name === "Isolated browser acceptance"),
-        );
-        const source = httpFixture({checks});
-        const result = await processPullRequest(source.request, 31, catalogue, {
-            apply: true,
-        });
-        assert.deepEqual(result, {eligible: false, reason});
-        assert.deepEqual(source.writes(), []);
-        assert.ok(
-            source.sent.every((call) => call.token === "Bearer fictional-read"),
-        );
+    for (const browserCheck of browserChecks) {
+        for (const [change, reason] of [
+            [
+                (check) => {
+                    check.check_suite.id = 9999;
+                },
+                "check-suite-provenance",
+            ],
+            [
+                (check) => {
+                    check.head_sha = merge;
+                },
+                "additional-checks",
+            ],
+            [
+                (check) => {
+                    check.app.id = 9999;
+                },
+                "acceptance-job-provenance",
+            ],
+            [
+                (check) => {
+                    check.conclusion = "skipped";
+                },
+                "additional-checks",
+            ],
+        ]) {
+            const checks = checksFor();
+            change(
+                checks.find((check) => check.name === browserCheck),
+            );
+            const source = httpFixture({checks});
+            const result = await processPullRequest(source.request, 31, catalogue, {
+                apply: true,
+            });
+            assert.deepEqual(result, {eligible: false, reason});
+            assert.deepEqual(source.writes(), []);
+            assert.ok(
+                source.sent.every((call) => call.token === "Bearer fictional-read"),
+            );
+        }
     }
 });

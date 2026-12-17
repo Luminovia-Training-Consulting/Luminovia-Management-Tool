@@ -436,22 +436,22 @@ Wait for both ingress services to be ready and confirm the new licence receipt, 
 
 ## Encrypted recovery for a dedicated installation
 
-The operator command uses Linux, Python 3.12 or later, the local rootful Docker socket and the distribution's `age` package. Create the recovery identity on a separate trusted machine with `age-keygen -pq=false -o recovery.agekey` if `age-keygen --help` lists `-pq=false`. Older Age releases use classic X25519 by default and accept `age-keygen -o recovery.agekey`. Keep the private key there and provide only its X25519 public recipient to the academy. Keep a separate record of the expected installation UUID, runtime path, signed release, deployment source and the backup SHA-256.
+The operator command uses Linux, the verified `luminovia-academy` binary (`--recovery`), the local rootful Docker socket and the distribution's `age` package. Create the recovery identity on a separate trusted machine with `age-keygen -pq=false -o recovery.agekey` if `age-keygen --help` lists `-pq=false`. Older Age releases use classic X25519 by default and accept `age-keygen -o recovery.agekey`. Keep the private key there and provide only its X25519 public recipient to the academy. Keep a separate record of the expected installation UUID, runtime path, signed release, deployment source and the backup SHA-256.
 
 Close ingress and allow in-flight requests to complete. Stop the entire dedicated Compose project and its separate webhook worker, if configured. Include the mail-capture profile and override if they were used. Keep the stopped containers for the command's ownership and mount checks.
 
 ```sh
 academy_compose --profile ingress --profile mail-capture --profile notification-mail stop --timeout 90
-sudo python3 deploy/academy/recovery.py backup \
+sudo "$verified_absolute_operator_path" --recovery backup \
   "$runtime_root" "$installation_id" "$release_commit" --recipient "$age_recipient"
 ```
 
-The command verifies the dedicated mounts and cold database state before encrypting files directly to an archive in the private `backups` directory. The archive contains the physical PostgreSQL 17 cluster, including Auth, roles, databases and migration ledger, Storage objects, local mail capture if present, browser release, private runtime and configuration volumes. It also preserves the optional private `runtime.env.webhooks.env` receiver settings and the `runtime-handoff.json` operator receipt. The Deno cache is rebuilt from the reviewed images.  Copy the encrypted set off the deployment machine while preserving private permissions, confirm its SHA-256 using the recorded value, then resume the approved original services. Keep the receipt with the archive. Health uses its `captured_at` time to report freshness after copies. Earlier receipts without a capture time report it as unverified. A new backup supplies the timestamp.
+The command verifies the dedicated mounts and cold database state before encrypting files directly to an archive in the private `backups` directory. The archive contains the physical PostgreSQL 17 cluster, including Auth, roles, databases and migration ledger, Storage objects, local mail capture if present, browser release, private runtime and configuration volumes. It also preserves the optional private `runtime.env.webhooks.env` receiver settings and the `runtime-handoff.json` operator receipt. The Deno cache volume, if present, is excluded and rebuilt from the reviewed images. Copy the encrypted set off the deployment machine while preserving private permissions, confirm its SHA-256 using the recorded value, then resume the approved original services. Keep the receipt with the archive. Health uses its `captured_at` time to report freshness after copies. Earlier receipts without a capture time report it as unverified. A new backup supplies the timestamp.
 
 To rehearse or recover, use an independent host with an empty Compose namespace and the same absolute runtime path. Keep ingress closed. Use only an archive from the agreed recovery storage and make sure the original installation's Linux ownership is usable on the recovery machine.
 
 ```sh
-sudo python3 deploy/academy/recovery.py restore \
+sudo "$verified_absolute_operator_path" --recovery restore \
   "$runtime_root" "$installation_id" "$release_commit" \
   --bundle "$encrypted_recovery_set" --identity "$private_age_key" \
   --sha256 "$trusted_backup_sha256"
@@ -475,7 +475,7 @@ append `--native-profile "$verified_profile_path"` to the monitor command.
 That option selects the expected service layout. Every layout requires
 the same Rust operator and socket verification.
 
-Save the JSON output from the successful `recovery.py backup` command to a root-owned file with permissions `0600`. Run the monitor from the source checkout of the deployed signed release, with the same expected installation and release as the deployment. The licence file and receipt must belong to the account running the monitor. A root operator can use a root-owned private copy of each. The key file contains the issuer's public verification key.
+Save the JSON output from the successful `luminovia-academy --recovery backup` command to a root-owned file with permissions `0600`. Run the monitor from the source checkout of the deployed signed release, with the same expected installation and release as the deployment. The licence file and receipt must belong to the account running the monitor. A root operator can use a root-owned private copy of each. The key file contains the issuer's public verification key.
 
 Pass the verified absolute operator path and socket settings explicitly
 through `sudo`. If authentication requires a password file, add
@@ -517,21 +517,20 @@ From the new checkout, run `academy-upgrade` and prepare the new licence using t
 
 ## Signed course webhooks
 
-For a provisioned Rust webhook worker, follow the [native relay guide](../hostinger/finance/webhook-delivery.md). Use `luminovia-webhook --check-destination '<organisation-id>/course-sync'` with only the destination map for a TLS preflight and `--check` with the worker settings for offline configuration validation. The Node instructions below apply to legacy installations only. Use one delivery worker per queue.
+For a provisioned Rust webhook worker, follow the [native relay guide](../hostinger/finance/webhook-delivery.md). Use `luminovia-webhook --check-destination '<organisation-id>/course-sync'` with only the destination map for a TLS preflight and inspect the worker systemd unit environment for configuration validation. Use one delivery worker per queue.
 
 Open **Academy administration → Signed course webhooks** as a local administrator and select the organisation. Register a receiver alias such as `course-sync`. Copy the one-time signing key to the receiver's secret store. Subscriptions expire after 180 days. To rotate the key, revoke the subscription, then register it again and update the receiver. The delivery list shows attempts and outcomes without printing secrets. The organisation always comes from the current course and subscription.
 
 On the installation host, keep the [webhook worker environment](webhook-worker.env.example) in a root-owned file with mode 0600 outside the browser and source directories. Use the academy's own `api_base_url` and read the service-role key from its private runtime environment. Map only reviewed aliases for this installation to exact, public HTTPS receiver URLs with trusted certificates. A different company needs a different `<organisation-id>/<alias>` entry. Delivery is inactive until the operator starts the worker with a destination map.
 
 ```sh
-node --env-file="$runtime_root/runtime.env.webhooks.env" scripts/company-course-webhook-worker.mjs \
-  --check-destination '<organisation-id>/course-sync'
+/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-webhook --check-destination '<organisation-id>/course-sync'
 ```
 
 The receiver check verifies the configured hostname and certificate over a pinned public address. It opens only a TLS connection and consumes no delivery. After it returns `tls_verified`, verify a signed request from an approved staging academy with fictional records before enabling normal delivery.
 
 ```sh
-node --env-file="$runtime_root/runtime.env.webhooks.env" scripts/company-course-webhook-worker.mjs --watch
+sudo systemctl start luminovia-webhook.service
 ```
 
 Run the worker from the reviewed release checkout with its locked production dependencies under the installation supervisor. The same command without `--watch` processes one finite batch. The [receiver quickstart](../../scripts/examples/README.md#signed-course-webhook-receiver) shows how to validate signed requests, commit retry-safe receipts in a private SQLite inbox and expose the receiver through a customer-controlled HTTPS proxy. Delivery can arrive out of order. Queued events are bound to the exact active release. A disabled or expired licensed profile pauses delivery and invalidates the worker's ability to prepare an event.

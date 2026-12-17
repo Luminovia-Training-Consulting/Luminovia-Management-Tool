@@ -181,28 +181,28 @@ it.each([
   "updates %s without overwriting fields changed by another tab",
   async (field, patch) => {
     await i18n.changeLanguage("de");
-    fake.rpc.mockResolvedValue({
-      data: { username: "fictional-guest", version: 1 },
-      error: null,
+    const saveProfile = vi.fn((changes: object) => {
+      profile = { ...profile, ...changes };
+      return { data: { profile: { ...profile } }, error: null };
     });
-    const update = vi.fn((changes: object) => ({
-      eq: () => ({
-        select: () => ({
-          single: async () => {
-            profile = { ...profile, ...changes };
-            return { data: { ...profile }, error: null };
-          },
-        }),
-      }),
-    }));
-    fake.from.mockImplementation(() => ({
-      update,
-      select: () => ({
-        eq: () => ({
-          maybeSingle: async () => ({ data: profile, error: null }),
-        }),
-      }),
-    }));
+    fake.rpc.mockImplementation(
+      (name: string, args?: Record<string, unknown>) => {
+        if (name === "save_account_profile") {
+          return Promise.resolve(saveProfile(args?.p_payload as object));
+        }
+        if (name === "session_directory") {
+          const result = Promise.resolve({
+            data: { ...profile },
+            error: null,
+          });
+          return Object.assign(result, { abortSignal: () => result });
+        }
+        return Promise.resolve({
+          data: { username: "fictional-guest", version: 1 },
+          error: null,
+        });
+      },
+    );
     let profile = {
       id: "guest-own",
       luminovia_user_id: "LV-0001-0002-0003-0004-0005",
@@ -253,7 +253,9 @@ it.each([
       ),
     );
     await user.click(screen.getByRole("button", { name: "Profil speichern" }));
-    await waitFor(() => expect(update).toHaveBeenCalledExactlyOnceWith(patch));
+    await waitFor(() =>
+      expect(saveProfile).toHaveBeenCalledExactlyOnceWith(patch),
+    );
     expect(screen.getByRole("textbox", { name: "Telefon" })).toHaveValue(
       newPhone,
     );

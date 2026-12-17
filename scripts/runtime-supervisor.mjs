@@ -241,9 +241,23 @@ try {
         log: stage,
     });
     if (/^luminovia-portal-github-[a-f0-9]{12}$/.test(config.id ?? "")) {
-        const {ensurePreviewAdmin} = await import("./local-preview-admin.mjs");
-        signal.throwIfAborted();
-        await ensurePreviewAdmin(root);
+        await command(
+            "cargo",
+            [
+                "run",
+                "--quiet",
+                "--locked",
+                "--manifest-path",
+                "backend/Cargo.toml",
+                "--features",
+                "finance-db",
+                "--bin",
+                "luminovia-ops",
+                "--",
+                "--local-preview-admin",
+            ],
+            {quiet: true, log, signal},
+        );
     }
     signal.throwIfAborted();
     const origin = config.site;

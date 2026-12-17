@@ -50,7 +50,31 @@ vi.mock("../commercial/pdf-upload", () => ({
 }));
 vi.mock("../../lib/supabase", () => ({
   db: () => ({
-    rpc: fake.rpc,
+    rpc: (name: string, args?: Record<string, unknown>) => {
+      if (name === "session_directory" && args?.p_lookup === "profile") {
+        const result = Promise.resolve({
+          data: {
+            id: String(args.user),
+            display_name: "Fictional person",
+            active: fake.active,
+          },
+          error: null,
+        });
+        return Object.assign(result, { abortSignal: () => result });
+      }
+      const response = fake.rpc(name, args);
+      if (response && typeof response === "object") {
+        return Object.assign(response, {
+          abortSignal:
+            "abortSignal" in response ? response.abortSignal : () => response,
+        });
+      }
+      return {
+        data:
+          name === "commercial_access" ? { can_manage_contracts: false } : null,
+        error: null,
+      };
+    },
     from: () => ({
       select: () => ({
         eq: () => ({
@@ -201,12 +225,17 @@ it("offers delegated evidence and expertise management from the selected person'
 
 /** Simulate the projected PostgREST RPC and assert the exact target sent to the server. */
 function commercialEligibility(id: string | null) {
-  const response = {
+  const result = Promise.resolve({
+    data: id ? [{ id }] : [],
+    error: null,
+  });
+  const response = Object.assign(result, {
     select: vi.fn(() => response),
     eq: vi.fn(() => response),
+    limit: vi.fn(() => response),
     abortSignal: vi.fn(() => response),
     maybeSingle: async () => ({ data: id ? { id } : null, error: null }),
-  };
+  });
   return response;
 }
 

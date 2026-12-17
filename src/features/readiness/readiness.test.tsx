@@ -231,6 +231,7 @@ beforeEach(async () => {
   state.roles = [];
   state.rpc.mockReset();
   state.rpc.mockImplementation((name) => {
+    if (name === "session_directory") return response([...state.roles]);
     if (name === "course_workspace_navigation") return examNavigation(true);
     if (name === "course_workspace_entitlement")
       return response({ lms_enabled: true });
@@ -459,6 +460,7 @@ it("opens the readiness ring and switches between open and completed checks by k
   expect(
     state.rpc.mock.calls.every(
       ([name]) =>
+        name === "session_directory" ||
         name === "course_readiness" ||
         name === "course_readiness_overview" ||
         name === "course_start_planning" ||
@@ -643,6 +645,7 @@ it("keeps one material link and confirms only the selected teaching date after a
     confirm = resolve;
   });
   state.rpc.mockImplementation((name) => {
+    if (name === "session_directory") return response([...state.roles]);
     if (name === "mark_course_day_prepared") return pending;
     if (name === "course_workspace_entitlement")
       return response({ lms_enabled: true });
@@ -729,6 +732,7 @@ it.each([true, false])(
     });
     const user = userEvent.setup();
     state.rpc.mockImplementation((name) => {
+      if (name === "session_directory") return response([...state.roles]);
       if (name === "course_workspace_navigation")
         return examNavigation(premium);
       if (name === "confirm_course_without_exam") {
@@ -798,9 +802,11 @@ it.each([true, false])(
       href: null,
     });
     state.rpc.mockImplementation((name) =>
-      name === "course_workspace_navigation"
-        ? examNavigation(premium, true)
-        : response(structuredClone(data)),
+      name === "session_directory"
+        ? response([...state.roles])
+        : name === "course_workspace_navigation"
+          ? examNavigation(premium, true)
+          : response(structuredClone(data)),
     );
     mount();
     expect(
@@ -881,6 +887,7 @@ it("shows only the lecturer's access checkbox and ignores retired exam requireme
     checklist.getAllByRole("checkbox", { name: "Zugang geprüft" }),
   ).toHaveLength(1);
   state.rpc.mockImplementation((name) => {
+    if (name === "session_directory") return response([...state.roles]);
     if (name === "set_course_access_prepared") {
       data[0].access_checks![0].prepared = true;
       return response(run);
@@ -914,6 +921,7 @@ it("records the current instruction version and replaces the acknowledgement act
     name: "Diese Version gelesen und verstanden",
   });
   state.rpc.mockImplementation((name) => {
+    if (name === "session_directory") return response([...state.roles]);
     if (name === "acknowledge_course_instructions") {
       data[0].lecturers[0].acknowledged = true;
       return response("e8000000-0000-4000-8000-000000000012");
@@ -993,9 +1001,11 @@ it("reuses the task creation request on an uncertain response instead of duplica
     "Fictional scoped task",
   );
   state.rpc.mockImplementation((name) =>
-    name === "save_readiness_task"
-      ? response(null, { message: "Uncertain network response" })
-      : response(structuredClone(data)),
+    name === "session_directory"
+      ? response([...state.roles])
+      : name === "save_readiness_task"
+        ? response(null, { message: "Uncertain network response" })
+        : response(structuredClone(data)),
   );
   await user.click(screen.getByRole("button", { name: "Online speichern" }));
   await screen.findByText(/Die Änderung wurde nicht bestätigt/);
@@ -1035,9 +1045,11 @@ it.each(["PT409", "40001"])(
     ];
     mount();
     state.rpc.mockImplementation((name) =>
-      name === "complete_readiness_task"
-        ? response(null, { code, message: "stale" })
-        : response(structuredClone(data)),
+      name === "session_directory"
+        ? response([...state.roles])
+        : name === "complete_readiness_task"
+          ? response(null, { code, message: "stale" })
+          : response(structuredClone(data)),
     );
     await userEvent.click(
       await screen.findByRole("button", {

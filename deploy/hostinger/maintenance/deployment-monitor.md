@@ -30,7 +30,7 @@ updater state under a nonblocking shared lock and compares it with the
 exact frontend link and release directory. It releases the lock before
 contacting GitHub and rechecks the local snapshot after the probes. An
 overlapping update preserves the previous incident and suppresses recovery.
-The Python updater remains responsible for installing releases.
+The Rust updater (`luminovia-updater`) remains responsible for installing releases.
 The monitor can observe a release but cannot install it. Frontend, Auth and
 REST probes run concurrently against the fixed HTTPS origin. Redirects and
 HTTP proxies are disabled. The release check and all probe bodies are bounded.
@@ -76,10 +76,7 @@ sudo "$monitor" --release-status --installed
 sudo "$monitor" --release-status --check
 ```
 
-Earlier release profiles retain the standalone Python monitor. For those
-installations use `sudo /usr/bin/python3 -I "$monitor_root/deployment_monitor.py" --once`
-or `--status` with the directory below. Always use the unit from the installed
-release. Restore the matching unit when changing release profiles.
+Earlier release profiles retained a standalone Python monitor (`deployment_monitor.py`), which has been retired from the source tree; use the `luminovia-maintenance --deployment-monitor` commands above. Restore the matching unit when changing release profiles.
 
 ## Install the matching timer and service
 

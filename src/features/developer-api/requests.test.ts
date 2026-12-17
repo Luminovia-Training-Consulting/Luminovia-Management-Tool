@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { accountOpenApi } from "../../../supabase/functions/accounts/openapi";
+import accountOpenApi from "../../../backend/src/contracts/accounts.json" with { type: "json" };
 import {
   type InstallationBrand,
   internalInstallationBrand,

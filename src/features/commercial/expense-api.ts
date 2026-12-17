@@ -38,20 +38,17 @@ export async function readExpenseReport(
   { signal, accessToken }: { signal: AbortSignal; accessToken?: string },
 ) {
   // Preserve absent filters when sending a session-bound request.
-  const request = db().rpc(
-    "lecturer_expense_report",
-    {
-      p_staff: staff,
-      p_from: filters.p_from,
-      p_through: filters.p_through,
-      p_state: filters.p_state ?? undefined,
-      p_currency: filters.p_currency ?? undefined,
-      p_assignment: filters.p_assignment ?? undefined,
-      p_lecturer: filters.p_lecturer ?? undefined,
-      p_customer: filters.p_customer ?? undefined,
-      p_course: filters.p_course ?? undefined,
-    },
-  );
+  const request = db().rpc("lecturer_expense_report", {
+    p_staff: staff,
+    p_from: filters.p_from,
+    p_through: filters.p_through,
+    p_state: filters.p_state ?? undefined,
+    p_currency: filters.p_currency ?? undefined,
+    p_assignment: filters.p_assignment ?? undefined,
+    p_lecturer: filters.p_lecturer ?? undefined,
+    p_customer: filters.p_customer ?? undefined,
+    p_course: filters.p_course ?? undefined,
+  });
   if (accessToken !== undefined)
     request.setHeader("Authorization", `Bearer ${accessToken}`);
   const { data, error } = await request.abortSignal(signal);
@@ -86,10 +83,7 @@ export const expenseInvoicesQuery = (actor: string, expenseId: string) =>
     queryKey: [...expenseKey(actor), "invoices", expenseId] as const,
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
-        .rpc(
-          "lecturer_expense_invoices",
-          { p_expense_id: expenseId },
-        )
+        .rpc("lecturer_expense_invoices", { p_expense_id: expenseId })
         .abortSignal(signal);
       if (error) throw error;
       return expenseInvoicesSchema.parse(data);

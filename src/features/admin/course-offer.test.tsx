@@ -153,6 +153,30 @@ beforeEach(async () => {
     .mockReset()
     .mockImplementation(
       async (name: string, args?: Record<string, unknown>) => {
+        if (name === "organisation_directory") {
+          if (args?.p_lookup === "companies")
+            return { data: args.after ? [] : mock.companies, error: null };
+          if (args?.p_lookup === "zone")
+            return { data: mock.companyZone, error: null };
+          return { data: [], error: null };
+        }
+        if (name === "session_directory") {
+          if (args?.p_lookup === "topics")
+            return args.after ? { data: [], error: null } : mock.readTopics();
+          if (args?.p_lookup === "profile")
+            return {
+              data: mock.accountZone
+                ? {
+                    id: String(args.user),
+                    display_name: "Admin",
+                    active: true,
+                    time_zone: mock.accountZone,
+                  }
+                : null,
+              error: null,
+            };
+          return { data: [], error: null };
+        }
         if (name === "get_my_permissions")
           return { data: mock.permissions, error: null };
         if (name === "commission_access")

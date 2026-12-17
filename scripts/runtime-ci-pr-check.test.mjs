@@ -1,7 +1,6 @@
 /** PR suite discovery and fail-closed orchestration; no real Docker or network. */
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
-import { join } from "node:path";
 import test from "node:test";
 import {
   prCheckPlan,
@@ -11,7 +10,7 @@ import {
 } from "./ci-pr-check.mjs";
 import { root } from "./runtime-lib.mjs";
 
-test("PR plans include every SQL/runtime suite and Edge entry without repeating frontend quality or coverage", () => {
+test("PR plans include every SQL/runtime suite without repeating frontend quality or coverage", () => {
   const plan = prCheckPlan();
   const scripts = readdirSync(new URL("./", import.meta.url));
   assert.deepEqual(plan.sql, [
@@ -21,6 +20,7 @@ test("PR plans include every SQL/runtime suite and Edge entry without repeating 
       .sort()
       .map((name) => `scripts/${name}`),
   ]);
+  assert.equal(plan.guards.length, 2);
   assert.deepEqual(
     plan.guards[0][1].slice(1),
     scripts
@@ -29,18 +29,6 @@ test("PR plans include every SQL/runtime suite and Edge entry without repeating 
       .map((name) => `scripts/${name}`),
   );
   const args = plan.guards.flatMap(([, args]) => args);
-  assert(args.includes("test"));
-  assert(args.includes("--allow-env"));
-  const checks = plan.guards.filter(([, args]) => args[1] === "check");
-  assert.equal(checks.length, 1);
-  const functions = join(root, "supabase/functions");
-  assert.deepEqual(
-    checks[0][1].slice(2),
-    readdirSync(functions, { recursive: true, withFileTypes: true })
-      .filter((entry) => entry.isFile() && entry.name === "index.ts")
-      .map((entry) => join(entry.parentPath, entry.name))
-      .sort(),
-  );
   assert(args.includes("--audit-level=low"));
   for (const duplicate of [
     "typecheck",
@@ -50,30 +38,6 @@ test("PR plans include every SQL/runtime suite and Edge entry without repeating 
     "./portal test",
   ])
     assert(!args.includes(duplicate), duplicate);
-});
-
-// Generated Deno commands must have the same font-only read capability as
-// canonical complete acceptance, not a blanket filesystem/network grant.
-test("PR Edge tests receive only the course PDF asset read capability", () => {
-  const plan = prCheckPlan();
-  const denoTests = plan.guards.filter(
-    ([, args]) => args.includes("test") && args.includes("--allow-env"),
-  );
-  assert.equal(denoTests.length, 1);
-  const args = denoTests[0][1];
-  assert.deepEqual(
-    args.filter((argument) => argument.startsWith("--allow-read")),
-    [
-      `--allow-read=${join(root, "supabase/functions/course-documents/assets")}`,
-    ],
-  );
-  for (const unrestricted of [
-    "--allow-read",
-    "--allow-all",
-    "-A",
-    "--allow-net",
-  ])
-    assert(!args.includes(unrestricted), unrestricted);
 });
 
 test("PR guards stop at the failing command, remove inherited backend/GitHub credentials and never start Docker", async () => {
@@ -90,13 +54,13 @@ test("PR guards stop at the failing command, remove inherited backend/GitHub cre
           assert.equal(options.env.GH_TOKEN, undefined);
           assert.equal(options.env.SUPABASE_SERVICE_ROLE_KEY, undefined);
           assert.equal(options.cwd, root);
-          if (calls.length === 2) throw new Error("fictional Edge failure");
+          if (calls.length === 1) throw new Error("fictional guard failure");
         },
         report: () => assert.fail("failed checks cannot report success"),
       }),
-      /fictional Edge failure/,
+      /fictional guard failure/,
     );
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 1);
   } finally {
     if (previous === undefined) delete process.env.GH_TOKEN;
     else process.env.GH_TOKEN = previous;

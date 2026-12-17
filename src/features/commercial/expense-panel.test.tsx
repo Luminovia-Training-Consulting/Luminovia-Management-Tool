@@ -71,7 +71,6 @@ it("keeps the current report when the entered range exceeds the server limit", a
   expect(rpc).toHaveBeenLastCalledWith(
     "lecturer_expense_report",
     expect.objectContaining({ p_from: "2024-01-01", p_through: "2024-12-31" }),
-    { get: true },
   );
 });
 
@@ -114,7 +113,6 @@ it("queries only the applied personal expense filter after changing the period",
       p_state: "submitted",
       p_staff: false,
     }),
-    { get: true },
   );
   await user.selectOptions(status, "");
   await waitFor(() => expect(rpc).toHaveBeenCalledTimes(4));
@@ -126,7 +124,6 @@ it("queries only the applied personal expense filter after changing the period",
       p_state: undefined,
       p_staff: false,
     }),
-    { get: true },
   );
 });
 
@@ -207,7 +204,6 @@ it("exports the currently authorised filtered expense rows and stops after permi
   expect(rpc).toHaveBeenLastCalledWith(
     "lecturer_expense_report",
     expect.objectContaining({ p_staff: true, p_state: "submitted" }),
-    { get: true },
   );
 
   allowed = false;

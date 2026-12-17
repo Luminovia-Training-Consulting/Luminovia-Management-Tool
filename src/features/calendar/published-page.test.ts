@@ -1,20 +1,17 @@
 // @vitest-environment node
-import { createClient } from "@supabase/supabase-js";
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
+import { ZodError } from "zod";
+import { isTemporaryReadError } from "../../lib/paged-read";
 import { globalEventsQuery } from "./publications-api";
 
-const request = vi.fn();
-const legacy = vi.fn();
-const client = createClient("https://example.invalid", "fictional", {
-  accessToken: async () => "fictional",
-  global: { fetch: async (url) => request(new URL(String(url))) },
-});
+const from = vi.fn();
+const rpc = vi.fn();
 vi.mock("../../lib/supabase", () => ({
-  db: () => ({ from: client.from.bind(client), rpc: legacy }),
+  db: () => ({ from, rpc }),
 }));
-const from = "2060-03-01T00:00:00.000Z";
-const to = "2060-04-10T00:00:00.000Z";
+const fromInstant = "2060-03-01T00:00:00.000Z";
+const toInstant = "2060-04-10T00:00:00.000Z";
 const at = "2060-01-01T08:30:00.123456+00:00";
 function event(n: number) {
   return {
@@ -23,95 +20,148 @@ function event(n: number) {
     title: "Fictional lesson",
     description: "",
     link_url: "",
-    starts_at: from,
-    ends_at: to,
+    starts_at: fromInstant,
+    ends_at: toInstant,
     time_zone: "UTC",
     published: true,
     archived_at: null,
     version: 1,
   };
 }
-function response(rows: unknown[], count?: number) {
-  return new Response(JSON.stringify(rows), {
-    headers:
-      count === undefined
-        ? {}
-        : { "content-range": `0-${rows.length - 1}/${count}` },
-  });
+function reply(
+  data: unknown,
+  error: unknown = null,
+  status = error ? 400 : 200,
+) {
+  return {
+    abortSignal: async () => ({ data, error, status }),
+  };
 }
 beforeEach(() => {
-  request.mockReset();
-  legacy.mockReset().mockReturnValue({
-    abortSignal: async () => ({
-      data: { items: [], has_more: false, next_cursor: null },
-      error: null,
-    }),
-  });
+  from.mockReset();
+  rpc
+    .mockReset()
+    .mockImplementation(() =>
+      reply({ items: [], has_more: false, next_cursor: null }),
+    );
 });
 it("pages past a low row cap with equal microsecond timestamps", async () => {
-  request
-    .mockResolvedValueOnce(response([event(3), event(2)], 3))
-    .mockResolvedValueOnce(response([event(1)], 1));
+  rpc
+    .mockReturnValueOnce(
+      reply({
+        items: [event(3), event(2)],
+        has_more: true,
+        next_cursor: { at, id: event(2).id },
+      }),
+    )
+    .mockReturnValueOnce(
+      reply({ items: [event(1)], has_more: false, next_cursor: null }),
+    );
   const result = await new QueryClient().fetchInfiniteQuery({
-    ...globalEventsQuery("user", from, to),
+    ...globalEventsQuery("user", fromInstant, toInstant),
     pages: 3,
     retry: false,
   });
   expect(result.pages.flatMap((p) => p.items.map((e) => e.id))).toEqual(
     [3, 2, 1].map((n) => event(n).id),
   );
-  expect(legacy).not.toHaveBeenCalled();
-  expect(request).toHaveBeenCalledTimes(2);
-  const url: URL = request.mock.calls[1][0];
-  expect(url.pathname).toBe("/rest/v1/global_events");
-  expect(Object.fromEntries(url.searchParams)).toMatchObject({
-    published: "eq.true",
-    archived_at: "is.null",
-    order: "updated_at.desc,id.desc",
-    limit: "50",
-    starts_at: `lt.${to}`,
-    ends_at: `gt.${from}`,
-    or: `(updated_at.lt.${at},and(updated_at.eq.${at},id.lt.${event(2).id}))`,
+  expect(from).not.toHaveBeenCalled();
+  expect(rpc).toHaveBeenCalledTimes(2);
+  expect(rpc).toHaveBeenNthCalledWith(1, "global_calendar_events", {
+    p_from: fromInstant,
+    p_to: toInstant,
+    p_manage: false,
+    p_search: "",
+    p_before_at: null,
+    p_before_id: null,
+    p_limit: 50,
+  });
+  expect(rpc).toHaveBeenNthCalledWith(2, "global_calendar_events", {
+    p_from: fromInstant,
+    p_to: toInstant,
+    p_manage: false,
+    p_search: "",
+    p_before_at: at,
+    p_before_id: event(2).id,
+    p_limit: 50,
   });
 });
-it.each([{ published: false }, { archived_at: from }])(
-  "rejects unpublished data even for a manager",
-  async (change) => {
-    request.mockResolvedValueOnce(response([{ ...event(1), ...change }], 1));
-    await expect(
-      new QueryClient().fetchInfiniteQuery({
-        ...globalEventsQuery("user", from, to),
-        retry: false,
-      }),
-    ).rejects.toThrow();
-    expect(legacy).not.toHaveBeenCalled();
+it.each([
+  { items: [], has_more: true, next_cursor: null },
+  {
+    items: [{ ...event(1), link_url: "javascript:alert(1)" }],
+    has_more: false,
+    next_cursor: null,
   },
-);
-it("never retries a denial via the legacy reader", async () => {
-  request.mockResolvedValueOnce(
-    new Response(JSON.stringify({ code: "42501", message: "denied" }), {
-      status: 403,
-    }),
+])("rejects invalid page contracts without retrying", async (payload) => {
+  rpc.mockReturnValueOnce(reply(payload));
+  await expect(
+    new QueryClient().fetchInfiniteQuery(
+      globalEventsQuery("user", fromInstant, toInstant),
+    ),
+  ).rejects.toBeInstanceOf(ZodError);
+  expect(rpc).toHaveBeenCalledTimes(1);
+  expect(from).not.toHaveBeenCalled();
+});
+it("never retries a permission denial", async () => {
+  rpc.mockReturnValueOnce(
+    reply(null, { code: "42501", message: "denied" }, 403),
   );
   await expect(
-    new QueryClient().fetchInfiniteQuery(globalEventsQuery("user", from, to)),
+    new QueryClient().fetchInfiniteQuery(
+      globalEventsQuery("user", fromInstant, toInstant),
+    ),
   ).rejects.toMatchObject({ code: "42501" });
-  expect(legacy).not.toHaveBeenCalled();
+  expect(rpc).toHaveBeenCalledTimes(1);
+  expect(from).not.toHaveBeenCalled();
 });
-it("keeps the explicit scope checks for management, literal searches and invalid windows", async () => {
+it("forwards management, literal searches and window parameters to the RPC", async () => {
   for (const options of [
-    globalEventsQuery("user", from, to, true),
-    globalEventsQuery("user", from, to, false, "%_"),
-    globalEventsQuery("user", to, from),
+    globalEventsQuery("user", fromInstant, toInstant, true),
+    globalEventsQuery("user", fromInstant, toInstant, false, "%_"),
+    globalEventsQuery("user", toInstant, fromInstant),
   ])
     await new QueryClient().fetchInfiniteQuery(options);
-  expect(legacy).toHaveBeenCalledTimes(3);
-  expect(request).not.toHaveBeenCalled();
+  expect(rpc).toHaveBeenNthCalledWith(1, "global_calendar_events", {
+    p_from: fromInstant,
+    p_to: toInstant,
+    p_manage: true,
+    p_search: "",
+    p_before_at: null,
+    p_before_id: null,
+    p_limit: 50,
+  });
+  expect(rpc).toHaveBeenNthCalledWith(2, "global_calendar_events", {
+    p_from: fromInstant,
+    p_to: toInstant,
+    p_manage: false,
+    p_search: "%_",
+    p_before_at: null,
+    p_before_id: null,
+    p_limit: 50,
+  });
+  expect(rpc).toHaveBeenNthCalledWith(3, "global_calendar_events", {
+    p_from: toInstant,
+    p_to: fromInstant,
+    p_manage: false,
+    p_search: "",
+    p_before_at: null,
+    p_before_id: null,
+    p_limit: 50,
+  });
+  expect(from).not.toHaveBeenCalled();
 });
-it("falls back when the transport does not establish completeness", async () => {
-  request.mockResolvedValueOnce(response([event(1)]));
-  await new QueryClient().fetchInfiniteQuery(
-    globalEventsQuery("user", from, to),
-  );
-  expect(legacy).toHaveBeenCalledTimes(1);
+it("classifies temporary transport failures as recoverable and retries once", async () => {
+  rpc.mockReturnValue(reply(null, { message: "bad gateway" }, 503));
+  let caught: unknown;
+  try {
+    await new QueryClient().fetchInfiniteQuery(
+      globalEventsQuery("user", fromInstant, toInstant),
+    );
+  } catch (error) {
+    caught = error;
+  }
+  expect(isTemporaryReadError(caught)).toBe(true);
+  expect(rpc).toHaveBeenCalledTimes(2);
+  expect(from).not.toHaveBeenCalled();
 });

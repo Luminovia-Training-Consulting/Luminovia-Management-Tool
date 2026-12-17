@@ -1,12 +1,24 @@
 /** Selective test oracle for the original M3 and M4 reviews. */
 import assert from "node:assert/strict";
-import {resolve} from "node:path";
-import {repository} from "../../../../deploy/hostinger/backup.mjs";
-import {readBoundedOperatorFile} from "../../../../deploy/hostinger/restore-check.mjs";
+import {lstat, readFile} from "node:fs/promises";
+import {dirname, resolve} from "node:path";
+import {fileURLToPath} from "node:url";
 import {migrationSources} from "../../../migration-history.mjs";
 
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
+
+async function readBoundedMigrationFile(path, maxBytes) {
+    assert(Number.isSafeInteger(maxBytes) && maxBytes > 0, "Invalid migration size limit.");
+    const info = await lstat(path);
+    assert(!info.isSymbolicLink() && info.isFile(), "Reviewed migration must be a regular file.");
+    assert(info.size <= maxBytes, "Reviewed migration exceeds the size limit.");
+    const bytes = await readFile(path);
+    assert(bytes.length <= maxBytes, "Reviewed migration exceeds the size limit.");
+    return bytes;
+}
+
 // Keep the reviewed archive in memory and open only the requested loose files.
-export function reviewedMigrationFiles(root = repository) {
+export function reviewedMigrationFiles(root = repoRoot) {
     const {archived, loose} = migrationSources(root);
     const names = [...archived.keys(), ...loose];
     const byVersion = new Map();
@@ -28,7 +40,7 @@ export function reviewedMigrationFiles(root = repository) {
             assert(typeof name === "string" && byVersion.get(name.slice(0, 14)) === name,
                 "Missing or invalid reviewed migration.");
             const bytes = archived.get(name) ??
-                await readBoundedOperatorFile(resolve(root, "supabase/migrations", name), maxBytes);
+                await readBoundedMigrationFile(resolve(root, "supabase/migrations", name), maxBytes);
             assert(bytes.length <= maxBytes, "Reviewed migration exceeds the size limit.");
             return bytes;
         },

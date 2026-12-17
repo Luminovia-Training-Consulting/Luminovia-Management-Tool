@@ -204,6 +204,7 @@ it("renews the current device only on request and retains its binding on a faile
     {},
     "current-token",
     "Dieses Gerät",
+    mocks.status.public_key,
   );
   expect(mocks.bind).toHaveBeenCalledWith(
     "11111111-1111-4111-8111-111111111111",

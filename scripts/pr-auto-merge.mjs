@@ -28,7 +28,6 @@ const requiredChecks = new Map([
         "PR preview package",
         "PR metadata",
         "CodeQL (javascript-typescript)",
-        "CodeQL (python)",
         "CodeQL (actions)",
         "Dependency review",
     ].map((name) => [name, 15368]),
@@ -37,19 +36,20 @@ const requiredChecks = new Map([
 const prefix = `/repos/${repository}`;
 const acceptanceSteps = new Map([
     ["verify", new Set(["Complete isolated local verification"])],
-    // The separate browser job is extra execution evidence; native branch rules
-    // still require exactly their fifteen independently named contexts. The
-    // required preview gate also depends on this job's actual browser execution.
+    // The separate browser jobs are extra execution evidence; native branch rules
+    // still require exactly their fourteen independently named contexts. The
+    // required preview gate also depends on these jobs' actual browser execution.
     [
-        "Isolated browser acceptance",
-        new Set(["Complete isolated desktop, mobile and built-PWA acceptance"]),
+        "Isolated browser acceptance (desktop-chromium)",
+        new Set(["Complete isolated browser acceptance"]),
+    ],
+    [
+        "Isolated browser acceptance (mobile-chromium)",
+        new Set(["Complete isolated browser acceptance"]),
     ],
     [
         "Actual isolated selfhost image compatibility",
-        new Set([
-            "Complete isolated native selfhost verification",
-            'Run node deploy/hostinger/maintenance/selfhost-candidate-check.mjs --run --baseline-root "$RUNNER_TEMP/selfhost-baseline" --baseline-commit "$(git rev-parse HEAD^)" --proof-output "$RUNNER_TEMP/postgres-candidate-proof.json"',
-        ]),
+        new Set(["Complete isolated native selfhost verification"]),
     ],
 ]);
 // Sealed read-only query: changes require a new read-only token integration
@@ -559,7 +559,7 @@ export async function inspectPullRequest(request, number, catalogue) {
         request,
         `${prefix}/code-scanning/analyses?ref=${encodeURIComponent(`refs/pull/${number}/merge`)}`,
     );
-    for (const language of ["javascript-typescript", "python", "actions"]) {
+    for (const language of ["javascript-typescript", "actions"]) {
         const analysis = analyses
             .filter(
                 (item) =>
@@ -580,7 +580,7 @@ export async function inspectPullRequest(request, number, catalogue) {
         .sort((a, b) => b.id - a.id)[0];
     // Retrying only Dependency review changes workflow.run_started_at while
     // retaining successful CodeQL jobs. Their actual starts are authoritative.
-    const codeqlStarts = ["javascript-typescript", "python", "actions"].map(
+    const codeqlStarts = ["javascript-typescript", "actions"].map(
         (language) =>
             Date.parse(
                 checks

@@ -58,7 +58,9 @@ function attribute(node, name) {
 export function auditFrontend(root) {
     const source = join(root, "src");
     const files = filesUnder(source).filter(
-        (file) => script.test(file) && !excluded.test(relative(source, file)),
+        (file) =>
+            script.test(file) &&
+            !excluded.test(relative(source, file).replaceAll("\\", "/")),
     );
     // Vite builds the public OpenAPI document from first-party source modules.
     const buildEntry = join(root, "vite.config.ts");

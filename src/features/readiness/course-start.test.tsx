@@ -138,11 +138,9 @@ it("keeps the preparation link and opens the exact responsibility editor from th
   expect(owner).toBeVisible();
   expect(owner).toHaveValue(people[0].id);
   expect(screen.getByText("Zuständigkeit bearbeiten")).toHaveFocus();
-  expect(rpc).toHaveBeenCalledWith(
-    "course_start_planning",
-    { p_course_run_id: run },
-    { get: true },
-  );
+  expect(rpc).toHaveBeenCalledWith("course_start_planning", {
+    p_course_run_id: run,
+  });
 });
 
 it.each(["/control-center", responsibilityPath])(

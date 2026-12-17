@@ -5,14 +5,12 @@ import type { z } from "zod";
 type Summary = z.infer<typeof dashboardFinancialSummarySchema>[number];
 function cents(value: number) {
   const scaled = exactCents(value);
-  if (scaled === null)
-    throw new Error("invalid_dashboard_amount");
+  if (scaled === null) throw new Error("invalid_dashboard_amount");
   return scaled;
 }
 function amount(value: number) {
   const total = exactAmount(value);
-  if (total === null)
-    throw new Error("invalid_dashboard_total");
+  if (total === null) throw new Error("invalid_dashboard_total");
   return total;
 }
 

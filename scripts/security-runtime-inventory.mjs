@@ -1,10 +1,8 @@
-/** Build scanner input from the deployable Compose and Edge dependency inventories. */
+/** Build scanner input from the deployable Compose and package dependency inventories. */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { composeImages } from "../deploy/hostinger/maintenance/daily-updates.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const manifests = [
@@ -12,6 +10,38 @@ const manifests = [
   "deploy/hostinger/compose.yml",
   "deploy/academy/compose.override.yml",
 ];
+
+/** Read declared image pins from Compose source rather than inventing mutable tags. */
+function composeImages(text) {
+  const result = new Map();
+  let currentService = null;
+  for (const rawLine of text.split("\n")) {
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    if (line.startsWith("  ") && !line.startsWith("   ")) {
+      const trimmed = line.slice(2).trimEnd();
+      if (/^[a-z][a-z0-9-]*:$/.test(trimmed)) {
+        currentService = trimmed.slice(0, -1);
+        continue;
+      }
+    }
+    if (line.startsWith("    image:")) {
+      const trimmed = line.slice("    image:".length).trimStart();
+      const end = trimmed.search(/[\s#]/);
+      const value = end === -1 ? trimmed : trimmed.slice(0, end);
+      const trailing = end === -1 ? "" : trimmed.slice(end);
+      if (value && /^\s*$/.test(trailing)) {
+        if (
+          !currentService ||
+          !/^[A-Za-z0-9._/:+-]+@sha256:[a-f0-9]{64}$/.test(value)
+        ) {
+          throw new Error("Existing image must be immutable.");
+        }
+        result.set(currentService, value);
+      }
+    }
+  }
+  return result;
+}
 
 /** Refuse unparsed or repeated image declarations rather than scanning a partial inventory. */
 export function deployedImages(text) {
@@ -90,7 +120,37 @@ export function verifyEdgeInventory(bom, report) {
   return results.flatMap(({ Vulnerabilities }) => Vulnerabilities ?? []);
 }
 
-/** Read the reviewed manifest set and discover all tracked deployed Edge locks. */
+/** Convert a locked npm package-lock graph to a standard CycloneDX component list. */
+function npmLockComponents(lock) {
+  assert(
+    lock?.lockfileVersion === 3 &&
+      lock.packages &&
+      typeof lock.packages === "object",
+    "Unsupported npm lockfile format",
+  );
+  const packages = Object.entries(lock.packages).filter(([path]) =>
+    path.includes("node_modules/"),
+  );
+  assert(packages.length > 0, "Empty npm lockfile");
+  return packages.map(([path, details]) => {
+    const name = path.slice(path.lastIndexOf("node_modules/") + "node_modules/".length);
+    const version = details?.version;
+    assert(
+      typeof version === "string" &&
+        /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?$/.test(version) &&
+        /^sha512-[A-Za-z0-9+/=]+$/.test(details?.integrity ?? ""),
+      "Unrecognized npm lock package pin",
+    );
+    return {
+      type: "library",
+      name,
+      version,
+      purl: `pkg:npm/${encodeURIComponent(name).replace("%2F", "/")}@${encodeURIComponent(version)}`,
+    };
+  });
+}
+
+/** Read the reviewed manifest set and deployed H5P npm lock inventory. */
 function main() {
   const [inventory, ...paths] = process.argv.slice(2);
   if (inventory === "images") {
@@ -99,17 +159,13 @@ function main() {
     );
     for (const image of [...new Set(images)].sort()) console.log(image);
   } else if (inventory === "edge-sbom") {
-    const paths = execFileSync(
-      "git",
-      ["ls-files", "-z", "--", ":(glob)supabase/functions/**/deno.lock"],
-      { cwd: root, encoding: "utf8" },
-    )
-      .split("\0")
-      .filter(Boolean);
-    assert(paths.length, "No deployed Edge lockfiles were found");
-    const components = paths.flatMap((path) =>
-      denoNpmComponents(JSON.parse(readFileSync(resolve(root, path), "utf8"))),
+    const lock = JSON.parse(
+      readFileSync(
+        resolve(root, "deploy/lms-content/h5p/package-lock.json"),
+        "utf8",
+      ),
     );
+    const components = npmLockComponents(lock);
     console.log(
       JSON.stringify({
         bomFormat: "CycloneDX",

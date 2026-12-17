@@ -30,12 +30,6 @@ const ownCompany = "9fc0be73-43d7-427d-8bc7-6426be1678d4";
 const otherCompany = "1475b60f-833c-4cf3-a266-63abdba8aed9";
 
 function showProfileContracts(memberships: string[]) {
-  const activeOnly = vi.fn().mockResolvedValue({
-    data: memberships.map((organisation_id) => ({ organisation_id })),
-    error: null,
-  });
-  const actorOnly = vi.fn().mockReturnValue({ is: activeOnly });
-  from.mockReturnValue({ select: () => ({ eq: actorOnly }) });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -44,14 +38,21 @@ function showProfileContracts(memberships: string[]) {
       <ProfileCompanyContracts actor="own-actor" />
     </QueryClientProvider>,
   );
-  expect(from).toHaveBeenCalledWith("client_organisation_memberships");
-  expect(actorOnly).toHaveBeenCalledWith("user_id", "own-actor");
-  expect(activeOnly).toHaveBeenCalledWith("removed_at", null);
+  expect(from).not.toHaveBeenCalled();
+  return memberships;
 }
 
 it("requests only active own company IDs before opening and saving PDFs in the selected dossier", async () => {
-  rpc.mockImplementation((name) =>
-    name === "client_organisations"
+  const memberships = [ownCompany];
+  rpc.mockImplementation((name, args) => {
+    if (name === "organisation_directory") {
+      expect(args).toEqual({ p_lookup: "memberships", user: "own-actor" });
+      return Promise.resolve({
+        data: memberships.map((organisation_id) => ({ organisation_id })),
+        error: null,
+      });
+    }
+    return name === "client_organisations"
       ? {
           in: (column: string, ids: string[]) => ({
             abortSignal: async () => {
@@ -72,10 +73,10 @@ it("requests only active own company IDs before opening and saving PDFs in the s
             data: { items: [], has_more: false },
             error: null,
           }),
-        },
-  );
+        };
+  });
   upload.mockResolvedValue(undefined);
-  showProfileContracts([ownCompany]);
+  showProfileContracts(memberships);
   const region = await screen.findByRole("region", {
     name: "Unternehmensverträge",
   });
@@ -119,10 +120,18 @@ it("requests only active own company IDs before opening and saving PDFs in the s
 });
 
 it("does not load the company directory or offer an upload without an active membership", async () => {
+  rpc.mockImplementation((name, args) => {
+    expect(name).toBe("organisation_directory");
+    expect(args).toEqual({ p_lookup: "memberships", user: "own-actor" });
+    return Promise.resolve({ data: [], error: null });
+  });
   showProfileContracts([]);
   await waitFor(() =>
     expect(screen.queryByRole("status")).not.toBeInTheDocument(),
   );
-  expect(rpc).not.toHaveBeenCalled();
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("organisation_directory", {
+    p_lookup: "memberships",
+    user: "own-actor",
+  });
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
 });

@@ -163,6 +163,14 @@ beforeEach(async () => {
           ],
           error: null,
         };
+      case "forum_quote":
+        return {
+          data:
+            fake.current === "visible"
+              ? "Current literal <script>alert(1)</script> javascript:alert(2)"
+              : null,
+          error: fake.current === "revoked" ? { code: "42501" } : null,
+        };
       case "add_forum_post":
         return { data: "saved", error: null };
       default:
@@ -268,11 +276,11 @@ it("copies only freshly authorized literal text as a blockquote and retains the 
   const updated = await screen.findByRole("textbox", {
     name: "Antwort schreiben",
   });
-  expect(fake.from).toHaveBeenCalledWith("forum_posts");
-  expect(fake.select).toHaveBeenCalledWith("content");
-  expect(fake.eq).toHaveBeenCalledWith("thread_id", thread.id);
-  expect(fake.eq).toHaveBeenCalledWith("id", post.id);
-  expect(fake.is).toHaveBeenCalledWith("deleted_at", null);
+  expect(fake.rpc).toHaveBeenCalledWith("forum_quote", {
+    p_thread_id: thread.id,
+    p_post_id: post.id,
+  });
+  expect(fake.from).not.toHaveBeenCalled();
   expect(
     fake.rpc.mock.calls.filter(([name]) => name === "forum_posts"),
   ).toHaveLength(1);

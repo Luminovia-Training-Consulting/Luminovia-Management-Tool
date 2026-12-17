@@ -5,18 +5,33 @@ import { afterEach, expect, it, vi } from "vitest";
 import { accountOrganisationsQuery } from "./api";
 
 const fixture = vi.hoisted(() => ({
+  rpc: vi.fn(),
   range: vi.fn(),
   order: vi.fn(),
   archiveFilter: vi.fn(),
 }));
 
 const companies = Array.from({ length: 1001 }, (_, index) => ({
-  id: `company-${index}`,
+  id: `company-${String(index).padStart(4, "0")}`,
   name: `Fictional company ${String(index).padStart(4, "0")}`,
 }));
 
 vi.mock("../../lib/supabase", () => ({
   db: () => ({
+    rpc: (route: string, args: { after?: string }) => {
+      fixture.rpc(route, args);
+      const start = args.after
+        ? companies.findIndex((company) => company.id === args.after) + 1
+        : 0;
+      const result = Object.assign(
+        Promise.resolve({
+          data: companies.slice(start, start + 250),
+          error: null,
+        }),
+        { abortSignal: () => result },
+      );
+      return result;
+    },
     from: () => {
       const result = {
         select: () => result,
@@ -54,13 +69,26 @@ afterEach(() => client.clear());
 it("reads every active organisation using a stable name and ID order", async () => {
   const result = await client.fetchQuery(accountOrganisationsQuery("actor-a"));
   expect(result).toEqual(companies);
-  expect(fixture.range.mock.calls).toEqual([
-    [0, 249],
-    [250, 499],
-    [500, 749],
-    [750, 999],
-    [1000, 1249],
+  expect(fixture.rpc.mock.calls).toEqual([
+    [
+      "organisation_directory",
+      { p_lookup: "companies", active: true, after: undefined },
+    ],
+    [
+      "organisation_directory",
+      { p_lookup: "companies", active: true, after: "company-0249" },
+    ],
+    [
+      "organisation_directory",
+      { p_lookup: "companies", active: true, after: "company-0499" },
+    ],
+    [
+      "organisation_directory",
+      { p_lookup: "companies", active: true, after: "company-0749" },
+    ],
+    [
+      "organisation_directory",
+      { p_lookup: "companies", active: true, after: "company-0999" },
+    ],
   ]);
-  expect(fixture.order.mock.calls.slice(0, 2)).toEqual([["name"], ["id"]]);
-  expect(fixture.archiveFilter).toHaveBeenCalledWith("archived_at", null);
 });

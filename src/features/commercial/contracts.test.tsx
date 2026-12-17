@@ -79,6 +79,7 @@ let client: QueryClient;
 afterEach(() => {
   cleanup();
   client.clear();
+  vi.unstubAllEnvs();
   vi.resetAllMocks();
 });
 
@@ -112,6 +113,7 @@ async function show(
   additionalContracts = 0,
 ) {
   await i18n.changeLanguage("de");
+  vi.stubEnv("PORTAL_STORAGE_ONLY", "");
   fake.roles.mockResolvedValue(roles);
   fake.rpc.mockImplementation(
     (name: string, args?: { p_all?: boolean; p_user_id?: string }) => {
@@ -127,14 +129,23 @@ async function show(
           ];
           return Object.assign(Promise.resolve({ data: people, error: null }), {
             select: () => ({
-              eq: (_column: string, id: string) => ({
-                abortSignal: () => ({
-                  maybeSingle: async () => ({
-                    data: people.find((person) => person.id === id) ?? null,
-                    error: null,
+              eq: (_column: string, id: string) => {
+                const match = people.find((person) => person.id === id) ?? null;
+                return {
+                  limit: (count: number) => ({
+                    abortSignal: async () => ({
+                      data: match ? [match].slice(0, count) : [],
+                      error: null,
+                    }),
                   }),
-                }),
-              }),
+                  abortSignal: () => ({
+                    maybeSingle: async () => ({
+                      data: match,
+                      error: null,
+                    }),
+                  }),
+                };
+              },
             }),
           });
         }
@@ -178,6 +189,13 @@ async function show(
             },
           ];
           break;
+        case "document_index": {
+          const missing = Promise.resolve({
+            data: null,
+            error: { code: "PGRST202", message: "document_index" },
+          });
+          return Object.assign(missing, { abortSignal: () => missing });
+        }
         case "register_executed_contract":
           data = "new-contract";
       }

@@ -133,11 +133,10 @@ it("validates the complete period and downloads the live results in the selected
   });
   await user.click(dialog.getByRole("button", { name: "JSON herunterladen" }));
   expect(await dialog.findByText(/zum Download bereitgestellt/)).toBeVisible();
-  expect(fake.rpc).toHaveBeenCalledWith(
-    "assignment_finance_export",
-    { p_from: report.from, p_through: report.through },
-    { get: true },
-  );
+  expect(fake.rpc).toHaveBeenCalledWith("assignment_finance_export", {
+    p_from: report.from,
+    p_through: report.through,
+  });
   expect(fake.save).toHaveBeenCalledWith(report, "json");
 });
 

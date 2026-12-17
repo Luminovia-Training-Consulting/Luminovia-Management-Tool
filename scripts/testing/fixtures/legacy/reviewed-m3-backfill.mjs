@@ -1,12 +1,14 @@
 /**
  * Source-bound, explicitly reviewed M3 transition for historical development data. Fixed hashes constrain this exception; ordinary later migrations do not use it.
  */
-import {pathToFileURL} from "node:url";
+import {dirname, resolve} from "node:path";
+import {fileURLToPath, pathToFileURL} from "node:url";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {requireReplayMode} from "../../../migration-history.mjs";
-import {repository} from "../../../../deploy/hostinger/backup.mjs";
 import {reviewedMigrationFiles} from "./reviewed-files.mjs";
+
+const repository = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 
 // One reviewed exception for PR#3, which arrived after the development VPS's
 // capacity migration. The ordinary updater must still reject backdated SQL.

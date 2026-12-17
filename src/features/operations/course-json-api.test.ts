@@ -9,7 +9,11 @@ import { courseJsonExample } from "./course-json-package";
 const fixture = vi.hoisted(() => ({
   upload: vi.fn(),
   rpc: vi.fn(),
+  indexRpc: vi.fn(),
   from: vi.fn(),
+}));
+vi.mock("../../lib/supabase", () => ({
+  db: () => ({ rpc: fixture.indexRpc }),
 }));
 vi.mock("../files/api", () => ({ uploadDocument: fixture.upload }));
 vi.mock("../learning/api", () => ({}));
@@ -34,9 +38,17 @@ const receipt = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  fixture.rpc.mockReturnValue({
-    setHeader: async () => ({ data: receipt, error: null }),
-  });
+  const makeRequest = <T>(data: T) => {
+    const request = {
+      setHeader: vi.fn(() => request),
+      abortSignal: vi.fn(() => request),
+      then: (resolve: (value: { data: T; error: null }) => unknown) =>
+        Promise.resolve({ data, error: null }).then(resolve),
+    };
+    return request;
+  };
+  fixture.rpc.mockImplementation(() => makeRequest(receipt));
+  fixture.indexRpc.mockImplementation(() => makeRequest(null));
   const lookup = {
     select: () => lookup,
     eq: () => lookup,

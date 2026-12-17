@@ -67,24 +67,61 @@ vi.mock("../auth/auth-context", () => ({
 vi.mock("../../lib/supabase", () => ({
   db: () => ({
     rpc: (name: string, args?: Record<string, unknown>) => {
+      if (name === "session_directory") {
+        void state.rpc(name, args);
+        let data: unknown = null;
+        if (args?.p_lookup === "profile") {
+          const found =
+            state.profiles.find((profile) => profile.id === args.user) ?? null;
+          data =
+            found && args.details === false
+              ? {
+                  id: found.id,
+                  display_name: found.display_name,
+                  active: found.active,
+                }
+              : structuredClone(found);
+        } else if (args?.p_lookup === "expertise") {
+          data = args.after
+            ? []
+            : structuredClone(
+                state.expertise.filter((row) => row.user_id === args.user),
+              );
+        } else if (args?.p_lookup === "topics") {
+          data = args.after ? [] : structuredClone(state.topics);
+        }
+        const response = Promise.resolve({ data, error: null });
+        return Object.assign(response, { abortSignal: () => response });
+      }
       const result = state.rpc(name, args);
-      if (name !== "commercial_people") return result;
-      return {
-        select: () => ({
-          eq: (_column: string, id: string) => ({
-            abortSignal: () => ({
-              maybeSingle: async () => {
-                const { data, error } = await result;
-                const people = Array.isArray(data) ? data : [];
-                return {
-                  data: people.find((person) => person.id === id) ?? null,
-                  error,
-                };
-              },
-            }),
-          }),
-        }),
+      if (name !== "commercial_people") {
+        return Object.assign(result, { abortSignal: () => result });
+      }
+      let selectedId: string | undefined;
+      const execute = async () => {
+        const { data, error } = await result;
+        const people = Array.isArray(data) ? data : [];
+        return {
+          data: selectedId
+            ? people.filter((person) => person.id === selectedId)
+            : people,
+          error,
+        };
       };
+      const query = {
+        select: () => query,
+        eq: (_column: string, id: string) => {
+          selectedId = id;
+          return query;
+        },
+        limit: () => query,
+        abortSignal: () => query,
+        then: (
+          onFulfilled?: (value: Result) => unknown,
+          onRejected?: (reason: unknown) => unknown,
+        ) => execute().then(onFulfilled, onRejected),
+      };
+      return query;
     },
     from: (table: string) => {
       state.from(table);
@@ -211,6 +248,10 @@ describe("people administration interactions (mocked backend)", () => {
       "Für diesen Bereich fehlt dir die Berechtigung.",
     );
     expect(state.from).not.toHaveBeenCalled();
+    expect(state.rpc).not.toHaveBeenCalledWith(
+      "session_directory",
+      expect.anything(),
+    );
   });
 
   it("retains the exact existing expiry instant when the legacy minute editor is untouched", async () => {
@@ -397,15 +438,26 @@ describe("people administration interactions (mocked backend)", () => {
 it("keeps contact and biography fields out of embedded qualification reads", async () => {
   page("lecturer", false);
   await waitFor(() =>
-    expect(state.fields).toHaveBeenCalledWith(
-      "profiles",
-      "id,display_name,active",
-      expect.anything(),
-    ),
+    expect(state.rpc).toHaveBeenCalledWith("session_directory", {
+      p_lookup: "profile",
+      user: "lecturer",
+      details: false,
+    }),
   );
-  expect(state.fields).toHaveBeenCalledWith(
-    "lecturer_topics",
-    "user_id,topic_id,verified,valid_until",
-    expect.anything(),
+  expect(state.rpc).not.toHaveBeenCalledWith(
+    "session_directory",
+    expect.objectContaining({
+      p_lookup: "profile",
+      user: "lecturer",
+      details: true,
+    }),
   );
+  expect(state.rpc).toHaveBeenCalledWith("session_directory", {
+    p_lookup: "expertise",
+    user: "lecturer",
+    after: undefined,
+  });
+  expect(await screen.findByText("Python")).toBeVisible();
+  expect(screen.queryByText("Fiktive Dozentin.")).not.toBeInTheDocument();
+  expect(screen.queryByText("Australia/Brisbane")).not.toBeInTheDocument();
 });

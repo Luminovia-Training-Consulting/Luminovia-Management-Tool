@@ -309,10 +309,10 @@ export class GitHubPreview {
             return report;
         } catch (error) {
             if (error.stderr === "historical\n")
-                throw new Error("Historical migration changed or disappeared; preview data is unchanged.");
+                throw new Error("Historical migration changed or disappeared; preview data is unchanged.", { cause: error });
             if (error.stderr === "backdated\n")
-                throw new Error("Backdated migration refused; preview data is unchanged.");
-            throw new Error("Invalid migration history in preview; preview data is unchanged.");
+                throw new Error("Backdated migration refused; preview data is unchanged.", { cause: error });
+            throw new Error("Invalid migration history in preview; preview data is unchanged.", { cause: error });
         }
     }
 

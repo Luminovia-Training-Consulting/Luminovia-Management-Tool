@@ -144,6 +144,8 @@ it("uses only current company membership and stages a JSON invoice before submit
   const user = userEvent.setup();
   let submissions = 0;
   fake.rpc.mockImplementation((name: string) => {
+    if (name === "organisation_directory")
+      return binding([{ id: company, name: "Fictional employer" }]);
     if (name === "client_organisations")
       return binding([
         { id: company, name: "Fictional employer" },
@@ -310,6 +312,8 @@ it("recovers from a submission conflict by refreshing agreements in place", asyn
   let submissions = 0;
   fake.rpc.mockImplementation(
     (name: string, args?: { p_search: string; p_selected_ids: string[] }) => {
+      if (name === "organisation_directory")
+        return binding([{ id: company, name: row.organisation_name }]);
       if (name === "client_organisations")
         return binding([{ id: company, name: row.organisation_name }]);
       if (name === "company_invoice_intake_candidates_page")
@@ -428,6 +432,8 @@ it("pages company agreements with the exact cursor and retains a selection while
   const cursor = { accepted_at: row.submitted_at, claim_id: recent.claim_id };
   fake.rpc.mockImplementation(
     (name: string, args?: { p_search: string; p_before_id: string | null }) => {
+      if (name === "organisation_directory")
+        return binding([{ id: company, name: row.organisation_name }]);
       if (name === "client_organisations")
         return binding([{ id: company, name: row.organisation_name }]);
       if (name === "company_invoice_intake_candidates_page")
@@ -486,6 +492,7 @@ it("pages company agreements with the exact cursor and retains a selection while
 });
 
 it("hides prior company names and rows when a membership refresh is denied", async () => {
+  let denied = false;
   fake.from.mockImplementation(() =>
     binding([
       { organisation_id: company },
@@ -493,12 +500,19 @@ it("hides prior company names and rows when a membership refresh is denied", asy
     ]),
   );
   fake.rpc.mockImplementation((name: string) =>
-    name === "client_organisations"
-      ? binding([
-          { id: company, name: "Fictional employer" },
-          { id: unrelatedCompany, name: "Another fictional employer" },
-        ])
-      : intakePage([row]),
+    name === "organisation_directory"
+      ? denied
+        ? binding(null, { code: "42501" })
+        : binding([
+            { id: company, name: "Fictional employer" },
+            { id: unrelatedCompany, name: "Another fictional employer" },
+          ])
+      : name === "client_organisations"
+        ? binding([
+            { id: company, name: "Fictional employer" },
+            { id: unrelatedCompany, name: "Another fictional employer" },
+          ])
+        : intakePage([row]),
   );
   const client = renderWorkflow("company");
   const user = userEvent.setup();
@@ -511,6 +525,7 @@ it("hides prior company names and rows when a membership refresh is denied", asy
   await user.selectOptions(selector, company);
   expect(await screen.findByText(row.number)).toBeVisible();
 
+  denied = true;
   fake.from.mockImplementation(() => binding(null, { code: "42501" }));
   await act(() =>
     client.invalidateQueries({
@@ -703,6 +718,8 @@ it.each(["company", "review"] as const)(
     const older = { ...row, id: invoice, number: "INV-OLDER" };
     fake.rpc.mockImplementation(
       (name: string, args?: { p_before_id?: string | null }) => {
+        if (name === "organisation_directory")
+          return binding([{ id: company, name: row.organisation_name }]);
         if (name === "client_organisations")
           return binding([{ id: company, name: row.organisation_name }]);
         if (name === "accounting_access")

@@ -9,6 +9,7 @@ import {chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync,} from "node
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import test from "node:test";
+import {pathToFileURL} from "node:url";
 import {pushQuery} from "./pr-auto-merge.mjs";
 
 const repository = "Luminovia-Training-Consulting/Luminovia-Management-Tool";
@@ -184,7 +185,7 @@ function runCli(
             process.execPath,
             [
                 "--import",
-                preloadPath,
+                pathToFileURL(preloadPath).href,
                 "scripts/pr-auto-merge.mjs",
                 ...(apply ? ["--apply"] : []),
                 ...args,
@@ -297,7 +298,6 @@ function readyRoutes() {
         "PR preview package",
         "PR metadata",
         "CodeQL (javascript-typescript)",
-        "CodeQL (python)",
         "CodeQL (actions)",
         "Dependency review",
         "CodeQL",
@@ -327,8 +327,12 @@ function readyRoutes() {
             name,
         })),
     };
-    // Browser acceptance remains additional to the fifteen native rule contexts.
-    const checks = [...names, "Isolated browser acceptance"].map(
+    const browserChecks = [
+        "Isolated browser acceptance (desktop-chromium)",
+        "Isolated browser acceptance (mobile-chromium)",
+    ];
+    // Browser acceptance remains additional to the fourteen native rule contexts.
+    const checks = [...names, ...browserChecks].map(
         (name, index) => ({
             id: index + 1,
             name,
@@ -438,17 +442,17 @@ function readyRoutes() {
             ),
         ),
         route(prefix + "/actions/runs/100/jobs?filter=all&per_page=100&page=1", {
-            total_count: 3,
+            total_count: 4,
             jobs: [
                 ["verify", "Complete isolated local verification"],
                 [
                     "Actual isolated selfhost image compatibility",
                     "Complete isolated native selfhost verification",
                 ],
-                [
-                    "Isolated browser acceptance",
-                    "Complete isolated desktop, mobile and built-PWA acceptance",
-                ],
+                ...browserChecks.map((name) => [
+                    name,
+                    "Complete isolated browser acceptance",
+                ]),
             ].map(([name, step], index) => ({
                 id: 7001 + index,
                 run_id: 100,
@@ -467,7 +471,7 @@ function readyRoutes() {
         route(
             prefix +
             "/code-scanning/analyses?ref=refs%2Fpull%2F31%2Fmerge&per_page=100&page=1",
-            ["javascript-typescript", "python", "actions"].map((language, index) => ({
+            ["javascript-typescript", "actions"].map((language, index) => ({
                 id: 300 + index,
                 category: "/language:" + language,
                 analysis_key: ".github/workflows/security.yml:codeql",
@@ -752,7 +756,7 @@ test("the actual ready CLI binds fixed GraphQL reads to the reader and only nati
 });
 
 test("actual CLI refuses green acceptance checks whose mandatory system, native or browser step was skipped", () => {
-    for (const index of [0, 1, 2]) {
+    for (const index of [0, 1, 2, 3]) {
         const routes = readyRoutes();
         const jobs = routes.find((item) => item.path.includes("/jobs?filter=all"))
             .data.jobs;
@@ -773,51 +777,65 @@ test("actual CLI refuses green acceptance checks whose mandatory system, native 
     }
 });
 
-test("actual CLI refuses a missing or foreign-suite browser check while the fifteen native contexts stay green", () => {
-    for (const reason of [
-        "acceptance-job-provenance",
-        "check-suite-provenance",
+test("actual CLI refuses a missing or foreign-suite browser check while the fourteen native contexts stay green", () => {
+    for (const browserName of [
+        "Isolated browser acceptance (desktop-chromium)",
+        "Isolated browser acceptance (mobile-chromium)",
     ]) {
-        const routes = readyRoutes();
-        const response = routes.find((item) =>
-            item.path.includes("/check-runs?"),
-        ).data;
-        const browser = response.check_runs.find(
-            (check) => check.name === "Isolated browser acceptance",
-        );
-        if (reason === "acceptance-job-provenance")
-            response.check_runs = response.check_runs.filter(
-                (check) => check !== browser,
+        for (const reason of [
+            "acceptance-job-provenance",
+            "check-suite-provenance",
+        ]) {
+            const routes = readyRoutes();
+            const response = routes.find((item) =>
+                item.path.includes("/check-runs?"),
+            ).data;
+            const browser = response.check_runs.find(
+                (check) => check.name === browserName,
             );
-        else browser.check_suite.id = 999;
-        const result = runCli(routes, {apply: true});
-        assert.equal(result.status, 0, result.stderr);
-        assert.deepEqual(JSON.parse(result.stdout), {
-            number: 31,
-            eligible: false,
-            reason,
-        });
-        assert.ok(result.calls.every((call) => call.credential === "read"));
+            if (reason === "acceptance-job-provenance")
+                response.check_runs = response.check_runs.filter(
+                    (check) => check !== browser,
+                );
+            else browser.check_suite.id = 999;
+            const result = runCli(routes, {apply: true});
+            assert.equal(result.status, 0, result.stderr);
+            assert.deepEqual(JSON.parse(result.stdout), {
+                number: 31,
+                eligible: false,
+                reason,
+            });
+            assert.ok(result.calls.every((call) => call.credential === "read"));
+        }
     }
 });
 
-test("actual CLI preserves the legacy successful native step from a retained earlier run attempt", () => {
-    const routes = readyRoutes();
-    routes.find((item) =>
+test("actual CLI preserves a retained earlier run attempt and rejects retired native step aliases", () => {
+    const retained = readyRoutes();
+    retained.find((item) =>
         item.path.includes("/workflows/ci.yml/runs?event=pull_request"),
     ).data.workflow_runs[0].run_attempt = 3;
-    const jobs = routes.find((item) => item.path.includes("/jobs?filter=all"))
-        .data.jobs;
-    jobs[1].steps[0].name =
-        'Run node deploy/hostinger/maintenance/selfhost-candidate-check.mjs --run --baseline-root "$RUNNER_TEMP/selfhost-baseline" --baseline-commit "$(git rev-parse HEAD^)" --proof-output "$RUNNER_TEMP/postgres-candidate-proof.json"';
-    const result = runCli(routes, {apply: true});
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(JSON.parse(result.stdout).nativeMerged, true);
+    const retainedResult = runCli(retained, {apply: true});
+    assert.equal(retainedResult.status, 0, retainedResult.stderr);
+    assert.equal(JSON.parse(retainedResult.stdout).nativeMerged, true);
     assert.ok(
-        result.calls
+        retainedResult.calls
             .filter((call) => call.path.includes("/jobs?"))
             .every((call) => call.credential === "read"),
     );
+
+    const retired = readyRoutes();
+    retired.find((item) => item.path.includes("/jobs?filter=all"))
+        .data.jobs[1].steps[0].name =
+        'Run node deploy/hostinger/maintenance/selfhost-candidate-check.mjs --run --baseline-root "$RUNNER_TEMP/selfhost-baseline" --baseline-commit "$(git rev-parse HEAD^)" --proof-output "$RUNNER_TEMP/postgres-candidate-proof.json"';
+    const retiredResult = runCli(retired, {apply: true});
+    assert.equal(retiredResult.status, 0, retiredResult.stderr);
+    assert.deepEqual(JSON.parse(retiredResult.stdout), {
+        number: 31,
+        eligible: false,
+        reason: "acceptance-steps",
+    });
+    assert.ok(retiredResult.calls.every((call) => call.credential === "read"));
 });
 
 test("actual CLI rejects a foreign-run acceptance job even when its context and step are green", () => {
@@ -850,7 +868,7 @@ test("actual CLI refuses unavailable or malformed Actions job evidence without l
 });
 
 test("actual CLI refuses incomplete, contradictory or missing Actions job cardinality before using the writer", () => {
-    for (const total_count of [undefined, null, "3", -1, 1, 2, 4]) {
+    for (const total_count of [undefined, null, "4", -1, 1, 2, 3, 5]) {
         const routes = readyRoutes();
         routes.find((item) =>
             item.path.includes("/jobs?filter=all"),

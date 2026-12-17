@@ -166,21 +166,9 @@ describe("private client directory capability boundary", () => {
       client.setQueryData(["operations", "contacts", "actor", id], []);
     const requestNotes = vi.fn(async (id: string) =>
       id === first
-        ? { data: { private_notes: "Private first-company note" }, error: null }
+        ? { data: "Private first-company note", error: null }
         : { data: null, error: { code: "42501" } },
     );
-    const select = vi.fn(() => ({
-      eq: (column: string, id: string) => {
-        expect(column).toBe("organisation_id");
-        return {
-          abortSignal: () => ({ maybeSingle: () => requestNotes(id) }),
-        };
-      },
-    }));
-    from.mockImplementation((table) => {
-      expect(table).toBe("organisation_private_details");
-      return { select };
-    });
     const requestContracts = vi.fn(async (args: unknown) => {
       expect(args).toEqual({ p_organisation_id: second });
       return { data: { items: [], has_more: false }, error: null };
@@ -195,6 +183,11 @@ describe("private client directory capability boundary", () => {
         };
       if (name === "organisation_contracts")
         return { abortSignal: () => requestContracts(args) };
+      if (name === "organisation_directory") {
+        expect(args).toMatchObject({ p_lookup: "notes" });
+        const result = requestNotes((args as { company: string }).company);
+        return Object.assign(result, { abortSignal: () => result });
+      }
       return { abortSignal: async () => ({ data: null, error: null }) };
     });
     client.setQueryData(
@@ -218,7 +211,7 @@ describe("private client directory capability boundary", () => {
     );
     const user = userEvent.setup();
     expect(await screen.findByText("Private first-company note")).toBeVisible();
-    expect(select).toHaveBeenCalledWith("private_notes");
+    expect(from).not.toHaveBeenCalled();
     expect(requestNotes.mock.calls).toEqual([[first]]);
     expect(requestContracts).not.toHaveBeenCalled();
     expect(await screen.findByRole("switch")).toHaveAttribute(

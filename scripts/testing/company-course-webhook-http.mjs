@@ -7,12 +7,80 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import {
-  dispatchCompanyWebhooks,
-  webhookConfiguration,
-} from "../company-course-webhook-worker.mjs";
 import { createCompanyCourseWebhookReceiver } from "../examples/company-course-webhook-receiver.mjs";
 import { quoteSql as q } from "./database.mjs";
+
+const maxBatch = 10;
+
+/** Parse the test bridge configuration for a set of webhook destination aliases. */
+function webhookConfiguration(env) {
+  const apiUrl = env.PORTAL_WEBHOOK_API_URL.replace(/\/+$/, "");
+  const serviceKey = env.PORTAL_WEBHOOK_SERVICE_KEY;
+  const rawDestinations = JSON.parse(env.PORTAL_WEBHOOK_DESTINATIONS);
+  const destinations = new Map(
+    Object.entries(rawDestinations).map(([alias, href]) => [alias, new URL(href)]),
+  );
+  return { apiUrl, serviceKey, destinations };
+}
+
+async function callWebhookRpc(config, name, args) {
+  const response = await fetch(`${config.apiUrl}/rest/v1/rpc/${name}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: config.serviceKey,
+      Authorization: `Bearer ${config.serviceKey}`,
+    },
+    body: JSON.stringify(args),
+    redirect: "error",
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) {
+    throw new Error(`Webhook RPC ${name} failed with HTTP ${response.status}`);
+  }
+  if (response.status === 204) return null;
+  return response.json();
+}
+
+/** Execute one bounded lease/prepare/send/finish round against the HTTP bridge. */
+async function dispatchCompanyWebhooks(config, { resolve, send }) {
+  const aliases = [...config.destinations.keys()];
+  if (aliases.length === 0) return 0;
+  let processed = 0;
+  while (processed < maxBatch) {
+    const lease = await callWebhookRpc(config, "lease_company_course_webhook", {
+      p_destinations: aliases,
+    });
+    if (!lease) break;
+    let outcome = "cancelled";
+    const targetUrl = config.destinations.get(lease.destination);
+    if (targetUrl) {
+      const addresses = await resolve(targetUrl.hostname);
+      const prepared = await callWebhookRpc(config, "prepare_company_course_webhook", {
+        p_id: lease.id,
+        p_token: lease.token,
+      });
+      if (prepared && prepared.destination === lease.destination) {
+        outcome = await send(targetUrl, addresses[0], {
+          body: prepared.body,
+          headers: {
+            "Content-Type": "application/json",
+            "X-Luminovia-Event-Id": prepared.event_id,
+            "X-Luminovia-Timestamp": prepared.timestamp,
+            "X-Luminovia-Signature": prepared.signature,
+          },
+        });
+      }
+    }
+    await callWebhookRpc(config, "finish_company_course_webhook", {
+      p_id: lease.id,
+      p_token: lease.token,
+      p_result: outcome,
+    });
+    processed += 1;
+  }
+  return processed;
+}
 
 /** Bind the fixture only to loopback and always close it after verification. */
 async function listen(server) {

@@ -57,7 +57,7 @@ export function classifyChangePaths(paths) {
             continue;
         }
         if (
-            /^(?:supabase|deploy|scripts|tests|data)\//.test(path) ||
+            /^(?:supabase|deploy|scripts|tests|data|backend)\//.test(path) ||
             /^\.github\/(?:workflows|rulesets)\//.test(path)
         ) {
             reasons.add("Backend, delivery or test infrastructure changed.");

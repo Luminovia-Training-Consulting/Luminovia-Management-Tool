@@ -19,8 +19,7 @@ recipients.
 The local Envoy files preserve upstream API-key translation, JWT enforcement and function-owned CORS. Removed routes include Studio, metadata/SQL, GraphQL and Realtime administration. Only the reviewed application Edge functions (`files`, `invite-lecturer`, `accounts`, `course-documents`, `calendar-feed`, `website-enquiries`, `mail-admin`) are routed; slash boundaries allow account API subpaths while similarly named/unknown paths return 404. `mail-admin` requires JWT verification and a live SQL
 mail-administration permission on every request. No gateway access logger is configured, so authentication query strings do not enter an access log. The official Envoy bootstrap and internal cluster definitions are retained, with only the required API clusters.
 
-runtime/index.ts and memory-pressure.ts derive from the pinned official main function router. Local adaptations are the explicit seven-worker allowlist and worker memory ceiling: files 1024 MiB, other functions 128 MiB. The container default ceiling is 1280 MiB, shared by the main worker and all workers. These are limits, not preallocated RAM. The small machine can still run out of memory; future large-file processing has no acceptance claim. Root deployment owns host swap and actual resource
-observations. The router forwards upload bodies as a single stream. Worker retirement can be retried before a worker is acquired, or when the request has no body. A retirement reported after handing off a body returns the worker error to the client.
+The former `deploy/hostinger/selfhost/runtime/` router and memory-pressure monitor have been retired alongside the Edge `functions` service; their bounded worker-dispatch and cgroup memory-pressure guards were ported to `luminovia-ops --worker-dispatch` and `luminovia-ops --memory-pressure` (`backend/src/bin/ops/runtime_guard.rs`), while `luminovia-api` and `luminovia-worker` serve the native routes. Historically, the Edge router enforced a seven-worker allowlist and worker memory ceiling (files 1024 MiB, other functions 128 MiB, container ceiling 1280 MiB). These are limits, not preallocated RAM. The small machine can still run out of memory; future large-file processing has no acceptance claim. Root deployment owns host swap and actual resource observations.
 
 ## Host/network agreement
 
@@ -120,7 +119,7 @@ The Hostinger notification worker sends through the loopback-bound private relay
 
 ## Exact Compose command and source layout
 
-The repository directory layout must remain intact on the VM. The function binds resolve three levels up to the repository's actual supabase/functions/ directories. Mounts do not include local environment or account files.
+The repository directory layout must remain intact on the VM for the Compose configuration and bind mounts. (`supabase/functions/` and the `functions` service have been removed from `deploy/hostinger/selfhost/compose.yml`.) Mounts do not include local environment or account files.
 
 For a source checkout, include the override below so the avatar handler can
 load the shared PNG validator. Release packages already include a standalone

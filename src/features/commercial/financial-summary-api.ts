@@ -16,7 +16,9 @@ export const dashboardFinancialSummaryQuery = (actor: string) =>
       // endpoint. Never retry a denial, cancellation or transport failure.
       const { data, error } =
         snapshot.error?.code === "PGRST202" && !signal.aborted
-          ? await client.rpc("dashboard_financial_summary", {}).abortSignal(signal)
+          ? await client
+              .rpc("dashboard_financial_summary", {})
+              .abortSignal(signal)
           : snapshot;
       if (error) throw error;
       return dashboardTotals(data);

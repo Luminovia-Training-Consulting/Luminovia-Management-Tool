@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { readMigrationText } from "../../../scripts/testing/migration-files.mjs";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { delimiter, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { internalInstallationBrand } from "../../lib/installation-brand";
@@ -13,6 +14,18 @@ import {
 } from "../operations/course-json-package";
 import { portalOpenApi } from "./contract";
 import { isDocumentedRequest } from "./test/internal-explorer";
+
+const cargoBin = join(homedir(), ".cargo", "bin");
+if (
+  existsSync(cargoBin) &&
+  !(process.env.PATH ?? "")
+    .split(delimiter)
+    .some((entry) => entry.toLowerCase() === cargoBin.toLowerCase())
+) {
+  process.env.PATH = [cargoBin, process.env.PATH]
+    .filter(Boolean)
+    .join(delimiter);
+}
 
 const backend = "https://portal.example.invalid";
 const paths = portalOpenApi(backend, false).paths as Record<

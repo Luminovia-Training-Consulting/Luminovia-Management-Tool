@@ -7,7 +7,7 @@ import test from "node:test";
 import {access, readdir, readFile} from "node:fs/promises";
 import {dirname, resolve} from "node:path";
 import {readMigrationSourceInventory} from "./migration-source-inventory.mjs";
-import {accountOpenApi} from "../supabase/functions/accounts/openapi.ts";
+import accountOpenApi from "../backend/src/contracts/accounts.json" with {type: "json"};
 
 // These checks inspect the same read-only checkout. Resolve relative links to
 // the same cache entry as their source document, retaining the original text.
@@ -69,7 +69,7 @@ test("repository documentation links and heading fragments resolve", async () =>
     await walk("docs");
     await walk("deploy");
     await walk("scripts/examples");
-    await walk("supabase/functions/course-documents/assets");
+    await walk("backend/src/assets");
     assert.ok(files.length >= 24, "Include maintained project Markdown records");
     const headings = new Map();
     const broken = [];

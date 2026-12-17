@@ -27,7 +27,7 @@ overlap between timer invocations.
 The Rust connector fixes the relay endpoint: standard edition connects to
 `127.0.0.1:2526`; academy edition connects to `mail-relay:2526`. Hostinger's
 self-host mail relay serves the native host endpoint on loopback port 2526
-(`scripts/mail-relay.py`). No relay host, port, or provider is configurable
+(`luminovia-worker --mail-relay`). No relay host, port, or provider is configurable
 here.
 
 ## Managed delivery cutover

@@ -158,17 +158,6 @@ export default defineConfig(({ mode }) => {
           server.middlewares.use(rejectRetiredDemoPath);
         },
       },
-      {
-        name: "portal-local-reset",
-        async configureServer(server) {
-          const supervisor = process.env.PORTAL_LOCAL_RESET_SUPERVISOR;
-          const key = env.VITE_SUPABASE_PUBLISHABLE_KEY;
-          if (!internal || !supervisor || !key) return;
-          const { configureLocalReset } =
-            await import("./scripts/admin-local-reset.mjs");
-          configureLocalReset(server, key, supervisor);
-        },
-      },
       react(),
       tailwindcss(),
       {
@@ -343,8 +332,9 @@ export default defineConfig(({ mode }) => {
             "**/calendar-tool-*.{js,css}",
             "**/course-json-transfer-*.{js,css}",
             "**/platform-json-page-*.{js,css}",
-            // Spreadsheet processing is loaded on demand during online imports.
+            // Spreadsheet and iCalendar parsing are loaded on demand during online imports.
             "**/attendance-xlsx-*.js",
+            "**/import-ical.worker-*.js",
             // Protected previews and multi-file writes require current online access.
             "**/file-preview-*.{js,css}",
             "**/document-bulk-actions-*.{js,css}",
@@ -387,6 +377,7 @@ export default defineConfig(({ mode }) => {
             "**/assignment-finance-*.{js,css}",
             // Assignment corrections need a fresh server revision and current permissions.
             "**/changes-????????.{js,css}",
+            "**/company-assignment-change-*.{js,css}",
             // These lazy admin screens need current finance or disclosure rights.
             "**/assignment-customer-settings-*.js",
             // Audit views and exports always require current server access.

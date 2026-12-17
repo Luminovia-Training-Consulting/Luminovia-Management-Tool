@@ -25,7 +25,7 @@ successful cleanup. Normal PR workflows may start for that temporary commit; obs
 
 ## Retained accepted compensation and invoices
 
-The candidate-owned `candidate-upgrade-probe.mjs` runs against both source phases.
+The candidate-owned upgrade probe (`luminovia-maintenance --daily-updates probe --create` / `--verify`, invoked by `--daily-updates candidate-check`) runs against both source phases.
 Before upgrading, the lecturer uploads their own scanned executed-contract PDF;
 an active password-authenticated administrator registers it and records the lecturer's receipt. The same
 real Auth sessions accept a two-session legacy net-only job and submit an own
@@ -54,7 +54,7 @@ columns are allowed, while missing or changed pre-existing financial values fail
 verification. A newly introduced revenue table must not fabricate legacy gross.
 
 Focused contract/orchestration cases run with
-`node --test deploy/hostinger/maintenance/candidate-upgrade-probe.test.mjs` and are
+`cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance maintenance::daily_updates::` and are
 discovered by the canonical maintenance-test inventory. They use controlled SDK
 fixtures; **the new combined native retained-data run remains required** before
 claiming this witness passed on real Auth, PostgreSQL and Storage.
@@ -68,7 +68,8 @@ of this current integration. Under the shared QA lock, archive the exact current
 accepted baseline separately and run the candidate checkout's controller:
 
 ```sh
-node deploy/hostinger/maintenance/selfhost-candidate-check.mjs --run \
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- \
+  --daily-updates candidate-check --run \
   --baseline-root "$BASELINE_ROOT" \
   --baseline-commit 1de544d872706eebc95a942a1956254ed87ae40d
 ```
@@ -104,7 +105,7 @@ Docker controller uses ProtectSystem=full (read-only /usr, /etc and /boot); sepa
 
 1. Rehearse on an isolated host with the same mounts and a fresh update backup. Resolve any pending v1 recovery first. The Linux filesystem must support `renameat2(RENAME_EXCHANGE)` on the same device for each pair of directories. The exchange is atomic per mount. The complete set is **not** a single filesystem transaction.
 2. Install a separately reviewed Linux build of `luminovia-maintenance` with `finance-db` at `/usr/local/libexec/luminovia-native-database`, owned by root with mode 0700. Verify `--runtime-checkpoint-version` prints `runtime-checkpoint-v2` and `--update-backup-version` prints `update-backup-v1`. Both capabilities are checked before stopping writers. Set `PORTAL_RUST_CHECKPOINT_SHA256` in the operator's private `selfhost.env` to the independently verified lowercase SHA-256. If the socket or image guard is in use, its `PORTAL_RUST_DB_GUARD_SHA256` must identify the same binary.
-3. Before downtime the controller checks the binary and protocol. A full update records `checkpointOwner=runtime-checkpoint-v2` alongside the new backup path. Once recorded, a missing pin or failed Rust check blocks the operation. Previous controllers still import `atomic_recovery.py` from the incoming package. Keep it in the compatibility inventory until those installations have switched and a retained-data update is verified.
+3. Before downtime the controller checks the binary and protocol. A full update records `checkpointOwner=runtime-checkpoint-v2` alongside the new backup path. Once recorded, a missing pin or failed Rust check blocks the operation. The legacy `atomic_recovery.py` helper has been removed after the native checkpoint handover to `luminovia-maintenance` (`--runtime-checkpoint` / `--atomic-recovery`).
 4. Only the updater under the maintenance lock may drive the checkpoint. Rust checks the backup, closed API marker and mount inventory, and only accepts a receipt from the same update. A successful candidate consumes the receipt before the public API reopens. On failure before reopening, the controller stops the runtime, Rust exchanges verified directories, and the controller confirms private health before marking the recovery restored. A changed marker, changed backup or consumed receipt blocks replay. Never use an older receipt for a forward retry.
 5. On an interrupted exchange, keep the API closed. Inspect the private `rollback-state/manifest.json`, `copies` and `failed-state` together. The latter can contain a mix of prepared and failed trees during an interruption. Only a completed exchange establishes that all failed directories were preserved there. No automated replay after a partial exchange.
 
@@ -141,7 +142,7 @@ Daily encrypted sets are local to the VPS unless separately configured off-site;
 To identify the recorded installed release on the live CMS host, run as an authorised host administrator:
 
 ```bash
-sudo /usr/bin/python3 /opt/luminovia-portal/control/updater.py --installed
+sudo /opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-updater --installed
 ```
 
 Success prints only `status: installed`, `version: cms-dev-<commit>` and the full 40-character `commit` as JSON. This is distinct from `--check`, which asks GitHub for a candidate. The offline diagnostic compares the private last-success commit with the active static release while holding the updater's existing shared read lock. It returns nonzero without a version during an update, maintenance or required recovery, or if local evidence is missing, inaccessible, invalid or inconsistent. A failed candidate is never reported as the installed release.

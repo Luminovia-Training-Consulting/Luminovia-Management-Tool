@@ -1,4 +1,3 @@
-import { createClient } from "@supabase/supabase-js";
 /**
  * Calendar regressions for own assignment titles, authorised course links and
  * global-event detail lifetime across locale, query refresh and range changes.
@@ -74,7 +73,6 @@ const state = vi.hoisted(() => ({
   loadProfile: vi.fn(),
   deleteEvent: vi.fn(),
   saveEvent: vi.fn(),
-  filterEventUpdate: vi.fn(),
   rpc: vi.fn(),
   datesSetOnLocale: false,
   reportInitialWindow: true,
@@ -83,30 +81,23 @@ const state = vi.hoisted(() => ({
   displayedZone: undefined as string | undefined,
 }));
 const publishedRead = vi.fn();
-const globalClient = createClient("https://example.invalid", "fictional", {
-  accessToken: async () => "fictional",
-  global: {
-    fetch: async (url) => {
-      const rows = publishedRead(new URL(String(url))) ?? [];
-      return new Response(JSON.stringify(rows), {
-        headers: {
-          "content-range": rows.length
-            ? `0-${rows.length - 1}/${rows.length}`
-            : "*/0",
-        },
-      });
-    },
-  },
-});
 const calendarCalls = () => [
   ...state.rpc.mock.calls,
   ...publishedRead.mock.calls,
 ];
 vi.mock("../auth/auth-context", () => ({
-  useAuth: () => ({ session: { user: { id: "actor" } } }),
+  useAuth: () => ({
+    session: { user: { id: "actor" }, access_token: "fictional" },
+  }),
 }));
 vi.mock("../../lib/supabase", () => ({
   db: () => ({
+    auth: {
+      getSession: async () => ({
+        data: { session: { user: { id: "actor" }, access_token: "fictional" } },
+        error: null,
+      }),
+    },
     rpc: (...args: unknown[]) => {
       if (args[0] === "calendar_invitations")
         return {
@@ -125,32 +116,36 @@ vi.mock("../../lib/supabase", () => ({
           },
           error: null,
         });
+      if (args[0] === "global_calendar_events") {
+        const rows = publishedRead(args[1]) ?? [];
+        return {
+          abortSignal: async () => ({
+            data: { items: rows, has_more: false, next_cursor: null },
+            error: null,
+          }),
+        };
+      }
+      if (args[0] === "apply_json_calendar_commands") {
+        const payload = (
+          args[1] as {
+            p_payload?: { operations?: Array<{ action?: string }> };
+          }
+        )?.p_payload;
+        const op = payload?.operations?.[0];
+        const promise =
+          op?.action === "delete"
+            ? Promise.resolve(state.deleteEvent(payload))
+            : Promise.resolve(state.saveEvent(payload));
+        return Object.assign(promise, {
+          setHeader: () => promise,
+          abortSignal: () => promise,
+        });
+      }
       return state.rpc(...args);
     },
-    from: (table: string) =>
-      table === "global_events"
-        ? globalClient.from(table)
-        : {
-            select: () => ({ eq: async () => ({ data: [], error: null }) }),
-            insert: (payload: unknown) => ({
-              select: () => ({ single: () => state.saveEvent(payload) }),
-            }),
-            update: (payload: unknown) => {
-              const update = {
-                eq: (column: string, value: unknown) => {
-                  state.filterEventUpdate(column, value);
-                  return update;
-                },
-                select: () => ({ maybeSingle: () => state.saveEvent(payload) }),
-              };
-              return update;
-            },
-            delete: () => ({
-              eq: () => ({
-                eq: () => ({ select: () => ({ single: state.deleteEvent }) }),
-              }),
-            }),
-          },
+    from: () => ({
+      select: () => ({ eq: async () => ({ data: [], error: null }) }),
+    }),
   }),
 }));
 vi.mock("../../lib/queries", () => ({
@@ -741,12 +736,9 @@ it("global published session links open the precise authorised course detail rat
   );
   expect(calendarCalls()).toHaveLength(1);
   expect(state.rpc).not.toHaveBeenCalledWith("my_calendar_subscriptions");
-  expect(
-    Object.fromEntries(publishedRead.mock.calls[0][0].searchParams),
-  ).toMatchObject({
-    published: "eq.true",
-    archived_at: "is.null",
-    limit: "50",
+  expect(publishedRead.mock.calls[0][0]).toMatchObject({
+    p_manage: false,
+    p_limit: 50,
   });
 });
 it.each([null, "e7000000-0000-4000-8000-000000000001"])(
@@ -940,12 +932,11 @@ it("queries only the visible global range on navigation, without remounting or c
   expect(screen.getByRole("button", { name: "Change visible range" })).toBe(
     navigate,
   );
-  expect(
-    Object.fromEntries(publishedRead.mock.calls.at(-1)![0].searchParams),
-  ).toMatchObject({
-    ends_at: "gt.2060-03-01T00:00:00.000Z",
-    starts_at: "lt.2060-04-10T00:00:00.000Z",
-    limit: "50",
+  expect(publishedRead.mock.calls.at(-1)![0]).toMatchObject({
+    p_from: "2060-03-01T00:00:00.000Z",
+    p_to: "2060-04-10T00:00:00.000Z",
+    p_manage: false,
+    p_limit: 50,
   });
 });
 
@@ -1039,12 +1030,11 @@ it("preserves the same global-event dialog/link across locale and equal-range si
   });
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(calendarCalls()).toHaveLength(3);
-  expect(
-    Object.fromEntries(publishedRead.mock.calls.at(-1)![0].searchParams),
-  ).toMatchObject({
-    ends_at: "gt.2060-04-10T00:00:00.000Z",
-    starts_at: "lt.2060-05-20T00:00:00.000Z",
-    limit: "50",
+  expect(publishedRead.mock.calls.at(-1)![0]).toMatchObject({
+    p_from: "2060-04-10T00:00:00.000Z",
+    p_to: "2060-05-20T00:00:00.000Z",
+    p_manage: false,
+    p_limit: 50,
   });
   expect(new Set(state.callbacks).size).toBe(1);
   client.clear();
@@ -1054,14 +1044,16 @@ it.each(["de", "en"])(
   "confirms private appointment deletion, preserves errors and blocks closing while pending (%s)",
   async (language) => {
     await i18n.changeLanguage(language);
+    const eventId = "c9000000-0000-4000-8000-000000000001";
     state.events = [
       {
-        id: "event",
+        id: eventId,
         user_id: "actor",
         title: "Fictional private appointment",
         starts_at: "2035-01-01T08:00:00Z",
         ends_at: "2035-01-01T09:00:00Z",
         time_zone: "Europe/Berlin",
+        edit_version: 1,
       },
     ];
     state.rpc.mockImplementation(() => {
@@ -1129,7 +1121,15 @@ it.each(["de", "en"])(
     ).toBeDisabled();
     await user.keyboard("{Escape}");
     expect(screen.getByRole("dialog", { name: title })).toBeVisible();
-    await act(async () => complete({ data: { id: "event" }, error: null }));
+    await act(async () =>
+      complete({
+        data: {
+          scope: "personal",
+          results: [{ action: "delete", id: eventId }],
+        },
+        error: null,
+      }),
+    );
     expect(
       screen.queryByRole("dialog", { name: title }),
     ).not.toBeInTheDocument();
@@ -1143,9 +1143,10 @@ it.each(["de", "en"])(
 );
 
 it("validates meeting links, preserves the private note on rejection, and saves both fields", async () => {
+  const eventId = "c9000000-0000-4000-8000-000000000001";
   state.events = [
     {
-      id: "event",
+      id: eventId,
       user_id: "actor",
       title: "Fictional private appointment",
       description: "Existing note",
@@ -1153,6 +1154,7 @@ it("validates meeting links, preserves the private note on rejection, and saves 
       starts_at: "2035-01-01T08:00:00Z",
       ends_at: "2035-01-01T09:00:00Z",
       time_zone: "Europe/Berlin",
+      edit_version: 1,
     },
   ];
   state.rpc.mockImplementation(() => {
@@ -1198,14 +1200,30 @@ it("validates meeting links, preserves the private note on rejection, and saves 
     within(dialog).getByLabelText("Meeting-Link (HTTPS)"),
     "https://meet.example.invalid/new",
   );
-  state.saveEvent.mockResolvedValue({ data: { id: "event" }, error: null });
+  state.saveEvent.mockResolvedValue({
+    data: {
+      scope: "personal",
+      results: [{ action: "update", id: eventId, version: 2 }],
+    },
+    error: null,
+  });
   await user.click(
     within(dialog).getByRole("button", { name: "Termin speichern" }),
   );
   expect(state.saveEvent).toHaveBeenCalledWith(
     expect.objectContaining({
-      description: "Private fictional note",
-      meeting_url: "https://meet.example.invalid/new",
+      scope: "personal",
+      operations: [
+        expect.objectContaining({
+          action: "update",
+          id: eventId,
+          expected_version: 1,
+          values: expect.objectContaining({
+            description: "Private fictional note",
+            meeting_url: "https://meet.example.invalid/new",
+          }),
+        }),
+      ],
     }),
   );
   expect(await screen.findByText("Termin gespeichert.")).toBeVisible();
@@ -1213,9 +1231,10 @@ it("validates meeting links, preserves the private note on rejection, and saves 
 });
 
 it("switches calendar zones without writing and preserves the original DST-fold instant during a metadata edit", async () => {
+  const eventId = "c9000000-0000-4000-8000-000000000001";
   state.events = [
     {
-      id: "event",
+      id: eventId,
       user_id: "actor",
       title: "Fictional autumn appointment",
       description: "",
@@ -1223,6 +1242,7 @@ it("switches calendar zones without writing and preserves the original DST-fold 
       starts_at: "2030-10-27T02:30:18+02:00",
       ends_at: "2030-10-27T02:15:40+01:00",
       time_zone: "Europe/Berlin",
+      edit_version: 1,
     },
   ];
   const client = new QueryClient({
@@ -1264,16 +1284,28 @@ it("switches calendar zones without writing and preserves the original DST-fold 
     dialog.getByLabelText("Beschreibung oder Notiz"),
     "Fictional detail",
   );
-  state.saveEvent.mockResolvedValue({ data: { id: "event" }, error: null });
+  state.saveEvent.mockResolvedValue({
+    data: {
+      scope: "personal",
+      results: [{ action: "update", id: eventId, version: 2 }],
+    },
+    error: null,
+  });
   await user.click(dialog.getByRole("button", { name: "Termin speichern" }));
   await screen.findByText("Termin gespeichert.");
   expect(state.saveEvent).toHaveBeenCalledExactlyOnceWith({
-    description: "Fictional detail",
+    format: "luminovia.calendar.commands",
+    scope: "personal",
+    version: 1,
+    operations: [
+      {
+        action: "update",
+        id: eventId,
+        expected_version: 1,
+        values: { description: "Fictional detail" },
+      },
+    ],
   });
-  expect(state.filterEventUpdate.mock.calls).toEqual([
-    ["id", "event"],
-    ["user_id", "actor"],
-  ]);
   await act(async () => {
     await i18n.changeLanguage("en");
   });
@@ -1299,7 +1331,7 @@ it("switches calendar zones without writing and preserves the original DST-fold 
 
 it("does not confirm a reschedule after the original interval or zone changed", async () => {
   const original = {
-    id: "event",
+    id: "c9000000-0000-4000-8000-000000000001",
     user_id: "actor",
     title: "Fictional appointment",
     description: "Private note",
@@ -1307,6 +1339,7 @@ it("does not confirm a reschedule after the original interval or zone changed", 
     starts_at: "2030-10-27T10:00:18+01:00",
     ends_at: "2030-10-27T12:30:40+01:00",
     time_zone: "Europe/Berlin",
+    edit_version: 1,
   };
   state.events = [original];
   const client = new QueryClient({
@@ -1327,8 +1360,17 @@ it("does not confirm a reschedule after the original interval or zone changed", 
   const start = dialog.getByLabelText("Beginn", { exact: true });
   fireEvent.change(start, { target: { value: "2030-10-27T11:00" } });
 
-  state.events = [{ ...original, starts_at: "2030-10-27T10:30:18+01:00" }];
-  state.saveEvent.mockResolvedValue({ data: null, error: null });
+  state.events = [
+    {
+      ...original,
+      starts_at: "2030-10-27T10:30:18+01:00",
+      edit_version: 2,
+    },
+  ];
+  state.saveEvent.mockResolvedValue({
+    data: null,
+    error: { code: "revision_conflict" },
+  });
   await user.click(dialog.getByRole("button", { name: "Termin speichern" }));
 
   expect(await dialog.findByRole("alert")).toHaveTextContent(
@@ -1339,17 +1381,22 @@ it("does not confirm a reschedule after the original interval or zone changed", 
   );
   expect(screen.queryByText("Termin gespeichert.")).not.toBeInTheDocument();
   expect(state.saveEvent).toHaveBeenCalledExactlyOnceWith({
-    starts_at: "2030-10-27T10:00:00.000Z",
-    ends_at: original.ends_at,
-    time_zone: original.time_zone,
+    format: "luminovia.calendar.commands",
+    scope: "personal",
+    version: 1,
+    operations: [
+      {
+        action: "update",
+        id: original.id,
+        expected_version: 1,
+        values: {
+          starts_at: "2030-10-27T10:00:00.000Z",
+          ends_at: original.ends_at,
+          time_zone: original.time_zone,
+        },
+      },
+    ],
   });
-  expect(state.filterEventUpdate.mock.calls).toEqual([
-    ["id", original.id],
-    ["user_id", original.user_id],
-    ["starts_at", original.starts_at],
-    ["ends_at", original.ends_at],
-    ["time_zone", original.time_zone],
-  ]);
   client.clear();
 });
 
@@ -1890,7 +1937,19 @@ it("reuses case-folded titles while typing and refreshes them when titles or loc
 });
 
 it("prefills a dragged range through the DST change and saves its exclusive end in the selected zone", async () => {
-  state.saveEvent.mockResolvedValue({ data: { id: "saved" }, error: null });
+  state.saveEvent.mockResolvedValue({
+    data: {
+      scope: "personal",
+      results: [
+        {
+          action: "create",
+          id: "c9000000-0000-4000-8000-000000000002",
+          version: 1,
+        },
+      ],
+    },
+    error: null,
+  });
   const user = userEvent.setup();
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -1917,10 +1976,17 @@ it("prefills a dragged range through the DST change and saves its exclusive end 
   await waitFor(() =>
     expect(state.saveEvent).toHaveBeenCalledWith(
       expect.objectContaining({
-        starts_at: "2030-03-29T23:00:00.000Z",
-        ends_at: "2030-04-01T22:00:00.000Z",
-        time_zone: "Europe/Berlin",
-        user_id: "actor",
+        scope: "personal",
+        operations: [
+          expect.objectContaining({
+            action: "create",
+            values: expect.objectContaining({
+              starts_at: "2030-03-29T23:00:00.000Z",
+              ends_at: "2030-04-01T22:00:00.000Z",
+              time_zone: "Europe/Berlin",
+            }),
+          }),
+        ],
       }),
     ),
   );

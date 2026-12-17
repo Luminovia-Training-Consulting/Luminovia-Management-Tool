@@ -31,13 +31,21 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+/** Return an awaitable RPC response that also supports PostgREST abortSignal chaining. */
+function rpcResponse(data: unknown) {
+  const result = Promise.resolve({ data, error: null });
+  return Object.assign(result, { abortSignal: () => result });
+}
+
 /** Render the subject with local provider/router fixtures and an isolated QueryClient. */
 function setup(role: string) {
   state.role = role;
-  rpc.mockImplementation(async (name: string) => ({
-    data: name === "ensure_general_chat" ? "general-room" : [],
-    error: null,
-  }));
+  rpc.mockImplementation((name: string, args?: Record<string, unknown>) => {
+    if (name === "ensure_general_chat") return rpcResponse("general-room");
+    if (name === "session_directory" && args?.p_lookup === "roles")
+      return rpcResponse([state.role]);
+    return rpcResponse([]);
+  });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });

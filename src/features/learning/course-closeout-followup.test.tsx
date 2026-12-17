@@ -74,6 +74,5 @@ it("still opens an authorised operational training escalation when the LMS is of
   expect(state.rpc).toHaveBeenCalledExactlyOnceWith(
     "training_escalation_detail",
     { p_task_id: task },
-    { get: true },
   );
 });

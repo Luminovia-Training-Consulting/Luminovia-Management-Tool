@@ -98,23 +98,10 @@ await withApiFixture(
                 readFileSync("supabase/config.toml", "utf8"),
             )?.[1];
         assert.ok(confirmedProject, "Confirmed isolated enquiry project required");
-        // Native candidate HTTPS uses its own fixture CA. Keep certificate and
-        // hostname validation enabled; Deno does not consume NODE_EXTRA_CA_CERTS.
-        const candidateCertificate = process.env.PORTAL_CANDIDATE_OWNER
-            ? process.env.NODE_EXTRA_CA_CERTS
-            : undefined;
+        // Native candidate HTTPS uses its own fixture CA; keep verification enabled.
         const child = spawn(
-            // Run the installed binary directly: killing npm's synchronous Node shim
-            // leaves its Deno descendant and HTTP socket alive during fixture cleanup.
-            "./node_modules/deno/deno",
-            [
-                "run",
-                ...(candidateCertificate ? [`--cert=${candidateCertificate}`] : []),
-                "--allow-env",
-                "--allow-read=supabase/config.toml",
-                "--allow-net=127.0.0.1,localhost,[::1]",
-                "scripts/testing/enquiries-edge-http.ts",
-            ],
+            process.execPath,
+            ["--experimental-strip-types", "scripts/testing/enquiries-edge-http.ts"],
             {
                 env: {
                     ...process.env,

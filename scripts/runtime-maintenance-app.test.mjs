@@ -3,7 +3,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readFileSync} from "node:fs";
-import {signatureProbe} from "../deploy/hostinger/maintenance/promote.mjs";
 
 const read = (path) =>
     readFileSync(new URL("../" + path, import.meta.url), "utf8");
@@ -15,7 +14,7 @@ const jobs = Object.fromEntries(
             .matchAll(/^ {2}([a-z-]+):\n([\s\S]*?)(?=^ {2}[a-z-]+:\n|$(?![\s\S]))/gm),
     ].map((m) => [m[1], m[2]]),
 );
-test("only Carina has the PR-only review exception and signing plus all15CI checks have no bypass", () => {
+test("only Carina has the PR-only review exception and signing plus all 14 CI checks have no bypass", () => {
     const history = JSON.parse(read(".github/rulesets/history.json")),
         review = JSON.parse(read(".github/rulesets/review.json")),
         checks = JSON.parse(read(".github/rulesets/checks.json"));
@@ -55,7 +54,6 @@ test("only Carina has the PR-only review exception and signing plus all15CI chec
         },
         {context: "PR metadata", integration_id: 15368},
         {context: "CodeQL (javascript-typescript)", integration_id: 15368},
-        {context: "CodeQL (python)", integration_id: 15368},
         {context: "CodeQL (actions)", integration_id: 15368},
         {context: "Dependency review", integration_id: 15368},
         {context: "CodeQL", integration_id: 57789},
@@ -116,10 +114,13 @@ test("App credentials stay in main-only privileged jobs, exact repository tokens
             (source.match(/permission-pull-requests: write/g) ?? []).length,
             1,
         );
-        assert.ok(
-            source.indexOf("APP_SLUG") <
-            source.indexOf("run: node deploy/hostinger/maintenance/promote.mjs"),
-        );
+        const promoteCommand =
+            name === "signature-probe"
+                ? "run: cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates signature-probe"
+                : 'run: cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates promote "$RUNNER_TEMP/maintenance-selected/result.json"';
+        const promoteIndex = source.indexOf(promoteCommand);
+        assert.ok(promoteIndex >= 0);
+        assert.ok(source.indexOf("APP_SLUG") < promoteIndex);
         for (const match of source.matchAll(/GH_TOKEN: (.+)$/gm))
             assert.equal(
                 match[1],
@@ -130,59 +131,4 @@ test("App credentials stay in main-only privileged jobs, exact repository tokens
             /GH_TOKEN:.*github\.token|persist-credentials: true|secrets\.(?:PAT|GITHUB_TOKEN)/,
         );
     }
-});
-test("probe never attempts broad cleanup if branch creation is denied", async () => {
-    const calls = [];
-    await assert.rejects(
-        signatureProbe(async (path, options = {}) => {
-            calls.push({path, options});
-            if (path.endsWith("/branches/main"))
-                return {commit: {sha: "a".repeat(40)}};
-            if (path.includes("/git/ref/heads/")) return null;
-            assert.equal(options.method, "POST");
-            assert.match(
-                options.body.ref,
-                /^refs\/heads\/codex\/maintenance-signature-probe-/,
-            );
-            throw Error("Fictional rules denied");
-        }),
-        /Fictional rules denied/,
-    );
-    assert.equal(calls.length, 4);
-    assert.ok(calls.every((c) => c.options.method !== "DELETE"));
-});
-test("probe cleans only its exact newly created branch after a signed-commit API failure and never dispatches main CI", async () => {
-    const calls = [];
-    let owned;
-    let created = false;
-    await assert.rejects(
-        signatureProbe(async (path, options = {}) => {
-            calls.push({path, options});
-            if (path.endsWith("/branches/main"))
-                return {commit: {sha: "a".repeat(40)}};
-            if (path.includes("/git/ref/heads/"))
-                return created
-                    ? {ref: "refs/heads/" + owned, object: {sha: "a".repeat(40)}}
-                    : null;
-            if (options.method === "DELETE") {
-                assert.ok(path.endsWith(owned));
-                return null;
-            }
-            if (path.endsWith("/git/refs")) {
-                owned = options.body.ref.slice("refs/heads/".length);
-                created = true;
-                return {};
-            }
-            assert.equal(path, "/graphql");
-            assert.equal(options.body.variables.input.branch.branchName, owned);
-            assert.equal(
-                options.body.variables.input.expectedHeadOid,
-                "a".repeat(40),
-            );
-            return {errors: [{message: "Fictional refusal"}]};
-        }),
-        /Signed commit mutation was refused/,
-    );
-    assert.equal(calls.filter((c) => c.options.method === "DELETE").length, 1);
-    assert.ok(calls.every((c) => !c.path.includes("/dispatches")));
 });

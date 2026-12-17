@@ -44,7 +44,6 @@ async function runFixture({
     let locks = 0,
         released = 0,
         snapshots = 0;
-    const directory = (name) => ({name, isDirectory: () => true});
     const file = (name) => ({name, isDirectory: () => false});
     // Replace only the OS report boundary. Real inventory/acceptance validators
     // consume list reports without execution and actual-style first-pass results.
@@ -141,28 +140,10 @@ async function runFixture({
                     "beta-db-tests.mjs",
                     "beta-api-check.mjs",
                 ];
-            if (path.endsWith("supabase/functions"))
-                return [directory("invites"), directory("course-documents")];
-            if (path.endsWith("supabase/functions/invites"))
-                return [file("index.ts"), file("index_test.ts")];
-            if (path.endsWith("supabase/functions/course-documents"))
-                return [file("index.ts")];
-            if (path.endsWith("deploy/hostinger"))
-                return [
-                    "reviewed-backup.test.mjs",
-                    "reviewed-migrations.test.mjs",
-                ];
-            if (path.endsWith("deploy/hostinger/updates"))
-                return ["package.test.mjs"];
-            if (path.endsWith("deploy/hostinger/selfhost"))
-                return ["compose.yml", "course-documents.test.mjs"];
-            if (path.endsWith("deploy/hostinger/backups")) return ["crypto.test.mjs"];
-            if (path.endsWith("deploy/hostinger/maintenance"))
-                return ["candidate.test.mjs"];
             return [];
         },
         existsSync: (path) =>
-            /deploy\/hostinger|deploy\/academy\/test_recovery\.py$|supabase\/functions|playwright-report$|test-results$|coverage$|\.local\/screenshots$|\.local\/browser$|\.local\/runtime\.log$/.test(
+            /deploy\/hostinger|playwright-report$|test-results$|coverage$|\.local\/screenshots$|\.local\/browser$|\.local\/runtime\.log$/.test(
                 path,
             ),
         join,
@@ -296,23 +277,19 @@ test("GitHub acceptance failures annotate the stage without publishing child err
     }
 });
 
-test("Edge type checking batches every discovered entry and fails the system phase on error", async () => {
+test("local invitation check runs via luminovia-ops and fails the system phase on error", async () => {
     const result = await runFixture({
         args: ["--phase", "system"],
-        fail: ({args}) => args[1] === "check" && args[0].endsWith("/deno/bin.cjs"),
+        fail: ({args}) => args.includes("--local-invite-check"),
     });
     const checks = result.calls.filter(
-        ({args}) => args[1] === "check" && args[0].endsWith("/deno/bin.cjs"),
+        ({file, args}) => file === "cargo" && args.includes("luminovia-ops") && args.includes("--local-invite-check"),
     );
     assert.equal(checks.length, 1);
-    assert.deepEqual(checks[0].args.slice(2), [
-        "/owned-qa/run/source/supabase/functions/course-documents/index.ts",
-        "/owned-qa/run/source/supabase/functions/invites/index.ts",
-    ]);
     assert.ok(result.error);
     assert.equal(acceptance(result).status, "failed");
     assert.equal(
-        acceptance(result).stages.find((stage) => stage.label === "Edge type checks").status,
+        acceptance(result).stages.find((stage) => stage.label === "Real invitation and Mailpit").status,
         "failed",
     );
 });
@@ -341,7 +318,7 @@ test("an explicit browser phase may execute one selected CI lane", async () => {
         inherited: {CI: "true", PORTAL_BROWSER_PROJECT: "mobile-chromium"},
     });
     assert.equal(result.error, undefined);
-    assert.equal(contains(result, "deploy/hostinger/backups/test_complete_restore.mjs"), false);
+    assert.equal(contains(result, "luminovia-maintenance"), false);
     assert.equal(Boolean(browserCommand(result, "pwa-webkit")), false);
     assert.equal(contains(result, "webkit"), false);
     for (const stage of ["application", "pwa"]) {
@@ -488,7 +465,7 @@ test("Rust load diagnostics run only after explicit opt-in on the isolated syste
     assert.deepEqual(loadSteps(await runFixture({args: ["--phase", "browser"], inherited})), []);
 });
 
-test("actual default runner retains all quality, Edge, operational, SQL/API and browser/PWA commands", async () => {
+test("actual default runner retains all quality, operational, SQL/API and browser/PWA commands", async () => {
     const all = await runFixture();
     const explicit = await runFixture({args: ["--phase", "all"]});
     assert.ifError(all.error);
@@ -504,19 +481,11 @@ test("actual default runner retains all quality, Edge, operational, SQL/API and 
         "test:coverage",
         "audit",
         "--audit-level=low",
-        "--rules-exclude=no-import-prefix,no-control-regex",
-        "--allow-env",
-        "check",
         "--version",
-        "unittest",
-        "deploy/academy",
-        "deploy/hostinger/updates/package.test.mjs",
-        "deploy/hostinger/reviewed-backup.test.mjs",
         "selfhost_check",
         "--gateway-routing",
-        "deploy/hostinger/selfhost/course-documents.test.mjs",
         "scripts/hostinger-caddy-check.mjs",
-        "deploy/hostinger/backups/test_complete_restore.mjs",
+        "luminovia-maintenance",
         "scripts/runtime-persistence-check.mjs",
         "scripts/local-seed.mjs",
         "test:db",
@@ -524,7 +493,8 @@ test("actual default runner retains all quality, Edge, operational, SQL/API and 
         "scripts/beta-db-tests.mjs",
         "scripts/alpha-api-check.mjs",
         "scripts/beta-api-check.mjs",
-        "scripts/local-invite-check.mjs",
+        "luminovia-ops",
+        "--local-invite-check",
         "chromium",
         "playwright",
         "--list",
@@ -562,12 +532,12 @@ test("system PR phase delegates only independently required quality and coverage
     assert(!npmCommands.includes("run test:coverage"));
     assert(!contains(result, ".github"));
     assert(!contains(result, "scripts/code-integrity.mjs"));
-    const pdf = "deploy/hostinger/selfhost/course-documents.test.mjs";
     assert.equal(
-        result.calls.filter(({args}) => args.includes(pdf)).length,
+        result.calls.filter(({args}) => args.includes("selfhost_check")).length,
         1,
     );
-    assert(contains(result, "deploy/hostinger/backups/test_complete_restore.mjs"));
+    assert(contains(result, "luminovia-maintenance"));
+    assert(contains(result, "luminovia-ops"));
     assert(contains(result, "scripts/runtime-safety.test.mjs"));
     assert(contains(result, "--audit-level=low"));
     assert.deepEqual(npmCommands.filter((args) => args.includes("test:db")), [
@@ -583,10 +553,10 @@ test("system PR phase delegates only independently required quality and coverage
     assert.equal(result.released, 1);
 });
 
-test("failed PDF or complete backup rehearsals stop system acceptance before service startup", async () => {
+test("failed gateway or complete backup rehearsals stop system acceptance before service startup", async () => {
     for (const path of [
-        "deploy/hostinger/selfhost/course-documents.test.mjs",
-        "deploy/hostinger/backups/test_complete_restore.mjs",
+        "selfhost_check",
+        "luminovia-maintenance",
     ]) {
         const result = await runFixture({
             args: ["--phase", "system"],
@@ -665,17 +635,16 @@ test("system and browser phases preserve the complete command partition, duplica
     const system = await runFixture({args: ["--phase", "system"]});
     const browser = await runFixture({args: ["--phase", "browser"]});
     for (const result of [system, browser]) assert.ifError(result.error);
-    const selfhostPdfTest = "deploy/hostinger/selfhost/course-documents.test.mjs";
+    const caddyCheck = "scripts/hostinger-caddy-check.mjs";
     for (const result of [all, system]) {
-        const releaseTests = result.calls.find(({args}) => args.includes(selfhostPdfTest));
+        const releaseTests = result.calls.find(({args}) => args.includes(caddyCheck));
         assert.ok(releaseTests);
-        assert.equal(releaseTests.args[0], "--test");
+        assert.equal(releaseTests.args[0], caddyCheck);
         assert.equal(releaseTests.env.DOCKER_HOST, "unix:///var/run/docker.sock");
         assert.equal(releaseTests.env.TMPDIR, "/owned-qa/run/tmp");
         assert.equal(releaseTests.cwd, "/owned-qa/run/source");
-        assert(!releaseTests.args.includes("deploy/hostinger/selfhost/compose.yml"));
     }
-    assert(!contains(browser, selfhostPdfTest));
+    assert(!contains(browser, caddyCheck));
     const application = browserCommand(browser, "application");
     assert.equal(application.env.TMPDIR, "/owned-qa/run/tmp");
     assert.equal(application.cwd, "/owned-qa/run/source");
@@ -714,7 +683,7 @@ test("system and browser phases preserve the complete command partition, duplica
     assert.match(browser.reports.at(-1).value, /^PASS\nPhase: browser\n/);
     assert.match(
         browser.reports.at(-1).value,
-        /System SQL\/API\/Edge\/operational acceptance was not run/,
+        /System SQL\/API\/operational acceptance was not run/,
     );
     assert(
         !system.messages.some((message) => /All isolated checks/.test(message)),

@@ -269,6 +269,17 @@ describe("reviewed training block workflow", () => {
       }),
     };
     mocks.from.mockReturnValue(readDocuments);
+    mocks.rpc.mockImplementation((name: string) => {
+      const result = Promise.resolve({
+        data: name === "document_index" ? "current-clean-version" : null,
+        error: null,
+      });
+      const request = Object.assign(result, {
+        setHeader: () => request,
+        abortSignal: () => request,
+      });
+      return request;
+    });
     show(<TrainingBlockImportPanel actor="admin" />);
     await user.selectOptions(
       await screen.findByLabelText("Unternehmen"),
@@ -309,21 +320,13 @@ describe("reviewed training block workflow", () => {
         },
       ],
     });
-    expect(mocks.from).toHaveBeenCalledExactlyOnceWith("documents");
-    expect(readDocuments.select).toHaveBeenCalledExactlyOnceWith(
-      expect.stringContaining("documents_current_version_fk!inner"),
-    );
-    expect(readDocuments.eq.mock.calls).toEqual([
-      ["owner_id", "admin"],
-      ["scope", "personal"],
-      ["kind", "material"],
-      ["status", "clean"],
-      ["current.sha256", document.sha256],
-      ["current.size_bytes", document.bytes],
-      ["current.mime_type", "application/pdf"],
-      ["current.status", "clean"],
-    ]);
-    expect(readDocuments.is).toHaveBeenCalledWith("deleted_at", null);
+    expect(mocks.rpc).toHaveBeenCalledWith("document_index", {
+      p_lookup: "own_pdf",
+      owner: "admin",
+      sha256: document.sha256,
+      bytes: document.bytes,
+    });
+    expect(mocks.from).not.toHaveBeenCalled();
     expect(mocks.attach).not.toHaveBeenCalled();
   });
 

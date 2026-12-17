@@ -112,6 +112,10 @@ beforeEach(async () => {
   state.download.mockReset();
   state.download.mockResolvedValue(undefined);
   state.rpc.mockImplementation(async (name, args) => {
+    if (name === "session_directory") {
+      expect(args).toEqual({ p_lookup: "roles", user: state.actor });
+      return { data: [...state.roles], error: state.rolesError };
+    }
     if (name === "qualification_review")
       return { data: structuredClone(record), error: null };
     if (name === "own_qualification_certificates")
@@ -255,16 +259,22 @@ describe("explicit exact-version qualification evidence", () => {
     state.rolesError = { code: "42501", message: "roles denied" };
     own();
     await waitFor(() =>
-      expect(state.roleReads).toHaveBeenCalledWith(
-        "user_roles",
-        "user_id",
-        ids.teacher,
-      ),
+      expect(state.rpc).toHaveBeenCalledWith("session_directory", {
+        p_lookup: "roles",
+        user: ids.teacher,
+      }),
     );
     expect(
       screen.queryByRole("heading", { name: "Qualifikationsbelege" }),
     ).not.toBeInTheDocument();
-    expect(state.rpc).not.toHaveBeenCalled();
+    expect(state.rpc).not.toHaveBeenCalledWith(
+      "qualification_review",
+      expect.anything(),
+    );
+    expect(state.rpc).not.toHaveBeenCalledWith(
+      "own_qualification_certificates",
+      expect.anything(),
+    );
   });
   it("committed own role withdrawal removes mounted private evidence immediately", async () => {
     record.evidence = evidence;

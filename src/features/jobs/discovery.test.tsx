@@ -123,36 +123,39 @@ function setup({
   state.rpc.mockImplementation(
     (name: string, args: Record<string, unknown>) => {
       const response =
-        name === "job_discovery"
-          ? Promise.resolve({
-              data: {
-                items:
-                  args.p_cursor && repeatFirst
-                    ? [job(1), job(2)]
-                    : [job(args.p_cursor ? 2 : 1)],
-                has_more: !args.p_cursor,
-                next_cursor: args.p_cursor
-                  ? null
-                  : {
-                      id: job().id,
-                      number: "1",
-                      text: "fixture",
-                      fingerprint: "a".repeat(32),
-                    },
-                as_of: "2040-01-01T00:00:00Z",
-                filters: {
-                  ...defaultJobFilters,
-                  ...(args.p_filters as object),
+        name === "session_directory" && args.p_lookup === "roles"
+          ? Promise.resolve({ data: state.roles, error: null })
+          : name === "job_discovery"
+            ? Promise.resolve({
+                data: {
+                  items:
+                    args.p_cursor && repeatFirst
+                      ? [job(1), job(2)]
+                      : [job(args.p_cursor ? 2 : 1)],
+                  has_more: !args.p_cursor,
+                  next_cursor: args.p_cursor
+                    ? null
+                    : {
+                        id: job().id,
+                        number: "1",
+                        text: "fixture",
+                        fingerprint: "a".repeat(32),
+                      },
+                  as_of: "2040-01-01T00:00:00Z",
+                  filters: {
+                    ...defaultJobFilters,
+                    ...(args.p_filters as object),
+                  },
                 },
-              },
-              error: null,
-            })
-          : name === "job_substitutions" ||
-              name === "list_training_block_offers"
-            ? Promise.resolve({ data: [], error: null })
-            : name === "saved_job_views"
-              ? (readViews?.() ?? Promise.resolve({ data: views, error: null }))
-              : write(args);
+                error: null,
+              })
+            : name === "job_substitutions" ||
+                name === "list_training_block_offers"
+              ? Promise.resolve({ data: [], error: null })
+              : name === "saved_job_views"
+                ? (readViews?.() ??
+                  Promise.resolve({ data: views, error: null }))
+                : write(args);
       return Object.assign(response, { abortSignal: () => response });
     },
   );

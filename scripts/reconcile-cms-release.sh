@@ -121,7 +121,7 @@ if [[ "$1" == --local ]]; then
   trap 'rm -rf -- "$package_dir"' EXIT
   npm ci
   npm run build
-  node deploy/hostinger/updates/package.mjs --commit "$TARGET_SHA" --output "$package_dir"
+  cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-updater -- --package-release --commit "$TARGET_SHA" --output "$package_dir"
 else
   package_dir="$1"
 fi

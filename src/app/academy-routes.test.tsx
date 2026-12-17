@@ -24,6 +24,12 @@ vi.mock(
   "@edition-course-offers",
   () => import("../features/operations/course-offers.academy"),
 );
+vi.mock("virtual:pwa-register/react", () => ({
+  useRegisterSW: () => ({
+    needRefresh: [false, vi.fn()],
+    updateServiceWorker: vi.fn(),
+  }),
+}));
 
 const fake = vi.hoisted(() => ({
   installation: "c23c5015-398f-4d6a-9dd2-f7bb1d8b27ca",

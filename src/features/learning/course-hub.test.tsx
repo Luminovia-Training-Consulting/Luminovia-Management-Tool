@@ -65,6 +65,7 @@ const fixture = vi.hoisted(() => ({
     p_category?: string;
     p_offset?: number;
     p_after_id?: string | null;
+    p_lookup?: string;
   }[],
 }));
 vi.mock("../auth/auth-context", () => ({
@@ -75,103 +76,112 @@ vi.mock("../../lib/supabase", () => ({
     auth: {
       getSession: async () => ({ data: { session: testSession }, error: null }),
     },
-    rpc: (name: string, args: (typeof fixture.calls)[number] = {}) =>
-      name === "set_course_material_metadata"
-        ? fixture.revise(args)
-        : name === "published_course_exam_results"
-          ? Promise.resolve({
-              data: { average: null, results: [] },
-              error: null,
-            })
-          : {
-              abortSignal: () => {
-                const response = (async () => {
-                  if (name === "installation_capabilities") {
-                    fixture.capabilityReads++;
-                    return {
-                      data: {
-                        edition: "internal",
-                        lms_available: (await fixture.capabilityRead) ?? true,
-                      },
-                      error: null,
-                    };
-                  }
-                  if (
-                    name === "my_course_workspaces" &&
-                    args.p_after_id !== undefined
-                  ) {
-                    fixture.courseOptionsCalls.push(args.p_after_id);
-                    await fixture.courseOptionsRead;
-                    if (fixture.courseOptionsForbidden)
-                      return { error: { code: "42501" }, status: 403 };
-                    return {
-                      data: {
-                        items: [
-                          {
-                            id: args.p_after_id ? previousId : upcomingId,
-                            title: args.p_after_id
-                              ? "Older course"
-                              : "Upcoming course",
-                            time_zone: "Europe/Berlin",
-                            lms_enabled: true,
-                            starts_at: null,
-                            ends_at: null,
-                            organisation_name: null,
-                            instructor_names: [],
-                            session_count: 0,
-                            elapsed_session_count: 0,
-                          },
-                        ],
-                        next_cursor:
-                          fixture.nextCourseOption && !args.p_after_id
-                            ? { id: upcomingId, at: null }
-                            : null,
-                      },
-                      error: null,
-                    };
-                  }
-                  if (name === "my_course_workspaces") fixture.courseReads++;
-                  await fixture.courseRead;
-                  if (name === "search_course_materials") {
-                    fixture.calls.push(args);
-                    const offset = args.p_offset ?? 0;
-                    if (offset && fixture.nextPageForbidden)
-                      return {
-                        data: null,
-                        error: { code: "42501" },
-                        status: 403,
-                      };
-                    const matches = fixture.materials.filter(
-                      (file) =>
-                        (!args.p_course_id ||
-                          args.p_course_id === file.course_id) &&
-                        (args.p_category === "archived"
-                          ? file.metadata?.library_archived === true
-                          : !file.metadata?.library_archived &&
-                            (args.p_category === "master"
-                              ? file.metadata?.library_master === true
-                              : !args.p_category ||
-                                args.p_category === file.category)) &&
-                        file.name
-                          .toLowerCase()
-                          .includes((args.p_search ?? "").toLowerCase()),
-                    );
-                    return {
-                      data: matches.slice(offset, offset + 25),
-                      error: null,
-                    };
-                  }
-                  return {
-                    data:
-                      name === "my_course_workspaces"
-                        ? fixture.courses
-                        : fixture.invitations,
-                    error: null,
-                  };
-                })();
-                return Object.assign(response, { setHeader: () => response });
-              },
+    rpc: (name: string, args: (typeof fixture.calls)[number] = {}) => {
+      if (name === "set_course_material_metadata") return fixture.revise(args);
+      const execute = async () => {
+        if (name === "published_course_exam_results") {
+          return {
+            data: { average: null, results: [] },
+            error: null,
+          };
+        }
+        if (name === "get_my_permissions") {
+          return { data: [], error: null };
+        }
+        if (name === "session_directory" && args.p_lookup === "roles") {
+          return { data: fixture.roles, error: null };
+        }
+        if (name === "installation_capabilities") {
+          fixture.capabilityReads++;
+          return {
+            data: {
+              edition: "internal",
+              lms_available: (await fixture.capabilityRead) ?? true,
             },
+            error: null,
+          };
+        }
+        if (name === "my_course_workspaces" && args.p_after_id !== undefined) {
+          fixture.courseOptionsCalls.push(args.p_after_id);
+          await fixture.courseOptionsRead;
+          if (fixture.courseOptionsForbidden)
+            return { error: { code: "42501" }, status: 403 };
+          return {
+            data: {
+              items: [
+                {
+                  id: args.p_after_id ? previousId : upcomingId,
+                  title: args.p_after_id ? "Older course" : "Upcoming course",
+                  time_zone: "Europe/Berlin",
+                  lms_enabled: true,
+                  starts_at: null,
+                  ends_at: null,
+                  organisation_name: null,
+                  instructor_names: [],
+                  session_count: 0,
+                  elapsed_session_count: 0,
+                },
+              ],
+              next_cursor:
+                fixture.nextCourseOption && !args.p_after_id
+                  ? { id: upcomingId, at: null }
+                  : null,
+            },
+            error: null,
+          };
+        }
+        if (name === "my_course_workspaces") fixture.courseReads++;
+        await fixture.courseRead;
+        if (name === "search_course_materials") {
+          fixture.calls.push(args);
+          const offset = args.p_offset ?? 0;
+          if (offset && fixture.nextPageForbidden)
+            return {
+              data: null,
+              error: { code: "42501" },
+              status: 403,
+            };
+          const matches = fixture.materials.filter(
+            (file) =>
+              (!args.p_course_id || args.p_course_id === file.course_id) &&
+              (args.p_category === "archived"
+                ? file.metadata?.library_archived === true
+                : !file.metadata?.library_archived &&
+                  (args.p_category === "master"
+                    ? file.metadata?.library_master === true
+                    : !args.p_category || args.p_category === file.category)) &&
+              file.name
+                .toLowerCase()
+                .includes((args.p_search ?? "").toLowerCase()),
+          );
+          return {
+            data: matches.slice(offset, offset + 25),
+            error: null,
+          };
+        }
+        return {
+          data:
+            name === "my_course_workspaces"
+              ? fixture.courses
+              : fixture.invitations,
+          error: null,
+        };
+      };
+      let pending: ReturnType<typeof execute> | undefined;
+      const run = () => (pending ??= execute());
+      const request = {
+        abortSignal: () => {
+          void run();
+          return request;
+        },
+        setHeader: () => request,
+        then: (
+          onfulfilled?: (value: unknown) => unknown,
+          onrejected?: (reason: unknown) => unknown,
+        ) => run().then(onfulfilled, onrejected),
+      };
+      return request;
+    },
     from: () => ({
       select: () => ({
         eq: async () => ({

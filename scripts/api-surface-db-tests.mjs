@@ -8,7 +8,9 @@ import {fileURLToPath} from "node:url";
 import {scanFrontendRpcReferences} from "./code-integrity.mjs";
 import {assertNativeRpcCatalogue, assertRpcArgumentShapes} from "./native-rpc-catalogue.mjs";
 import {quoteSql, withTestDatabase} from "./testing/database.mjs";
-import {portalHttpActions, portalHttpMethods, portalHttpPutTargets, portalHttpPutVersions} from "../supabase/functions/_shared/portal-http-methods.ts";
+import portalContract from "../backend/src/contracts/portal.json" with {type: "json"};
+
+const {portalHttpActions, portalHttpMethods, portalHttpPutTargets, portalHttpPutVersions} = portalContract;
 
 import {portalOpenApi} from "../src/features/developer-api/contract.ts";
 import {internalInstallationBrand} from "../src/lib/installation-brand.ts";

@@ -198,6 +198,28 @@ beforeEach(async () => {
   });
   state.rpc.mockReset();
   state.rpc.mockImplementation((name, args) => {
+    if (name === "session_directory") {
+      if (args?.p_lookup === "roles") return response(state.roles);
+      if (args?.p_lookup === "profile")
+        return response({
+          id: teacher,
+          display_name: "Fictional teacher",
+          active: true,
+          bio_de: "",
+          bio_en: "",
+          phone: "",
+          time_zone: "Europe/Berlin",
+          locale: "de",
+          luminovia_user_id: null,
+        });
+      return response([]);
+    }
+    if (name === "assignment_case_rows") {
+      return response(args && "p_page" in args ? caseEvents : []);
+    }
+    if (name === "my_job_allocation") {
+      return response(null);
+    }
     if (name === "assignment_change_cases_page") {
       return response(
         casePage(
@@ -642,16 +664,11 @@ it("explicit consent binds the displayed request version and rejected responses 
   await user.click(
     screen.getByLabelText(/Ich habe Original und vorgeschlagene Änderung/),
   );
-  state.rpc.mockImplementation((name) =>
+  const normal = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((name, args) =>
     name === "assignment_change_action"
       ? response(null, { code: "40001", message: "stale" })
-      : response(
-          name === "assignment_changes"
-            ? structuredClone(data)
-            : name === "assignment_change_cases_page"
-              ? casePage(data)
-              : structuredClone(candidates),
-        ),
+      : normal(name, args),
   );
   await user.click(accept);
   await screen.findByText(/Antrag oder Originalauftrag wurden geändert/);
@@ -1117,16 +1134,11 @@ it("retains the same request UUID when an unchanged draft submission has an unce
     screen.getByLabelText("Begründung"),
     "Fictional retry reason",
   );
-  state.rpc.mockImplementation((name) =>
+  const normal = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((name, args) =>
     name === "save_assignment_change"
       ? response(null, { message: "network uncertain" })
-      : response(
-          name === "assignment_changes"
-            ? structuredClone(data)
-            : name === "assignment_change_cases_page"
-              ? casePage(data)
-              : structuredClone(candidates),
-        ),
+      : normal(name, args),
   );
   await user.click(
     screen.getByRole("button", { name: "Entwurf online speichern" }),

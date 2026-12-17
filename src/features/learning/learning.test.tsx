@@ -76,7 +76,11 @@ vi.mock("../files/api", () => ({
   uploadAcademyCourseMaterial: fake.academyUpload,
 }));
 vi.mock("./destinations", () => ({ CourseDestinations: () => null }));
-type WorkspaceRpcArguments = { p_action?: string; p_projection?: string };
+type WorkspaceRpcArguments = {
+  p_action?: string;
+  p_projection?: string;
+  p_lookup?: string;
+};
 const clients: QueryClient[] = [];
 const nativeSession = "848a27f3-38f5-4d29-a41e-747af2355219";
 const replacementSession = "ec2f32aa-b33d-4c16-bd5b-bbfe8029f70b";
@@ -210,6 +214,20 @@ beforeEach(async () => {
         return { abortSignal: async () => ({ data: [], error: null }) };
       if (name === "get_my_permissions")
         return Promise.resolve({ data: [], error: null });
+      if (name === "session_directory" && args?.p_lookup === "roles") {
+        const request = {
+          abortSignal: () => request,
+          setHeader: () => request,
+          then: (resolve: (v: unknown) => unknown) =>
+            Promise.resolve({
+              data: [
+                fake.workspace.access.learner ? "participant" : "lecturer",
+              ],
+              error: null,
+            }).then(resolve),
+        };
+        return request;
+      }
       const request = {
         abortSignal: () => request,
         setHeader: (header: string, value: string) => {
@@ -738,11 +756,9 @@ describe("connected course workspace", () => {
           { timeout: 5000 },
         ),
       );
-      expect(fake.rpc).toHaveBeenCalledWith(
-        "course_series_for_run",
-        { p_course_id: "course-a" },
-        { get: true },
-      );
+      expect(fake.rpc).toHaveBeenCalledWith("course_series_for_run", {
+        p_course_id: "course-a",
+      });
       if (active) {
         expect(
           screen.getByRole("checkbox", {
@@ -1313,16 +1329,12 @@ describe("connected course workspace", () => {
       fake.workspace.access.lms_enabled = premium;
       setup("?legacy=learning#course-materials");
       await waitFor(() => {
-        expect(fake.rpc).toHaveBeenCalledWith(
-          "course_scorm_packages",
-          { p_run_id: "course-a" },
-          { get: true },
-        );
-        expect(fake.rpc).toHaveBeenCalledWith(
-          "course_h5p_packages",
-          { p_run_id: "course-a" },
-          { get: true },
-        );
+        expect(fake.rpc).toHaveBeenCalledWith("course_scorm_packages", {
+          p_run_id: "course-a",
+        });
+        expect(fake.rpc).toHaveBeenCalledWith("course_h5p_packages", {
+          p_run_id: "course-a",
+        });
       });
       expect(
         screen.queryByRole("heading", { name: "SCORM-Lernpakete" }),

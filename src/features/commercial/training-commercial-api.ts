@@ -72,12 +72,9 @@ export async function changeTrainingCommercialPreset(
   return trainingCommercialPresetSchema.parse(data);
 }
 export async function trainingAssignmentCompensation(claimId: string) {
-  const { data, error } = await db().rpc(
-    "training_assignment_compensation",
-    {
-      p_claim_id: claimId,
-    },
-  );
+  const { data, error } = await db().rpc("training_assignment_compensation", {
+    p_claim_id: claimId,
+  });
   if (error) throw error;
   return trainingAssignmentCompensationSchema.nullable().parse(data);
 }

@@ -38,7 +38,8 @@ export async function validateAvatar(
     maxExclusive > LEGACY_MAX_AVATAR_SIZE + 1 ||
     bytes.length >= maxExclusive ||
     bytes.length < 57
-  ) invalid();
+  )
+    invalid();
   if (!signature.every((value, i) => bytes[i] === value)) invalid();
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let at = 8,
@@ -61,7 +62,7 @@ export async function validateAvatar(
     const chunk = bytes.subarray(at + 8, at + 8 + size);
     if (
       crc32(bytes.subarray(at + 4, at + 8 + size)) !==
-        view.getUint32(at + 8 + size)
+      view.getUint32(at + 8 + size)
     ) {
       invalid();
     }
@@ -96,12 +97,10 @@ export async function validateAvatar(
       if (seenData) dataEnded = true;
       // Canvas encoders may include colour intent or pixel density. Neither
       // can carry an EXIF location, a textual comment or a compressed ICC blob.
-      if (
-        !(
-          (type === 0x73524742 /* sRGB */ && size === 1 && chunk[0] <= 3) ||
-          (type === 0x70485973 /* pHYs */ && size === 9 && chunk[8] <= 1)
-        )
-      ) {
+      if (!(
+        (type === 0x73524742 /* sRGB */ && size === 1 && chunk[0] <= 3) ||
+        (type === 0x70485973 /* pHYs */ && size === 9 && chunk[8] <= 1)
+      )) {
         invalid();
       }
     }

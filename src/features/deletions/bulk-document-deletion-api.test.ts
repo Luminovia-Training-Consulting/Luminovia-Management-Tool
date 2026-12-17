@@ -15,6 +15,25 @@ const state = vi.hoisted(() => ({
   checked: vi.fn(),
   pinnedHeader: vi.fn(),
 }));
+vi.mock("../../lib/supabase", () => ({
+  db: () => ({
+    rpc: (route: string, args: { ids?: string[] }) => {
+      const result =
+        route === "document_index"
+          ? state.metadata(args.ids ?? [])
+          : Promise.resolve({ data: null, error: null });
+      const request = {
+        setHeader: (name: string, value: string) => {
+          state.pinnedHeader(name, value);
+          return request;
+        },
+        abortSignal: () => request,
+        then: result.then.bind(result),
+      };
+      return request;
+    },
+  }),
+}));
 vi.mock("../accounts/api", () => ({ accountRequest: state.invoke }));
 vi.mock("../auth/mutation-session", () => ({
   checkedMutationSession: state.checked,

@@ -2,7 +2,7 @@
 
 ## Point-in-time recovery rehearsal
 
-Run `node deploy/hostinger/backups/test-pitr-rehearsal.mjs` with the reviewed PostgreSQL image already available on a disposable Docker runner. The exercise creates and verifies a physical base backup, archives WAL, then restores to a target between two committed fictional transactions. It checks that an earlier write survived and a later write and deletion were excluded. It runs in its own networkless container and uses no live paths.
+Run `cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-maintenance -- --restore-ops pitr-rehearsal` (or `luminovia-maintenance --restore-ops pitr-rehearsal [--image IMAGE]`) with the reviewed PostgreSQL image already available on a disposable Docker runner. The exercise creates and verifies a physical base backup, archives WAL, then restores to a target between two committed fictional transactions. It checks that an earlier write survived and a later write and deletion were excluded. It runs in its own networkless container and uses no live paths.
 
 The local PostgreSQL 17.12 replay fixture passed this database-only exercise. Live PITR also requires independent WAL retention, a regular physical base backup and recovery of protected configuration and file versions aligned to the chosen database point. The logical backup and off-site reader provide versioned complete snapshots. Use a matching Storage recovery point before reopening access after PITR.
 
@@ -38,8 +38,8 @@ Missing/incomplete evidence, changed history, arbitrary tags and other major ver
 Generate the identity once **on the desktop**, into an ignored private directory:
 
 ```bash
-python3 deploy/hostinger/backups/create_recovery_key.py \
-  --directory .local/hostinger/complete-backup-key
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-maintenance -- \
+  --create-recovery-key --directory .local/hostinger/complete-backup-key
 ```
 
 The helper uses classic X25519 with the official `age-keygen` executable, including Age releases whose default generates a hybrid identity. It refuses root execution, nonignored destinations, key replacement or a mismatched existing recipient. If a previous run left an unsupported identity, preserve it and use a new ignored directory. It prints no key material. `recovery.agekey` and `recipient.txt` have mode 0600; their parent is mode 0700. Preserve an additional independent secure copy of the identity: losing it makes encrypted sets unrecoverable.
@@ -50,7 +50,7 @@ Daily VPS verification checks successful age producer exits, ciphertext headers,
 
 ## Install and first actual acceptance
 
-Install the distribution's official `age` package during coordinated maintenance. The release builder installs the generated `database-queries.json` next to the reviewed Python controller and the required public `extension-recovery.json`. Capture verifies the query bundle’s exact SHA-256 before maintenance. Verification of existing ciphertext does not need this artifact. A missing or changed file stops capture. No Rust toolchain is required on the VPS.
+Install the distribution's official `age` package during coordinated maintenance. The release builder installs the generated `database-queries.json` next to the reviewed maintenance configuration (`deploy/hostinger/backups/`) and the required public `extension-recovery.json`. Capture verifies the query bundle’s exact SHA-256 before maintenance. Verification of existing ciphertext does not need this artifact. A missing or changed file stops capture. No Rust toolchain is required on the VPS.
 
 For a manual release, run the following in a trusted checkout on the build machine. Set `stage` to the operator-owned backups directory of the **inactive** release containing the matching controller. The temporary file and destination must share a filesystem. The final rename publishes only the checked bytes.
 
@@ -83,12 +83,12 @@ install -d -m0700 \
   /opt/luminovia-portal/private/updates
 ```
 
-Install the public recipient with mode 0600 and the two provided units under `/etc/systemd/system`. Run `systemd-analyze verify` and `systemctl daemon-reload`. The service executes Python directly and acquires both locks internally; `/run/lock` is its explicit writable lock directory.
+Install the public recipient with mode 0600 and the two provided units under `/etc/systemd/system`. Run `systemd-analyze verify` and `systemctl daemon-reload`. The service executes `/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance --complete-backup --run` directly and acquires both locks internally; `/run/lock` is its explicit writable lock directory.
 
 First run one actual set:
 
 ```bash
-python3 /opt/luminovia-portal/source/deploy/hostinger/backups/complete_backup.py --run
+/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance --complete-backup --run
 ```
 
 The reviewed application writers, Mailpit and Caddy stop briefly while PostgreSQL remains available for logical dumps. The gateway stays running and writes no included application data. Unexpected remaining database clients cause failure. The capture window has a 180-second bound, and a `finally` path resumes exactly the services that were running before it, waits for their health contracts and removes only this run's
@@ -97,7 +97,8 @@ maintenance flag. Existing operator maintenance is never overwritten. Failure re
 Copy the **encrypted complete set** to a private desktop directory, verify it there and run:
 
 ```bash
-node deploy/hostinger/backups/restore_complete.mjs \
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-maintenance -- \
+  --restore-ops complete \
   --backup .local/hostinger/complete-backups/SET_ID \
   --identity .local/hostinger/complete-backup-key/recovery.agekey
 ```
@@ -127,7 +128,7 @@ The initial implementation tests alone do not establish installed daily operatio
 Read-only gate:
 
 ```bash
-python3 /opt/luminovia-portal/source/deploy/hostinger/backups/complete_backup.py \
+/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance --complete-backup \
   --check-fresh --max-age-hours 26
 ```
 
@@ -237,9 +238,8 @@ The final post-automatic-update schema18set `20261115T201015Z-566a76ede5b4` comp
 object/document,10/1GiBquotas and22blocks/24sources/22templates remain. Final inspection was SELECT-only; owned container/volume/plaintext cleanup completed. No live restore, Auth/HTTP recovery stack or post-boot disaster reconstruction is claimed by this native drill. The02UTC daily timer was enabled/active at that check. The independent reader instructions above require separate provisioning and acceptance.
 
 ```bash
-python3 -m unittest discover -s deploy/hostinger/backups -p 'test_*.py'
-node --test deploy/hostinger/backups/*.test.mjs
-node deploy/hostinger/backups/test_complete_restore.mjs
+cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-maintenance -- --restore-ops pitr-rehearsal
 ```
 
 The full GitHub `verify-selfhost` profile installs the official `age` package and executes the complete fictional encrypted restore before the retained-data/selfhost compatibility run. Its step summary reports the measured native-verification duration and conservative backup age. The fixture checks an incorrect key both before evidence exists and after a successful report: a failed decrypt must neither create nor alter `desktop-restore-result.json`. It also checks that the report is mode 0600 and contains the returned measurement.

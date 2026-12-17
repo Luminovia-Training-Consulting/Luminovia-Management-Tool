@@ -6,8 +6,15 @@ import i18n from "../../lib/i18n";
 import { DocumentDetails } from "./files";
 import type { PortalDocument } from "./api";
 
-const state = vi.hoisted(() => ({ query: vi.fn() }));
-vi.mock("../../lib/supabase", () => ({ db: () => ({ from: state.query }) }));
+const state = vi.hoisted(() => ({ rpc: vi.fn() }));
+vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc: state.rpc }) }));
+function response(data: unknown, error: unknown = null) {
+  const promise = Promise.resolve({ data, error });
+  return Object.assign(promise, {
+    setHeader: () => promise,
+    abortSignal: () => promise,
+  });
+}
 const file: PortalDocument = {
   id: "file",
   owner_id: "actor",
@@ -34,13 +41,7 @@ it.each([
   ["en", "File type", "Current version", "Format checked"],
 ])("shows fresh details in %s", async (language, type, version, scan) => {
   await i18n.changeLanguage(language);
-  const maybeSingle = vi
-    .fn()
-    .mockResolvedValue({ data: { version: 2 }, error: null });
-  const abortSignal = vi.fn().mockReturnValue({ maybeSingle });
-  const eq = vi.fn().mockReturnThis();
-  const select = vi.fn().mockReturnValue({ eq, abortSignal });
-  state.query.mockReturnValue({ select });
+  state.rpc.mockReturnValue(response([{ id: "v2", version: 2 }]));
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -55,8 +56,12 @@ it.each([
   expect(screen.getByText(scan)).toBeTruthy();
   expect(screen.getByText(version)).toBeTruthy();
   expect(await screen.findByText("2")).toBeTruthy();
-  expect(eq).toHaveBeenCalledWith("document_id", "file");
-  expect(eq).toHaveBeenCalledWith("id", "v2");
+  expect(state.rpc).toHaveBeenCalledWith("document_index", {
+    p_lookup: "versions",
+    document: "file",
+    version: "v2",
+    before: undefined,
+  });
   client.clear();
 });
 it.each([
@@ -71,15 +76,7 @@ it.each([
   },
 );
 it("does not reuse another version when the authorized lookup fails", async () => {
-  const eq = vi.fn().mockReturnThis();
-  state.query.mockReturnValue({
-    select: () => ({
-      eq,
-      abortSignal: () => ({
-        maybeSingle: async () => ({ data: null, error: { code: "42501" } }),
-      }),
-    }),
-  });
+  state.rpc.mockReturnValue(response(null, { code: "42501" }));
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });

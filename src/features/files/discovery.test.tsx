@@ -59,7 +59,56 @@ vi.mock("../../lib/queries", () => ({
 }));
 vi.mock("../../lib/supabase", () => ({
   db: () => ({
-    rpc: state.rpc,
+    rpc: (name: string, args: Record<string, unknown>) => {
+      if (name === "document_index") {
+        if (args.p_lookup === "documents") {
+          const id = (args.ids as string[])[0];
+          const promise = Promise.resolve(state.exact(id)).then(
+            (res: { data: unknown; error: unknown }) =>
+              res.error
+                ? { data: null, error: res.error }
+                : { data: res.data ? [res.data] : [], error: null },
+          );
+          return Object.assign(promise, {
+            setHeader() {
+              return this;
+            },
+            abortSignal() {
+              return this;
+            },
+          });
+        }
+        if (args.p_lookup === "page") {
+          const beforeAt = args.before_at as string | undefined;
+          const beforeId = args.before_id as string | undefined;
+          const result = state.reads();
+          const promise = Promise.resolve(
+            result ?? {
+              data: documents
+                .filter(
+                  (row) =>
+                    !beforeAt ||
+                    row.created_at < beforeAt ||
+                    (row.created_at === beforeAt &&
+                      beforeId &&
+                      row.id < beforeId),
+                )
+                .slice(0, 250),
+              error: null,
+            },
+          );
+          return Object.assign(promise, {
+            setHeader() {
+              return this;
+            },
+            abortSignal() {
+              return this;
+            },
+          });
+        }
+      }
+      return state.rpc(name, args);
+    },
     auth: { getSession: async () => ({ data: { session }, error: null }) },
     from: () => {
       let id = "";

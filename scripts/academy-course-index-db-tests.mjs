@@ -1,6 +1,6 @@
 /** Drive the Academy integration handler over loopback HTTP into migrated PostgreSQL. */
 import assert from "node:assert/strict";
-import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -11,7 +11,6 @@ import { pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { z } from "zod";
 import { academyOpenApi } from "../src/features/developer-api/academy-contract.ts";
-import { createCompanyIntegrationHandler } from "../supabase/functions/company-integration/handler.ts";
 import { academyClientAssets } from "./academy-client-assets.mjs";
 import {
   configureAcademyCourseAccess,
@@ -19,6 +18,125 @@ import {
 } from "./testing/academy-installation.mjs";
 import { signAcademyLicence } from "./academy-licence.mjs";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
+
+const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const participantRe = /^LV-[0-9A-F]{4}(?:-[0-9A-F]{4}){4}$/;
+const bearerRe = /^Bearer lvi_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})_([0-9a-f]{64})$/;
+
+/** Loopback HTTP adapter matching backend/src/company_integration.rs and company_http.rs. */
+function createCompanyIntegrationHandler(dispatch, operate) {
+  const reply = (status, body, extraHeaders = {}) =>
+    Response.json(body, {
+      status,
+      headers: { "Cache-Control": "no-store", ...extraHeaders },
+    });
+  return async (request) => {
+    const url = new URL(request.url);
+    const routes = {
+      "/functions/v1/company-integration": { op: "courses", method: "GET" },
+      "/functions/v1/company-integration/enrolments": { op: "enrol", method: "POST" },
+      "/functions/v1/company-integration/participation": { op: "report", method: "GET" },
+    };
+    const route = routes[url.pathname];
+    if (!route) return reply(404, { error: "not_found" });
+    if (request.method !== route.method) {
+      return reply(405, { error: "method_not_allowed" }, { Allow: route.method });
+    }
+    if (request.headers.has("origin")) {
+      return reply(403, { error: "origin_not_allowed" });
+    }
+    const auth = bearerRe.exec(request.headers.get("authorization") ?? "");
+    if (!auth) return reply(401, { error: "invalid_credential" });
+    const p_id = auth[1];
+    const p_secret_hash = createHash("sha256").update(auth[2]).digest("hex");
+
+    let result;
+    if (route.op === "courses") {
+      let limit = 25;
+      let after = null;
+      let seenLimit = false;
+      let seenAfter = false;
+      for (const [key, value] of url.searchParams) {
+        if (key === "limit" && !seenLimit && /^(?:[1-9]|[1-4][0-9]|50)$/.test(value)) {
+          seenLimit = true;
+          limit = Number(value);
+        } else if (key === "after" && !seenAfter && uuidRe.test(value)) {
+          seenAfter = true;
+          after = value;
+        } else {
+          return reply(400, { error: "invalid_query" });
+        }
+      }
+      result = await dispatch({ p_id, p_secret_hash, p_limit: limit, p_after: after });
+    } else if (route.op === "report") {
+      const entries = [...url.searchParams.entries()];
+      if (entries.length !== 1 || entries[0][0] !== "course_id" || !uuidRe.test(entries[0][1])) {
+        return reply(400, { error: "invalid_request" });
+      }
+      result = await operate({
+        p_id,
+        p_secret_hash,
+        p_action: "report",
+        p_course_id: entries[0][1],
+        p_participant_id: null,
+      });
+    } else {
+      const media = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+      if (url.search || media !== "application/json") {
+        return reply(400, { error: "invalid_request" });
+      }
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return reply(400, { error: "invalid_request" });
+      }
+      if (
+        !body ||
+        typeof body !== "object" ||
+        Array.isArray(body) ||
+        Object.keys(body).length !== 2 ||
+        !uuidRe.test(body.course_id ?? "") ||
+        !participantRe.test(body.participant_id ?? "")
+      ) {
+        return reply(400, { error: "invalid_request" });
+      }
+      result = await operate({
+        p_id,
+        p_secret_hash,
+        p_action: "enrol",
+        p_course_id: body.course_id,
+        p_participant_id: body.participant_id,
+      });
+    }
+
+    if (result.status === "ok") {
+      if (route.op === "courses") {
+        return reply(200, { items: result.items, next_cursor: result.next_cursor });
+      }
+      if (route.op === "enrol") {
+        return reply(200, {
+          course_id: result.course_id,
+          participant_id: result.participant_id,
+          status: "enrolled",
+        });
+      }
+      return reply(200, {
+        course_id: result.course_id,
+        session_count: result.session_count,
+        enrolled_count: result.enrolled_count,
+        completed_count: result.completed_count,
+      });
+    }
+    if (result.status === "denied") return reply(401, { error: "invalid_credential" });
+    if (result.status === "rate_limited") {
+      return reply(429, { error: "rate_limited" }, { "Retry-After": "60" });
+    }
+    if (result.status === "not_found") return reply(404, { error: "not_found" });
+    if (result.status === "conflict") return reply(409, { error: "enrolment_unavailable" });
+    return reply(400, { error: "invalid_request" });
+  };
+}
 
 const indexPath = "/functions/v1/company-integration";
 const legacyOpenApi = JSON.parse(

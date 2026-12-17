@@ -11,10 +11,10 @@ Use both Academy editions before evaluating the real installation. The rehearsal
 ```sh
 node scripts/academy-course-material-rehearsal.mjs --auth-mail --swagger
 PORTAL_DB_CONTAINER=<owned-local-test-db> node scripts/academy-migrations-db-tests.mjs
-python3 -m unittest discover -s deploy/academy -p 'test_*.py'
+cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-academy academy_operator::recovery::tests
 ```
 
-The HTTP run creates the draft, confirms a teaching assignment, publishes, enrols and saves a learner result using the edition’s real Auth and Data API. It verifies that the wrong roles cannot publish, enrol outside the organisation or read the course, that a learner cannot read the quiz answer key, and that replay returns the original attempt. Exact validated files, invitation and recovery in Mailpit, and the browser contract checks are reported separately. Use the isolated PostgreSQL fixture to check that an older Academy’s accounts, enrolment, quiz result, chat and file metadata survive the candidate migration. Supply an owned PostgreSQL 17 toolchain via `ACADEMY_RECOVERY_POSTGRES_TEST_BIN` to include a native cold database reopen after encrypted restore.
+The HTTP run creates the draft, confirms a teaching assignment, publishes, enrols and saves a learner result using the edition’s real Auth and Data API. It verifies that the wrong roles cannot publish, enrol outside the organisation or read the course, that a learner cannot read the quiz answer key, and that replay returns the original attempt. Exact validated files, invitation and recovery in Mailpit, and the browser contract checks are reported separately. Use the isolated PostgreSQL fixture to check that an older Academy’s accounts, enrolment, quiz result, chat and file metadata survive the candidate migration. Ensure `age` and `age-keygen` are installed on `PATH` so the Rust recovery suite exercises real `age` round-trip and tamper checks.
 
 Keep the local test results with the intended customer’s handover record. Customer DNS, the independent SMTP and webhook destinations, and the serving installation’s retained-data upgrade still need the target checks below.
 

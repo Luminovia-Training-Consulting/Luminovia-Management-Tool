@@ -276,9 +276,19 @@ try {
         case "reset-demo-admin":
             await locked(async () => {
                 await assertLocalDocker();
-                await (
-                    await import("./local-admin-recovery.mjs")
-                ).resetLocalDemoAdmin();
+                await command("cargo", [
+                    "run",
+                    "--quiet",
+                    "--locked",
+                    "--manifest-path",
+                    "backend/Cargo.toml",
+                    "--features",
+                    "finance-db",
+                    "--bin",
+                    "luminovia-ops",
+                    "--",
+                    "--local-admin-recovery",
+                ]);
             });
             break;
         case "test":

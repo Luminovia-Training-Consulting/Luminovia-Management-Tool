@@ -192,8 +192,10 @@ test("Draft checks are bounded while ready events and main/manual retain complet
     const guards = ci.jobs.verify.steps.find(
         (step) => step.run === "node scripts/ci-pr-check.mjs guards",
     );
-    const native = ci.jobs["verify-selfhost"].steps.find((step) =>
-        step.run?.includes("selfhost-candidate-check.mjs --run"),
+    const native = ci.jobs["verify-selfhost"].steps.find(
+        (step) =>
+            step.run?.includes("luminovia-maintenance") &&
+            step.run?.includes("candidate-check --run"),
     );
     const selfhost = ci.jobs["verify-selfhost"];
     const ageInstall = selfhost.steps.find(
@@ -216,11 +218,11 @@ test("Draft checks are bounded while ready events and main/manual retain complet
     assert.equal(recovery.shell, "bash");
     assert.equal(
         recovery.run,
-        'node deploy/hostinger/backups/test_complete_restore.mjs | tee -a "$GITHUB_STEP_SUMMARY"',
+        'cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance | tee -a "$GITHUB_STEP_SUMMARY"',
     );
     const failedRestore = spawnSync(
         "bash",
-        ["--noprofile", "--norc", "-eo", "pipefail", "-c", `node() { return 73; }\n${recovery.run}`],
+        ["--noprofile", "--norc", "-eo", "pipefail", "-c", `cargo() { return 73; }\n${recovery.run}`],
         {
             env: {PATH: process.env.PATH, GITHUB_STEP_SUMMARY: "/dev/null"},
             timeout: 1000,
@@ -303,8 +305,10 @@ test("Draft checks are bounded while ready events and main/manual retain complet
     ]);
 
     assert.ok(
-        ci.jobs["verify-selfhost"].steps.some((step) =>
-            step.run?.includes("selfhost-candidate-check.mjs --run"),
+        ci.jobs["verify-selfhost"].steps.some(
+            (step) =>
+                step.run?.includes("luminovia-maintenance") &&
+                step.run?.includes("candidate-check --run"),
         ),
     );
     const security = workflow("security");

@@ -91,6 +91,22 @@ beforeEach(async () => {
   rpc.mockImplementation((name, args) => {
     if (name === "get_my_permissions")
       return response(manage ? ["taxonomy.manage"] : []);
+    if (
+      name === "session_directory" &&
+      args.p_lookup === "topics" &&
+      args.parents
+    )
+      return response(
+        parentRows
+          .filter(({ id }) => !args.after || id > args.after)
+          .slice(0, 500)
+          .map(({ id, label_de, label_en, archived_at }) => ({
+            id,
+            label_de,
+            label_en,
+            archived_at,
+          })),
+      );
     if (name === "taxonomy_catalogue")
       return response(
         rows.filter(
@@ -265,8 +281,23 @@ describe("connected taxonomy screen", () => {
     const field = await screen.findByLabelText("Übergeordneter Eintrag");
     expect(field).toHaveValue(parent.id);
     expect(screen.getByRole("option", { name: parent.label_de })).toBeVisible();
-    expect(topics).toHaveBeenLastCalledWith("topics");
-    expect(topics).toHaveBeenCalledTimes(2);
+    expect(topics).not.toHaveBeenCalled();
+    expect(
+      rpc.mock.calls.filter(([name]) => name === "session_directory"),
+    ).toEqual([
+      [
+        "session_directory",
+        { p_lookup: "topics", parents: true, after: undefined },
+      ],
+      [
+        "session_directory",
+        {
+          p_lookup: "topics",
+          parents: true,
+          after: "00000000-0000-0000-0000-000000000500",
+        },
+      ],
+    ]);
   });
 
   it("keeps an unsaved edit visible after a real stale-version error", async () => {

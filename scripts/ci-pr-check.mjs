@@ -18,19 +18,6 @@ import {
 /** Discover maintained suites on each invocation so new files are not omitted. */
 export function prCheckPlan(cwd = root) {
   const scripts = readdirSync(join(cwd, "scripts")).sort();
-  const functions = join(cwd, "supabase/functions");
-  const handlers = [];
-  const entries = [];
-  const visit = (directory) => {
-    for (const item of readdirSync(directory, { withFileTypes: true })) {
-      const path = join(directory, item.name);
-      if (item.isDirectory()) visit(path);
-      else if (item.name.endsWith("_test.ts")) handlers.push(path);
-      else if (item.name === "index.ts") entries.push(path);
-    }
-  };
-  visit(functions);
-  const deno = join(cwd, "node_modules/deno/bin.cjs");
   return {
     guards: [
       [
@@ -42,38 +29,6 @@ export function prCheckPlan(cwd = root) {
             .map((name) => `scripts/${name}`),
         ],
       ],
-      [
-        process.execPath,
-        [
-          deno,
-          "lint",
-          "--rules-exclude=no-import-prefix,no-control-regex",
-          "--ignore=**/*_test.ts",
-          functions,
-        ],
-      ],
-      [
-        process.execPath,
-        [
-          deno,
-          "lint",
-          "--rules-exclude=no-import-prefix,no-control-regex,require-await",
-          ...handlers.sort(),
-        ],
-      ],
-      [
-        process.execPath,
-        [
-          deno,
-          "test",
-          "--allow-env",
-          `--allow-read=${join(functions, "course-documents/assets")}`,
-          ...handlers,
-        ],
-      ],
-      ...(entries.length
-        ? [[process.execPath, [deno, "check", ...entries.sort()]]]
-        : []),
       ["npm", ["audit", "--omit=dev", "--audit-level=low"]],
     ],
     sql: [
@@ -137,7 +92,7 @@ export async function runPrCheck(
     for (const [file, args] of plan.guards) await step(file, args);
     if (signal?.aborted) throw new Error("PR checks cancelled.");
     report(
-      "PR runtime/Edge/audit checks passed; full acceptance runs on main/manual.",
+      "PR runtime/audit checks passed; full acceptance runs on main/manual.",
     );
     return;
   }

@@ -35,21 +35,30 @@ export function browserForecast(input: unknown) {
 /** The installed full report also lists currencies used only in open offers.
  * Keep calendar gaps for actual commitments and receipts, excluding scenarios. */
 export function paymentProjection(report: ReturnType<typeof browserForecast>) {
-  const active = new Set(report.months
-    .filter(row => (row.confirmed_count ?? 0) > 0 || row.lecturer_invoice_payments !== 0 ||
-      row.accepted_lecturer_cost !== 0 || (row.accepted_gross_known ?? 0) !== 0)
-    .map(row => row.currency));
+  const active = new Set(
+    report.months
+      .filter(
+        (row) =>
+          (row.confirmed_count ?? 0) > 0 ||
+          row.lecturer_invoice_payments !== 0 ||
+          row.accepted_lecturer_cost !== 0 ||
+          (row.accepted_gross_known ?? 0) !== 0,
+      )
+      .map((row) => row.currency),
+  );
   const zero = report.gross_authorized ? 0 : null;
   return {
     ...report,
-    months: report.months.filter(row => active.has(row.currency)).map(row => ({
-      ...row,
-      pipeline_cost_unknown_positions: 0,
-      pipeline_lecturer_cost_known: 0,
-      pipeline_gross_known: zero,
-      pipeline_margin_known: zero,
-      pipeline_margin_unknown_positions: zero,
-    })),
+    months: report.months
+      .filter((row) => active.has(row.currency))
+      .map((row) => ({
+        ...row,
+        pipeline_cost_unknown_positions: 0,
+        pipeline_lecturer_cost_known: 0,
+        pipeline_gross_known: zero,
+        pipeline_margin_known: zero,
+        pipeline_margin_unknown_positions: zero,
+      })),
   };
 }
 

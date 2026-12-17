@@ -12,7 +12,6 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { signedWebhook } from "./company-course-webhook-worker.mjs";
 import { createCompanyCourseWebhookReceiver } from "./examples/company-course-webhook-receiver.mjs";
 import {
   verifyCompanyCourseWebhook,
@@ -23,6 +22,25 @@ const secret = "ab".repeat(32);
 const command = fileURLToPath(
   new URL("./examples/company-course-webhook-receiver.mjs", import.meta.url),
 );
+
+/** Sign a webhook payload with the v1 timestamped HMAC format. */
+function signedWebhook(payload, signingSecret, now = Date.now()) {
+  const timestamp = String(Math.floor(now / 1000));
+  const body = JSON.stringify(payload);
+  const signature = createHmac("sha256", Buffer.from(signingSecret, "hex"))
+    .update(timestamp + ".", "utf8")
+    .update(body, "utf8")
+    .digest("hex");
+  return {
+    body,
+    headers: {
+      "Content-Type": "application/json",
+      "X-Luminovia-Event-Id": payload.id,
+      "X-Luminovia-Timestamp": timestamp,
+      "X-Luminovia-Signature": `v1=${signature}`,
+    },
+  };
+}
 
 /** Only fictional IDs and the documented v1 metadata cross the HTTP boundary. */
 function event(fields = {}) {

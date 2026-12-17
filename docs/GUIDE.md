@@ -2150,7 +2150,7 @@ company portal** opens that exact booking request.
 The `course-documents` Edge endpoint supports exact shared resource bytes, course completion/attendance PDFs, and the separately owned reviewed financial statement/assignment-confirmation RPCs. It checks actual Auth and current database permissions before and after storage or rendering. If it records a download receipt, it checks the same caller and document facts again before sending bytes. A change or revocation blocks the download. Reviewed resource bytes must match their stored SHA-256. The handler buffers at most the recorded length for exact-size grants and cancels oversized Storage streams. Earlier grant shapes remain bounded by the 100 MiB Storage limit. Responses are attachments with private/no-store headers and no public signed-link bypass. Browser downloads from the Files and course-document gateways recheck the initiating account, native Auth session and assurance level before releasing bytes. Token refresh within the same session and assurance level preserves the download.
 
 The PDF/font libraries are pinned and bundled locally with integrity lock and license notices; the licensed DejaVu font is explicitly included through CLI `static_files` and selfhost `staticPatterns`. The exact selfhost worker has a read-only source mount, writable temporary cache and 512 MiB ceiling. Fonts support German accents and Greek/Cyrillic; unsupported characters return an explicit error rather than silently changing
-names. [Asset provenance and reproduction](../supabase/functions/course-documents/assets/README.md).
+names. [DejaVu font license](../backend/src/assets/LICENSE-DejaVu.txt).
 
 Selfhost routing allows only the exact `course-documents` endpoint. The separately implemented `calendar-feed` capability endpoint is also explicitly registered: only its exact GET skips the router's ordinary JWT check; its own handler verifies owner-issued revocable capabilities. Other methods, suffixes and workers retain normal authentication. Caddy/Envoy access logging remains disabled. An actual upstream transport-error probe demonstrated that Caddy error logging still retained query
 capabilities: its default runtime logger now strips every query from URI/URL fields and removes Referer. The new real 502 regression verifies calendar tokens, recovery token hashes and arbitrary private query values are absent while status/error diagnostics remain available. Runtime unexpected-error logging also records only fixed event, allowlisted error class and optional UUID reference; error messages/objects/stacks containing request URLs are not serialized.
@@ -3023,7 +3023,7 @@ Focused executable checks:
 
 ```bash
 PORTAL_DB_CONTAINER=supabase_db_luminovia-portal-test-m7 node scripts/qualifications-db-tests.mjs
-node_modules/.bin/deno test --allow-env supabase/functions/files/qualification-download_test.ts
+cargo test --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-worker file_download
 npx vitest run src/features/qualifications/evidence.test.tsx src/features/admin/people.test.tsx
 ```
 

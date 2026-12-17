@@ -9,18 +9,20 @@ import type { BuildingBlock } from "./data";
 
 const {
   from,
+  rpc,
   saveDownload,
   uploadDocument,
   jobSourceAvailable,
   saveJobSource,
 } = vi.hoisted(() => ({
   from: vi.fn(),
+  rpc: vi.fn(),
   saveDownload: vi.fn(),
   uploadDocument: vi.fn(),
   jobSourceAvailable: vi.fn(),
   saveJobSource: vi.fn(),
 }));
-vi.mock("../../lib/supabase", () => ({ db: () => ({ from }) }));
+vi.mock("../../lib/supabase", () => ({ db: () => ({ from, rpc }) }));
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "actor" } } }),
 }));
@@ -64,6 +66,7 @@ function mount(
   canManageJobSource = false,
   sourceInLibrary = false,
 ) {
+  let attachment = data;
   const query = {
     select: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
@@ -82,6 +85,20 @@ function mount(
   from.mockImplementation((table: string) =>
     table === "building_blocks" ? sourceQuery : query,
   );
+  rpc.mockImplementation((name: string, args: Record<string, unknown>) => {
+    const payload =
+      name === "course_library" && args.p_lookup === "block"
+        ? block
+        : name === "document_index" && args.p_lookup === "job_pdf"
+          ? attachment
+          : null;
+    const result = Promise.resolve({ data: payload, error: null });
+    const request = Object.assign(result, {
+      setHeader: () => request,
+      abortSignal: () => request,
+    });
+    return request;
+  });
   jobSourceAvailable.mockResolvedValue(sourceInLibrary);
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -99,20 +116,23 @@ function mount(
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { query, sourceQuery };
+  return {
+    query,
+    sourceQuery,
+    setAttachment(next: { id: string; document_id: string } | null) {
+      attachment = next;
+    },
+  };
 }
 
 it("downloads the exact scanned PDF version attached to this job", async () => {
-  const { query } = mount(
-    { id: "version-original", document_id: "attachment" },
-    "job-a",
-  );
+  mount({ id: "version-original", document_id: "attachment" }, "job-a");
   const button = await screen.findByRole("button", { name: /Source\.pdf/ });
-  expect(query.eq).toHaveBeenCalledWith("documents.job_id", "job-a");
-  expect(query.is).toHaveBeenCalledWith("documents.deleted_at", null);
-  expect(query.eq).toHaveBeenCalledWith("status", "clean");
-  expect(query.eq).toHaveBeenCalledWith("mime_type", "application/pdf");
-  expect(query.eq).toHaveBeenCalledWith("sha256", source.sha256);
+  expect(rpc).toHaveBeenCalledWith("document_index", {
+    p_lookup: "job_pdf",
+    job: "job-a",
+    sha256: source.sha256,
+  });
   await userEvent.click(button);
   expect(saveDownload).toHaveBeenCalledExactlyOnceWith(
     "attachment",
@@ -135,14 +155,17 @@ it("links to the attachments when the source is metadata only", async () => {
 });
 
 it("loads only the requested catalogue source and skips private job files", async () => {
-  const { sourceQuery } = mount(null);
+  mount(null);
   expect(await screen.findByText("Source.pdf")).toBeVisible();
-  expect(from).toHaveBeenCalledExactlyOnceWith("building_blocks");
-  expect(sourceQuery.eq).toHaveBeenCalledExactlyOnceWith("id", block.id);
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("course_library", {
+    p_lookup: "block",
+    block: block.id,
+  });
+  expect(from).not.toHaveBeenCalled();
 });
 
 it("lets job managers attach only bytes matching the referenced original", async () => {
-  const { query } = mount(null, "job-a", true);
+  const { setAttachment } = mount(null, "job-a", true);
   const user = userEvent.setup();
   await user.click(
     await screen.findByText(/Original-PDF anhängen|Attach original PDF/),
@@ -168,10 +191,7 @@ it("lets job managers attach only bytes matching the referenced original", async
 
   const original = pdf("a");
   uploadDocument.mockImplementation(async () => {
-    query.maybeSingle.mockResolvedValue({
-      data: { id: "version-original", document_id: "attachment" },
-      error: null,
-    });
+    setAttachment({ id: "version-original", document_id: "attachment" });
     return { id: "attachment" };
   });
   await user.upload(input, original);
