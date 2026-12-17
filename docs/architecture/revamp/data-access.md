@@ -675,6 +675,24 @@ actors. Separate writes under the authenticated role with a local writer
 login checked ownership, review mode, route restrictions, audit linkage
 and receipt binding. These checks cover synthetic data only.
 
+### JSON course planning
+
+The catalogue, preferences and batch installer now build eight projections
+and 34 command definitions with SeaQuery. The role check for entering the
+planner is shared. Recording an assignment or an import receipt retains
+the more restrictive management and course permissions. Draft receipts
+can refer to an unowned template and run when the selected company is
+absent. A recorded job still requires the selected company and job.
+An explicit zero platform override counts as a configured price.
+
+Local PostgreSQL 17 checks compared 47 generated views against `b92a584`
+including the supporting journal and activity views, with and without a
+writer. Forty scenarios varied role, grant, edition, request, company and
+route. Authenticated writes covered mismatched owners and request keys,
+drafts, internal assignments and attempts to change the personal fee.
+The fixture distinguished a missing run from an intact previous import.
+This verifies read and write boundaries on synthetic data only.
+
 ### Customer receivables
 
 The reader installer builds the ten receivable projections and 22 command
@@ -1278,7 +1296,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 701 files for review. The scanner matches in
+The current scan flagged 699 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
