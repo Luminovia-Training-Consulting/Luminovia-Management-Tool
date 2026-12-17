@@ -1,72 +1,318 @@
 //! Authorisation is applied independently for every resource. In particular,
 //! a role granting catalogue access does not imply access to every label.
 use super::Projection;
+use crate::{
+    commands::{path, setting},
+    reader_scope::grant,
+};
+use sea_query::{
+    Expr, ExprTrait,
+    JoinType::{CrossJoin, InnerJoin},
+    Query, SelectStatement, UnionType,
+    extension::postgres::PgBinOper,
+};
+
+#[path = "targets/people.rs"]
+mod people;
+
 pub(super) const PROJECTIONS: &[Projection] = &[
-    Projection::new(
-        "target_catalogue_actor",
-        r#"select a.id,a.lms,a.jobs,a.companies,a.courses,a.users,a.roles,a.admin,a.management,
- current_setting('luminovia.target_kind',true) kind,
- exists(select from private.reader_grants where permission='taxonomy.manage') taxonomy,
- exists(select from private.reader_grants where permission='announcements.manage') announcements
- from private.catalogue_actor a where (a.owner or a.admin or a.management)
- and current_setting('request.path',true)='/rpc/platform_json_targets'"#,
-    ),
-    Projection::new(
-        "target_course_times",
-        r#"select s.course_run_id,s.starts_at from public.course_sessions s
- join public.course_runs r on r.id=s.course_run_id join public.course_templates t on t.id=r.template_id
- cross join private.target_catalogue_actor a where a.kind='course_run' and a.courses"#,
-    ),
-    Projection::new(
-        "target_catalogue_fields_v3",
-        r#"
- select o.id,o.name label,null::text as secondary from public.organisations o cross join private.target_catalogue_actor a
- where (a.kind='company' and a.companies)
- or (a.kind='company_lms' and a.lms and o.archived_at is null and ((a.companies and (a.admin or a.management))
- or o.id in(select organisation_id from private.dashboard_memberships)))
- or (a.kind='company_dispatch_settings' and o.archived_at is null and (a.jobs or a.companies
- or o.id in(select organisation_id from private.dashboard_memberships)))
- union all
- select t.id,t.title,null from public.course_templates t cross join private.target_catalogue_actor a
- where a.kind='course_template' and a.courses
- union all
- select r.id,t.title,null
- from public.course_runs r join public.course_templates t on t.id=r.template_id cross join private.target_catalogue_actor a
- where a.kind='course_run' and a.courses
- union all
- select j.id,j.title,null from public.jobs j cross join private.target_catalogue_actor a where a.kind='job' and a.jobs
- union all
- select p.id,p.display_name::text,null
- from public.profiles p cross join private.target_catalogue_actor a
- where a.kind='lecturer' and a.users and a.roles and p.active and p.id<>a.id
- and exists(select from public.user_roles u where u.user_id=p.id and u.role in ('lecturer','senior_lecturer'))
- and (a.admin or (a.management and not exists(select from public.user_roles u where u.user_id=p.id and u.role in ('admin','management'))))
- union all
- select t.id,t.label_de,t.label_en from public.topics t cross join private.target_catalogue_actor a
- where a.kind='taxonomy_topic' and a.taxonomy
- union all
- select c.id,c.name,null from private.course_classes c join public.organisations o on o.id=c.organisation_id and o.archived_at is null
- cross join private.target_catalogue_actor a
- where a.kind='company_class' and a.lms and (a.jobs or a.companies or c.organisation_id in(select organisation_id from private.reader_lms_clients))
- union all
- select c.id,c.name,null from public.organisation_contacts c cross join private.target_catalogue_actor a
- where a.kind='company_contact' and a.companies
- union all
- select p.id,p.title,null from private.learning_programs p join public.organisations o on o.id=p.organisation_id and o.archived_at is null
- cross join private.target_catalogue_actor a
- where a.kind='learning_program' and a.lms and (a.courses or p.organisation_id in(select organisation_id from private.reader_lms_clients))
- union all
- select v.id,v.details->>'name',null from private.training_venues v join public.organisations o on o.id=v.organisation_id and o.archived_at is null
- cross join private.target_catalogue_actor a where a.kind='training_venue' and a.courses
- union all
- select t.id,t.title,null from private.work_task_templates t join private.target_catalogue_actor a on a.id=t.creator_id
- where a.kind='work_template' and (not t.shared or a.jobs)
- union all
- select p.id,p.name,null from private.training_operational_presets p join public.organisations o on o.id=p.organisation_id and o.archived_at is null
- cross join private.target_catalogue_actor a where a.kind='training_operational_preset' and a.courses
- union all
- select n.id,d.title_de,d.title_en from private.portal_announcements n
- join private.announcement_revisions d on d.id=n.draft_revision_id cross join private.target_catalogue_actor a
- where a.kind in ('announcement_draft','announcement_publication') and a.announcements"#,
-    ),
+    built_view!("target_catalogue_actor", actor()),
+    built_view!("target_course_times", course_times()),
+    built_view!("target_catalogue_fields_v3", fields()),
 ];
+
+fn actor() -> SelectStatement {
+    Query::select()
+        .columns([
+            ("a", "id"),
+            ("a", "lms"),
+            ("a", "jobs"),
+            ("a", "companies"),
+            ("a", "courses"),
+            ("a", "users"),
+            ("a", "roles"),
+            ("a", "admin"),
+            ("a", "management"),
+        ])
+        .expr_as(setting("luminovia.target_kind"), "kind")
+        .expr_as(grant("taxonomy.manage"), "taxonomy")
+        .expr_as(grant("announcements.manage"), "announcements")
+        .from_as(("private", "catalogue_actor"), "a")
+        .and_where(
+            Expr::col(("a", "owner"))
+                .or(Expr::col(("a", "admin")))
+                .or(Expr::col(("a", "management"))),
+        )
+        .and_where(path().eq("/rpc/platform_json_targets"))
+        .take()
+}
+
+fn kind(value: &'static str) -> Expr {
+    Expr::col(("a", "kind")).eq(value)
+}
+
+fn actor_join(query: &mut SelectStatement) -> &mut SelectStatement {
+    query.join_as(
+        CrossJoin,
+        ("private", "target_catalogue_actor"),
+        "a",
+        Expr::val(true),
+    )
+}
+
+fn course_times() -> SelectStatement {
+    actor_join(
+        Query::select()
+            .columns([("s", "course_run_id"), ("s", "starts_at")])
+            .from_as(("public", "course_sessions"), "s")
+            .join_as(
+                InnerJoin,
+                ("public", "course_runs"),
+                "r",
+                Expr::col(("r", "id")).equals(("s", "course_run_id")),
+            )
+            .join_as(
+                InnerJoin,
+                ("public", "course_templates"),
+                "t",
+                Expr::col(("t", "id")).equals(("r", "template_id")),
+            ),
+    )
+    .and_where(kind("course_run"))
+    .and_where(Expr::col(("a", "courses")))
+    .take()
+}
+
+fn nullable_label() -> Expr {
+    Expr::val(Option::<String>::None).cast_as("text")
+}
+
+fn label_row(alias: &'static str, label: Expr, secondary: Expr) -> SelectStatement {
+    Query::select()
+        .column((alias, "id"))
+        .expr_as(label, "label")
+        .expr_as(secondary, "secondary")
+        .take()
+}
+
+fn branch(
+    table: (&'static str, &'static str),
+    alias: &'static str,
+    label: Expr,
+    secondary: Expr,
+) -> SelectStatement {
+    actor_join(label_row(alias, label, secondary).from_as(table, alias)).take()
+}
+
+fn basic(
+    table: (&'static str, &'static str),
+    alias: &'static str,
+    label: &'static str,
+    target: &'static str,
+    permission: &'static str,
+) -> SelectStatement {
+    branch(table, alias, Expr::col((alias, label)), nullable_label())
+        .and_where(kind(target))
+        .and_where(Expr::col(("a", permission)))
+        .take()
+}
+
+fn active_org(
+    table: (&'static str, &'static str),
+    alias: &'static str,
+    label: Expr,
+    eligibility: Expr,
+) -> SelectStatement {
+    actor_join(
+        label_row(alias, label, nullable_label())
+            .from_as(table, alias)
+            .join_as(
+                InnerJoin,
+                ("public", "organisations"),
+                "o",
+                Expr::col(("o", "id"))
+                    .equals((alias, "organisation_id"))
+                    .and(Expr::col(("o", "archived_at")).is_null()),
+            ),
+    )
+    .and_where(eligibility)
+    .take()
+}
+
+fn lms_client(alias: &'static str) -> Expr {
+    Expr::col((alias, "organisation_id")).in_subquery(
+        Query::select()
+            .column("organisation_id")
+            .from(("private", "reader_lms_clients"))
+            .take(),
+    )
+}
+
+fn companies() -> SelectStatement {
+    let member = || {
+        Expr::col(("o", "id")).in_subquery(
+            Query::select()
+                .column("organisation_id")
+                .from(("private", "dashboard_memberships"))
+                .take(),
+        )
+    };
+    let active = || Expr::col(("o", "archived_at")).is_null();
+    let companies = || Expr::col(("a", "companies"));
+    let gate = kind("company")
+        .and(companies())
+        .or(kind("company_lms")
+            .and(Expr::col(("a", "lms")))
+            .and(active())
+            .and(
+                companies()
+                    .and(Expr::col(("a", "admin")).or(Expr::col(("a", "management"))))
+                    .or(member()),
+            ))
+        .or(kind("company_dispatch_settings")
+            .and(active())
+            .and(Expr::col(("a", "jobs")).or(companies()).or(member())));
+    // Qualify membership on o.id because the actor also exposes id.
+    branch(
+        ("public", "organisations"),
+        "o",
+        Expr::col(("o", "name")),
+        nullable_label(),
+    )
+    .and_where(gate)
+    .take()
+}
+
+fn courses() -> SelectStatement {
+    actor_join(
+        label_row("r", Expr::col(("t", "title")), nullable_label())
+            .from_as(("public", "course_runs"), "r")
+            .join_as(
+                InnerJoin,
+                ("public", "course_templates"),
+                "t",
+                Expr::col(("t", "id")).equals(("r", "template_id")),
+            ),
+    )
+    .and_where(kind("course_run"))
+    .and_where(Expr::col(("a", "courses")))
+    .take()
+}
+
+fn announcements() -> SelectStatement {
+    actor_join(
+        label_row(
+            "n",
+            Expr::col(("d", "title_de")),
+            Expr::col(("d", "title_en")),
+        )
+        .from_as(("private", "portal_announcements"), "n")
+        .join_as(
+            InnerJoin,
+            ("private", "announcement_revisions"),
+            "d",
+            Expr::col(("d", "id")).equals(("n", "draft_revision_id")),
+        ),
+    )
+    .and_where(Expr::col(("a", "kind")).is_in(["announcement_draft", "announcement_publication"]))
+    .and_where(Expr::col(("a", "announcements")))
+    .take()
+}
+
+fn fields() -> SelectStatement {
+    let topics = branch(
+        ("public", "topics"),
+        "t",
+        Expr::col(("t", "label_de")),
+        Expr::col(("t", "label_en")),
+    )
+    .and_where(kind("taxonomy_topic"))
+    .and_where(Expr::col(("a", "taxonomy")))
+    .take();
+    let classes = active_org(
+        ("private", "course_classes"),
+        "c",
+        Expr::col(("c", "name")),
+        kind("company_class").and(Expr::col(("a", "lms"))).and(
+            Expr::col(("a", "jobs"))
+                .or(Expr::col(("a", "companies")))
+                .or(lms_client("c")),
+        ),
+    );
+    let programs = active_org(
+        ("private", "learning_programs"),
+        "p",
+        Expr::col(("p", "title")),
+        kind("learning_program")
+            .and(Expr::col(("a", "lms")))
+            .and(Expr::col(("a", "courses")).or(lms_client("p"))),
+    );
+    let venues = active_org(
+        ("private", "training_venues"),
+        "v",
+        Expr::col(("v", "details")).binary(PgBinOper::CastJsonField, "name"),
+        kind("training_venue").and(Expr::col(("a", "courses"))),
+    );
+    let work = label_row("t", Expr::col(("t", "title")), nullable_label())
+        .from_as(("private", "work_task_templates"), "t")
+        .join_as(
+            InnerJoin,
+            ("private", "target_catalogue_actor"),
+            "a",
+            Expr::col(("a", "id")).equals(("t", "creator_id")),
+        )
+        .and_where(kind("work_template"))
+        .and_where(
+            Expr::col(("t", "shared"))
+                .not()
+                .or(Expr::col(("a", "jobs"))),
+        )
+        .take();
+    let presets = active_org(
+        ("private", "training_operational_presets"),
+        "p",
+        Expr::col(("p", "name")),
+        kind("training_operational_preset").and(Expr::col(("a", "courses"))),
+    );
+    companies()
+        .unions(
+            [
+                basic(
+                    ("public", "course_templates"),
+                    "t",
+                    "title",
+                    "course_template",
+                    "courses",
+                ),
+                courses(),
+                basic(("public", "jobs"), "j", "title", "job", "jobs"),
+                people::lecturers(),
+                topics,
+                classes,
+                basic(
+                    ("public", "organisation_contacts"),
+                    "c",
+                    "name",
+                    "company_contact",
+                    "companies",
+                ),
+                programs,
+                venues,
+                work,
+                presets,
+                announcements(),
+            ]
+            .map(|query| (UnionType::All, query)),
+        )
+        .take()
+}
+
+#[test]
+fn target_catalogue_retains_all_branches_and_distinct_scopes() {
+    let sql = fields().to_string(sea_query::PostgresQueryBuilder);
+    assert_eq!(sql.matches("UNION ALL").count(), 12);
+    assert!(sql.contains("dashboard_memberships"));
+    assert!(sql.contains("reader_lms_clients"));
+    assert!(sql.contains("work_task_templates"));
+    assert!(sql.contains("announcement_publication"));
+}

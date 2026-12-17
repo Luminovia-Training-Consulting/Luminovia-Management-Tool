@@ -1,4 +1,4 @@
-//! Descriptor-relative access shared by database and Edge input selection.
+//! Descriptor-relative access shared by database, Rust and Edge input selection.
 use super::invalid;
 pub(super) use platform::*;
 use std::{fs::File, io, path::Path};
@@ -93,4 +93,19 @@ mod platform {
         }
         Ok(())
     }
+}
+
+pub(super) fn read_bounded(directory: &Directory, name: &str, limit: u64) -> io::Result<Vec<u8>> {
+    use std::io::Read;
+    let file = file(directory, name)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.len() > limit {
+        return Err(invalid());
+    }
+    let mut bytes = Vec::new();
+    file.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(invalid());
+    }
+    Ok(bytes)
 }

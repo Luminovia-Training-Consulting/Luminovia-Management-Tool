@@ -61,7 +61,7 @@ required-features = ["h5p-runtime"]
 
 [dependencies]
 futures-core = { version = "=0.3.34", default-features = false, optional = true }
-ed25519-dalek = { version = "=2.2.0", features = ["pem"], optional = true }
+ed25519-dalek = { version = "=3.0.0", features = ["pem"], optional = true }
 native-tls = { version = "0.2", optional = true }
 tempfile = { version = "3.27", optional = true }
 tokio-native-tls = { version = "0.3", optional = true }
@@ -89,7 +89,7 @@ md-5 = { version = "=0.11.0", default-features = false, optional = true }
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"], optional = true }
 base64 = { version = "=0.22.1", optional = true }
 getrandom = { version = "=0.4.4", optional = true }
-sea-query = { version = "=1.0.0", default-features = false, features = ["backend-postgres"], optional = true }
+sea-query = { version = "=1.0.2", default-features = false, features = ["backend-postgres"], optional = true }
 sea-query-sqlx = { version = "=0.9.1", default-features = false, features = ["sqlx-postgres", "postgres-array"], optional = true }
 sqlx = { version = "=0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "tls-native-tls"], optional = true }
 # Supabase Auth transport and date parsing for native requests.

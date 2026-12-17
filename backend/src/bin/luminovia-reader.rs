@@ -1122,7 +1122,6 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
     knowledge::commands(&mut access)?;
     classes::commands(&mut access)?;
     creator::commands(&mut access)?;
-    deletion_index::commands(&mut access)?;
     mail_settings::commands(&mut access)?;
     pwa::commands(&mut access)?;
     package_upload::commands(&mut access)?;
@@ -1141,7 +1140,6 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
     chat_effects::commands(&mut access)?;
     claims::commands(&mut access)?;
     comments::commands(&mut access)?;
-    portal::commands(&mut access)?;
     profiles::commands(&mut access)?;
     course_series::commands(&mut access)?;
     import_orders::commands(&mut access)?;

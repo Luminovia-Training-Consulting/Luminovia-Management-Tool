@@ -27,14 +27,23 @@ impl Source {
 
     /// Check the current reader's roles without exposing another profile.
     pub(super) fn teaching_role(self) -> Expr {
+        self.role_matching(Expr::col("role").is_in(["lecturer", "senior_lecturer"]))
+    }
+    fn role_matching(self, predicate: Expr) -> Expr {
         Expr::exists(
             Query::select()
                 .expr(Expr::val(1))
                 .from(self.table("reader_roles"))
-                .and_where(Expr::col("role").is_in(["lecturer", "senior_lecturer"]))
+                .and_where(predicate)
                 .take(),
         )
     }
+}
+pub(super) fn role(name: &'static str) -> Expr {
+    Source::Private.role_matching(Expr::col("role").eq(name))
+}
+pub(super) fn any_role(names: &[&'static str]) -> Expr {
+    Source::Private.role_matching(Expr::col("role").is_in(names.iter().copied()))
 }
 pub(super) fn grant(permission: &'static str) -> Expr {
     Source::Private.grant(permission)

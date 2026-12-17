@@ -1,4 +1,7 @@
-use crate::{commands::distinct, reader_scope::grant};
+use crate::{
+    commands::distinct,
+    reader_scope::{any_role, grant},
+};
 use sea_query::extension::postgres::PgBinOper;
 use sea_query::{
     Asterisk, Expr, ExprTrait, Func,
@@ -10,23 +13,13 @@ fn col(alias: &'static str, field: &'static str) -> Expr {
     Expr::col((alias, field))
 }
 
-fn role(roles: &[&'static str]) -> Expr {
-    Expr::exists(
-        Query::select()
-            .expr(1)
-            .from(("private", "reader_roles"))
-            .and_where(Expr::col("role").is_in(roles.iter().copied()))
-            .take(),
-    )
-}
-
 pub(super) fn change_actor() -> SelectStatement {
     Query::select()
         .column(("a", Asterisk))
         .expr_as(grant("finance.manage"), "finance")
         .expr_as(grant("finance.gross.read"), "gross")
-        .expr_as(role(&["admin", "management"]), "correction")
-        .expr_as(role(&["owner"]), "owner")
+        .expr_as(any_role(&["admin", "management"]), "correction")
+        .expr_as(any_role(&["owner"]), "owner")
         .from_as(("private", "market_actor"), "a")
         .take()
 }

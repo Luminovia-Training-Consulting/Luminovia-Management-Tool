@@ -11,6 +11,14 @@ const MAIL_DESTINATION: &str = "deploy/hostinger/notification-mail/worker.py";
 const MAIL_SOURCE: &str = "scripts/notification-mail-worker.py";
 const DATABASE: &str = "deploy/hostinger/supabase/upstream/volumes/db/";
 const ENVOY: &str = "deploy/hostinger/supabase/upstream/volumes/api/envoy";
+const AUTH_TEMPLATES: &[&str] = &[
+    "invite.html",
+    "recovery.html",
+    "authenticator-enrolled.html",
+    "authenticator-unenrolled.html",
+];
+const TEMPLATE_DEST: &str = "deploy/hostinger/mail-templates/";
+const TEMPLATE_SOURCE: &str = "supabase/templates/";
 const REQUIRED_FILES: &[&str] = &[
     "deploy/hostinger/Caddyfile",
     "deploy/hostinger/compose.yml",
@@ -51,6 +59,9 @@ fn invalid() -> io::Error {
 mod bootstrap_files;
 #[path = "checkout_dir.rs"]
 mod checkout_dir;
+#[path = "rust_sources.rs"]
+mod rust_sources;
+pub(crate) use rust_sources::run as stage_rust;
 #[path = "edge_files.rs"]
 mod edge_files;
 
@@ -80,6 +91,10 @@ fn runtime(profile: &str) -> io::Result<Value> {
     let mut add = |file: &str, source: &str, optional: bool| -> io::Result<()> {
         if !release_paths::allowed::<true>(file)
             || !(release_paths::allowed::<true>(source)
+                || file.strip_prefix(TEMPLATE_DEST).is_some_and(|name| {
+                    AUTH_TEMPLATES.contains(&name)
+                        && source.strip_prefix(TEMPLATE_SOURCE) == Some(name)
+                })
                 || (file == MAIL_DESTINATION && source == MAIL_SOURCE))
             || !seen.insert(file.to_owned())
         {
@@ -88,11 +103,26 @@ fn runtime(profile: &str) -> io::Result<Value> {
         files.push(json!([file, source, optional]));
         Ok(())
     };
-    if native {
-        for name in ["docker-entrypoint.sh", "envoy.yaml"] {
+    for name in ["docker-entrypoint.sh", "envoy.yaml"] {
+        let path = format!("{ENVOY}/{name}");
+        add(&path, &path, false)?;
+    }
+    if !native {
+        for name in ["cds.yaml", "lds.template.yaml"] {
             let path = format!("{ENVOY}/{name}");
-            add(&path, &path, false)?;
+            add(&path, &path, true)?;
         }
+    }
+    for name in ["cds.yaml", "cds.native.yaml", "lds.template.yaml"] {
+        let path = format!("deploy/hostinger/selfhost/envoy/{name}");
+        add(&path, &path, false)?;
+    }
+    for name in AUTH_TEMPLATES {
+        add(
+            &format!("{TEMPLATE_DEST}{name}"),
+            &format!("{TEMPLATE_SOURCE}{name}"),
+            false,
+        )?;
     }
     for &path in REQUIRED_FILES {
         add(path, path, false)?;
@@ -139,7 +169,7 @@ fn runtime(profile: &str) -> io::Result<Value> {
             }
         }
     }
-    Ok(json!({"gateway":(!native).then_some(ENVOY),"files":files,"bundleDelivery":bundle_delivery}))
+    Ok(json!({"files":files,"bundleDelivery":bundle_delivery}))
 }
 
 pub(crate) fn run(profile: &str, root: Option<&Path>) -> io::Result<()> {
@@ -206,7 +236,17 @@ mod tests {
                     assert!(!row[0].as_str().unwrap().ends_with(".mjs"));
                 }
             }
-            assert_eq!(plan["gateway"].is_null(), native);
+            for name in ["cds.yaml", "lds.template.yaml"] {
+                let path = format!("{ENVOY}/{name}");
+                assert_eq!(files.contains(&json!([path, path, true])), !native);
+            }
+            for name in AUTH_TEMPLATES {
+                assert!(files.contains(&json!([
+                    format!("{TEMPLATE_DEST}{name}"),
+                    format!("{TEMPLATE_SOURCE}{name}"),
+                    false
+                ])));
+            }
             for &path in LEGACY_RESET {
                 assert_eq!(files.iter().any(|r| r[0] == path), profile == "mixed");
             }

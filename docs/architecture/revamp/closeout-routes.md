@@ -80,6 +80,23 @@ does not open either tree. Local checks against the checkout found
 zero in the native profile. The profile check covers file selection
 only. Service ownership and installed routes require separate checks.
 
+Rust also selects the Envoy files and maps four Supabase Auth templates
+to deployment paths. Only compatibility profiles may include the two
+optional upstream cluster and listener files. All profiles require the
+local route templates and both local cluster definitions for route sync.
+The source and destination pairs matched the previous checkout selection
+for mixed (164), storage-edge (161), storage-edge-native-delivery (154)
+and native (32). These counts cover runtime inputs only. Node still
+drives archive assembly.
+
+The Rust command `stage-rust ROOT NEW_DIRECTORY COMMIT TOOLCHAIN` stages
+both Cargo packages. It reads a bounded Git tree, checks each source
+against its blob ID through descriptor-relative opens on Linux, and
+requires the matching toolchain and lockfiles. The packager discards the
+private workspace on failure. Local staging rejected an existing output
+directory and checkout drift. Archive assembly and legacy worker bundling
+still have Node dependencies.
+
 ## Evidence still needed on the installed host
 
 This check reads repository sources and mutates template copies in memory.

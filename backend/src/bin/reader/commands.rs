@@ -47,7 +47,7 @@ pub(super) fn path() -> Expr {
 
 // An unset or cleared session pin must match no rows. Cast only after
 // normalizing the empty value so pooled connections can safely clear it.
-fn optional_setting(name: &'static str) -> Expr {
+pub(super) fn optional_setting(name: &'static str) -> Expr {
     Func::cust("NULLIF").arg(setting(name)).arg("").into()
 }
 
