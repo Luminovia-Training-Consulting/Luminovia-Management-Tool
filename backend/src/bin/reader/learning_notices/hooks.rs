@@ -156,20 +156,20 @@ pub(crate) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     {
         let condition =
             format!("({original}) and (session_user='{login}'::name and ({guard})) is not true");
+        let verification = crate::learning_hook::LearningHook {
+            table,
+            name,
+            routine,
+            definition,
+            privileged: true,
+            original: original_ddl,
+        }
+        .verify(login, [PROBE]);
         writeln!(
             out,
             r#"create trigger {PROBE} {event} on {table} for each row
 when ({condition}) execute function private.{routine}();
-select (case when exists(select from pg_trigger t join pg_proc p on p.oid=t.tgfoid
- join pg_language l on l.oid=p.prolang join pg_trigger probe on probe.tgrelid=t.tgrelid and probe.tgname='{PROBE}'
- where t.tgrelid='{table}'::regclass and t.tgname='{name}' and not t.tgisinternal and t.tgenabled='O'
- and t.tgfoid=to_regprocedure('private.{routine}()') and l.lanname='plpgsql'
- and p.prokind='f' and p.provolatile='v' and p.proparallel='u' and not p.proretset and not p.proisstrict
- and p.prorettype='trigger'::regtype and p.prosecdef and p.proconfig=array['search_path=""']::text[]
- and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='{definition}'
- and (pg_get_triggerdef(t.oid)=$expected${original_ddl}$expected$
- or pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(probe.oid),'CREATE TRIGGER {PROBE} ','CREATE TRIGGER {name} ')))
- then '{login}' else '' end)::regrole;
+{verification};
 drop trigger {PROBE} on {table};
 create or replace trigger {name} {event} on {table} for each row
 when ({condition}) execute function private.{routine}();

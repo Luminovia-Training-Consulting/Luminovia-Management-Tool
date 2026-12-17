@@ -708,6 +708,21 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Learning notification recipients and hook checks
+
+Rust builds the four learning notice views and the notification write gate
+with SeaQuery. The saved row, actor, route and audience constrain recipients.
+Workspace groups deduplicate before the separate grade, enrolment and assignment
+branches. Updates remain limited to the notification timestamps.
+
+A local PostgreSQL 17 comparison checked view metadata and privileges with
+and without a writer and 22 recipient scenarios against the prior installer.
+The shared typed catalogue check for 19 LMS hooks accepted original and repeated
+installs and rejected changed hashes, disabled triggers, changed privilege modes,
+search paths and unknown trigger predicates on synthetic routines. Trigger DDL
+and deployed legacy effects still require live inventory before retirement.
+The reader suite passed 135 tests and the DAO audit suite passed 12.
+
 ### Learning files and enrolment revisions
 
 The installer builds 16 more file projections, 25 command definitions and
@@ -1448,7 +1463,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 689 files for review. The scanner matches in
+The current scan flagged 688 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

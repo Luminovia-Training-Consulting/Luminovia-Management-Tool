@@ -4,8 +4,7 @@ use std::io::{self, Write};
 
 #[path = "learning_history/pins.rs"]
 mod pins;
-#[path = "learning_history/verify.rs"]
-mod verify;
+
 pub(super) const PROJECTIONS: &[Projection] = &[
     built_view!("learning_pin_scope", pins::scope()),
     built_view!("learning_pin_versions", pins::versions()),
@@ -85,7 +84,18 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         let prior = super::writers::prior_pin_guard(original);
         const PRIOR: &str = "luminovia_learning_pin_prior_check";
         const LEGACY: &str = "luminovia_learning_pin_legacy_check";
-        let verification = verify::enrolment(login, TABLE, hook, [PROBE, LEGACY, PRIOR]);
+        let expected = format!(
+            "CREATE TRIGGER {name} {event} ON {TABLE} FOR EACH ROW EXECUTE FUNCTION private.{routine}()"
+        );
+        let verification = crate::learning_hook::LearningHook {
+            table: TABLE,
+            name,
+            routine,
+            definition: hook.definition,
+            privileged: true,
+            original: &expected,
+        }
+        .verify(login, [PROBE, LEGACY, PRIOR]);
         writeln!(
             out,
             r#"create trigger {LEGACY} {event} on {TABLE} for each row

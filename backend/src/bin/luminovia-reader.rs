@@ -202,6 +202,8 @@ mod learning;
 mod learning_effects;
 #[path = "reader/learning_files.rs"]
 mod learning_files;
+#[path = "reader/learning_hook.rs"]
+mod learning_hook;
 #[path = "reader/learning_history.rs"]
 mod learning_history;
 #[path = "reader/learning_notices.rs"]

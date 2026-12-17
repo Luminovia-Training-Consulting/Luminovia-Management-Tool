@@ -119,8 +119,19 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         );
         let prior = super::writers::activity_guard(&original);
         let mark = "starts_with(current_query(),'update private.att_write_mark set state=$1,minutes=$2,register_status=$3,')";
-        let signed = super::participant_hooks::fingerprint(&[luminovia_backend::invoice_repository::mark_signature()]);
+        let signed = super::participant_hooks::fingerprint(&[
+            luminovia_backend::invoice_repository::mark_signature(),
+        ]);
         let condition = prior.replace(mark, &format!("({mark} or {signed})"));
+        let verification = crate::learning_hook::LearningHook {
+            table,
+            name,
+            routine,
+            definition,
+            privileged: *privilege,
+            original: expected,
+        }
+        .verify(login, [PROBE, PREVIOUS, PRIOR]);
         writeln!(
             out,
             r#"create trigger {PREVIOUS} {event} on {table} for each row
@@ -129,16 +140,7 @@ create trigger {PRIOR} {event} on {table} for each row
 when ({prior}) execute function private.{routine}();
 create trigger {PROBE} {event} on {table} for each row
 when ({condition}) execute function private.{routine}();
-select (case when exists(select from pg_trigger t join pg_proc p on p.oid=t.tgfoid
- join pg_language l on l.oid=p.prolang join pg_trigger probe on probe.tgrelid=t.tgrelid and probe.tgname in ('{PROBE}','{PREVIOUS}','{PRIOR}')
- where t.tgrelid='{table}'::regclass and t.tgname='{name}' and not t.tgisinternal and t.tgenabled='O'
- and t.tgfoid=to_regprocedure('private.{routine}()') and l.lanname='plpgsql'
- and p.prokind='f' and p.provolatile='v' and p.proparallel='u' and not p.proretset and not p.proisstrict
- and p.prorettype='trigger'::regtype and p.prosecdef={privilege} and p.proconfig=array['search_path=""']::text[]
- and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='{definition}'
- and (pg_get_triggerdef(t.oid)=$expected${expected}$expected$
- or pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(probe.oid),'CREATE TRIGGER '||probe.tgname||' ','CREATE TRIGGER {name} ')))
- then '{login}' else '' end)::regrole;
+{verification};
 drop trigger {PREVIOUS} on {table};
 drop trigger {PRIOR} on {table};
 drop trigger {PROBE} on {table};
@@ -163,7 +165,9 @@ pub(crate) fn trigger_pins() -> impl Iterator<Item = (String, String, String, St
 
 #[test]
 fn transition_upgrade_preserves_prior_guards_and_scopes_typed_writers() {
-    use luminovia_backend::invoice_repository::{attendance_signatures, certificate_activity_hooks};
+    use luminovia_backend::invoice_repository::{
+        attendance_signatures, certificate_activity_hooks,
+    };
     use sha2::{Digest, Sha256};
     let mut buffer = Vec::new();
     install(&mut buffer, "learning_writer").unwrap();
