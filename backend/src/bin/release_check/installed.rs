@@ -236,14 +236,16 @@ mod linux {
                     if !relay {
                         return Err("installation_profile_mismatch");
                     }
-                    // Earlier packages included reset tools and a Python monitor launcher.
+                    // Earlier packages included retired Python host tools.
                     // Accept these only in historical installation evidence.
                     let previous = files
                         .iter()
                         .filter_map(Value::as_str)
                         .filter(|path| {
                             !native_inputs::LEGACY_RESET.contains(path)
-                                && *path != "deploy/hostinger/maintenance/deployment_monitor.py"
+                                && !matches!(*path, "deploy/hostinger/maintenance/deployment_monitor.py"
+                                    | "deploy/hostinger/maintenance/pg_preflight.py"
+                                    | "deploy/hostinger/finance/native-database.py")
                         });
                     native_inputs::validate(previous, Some(compose))
                         .map_err(|_| "installation_profile_mismatch")?;

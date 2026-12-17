@@ -247,6 +247,7 @@ mod tests {
             "deploy/hostinger/selfhost/runtime/index.ts",
             "deploy/hostinger/legacy/worker.py",
             "deploy/hostinger/maintenance/deployment_monitor.py",
+            "deploy/hostinger/maintenance/pg_preflight.py",
             "deploy/hostinger/legacy/worker.PYC",
             "deploy/hostinger/legacy/worker.mjs",
             "deploy/hostinger/legacy/worker.sql",

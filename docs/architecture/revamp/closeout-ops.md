@@ -143,3 +143,7 @@ Der Controller in `deploy/hostinger/restore-check.mjs` übernimmt weiterhin die 
 ## Privater Datenbank-Socket
 
 Der [Rust-Helfer](../../../deploy/hostinger/finance/native-database.md) übernimmt die Prüfung des optionalen Unix-Sockets. Die vier SeaQuery-Abfragen laufen mit gebundenen Parametern in einer schreibgeschützten Transaktion. Rust bewertet Rollen, HBA-Regeln und Verzeichnisrechte. Der Updater prüft die unabhängig hinterlegte Prüfsumme und ruft ausschließlich `--database-socket --check` auf. Die lokale PostgreSQL-17-Probe prüft Katalog und Rollen. Container, Verzeichnisrechte und Freigabe auf KVM 1 sind separat zu prüfen.
+
+## PostgreSQL-Imagewechsel
+
+Der [Rust-Helfer](../../../deploy/hostinger/maintenance/README.md) prüft den freigegebenen Abfragekatalog, die Wartungssperre, gestoppte Dienste und das Alter der Sicherung. Er vergleicht Datenbanken, Rollen, Rechte, Inhalte und Sortierregeln mit einer isolierten Kopie. Der Controller liefert die Compose-Einstellungen über die Standardeingabe. Bei einem Imagewechsel muss die separat geprüfte Version des Helfers vor der Wartung installiert sein. Ohne Imagewechsel bleibt dieser Schritt aus. Die lokale PostgreSQL-17-Probe auf zwei Datenbanken erkannte eine zusätzliche Rolle. Die Tests simulieren Docker und prüfen reale Verzeichniskopien. Ein vollständiger Imagewechsel auf KVM 1 ist noch nicht belegt.

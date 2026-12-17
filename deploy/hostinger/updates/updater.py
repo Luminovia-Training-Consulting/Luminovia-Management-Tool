@@ -78,6 +78,10 @@ MIGRATION_STATEMENT_TIMEOUT_MS = 180_000
 MIGRATION_TRANSACTION_TIMEOUT_MS = 240_000
 MIGRATION_BATCH_TIMEOUT_SECONDS = 900
 CAPTURE_PLAN = "deploy/hostinger/backups/database-queries.json"
+RETIRED_DATABASE_HELPERS = {
+    "deploy/hostinger/maintenance/pg_preflight.py": "e6e7b7ff3b1eb939fdbffd069ed1e77ed5a983dbf390abc5a453803b7548cfcd",
+    "deploy/hostinger/finance/native-database.py": "1d418244f20fd794186ddc79e4bbf297ce12c190fe18d8f8e286b1acca8d7262",
+}
 MONITOR_SCRIPT = "deploy/hostinger/maintenance/deployment_monitor.py"
 MONITOR_SERVICE = "deploy/hostinger/maintenance/luminovia-deployment-monitor.service"
 MONITOR_LAUNCHER_HASH = "93c1adfd6b26b41faeeba123454dbd332bf6b78653ef75857a514e98bd066a66"
@@ -2182,9 +2186,8 @@ class NativeRelease:
                 or live != base.get("command", []) + extra):
             raise UpdateError("native_database_socket_review_required")
 
-    def check_socket(self):
-        if not self.socket_logins:
-            return
+    @staticmethod
+    def database_guard(expected):
         guard = Path("/usr/local/libexec/luminovia-native-database")
         try:
             for directory in guard.parents:
@@ -2193,8 +2196,17 @@ class NativeRelease:
                     raise UpdateError("unsafe_native_database_guard")
             info = guard.lstat()
             if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1
-                    or stat.S_IMODE(info.st_mode) != 0o700 or digest(guard) != self.guard_digest):
+                    or stat.S_IMODE(info.st_mode) != 0o700 or not HASH.fullmatch(expected) or digest(guard) != expected):
                 raise UpdateError("unsafe_native_database_guard")
+            return str(guard)
+        except OSError as error:
+            raise UpdateError("unsafe_native_database_guard") from error
+
+    def check_socket(self):
+        if not self.socket_logins:
+            return
+        try:
+            guard = self.database_guard(self.guard_digest)
             result = self.host.command([str(guard), "--database-socket", "--check", *self.socket_logins], timeout=120)
             if result != b"native-database-socket-v1\n":
                 raise UpdateError("invalid_native_database_guard_response")
@@ -3043,7 +3055,7 @@ class Updater:
 
     # Match the public build URL and publishable-key digest to this instance's configuration.
     def verify_public_build(self, manifest):
-        env = read_environment(self.private / "selfhost.env", unique=("PORTAL_RUST_REMOVAL_", *NativeOnly.INGRESS, *NativeOnly.DELIVERY_FLAGS))
+        env = read_environment(self.private / "selfhost.env", unique=("PORTAL_RUST_DB_GUARD_SHA256", "PORTAL_RUST_REMOVAL_", *NativeOnly.INGRESS, *NativeOnly.DELIVERY_FLAGS))
         expected = env.get("SUPABASE_PUBLISHABLE_KEY", "")
         url = env.get("SUPABASE_PUBLIC_URL", "")
         if not expected.startswith("sb_publishable_") or not url.startswith("https://"):
@@ -3779,6 +3791,9 @@ class Updater:
             # recorded installation. Local changes never match the old pin.
             if CAPTURE_PLAN in incoming and OLD_SUMMARY in installed:
                 candidates[OLD_SUMMARY] = OLD_SUMMARY_HASH
+            for path, pin in RETIRED_DATABASE_HELPERS.items():
+                if path in installed and path not in incoming and CAPTURE_PLAN in incoming:
+                    candidates[path] = pin
             if MONITOR_SCRIPT in installed and MONITOR_SCRIPT not in incoming and MONITOR_SERVICE in incoming:
                 # Check the effective unit again under the update lock before
                 # retiring only the known launcher, never an edited monitor.
@@ -3928,10 +3943,23 @@ class Updater:
     def restore_checkpoint(self, tree, checkpoint, *, public_unblocked, restart_old_runtime, verify_health):
         return self.runtime_helper(tree, "atomic_recovery").restore_checkpoint(self, checkpoint, public_unblocked=public_unblocked, restart_old_runtime=restart_old_runtime, verify_health=verify_health)
 
-    # Probe the declared database image on a private data copy before switching live source.
-    def postgres_preflight(self, tree, manifest, native):
+    def verify_postgres_guard(self, tree, pin):
+        guard = NativeRelease.database_guard(pin)
+        if self.command([guard, "--postgres-preflight-plan", str(tree)], timeout=15) != b"postgres-preflight-v1\n":
+            raise UpdateError("postgres_preflight_program_required")
+
+    # The reviewed operator binary owns the isolated rehearsal. Never run
+    # staged release code as root or put Compose secrets on the command line.
+    def postgres_preflight(self, tree, manifest, pin):
         image = next(item["image"] for item in manifest["runtime"]["images"] if item["service"] == "db")
-        return self.runtime_helper(tree, "pg_preflight").run_preflight(self, tree, image, native)
+        settings = json.loads(self.compose("backend", ["config", "--format", "json"], tree=tree))["services"]["db"]
+        request = {"image": image, "tree": str(tree), "backup": self.state["lastBackup"],
+                   "no_edge": "functions" not in self.writers(), "settings": settings}
+        guard = NativeRelease.database_guard(pin)
+        result = json.loads(self.command([guard, "--postgres-preflight"], data=json.dumps(request).encode(), timeout=1250))
+        if not isinstance(result, dict) or result.get("status") != "passed" or result.get("candidateImage") != image:
+            raise UpdateError("invalid_postgres_preflight_result")
+        return result
 
     # Check container state, public JWKS and exact index bytes; use only the owned private gateway during maintenance.
     def native_container_facts(self):
@@ -4093,6 +4121,8 @@ class Updater:
                 runtime_changed, database_changed = self.verify_runtime(stage, manifest, native=native)
             else:
                 runtime_changed, database_changed = self.verify_runtime(stage, manifest)
+            if database_changed:
+                self.verify_postgres_guard(stage, env.get("PORTAL_RUST_DB_GUARD_SHA256", ""))
             if (self.www / "current").exists() and not (self.www / "current").is_symlink():
                 raise UpdateError("static_current_must_be_release_symlink")
             mode, controller_changed, recreate_web, runtime_files, inventory = self.activation_plan(
@@ -4124,7 +4154,7 @@ class Updater:
                 private_directory(rollback)
                 checkpoint = self.create_checkpoint(stage)
                 if database_changed:
-                    self.state["lastPostgresPreflight"] = self.postgres_preflight(stage, manifest, native)
+                    self.state["lastPostgresPreflight"] = self.postgres_preflight(stage, manifest, env.get("PORTAL_RUST_DB_GUARD_SHA256", ""))
                     atomic_json(self.state_file, self.state)
                 if pending:
                     self.require_migration_headroom()

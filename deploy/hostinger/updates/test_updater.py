@@ -176,7 +176,10 @@ class FakeUpdater(u.Updater):
         restart_old_runtime()
         verify_health()
 
-    def postgres_preflight(self, tree, manifest, native):
+    def verify_postgres_guard(self, tree, pin):
+        self.calls.append("guard-review")
+
+    def postgres_preflight(self, tree, manifest, pin):
         self.calls.append("postgres-preflight")
         return {"status": "passed"}
 
@@ -192,6 +195,30 @@ class FakeUpdater(u.Updater):
 
 # Archive cases exercise actual temporary bytes and dangerous entries before installation writes.
 class NativeSocketTests(unittest.TestCase):
+    def test_engine_change_uses_only_the_pinned_binary_and_private_input(self):
+        image = "supabase/postgres:17.12@sha256:" + "a" * 64
+        manifest = {"runtime": {"images": [{"service": "db", "image": image}]}}
+        settings = {"image": image, "environment": {"POSTGRES_PASSWORD": "private-fixture"}}
+        updater = object.__new__(u.Updater)
+        updater.state = {"lastBackup": "/private/fixture"}
+        updater.native_only = None
+        with patch.object(u.NativeRelease, "database_guard", return_value="/approved") as guard, \
+                patch.object(updater, "command") as command, patch.object(updater, "compose") as compose:
+            compose.return_value = json.dumps({"services": {"db": settings}})
+            command.return_value = b"unexpected"
+            with self.assertRaises(u.UpdateError):
+                updater.verify_postgres_guard("/stage", "pin")
+            command.return_value = b"postgres-preflight-v1\n"
+            updater.verify_postgres_guard("/stage", "pin")
+            command.return_value = json.dumps({"status": "passed", "candidateImage": image})
+            updater.postgres_preflight("/stage", manifest, "pin")
+            guard.assert_called_with("pin")
+            self.assertEqual(command.call_args.args[0], ["/approved", "--postgres-preflight"])
+            self.assertEqual(json.loads(command.call_args.kwargs["data"])["settings"], settings)
+            command.return_value = json.dumps({"status": "passed", "candidateImage": "other"})
+            with self.assertRaises(u.UpdateError):
+                updater.postgres_preflight("/stage", manifest, "pin")
+
     def test_operator_pin_and_guard_protocol(self):
         release = object.__new__(u.NativeRelease)
         release.socket_logins = ("luminovia_reader",)
@@ -1637,6 +1664,7 @@ class InstallationTests(unittest.TestCase):
             updater.apply(archive, manifest)
             self.assertTrue(updater.assert_maintenance)
             self.assertLess(updater.calls.index("backup"), updater.calls.index("checkpoint"))
+            self.assertLess(updater.calls.index("guard-review"), updater.calls.index("backup"))
             self.assertLess(updater.calls.index("checkpoint"), updater.calls.index("postgres-preflight"))
             self.assertLess(updater.calls.index("postgres-preflight"), updater.calls.index("sql"))
             self.assertLess(updater.calls.index("private-health"), updater.calls.index("public-health"))

@@ -63,7 +63,6 @@ fn host_tool(path: &str) -> bool {
         path.strip_prefix("deploy/hostinger/"),
         Some(
             "updates/updater.py"
-                | "maintenance/pg_preflight.py"
                 | "maintenance/atomic_recovery.py"
                 | "backups/complete_backup.py"
         )
