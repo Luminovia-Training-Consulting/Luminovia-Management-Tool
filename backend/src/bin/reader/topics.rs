@@ -4,7 +4,7 @@ use super::{
     Projection,
     commands::{Commands, filtered_member, member, path, selected_uuid, setting_uuid, uid},
 };
-use sea_query::{BinOper, Expr, ExprTrait, Query};
+use sea_query::{Expr, ExprTrait, Query};
 
 fn actor(column: &'static str) -> Expr {
     Expr::SubQuery(
@@ -19,10 +19,8 @@ fn actor(column: &'static str) -> Expr {
     )
 }
 
-// SeaQuery 1.0 lacks a PostgreSQL variant for this null-safe comparison.
-// Keep the operator fixed. Both operands are always builder expressions.
 fn different_owner(person: Expr) -> Expr {
-    Expr::col("owner_id").binary(BinOper::Custom("IS DISTINCT FROM"), person)
+    crate::commands::distinct(Expr::col("owner_id"), person)
 }
 
 #[path = "topics/groups.rs"]

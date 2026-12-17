@@ -640,6 +640,22 @@ pins. The taxonomy installer adds current DAO signatures separately and
 keeps the previous ordering. The old avatar, enrolment and taxonomy SQL
 modules have been removed. This change does not drop installed triggers.
 
+### Messaging visibility and personal state
+
+The ten messaging read projections and eleven command groups now use
+SeaQuery. Internal room access, staff and client contact rules, DM pair
+keys, course visibility and private member state remain independently
+scoped. The shared `commands::distinct` helper isolates the fixed PostgreSQL
+null-safe comparison used for both ownership and chat effect selection.
+The legacy effect marker remains compatible with the separate archive
+and trigger paths in `chat_effects.rs`. Those still require migration.
+
+Local PostgreSQL 17 checks against `ed8dd8b` compared 31 views (including
+two journal companions) over 14 paths and ten states. ACLs, types and
+view options matched with and without a writer login. All 56 authenticated
+write attempts had the expected outcomes, including denied reactions
+to deleted messages, wrong DM keys and cross-account edits.
+
 ### Chat groups and topic invitations
 
 All 12 topic projections and 13 command groups use SeaQuery builders.
@@ -839,7 +855,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 722 files for review. The scanner matches in
+The current scan flagged 721 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

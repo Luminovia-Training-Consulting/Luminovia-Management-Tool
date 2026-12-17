@@ -3,14 +3,21 @@
 use std::io::{self, Write};
 
 use sea_query::{
-    Expr, ExprTrait, Func, PostgresQueryBuilder, Query, QueryBuilder, extension::postgres::PgFunc,
+    BinOper, Expr, ExprTrait, Func, PostgresQueryBuilder, Query, QueryBuilder,
+    extension::postgres::PgFunc,
 };
 
 pub(super) fn uid() -> Expr {
     Func::cust("auth.uid").into()
 }
 
-fn setting(name: &'static str) -> Expr {
+// SeaQuery 1.0 lacks a PostgreSQL variant for this null-safe comparison.
+// Keep the operator fixed. Both operands are always builder expressions.
+pub(super) fn distinct(left: Expr, right: Expr) -> Expr {
+    left.binary(BinOper::Custom("IS DISTINCT FROM"), right)
+}
+
+pub(super) fn setting(name: &'static str) -> Expr {
     Func::cust("pg_catalog.current_setting")
         .arg(name)
         .arg(true)

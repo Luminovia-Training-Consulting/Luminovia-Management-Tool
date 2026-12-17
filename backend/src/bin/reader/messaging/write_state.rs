@@ -1,0 +1,135 @@
+use crate::commands::{
+    Commands, distinct, filtered_member, member, path, setting, setting_uuid, uid,
+};
+use sea_query::{Expr, ExprTrait};
+
+fn own() -> Expr {
+    Expr::col("user_id")
+        .eq(uid())
+        .and(Expr::col("removed_at").is_null())
+        .and(member("room_id", "reader_chat_scope", "id"))
+}
+
+pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+    c.install_built(
+        "messaging_write_",
+        path().eq("/rpc/react_to_message"),
+        &[(
+            "reaction",
+            "message_id,user_id,emoji,removed_at",
+            "public.message_reactions",
+            Expr::col("user_id").eq(uid()).and(filtered_member(
+                "message_id",
+                "messaging_message_keys",
+                "id",
+                Expr::col("deleted_at").is_null(),
+            )),
+            "select,insert,update(removed_at)",
+        )],
+    )?;
+    c.install_built(
+        "messaging_write_",
+        path().is_in(["/rpc/clear_personal_chat", "/rpc/hide_chat_message"]),
+        &[
+            (
+                "hidden",
+                "message_id,user_id",
+                "private.chat_hidden_messages",
+                Expr::col("user_id").eq(uid()).and(filtered_member(
+                    "message_id",
+                    "messaging_message_keys",
+                    "id",
+                    distinct(setting("luminovia.chat_effect_write"), Expr::val("rust-v1"))
+                        .or(path()
+                            .eq("/rpc/hide_chat_message")
+                            .and(setting("luminovia.chat_effect").eq("hide"))
+                            .and(Expr::col("id").eq(setting_uuid("luminovia.chat_effect_target"))))
+                        .or(path()
+                            .eq("/rpc/clear_personal_chat")
+                            .and(setting("luminovia.chat_effect").eq("clear"))
+                            .and(
+                                Expr::col("room_id")
+                                    .eq(setting_uuid("luminovia.chat_effect_target")),
+                            )),
+                )),
+                "select,insert",
+            ),
+            (
+                "generation",
+                "room_id,hidden_generation",
+                "public.chat_members",
+                own(),
+                "select,update(hidden_generation)",
+            ),
+        ],
+    )?;
+    c.install_built(
+        "messaging_write_",
+        path().eq("/rpc/clear_personal_chat"),
+        &[(
+            "clear",
+            "room_id,personal_history_cleared,personal_archived,pinned,pinned_rank,manual_unread_at,hidden_generation",
+            "public.chat_members",
+            own(),
+            "select,update(personal_history_cleared,personal_archived,pinned,pinned_rank,manual_unread_at,hidden_generation)",
+        )],
+    )?;
+    c.install_built(
+        "messaging_write_",
+        path().eq("/rpc/set_chat_personal_archive"),
+        &[
+            (
+                "profile",
+                "id",
+                "public.profiles",
+                Expr::col("id").eq(uid()).and(Expr::col("active")),
+                "select,update(id)",
+            ),
+            (
+                "archives",
+                "room_id,personal_archived",
+                "public.chat_members",
+                own(),
+                "select,update(personal_archived)",
+            ),
+        ],
+    )?;
+    c.install_built(
+        "messaging_write_",
+        path().is_in(["/rpc/set_chat_pin", "/rpc/move_chat_pin"]),
+        &[(
+            "pins",
+            "room_id,pinned,pinned_rank",
+            "public.chat_members",
+            own(),
+            "select,update(pinned,pinned_rank)",
+        )],
+    )?;
+    c.install_built(
+        "messaging_write_",
+        path().is_in([
+            "/rpc/mark_chat_unread",
+            "/rpc/clear_chat_manual_unread",
+            "/rpc/mark_chat_read",
+        ]),
+        &[(
+            "markers",
+            "room_id,manual_unread_at",
+            "public.chat_members",
+            own(),
+            "select,update(manual_unread_at)",
+        )],
+    )?;
+    c.install_built(
+        "messaging_write_",
+        path().eq("/rpc/mark_chat_read"),
+        &[(
+            "positions",
+            "room_id,last_read_at,last_read_message_id,muted",
+            "public.chat_members",
+            own(),
+            "select,update(last_read_at,last_read_message_id,muted)",
+        )],
+    )?;
+    Ok(())
+}
