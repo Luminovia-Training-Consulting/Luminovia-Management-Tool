@@ -708,6 +708,29 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Evaluations, feedback and attendance
+
+The reader uses typed builders for 26 evaluation, feedback and class rating
+projections and 11 command definitions. Company feedback omits author names
+and comments. On profile reviews only the author or a moderator can see the
+reviewer identifier and moderation reason. Access predicates remain database
+enforced.
+
+Course statistics read participants and elapsed marks in one ordered stream.
+Keeping the time cutoff in the left join preserves members with no elapsed
+marks. Rust accumulates one participant at a time, retaining up to 50 results
+and a single lookahead. Course totals include members outside the visible
+page and filter. Before the last session ends, the lecturer query omits
+the ratings relation entirely. The existing database restriction additionally
+guards the release of individual scores.
+
+On local PostgreSQL 17 the reader matched `886e040` on column metadata,
+grants and options for 38 views in both writer configurations. Fixtures
+compared six roles across eight course states and separately checked reviewer
+identity and moderation reason disclosure with and without moderation access.
+The isolated statistics DAO test also queried an ongoing course without a
+scores table and checked the attendance cutoff at microsecond precision.
+
 ### Accounting, settlements and learning progress
 
 The reader builds 42 projections and 25 command definitions through SeaQuery.
@@ -1356,7 +1379,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 693 files for review. The scanner matches in
+The current scan flagged 691 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
