@@ -236,3 +236,13 @@ The full GitHub `verify-selfhost` profile installs the official `age` package an
 Native crypto cases require `age`/`age-keygen`; environment variables `AGE_TEST_BINARY`/`AGE_KEYGEN_TEST_BINARY` can point to independently verified local executables. A skipped crypto test is not acceptance. The fixture uses a synthetic catalog and fictional accounts in owned networkless containers; it does not prove the current off-site copy, a recurring restore timer, restoration of Auth/HTTP services, or production RTO/RPO.
 
 Official references: [age](https://github.com/FiloSottile/age), [PostgreSQL logical dumps](https://www.postgresql.org/docs/17/app-pgdump.html), [cluster globals](https://www.postgresql.org/docs/17/app-pg-dumpall.html), [pg_restore](https://www.postgresql.org/docs/17/app-pgrestore.html).
+
+### Private extraction
+
+The desktop drill calls the Unix Rust planner's `unpack-complete` subcommand.
+It requires the age executable and an owned private identity. It checks the
+manifest pin when supplied, hashes each opened part, streams authenticated
+plaintext to new private files and checks the full archive inventory. Allow
+space for independent copies of hard links plus 1 GiB of reserve. Symbolic
+links are checked but never created. The caller checks the returned directory
+device and inode before using or cleaning up the extracted files.

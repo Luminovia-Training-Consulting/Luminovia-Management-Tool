@@ -120,19 +120,19 @@ export async function restoreComplete({
     await mkdir(privateRoot, {recursive: true, mode: 0o700});
     const temporary = resolve(privateRoot, "complete-restore-" + randomUUID());
     let database;
+    let ownedOutput;
     try {
-        await collectCommand("python3", [
-            resolve(here, "unpack_complete.py"),
-            "--backup",
-            resolve(backup),
-            "--identity",
-            resolve(identity),
-            "--output",
-            temporary,
-            "--age",
-            age,
-            ...(manifestSha256 === undefined ? [] : ["--manifest-sha256", manifestSha256]),
-        ]);
+        const receipt = JSON.parse(await collectCommand(migrationPlanner(), ["unpack-complete"], {
+            input: JSON.stringify({
+                backup: resolve(backup), identity: resolve(identity), output: temporary,
+                age, manifestSha256,
+            }),
+        }));
+        assert.equal(receipt.status, "decrypted_and_files_verified");
+        const extracted = await lstat(temporary, {bigint: true});
+        assert(extracted.isDirectory() && String(extracted.dev) === receipt.device &&
+            String(extracted.ino) === receipt.inode, "Recovery directory changed after extraction.");
+        ownedOutput = extracted;
         const catalogBytes = await readFile(resolve(temporary, "catalog.json"));
         const catalogDigest = createHash("sha256").update(catalogBytes).digest("hex");
         const catalog = JSON.parse(catalogBytes.toString("utf8"));
@@ -220,7 +220,12 @@ export async function restoreComplete({
         try {
             if (database) await database.cleanup();
         } finally {
-            await rm(temporary, {recursive: true, force: true});
+            if (ownedOutput?.isDirectory()) {
+                const current = await lstat(temporary, {bigint: true});
+                assert(current.isDirectory() && current.dev === ownedOutput.dev && current.ino === ownedOutput.ino,
+                    "Recovery directory changed during verification.");
+                await rm(temporary, {recursive: true});
+            }
         }
     }
 }

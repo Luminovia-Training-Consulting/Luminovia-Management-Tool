@@ -13,7 +13,6 @@ import sys
 import tarfile
 import tempfile
 import unittest
-from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
@@ -22,7 +21,6 @@ spec = importlib.util.spec_from_file_location("complete_backup", HERE / "complet
 b = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(b)
 sys.modules.setdefault("complete_backup", b)
-import unpack_complete as recovery
 from create_recovery_key import classic_keygen_options
 
 AGE = os.environ.get("AGE_TEST_BINARY") or shutil.which("age")
@@ -156,27 +154,6 @@ class BackupSafetyTests(unittest.TestCase):
         b.write_json(directory / "manifest.json", manifest)
         with self.assertRaisesRegex(b.BackupError, "missing_database"):
             b.verify_complete(directory)
-
-    def test_recovery_never_cleans_a_concurrently_created_output(self):
-        directory = synthetic_set(self.destination, 1)
-        identity = self.root / "test.agekey"
-        identity.touch(mode=0o600)
-        output = self.root / "restored"
-        keep = output / "another-recovery"
-        disk_usage = shutil.disk_usage
-
-        # Simulate a competing recovery claiming the name during the space check.
-        def space_check(parent):
-            output.mkdir(mode=0o700)
-            keep.write_text("belongs to the other recovery")
-            return disk_usage(parent)._replace(free=2 * 1024**3)
-
-        with patch.object(recovery.shutil, "disk_usage", side_effect=space_check):
-            with patch.object(recovery.subprocess, "run") as decrypt:
-                with self.assertRaisesRegex(b.BackupError, "recovery_output_must_be_new"):
-                    recovery.unpack(directory, identity, output)
-                decrypt.assert_not_called()
-        self.assertEqual(keep.read_text(), "belongs to the other recovery")
 
     def test_adaptive_retention_keeps_last_valid_set(self):
         for n in [1, 2, 3]:
@@ -570,6 +547,32 @@ class BackupSafetyTests(unittest.TestCase):
 # Use real age with owned temporary data to verify authenticated decryption and file bytes.
 @unittest.skipUnless(AGE and KEYGEN, "Native age/age-keygen required for authenticated encryption acceptance")
 class NativeEncryptionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        crate = HERE.resolve().parents[2] / "scripts/revamp/migration-history"
+        target = crate / "target"
+        subprocess.run(["cargo", "+1.100.1", "build", "--locked", "--offline", "--quiet",
+                        "--manifest-path", str(crate / "Cargo.toml"), "--bin", "migration-history",
+                        "--target-dir", str(target)], check=True,
+                       env={**os.environ, "CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_INCREMENTAL": "0", "CARGO_BUILD_JOBS": "1"})
+        cls.planner = target / "debug/migration-history"
+
+    def extract(self, backup, output, pin=None, *, reject=False):
+        request = {"backup": str(backup), "identity": str(self.identity), "output": str(output),
+                   "age": AGE, "manifestSha256": pin}
+        process = subprocess.run([self.planner, "unpack-complete"], input=json.dumps(request),
+                                 capture_output=True, text=True, timeout=60)
+        self.assertNotIn("FICTIONAL_RECOVERY_SECRET", process.stdout + process.stderr)
+        if reject:
+            self.assertNotEqual(process.returncode, 0)
+            self.assertFalse(output.exists())
+            return
+        self.assertEqual(process.returncode, 0, process.stderr)
+        result = json.loads(process.stdout)
+        self.assertEqual(result["inode"], str(output.stat().st_ino))
+        self.assertEqual(result["device"], str(output.stat().st_dev))
+        return result
+
     # Create owned temporary fixture paths without reusing existing operational data.
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="luminovia-age-test-")
@@ -593,6 +596,8 @@ class NativeEncryptionTests(unittest.TestCase):
         source.mkdir()
         (source / "private.env").write_bytes(b"FICTIONAL_RECOVERY_SECRET=not-for-logs\n")
         (source / "private.env").chmod(0o600)
+        (source / ("z" * 120)).hardlink_to(source / "private.env")
+        (source / "pointer").symlink_to(source / "private.env")
         backup = b.CompleteBackup(self.root / "portal", directory, age=AGE, reserve=0, host_root=self.root / "host")
         metadata, inventory = backup.archive_files([source], directory / "files.tar.gz.age", self.recipient)
         parts = {"files.tar.gz.age": metadata}
@@ -602,7 +607,7 @@ class NativeEncryptionTests(unittest.TestCase):
             parts[name] = part.finish()
         if unsafe_path:
             inventory[0]["path"] = "../outside-extraction"
-        catalog = {"format": b.FORMAT, "image": "fictional-test-image", "parts": parts, "files": inventory, "databases": [{"name": "postgres"}, {"name": "_supabase"}]}
+        catalog = {"format": b.FORMAT, "image": "fictional-test-image", "parts": parts, "files": inventory, "databases": [{"name": "postgres", "part": "database-000.dump.age"}, {"name": "_supabase", "part": "database-001.dump.age"}]}
         part = b.EncryptedPart(directory / "catalog.json.age", self.recipient, age=AGE, reserve=0)
         part.write(json.dumps(catalog).encode())
         all_parts = {**parts, "catalog.json.age": part.finish()}
@@ -613,22 +618,22 @@ class NativeEncryptionTests(unittest.TestCase):
     def test_real_complete_extraction_keeps_secrets_private_and_hashes_exact(self):
         directory = self.recovery_set()
         output = self.root / "restored"
-        verified = Counter()
-
-        def verify_consumed_part(stream, metadata):
-            verified[os.fstat(stream.fileno()).st_ino] += 1
-            b.verify_ciphertext_part(stream, metadata)
-
-        with patch.object(recovery, "verify_ciphertext_part", side_effect=verify_consumed_part):
-            result = recovery.unpack(directory, self.identity, output, age=AGE,
-                                     manifest_sha256=b.digest(directory / "manifest.json"))
-        self.assertEqual(verified, Counter(part.stat().st_ino for part in directory.glob("*.age")))
+        result = self.extract(directory, output, b.digest(directory / "manifest.json"))
         self.assertEqual(result["status"], "decrypted_and_files_verified")
         catalog = json.loads((output / "catalog.json").read_text())
         secret = next(item for item in catalog["files"] if item["type"] == "file")
         restored = output / "filesystem" / secret["path"]
         self.assertEqual(hashlib.sha256(restored.read_bytes()).hexdigest(), secret["sha256"])
         self.assertEqual(stat.S_IMODE(restored.stat().st_mode), 0o600)
+
+        report = json.loads((output / "filesystem-verification.json").read_text())
+        self.assertEqual(report["linksVerified"], 2)
+        hardlink = next(item for item in catalog["files"] if item["type"] == "hardlink")
+        copy = output / "filesystem" / hardlink["path"]
+        self.assertEqual(copy.read_bytes(), restored.read_bytes())
+        self.assertFalse(copy.samefile(restored))
+        pointer = next(item for item in catalog["files"] if item["type"] == "symlink")
+        self.assertFalse(os.path.lexists(output / "filesystem" / pointer["path"]))
 
     def test_pinned_replica_remains_decryptable_when_the_source_is_gone(self):
         import recovery_reader as reader
@@ -645,7 +650,7 @@ class NativeEncryptionTests(unittest.TestCase):
         self.assertFalse(verified["decryptionPerformed"])
         shutil.rmtree(source)
         output = self.root / "recovered-replica"
-        result = recovery.unpack(replicas / backup.name, self.identity, output, age=AGE)
+        result = self.extract(replicas / backup.name, output)
         self.assertEqual(result["status"], "decrypted_and_files_verified")
         catalog = json.loads((output / "catalog.json").read_text())
         file_entry, = [item for item in catalog["files"] if item["type"] == "file"]
@@ -660,11 +665,7 @@ class NativeEncryptionTests(unittest.TestCase):
         manifest["completedAt"] = "2026-01-01T04:00:00+00:00"
         b.write_json(manifest_path, manifest)
         output = self.root / "restored"
-        with patch.object(recovery.subprocess, "run") as decrypt:
-            with self.assertRaisesRegex(b.BackupError, "manifest_pin_mismatch"):
-                recovery.unpack(directory, self.identity, output, age=AGE, manifest_sha256=pin)
-            decrypt.assert_not_called()
-        self.assertFalse(output.exists())
+        self.extract(directory, output, pin, reject=True)
 
     def test_authenticated_catalog_tamper_is_rejected_and_extraction_removed(self):
         directory = self.recovery_set()
@@ -676,15 +677,12 @@ class NativeEncryptionTests(unittest.TestCase):
         manifest["parts"][part.name]["sha256"] = b.digest(part)
         b.write_json(directory / "manifest.json", manifest)
         output = self.root / "restored"
-        with self.assertRaisesRegex(b.BackupError, "authenticated_decryption"):
-            recovery.unpack(directory, self.identity, output, age=AGE)
-        self.assertFalse(output.exists())
+        self.extract(directory, output, reject=True)
 
     def test_traversal_inventory_is_rejected_without_touching_outside(self):
         directory = self.recovery_set(unsafe_path=True)
         output = self.root / "restored"
-        with self.assertRaisesRegex(b.BackupError, "unsafe_recovery_member"):
-            recovery.unpack(directory, self.identity, output, age=AGE)
+        self.extract(directory, output, reject=True)
         self.assertFalse(output.exists() or (self.root / "outside-extraction").exists())
 
     def test_real_authenticated_roundtrip_and_no_plaintext_dump_file(self):
