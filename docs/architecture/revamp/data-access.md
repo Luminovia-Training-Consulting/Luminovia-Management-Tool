@@ -675,6 +675,23 @@ actors. Separate writes under the authenticated role with a local writer
 login checked ownership, review mode, route restrictions, audit linkage
 and receipt binding. These checks cover synthetic data only.
 
+### Customer receivables
+
+The reader installer builds the ten receivable projections and 22 command
+definitions with SeaQuery. An empty selection setting is normalized before
+casting it to a UUID array, as with scalar session keys. The credit note
+writer checks the invoice and document version as a pair. A reviewer can
+use the submitted PDF only during approval of that exact intake.
+
+The local PostgreSQL 17 comparison against `e0897e3` covered 34 installed
+views including journal and generated supporting views. Grants, columns
+and view options matched with and without a writer. Five actor contexts
+covered 14 routes plus an unknown route. Separate checks covered cleared
+session keys, shared files in eight other workflows, changed versions and
+storage fences. Authenticated writes checked company scope, reviewer
+permissions, payment routes and mismatched credit note keys. These checks
+used synthetic fixtures.
+
 ### Commercial records and commission changes
 
 The reader installer builds ten commercial projections and three command
@@ -1261,7 +1278,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 702 files for review. The scanner matches in
+The current scan flagged 701 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

@@ -38,8 +38,12 @@ pub(super) fn setting_uuid(name: &'static str) -> Expr {
     optional_setting(name).cast_as("uuid")
 }
 
+pub(super) fn setting_uuid_array(name: &'static str) -> Expr {
+    optional_setting(name).cast_as("uuid[]")
+}
+
 pub(super) fn selected_uuid(column: Expr, name: &'static str) -> Expr {
-    column.eq(PgFunc::any(optional_setting(name).cast_as("uuid[]")))
+    column.eq(PgFunc::any(setting_uuid_array(name)))
 }
 
 /// Preserve the single decision row contract, including NULL on missing input.
