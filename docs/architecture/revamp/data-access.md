@@ -708,6 +708,19 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed import receipts and course offer mail
+
+Company imports use two projections and eight command targets scoped to
+the current company. Eight mail command targets check the publication,
+recipients, and delivery preferences. Chat writes and offer notifications
+share a transaction check that covers writes made inside savepoints.
+
+On PostgreSQL 17, 672 results matched eee9f1a across fourteen readable
+views, sixteen scenarios and three routes. Grants matched. Each build
+passed 27 write checks including cross-company receipts, disabled
+notifications and malformed or unconfirmed addresses. The mail checks
+stop at the local outbox and never contact a provider.
+
 ### Typed account management and invitation reservations
 
 Twelve projections and twenty command targets now use SeaQuery. The
@@ -2095,7 +2108,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 650 files for review. The scanner matches in
+The current scan flagged 649 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

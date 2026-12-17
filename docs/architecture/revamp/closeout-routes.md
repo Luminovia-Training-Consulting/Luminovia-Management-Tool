@@ -69,6 +69,17 @@ Retiring them requires the operational evidence below and an intentional
 update to the source inventory checks. Preserve the Rust fixtures after
 removing the legacy source comparisons.
 
+## Package inputs
+
+The packager calls `release-inputs PROFILE ROOT`. Rust validates both
+Edge trees against the shared retirement inventory. Unknown modules
+fail the build. The mixed package maps the local avatar export to the
+standalone validator required in the container. The native profile
+does not open either tree. Local checks against the checkout found
+118 compatibility paths before retirement in each Edge profile and
+zero in the native profile. The profile check covers file selection
+only. Service ownership and installed routes require separate checks.
+
 ## Evidence still needed on the installed host
 
 This check reads repository sources and mutates template copies in memory.

@@ -7,6 +7,23 @@ use sea_query::{
     extension::postgres::PgFunc,
 };
 
+// PostgreSQL gives changes inside savepoints a subtransaction ID.
+// Only exclusive transaction locks owned by this backend qualify.
+pub(super) fn current_change(row: &'static str) -> Expr {
+    let locks = Query::select()
+        .column("transactionid")
+        .from(("pg_catalog", "pg_locks"))
+        .and_where(Expr::col("locktype").eq("transactionid"))
+        .and_where(Expr::col("mode").eq("ExclusiveLock"))
+        .and_where(Expr::col("granted"))
+        .and_where(Expr::col("pid").eq(Func::cust("pg_catalog.pg_backend_pid")))
+        .take();
+    let xmin = || Expr::col((row, "xmin"));
+    xmin()
+        .eq(Expr::from(Func::cust("pg_catalog.pg_current_xact_id")).cast_as("xid"))
+        .or(xmin().in_subquery(locks))
+}
+
 pub(super) fn uid() -> Expr {
     Func::cust("auth.uid").into()
 }

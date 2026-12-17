@@ -20,16 +20,16 @@ const SHA = /^[0-9a-f]{40}$/;
 const MAX_FILE_BYTES = 64 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 512 * 1024 * 1024;
 const PG_PROOF = "deploy/hostinger/selfhost/postgres-candidate-proof.json";
-const SKIP_SOURCE =
-    /(?:^|\/)(?:tests?|__tests__|fixtures|node_modules|\.git|\.local|private)(?:\/|$)|(?:_test\.ts|\.test\.[cm]?[jt]sx?)$/;
 // The Rust planner owns the profile-specific path and bootstrap inventories.
 // Revalidate all sources before modifying the caller's archive map.
 function addRuntimeInputs(sourceRoot, collected, entries) {
     const pending = new Map();
     for (const [file, input, optional] of entries) {
         safePath(file);
-        if (input !== "scripts/notification-mail-worker.py" || file !== "deploy/hostinger/notification-mail/worker.py")
-            safePath(input);
+        // These two sources are copied into reviewed deployment destinations only.
+        const mail = file === "deploy/hostinger/notification-mail/worker.py" && input === "scripts/notification-mail-worker.py";
+        const avatar = file === "supabase/functions/files/avatar.ts" && input === "src/lib/canonical-png.ts";
+        if (!mail && !avatar) safePath(input);
         const source = join(sourceRoot, input);
         if (optional && !existsSync(source)) continue;
         plainFile(source, sourceRoot);
@@ -58,7 +58,7 @@ export function collectBootstrapFiles(sourceRoot, collected, nativeCompose) {
 export function collectRuntimeFiles(sourceRoot, collected, noEdge, storageOnly = noEdge, deliveryOnly = noEdge) {
     const profile = noEdge ? "native" : !storageOnly ? "mixed" :
         deliveryOnly ? "storage-edge-native-delivery" : "storage-edge";
-    const {gateway, files, bundleDelivery} = checkoutPlanner("release-inputs", {}, profile);
+    const {gateway, files, bundleDelivery} = checkoutPlanner("release-inputs", {}, profile, resolve(sourceRoot));
     if (bundleDelivery !== !deliveryOnly || (noEdge && !storageOnly))
         throw new Error("Inconsistent runtime delivery profile.");
     const pending = new Map();
@@ -470,6 +470,10 @@ function checkoutPlanner(command, input, ...args) {
     } catch (error) {
         // Never forward arbitrary compiler diagnostics or staged file contents.
         const reason = error.stderr?.toString("utf8") ?? "";
+        if (command === "release-inputs") {
+            if (reason.includes("Unsafe release path")) throw new Error("Unsafe release path.");
+            if (reason.includes("Edge input not tracked")) throw new Error("Edge input not tracked by the release inventory.");
+        }
         if (command === "release-bootstrap") throw new Error("Unreviewed database bootstrap inventory.");
         if (command === "package-history") {
             for (const message of ["Missing tracked migration history", "Invalid or untracked migration history",
@@ -669,7 +673,6 @@ function collectTree(
     sourceDirectory,
     targetDirectory,
     collected,
-    skipTests = false,
 ) {
     const directory = join(sourceRoot, sourceDirectory);
     if (!existsSync(directory))
@@ -680,7 +683,6 @@ function collectTree(
         const info = lstatSync(path);
         if (info.isSymbolicLink())
             throw new Error("Release source contains a symbolic link.");
-        if (skipTests && SKIP_SOURCE.test(suffix)) return;
         if (info.isDirectory()) {
             for (const item of readdirSync(path).sort())
                 visit(join(path, item), suffix ? suffix + "/" + item : item);
@@ -898,16 +900,6 @@ export function createRelease(options) {
             );
     const collected = new Map();
     collectTree(sourceRoot, "dist", "site", collected);
-    if (!noEdge) {
-        collectTree(sourceRoot, "supabase/functions", "supabase/functions", collected, true);
-    }
-    if (!storageOnly) {
-        // The deployment mounts only the handler directory. Flatten the
-        // shared browser validator into the old path for mixed hosts.
-        collected.set("supabase/functions/files/avatar.ts", join(sourceRoot, "src/lib/canonical-png.ts"));
-    }
-    // Mixed releases retain the PDF bundle and its distribution notices.
-    collected.delete("supabase/functions/course-documents/vendor-source.ts");
     const incremental = options.installedBaseline !== undefined;
     const history = releaseHistory(sourceRoot, tracked, options.installedBaseline, storageOnly);
     const prefix = [];
@@ -929,12 +921,6 @@ export function createRelease(options) {
         if (collected.has(path)) throw new Error("Duplicate release path.");
         collected.set(path, source);
     }
-    if (!noEdge) collectTree(
-        sourceRoot,
-        "deploy/hostinger/selfhost/runtime",
-        "deploy/hostinger/selfhost/runtime",
-        collected,
-    );
     collectTree(
         sourceRoot,
         "deploy/hostinger/selfhost/envoy",

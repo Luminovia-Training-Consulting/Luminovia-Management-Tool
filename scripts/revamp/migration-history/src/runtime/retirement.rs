@@ -52,8 +52,20 @@ pub(super) fn function_names() -> BTreeSet<&'static str> {
         .collect()
 }
 
+pub(super) fn packaged_inputs() -> impl Iterator<Item = &'static str> {
+    edge_inputs::GROUPS
+        .iter()
+        .flat_map(|(_, group)| group.iter().copied())
+        .chain(retired_inputs::ASSETS.iter().copied())
+        .chain(PDF_NOTICES.iter().copied())
+}
+
+pub(super) fn historical_inputs() -> &'static [&'static str] {
+    retired_inputs::HISTORICAL
+}
+
 pub(super) fn plan(input: &Value) -> io::Result<Value> {
-    let retired: BTreeSet<_> = retired_inputs::HISTORICAL.iter().copied().collect();
+    let retired: BTreeSet<_> = historical_inputs().iter().copied().collect();
     verify_controller(input["controller"].as_str().ok_or_else(invalid)?, &retired)?;
     let delivery = input["deliveryOnly"].as_bool().ok_or_else(invalid)?;
     let mut paths = BTreeSet::new();
@@ -70,16 +82,10 @@ pub(super) fn plan(input: &Value) -> io::Result<Value> {
     }
     // Some historical names remain in the host's conditional cleanup
     // groups for older installations. Never require them in a new package.
-    for path in edge_inputs::GROUPS
-        .iter()
-        .flat_map(|(_, group)| group.iter().copied())
-        .chain(retired_inputs::ASSETS.iter().copied())
-        .chain(PDF_NOTICES.iter().copied())
-        .chain([
-            "scripts/mail-relay.py",
-            "deploy/hostinger/selfhost/compose.yml",
-        ])
-    {
+    for path in packaged_inputs().chain([
+        "scripts/mail-relay.py",
+        "deploy/hostinger/selfhost/compose.yml",
+    ]) {
         if !retired.contains(path) && !paths.remove(path) {
             return Err(io::Error::other(format!(
                 "missing transitional input: {path}"

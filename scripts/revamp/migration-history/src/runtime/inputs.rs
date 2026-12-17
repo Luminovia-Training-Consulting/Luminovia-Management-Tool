@@ -49,6 +49,10 @@ fn invalid() -> io::Error {
 
 #[path = "bootstrap_files.rs"]
 mod bootstrap_files;
+#[path = "checkout_dir.rs"]
+mod checkout_dir;
+#[path = "edge_files.rs"]
+mod edge_files;
 
 /// The caller receives the bytes whose hashes matched the pinned inventory.
 /// No manifest supplied on stdin can substitute for the actual checkout.
@@ -138,8 +142,13 @@ fn runtime(profile: &str) -> io::Result<Value> {
     Ok(json!({"gateway":(!native).then_some(ENVOY),"files":files,"bundleDelivery":bundle_delivery}))
 }
 
-pub(crate) fn run(profile: &str) -> io::Result<()> {
-    serde_json::to_writer(io::stdout().lock(), &runtime(profile)?)?;
+pub(crate) fn run(profile: &str, root: Option<&Path>) -> io::Result<()> {
+    let mut plan = runtime(profile)?;
+    if let Some(root) = root {
+        let files = plan["files"].as_array_mut().ok_or_else(invalid)?;
+        edge_files::append(root, profile, files)?;
+    }
+    serde_json::to_writer(io::stdout().lock(), &plan)?;
     Ok(())
 }
 

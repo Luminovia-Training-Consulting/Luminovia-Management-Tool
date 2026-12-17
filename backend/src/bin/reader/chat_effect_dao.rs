@@ -1,6 +1,6 @@
 //! Writer-only facts and mutations for the transaction that changed the message.
 use crate::commands::{Commands, filtered_member, member, path, setting, setting_uuid, uid};
-use sea_query::{Expr, ExprTrait, Func, Query, SelectStatement};
+use sea_query::{Expr, ExprTrait, Query, SelectStatement};
 use std::io::{self, Write};
 
 pub(super) fn effect() -> Expr {
@@ -12,23 +12,6 @@ pub(super) fn gate(marker: &'static str) -> Expr {
         .eq("authenticated")
         .and(setting("request.method").eq("POST"))
         .and(setting("luminovia.chat_effect_write").eq(marker))
-}
-
-// PostgreSQL gives changes inside savepoints a subtransaction ID.
-// Only exclusive transaction locks owned by this backend qualify.
-fn current_change() -> Expr {
-    let locks = Query::select()
-        .column("transactionid")
-        .from(("pg_catalog", "pg_locks"))
-        .and_where(Expr::col("locktype").eq("transactionid"))
-        .and_where(Expr::col("mode").eq("ExclusiveLock"))
-        .and_where(Expr::col("granted"))
-        .and_where(Expr::col("pid").eq(Func::cust("pg_catalog.pg_backend_pid")))
-        .take();
-    let xmin = || Expr::col(("m", "xmin"));
-    xmin()
-        .eq(Expr::from(Func::cust("pg_catalog.pg_current_xact_id")).cast_as("xid"))
-        .or(xmin().in_subquery(locks))
 }
 
 fn message() -> SelectStatement {
@@ -72,7 +55,7 @@ fn message() -> SelectStatement {
         .from_as(("public", "messages"), "m")
         .and_where(gate(""))
         .and_where(Expr::col(("m", "id")).eq(setting_uuid("luminovia.chat_effect_target")))
-        .and_where(current_change())
+        .and_where(crate::commands::current_change("m"))
         .and_where(allowed.into())
         .take()
 }

@@ -1,9 +1,9 @@
 //! Read and verify the database bootstrap snapshot through open descriptors.
+use super::checkout_dir as platform;
 use super::{BOOTSTRAP, DATABASE, MIXED_ONLY, invalid};
-use platform::{database_directory, entries};
+use platform::entries;
 use std::{
     collections::BTreeMap,
-    fs::File,
     io::{self, Read},
     path::Path,
 };
@@ -12,98 +12,6 @@ use std::{
 // unreviewed replacement before allocating or returning any content.
 const MAX_SCRIPT_BYTES: u64 = 64 * 1024;
 
-#[cfg(unix)]
-mod platform {
-    use super::*;
-    use rustix::fd::OwnedFd;
-    use rustix::fs::{Dir, Mode, OFlags, open, openat};
-    use std::path::Component;
-    pub(super) type Directory = OwnedFd;
-    const READ_FLAGS: OFlags = OFlags::RDONLY
-        .union(OFlags::CLOEXEC)
-        .union(OFlags::NOFOLLOW)
-        .union(OFlags::NONBLOCK);
-
-    pub(super) fn database_directory(root: &Path) -> io::Result<OwnedFd> {
-        let mut components = root.components();
-        if components.next() != Some(Component::RootDir) {
-            return Err(invalid());
-        }
-        let directory_flags = READ_FLAGS | OFlags::DIRECTORY;
-        let mut directory = open("/", directory_flags, Mode::empty())?;
-        for component in components.chain(Path::new(DATABASE).components()) {
-            let Component::Normal(name) = component else {
-                return Err(invalid());
-            };
-            directory = openat(&directory, name, directory_flags, Mode::empty())?;
-        }
-        Ok(directory)
-    }
-
-    pub(super) fn child(directory: &Directory, name: &str) -> io::Result<Directory> {
-        Ok(openat(
-            directory,
-            name,
-            READ_FLAGS | OFlags::DIRECTORY,
-            Mode::empty(),
-        )?)
-    }
-    pub(super) fn file(directory: &Directory, name: &str) -> io::Result<File> {
-        Ok(openat(directory, name, READ_FLAGS, Mode::empty())?.into())
-    }
-    pub(super) fn entries(
-        directory: &OwnedFd,
-        mut visit: impl FnMut(&str) -> io::Result<()>,
-    ) -> io::Result<()> {
-        for entry in Dir::read_from(directory)? {
-            let entry = entry?;
-            let name = entry.file_name().to_str().map_err(|_| invalid())?;
-            if name != "." && name != ".." {
-                visit(name)?;
-            }
-        }
-        Ok(())
-    }
-}
-
-#[cfg(not(unix))]
-mod platform {
-    use super::*;
-    use std::path::PathBuf;
-    pub(super) type Directory = PathBuf;
-    pub(super) fn database_directory(root: &Path) -> io::Result<Directory> {
-        if !root.is_absolute() || !root.symlink_metadata()?.is_dir() {
-            return Err(invalid());
-        }
-        DATABASE
-            .trim_end_matches('/')
-            .split('/')
-            .try_fold(root.to_owned(), |dir, name| child(&dir, name))
-    }
-    pub(super) fn child(directory: &Directory, name: &str) -> io::Result<Directory> {
-        let path = directory.join(name);
-        if !path.symlink_metadata()?.is_dir() {
-            return Err(invalid());
-        }
-        Ok(path)
-    }
-    pub(super) fn file(directory: &Directory, name: &str) -> io::Result<File> {
-        let path = directory.join(name);
-        if !path.symlink_metadata()?.is_file() {
-            return Err(invalid());
-        }
-        File::open(path)
-    }
-    pub(super) fn entries(
-        directory: &Directory,
-        mut visit: impl FnMut(&str) -> io::Result<()>,
-    ) -> io::Result<()> {
-        for entry in directory.read_dir()? {
-            visit(entry?.file_name().to_str().ok_or_else(invalid)?)?;
-        }
-        Ok(())
-    }
-}
 fn read_script(directory: &platform::Directory, name: &str, limit: u64) -> io::Result<Vec<u8>> {
     let file = platform::file(directory, name)?;
     let meta = file.metadata()?;
@@ -119,7 +27,7 @@ fn read_script(directory: &platform::Directory, name: &str, limit: u64) -> io::R
 }
 
 pub(super) fn load(root: &Path, standalone: bool) -> io::Result<BTreeMap<String, String>> {
-    let directory = database_directory(root)?;
+    let directory = platform::open_directory(root, DATABASE)?;
     let mut scripts = BTreeMap::new();
     entries(&directory, |name| {
         if name == "init" {
