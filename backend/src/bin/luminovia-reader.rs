@@ -10,6 +10,22 @@ macro_rules! built_view {
     }};
 }
 
+// Each scope declares its room dependencies once, in dependency order.
+// Extra projections belong only to the ordinary reader.
+macro_rules! room_registry {
+    ($registry:ident, { $($name:literal => $builder:path),+ $(,)? } $(, $other:expr)* $(,)?) => {
+        pub(super) const $registry: &[crate::Projection] = &[
+            $(built_view!($name, $builder(crate::reader_scope::Source::Private))),+
+            $(, $other)*
+        ];
+
+        pub(super) fn room_views(source: crate::reader_scope::Source)
+            -> impl Iterator<Item = (&'static str, sea_query::SelectStatement)> {
+            [$(($name, $builder(source))),+].into_iter()
+        }
+    };
+}
+
 #[path = "common/exam_papers.rs"]
 mod exam_papers;
 #[path = "common/outline_dao.rs"]
@@ -433,9 +449,12 @@ impl Projection {
         }
     }
     fn emit(&self, out: &mut impl Write, login: &str) -> io::Result<()> {
-        self.emit_rows(out, login, self.rows())
+        if self.name == "dashboard_reader" {
+            return self.emit_rows(out, &access::authorized(login, None));
+        }
+        self.emit_rows(out, self.rows())
     }
-    fn emit_rows(&self, out: &mut impl Write, login: &str, rows: &str) -> io::Result<()> {
+    fn emit_rows(&self, out: &mut impl Write, rows: &str) -> io::Result<()> {
         let name = self.name;
         writeln!(
             out,
@@ -444,11 +463,7 @@ impl Projection {
         // Never allow an ordinary authenticated gateway connection to use the
         // internal projections, including those installed on earlier releases.
         if name == "dashboard_reader" {
-            writeln!(
-                out,
-                "{};",
-                rows.replace(":'finance_reader'", &format!("'{login}'"))
-            )?;
+            writeln!(out, "{rows};")?;
         } else if let Some(predicate) = revision_compat::predicate(
             name,
             luminovia_backend::invoice_repository::revision_statements(name),
@@ -1035,7 +1050,6 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
         if view.name == "academy_staff_boundaries" {
             view.emit_rows(
                 &mut out,
-                &login,
                 &view
                     .rows()
                     .replace("__BOUNDARY_PREDICATE__", &slot_write::academy_predicate()?),
@@ -1049,11 +1063,7 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
         if view.name == "dashboard_reader"
             && let Some(writer) = &writer
         {
-            view.emit_rows(
-                &mut out,
-                &login,
-                &format!("select session_user in ('{login}'::name,'{writer}'::name) as authorized"),
-            )?;
+            view.emit_rows(&mut out, &access::authorized(&login, Some(writer)))?;
         } else if view.name == "notice_enquiries" {
             writeln!(
                 out,
@@ -1062,7 +1072,7 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
             )?;
             view.emit(&mut out, &login)?;
             writeln!(out, r"\else")?;
-            view.emit_rows(&mut out, &login, &website_registry::empty_enquiries())?;
+            view.emit_rows(&mut out, &website_registry::empty_enquiries())?;
             writeln!(out, r"\endif")?;
         } else if let Some(guarded) = view.excluding_attachments() {
             writeln!(
@@ -1070,7 +1080,7 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
                 r"select to_regclass('private.website_enquiry_attachments') is not null as website_registry \gset
 \if :website_registry"
             )?;
-            view.emit_rows(&mut out, &login, guarded)?;
+            view.emit_rows(&mut out, guarded)?;
             writeln!(out, r"\else")?;
             view.emit(&mut out, &login)?;
             writeln!(out, r"\endif")?;

@@ -33,39 +33,32 @@ where c.status='confirmed' and (
         )
     };
 }
-pub(super) const LOGIN: &[Projection] = &[Projection::new(
-    "dashboard_reader",
-    r#"select session_user = :'finance_reader'::name as authorized"#,
-)];
-pub(super) const MEMBERSHIPS: &[Projection] = &[
-    // Resolve the authenticated actor once per scope. The service login and
-    // account state gates are independent of any requested report filters.
-    Projection::new(
-        "reader_roles",
-        r#"select u.role from public.user_roles u
- where u.user_id=(select auth.uid()) and (select operational from private.reader_identity)"#,
-    ),
-    Projection::new(
-        "reader_grants",
-        r#"select p.permission from public.role_permissions p
- join private.reader_roles r on r.role=p.role"#,
-    ),
-    Projection::new(
-        "dashboard_memberships",
-        r#"select m.organisation_id
-from public.client_organisation_memberships m
-join public.organisations o on o.id=m.organisation_id
-where (select authorized from private.dashboard_reader)
-  and exists(select from private.reader_roles where role='client')
-  and m.user_id=(select auth.uid()) and m.removed_at is null and o.archived_at is null"#,
-    ),
-    Projection::new(
-        "reader_lms_clients",
-        r#"select m.organisation_id from private.dashboard_memberships m
- where not exists(select from private.installation_identity where edition='internal')
- or not exists(select from private.dashboard_memberships other where other.organisation_id<>m.organisation_id)"#,
-    ),
-];
+// Dependency-free registry entry. The validated login names are only known
+// at installation time, so the emitter builds its query then.
+pub(super) const LOGIN: &[Projection] = &[Projection::new("dashboard_reader", "")];
+
+pub(super) fn authorized(login: &str, writer: Option<&str>) -> String {
+    use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
+    let identity = |value: &str| Expr::val(value.to_owned()).cast_as("name");
+    let session = Expr::custom_keyword("SESSION_USER");
+    let gate = match writer {
+        Some(writer) => session.is_in([identity(login), identity(writer)]),
+        None => session.eq(identity(login)),
+    };
+    Query::select()
+        .expr_as(gate, "authorized")
+        .to_string(PostgresQueryBuilder)
+}
+
+#[path = "access/memberships.rs"]
+mod memberships;
+room_registry!(MEMBERSHIPS, {
+    "reader_roles" => memberships::roles,
+    "reader_grants" => memberships::grants,
+    "dashboard_memberships" => memberships::organisations,
+    "reader_lms_clients" => memberships::clients,
+});
+
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "dashboard_company_inputs",

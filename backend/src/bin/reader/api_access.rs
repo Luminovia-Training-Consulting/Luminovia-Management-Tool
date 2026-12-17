@@ -28,7 +28,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         .expect("factor check");
     let end = fallback.find(" enrolled\n").expect("factor alias");
     fallback.replace_range(start..end, "false");
-    target.emit_rows(out, login, &fallback)?;
+    target.emit_rows(out, &fallback)?;
     writeln!(out, r"\endif")?;
     Projection::new(
         "api_token_metadata",

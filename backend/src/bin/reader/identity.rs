@@ -24,13 +24,13 @@ pub(super) fn factors(out: &mut impl Write, login: &str) -> io::Result<()> {
     )?;
     facts.emit(out, login)?;
     writeln!(out, r"\else")?;
-    facts.emit_rows(out,login,"select exists(select from auth.mfa_factors f where f.user_id=auth.uid() and f.factor_type='totp' and f.status='verified') as enrolled,false as verified")?;
+    facts.emit_rows(out, "select exists(select from auth.mfa_factors f where f.user_id=auth.uid() and f.factor_type='totp' and f.status='verified') as enrolled,false as verified")?;
     writeln!(
         out,
         r"\endif
 \else"
     )?;
-    facts.emit_rows(out, login, "select false as enrolled,false as verified")?;
+    facts.emit_rows(out, "select false as enrolled,false as verified")?;
     writeln!(out, r"\endif")
 }
 

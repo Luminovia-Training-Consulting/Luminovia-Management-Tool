@@ -1,7 +1,7 @@
 //! General chat is internal and operational only. Course chat uses its own
 //! routes for Academy and participant identities.
 use super::Projection;
-use crate::reader_scope::operational;
+use crate::reader_scope::{Source, operational};
 use sea_query::Expr;
 
 #[path = "messaging/courses.rs"]
@@ -15,8 +15,8 @@ mod write_rooms;
 #[path = "messaging/write_state.rs"]
 mod write_state;
 
-pub(super) fn contact_permission(contact: Expr) -> Expr {
-    people::contact_permission(contact)
+pub(super) fn contact_permission(source: Source, contact: Expr) -> Expr {
+    people::contact_permission(source, contact)
 }
 
 pub(super) const PROJECTIONS: &[Projection] = &[

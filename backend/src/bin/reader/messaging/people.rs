@@ -1,5 +1,5 @@
 //! Contact directory and room member projections for messaging.
-use crate::commands::uid;
+use crate::{commands::uid, reader_scope::Source};
 use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
 
 fn roles_for(user: Expr, roles: &[&'static str]) -> Expr {
@@ -12,25 +12,25 @@ fn roles_for(user: Expr, roles: &[&'static str]) -> Expr {
             .take(),
     )
 }
-fn history(client: Expr, lecturer: Expr) -> Expr {
+fn history(source: Source, client: Expr, lecturer: Expr) -> Expr {
     Expr::exists(
         Query::select()
             .expr(Expr::val(1))
-            .from_as(("private", "reader_chat_history"), "h")
+            .from_as(source.table("reader_chat_history"), "h")
             .and_where(Expr::col(("h", "client_id")).eq(client))
             .and_where(Expr::col(("h", "lecturer_id")).eq(lecturer))
             .take(),
     )
 }
-pub(super) fn contact_permission(contact: Expr) -> Expr {
+pub(super) fn contact_permission(source: Source, contact: Expr) -> Expr {
     let target_client = roles_for(contact.clone(), &["client"]);
     let peer = Expr::exists(
         Query::select()
             .expr(Expr::val(1))
-            .from_as(("private", "reader_chat_peers"), "a")
+            .from_as(source.table("reader_chat_peers"), "a")
             .join_as(
                 JoinType::InnerJoin,
-                ("private", "reader_chat_peers"),
+                source.table("reader_chat_peers"),
                 "b",
                 Expr::col(("a", "room_id")).equals(("b", "room_id")),
             )
@@ -48,19 +48,19 @@ pub(super) fn contact_permission(contact: Expr) -> Expr {
     let mine_client = Expr::exists(
         Query::select()
             .expr(Expr::val(1))
-            .from(("private", "reader_roles"))
+            .from(source.table("reader_roles"))
             .and_where(Expr::col("role").eq("client"))
             .take(),
     );
     let client_branch = target_client
         .clone()
         .not()
-        .and(history(uid(), contact.clone()));
-    let target_client_branch = history(contact.clone(), uid());
+        .and(history(source, uid(), contact.clone()));
+    let target_client_branch = history(source, contact.clone(), uid());
     let staff_branch = Expr::exists(
         Query::select()
             .expr(Expr::val(1))
-            .from(("private", "reader_roles"))
+            .from(source.table("reader_roles"))
             .and_where(Expr::col("role").is_in(staff_roles))
             .take(),
     )
@@ -93,7 +93,7 @@ pub(super) fn messaging_contacts() -> SelectStatement {
         .and_where(Expr::col(("p", "active")))
         .and_where(Expr::col(("p", "id")).ne(uid()))
         .and_where(super::operational())
-        .and_where(contact_permission(Expr::col(("p", "id"))))
+        .and_where(contact_permission(Source::Private, Expr::col(("p", "id"))))
         .take()
 }
 pub(super) fn messaging_members() -> SelectStatement {

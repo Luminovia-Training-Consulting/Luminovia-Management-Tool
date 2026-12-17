@@ -1,14 +1,46 @@
 //! Shared read predicates. Keep identity scalar so ambiguous identities fail closed.
 use sea_query::{Expr, ExprTrait, Query};
 
+/// A preview must only read its local identity and permission CTEs.
+/// Physical application tables stay schema-qualified in either scope.
+#[derive(Clone, Copy)]
+pub(super) enum Source {
+    Private,
+    Local,
+}
+impl Source {
+    pub(super) fn table(self, name: &'static str) -> sea_query::TableRef {
+        match self {
+            Self::Private => ("private", name).into(),
+            Self::Local => name.into(),
+        }
+    }
+    pub(super) fn grant(self, permission: &'static str) -> Expr {
+        Expr::exists(
+            Query::select()
+                .expr(Expr::val(1))
+                .from(self.table("reader_grants"))
+                .and_where(Expr::col("permission").eq(permission))
+                .take(),
+        )
+    }
+
+    /// Check the current reader's roles without exposing another profile.
+    pub(super) fn teaching_role(self) -> Expr {
+        Expr::exists(
+            Query::select()
+                .expr(Expr::val(1))
+                .from(self.table("reader_roles"))
+                .and_where(Expr::col("role").is_in(["lecturer", "senior_lecturer"]))
+                .take(),
+        )
+    }
+}
 pub(super) fn grant(permission: &'static str) -> Expr {
-    Expr::exists(
-        Query::select()
-            .expr(Expr::val(1))
-            .from(("private", "reader_grants"))
-            .and_where(Expr::col("permission").eq(permission))
-            .take(),
-    )
+    Source::Private.grant(permission)
+}
+pub(super) fn teaching_role() -> Expr {
+    Source::Private.teaching_role()
 }
 
 /// Both teaching roles qualify. The caller applies activity and visibility rules.
@@ -58,17 +90,6 @@ pub(super) fn job_managers(target: sea_query::SelectStatement) -> sea_query::Sel
         .and_where(Expr::exists(target))
         .and_where(Expr::exists(roles))
         .take()
-}
-
-/// Check the current reader's roles without exposing another profile.
-pub(super) fn teaching_role() -> Expr {
-    Expr::exists(
-        Query::select()
-            .expr(Expr::val(1))
-            .from(("private", "reader_roles"))
-            .and_where(Expr::col("role").is_in(["lecturer", "senior_lecturer"]))
-            .take(),
-    )
 }
 
 // Shared package and document scopes. Both readers bind the course as r

@@ -1,24 +1,24 @@
 use crate::commands::uid;
-use crate::reader_scope::grant;
+use crate::reader_scope::Source;
 use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
 
-pub(super) fn reader_task_rooms() -> SelectStatement {
-    let management = grant("courses.manage");
+pub(super) fn reader_task_rooms(source: Source) -> SelectStatement {
+    let management = source.grant("courses.manage");
     let client = Query::select()
         .expr(Expr::val(1))
-        .from_as(("private", "reader_lms_clients"), "x")
+        .from_as(source.table("reader_lms_clients"), "x")
         .and_where(Expr::col(("x", "organisation_id")).equals(("c", "organisation_id")))
         .take();
     let teacher = Query::select()
         .expr(Expr::val(1))
-        .from_as(("private", "reader_chat_teachers"), "t")
+        .from_as(source.table("reader_chat_teachers"), "t")
         .and_where(Expr::col(("t", "id")).equals(("c", "id")))
         .and_where(Expr::col(("t", "user_id")).equals(("m", "user_id")))
         .take();
     let participant = Expr::exists(
         Query::select()
             .expr(Expr::val(1))
-            .from_as(("private", "reader_chat_runs"), "c")
+            .from_as(source.table("reader_chat_runs"), "c")
             .and_where(Expr::col(("c", "id")).equals(("r", "course_run_id")))
             .and_where(
                 management
@@ -29,12 +29,12 @@ pub(super) fn reader_task_rooms() -> SelectStatement {
     );
     let unblocked = Query::select()
         .expr(Expr::val(1))
-        .from_as(("private", "reader_unblocked_jobs"), "j")
+        .from_as(source.table("reader_unblocked_jobs"), "j")
         .and_where(Expr::col(("j", "id")).equals(("r", "job_id")))
         .take();
     let job_access = Expr::col(("r", "job_id"))
         .is_null()
-        .or(grant("jobs.manage"))
+        .or(source.grant("jobs.manage"))
         .or(Expr::exists(unblocked));
     let kind_access = Expr::case(
         Expr::col(("r", "kind")).eq("participant_course"),
@@ -43,12 +43,12 @@ pub(super) fn reader_task_rooms() -> SelectStatement {
     .finally(job_access);
     let general_role = Query::select()
         .expr(Expr::val(1))
-        .from(("private", "reader_roles"))
+        .from(source.table("reader_roles"))
         .and_where(Expr::col("role").is_in(["owner", "admin", "lecturer", "senior_lecturer"]))
         .take();
     let managed_role = Query::select()
         .expr(Expr::val(1))
-        .from(("private", "reader_roles"))
+        .from(source.table("reader_roles"))
         .and_where(Expr::col("role").is_in([
             "admin",
             "owner",
@@ -59,7 +59,7 @@ pub(super) fn reader_task_rooms() -> SelectStatement {
         .take();
     let dm_contact = Query::select()
         .expr(Expr::val(1))
-        .from_as(("private", "reader_chat_contacts"), "dm")
+        .from_as(source.table("reader_chat_contacts"), "dm")
         .and_where(Expr::col(("dm", "room_id")).equals(("r", "id")))
         .take();
     Query::select()
@@ -76,7 +76,7 @@ pub(super) fn reader_task_rooms() -> SelectStatement {
         .and_where(scalar(
             Query::select()
                 .column("operational")
-                .from(("private", "reader_identity"))
+                .from(source.table("reader_identity"))
                 .take(),
         ))
         .and_where(kind_access.into())

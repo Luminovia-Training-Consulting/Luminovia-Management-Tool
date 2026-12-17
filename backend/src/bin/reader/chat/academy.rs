@@ -5,7 +5,7 @@ fn exists(select: SelectStatement) -> Expr {
     Expr::exists(select)
 }
 
-pub(super) fn reader_chat_runs() -> SelectStatement {
+pub(super) fn reader_chat_runs(_source: super::Source) -> SelectStatement {
     Query::select()
         .columns([("r", "id"), ("r", "organisation_id")])
         .from_as(("public", "course_runs"), "r")
@@ -47,7 +47,7 @@ pub(super) fn reader_chat_runs() -> SelectStatement {
         .take()
 }
 
-pub(super) fn reader_chat_teachers() -> SelectStatement {
+pub(super) fn reader_chat_teachers(source: super::Source) -> SelectStatement {
     let lecturer_role = exists(
         Query::select()
             .expr(Expr::val(1))
@@ -68,7 +68,7 @@ pub(super) fn reader_chat_teachers() -> SelectStatement {
     Query::select()
         .column(("r", "id"))
         .expr_as(Expr::col(("c", "lecturer_id")), "user_id")
-        .from_as(("private", "reader_chat_runs"), "r")
+        .from_as(source.table("reader_chat_runs"), "r")
         .join_as(
             JoinType::InnerJoin,
             ("public", "jobs"),
@@ -96,11 +96,11 @@ pub(super) fn reader_chat_teachers() -> SelectStatement {
         .take()
 }
 
-pub(super) fn reader_chat_peers() -> SelectStatement {
+pub(super) fn reader_chat_peers(source: super::Source) -> SelectStatement {
     let teacher = exists(
         Query::select()
             .expr(Expr::val(1))
-            .from_as(("private", "reader_chat_teachers"), "t")
+            .from_as(source.table("reader_chat_teachers"), "t")
             .and_where(Expr::col(("t", "id")).equals(("r", "id")))
             .and_where(Expr::col(("t", "user_id")).equals(("p", "id")))
             .take(),
@@ -153,7 +153,7 @@ pub(super) fn reader_chat_peers() -> SelectStatement {
         )
         .join_as(
             JoinType::InnerJoin,
-            ("private", "reader_chat_runs"),
+            source.table("reader_chat_runs"),
             "r",
             Expr::col(("r", "id")).equals(("room", "course_run_id")),
         )

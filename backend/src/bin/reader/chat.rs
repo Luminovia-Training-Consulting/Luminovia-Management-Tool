@@ -1,6 +1,7 @@
 //! Only message-derived tasks require these joins. No message bodies,
 //! conversation lists or peer identities are granted to the service.
 use super::Projection;
+use crate::reader_scope::Source;
 
 #[path = "chat/academy.rs"]
 mod academy;
@@ -13,14 +14,14 @@ mod rooms;
 #[path = "chat/search.rs"]
 mod search;
 
-pub(super) const PROJECTIONS: &[Projection] = &[
-    built_view!("reader_chat_runs", academy::reader_chat_runs()),
-    built_view!("reader_chat_teachers", academy::reader_chat_teachers()),
-    built_view!("reader_chat_peers", academy::reader_chat_peers()),
-    built_view!("reader_chat_history", history::reader_chat_history()),
-    built_view!("reader_chat_contacts", contacts::reader_chat_contacts()),
-    built_view!("reader_task_rooms", rooms::reader_task_rooms()),
-];
+room_registry!(PROJECTIONS, {
+    "reader_chat_runs" => academy::reader_chat_runs,
+    "reader_chat_teachers" => academy::reader_chat_teachers,
+    "reader_chat_peers" => academy::reader_chat_peers,
+    "reader_chat_history" => history::reader_chat_history,
+    "reader_chat_contacts" => contacts::reader_chat_contacts,
+    "reader_task_rooms" => rooms::reader_task_rooms,
+});
 
 // Secrets are available only on a separate read-only connection. No login
 // serving an authenticated transaction is granted access to this view.
@@ -107,3 +108,25 @@ fn key_queries(login: &str) -> (String, String) {
 }
 pub(super) const SEARCH: &[Projection] =
     &[built_view!("chat_search_rows", search::chat_search_rows())];
+
+#[test]
+fn reviewer_room_queries_use_local_reader_views_and_keep_physical_tables() {
+    use sea_query::PostgresQueryBuilder;
+
+    let local = room_views(Source::Local);
+    let private = room_views(Source::Private);
+    for ((name, local), (private_name, private)) in local.zip(private) {
+        assert_eq!(name, private_name);
+        let local = local.to_string(PostgresQueryBuilder);
+        let private = private.to_string(PostgresQueryBuilder);
+        assert!(!local.contains(r#""private"."reader_"#), "{name}: {local}");
+        if name == "reader_task_rooms" {
+            assert!(local.contains(r#""reader_identity""#));
+            assert!(private.contains(r#""private"."reader_identity""#));
+            assert!(local.contains(r#""public"."chat_rooms""#));
+        }
+        if name == "reader_chat_history" {
+            assert_eq!(local, private);
+        }
+    }
+}

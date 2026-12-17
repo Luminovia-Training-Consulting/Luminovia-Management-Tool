@@ -708,6 +708,22 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed room sources
+
+The ordinary reader and the deletion preview now construct the same 13
+ordered relations from one registry per module. The ordinary reader uses
+private views. The preview binds the same dependencies to local CTEs with
+its own identity and authorization. Physical tables remain explicitly
+qualified. No rendered room SQL is scanned or rewritten. Dashboard login
+checks are built from the validated reader and optional writer names.
+
+Local PostgreSQL 17 compared the unmodified prior executable and the new
+build on 19 preview cases, 17 reader and isolation cases and six login
+checks per binary. These include removed memberships, ambiguous internal
+LMS clients, disabled ordinary reader access and an optional writer. The
+reader passed 183 tests and the DAO scanner passed 12. Production identity
+and deployed grants on KVM 1 still need independent verification.
+
 ### Isolated room review and contact handover
 
 Company jobs, contract access and download, contact reassignment, block
@@ -721,8 +737,8 @@ Six reused room projections retained quoted references to ordinary reader
 views. In an isolated PostgreSQL 17 fixture the old installer failed on
 `private.reader_company_blocks`. The new installer resolves quoted and
 unquoted references to the local reviewer CTEs. The ordinary reader views
-are unchanged. Until the projection registry exposes typed statements,
-this composition still rewrites a fixed list of rendered names.
+are unchanged. The typed room sources above supersede the temporary
+name rewriting used in this first correction.
 
 The local fixture compared 19 room and content cases against an old script
 with its quoted references localized, after reproducing the original
@@ -748,7 +764,7 @@ one accepted plan receipt and eight rejected variants. Separate execution
 checks ran with account removal enabled and disabled. All 177 reader tests
 and 12 DAO scanner tests passed locally.
 
-Dynamic view DDL, database-side row digests, room query composition and
+Dynamic view DDL, database-side row digests and
 installed KVM 1 verification remain open. The fixture does not establish
 the production catalogue or the contents of production data.
 

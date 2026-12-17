@@ -38,7 +38,7 @@ pub(super) fn session(out: &mut impl Write, login: &str) -> io::Result<()> {
     )?;
     SESSION.emit(out, login)?;
     writeln!(out, r"\else")?;
-    SESSION.emit_rows(out, login, "select null::uuid id where false")?;
+    SESSION.emit_rows(out, "select null::uuid id where false")?;
     writeln!(out, r"\endif")
 }
 const SESSION: Projection = Projection::new(

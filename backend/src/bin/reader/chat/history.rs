@@ -2,7 +2,7 @@
 use crate::commands::uid;
 use sea_query::{Expr, ExprTrait, Func, JoinType, Query, SelectStatement};
 
-pub(super) fn reader_chat_history() -> SelectStatement {
+pub(super) fn reader_chat_history(_: super::Source) -> SelectStatement {
     let organization = Func::cust("coalesce")
         .arg(Expr::col(("r", "organisation_id")))
         .arg(Expr::col(("q", "organisation_id")))

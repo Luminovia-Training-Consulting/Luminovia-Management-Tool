@@ -1,7 +1,7 @@
 //! Company lecturer blocks and recursive blocked-job propagation.
 use super::scalar_uid;
 use crate::commands::uid;
-use crate::reader_scope::teaching_role;
+use crate::reader_scope::Source;
 use sea_query::{
     CommonTableExpression, Expr, ExprTrait, Func, JoinType, Query, SelectStatement, UnionType,
     WithClause,
@@ -11,7 +11,7 @@ fn exists(select: SelectStatement) -> Expr {
     Expr::exists(select)
 }
 
-pub(super) fn reader_company_blocks() -> SelectStatement {
+pub(super) fn reader_company_blocks(_source: Source) -> SelectStatement {
     Query::select()
         .column("organisation_id")
         .from(("private", "company_lecturer_blocks"))
@@ -20,13 +20,13 @@ pub(super) fn reader_company_blocks() -> SelectStatement {
         .take()
 }
 
-pub(super) fn reader_blocked_jobs() -> SelectStatement {
+pub(super) fn reader_blocked_jobs(source: Source) -> SelectStatement {
     let mut anchor = Query::select()
         .column(("r", "job_id"))
         .from_as(("private", "client_course_requests"), "r")
         .join_as(
             JoinType::InnerJoin,
-            ("private", "reader_company_blocks"),
+            source.table("reader_company_blocks"),
             "b",
             Expr::col(("b", "organisation_id")).equals(("r", "organisation_id")),
         )
@@ -60,7 +60,7 @@ pub(super) fn reader_blocked_jobs() -> SelectStatement {
         .from_as(("private", "job_commission_offers"), "o")
         .join_as(
             JoinType::InnerJoin,
-            ("private", "reader_company_blocks"),
+            source.table("reader_company_blocks"),
             "b",
             Expr::col(("b", "organisation_id")).equals(("o", "organisation_id")),
         )
@@ -76,7 +76,7 @@ pub(super) fn reader_blocked_jobs() -> SelectStatement {
         )
         .join_as(
             JoinType::InnerJoin,
-            ("private", "reader_company_blocks"),
+            source.table("reader_company_blocks"),
             "b",
             Expr::col(("b", "organisation_id")).equals(("r", "organisation_id")),
         )
@@ -90,11 +90,11 @@ pub(super) fn reader_blocked_jobs() -> SelectStatement {
         .take()
 }
 
-pub(super) fn reader_unblocked_jobs() -> SelectStatement {
+pub(super) fn reader_unblocked_jobs(source: Source) -> SelectStatement {
     let blocked = exists(
         Query::select()
             .expr(Expr::val(1))
-            .from_as(("private", "reader_blocked_jobs"), "b")
+            .from_as(source.table("reader_blocked_jobs"), "b")
             .and_where(Expr::col(("b", "id")).equals(("j", "id")))
             .take(),
     );
@@ -151,7 +151,7 @@ pub(super) fn reader_unblocked_jobs() -> SelectStatement {
         .or(Expr::col(("j", "company_internal"))
             .or(Expr::col(("r", "own_lecturers_only")))
             .not())
-        .or(teaching_role().and(company_lecturer));
+        .or(source.teaching_role().and(company_lecturer));
     Query::select()
         .columns([
             ("j", "id"),
