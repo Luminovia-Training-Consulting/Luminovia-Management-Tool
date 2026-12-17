@@ -54,8 +54,8 @@ fn restricted(login: &str) -> SelectStatement {
     role
 }
 
-/// Webhooks run as a standalone role with no inherited or delegated access.
-pub(super) fn webhook(login: &str) -> String {
+/// Dedicated workers may neither inherit nor delegate their role.
+pub(super) fn standalone(login: &str) -> SelectStatement {
     let membership = Query::select()
         .expr(1)
         .from_as(("pg_catalog", "pg_auth_members"), "m")
@@ -67,6 +67,11 @@ pub(super) fn webhook(login: &str) -> String {
         .take();
     let mut role = restricted(login);
     role.and_where(Expr::exists(membership).not());
+    role
+}
+
+pub(super) fn webhook(login: &str) -> String {
+    let mut role = standalone(login);
     for table in [
         "private.company_course_webhooks",
         "private.company_course_webhook_deliveries",

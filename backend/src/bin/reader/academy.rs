@@ -1,38 +1,12 @@
 //! Paid Academy facts, with account, licence and target scoping at the reader boundary.
 use super::{Projection, commands::Commands};
 
-// One licence row even for an empty installation. The remaining rows
-// contain no contact data, persistent IDs or timestamps. A per-statement
-// token keeps alternative email matches for one reservation together.
-macro_rules! seat_facts {
-    ($scope:literal) => {
-        concat!("with scope as materialized (", $scope, r#"),
- holders as materialized (
-    select u.id,lower(u.email) email,u.created_at
-    from auth.users u join public.profiles p on p.id=u.id and p.active
-    where exists(select from scope) and exists(select from public.user_roles r where r.user_id=u.id)
- ),
- requests as materialized (
-    select gen_random_uuid() token,q.user_id,q.email,q.created_at
-    from private.academy_account_requests q join scope s using(installation_id)
-    where q.status in ('reserved','cleanup')
- )
- select 'licence'::text kind,seat_limit,null::uuid token,null::boolean bound,
-    null::boolean holder_id,null::boolean holder_email,null::boolean holder_new,
-    null::boolean member_id,null::boolean member_email,null::boolean member_new from scope
- union all
- select 'holder',null,null,null,null,null,null,null,null,null from holders
- union all
- select 'request',null,q.token,q.user_id is not null,
-    by_id.id is not null,by_mail.id is not null,by_mail.created_at>=q.created_at,
-    u.id=q.user_id,lower(u.email)=q.email,u.created_at>=q.created_at
- from requests q cross join scope s
- left join holders by_id on by_id.id=q.user_id
- left join holders by_mail on q.user_id is null and by_mail.email=q.email
- left join auth.users u on u.id=s.member_id and (q.user_id is null or u.id=q.user_id)"#)
-    }
-}
-pub(super) use seat_facts;
+#[path = "academy_seats.rs"]
+pub(super) mod seats;
+
+static SEATS: std::sync::LazyLock<crate::RenderedProjection> = std::sync::LazyLock::new(|| {
+    crate::RenderedProjection::new("academy_seat_facts", seats::reader())
+});
 
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
@@ -126,20 +100,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  cross join private.academy_actor a
  where pin.singleton and a.admin and current_setting('request.path',true)='/rpc/academy_licence_receipt'"#,
     ),
-    Projection::new(
-        "academy_seat_facts",
-        seat_facts!(
-            r#"select pin.installation_id,a.member_id,(licence.terms #>> '{limits,seat_count}')::bigint seat_limit
- from private.installation_identity pin
- join private.installation_verified_licence licence using(installation_id)
- cross join private.academy_actor a
- where pin.singleton and (
-  (a.administrator and statement_timestamp()<a.expires_at and current_setting('request.path',true) in ('/rpc/reserve_academy_account','/rpc/academy_reserve_invitation_delivery_retry')) or
-  (a.admin and current_setting('request.path',true)='/rpc/academy_licence_receipt') or
-  (a.administrator and current_setting('request.path',true)='/rpc/academy_set_member_active'
-   and statement_timestamp()<a.expires_at and exists(select from private.academy_members)))"#
-        ),
-    ),
+    Projection::built("academy_seat_facts", &SEATS),
     Projection::new(
         "academy_archive_courses",
         r#"select r.id,r.published,r.archived_at,r.organisation_id,r.time_zone,t.title,o.name organisation_name

@@ -176,10 +176,49 @@ impl Producer {
     }
 
     pub(super) fn service_command(&self) -> io::Result<sea_query::Expr> {
-        use sea_query::{ExprTrait, Func};
         if self.role != SERVICE {
             return Err(io::Error::other("expected service role producer"));
         }
+        self.command_digest()
+    }
+
+    pub(super) fn direct_source(
+        &self,
+        out: &mut impl Write,
+        login: &str,
+        restriction: sea_query::Expr,
+    ) -> io::Result<()> {
+        use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, Query};
+        if self.view != IDENTITY.view || self.role != DIRECT {
+            return Err(io::Error::other("expected identity journal producer"));
+        }
+        let rows = Query::select()
+            .columns([
+                "id",
+                "actor_id",
+                "action",
+                "resource_id",
+                "details",
+                "created_at",
+            ])
+            .from(("public", "audit_events"))
+            .and_where(Expr::custom_keyword("SESSION_USER").eq(Expr::val(login).cast_as("name")))
+            .and_where(
+                Expr::custom_keyword("CURRENT_USER").eq(Expr::custom_keyword("SESSION_USER")),
+            )
+            .and_where(Expr::from(Func::cust("pg_catalog.pg_trigger_depth")).eq(0))
+            .and_where(self.command_digest()?)
+            .and_where(restriction)
+            .to_string(PostgresQueryBuilder);
+        let grantee = self.grantee(login);
+        writeln!(out,"create or replace view private.identity_journal_source with (security_barrier=true) as {rows} with cascaded check option;
+ revoke all on private.identity_journal_source from public,anon,authenticated,service_role;
+ grant insert(actor_id,action,resource_id,details),select(id,actor_id,action,resource_id,created_at)
+ on private.identity_journal_source to {grantee};")
+    }
+
+    fn command_digest(&self) -> io::Result<sea_query::Expr> {
+        use sea_query::{ExprTrait, Func};
         let query = self
             .service_signature()
             .ok_or_else(|| io::Error::other("missing journal DAO signature"))?;
@@ -199,7 +238,6 @@ impl Producer {
     /// additional SELECT on the original insert-only view is necessary.
     pub(super) fn source(&self, out: &mut impl Write, login: &str, rows: &str) -> io::Result<()> {
         let source = match self.view {
-            "private.identity_journal_event" => "private.identity_journal_source",
             "private.removal_journal_event" => "private.removal_assignment_journal_source",
             "portal_publication.journal_event" => "portal_publication.journal_source",
             _ => return Err(io::Error::other("producer has no journal source")),
@@ -398,12 +436,12 @@ fn legacy_worker_pins_lead_only_their_own_signature_lists() {
 #[test]
 fn journal_sources_reject_unrelated_producers_and_projections() {
     let rows = "select actor_id,action,resource_id,details from public.audit_events where true";
-    for producer in [FILES, BILLING, REVIEW, LAUNCH, INTEGRATION] {
+    for producer in [FILES, BILLING, REVIEW, LAUNCH, INTEGRATION, IDENTITY] {
         let mut output = Vec::new();
         assert!(producer.source(&mut output, "audit_login", rows).is_err());
         assert!(output.is_empty());
     }
-    for producer in [IDENTITY, REMOVAL, PUBLICATION] {
+    for producer in [REMOVAL, PUBLICATION] {
         let mut output = Vec::new();
         assert!(
             producer
@@ -436,4 +474,25 @@ fn integration_command_only_accepts_its_current_and_pinned_signatures() {
         }
     }
     assert!(PUBLICATION.service_command().is_err());
+}
+
+#[test]
+fn direct_source_restricts_identity_signatures_and_rejects_other_producers() {
+    for producer in WORKERS {
+        let mut bytes = Vec::new();
+        let result = producer.direct_source(&mut bytes, "fixture", sea_query::Expr::val(false));
+        if producer.view != IDENTITY.view {
+            assert!(result.is_err() && bytes.is_empty());
+            continue;
+        }
+        result.unwrap();
+        let rows = String::from_utf8(bytes).unwrap();
+        for other in WORKERS {
+            for pin in other.pins {
+                assert_eq!(rows.contains(pin), other.view == IDENTITY.view);
+            }
+        }
+        assert!(rows.contains("AND FALSE"));
+        assert!(rows.contains("CURRENT_USER = SESSION_USER"));
+    }
 }

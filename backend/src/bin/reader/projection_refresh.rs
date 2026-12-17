@@ -67,24 +67,52 @@ select 1/(case when to_regclass('private.deletion_execution_context') is not nul
 pub(super) fn identity(out: &mut impl Write, login: &str) -> io::Result<()> {
     let enabled = identity_worker::scope(login, true);
     let disabled = identity_worker::scope(login, false);
+    use crate::profile_handoff::{readable, required, view_definition};
+    use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, Query};
+    let has_mode = Query::select()
+        .expr(1)
+        .from(("pg_catalog", "pg_attribute"))
+        .and_where(
+            Expr::col("attrelid")
+                .eq(Func::cust("pg_catalog.to_regclass").arg("private.identity_scope")),
+        )
+        .and_where(Expr::col("attname").eq("provision_profiles"))
+        .and_where(Expr::col("attnum").gt(0))
+        .and_where(Expr::col("attisdropped").not())
+        .take();
+    let modes = Query::select()
+        .expr_as(Expr::exists(has_mode), "identity_modes")
+        .to_string(PostgresQueryBuilder);
+    let shapes = Query::select()
+        .expr_as(view_definition("private.identity_scope"), "installed")
+        .expr_as(view_definition("pg_temp.lv_enabled_scope"), "enabled")
+        .expr_as(view_definition("pg_temp.lv_disabled_scope"), "disabled")
+        .take();
+    let valid = Expr::col("installed")
+        .is_in([Expr::col("enabled"), Expr::col("disabled")])
+        .and(readable(login, "private.identity_scope"));
+    let compare = Query::select()
+        .expr_as(Expr::col("installed").equals("enabled"), "keep_profiles")
+        .expr_as(required(valid), "scope_valid")
+        .from_subquery(shapes, "scope")
+        .to_string(PostgresQueryBuilder);
+    let bootstrap = Query::select()
+        .expr(required(
+            Expr::from(Func::cust("pg_catalog.to_regclass").arg("private.identity_initial_target"))
+                .is_null(),
+        ))
+        .to_string(PostgresQueryBuilder);
     writeln!(
         out,
-        r#"select exists(select from pg_attribute where attrelid=to_regclass('private.identity_scope')
- and attname='provision_profiles' and attnum>0 and not attisdropped) as identity_modes \gset
+        r#"{modes} \gset
 \if :identity_modes
 create temporary view lv_enabled_scope as {enabled};
 create temporary view lv_disabled_scope as {disabled};
-with scope as (select pg_get_viewdef('private.identity_scope'::regclass,false) installed,
- pg_get_viewdef('pg_temp.lv_enabled_scope'::regclass,false) enabled,
- pg_get_viewdef('pg_temp.lv_disabled_scope'::regclass,false) disabled)
-select installed=enabled as keep_profiles,
- 1/(case when installed in (enabled,disabled)
- and has_table_privilege('{login}','private.identity_scope','SELECT') then 1 else 0 end) as scope_valid
- from scope \gset
+{compare} \gset
 drop view pg_temp.lv_enabled_scope,pg_temp.lv_disabled_scope;
 \else
 -- Bootstrap or upgrade from a reader that predates the profile mode.
-select 1/(case when to_regclass('private.identity_initial_target') is null then 1 else 0 end);
+{bootstrap};
 \set keep_profiles false
 \endif
 \if :keep_profiles"#

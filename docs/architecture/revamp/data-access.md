@@ -708,6 +708,23 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Identity scope and Academy seats
+
+SeaQuery now builds all 27 core identity worker projections, including
+the journal source, scoped request writes and computed lock columns.
+The worker and Academy reader share a seat query with separate authority
+checks. Reservation tokens remain local to each statement. Refresh
+compares PostgreSQL's view definitions for both profile modes before
+installing grants. The explicit signup handoff remains operator-only.
+
+Local PostgreSQL 17 fixtures compared column types and privileges, eight
+refresh combinations, 48 operation and isolation cases, nine assignment
+writes, 20 Academy seat cases and twelve worker preflight cases. Nine
+handoff cases used synthetic Auth routines with local digest pins and
+rolled back the entire operation. These checks cover installation gates,
+not live account provisioning. Placement triggers, password setup and
+role admission still require independent retirement evidence.
+
 ### Activity events and profile provisioning
 
 The business activity installer shares the typed catalog verifier and
@@ -1618,7 +1635,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 681 files for review. The scanner matches in
+The current scan flagged 682 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
