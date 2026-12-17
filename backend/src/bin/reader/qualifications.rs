@@ -1,51 +1,207 @@
-//! Evidence reads expose only the current shared certificate. The private
-//! certificate picker always belongs to the signed-in instructor.
-use super::Projection;
+//! Only the owner can pick a certificate. Reviewers see the current,
+//! unwithdrawn proof with a matching document owner and version hash.
+use super::{
+    Projection,
+    commands::{scalar_field, uid},
+};
+use sea_query::{
+    Expr, ExprTrait,
+    JoinType::{InnerJoin, LeftJoin},
+    Query, SelectStatement,
+};
+#[path = "qualifications/write.rs"]
+mod write;
+pub(super) use write::commands;
+
 pub(super) const PROJECTIONS: &[Projection] = &[
-    Projection::new(
-        "skill_people",
-        r#"select p.id,p.id=auth.uid() own,a.verify from public.profiles p cross join
- (select exists(select from private.reader_grants where permission='qualifications.verify') verify) a
- where (select operational from private.reader_identity) and (p.id=auth.uid() or a.verify) and p.active
- and exists(select from public.user_roles where user_id=p.id and role in ('lecturer','senior_lecturer'))"#,
-    ),
-    Projection::new(
-        "skill_choices",
-        r#"select t.user_id,t.topic_id,t.verified,t.valid_until,s.version from public.lecturer_topics t
- join private.skill_people p on p.id=t.user_id left join private.qualification_states s using(user_id,topic_id)"#,
-    ),
-    Projection::new(
-        "skill_documents",
-        r#"select v.id,v.document_id,v.original_name,v.sha256,v.version,v.created_at from public.documents d
- join public.document_versions v on v.document_id=d.id join private.skill_people p on p.id=d.owner_id and p.own
- where d.scope='personal' and d.kind='certificate' and d.deleted_at is null and v.status='clean' and v.sha256 is not null"#,
-    ),
-    Projection::new(
-        "skill_proofs",
-        r#"select s.user_id,s.topic_id,e.id,e.created_at,v.id version_id,v.document_id,v.original_name,e.sha256
- from private.qualification_states s join private.skill_people p on p.id=s.user_id
- join private.qualification_evidence e on e.id=s.evidence_id and e.user_id=s.user_id and e.topic_id=s.topic_id
- join public.document_versions v on v.id=e.document_version_id join public.documents d on d.id=v.document_id
- where e.withdrawn_at is null and d.deleted_at is null and d.owner_id=s.user_id and d.kind='certificate' and d.scope='personal' and v.status='clean' and v.sha256=e.sha256"#,
-    ),
-    Projection::new(
-        "skill_log",
-        r#"select e.id,e.user_id,e.topic_id,e.action,e.version,e.evidence_id,e.verified,e.valid_until,e.basis,e.created_at,a.display_name actor_name
- from private.qualification_events e join private.skill_people p on p.id=e.user_id left join public.profiles a on a.id=e.actor_id"#,
-    ),
+    built_view!("skill_people", people()),
+    built_view!("skill_choices", choices()),
+    built_view!("skill_documents", documents()),
+    built_view!("skill_proofs", proofs()),
+    built_view!("skill_log", log()),
 ];
-pub(super) fn commands(
-    c: &mut super::commands::Commands<'_, impl std::io::Write>,
-) -> std::io::Result<()> {
-    c.install("skill_write_","current_setting('request.path',true) in ('/rpc/save_qualification_evidence','/rpc/verify_lecturer_topic','/rpc/attest_qualification') and exists(select from private.skill_people where id::text=current_setting('luminovia.catalogue_id',true) and ((own and current_setting('request.path',true)='/rpc/save_qualification_evidence') or (verify and current_setting('request.path',true)<>'/rpc/save_qualification_evidence')))",&[
- ("profiles","id","public.profiles","active and (id=auth.uid() or id::text=current_setting('luminovia.catalogue_id',true))","select,update(id)"),
- ("requests","actor_id,request_id,request_hash","private.qualification_requests","actor_id=auth.uid()","select,insert"),
- ("events","actor_id,user_id,topic_id,action,version,evidence_id,verified,valid_until,basis,created_at","private.qualification_events","actor_id=auth.uid()","select,insert(actor_id,user_id,topic_id,action,version,evidence_id,verified,valid_until,basis)"),
- ("topics","user_id,topic_id,verified,valid_until","public.lecturer_topics","user_id::text=current_setting('luminovia.catalogue_id',true)","select,update(verified,valid_until)"),
- ("state","user_id,topic_id,version,evidence_id","private.qualification_states","user_id::text=current_setting('luminovia.catalogue_id',true)","select,insert(user_id,topic_id),update(version,evidence_id)"),
- ("proof","id,user_id,topic_id,document_version_id,sha256,withdrawn_at","private.qualification_evidence","user_id=auth.uid() and user_id::text=current_setting('luminovia.catalogue_id',true)","select,insert(user_id,topic_id,document_version_id,sha256),update(withdrawn_at)"),
- ("doc","id","public.documents","owner_id::text=current_setting('luminovia.catalogue_id',true) and scope='personal' and kind='certificate' and deleted_at is null and (owner_id=auth.uid() or id in(select document_id from private.skill_proofs where user_id=owner_id))","select,update(id)"),
- ("clean","id,document_id,sha256","public.document_versions","status='clean' and sha256 is not null and id in(select id from private.skill_documents)","select,update(id)"),
- ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action='qualification.attested' and resource_id::text=current_setting('luminovia.catalogue_id',true)","insert")
- ])
+fn col(a: &'static str, k: &'static str) -> Expr {
+    Expr::col((a, k))
+}
+
+fn people() -> SelectStatement {
+    let grant = Query::select()
+        .expr(1)
+        .from(("private", "reader_grants"))
+        .and_where(Expr::col("permission").eq("qualifications.verify"))
+        .take();
+    let access = Query::select()
+        .expr_as(Expr::exists(grant), "verify")
+        .take();
+    let teacher = Query::select()
+        .expr(1)
+        .from(("public", "user_roles"))
+        .and_where(Expr::col("user_id").equals(("p", "id")))
+        .and_where(Expr::col("role").is_in(["lecturer", "senior_lecturer"]))
+        .take();
+    let own = col("p", "id").eq(uid());
+    Query::select()
+        .column(("p", "id"))
+        .expr_as(own.clone(), "own")
+        .column(("a", "verify"))
+        .from_as(("public", "profiles"), "p")
+        .from_subquery(access, "a")
+        .and_where(scalar_field("reader_identity", "operational"))
+        .and_where(own.or(col("a", "verify")))
+        .and_where(col("p", "active"))
+        .and_where(Expr::exists(teacher))
+        .take()
+}
+
+fn scoped(schema: &'static str, table: &'static str, alias: &'static str) -> SelectStatement {
+    Query::select()
+        .from_as((schema, table), alias)
+        .join_as(
+            InnerJoin,
+            ("private", "skill_people"),
+            "p",
+            col("p", "id").equals((alias, "user_id")),
+        )
+        .take()
+}
+
+fn choices() -> SelectStatement {
+    scoped("public", "lecturer_topics", "t")
+        .columns(["user_id", "topic_id", "verified", "valid_until"].map(|k| ("t", k)))
+        .column(("s", "version"))
+        .join_as(
+            LeftJoin,
+            ("private", "qualification_states"),
+            "s",
+            col("s", "user_id")
+                .equals(("t", "user_id"))
+                .and(col("s", "topic_id").equals(("t", "topic_id"))),
+        )
+        .take()
+}
+
+fn certificate() -> Expr {
+    col("d", "scope")
+        .eq("personal")
+        .and(col("d", "kind").eq("certificate"))
+        .and(col("d", "deleted_at").is_null())
+        .and(col("v", "status").eq("clean"))
+}
+
+fn documents() -> SelectStatement {
+    Query::select()
+        .columns(
+            [
+                "id",
+                "document_id",
+                "original_name",
+                "sha256",
+                "version",
+                "created_at",
+            ]
+            .map(|k| ("v", k)),
+        )
+        .from_as(("public", "documents"), "d")
+        .join_as(
+            InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            col("v", "document_id").equals(("d", "id")),
+        )
+        .join_as(
+            InnerJoin,
+            ("private", "skill_people"),
+            "p",
+            col("p", "id")
+                .equals(("d", "owner_id"))
+                .and(col("p", "own")),
+        )
+        .and_where(certificate())
+        .and_where(col("v", "sha256").is_not_null())
+        .take()
+}
+
+fn proofs() -> SelectStatement {
+    let linked = col("e", "id")
+        .equals(("s", "evidence_id"))
+        .and(col("e", "user_id").equals(("s", "user_id")))
+        .and(col("e", "topic_id").equals(("s", "topic_id")));
+    scoped("private", "qualification_states", "s")
+        .columns([
+            ("s", "user_id"),
+            ("s", "topic_id"),
+            ("e", "id"),
+            ("e", "created_at"),
+        ])
+        .expr_as(col("v", "id"), "version_id")
+        .columns([
+            ("v", "document_id"),
+            ("v", "original_name"),
+            ("e", "sha256"),
+        ])
+        .join_as(
+            InnerJoin,
+            ("private", "qualification_evidence"),
+            "e",
+            linked,
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            col("v", "id").equals(("e", "document_version_id")),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "documents"),
+            "d",
+            col("d", "id").equals(("v", "document_id")),
+        )
+        .and_where(certificate())
+        .and_where(col("e", "withdrawn_at").is_null())
+        .and_where(col("d", "owner_id").equals(("s", "user_id")))
+        .and_where(col("v", "sha256").equals(("e", "sha256")))
+        .take()
+}
+
+fn log() -> SelectStatement {
+    scoped("private", "qualification_events", "e")
+        .columns(
+            [
+                "id",
+                "user_id",
+                "topic_id",
+                "action",
+                "version",
+                "evidence_id",
+                "verified",
+                "valid_until",
+                "basis",
+                "created_at",
+            ]
+            .map(|k| ("e", k)),
+        )
+        .expr_as(col("a", "display_name"), "actor_name")
+        .join_as(
+            LeftJoin,
+            ("public", "profiles"),
+            "a",
+            col("a", "id").equals(("e", "actor_id")),
+        )
+        .take()
+}
+
+#[test]
+fn shared_proof_requires_current_unwithdrawn_version_and_owner() {
+    use sea_query::PostgresQueryBuilder;
+    let sql = proofs().to_string(PostgresQueryBuilder);
+    for rule in [
+        r#""e"."id" = "s"."evidence_id""#,
+        r#""e"."withdrawn_at" IS NULL"#,
+        r#""d"."owner_id" = "s"."user_id""#,
+        r#""v"."sha256" = "e"."sha256""#,
+        r#""v"."status" = 'clean'"#,
+    ] {
+        assert!(sql.contains(rule), "{sql}");
+    }
 }

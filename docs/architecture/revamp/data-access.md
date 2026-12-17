@@ -708,6 +708,22 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed profiles, qualifications and preferences
+
+SeaQuery builds 13 directory and profile views, five qualification views,
+six preference views and 18 command targets. The private certificate
+picker is scoped to the owner. Shared proof requires a current evidence
+link, matching owner, topic and hash, a clean document version and no
+withdrawal. Management availability requires explicit sharing and omits
+personal notes. The account projection keeps email tied to the caller.
+
+PostgreSQL 17 matched 8,112 results against 2d0ad70 across 39 readable
+views, 13 routes and 16 scenarios. Grant and revoke statements matched
+including the journal companions. Sixteen write checks per build covered
+certificate ownership, verification privileges, guest and participant
+access, profile edits and calendar ownership. These local fixture checks
+do not establish production delivery or access on KVM 1.
+
 ### Typed change requests and organisation access
 
 SeaQuery builds 17 assignment change views, 16 organisation views and
@@ -1966,7 +1982,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 672 files for review. The scanner matches in
+The current scan flagged 669 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
